@@ -1964,6 +1964,7 @@ impl WinitWindowAdapter {
                         button,
                         click_count: 0,
                         touch_finger_id: 0,
+                        is_activation_click: false,
                     }
                 } else {
                     BackendMouseEvent::Released {
@@ -1971,6 +1972,7 @@ impl WinitWindowAdapter {
                         button,
                         click_count: 0,
                         touch_finger_id: 0,
+                        is_activation_click: false,
                     }
                 };
                 target.dispatch_internal_event(ev);
