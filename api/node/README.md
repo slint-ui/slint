@@ -1,4 +1,4 @@
-# Slint-node (Beta)
+# Slint-node
 
 [![npm](https://img.shields.io/npm/v/slint-ui)](https://www.npmjs.com/package/slint-ui)
 
@@ -10,9 +10,6 @@ Slint renders the UI itself, so desktop and embedded Linux apps don't need a web
 
 To get started, follow the [walk-through tutorial](https://slint.dev/docs/slint/tutorial/quickstart),
 or start from the [Getting Started Template](https://github.com/slint-ui/slint-nodejs-template), a minimal app.
-
-**Warning: Beta**
-Slint-node is still in the early stages of development: APIs will change and important features are still being developed.
 
 ## Slint Language Manual
 
