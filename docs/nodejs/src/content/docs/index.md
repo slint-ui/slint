@@ -1,6 +1,6 @@
 ---
 
-title: Slint for Node.js (Beta)
+title: Slint for Node.js
 description: Use Slint from Node.js, Deno, or Bun — install slint-ui, load .slint files, and run native UI windows.
 ---
 
@@ -12,9 +12,6 @@ Slint-node is the integration with [Node.js](https://nodejs.org/en), [Deno](http
 To get started you use the [walk-through tutorial](https://slint.dev/docs/slint/tutorial/quickstart).
 We also have a [Getting Started Template](https://github.com/slint-ui/slint-nodejs-template) repository with
 the code of a minimal application using Slint that can be used as a starting point to your program.
-
-**Warning: Beta**
-Slint-node is still in the early stages of development: APIs will change and important features are still being developed.
 
 ## Slint Language Manual
 

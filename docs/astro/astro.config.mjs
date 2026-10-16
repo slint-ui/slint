@@ -755,10 +755,6 @@ export default defineSlintDocsConfig({
                             },
                             {
                                 label: "TypeScript ↗",
-                                badge: {
-                                    text: "beta",
-                                    variant: "caution",
-                                },
                                 link: sidebarHref(NODEJS_BASE_URL),
                                 attrs: { target: "_blank" },
                             },
