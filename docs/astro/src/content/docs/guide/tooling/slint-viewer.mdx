@@ -164,6 +164,12 @@ Don't combine a project file or directory input with `--project-root`.
 `--style` and `--edition` win over its settings, while `-I` and `-L` add to its include and library paths,
 as described in [Which Setting Wins](../project-file/#which-setting-wins).
 
+In Termux, install a viewer that only connects and takes screenshots, which doesn't need the Android NDK:
+
+```sh
+cargo install slint-viewer --no-default-features --features connect,renderer-software
+```
+
 ## Command-Line Options
 
 Run `slint-viewer --help` for the authoritative, always-current list. The common options:
