@@ -46,7 +46,9 @@ The italic state of the font of the input text
 
 ### text
 <SlintProperty propName="text" typeName="string" propertyVisibility="in-out" >
-The text being edited
+The text being edited.
+When you append to the text while the cursor is at its end, the cursor moves to the new end and the view scrolls to keep it visible.
+Use this to show a growing log.
 
 ```slint 'text: "Initial text";'
 TextEdit {
