@@ -70,7 +70,8 @@ class Component:
 
     window: Window
     """The window that renders this component.
-    Use it to take a snapshot with `Window.take_snapshot()`.
+    Use it to query and change the window's position, size, and state,
+    or to take a snapshot with `Window.take_snapshot()`.
     Components without a window, such as the ones that inherit from `SystemTrayIcon`, don't have this attribute.
 
     If your `.slint` file declares a property, callback, or function called `window`, it takes the place of this attribute."""
