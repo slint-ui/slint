@@ -603,3 +603,65 @@ fn measuring_content_widths_reuses_unchanged_paragraphs() {
     let maxes = |widths: &[parley::ContentWidths]| widths.iter().map(|w| w.max).collect::<Vec<_>>();
     assert_eq!(maxes(&widths), [-1., fresh[1].max, fresh[2].max, -1.]);
 }
+
+#[test]
+fn letter_spacing_is_not_applied_at_the_end_of_a_line() {
+    let builder = |spacing: f32| {
+        super::shaping::LayoutWithoutLineBreaksBuilder::new(
+            Some(FontRequest {
+                pixel_size: Some(LogicalLength::new(20.0)),
+                letter_spacing: Some(LogicalLength::new(spacing)),
+                ..Default::default()
+            }),
+            None,
+            TextWrap::NoWrap,
+            None,
+            ScaleFactor::new(1.0),
+        )
+    };
+    let spacing = 24.0;
+    let ink_extent = |layout: &Layout| {
+        let line = layout.paragraphs[0].layout.lines().next().unwrap();
+        let mut glyphs = line.items().flat_map(|item| match item {
+            parley::PositionedLayoutItem::GlyphRun(run) => run.positioned_glyphs().collect(),
+            _ => Vec::new(),
+        });
+        let first = glyphs.next().unwrap();
+        let last = glyphs.last().unwrap();
+        (first.x, last.x + last.advance - spacing)
+    };
+
+    let unconstrained = layout_text_with_builder("abc", builder(spacing), LayoutOptions::default());
+    let (start, end) = ink_extent(&unconstrained);
+    assert_eq!(start, 0.0);
+    assert!((unconstrained.max_width.get() - end).abs() < 0.01);
+
+    let width = 300.0;
+    let aligned = |horizontal_align| {
+        layout_text_with_builder(
+            "abc",
+            builder(spacing),
+            LayoutOptions {
+                max_width: Some(LogicalLength::new(width)),
+                horizontal_align,
+                ..Default::default()
+            },
+        )
+    };
+    let centered = aligned(Some(TextHorizontalAlignment::Center));
+    let (start, end) = ink_extent(&centered);
+    assert!((start - (width - end)).abs() < 0.01, "margins {start} and {} differ", width - end);
+
+    // The caret at the end of right-aligned text stays inside the box.
+    let right_aligned = aligned(Some(TextHorizontalAlignment::Right));
+    let cursor = right_aligned.cursor_rect_for_byte_offset(
+        3,
+        crate::items::TextCursorAffinity::NextCharacter,
+        PhysicalLength::new(1.0),
+    );
+    assert!((cursor.origin.x - width).abs() < 0.01, "cursor at {}", cursor.origin.x);
+
+    // A spacing more negative than the glyph's advance still leaves the glyph a width.
+    let negative = layout_text_with_builder("a", builder(-30.0), LayoutOptions::default());
+    assert!(negative.max_width.get() > 0.0);
+}

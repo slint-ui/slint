@@ -264,7 +264,8 @@ fn unconstrained_text_size(
 
     let mut guard = shape_cached(cache, Some(item_rc), text, layout_builder, window, ctx);
     let mut paragraphs = guard.take();
-    let (size, broke_lines) = layout::unconstrained_size(&mut paragraphs);
+    let (size, broke_lines) =
+        layout::unconstrained_size(&mut paragraphs, layout_builder.physical_letter_spacing());
     let line_breaking = guard.take_line_breaking().filter(|_| !broke_lines);
     guard.restore(paragraphs, line_breaking);
     Some(size)

@@ -18,11 +18,16 @@ export component TestCase inherits Window {
     word-wrap-input := TextInput { text: root.content; wrap: word-wrap; }
     char-wrap-input := TextInput { text: root.content; wrap: char-wrap; }
 
+    spaced-no-wrap-text := Text { text: root.content; wrap: no-wrap; letter-spacing: 10px; }
+    spaced-word-wrap-text := Text { text: root.content; wrap: word-wrap; letter-spacing: 10px; }
+
     out property <bool> test: no-wrap-text.preferred-width > 0px
         && word-wrap-text.preferred-width == no-wrap-text.preferred-width
         && char-wrap-text.preferred-width == no-wrap-text.preferred-width
         && word-wrap-input.preferred-width == no-wrap-input.preferred-width
-        && char-wrap-input.preferred-width == no-wrap-input.preferred-width;
+        && char-wrap-input.preferred-width == no-wrap-input.preferred-width
+        && spaced-no-wrap-text.preferred-width > no-wrap-text.preferred-width
+        && spaced-word-wrap-text.preferred-width == spaced-no-wrap-text.preferred-width;
 }
 
 /*
