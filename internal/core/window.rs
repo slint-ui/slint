@@ -602,6 +602,10 @@ struct WindowPinnedFields {
     #[pin]
     text_input_focused: Property<bool>,
     #[pin]
+    text_input_type: Property<InputType>,
+    #[pin]
+    text_input_method_hints: Property<InputMethodHints>,
+    #[pin]
     menubar_shortcuts: Property<SharedVector<MenuEntry>>,
     #[pin]
     popups_generation: Property<u32>,
@@ -821,6 +825,14 @@ impl WindowInner {
                 text_input_focused: Property::new_named(
                     false,
                     "i_slint_core::Window::text_input_focused",
+                ),
+                text_input_type: Property::new_named(
+                    Default::default(),
+                    "i_slint_core::Window::text_input_type",
+                ),
+                text_input_method_hints: Property::new_named(
+                    Default::default(),
+                    "i_slint_core::Window::text_input_method_hints",
                 ),
                 menubar_shortcuts: Property::new_named(
                     SharedVector::default(),
@@ -2845,6 +2857,34 @@ impl WindowInner {
         self.pinned_fields.text_input_focused.set(value)
     }
 
+    /// Reads the global property `TextInputInterface.input-type`
+    pub fn text_input_type(&self) -> InputType {
+        self.pinned_fields.as_ref().project_ref().text_input_type.get()
+    }
+
+    /// Reads the global property `TextInputInterface.input-method-hints`
+    pub fn text_input_method_hints(&self) -> InputMethodHints {
+        self.pinned_fields.as_ref().project_ref().text_input_method_hints.get()
+    }
+
+    /// Binds the global properties `TextInputInterface.input-type` and `TextInputInterface.input-method-hints`
+    /// to the values that `input_type` and `hints` read from `item`.
+    pub(crate) fn bind_text_input_type_and_hints(
+        &self,
+        item: &ItemRc,
+        input_type: fn(&ItemRc) -> InputType,
+        hints: fn(&ItemRc) -> InputMethodHints,
+    ) {
+        let weak = item.downgrade();
+        self.pinned_fields.text_input_type.set_binding(move || {
+            weak.upgrade().map_or_else(InputType::default, |item| input_type(&item))
+        });
+        let weak = item.downgrade();
+        self.pinned_fields.text_input_method_hints.set_binding(move || {
+            weak.upgrade().map_or_else(InputMethodHints::default, |item| hints(&item))
+        });
+    }
+
     /// Returns true if the window is visible
     pub fn is_visible(&self) -> bool {
         self.strong_component_ref.borrow().is_some()
@@ -3245,6 +3285,29 @@ pub mod ffi {
             );
             let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
             WindowInner::from_pub(window_adapter.window()).text_input_focused()
+        }
+    }
+
+    /// Returns the `TextInputInterface.input-type` property value.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_get_text_input_type(
+        handle: *const WindowAdapterRcOpaque,
+    ) -> InputType {
+        unsafe {
+            let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
+            WindowInner::from_pub(window_adapter.window()).text_input_type()
+        }
+    }
+
+    /// Returns the `TextInputInterface.input-method-hints` property value.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_get_text_input_method_hints(
+        handle: *const WindowAdapterRcOpaque,
+        hints: &mut InputMethodHints,
+    ) {
+        unsafe {
+            let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
+            *hints = WindowInner::from_pub(window_adapter.window()).text_input_method_hints();
         }
     }
 
