@@ -1,0 +1,31 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// Regression test for #14126: Terminus has only embedded bitmaps.
+// FemtoVG and Vello don't render such glyphs yet.
+
+//ignore: femtovg
+//ignore: vello_cpu
+
+import "../../fonts/Terminus-subset.otf";
+
+export component TestCase inherits Window {
+    width: 64px;
+    height: 64px;
+    background: white;
+    VerticalLayout {
+        alignment: center;
+        Text {
+            text: "Bitmap";
+            font-family: "Bitmap Test";
+            font-size: 16px;
+            color: black;
+        }
+        Text {
+            text: "font";
+            font-family: "Bitmap Test";
+            font-size: 24px;
+            color: black;
+        }
+    }
+}

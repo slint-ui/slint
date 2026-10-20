@@ -578,6 +578,7 @@ static LICENSE_LOCATION_FOR_FILE: LazyLock<Vec<(regex::Regex, LicenseLocation)>>
             ("\\.mjs$", LicenseLocation::Tag(LicenseTagStyle::cpp_style_comment_style())),
             ("\\.mts$", LicenseLocation::Tag(LicenseTagStyle::cpp_style_comment_style())),
             ("\\.hbs$", LicenseLocation::Tag(LicenseTagStyle::html_comment_style())),
+            ("\\.otf$", LicenseLocation::NoLicense),
             ("\\.overlay$", LicenseLocation::Tag(LicenseTagStyle::cpp_style_comment_style())),
             ("\\.pdf$", LicenseLocation::NoLicense),
             ("\\.plist$", LicenseLocation::NoLicense),

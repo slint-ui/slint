@@ -161,6 +161,7 @@ devcode
 devenv
 dfaure
 dgettext
+Dimitar
 directx
 dists
 divp
@@ -190,6 +191,8 @@ Dxgi
 DYLD
 eabi
 eabihf
+EBDT
+EBLC
 Eeprom
 EINVAL
 eiusmod
@@ -277,6 +280,7 @@ globallogic
 Globus
 gltf
 glutin
+glyf
 glyphclusters
 gnueabihf
 goldens
@@ -409,6 +413,7 @@ llms
 llvmpipe
 Lmaterial
 LOADADDR
+loca
 LOWORD
 lpfn
 lpsz
@@ -721,6 +726,7 @@ tonalbutton
 toolkits
 TOPLEVEL
 Torizon
+Toshkov
 toucharea
 toupper
 trunc
@@ -818,5 +824,6 @@ Zbuild
 zephyrproject
 Zeroable
 zeroconf
+Zhekov
 zstd
 தோசை
