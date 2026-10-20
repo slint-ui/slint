@@ -231,6 +231,16 @@ impl CompilerConfiguration {
         self
     }
 
+    /// With [bundled translations](Self::with_bundled_translations), report a compilation error for
+    /// each `@tr()` that lacks a translation in one of the languages.
+    ///
+    /// Use this to catch strings that were added or changed without updating the translations.
+    #[must_use]
+    pub fn with_missing_translations_as_errors(mut self, enable: bool) -> Self {
+        self.overrides.missing_translations_are_errors = Some(enable);
+        self
+    }
+
     /// Unless explicitly specified with the `@tr("context" => ...)`, the default translation context is the component name.
     /// Use this option with [`DefaultTranslationContext::None`] to disable the default translation context.
     ///

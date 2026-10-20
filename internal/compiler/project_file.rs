@@ -693,6 +693,8 @@ pub struct Overrides {
     pub const_scale_factor: Option<f32>,
     #[cfg(feature = "bundle-translations")]
     pub bundled_translations_path: Option<PathBuf>,
+    #[cfg(feature = "bundle-translations")]
+    pub missing_translations_are_errors: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_supported_enum")]
     pub default_translation_context: Option<crate::DefaultTranslationContext>,
     pub debug_info: Option<bool>,
@@ -735,6 +737,8 @@ impl Overrides {
             const_scale_factor,
             #[cfg(feature = "bundle-translations")]
             bundled_translations_path,
+            #[cfg(feature = "bundle-translations")]
+            missing_translations_are_errors,
             default_translation_context,
             debug_info,
             library_name,
@@ -759,6 +763,10 @@ impl Overrides {
         #[cfg(feature = "bundle-translations")]
         if let Some(bundled_translations_path) = bundled_translations_path {
             config.bundled_translations_path = Some(bundled_translations_path.clone());
+        }
+        #[cfg(feature = "bundle-translations")]
+        if let Some(missing_translations_are_errors) = missing_translations_are_errors {
+            config.missing_translations_are_errors = *missing_translations_are_errors;
         }
         if let Some(default_translation_context) = default_translation_context {
             config.default_translation_context = default_translation_context.clone();
@@ -786,6 +794,8 @@ impl Overrides {
             const_scale_factor,
             #[cfg(feature = "bundle-translations")]
             bundled_translations_path,
+            #[cfg(feature = "bundle-translations")]
+            missing_translations_are_errors,
             default_translation_context,
             debug_info,
             library_name,
@@ -813,6 +823,11 @@ impl Overrides {
         replace_if_supplied(&mut self.const_scale_factor, const_scale_factor);
         #[cfg(feature = "bundle-translations")]
         replace_if_supplied(&mut self.bundled_translations_path, bundled_translations_path);
+        #[cfg(feature = "bundle-translations")]
+        replace_if_supplied(
+            &mut self.missing_translations_are_errors,
+            missing_translations_are_errors,
+        );
         replace_if_supplied(&mut self.default_translation_context, default_translation_context);
         replace_if_supplied(&mut self.debug_info, debug_info);
         replace_if_supplied(&mut self.library_name, library_name);
