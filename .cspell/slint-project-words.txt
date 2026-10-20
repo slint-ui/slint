@@ -701,6 +701,7 @@ targetstruct
 Tdefmt
 tempor
 termcolor
+termux
 testdata
 texel
 texels
