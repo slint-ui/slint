@@ -45,6 +45,11 @@ pub fn ident(ident: &str) -> SmolStr {
     new_ident
 }
 
+/// Names a member of a `slint.Component` subclass: appends `_` if `name` is a method of `slint.Component`.
+fn component_member_name(name: SmolStr) -> SmolStr {
+    if matches!(name.as_str(), "show" | "hide" | "run") { format_smolstr!("{name}_") } else { name }
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
 pub struct PyProperty {
     name: SmolStr,
@@ -103,7 +108,7 @@ impl PyComponent {
                 .into_iter()
                 .flat_map(|globals| globals.iter())
                 .map(|glob| Field {
-                    name: glob.name.clone(),
+                    name: component_member_name(glob.name.clone()),
                     ty: Some(PyType { name: glob.name.clone(), optional: false }),
                     default_value: None,
                 }),
@@ -125,7 +130,14 @@ impl From<&llr::PublicComponent> for PyComponent {
     fn from(llr_compo: &llr::PublicComponent) -> Self {
         Self {
             name: ident(&llr_compo.name),
-            properties: llr_compo.public_properties.iter().map(From::from).collect(),
+            properties: llr_compo
+                .public_properties
+                .iter()
+                .map(|p| {
+                    let p = PyProperty::from(p);
+                    PyProperty { name: component_member_name(p.name), ..p }
+                })
+                .collect(),
             aliases: Vec::new(),
         }
     }

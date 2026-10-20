@@ -98,6 +98,15 @@ def _normalize_prop(name: str) -> str:
     return name + "_" if keyword.iskeyword(name) or name == "self" else name
 
 
+_COMPONENT_METHODS = ("show", "hide", "run")
+
+
+def _normalize_component_member(name: str) -> str:
+    # Like `component_member_name` in the Python generator, which names these in the type hints
+    name = _normalize_prop(name)
+    return name + "_" if name in _COMPONENT_METHODS else name
+
+
 def _build_global_class(compdef: native.ComponentDefinition, global_name: str) -> Any:
     properties_and_callbacks = {}
 
@@ -125,7 +134,7 @@ def _build_global_class(compdef: native.ComponentDefinition, global_name: str) -
     for callback_name in compdef.global_callbacks(global_name):
         python_prop = _normalize_prop(callback_name)
         if python_prop in properties_and_callbacks:
-            _logger.warning(f"Duplicated property {prop_name}")
+            _logger.warning(f"Duplicated callback {callback_name}")
             continue
 
         def mk_setter_getter(prop_or_callback_name: str) -> property:
@@ -149,7 +158,7 @@ def _build_global_class(compdef: native.ComponentDefinition, global_name: str) -
     for function_name in compdef.global_functions(global_name):
         python_prop = _normalize_prop(function_name)
         if python_prop in properties_and_callbacks:
-            _logger.warning(f"Duplicated function {prop_name}")
+            _logger.warning(f"Duplicated function {function_name}")
             continue
 
         def mk_getter(function_name: str) -> property:
@@ -201,7 +210,9 @@ def _build_class(
                                 f"Callback '{name}' in global '{global_name}' cannot be used with a callback decorator for an async function, as it doesn't return void"
                             )
                     else:
-                        is_void = compdef.callback_returns_void(name)
+                        is_void = compdef.callback_returns_void(
+                            callback_names.get(name, name)
+                        )
                         if is_void is None:
                             raise AttributeError(
                                 f"Callback '{name}' cannot be used with a callback decorator for an async function, as it is not declared in Slint component"
@@ -224,15 +235,23 @@ def _build_class(
                         callback_info["global_name"], name, mk_callback(self, value)
                     )
                 else:
-                    self.__instance__.set_callback(name, mk_callback(self, value))
+                    self.__instance__.set_callback(
+                        callback_names.get(name, name), mk_callback(self, value)
+                    )
 
         for prop, val in kwargs.items():
+            if prop in _COMPONENT_METHODS:
+                raise TypeError(
+                    f"'{prop}' is a method of slint.Component, use '{prop}_' to set the property"
+                )
             setattr(self, prop, val)
+
+    callback_names = {_normalize_component_member(n): n for n in compdef.callbacks}
 
     properties_and_callbacks: dict[Any, Any] = {"__init__": cls_init}
 
     for prop_name in compdef.properties:
-        python_prop = _normalize_prop(prop_name)
+        python_prop = _normalize_component_member(prop_name)
         if python_prop in properties_and_callbacks:
             _logger.warning(f"Duplicated property {prop_name}")
             continue
@@ -249,9 +268,9 @@ def _build_class(
         properties_and_callbacks[python_prop] = mk_setter_getter(prop_name)
 
     for callback_name in compdef.callbacks:
-        python_prop = _normalize_prop(callback_name)
+        python_prop = _normalize_component_member(callback_name)
         if python_prop in properties_and_callbacks:
-            _logger.warning(f"Duplicated property {prop_name}")
+            _logger.warning(f"Duplicated callback {callback_name}")
             continue
 
         def mk_setter_getter(prop_or_callback_name: str) -> property:
@@ -269,9 +288,9 @@ def _build_class(
         properties_and_callbacks[python_prop] = mk_setter_getter(callback_name)
 
     for function_name in compdef.functions:
-        python_prop = _normalize_prop(function_name)
+        python_prop = _normalize_component_member(function_name)
         if python_prop in properties_and_callbacks:
-            _logger.warning(f"Duplicated function {prop_name}")
+            _logger.warning(f"Duplicated function {function_name}")
             continue
 
         def mk_getter(function_name: str) -> property:
@@ -296,7 +315,9 @@ def _build_class(
 
             return property(global_getter)
 
-        properties_and_callbacks[_normalize_prop(global_name)] = mk_global(global_class)
+        properties_and_callbacks[_normalize_component_member(global_name)] = mk_global(
+            global_class
+        )
 
     return type("SlintClassWrapper", (Component,), properties_and_callbacks)
 
