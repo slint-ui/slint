@@ -339,6 +339,40 @@ fn test_is_same_icon() {
     assert!(!is_same_icon(&icon, &pixels()));
 }
 
+/// Returns the text of a key event in Slint's key encoding, or an empty string if the key has none.
+fn key_text(
+    key: &Key,
+    location: winit::keyboard::KeyLocation,
+    text: Option<&str>,
+    dead_key_as_text: bool,
+) -> SharedString {
+    macro_rules! winit_key_to_char {
+        ($($char:literal # $name:ident # $($shifted:ident)? $(=> $($_muda:ident)? # $($_qt:ident)|* # $($winit:ident $(($pos:ident))?)|* # $($_xkb:ident)|* )? ;)*) => {
+            #[cfg_attr(slint_nightly_test, allow(non_exhaustive_omitted_patterns))]
+            match key {
+                $( $( $(
+                            Key::Named(winit::keyboard::NamedKey::$winit)
+                            $(if location == winit::keyboard::KeyLocation::$pos)?
+                            => $char.into(),
+                )* )? )*
+                Key::Character(str) => str.as_str().into(),
+                Key::Dead(Some(accent)) if dead_key_as_text => accent.to_string().into(),
+                _ => text.unwrap_or_default().into(),
+            }
+        }
+    }
+    i_slint_common::for_each_keys!(winit_key_to_char)
+}
+
+#[test]
+fn test_key_text_dead_key() {
+    use winit::keyboard::KeyLocation;
+    let circumflex = Key::Dead(Some('^'));
+    assert_eq!(key_text(&circumflex, KeyLocation::Standard, None, true), "^");
+    assert_eq!(key_text(&circumflex, KeyLocation::Standard, None, false), "");
+    assert_eq!(key_text(&Key::Dead(None), KeyLocation::Standard, None, true), "");
+}
+
 fn window_is_resizable(
     min_size: Option<corelib::api::LogicalSize>,
     max_size: Option<corelib::api::LogicalSize>,
@@ -507,6 +541,7 @@ pub struct WinitWindowAdapter {
     /// Specifies if the current platform supports native popup
     /// with winit or not
     support_native_popup: Cell<bool>,
+    ime_allowed: Cell<bool>,
     /// Mirrors the transparency the live window was given, so that a property update only
     /// reaches the NSWindow when the value actually changes.
     #[cfg(target_os = "macos")]
@@ -598,6 +633,7 @@ impl WinitWindowAdapter {
             maximized: Cell::default(),
             minimized: Cell::default(),
             fullscreen: Cell::default(),
+            ime_allowed: Cell::default(),
             #[cfg(target_os = "macos")]
             transparent: Cell::default(),
             winit_window_or_none: RefCell::new(WinitWindowOrNone::None(window_attributes.into())),
@@ -1591,31 +1627,14 @@ impl WinitWindowAdapter {
                     key_code
                 };
 
-                fn to_slint_key(event: &winit::event::KeyEvent, key_code: &Key) -> SharedString {
-                    macro_rules! winit_key_to_char {
-                        ($($char:literal # $name:ident # $($shifted:ident)? $(=> $($_muda:ident)? # $($_qt:ident)|* # $($winit:ident $(($pos:ident))?)|* # $($_xkb:ident)|* )? ;)*) => {
-                            #[cfg_attr(slint_nightly_test, allow(non_exhaustive_omitted_patterns))]
-                            match key_code {
-                                $( $( $(
-                                            winit::keyboard::Key::Named(winit::keyboard::NamedKey::$winit)
-                                            $(if event.location == winit::keyboard::KeyLocation::$pos)?
-                                            => $char.into(),
-                                )* )? )*
-                                    winit::keyboard::Key::Character(str) => str.as_str().into(),
-                                _ => {
-                                    if let Some(text) = &event.text {
-                                        text.as_str().into()
-                                    } else {
-                                        "".into()
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    i_slint_common::for_each_keys!(winit_key_to_char)
-                }
+                // #10862
+                let dead_key_as_text = cfg!(not(target_arch = "wasm32")) && !self.ime_allowed.get();
+                let to_slint_key = |key_code: &Key| {
+                    key_text(key_code, event.location, event.text.as_deref(), dead_key_as_text)
+                };
+
                 #[allow(unused_mut)]
-                let mut text = to_slint_key(event, &key_code);
+                let mut text = to_slint_key(&key_code);
 
                 #[cfg(target_os = "windows")]
                 let text_without_modifiers = {
@@ -1628,7 +1647,7 @@ impl WinitWindowAdapter {
                     // The text_without_modifiers also let's us disambiguate between a Ctrl+Alt
                     // combination used to imply AltGr or not.
                     // The latter case should be treated as a shortcut, the former should not.
-                    let text_without_modifiers = to_slint_key(event, &event.key_without_modifiers);
+                    let text_without_modifiers = to_slint_key(&event.key_without_modifiers);
                     // Skip the fallback for dead keys so the accent composes instead of being inserted.
                     if text.is_empty()
                         && !text_without_modifiers.is_empty()
@@ -2653,6 +2672,13 @@ impl WindowAdapterInternal for WinitWindowAdapter {
     }
 
     fn input_method_request(&self, request: corelib::window::InputMethodRequest) {
+        #[cfg(not(target_arch = "wasm32"))]
+        match &request {
+            corelib::window::InputMethodRequest::Enable(_) => self.ime_allowed.set(true),
+            corelib::window::InputMethodRequest::Disable => self.ime_allowed.set(false),
+            _ => {}
+        }
+
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(winit_window) = self.winit_window_or_none.borrow().as_window() {
             let ime_data = |props: &corelib::window::InputMethodProperties| {
