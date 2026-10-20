@@ -1,0 +1,103 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// The mouse cursor and has-hover follow changes under a pointer that doesn't move (#3904, #6309)
+
+export component TestCase inherits Window {
+    width: 500px;
+    height: 200px;
+
+    in-out property <bool> alt-cursor;
+    in-out property <length> moving-x: 200px;
+    in-out property <bool> show-overlay;
+    out property <bool> moving-has-hover: moving.has-hover;
+    out property <int> pointer-events;
+
+    TouchArea {
+        x: 0px;
+        y: 0px;
+        width: 100px;
+        height: 100px;
+        mouse-cursor: root.alt-cursor ? MouseCursor.move : MouseCursor.pointer;
+        pointer-event => {
+            root.pointer-events += 1;
+        }
+    }
+
+    moving := TouchArea {
+        x: root.moving-x;
+        y: 0px;
+        width: 100px;
+        height: 100px;
+        mouse-cursor: help;
+    }
+
+    if show-overlay: TouchArea {
+        x: 0px;
+        y: 0px;
+        width: 100px;
+        height: 100px;
+        mouse-cursor: wait;
+    }
+}
+
+/*
+```rust
+use slint::{platform::{PointerEventButton, WindowEvent}, LogicalPosition};
+use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
+
+let instance = TestCase::new().unwrap();
+let cursor = || slint_testing::access_testing_window(instance.window(), |window| window.mouse_cursor());
+
+// The moving TouchArea leaves the pointer.
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(250.0, 50.0) });
+assert_eq!(cursor(), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Help));
+assert!(instance.get_moving_has_hover());
+instance.set_moving_x(300.);
+slint_testing::mock_elapsed_time(0);
+assert_eq!(cursor(), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Default));
+assert!(!instance.get_moving_has_hover());
+
+// The moving TouchArea comes back under the pointer.
+instance.set_moving_x(200.);
+slint_testing::mock_elapsed_time(0);
+assert_eq!(cursor(), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Help));
+assert!(instance.get_moving_has_hover());
+
+// The moving TouchArea leaves the pointer while it grabs the mouse.
+instance.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(250.0, 50.0), button: PointerEventButton::Left });
+instance.set_moving_x(300.);
+slint_testing::mock_elapsed_time(0);
+instance.window().dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(250.0, 50.0), button: PointerEventButton::Left });
+slint_testing::mock_elapsed_time(0);
+assert_eq!(cursor(), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Default));
+assert!(!instance.get_moving_has_hover());
+instance.set_moving_x(200.);
+slint_testing::mock_elapsed_time(0);
+assert!(instance.get_moving_has_hover());
+
+// The `mouse-cursor` of the hovered TouchArea changes.
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(50.0, 50.0) });
+assert_eq!(cursor(), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Pointer));
+let pointer_events = instance.get_pointer_events();
+instance.set_alt_cursor(true);
+slint_testing::mock_elapsed_time(0);
+assert_eq!(cursor(), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Move));
+// The pointer didn't move over the TouchArea.
+assert_eq!(instance.get_pointer_events(), pointer_events);
+
+// A TouchArea appears above the hovered one, and disappears again.
+instance.set_show_overlay(true);
+slint_testing::mock_elapsed_time(0);
+assert_eq!(cursor(), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Wait));
+instance.set_show_overlay(false);
+slint_testing::mock_elapsed_time(0);
+assert_eq!(cursor(), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Move));
+
+// The pointer left the window.
+instance.window().dispatch_event(WindowEvent::PointerExited);
+instance.set_moving_x(0.);
+slint_testing::mock_elapsed_time(0);
+assert!(!instance.get_moving_has_hover());
+```
+*/
