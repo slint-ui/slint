@@ -24,8 +24,30 @@ export component Example inherits Window {
 </CodeSnippetMD>
 
 A `GroupBox` is a container that groups its children together under a common title.
+Set `checkable` to put a check box in the title, for example to turn a group of settings on or off.
 
 ## Properties
+
+### checkable
+<SlintProperty propName="checkable" typeName="bool" defaultValue="false">
+When true, the title has a check box.
+Unchecking it doesn't disable the children, so bind their `enabled` property to `checked`:
+```slint "checkable: true;"
+import { GroupBox, LineEdit } from "std-widgets.slint";
+export component Example inherits Window {
+    GroupBox {
+        title: "Proxy";
+        checkable: true;
+        LineEdit { enabled: parent.checked; }
+    }
+}
+```
+</SlintProperty>
+
+### checked
+<SlintProperty propName="checked" typeName="bool" defaultValue="true" propertyVisibility="in-out">
+Whether the check box of a checkable group box is checked.
+</SlintProperty>
 
 ### content-padding
 <SlintProperty propName="content-padding" typeName="length" defaultValue="Depends on the style">
@@ -37,8 +59,18 @@ The padding within the layout of the content as a whole. This single value is ap
 When false, the groupbox can't be interacted with
 </SlintProperty>
 
+### has-focus
+<SlintProperty propName="has-focus" typeName="bool" propertyVisibility="out">
+Set to true when the check box of a checkable group box has keyboard focus.
+</SlintProperty>
+
 ### title
 <SlintProperty propName="title" typeName="string">
 A text written as the title of the group box.
 </SlintProperty>
+
+## Callbacks
+
+### toggled()
+The user checked or unchecked the check box of a checkable group box.
 

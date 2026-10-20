@@ -4,6 +4,7 @@
 // cSpell: ignore qobject
 use i_slint_core::cursor::MouseCursorInner;
 use i_slint_core::input::{FocusEventResult, InternalKeyEvent};
+use i_slint_core::platform::PointerEventButton;
 
 use super::*;
 
@@ -13,11 +14,17 @@ use super::*;
 pub struct NativeGroupBox {
     pub enabled: Property<bool>,
     pub title: Property<SharedString>,
+    pub checkable: Property<bool>,
+    pub checked: Property<bool>,
+    pub has_focus: Property<bool>,
     pub cached_rendering_data: CachedRenderingData,
     pub native_padding_left: Property<LogicalLength>,
     pub native_padding_right: Property<LogicalLength>,
     pub native_padding_top: Property<LogicalLength>,
     pub native_padding_bottom: Property<LogicalLength>,
+    pub clicked: Callback<VoidArg>,
+    pressed: Property<bool>,
+    sunken: Property<bool>,
     widget_ptr: std::cell::Cell<SlintTypeErasedWidgetPtr>,
     animation_tracker: Property<i32>,
 }
@@ -27,11 +34,12 @@ pub struct NativeGroupBox {
 #[pin]
 struct GroupBoxData {
     title: Property<SharedString>,
+    checkable: Property<bool>,
     paddings: Property<qttypes::QMargins>,
 }
 
 cpp! {{
-    QStyleOptionGroupBox create_group_box_option(QString title) {
+    QStyleOptionGroupBox create_group_box_option(QString title, bool checkable) {
         QStyleOptionGroupBox option;
         option.text = title;
         option.lineWidth = 1;
@@ -40,22 +48,28 @@ cpp! {{
         if (!title.isEmpty()) {
             option.subControls |= QStyle::SC_GroupBoxLabel;
         }
-        option.textColor = QColor(qApp->style()->styleHint(
-            QStyle::SH_GroupBox_TextLabelColor, &option));
-
+        if (checkable) {
+            option.subControls |= QStyle::SC_GroupBoxCheckBox;
+        }
         return option;
     }
 }}
 
-fn minimum_group_box_size(title: qttypes::QString) -> qttypes::QSize {
-    cpp!(unsafe [title as "QString"] -> qttypes::QSize as "QSize" {
+fn minimum_group_box_size(title: qttypes::QString, checkable: bool) -> qttypes::QSize {
+    cpp!(unsafe [title as "QString", checkable as "bool"] -> qttypes::QSize as "QSize" {
         ensure_initialized();
 
-        QStyleOptionGroupBox option = create_group_box_option(title);
+        QStyleOptionGroupBox option = create_group_box_option(title, checkable);
 
+        // Like QGroupBox::minimumSizeHint()
         QFontMetrics metrics = option.fontMetrics;
         int baseWidth = metrics.horizontalAdvance(title) + metrics.horizontalAdvance(QLatin1Char(' '));
         int baseHeight = metrics.height();
+        if (checkable) {
+            baseWidth += qApp->style()->pixelMetric(QStyle::PM_IndicatorWidth, &option);
+            baseWidth += qApp->style()->pixelMetric(QStyle::PM_CheckBoxLabelSpacing, &option);
+            baseHeight = qMax(baseHeight, qApp->style()->pixelMetric(QStyle::PM_IndicatorHeight, &option));
+        }
 
         return qApp->style()->sizeFromContents(QStyle::CT_GroupBox, &option, QSize(baseWidth, baseHeight), nullptr);
     })
@@ -75,6 +89,10 @@ impl Item for NativeGroupBox {
             Self::FIELD_OFFSETS.title().apply_pin(self),
             GroupBoxData::FIELD_OFFSETS.title().apply_pin(shared_data.as_ref()),
         );
+        Property::link_two_way(
+            Self::FIELD_OFFSETS.checkable().apply_pin(self),
+            GroupBoxData::FIELD_OFFSETS.checkable().apply_pin(shared_data.as_ref()),
+        );
 
         shared_data.paddings.set_binding({
             let shared_data_weak = pin_weak::rc::PinWeak::downgrade(shared_data.clone());
@@ -82,12 +100,14 @@ impl Item for NativeGroupBox {
                 let shared_data = shared_data_weak.upgrade().unwrap();
 
                 let text: qttypes::QString = GroupBoxData::FIELD_OFFSETS.title().apply_pin(shared_data.as_ref()).get().as_str().into();
+                let checkable = GroupBoxData::FIELD_OFFSETS.checkable().apply_pin(shared_data.as_ref()).get();
 
                 cpp!(unsafe [
-                    text as "QString"
+                    text as "QString",
+                    checkable as "bool"
                 ] -> qttypes::QMargins as "QMargins" {
                     ensure_initialized();
-                    QStyleOptionGroupBox option = create_group_box_option(text);
+                    QStyleOptionGroupBox option = create_group_box_option(text, checkable);
 
                     // Just some size big enough to be sure that the frame fits in it
                     option.rect = QRect(0, 0, 10000, 10000);
@@ -156,7 +176,7 @@ impl Item for NativeGroupBox {
     ) -> LayoutInfo {
         let text: qttypes::QString = self.title().as_str().into();
 
-        let size = minimum_group_box_size(text);
+        let size = minimum_group_box_size(text, self.checkable());
 
         let min = match orientation {
             Orientation::Horizontal => size.width as f32,
@@ -177,12 +197,56 @@ impl Item for NativeGroupBox {
 
     fn input_event(
         self: Pin<&Self>,
-        _: &MouseEvent,
+        event: &MouseEvent,
         _window_adapter: &Rc<dyn WindowAdapter>,
-        _self_rc: &i_slint_core::items::ItemRc,
+        self_rc: &i_slint_core::items::ItemRc,
         _: &mut MouseCursorInner,
     ) -> InputEventResult {
-        InputEventResult::EventIgnored
+        let pressed = Self::FIELD_OFFSETS.pressed().apply_pin(self);
+        let sunken = Self::FIELD_OFFSETS.sunken().apply_pin(self);
+        if !self.checkable() || !self.enabled() {
+            pressed.set(false);
+            sunken.set(false);
+            return InputEventResult::EventIgnored;
+        }
+        let on_check_box = || {
+            let Some(pos) = event.position() else { return false };
+            let size: qttypes::QSize = get_size!(self_rc);
+            let pos = qttypes::QPoint { x: pos.x as _, y: pos.y as _ };
+            let text: qttypes::QString = self.title().as_str().into();
+            cpp!(unsafe [size as "QSize", pos as "QPoint", text as "QString"] -> bool as "bool" {
+                QStyleOptionGroupBox option = create_group_box_option(text, true);
+                option.rect = QRect(QPoint(), size);
+                auto control = qApp->style()->hitTestComplexControl(QStyle::CC_GroupBox, &option, pos);
+                // QGroupBox also toggles with a click on the title
+                return control == QStyle::SC_GroupBoxCheckBox || control == QStyle::SC_GroupBoxLabel;
+            })
+        };
+        match event {
+            MouseEvent::Pressed { button: PointerEventButton::Left, .. } if on_check_box() => {
+                pressed.set(true);
+                sunken.set(true);
+                InputEventResult::GrabMouse
+            }
+            MouseEvent::Moved { .. } if pressed.get() => {
+                sunken.set(on_check_box());
+                InputEventResult::GrabMouse
+            }
+            MouseEvent::Released { button: PointerEventButton::Left, .. } if pressed.get() => {
+                pressed.set(false);
+                sunken.set(false);
+                if on_check_box() {
+                    Self::FIELD_OFFSETS.clicked().apply_pin(self).call(&());
+                }
+                InputEventResult::EventAccepted
+            }
+            MouseEvent::Exit => {
+                pressed.set(false);
+                sunken.set(false);
+                InputEventResult::EventIgnored
+            }
+            _ => InputEventResult::EventIgnored,
+        }
     }
 
     fn capture_key_event(
@@ -216,12 +280,20 @@ impl Item for NativeGroupBox {
         let text: qttypes::QString =
             this.title().as_str().into();
         let enabled = this.enabled();
+        let checkable = this.checkable();
+        let checked = this.checked();
+        let has_focus = this.has_focus();
+        let sunken = Self::FIELD_OFFSETS.sunken().apply_pin(this).get();
 
         cpp!(unsafe [
             painter as "QPainterPtr*",
             widget as "QWidget*",
             text as "QString",
             enabled as "bool",
+            checkable as "bool",
+            checked as "bool",
+            has_focus as "bool",
+            sunken as "bool",
             size as "QSize",
             initial_state as "int"
         ] {
@@ -230,7 +302,7 @@ impl Item for NativeGroupBox {
                 // https://github.com/qt/qtbase/blob/5be45ff6a6e157d45b0010a4f09d3a11e62fddce/src/widgets/styles/qfusionstyle.cpp#L441
                 groupbox->setTitle(text);
             }
-            QStyleOptionGroupBox option;
+            QStyleOptionGroupBox option = create_group_box_option(text, checkable);
             option.styleObject = widget;
             option.state |= QStyle::State(initial_state);
             if (enabled) {
@@ -238,14 +310,17 @@ impl Item for NativeGroupBox {
             } else {
                 option.palette.setCurrentColorGroup(QPalette::Disabled);
             }
-            option.rect = QRect(QPoint(), size);
-            option.text = text;
-            option.lineWidth = 1;
-            option.midLineWidth = 0;
-            option.subControls = QStyle::SC_GroupBoxFrame;
-            if (!text.isEmpty()) {
-                option.subControls |= QStyle::SC_GroupBoxLabel;
+            if (checkable) {
+                option.state |= checked ? QStyle::State_On : QStyle::State_Off;
+                if (has_focus) {
+                    option.state |= QStyle::State_HasFocus;
+                }
+                if (sunken) {
+                    option.state |= QStyle::State_Sunken;
+                    option.activeSubControls = QStyle::SC_GroupBoxCheckBox;
+                }
             }
+            option.rect = QRect(QPoint(), size);
             option.textColor = QColor(qApp->style()->styleHint(
                 QStyle::SH_GroupBox_TextLabelColor, &option));
             qApp->style()->drawComplexControl(QStyle::CC_GroupBox, &option, painter->get(), widget);
