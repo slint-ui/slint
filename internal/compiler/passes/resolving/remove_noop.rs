@@ -45,7 +45,7 @@ pub fn warn_discarded(
 }
 
 /// A discarded code block or conditional warns about its own values
-fn warns_about_own_values(expression: &Expression) -> bool {
+pub fn warns_about_own_values(expression: &Expression) -> bool {
     matches!(expression, Expression::CodeBlock(_) | Expression::Condition { .. })
 }
 
@@ -54,7 +54,7 @@ fn warns_about_own_values(expression: &Expression) -> bool {
 /// is without side effects.
 /// It is only guaranteed that if this function returns `true`, the expression definitely does not
 /// contain side effects.
-fn without_side_effects(expression: &Expression) -> bool {
+pub fn without_side_effects(expression: &Expression) -> bool {
     match expression {
         Expression::Condition { condition, true_expr, false_expr, .. } => {
             without_side_effects(condition)
