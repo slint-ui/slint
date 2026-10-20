@@ -92,6 +92,7 @@ component TableViewRow inherits Rectangle {
     in property <bool> even;
 
     callback clicked <=> touch-area.clicked;
+    callback double-clicked <=> touch-area.double-clicked;
     callback pointer-event(event: PointerEvent, position: Point);
 
     min-width: layout.min-width;
@@ -148,6 +149,7 @@ export component StandardTableView {
     callback sort-ascending(column: int);
     callback sort-descending(column: int);
     callback row-pointer-event(row: int, event: PointerEvent, position: Point);
+    callback row-double-clicked(row: int);
     callback current-row-changed(current-row: int);
     @shadowable callback scrolled <=> scroll-view.scrolled;
 
@@ -250,6 +252,10 @@ export component StandardTableView {
                 clicked => {
                     root.focus();
                     root.set-current-row(idx);
+                }
+
+                double-clicked => {
+                    root.row-double-clicked(idx);
                 }
 
                 for cell[index] in row : TableViewCell {

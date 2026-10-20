@@ -4,10 +4,14 @@
 import { StandardTableView } from "std-widgets.slint";
 
 export component TestCase inherits Rectangle {
+    width: 500px;
+    height: 300px;
+
     callback set-current-row(int);
 
     out property <int> row-count: list.rows.length;
     out property <int> callback-current-row: -1;
+    out property <int> double-clicked-row: -1;
 
     in-out property<[[StandardListViewItem]]> rows: [
         [{ text: "Item 1" }, { text: "Description"} ],
@@ -17,6 +21,8 @@ export component TestCase inherits Rectangle {
     in-out property <int> current-row <=> list.current-row;
 
     list := StandardTableView {
+        width: 100%;
+        height: 100%;
         rows: rows;
 
         columns: [
@@ -26,6 +32,10 @@ export component TestCase inherits Rectangle {
 
         current-row-changed(index) => {
             callback-current-row = index;
+        }
+
+        row-double-clicked(index) => {
+            double-clicked-row = index;
         }
     }
 
@@ -45,5 +55,15 @@ assert_eq!(instance.get_callback_current_row(), -1);
 instance.invoke_set_current_row(1);
 assert_eq!(instance.get_callback_current_row(), 1);
 assert_eq!(instance.get_current_row(), 1);
+
+// Row heights differ between styles, so the row under y = 50 does too.
+instance.set_current_row(-1);
+slint_testing::send_mouse_click(&instance, 50., 50.);
+let clicked_row = instance.get_current_row();
+assert!(clicked_row >= 0);
+assert_eq!(instance.get_double_clicked_row(), -1);
+slint_testing::mock_elapsed_time(50);
+slint_testing::send_mouse_click(&instance, 50., 50.);
+assert_eq!(instance.get_double_clicked_row(), clicked_row);
 ```
 */
