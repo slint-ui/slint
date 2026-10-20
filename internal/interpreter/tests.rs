@@ -693,8 +693,9 @@ fn platform_debug_handler_is_fallback() {
     "#;
     let mut compiler = Compiler::default();
     compiler.set_style("fluent".into());
-    let result =
-        i_slint_compiler::poll_ready(compiler.build_from_source(code.into(), Default::default()));
+    let result = i_slint_compiler::poll_ready(
+        compiler.build_from_source(code.into(), std::path::PathBuf::from("test.slint")),
+    );
     assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
     let definition = result.component("MainWindow").unwrap();
     let instance = definition.create().unwrap();
@@ -704,7 +705,7 @@ fn platform_debug_handler_is_fallback() {
             instance.window(),
             |w: &i_slint_backend_testing::TestingWindow| w.take_debug_log(),
         ),
-        ["from component"]
+        ["test.slint:3:23: from component"]
     );
 }
 

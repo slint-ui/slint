@@ -2007,13 +2007,13 @@ fn grid_repeater_cache_access(
 
 /// The location of a builtin function call in the .slint source, which the log
 /// messages it emits borrow through [`LogLocation::get`].
-struct LogLocation<'a> {
-    path: alloc::borrow::Cow<'a, str>,
+struct LogLocation {
+    path: String,
     line: usize,
     column: usize,
 }
 
-impl LogLocation<'_> {
+impl LogLocation {
     fn get(&self) -> i_slint_core::debug_log::LogMessageLocation<'_> {
         i_slint_core::debug_log::LogMessageLocation {
             path: &self.path,
@@ -2024,15 +2024,8 @@ impl LogLocation<'_> {
 }
 
 #[cfg(feature = "std")]
-fn log_message_location(source_location: &Option<SourceLocation>) -> Option<LogLocation<'_>> {
-    let location = source_location.as_ref()?;
-    let source_file = location.source_file.as_ref()?;
-    let (line, column) = source_file
-        .line_column(location.span.offset, i_slint_compiler::diagnostics::ByteFormat::Utf8);
-    let path = match source_file.path() {
-        SourcePath::File(path) => path.to_string_lossy(),
-        path => path.to_string().into(),
-    };
+fn log_message_location(source_location: &Option<SourceLocation>) -> Option<LogLocation> {
+    let (path, line, column) = source_location.as_ref()?.path_line_column()?;
     Some(LogLocation { path, line, column })
 }
 
@@ -2192,7 +2185,7 @@ fn call_builtin_function(
     let log_location = || log_message_location(source_location);
     // A unit compiled elsewhere has no source locations
     #[cfg(not(feature = "std"))]
-    let log_location = || None::<LogLocation<'static>>;
+    let log_location = || None::<LogLocation>;
     let to_string = |ctx: &mut EvalContext, e: &Expression| -> SharedString {
         eval_expression(ctx, e).try_into().unwrap_or_default()
     };
