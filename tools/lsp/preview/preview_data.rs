@@ -290,13 +290,24 @@ pub fn set_json_preview_data(
     if result.is_empty() { Err(vec!["No property set".to_string()]) } else { Ok(result) }
 }
 
+/// Sets the values of `data` on `component_instance`, for example after a recompilation.
+///
+/// Drops the entries that can't be set anymore, such as removed properties.
+pub fn reapply_preview_data(component_instance: &ComponentInstance, data: &mut PreviewDataMap) {
+    data.retain(|key, value| {
+        value.value.clone().is_some_and(|v| {
+            set_preview_data(component_instance, &key.container, &key.property_name, v).is_ok()
+        })
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     use crate::{
         editor_preview::test::{main_test_file_name, test_file_name},
-        preview::test::interpret_test_with_sources,
+        preview::test::{interpret_test_with_sources, reinterpret_test_with_sources},
     };
 
     use std::collections::HashMap;
@@ -555,6 +566,74 @@ mod tests {
                     value: Some(slint_interpreter::Value::Number(128.0))
                 }
             )
+        );
+    }
+
+    #[test]
+    fn test_reapply_preview_data() {
+        let source = |default: &str| {
+            HashMap::from([(
+                main_test_file_name(),
+                format!(
+                    r#"
+                    export global G {{
+                        in-out property <int> global-value: 1;
+                    }}
+                    export component MainComponent {{
+                        in-out property <int> counter: {default};
+                        in-out property <int> other: 10;
+                    }}
+                "#
+                ),
+            )])
+        };
+
+        let component_instance = interpret_test_with_sources("fluent", source("42"));
+        let mut user_data = set_json_preview_data(
+            &component_instance,
+            PropertyContainer::Main,
+            Some("counter".into()),
+            serde_json::json!(5),
+        )
+        .unwrap();
+        user_data.append(
+            &mut set_json_preview_data(
+                &component_instance,
+                PropertyContainer::Global("G".into()),
+                Some("global-value".into()),
+                serde_json::json!(7),
+            )
+            .unwrap(),
+        );
+        user_data.insert(
+            PreviewDataKey { container: PropertyContainer::Main, property_name: "removed".into() },
+            PreviewData {
+                ty: i_slint_compiler::langtype::Type::Int32,
+                visibility: i_slint_compiler::native_class::PropertyVisibility::InOut,
+                value: Some(slint_interpreter::Value::Number(3.0)),
+            },
+        );
+        // Not set by the user, so it's not kept across recompilations.
+        component_instance.set_property("other", slint_interpreter::Value::Number(11.0)).unwrap();
+
+        let component_instance = reinterpret_test_with_sources("fluent", source("50"));
+        reapply_preview_data(&component_instance, &mut user_data);
+
+        assert_eq!(
+            component_instance.get_property("counter").unwrap(),
+            slint_interpreter::Value::Number(5.0)
+        );
+        assert_eq!(
+            component_instance.get_global_property("G", "global-value").unwrap(),
+            slint_interpreter::Value::Number(7.0)
+        );
+        assert_eq!(
+            component_instance.get_property("other").unwrap(),
+            slint_interpreter::Value::Number(10.0)
+        );
+        assert_eq!(
+            user_data.keys().map(|k| k.property_name.as_str()).collect::<Vec<_>>(),
+            ["counter", "global-value"]
         );
     }
 }
