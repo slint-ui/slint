@@ -195,7 +195,7 @@ pub fn embed_glyphs(
             let font = family
                 .as_ref()
                 .and_then(|family| {
-                    collection.first_match([fontique::QueryFamily::from(family.as_str())])
+                    collection.first_match([sharedfontique::query_family(family.as_str())])
                 })
                 .or_else(|| {
                     let fallback = collection.first_match(

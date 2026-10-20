@@ -133,7 +133,7 @@ impl FontRequest {
         query.set_families(
             self.family
                 .as_ref()
-                .map(|family| fontique::QueryFamily::from(family.as_str()))
+                .map(|family| sharedfontique::query_family(family.as_str()))
                 .into_iter()
                 .chain(
                     sharedfontique::FALLBACK_FAMILIES
