@@ -1,0 +1,75 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// Holding a SpinBox button steps repeatedly. (#3052)
+
+import { SpinBox } from "std-widgets.slint";
+export component TestCase inherits Window {
+    width: 200px;
+    height: 100px;
+    box := SpinBox {
+        width: 200px;
+        value: 50;
+    }
+
+    in-out property value <=> box.value;
+}
+
+/*
+```rust
+use slint::{LogicalPosition, platform::WindowEvent, platform::PointerEventButton};
+
+let instance = TestCase::new().unwrap();
+
+// The first button of the style, or the up button of Qt's native spin box.
+let (position, native) = match slint_testing::ElementHandle::find_by_element_type_name(&instance, "SpinBoxButton").next() {
+    Some(button) => {
+        let (pos, size) = (button.absolute_position(), button.size());
+        (LogicalPosition::new(pos.x + size.width / 2., pos.y + size.height / 2.), false)
+    }
+    None => {
+        let native = slint_testing::ElementHandle::find_by_element_type_name(&instance, "NativeSpinBox").next().unwrap();
+        let (pos, size) = (native.absolute_position(), native.size());
+        (LogicalPosition::new(pos.x + size.width - 4., pos.y + 4.), true)
+    }
+};
+let steps = || (instance.get_value() - 50).abs();
+
+instance.window().dispatch_event(WindowEvent::PointerMoved { position });
+instance.window().dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+assert_eq!(steps(), 1);
+slint_testing::mock_elapsed_time(400);
+assert_eq!(steps(), 1);
+slint_testing::mock_elapsed_time(200);
+assert_eq!(steps(), 2);
+for _ in 0..20 {
+    slint_testing::mock_elapsed_time(50);
+}
+let held_steps = steps();
+assert!(held_steps > 3, "{held_steps}");
+
+// Sliding off the held button stops the repeat.
+// Sliding back on resumes it after the initial delay, except in Qt, which doesn't resume.
+let outside = LogicalPosition::new(position.x, 90.);
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: outside });
+slint_testing::mock_elapsed_time(1000);
+assert_eq!(steps(), held_steps);
+instance.window().dispatch_event(WindowEvent::PointerMoved { position });
+slint_testing::mock_elapsed_time(400);
+assert_eq!(steps(), held_steps);
+slint_testing::mock_elapsed_time(200);
+let held_steps = if native { held_steps } else { held_steps + 1 };
+assert_eq!(steps(), held_steps);
+
+// The release doesn't step
+instance.window().dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+slint_testing::mock_elapsed_time(1000);
+assert_eq!(steps(), held_steps);
+
+// A click steps once
+instance.window().dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+instance.window().dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+slint_testing::mock_elapsed_time(1000);
+assert_eq!(steps(), held_steps + 1);
+```
+*/
