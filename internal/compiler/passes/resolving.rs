@@ -2260,6 +2260,13 @@ impl Expression {
             OperatorClass::ArithmeticOp => Self::from_expression_node(rhs_n.clone(), ctx),
         };
 
+        let percent_result = ctx.expected_type == Type::Percent
+            && matches!(
+                (op, lhs.ty(), rhs.ty()),
+                ('*' | '/', Type::Percent, Type::Float32 | Type::Int32)
+                    | ('*', Type::Float32 | Type::Int32, Type::Percent)
+            );
+
         // The conversion target for each operand; `None` keeps the operand as-is.
         // Convert both operands at a single construction site below: in unoptimized
         // builds, every `Expression::BinaryExpression { .. }` construction gets its
@@ -2267,6 +2274,10 @@ impl Expression {
         // the recursion over nested expressions, where large stack frames make
         // deeply nested expressions overflow the stack.
         let (lhs_target, rhs_target) = match op_class {
+            OperatorClass::ArithmeticOp if percent_result => (
+                (lhs.ty() != Type::Percent).then_some(Type::Float32),
+                (rhs.ty() != Type::Percent).then_some(Type::Float32),
+            ),
             OperatorClass::ComparisonOp => {
                 let ty =
                     Self::common_target_type_for_type_list([lhs.ty(), rhs.ty()].iter().cloned());
@@ -2322,11 +2333,16 @@ impl Expression {
             }
             None => rhs,
         };
-        Expression::BinaryExpression {
+        let expression = Expression::BinaryExpression {
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
             op,
             source_location: operator,
+        };
+        if percent_result {
+            Expression::Cast { from: Box::new(expression), to: Type::Percent }
+        } else {
+            expression
         }
     }
 
