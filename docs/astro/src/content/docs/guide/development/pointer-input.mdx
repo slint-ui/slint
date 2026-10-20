@@ -1,0 +1,112 @@
+---
+title: Pointer and Touch Input
+description: How mouse and touch events reach elements such as TouchArea, Flickable, and SwipeGestureHandler.
+---
+
+import Link from '@slint/common-files/src/components/Link.astro';
+
+Mouse, touch, and pen input reach your UI as pointer events: presses, moves, releases, and scroll wheel events.
+Elements such as <Link type="TouchArea" />, <Link type="Flickable" />, and [`SwipeGestureHandler`](/reference/gestures/swipegesturehandler/) handle them,
+and so do the widgets built on top of them, like `Button` or `ScrollView`.
+Elements that only draw, such as `Rectangle`, `Text`, or `Image`, don't handle pointer events.
+
+Keyboard input follows different rules: see [Focus Handling](/guide/development/focus/).
+
+## How an Event Finds Its Element
+
+Slint delivers a pointer event to the elements under the pointer, starting with the topmost one:
+
+- A child is on top of its parent, so it gets the event before its parent.
+- Among siblings, a later one is on top of an earlier one, so it gets the event first.
+  A sibling with a higher `z` is on top regardless of the declaration order.
+- The first element that accepts the event stops the delivery.
+  The siblings below it don't see that event, and its parents don't handle it.
+  A parent `TouchArea` still updates `has-hover`, `mouse-x`, and `mouse-y`.
+- A child that lies outside of its parent's geometry still gets events,
+  unless the parent clips its children with `clip: true`, like a `Flickable` does.
+
+An enabled `TouchArea` accepts presses and moves.
+Set `enabled: false` on a `TouchArea` to let the events through to the elements below it.
+
+In the following example, the `TouchArea` of the overlay covers the button,
+so clicking the button increments `overlay-clicks` instead of `button-clicks`:
+
+```slint
+import { Button } from "std-widgets.slint";
+
+export component Example inherits Window {
+    width: 200px;
+    height: 100px;
+    in-out property <int> button-clicks;
+    in-out property <int> overlay-clicks;
+
+    Button {
+        text: "Click me";
+        clicked => { root.button-clicks += 1; }
+    }
+
+    // Declared after the button, so it's on top of it.
+    TouchArea {
+        clicked => { root.overlay-clicks += 1; }
+    }
+}
+```
+
+## Pressing Grabs the Pointer
+
+When a `TouchArea` accepts a press, it grabs the pointer.
+All following moves and the release go to that `TouchArea`, even when the pointer leaves its area.
+For the left button, `pressed` stays `true` until the release or until the press is canceled.
+`clicked` is only invoked when the left button is released inside the `TouchArea`.
+
+## Scrolling and Swiping
+
+A `Flickable` or a `SwipeGestureHandler` only sees the events that are delivered to it or to its children.
+Put the content you want to scroll or swipe *inside* of it, not next to it:
+a sibling on top of it that accepts an event hides that event from it.
+
+```slint
+export component Example inherits Window {
+    width: 300px;
+    height: 200px;
+    in-out property <int> page;
+
+    SwipeGestureHandler {
+        handle-swipe-left: root.page < 1;
+        handle-swipe-right: root.page > 0;
+        swiped => {
+            if self.current-position.x < self.pressed-position.x {
+                root.page = min(root.page + 1, 1);
+            } else {
+                root.page = max(root.page - 1, 0);
+            }
+        }
+
+        // The pages are children of the SwipeGestureHandler,
+        // so it sees the events even when they start on the TouchArea.
+        HorizontalLayout {
+            x: -root.page * root.width;
+            width: 2 * root.width;
+            Rectangle {
+                background: lightblue;
+                TouchArea { }
+            }
+            Rectangle {
+                background: lightgreen;
+            }
+        }
+    }
+}
+```
+
+A `Flickable` or `SwipeGestureHandler` checks events before its children do.
+It holds a press back for a short time to tell a tap from a scroll or swipe.
+If the pointer moves far enough in that time, it scrolls or swipes, and its children never see the press.
+If it starts scrolling or swiping later, a child that got the press, such as a `Button`,
+receives an exit event and its `pressed` state resets.
+The <Link type="Flickable" /> reference describes the exact rules.
+
+A scroll wheel event goes to the `TouchArea` under the pointer first,
+unless an enclosing `Flickable` is still handling earlier wheel events.
+If its `scroll-event` callback returns `reject`, which is the default,
+the event continues to the elements below, such as an enclosing `Flickable`.
