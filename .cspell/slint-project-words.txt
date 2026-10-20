@@ -514,6 +514,7 @@ PCLK
 pdoc
 peniko
 picotool
+pipefail
 pixabay
 pixelcolor
 pkgs

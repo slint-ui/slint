@@ -171,3 +171,63 @@ Open `build-ios/*.xcodeproj` in Xcode to build, deploy, and debug the app.
 </Tabs>
 
 <Image src={iosScreenshot} style={{width: "500px"}} alt="Screenshot Slint Template running in iOS Simulator"  />
+
+## Build With Xcode Cloud
+
+[Xcode Cloud](https://developer.apple.com/xcode-cloud/) builds, signs, and uploads your app to TestFlight and the App Store.
+It expects an Xcode project, but you don't have to check in the one that XcodeGen generates.
+Generate it once locally to set up Xcode Cloud, and let Xcode Cloud regenerate it on every build.
+These steps build on the XcodeGen setup from the Rust instructions above.
+
+1. In `project.yml`, add `scheme: {}` to your app target, so that XcodeGen generates a shared scheme.
+   Xcode Cloud only sees shared schemes.
+   Also select automatic signing with your team.
+   App Store Connect rejects builds without an app icon,
+   so add an `Assets.xcassets` catalog with an `AppIcon` set to the sources, and select it:
+
+```yml
+targets:
+  MyApp:
+    type: application
+    platform: iOS
+    scheme: {}
+    sources:
+      - Assets.xcassets
+    settings:
+      base:
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: <your team id>
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+```
+
+2. Create a `ci_scripts` directory next to `project.yml`, and add a `ci_post_clone.sh` script to it.
+   Xcode Cloud runs this script after it clones your repository.
+   It installs XcodeGen and Rust with the iOS targets, then generates the Xcode project:
+
+```sh
+#!/usr/bin/env bash
+set -euo pipefail
+
+brew install xcodegen
+
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
+    sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path
+export PATH="$HOME/.cargo/bin:$PATH"
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+
+cd "$CI_PRIMARY_REPOSITORY_PATH"
+xcodegen generate --spec project.yml
+```
+
+Xcode Cloud runs the script from the `ci_scripts` directory, so use `CI_PRIMARY_REPOSITORY_PATH` to reach the repository root.
+Adjust the path if `project.yml` isn't at the root.
+
+3. Make the script executable with `chmod +x ci_scripts/ci_post_clone.sh`.
+
+4. Add the generated `.xcodeproj` to `.gitignore`, and commit `project.yml` and the script.
+
+5. Run `xcodegen` locally, open the generated project in Xcode, and create a workflow with **Product > Xcode Cloud > Create Workflow**.
+   Follow [Apple's instructions](https://developer.apple.com/documentation/xcode/setting-up-your-project-to-use-xcode-cloud) to connect your repository.
+
+For a complete example, see the Slint Viewer iOS app's [`ios-project.yml`](https://github.com/slint-ui/slint/blob/master/tools/viewer/ios-project.yml) and [`ci_post_clone.sh`](https://github.com/slint-ui/slint/blob/master/tools/viewer/ci_scripts/ci_post_clone.sh).
+The [macOS packaging guide](/guide/platforms/desktop/packaging/macos/#important-xcode-cloud-information) sets up Xcode Cloud the same way for macOS apps.
