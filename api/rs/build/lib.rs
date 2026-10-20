@@ -475,7 +475,9 @@ pub fn compile_with_config(
     let paths_dependencies =
         compile_resolved(input, input_files, &absolute_rust_output_file_path, config)?;
 
-    for path_dependency in paths_dependencies {
+    // Cargo reruns the build script on every build while a `rerun-if-changed` path is missing,
+    // such as a `slint-project.json` that doesn't exist.
+    for path_dependency in paths_dependencies.iter().filter(|path| path.exists()) {
         println!("cargo:rerun-if-changed={}", path_dependency.display());
     }
 
