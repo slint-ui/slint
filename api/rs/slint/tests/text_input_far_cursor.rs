@@ -34,6 +34,7 @@ slint::slint! {
                 height: self.preferred-height;
                 font-family: root.family;
                 font-size: 20px;
+                single-line: false;
                 color: white;
             }
         }
