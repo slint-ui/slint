@@ -590,7 +590,11 @@ impl MudaAdapter {
     }
 
     #[cfg(target_os = "macos")]
-    pub fn setup_default_menu_bar() -> Result<Self, i_slint_core::api::PlatformError> {
+    pub fn setup_default_menu_bar(
+        proxy: &winit::event_loop::EventLoopProxy,
+        event_queue: &Arc<Mutex<VecDeque<CustomEvent>>>,
+    ) -> Result<Self, i_slint_core::api::PlatformError> {
+        install_event_handler_if_necessary(proxy, event_queue);
         let menu_bar = muda::Menu::new();
         create_app_menu(&menu_bar, &[], |_, _| unreachable!())?;
         menu_bar.init_for_nsapp();
@@ -814,6 +818,10 @@ fn install_event_handler_if_necessary(
     }
 }
 
+/// The id of the "Quit" item in the default macOS application menu.
+#[cfg(target_os = "macos")]
+pub const QUIT_MENU_ITEM_ID: &str = "slint-quit";
+
 /// Inserts the macOS application menu as the first item of `menu_bar`.
 /// Entries in `role_entries` replace the default items,
 /// and `menu_item` creates the native item for such an entry.
@@ -849,7 +857,17 @@ fn create_app_menu(
     items.push(Box::new(PredefinedMenuItem::separator()));
     items.push(match entry(MenuItemRole::Quit) {
         Some(quit) => Box::new(menu_item(quit, command_key("q"))),
-        None => Box::new(PredefinedMenuItem::quit(None)),
+        // muda's predefined "Quit" item calls `-[NSApplication terminate:]`,
+        // which ends the process without returning from the event loop.
+        None => Box::new(muda::MenuItem::with_id(
+            QUIT_MENU_ITEM_ID,
+            PredefinedMenuItem::quit(None).text(),
+            true,
+            Some(muda::accelerator::Accelerator::new(
+                Modifiers::META,
+                muda::accelerator::Code::KeyQ,
+            )),
+        )),
     });
 
     let app_menu = muda::Submenu::new("App", true);
