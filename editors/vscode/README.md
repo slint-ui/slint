@@ -25,9 +25,16 @@ In addition to the usual code editing features such as completion and syntax hig
 also offers the ability to view a rendering of the file you're editing and update it on-the-fly when making
 changes.
 
-You can issue the "Slint: Show Preview" command from the command palette when editing a `.slint` file. This
-will create a new top-level window that renders the file you're editing. Any changes you make are immediately
-visible, it is not necessary to save the file.
+Open the preview of a `.slint` file in any of these ways:
+
+-   Click the "Show Preview" link above a component.
+    This link is a code lens, so it only shows when the `editor.codeLens` setting is enabled.
+-   Click the preview button in the editor title bar.
+-   Pick "Show Preview" in the light bulb menu on a component's name.
+-   Run the "Slint: Show Preview" command from the command palette.
+
+The preview is a new top-level window that renders the file you're editing.
+Any changes you make are immediately visible, it is not necessary to save the file.
 
 ## Reporting Issues
 

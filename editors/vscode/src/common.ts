@@ -266,7 +266,46 @@ export function activate(
         }
     });
 
+    warnOnceIfCodeLensDisabled(context);
+
     return statusBar;
+}
+
+function warnOnceIfCodeLensDisabled(context: vscode.ExtensionContext) {
+    const stateKey = "codeLensDisabledWarningShown";
+    context.globalState.setKeysForSync([stateKey]);
+    let showing = false;
+    const check = (document: vscode.TextDocument | undefined) => {
+        if (
+            showing ||
+            document?.languageId !== "slint" ||
+            context.globalState.get<boolean>(stateKey, false) ||
+            vscode.workspace
+                .getConfiguration("editor", document)
+                .get<boolean>("codeLens", true)
+        ) {
+            return;
+        }
+        showing = true;
+        vscode.window
+            .showInformationMessage(
+                "Code lenses are disabled, so Slint doesn't show 'Show Preview' above components. " +
+                    "Open the preview with the preview button in the editor title bar, " +
+                    "the 'Slint: Show Preview' command, or the light bulb menu on a component's name.",
+            )
+            .then(() => context.globalState.update(stateKey, true));
+    };
+    check(vscode.window.activeTextEditor?.document);
+    context.subscriptions.push(
+        vscode.window.onDidChangeActiveTextEditor((editor) =>
+            check(editor?.document),
+        ),
+        vscode.workspace.onDidChangeConfiguration((ev) => {
+            if (ev.affectsConfiguration("editor.codeLens")) {
+                check(vscode.window.activeTextEditor?.document);
+            }
+        }),
+    );
 }
 
 export function deactivate(): Thenable<void> | undefined {
