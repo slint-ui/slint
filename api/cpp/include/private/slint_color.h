@@ -6,6 +6,7 @@
 #include "private/slint_color_internal.h"
 #include "private/slint_generated_public.h"
 #include "private/slint_builtin_functions.h"
+#include "private/slint_string.h"
 
 namespace slint {
 
@@ -210,6 +211,22 @@ public:
     {
         return Color::from_argb_float(1.0, red, green, blue);
     }
+
+#if !defined(SLINT_FEATURE_FREESTANDING) || defined(DOXYGEN)
+    /// Parses a color the way a `.slint` file writes it:
+    /// a hex code such as `#rgb`, `#rgba`, `#rrggbb`, or `#rrggbbaa`,
+    /// or a CSS color name such as `red` or `cornflowerblue`.
+    /// Returns `std::nullopt` if \a str isn't a valid color.
+    [[nodiscard]] static std::optional<Color> from_string(std::string_view str)
+    {
+        Color col;
+        if (!cbindgen_private::types::slint_color_from_string(private_api::string_to_slice(str),
+                                                              &col.inner)) {
+            return std::nullopt;
+        }
+        return col;
+    }
+#endif
 
     /// Converts this color to an RgbaColor struct for easy destructuring.
     [[nodiscard]] inline RgbaColor<uint8_t> to_argb_uint() const;

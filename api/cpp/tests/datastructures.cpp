@@ -462,6 +462,16 @@ TEST_CASE("Slice comparison")
     REQUIRE(notequal_len);
 }
 
+TEST_CASE("Color from string")
+{
+    using slint::Color;
+    REQUIRE(Color::from_string("#ff000080") == Color::from_argb_uint8(0x80, 0xff, 0, 0));
+    REQUIRE(Color::from_string("#abc") == Color::from_rgb_uint8(0xaa, 0xbb, 0xcc));
+    REQUIRE(Color::from_string(" Blue ") == Color::from_rgb_uint8(0, 0, 0xff));
+    REQUIRE(Color::from_string("#12") == std::nullopt);
+    REQUIRE(Color::from_string("notacolor") == std::nullopt);
+}
+
 TEST_CASE("StyledText")
 {
     auto empty_arguments = std::array<slint::StyledText, 0> {};
