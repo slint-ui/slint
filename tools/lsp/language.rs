@@ -493,11 +493,17 @@ pub fn register_request_handlers(rh: &mut RequestHandler) {
             &params.text_document.uri,
             &params.range.start,
         )
-        .and_then(|(token, _)| {
+        .and_then(|(token, start)| {
+            let selection_end = ctx
+                .session
+                .document_cache
+                .get_document_and_offset(&params.text_document.uri, &params.range.end)
+                .map_or(start, |(_, end)| end);
             let capabilities = ctx.init_param.capabilities.clone();
             code_actions::get_code_actions(
                 &ctx.session.document_cache,
                 token,
+                selection_end,
                 &capabilities,
                 &params.context.diagnostics,
             )
