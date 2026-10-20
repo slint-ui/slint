@@ -158,3 +158,12 @@ export component CannotWriteOutput {
 
     }
 }
+
+export component UsesLaterInterface {
+    slot <DeclaredLater> control;
+    control { }
+}
+
+interface DeclaredLater {
+    in property <bool> enabled;
+}

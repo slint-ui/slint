@@ -201,7 +201,28 @@ impl Document {
             inner_types.push(ty);
         };
 
-        for n in node.children() {
+        let declarations = node
+            .children()
+            .flat_map(|n| match n.kind() {
+                SyntaxKind::ExportsList => Either::Left(n.children()),
+                _ => Either::Right(std::iter::once(n)),
+            })
+            .filter(|n| {
+                matches!(
+                    n.kind(),
+                    SyntaxKind::Component
+                        | SyntaxKind::StructDeclaration
+                        | SyntaxKind::EnumDeclaration
+                )
+            })
+            .collect::<Vec<_>>();
+        // Slint SC requires declaring a name before its use (`sls.file.component.inherits.base`).
+        let declarations = if diag.is_slint_sc() {
+            declarations
+        } else {
+            declaration_order(&declarations, &local_registry)
+        };
+        for n in declarations {
             match n.kind() {
                 SyntaxKind::Component => {
                     process_component(n.into(), diag, &mut local_registry);
@@ -212,26 +233,7 @@ impl Document {
                 SyntaxKind::EnumDeclaration => {
                     process_enum(n.into(), diag, &mut local_registry, &mut inner_types)
                 }
-                SyntaxKind::ExportsList => {
-                    for n in n.children() {
-                        match n.kind() {
-                            SyntaxKind::Component => {
-                                process_component(n.into(), diag, &mut local_registry)
-                            }
-                            SyntaxKind::StructDeclaration => process_struct(
-                                n.into(),
-                                diag,
-                                &mut local_registry,
-                                &mut inner_types,
-                            ),
-                            SyntaxKind::EnumDeclaration => {
-                                process_enum(n.into(), diag, &mut local_registry, &mut inner_types)
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                _ => {}
+                _ => unreachable!(),
             };
         }
         let mut exports = Exports::from_node(&node, &inner_components, &local_registry, diag);
@@ -3583,6 +3585,73 @@ impl Display for QualifiedTypeName {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.members.join("."))
     }
+}
+
+/// Orders the top-level `declarations` so that each one comes after the declarations of the
+/// element and type names it uses, which may be declared later in the file.
+/// Otherwise, the source order is kept.
+/// A name that `registry` already knows, such as a builtin or an import, isn't moved ahead.
+fn declaration_order(declarations: &[SyntaxNode], registry: &TypeRegister) -> Vec<SyntaxNode> {
+    let declared_name = |n: &SyntaxNode| {
+        n.child_node(SyntaxKind::DeclaredIdentifier).and_then(|d| parser::identifier_text(&d))
+    };
+    let mut by_name = HashMap::<SmolStr, Vec<usize>>::new();
+    for (i, n) in declarations.iter().enumerate() {
+        if let Some(name) = declared_name(n) {
+            by_name.entry(name).or_default().push(i);
+        }
+    }
+
+    fn visit(
+        i: usize,
+        declarations: &[SyntaxNode],
+        by_name: &HashMap<SmolStr, Vec<usize>>,
+        registry: &TypeRegister,
+        visited: &mut [bool],
+        order: &mut Vec<SyntaxNode>,
+    ) {
+        if visited[i] {
+            return;
+        }
+        visited[i] = true;
+        let resolves_expressions_now = declarations[i].kind() == SyntaxKind::StructDeclaration;
+        let used_names = declarations[i].descendants().filter_map(|n| {
+            if n.kind() != SyntaxKind::QualifiedName {
+                return None;
+            }
+            let in_expression = match n.parent()?.kind() {
+                SyntaxKind::Element
+                | SyntaxKind::Type
+                | SyntaxKind::ImplementStatement
+                | SyntaxKind::SlotDeclaration => false,
+                SyntaxKind::Expression if resolves_expressions_now => true,
+                _ => return None,
+            };
+            let QualifiedTypeName { members } = QualifiedTypeName::from_node(n.into());
+            if !in_expression && members.len() != 1 {
+                return None;
+            }
+            members.into_iter().next()
+        });
+        for name in used_names {
+            if registry.is_known_name(&name) {
+                continue;
+            }
+            if let Some(candidates) = by_name.get(&name)
+                && !candidates.iter().any(|j| visited[*j])
+            {
+                visit(candidates[0], declarations, by_name, registry, visited, order);
+            }
+        }
+        order.push(declarations[i].clone());
+    }
+
+    let mut visited = vec![false; declarations.len()];
+    let mut order = Vec::with_capacity(declarations.len());
+    for i in 0..declarations.len() {
+        visit(i, declarations, &by_name, registry, &mut visited, &mut order);
+    }
+    order
 }
 
 /// FIXME: this is duplicated the resolving pass. Also, we should use a hash table

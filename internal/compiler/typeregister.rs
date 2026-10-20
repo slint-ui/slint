@@ -660,6 +660,15 @@ impl TypeRegister {
         }
     }
 
+    /// Whether `name` is a type or an element in this registry or its parents,
+    /// including the elements that are only valid as a child of a specific element.
+    pub fn is_known_name(&self, name: &str) -> bool {
+        self.types.contains_key(name)
+            || self.elements.contains_key(name)
+            || self.context_restricted_types.contains_key(name)
+            || self.parent_registry.as_ref().is_some_and(|r| r.borrow().is_known_name(name))
+    }
+
     pub fn lookup(&self, name: &str) -> Type {
         let ty = self.lookup_including_disabled(name);
         if self.is_enabled(ty.experimental_feature()) { ty } else { Type::Invalid }

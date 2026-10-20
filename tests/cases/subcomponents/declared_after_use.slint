@@ -1,0 +1,48 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// Components, structs, and enums can be used before their declaration (#5952).
+
+export component TestCase inherits Window {
+    width: 100phx;
+    height: 100phx;
+    bar := Bar { }
+    out property <bool> test: bar.value == 42 && bar.data.kind == Kind.second;
+}
+
+component Bar inherits Base {
+    out property <int> value: inner.value + 2;
+    inner := Inner { }
+}
+
+component Base inherits Rectangle {
+    in-out property <Data> data: { kind: Kind.second };
+}
+
+struct Data {
+    kind: Kind,
+}
+
+enum Kind { first, second }
+
+component Inner {
+    out property <int> value: 40;
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert!(instance.get_test());
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert(instance.get_test());
+```
+
+```js
+var instance = new slint.TestCase({});
+assert(instance.test);
+```
+*/
