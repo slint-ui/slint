@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { MaterialPalette, MaterialFontSettings } from "styling.slint";
+import { CheckBox } from "checkbox.slint";
 
 import { GroupBoxInterface } from "../common/std-widget-interfaces.slint";
 
@@ -12,6 +13,17 @@ export component GroupBox {
     in property <string> title;
     in property <bool> enabled: true;
     in property <length> content-padding: 16px;
+    @shadowable in property <bool> checkable;
+    @shadowable in-out property <bool> checked: true;
+    @shadowable out property <bool> has-focus;
+
+    @shadowable callback toggled;
+
+    changed checkable => {
+        if !root.checkable {
+            root.has-focus = false;
+        }
+    }
 
     accessible-role: groupbox;
     accessible-label: root.title;
@@ -27,7 +39,25 @@ export component GroupBox {
     VerticalLayout {
         spacing: 4px;
 
-        if root.title != "" : Text {
+        if root.checkable : HorizontalLayout {
+            alignment: center;
+
+            CheckBox {
+                text: root.title;
+                enabled: root.enabled;
+                checked <=> root.checked;
+                font-size: MaterialFontSettings.body-large.font-size;
+                font-weight: MaterialFontSettings.body-small.font-weight;
+                toggled => {
+                    root.toggled();
+                }
+                changed has-focus => {
+                    root.has-focus = self.has-focus;
+                }
+            }
+        }
+
+        if root.title != "" && !root.checkable : Text {
             color: MaterialPalette.control-foreground;
             // FIXME after Roboto font can be loaded
             //font-family: MaterialFontSettings.body-small.font;

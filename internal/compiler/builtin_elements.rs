@@ -4053,6 +4053,10 @@ fn build(l: &mut Loader) {
     item! { NativeGroupBox {
         in property <bool> enabled: true;
         in property <string> title;
+        in property <bool> checkable;
+        in property <bool> checked;
+        in property <bool> has-focus;
+        callback clicked;
         out property <length> native-padding-left;
         out property <length> native-padding-right;
         out property <length> native-padding-top;
