@@ -494,6 +494,29 @@ impl crate::properties::PropertyDirtyHandler for WindowPropertiesTracker {
     }
 }
 
+/// The state of the [hover refresh](WindowInner::schedule_hover_refresh).
+#[derive(Clone, Copy, Default, PartialEq)]
+enum HoverRefresh {
+    #[default]
+    None,
+    /// The refresh waits for the mouse event that ends the interaction.
+    Deferred,
+    /// The refresh dispatches its pointer move.
+    Refreshing,
+}
+
+struct HoverTracker {
+    window_adapter_weak: Weak<dyn WindowAdapter>,
+}
+
+impl crate::properties::PropertyDirtyHandler for HoverTracker {
+    fn notify(self: Pin<&Self>) {
+        if let Some(adapter) = self.window_adapter_weak.upgrade() {
+            WindowInner::from_pub(adapter.window()).schedule_hover_refresh();
+        }
+    }
+}
+
 pub(crate) struct PopupWindowPropertiesTracker {
     /// Weak reference to the parent window that owns the active_popups list
     parent_window_adapter_weak: Weak<dyn WindowAdapter>,
@@ -595,6 +618,9 @@ struct WindowPinnedFields {
     /// Gets dirty when the layout restrictions, or some other property of the windows change
     #[pin]
     window_properties_tracker: PropertyTracker<true, WindowPropertiesTracker>,
+    /// Tracks what the last pointer event dispatch read: the geometry, the children, and the filters.
+    #[pin]
+    hover_tracker: PropertyTracker<false, HoverTracker>,
     #[pin]
     scale_factor: Property<f32>,
     #[pin]
@@ -699,15 +725,17 @@ pub struct WindowInner {
     touch_state: RefCell<TouchState>,
     /// How the window adapter shows the current mouse cursor, `None` before the window asked.
     mouse_cursor_handling: RefCell<Option<MouseCursorHandling>>,
-    /// The pointer position for the mouse cursor the renderer draws, `None` before the pointer
-    /// moves or after it exits. See [`MouseCursorHandling::Render`].
-    /// Set when dispatching `PointerMoved` and `PointerExited`, whose processing then schedules
-    /// the frame that shows the cursor there.
-    pub(crate) software_cursor_position: Cell<Option<LogicalPoint>>,
+    /// The position of the last mouse event,
+    /// `None` before the first one or after the pointer exits.
+    /// A pointer move schedules the frame that shows a mouse cursor the renderer draws there.
+    pointer_position: Cell<Option<LogicalPoint>>,
     /// The image overlays as the frames scheduled so far draw them.
     cursor_image_overlay: RefCell<Option<ImageOverlay>>,
     drag_image_overlay: RefCell<Option<ImageOverlay>>,
     has_active_animations: Cell<bool>,
+    hover_refresh: Cell<HoverRefresh>,
+    /// Runs the hover refresh on the next event loop iteration, unless a pointer event comes first.
+    hover_refresh_timer: crate::timers::Timer,
 
     /// ItemRC that currently have the focus (possibly an instance of TextInput)
     pub focus_item: RefCell<crate::item_tree::ItemWeak>,
@@ -794,6 +822,9 @@ impl WindowInner {
         let mut redraw_tracker = PropertyTracker::new_with_dirty_handler(WindowRedrawTracker {
             window_adapter_weak: window_adapter_weak.clone(),
         });
+        let hover_tracker = PropertyTracker::new_with_dirty_handler(HoverTracker {
+            window_adapter_weak: window_adapter_weak.clone(),
+        });
 
         #[cfg(slint_debug_property)]
         {
@@ -809,13 +840,16 @@ impl WindowInner {
             mouse_input_state: Default::default(),
             touch_state: Default::default(),
             mouse_cursor_handling: Default::default(),
-            software_cursor_position: Default::default(),
+            pointer_position: Default::default(),
             cursor_image_overlay: Default::default(),
             drag_image_overlay: Default::default(),
             has_active_animations: Default::default(),
+            hover_refresh: Default::default(),
+            hover_refresh_timer: Default::default(),
             pinned_fields: Box::pin(WindowPinnedFields {
                 redraw_tracker,
                 window_properties_tracker,
+                hover_tracker,
                 scale_factor: Property::new_named(1., "i_slint_core::Window::scale_factor"),
                 active: Property::new_named(false, "i_slint_core::Window::active"),
                 text_input_focused: Property::new_named(
@@ -1016,6 +1050,10 @@ impl WindowInner {
             .is_some_and(|i| !i.is_visible_or_clipped_by_flickable())
         {
             self.take_focus_item(&FocusEvent::FocusOut(FocusReason::TabNavigation));
+        }
+
+        if !event.is_from_touch() {
+            self.pointer_position.set(event.position());
         }
 
         // handle multiple press release
@@ -1302,15 +1340,22 @@ impl WindowInner {
                 event.translate(-offset.to_vector());
                 let last_top_item =
                     if pressed_event { click_target.clone() } else { mouse_input_state.top_item() };
-                let crate::input::MouseInputResult { mut state, accepted } =
-                    crate::input::process_mouse_input(
-                        root,
-                        &menu_owner_path,
-                        &event,
-                        &window_adapter,
-                        mouse_input_state,
-                        last_top_item.as_ref(),
-                    );
+                self.hover_refresh_timer.stop();
+                let crate::input::MouseInputResult { mut state, accepted } = self
+                    .pinned_fields
+                    .as_ref()
+                    .project_ref()
+                    .hover_tracker
+                    .evaluate_as_dependency_root(|| {
+                        crate::input::process_mouse_input(
+                            root,
+                            &menu_owner_path,
+                            &event,
+                            &window_adapter,
+                            mouse_input_state,
+                            last_top_item.as_ref(),
+                        )
+                    });
                 state.offset = offset;
                 dispatch_accepted = accepted;
                 state
@@ -1353,7 +1398,13 @@ impl WindowInner {
         }
 
         let drag_action = mouse_input_state.drop_target_action();
+        let refresh_now = self.hover_refresh.get() == HoverRefresh::Deferred
+            && !mouse_input_state.is_interaction_in_progress();
         self.mouse_input_state.set(mouse_input_state);
+        if refresh_now {
+            self.hover_refresh.set(HoverRefresh::None);
+            self.schedule_hover_refresh();
+        }
         self.set_image_overlay(&self.drag_image_overlay, self.drag_image_at_pointer());
         self.set_image_overlay(&self.cursor_image_overlay, self.software_cursor_at_pointer());
 
@@ -2259,7 +2310,7 @@ impl WindowInner {
     /// The cursor the renderer draws at the pointer position, if the window adapter asked for
     /// it and the pointer is in the window.
     fn software_cursor_at_pointer(&self) -> Option<ImageOverlay> {
-        let position = self.software_cursor_position.get()?;
+        let position = self.pointer_position.get()?;
         let Some(MouseCursorHandling::Render { image, hotspot_x, hotspot_y }) =
             self.mouse_cursor_handling.borrow().clone()
         else {
@@ -2273,9 +2324,9 @@ impl WindowInner {
         Some(ImageOverlay::new(image, position - hotspot))
     }
 
-    /// Records where the pointer is, for the mouse cursor that follows it.
+    /// Records where the pointer is.
     pub(crate) fn set_pointer_position(&self, position: Option<LogicalPoint>) {
-        self.software_cursor_position.set(position);
+        self.pointer_position.set(position);
         if let Some(window_adapter) = self.window_adapter().internal(crate::InternalToken) {
             window_adapter.pointer_position_changed(position.map(LogicalPosition::from_euclid));
         }
@@ -2633,10 +2684,53 @@ impl WindowInner {
         }
     }
 
+    /// Dispatches a pointer move at the pointer's position on the next event loop iteration,
+    /// so that `has-hover` and the mouse cursor follow items that moved, appeared, or changed
+    /// under a pointer that didn't move.
+    fn schedule_hover_refresh(&self) {
+        if self.hover_refresh.get() != HoverRefresh::None || self.hover_refresh_timer.running() {
+            return;
+        }
+        let Some(context) = self.try_context() else { return };
+        let window_adapter_weak = self.window_adapter_weak.clone();
+        self.hover_refresh_timer.start_on(
+            context,
+            crate::timers::TimerMode::SingleShot,
+            Default::default(),
+            move || {
+                let Some(adapter) = window_adapter_weak.upgrade() else { return };
+                let window = WindowInner::from_pub(adapter.window());
+                let Some(position) = window.pointer_position.get() else { return };
+                let mouse_input_state = window.mouse_input_state.take();
+                let interacting = mouse_input_state.is_interaction_in_progress();
+                window.mouse_input_state.set(mouse_input_state);
+                if interacting {
+                    window.hover_refresh.set(HoverRefresh::Deferred);
+                    return;
+                }
+                window.hover_refresh.set(HoverRefresh::Refreshing);
+                window.process_mouse_input(MouseEvent::Moved {
+                    position,
+                    touch_finger_id: 0,
+                    event_time: None,
+                    history: Default::default(),
+                });
+                window.hover_refresh.set(HoverRefresh::None);
+            },
+        );
+    }
+
+    /// Whether the pointer move being dispatched is
+    /// a [hover refresh](Self::schedule_hover_refresh).
+    pub(crate) fn is_refreshing_hover(&self) -> bool {
+        self.hover_refresh.get() == HoverRefresh::Refreshing
+    }
+
     // Close the popup associated with the given popup window.
     // The parent's `is-open` property is reset to false when `current_popup` is dropped (see the
     // `Drop` impl for `PopupWindow`), which every close path eventually does.
     fn close_popup_impl(&self, current_popup: &PopupWindow) {
+        self.schedule_hover_refresh();
         match &current_popup.location {
             PopupWindowLocation::ChildWindow(offset) => {
                 // Refresh the area that was previously covered by the popup.
