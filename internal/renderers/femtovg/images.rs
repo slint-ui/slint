@@ -8,7 +8,9 @@ use i_slint_core::graphics::BorrowedOpenGLTexture;
 #[cfg(feature = "image-pixel-format-rgb565")]
 use i_slint_core::graphics::Rgb8Pixel;
 use i_slint_core::graphics::euclid;
-use i_slint_core::graphics::{ImageCacheKey, IntSize, SharedImageBuffer, SharedPixelBuffer};
+use i_slint_core::graphics::{
+    ImageCacheKey, IntRect, IntSize, SharedImageBuffer, SharedPixelBuffer,
+};
 use i_slint_core::items::ImageTiling;
 use i_slint_core::lengths::PhysicalPx;
 use i_slint_core::{ImageInner, items::ImageRendering};
@@ -142,7 +144,7 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
         target_size_for_scalable_source: Option<euclid::Size2D<u32, PhysicalPx>>,
         scaling: ImageRendering,
         tiling: (ImageTiling, ImageTiling),
-    ) -> Option<Rc<Self>> {
+    ) -> Option<ImageTexture<R>> {
         let image_flags = base_image_flags(scaling, tiling);
 
         let image_id = match image {
@@ -235,13 +237,204 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
                 } else {
                     buffer
                 };
+                let max_texture_size = max_texture_size(canvas);
+                if buffer.width() > max_texture_size || buffer.height() > max_texture_size {
+                    return TiledTexture::new(
+                        &buffer,
+                        canvas,
+                        base_image_flags(scaling, Default::default()),
+                        max_texture_size,
+                    )
+                    .map(|tiled| ImageTexture::Tiled(Rc::new(tiled)));
+                }
                 let (image_source, flags) = image_buffer_to_image_source(&buffer)?;
                 canvas.borrow_mut().create_image(image_source, image_flags | flags).unwrap()
             }
         };
 
-        Some(Self::adopt(canvas, image_id))
+        Some(ImageTexture::Single(Self::adopt(canvas, image_id)))
     }
+}
+
+/// An image on the GPU: one texture, or tiles of it if it exceeds the maximum texture size (#11785).
+pub enum ImageTexture<R: femtovg::Renderer + TextureImporter> {
+    Single(Rc<Texture<R>>),
+    Tiled(Rc<TiledTexture<R>>),
+}
+
+impl<R: femtovg::Renderer + TextureImporter> Clone for ImageTexture<R> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Single(texture) => Self::Single(texture.clone()),
+            Self::Tiled(tiles) => Self::Tiled(tiles.clone()),
+        }
+    }
+}
+
+impl<R: femtovg::Renderer + TextureImporter> ImageTexture<R> {
+    pub fn size(&self) -> Option<IntSize> {
+        match self {
+            Self::Single(texture) => texture.size(),
+            Self::Tiled(tiles) => Some(tiles.size),
+        }
+    }
+
+    fn is_shared(&self) -> bool {
+        match self {
+            Self::Single(texture) => Rc::strong_count(texture) > 1,
+            Self::Tiled(tiles) => Rc::strong_count(tiles) > 1,
+        }
+    }
+}
+
+/// A part of an image, uploaded as a texture of its own.
+pub struct TextureTile<R: femtovg::Renderer + TextureImporter> {
+    pub texture: Rc<Texture<R>>,
+    /// The pixels of the image that this tile draws.
+    pub rect: IntRect,
+    /// The pixels of the image that the texture holds:
+    /// `rect` and the neighboring tiles' pixels along its edges, for smooth sampling at the seams.
+    pub texture_rect: IntRect,
+}
+
+pub struct TiledTexture<R: femtovg::Renderer + TextureImporter> {
+    pub size: IntSize,
+    pub tiles: Vec<TextureTile<R>>,
+}
+
+impl<R: femtovg::Renderer + TextureImporter> TiledTexture<R> {
+    fn new(
+        buffer: &SharedImageBuffer,
+        canvas: &CanvasRc<R>,
+        image_flags: femtovg::ImageFlags,
+        max_texture_size: u32,
+    ) -> Option<Self> {
+        let mut tiles = Vec::new();
+        for (rect, texture_rect) in tile_rects(buffer.size(), max_texture_size) {
+            let buffer = copy_rect(buffer, texture_rect)?;
+            let (image_source, flags) = image_buffer_to_image_source(&buffer)?;
+            if let Ok(id) = canvas.borrow_mut().create_image(image_source, image_flags | flags) {
+                tiles.push(TextureTile { texture: Texture::adopt(canvas, id), rect, texture_rect });
+            }
+        }
+        Some(Self { size: buffer.size().cast(), tiles })
+    }
+
+    /// Returns a tiled texture with the same layout, whose tiles `map` produced from this one's.
+    pub fn map(&self, mut map: impl FnMut(&TextureTile<R>) -> Rc<Texture<R>>) -> Self {
+        let tiles = self
+            .tiles
+            .iter()
+            .map(|tile| TextureTile {
+                texture: map(tile),
+                rect: tile.rect,
+                texture_rect: tile.texture_rect,
+            })
+            .collect();
+        Self { size: self.size, tiles }
+    }
+}
+
+/// Returns the largest width or height, in pixels, of a texture on `canvas`.
+pub fn max_texture_size<R: femtovg::Renderer>(canvas: &CanvasRc<R>) -> u32 {
+    canvas.borrow().renderer().max_texture_size().try_into().unwrap_or(u32::MAX)
+}
+
+/// Splits `0..length` into ranges that, extended by a pixel into each neighbor, are at most `max` long.
+/// Returns each range with its extension.
+fn tile_ranges(length: u32, max: u32) -> Vec<(core::ops::Range<u32>, core::ops::Range<u32>)> {
+    if length <= max {
+        return vec![(0..length, 0..length)];
+    }
+    let step = max.saturating_sub(2).max(1);
+    (0..length)
+        .step_by(step as usize)
+        .map(|start| {
+            let end = (start + step).min(length);
+            (start..end, start.saturating_sub(1)..(end + 1).min(length))
+        })
+        .collect()
+}
+
+/// Returns the rectangles of the tiles that cover an image of `size`, and the texture rectangle of each.
+fn tile_rects(
+    size: euclid::Size2D<u32, euclid::UnknownUnit>,
+    max_texture_size: u32,
+) -> Vec<(IntRect, IntRect)> {
+    let rows = tile_ranges(size.height, max_texture_size);
+    let to_rect = |x: &core::ops::Range<u32>, y: &core::ops::Range<u32>| {
+        IntRect::new(
+            euclid::point2(x.start, y.start).cast(),
+            euclid::size2(x.len(), y.len()).cast(),
+        )
+    };
+    tile_ranges(size.width, max_texture_size)
+        .into_iter()
+        .flat_map(|(x, texture_x)| {
+            rows.iter().map(move |(y, texture_y)| (to_rect(&x, y), to_rect(&texture_x, texture_y)))
+        })
+        .collect()
+}
+
+/// Copies `rect` out of `buffer`, since femtovg uploads only whole, tightly packed buffers.
+fn copy_rect(buffer: &SharedImageBuffer, rect: IntRect) -> Option<SharedImageBuffer> {
+    fn copy<Pixel: Clone + Default>(
+        buffer: &SharedPixelBuffer<Pixel>,
+        rect: IntRect,
+    ) -> SharedPixelBuffer<Pixel> {
+        let rect = rect.cast::<usize>();
+        let mut copy = SharedPixelBuffer::new(rect.width() as u32, rect.height() as u32);
+        let source = buffer.as_slice().chunks(buffer.width() as usize).skip(rect.min_y());
+        for (target_row, source_row) in copy.make_mut_slice().chunks_mut(rect.width()).zip(source) {
+            target_row.clone_from_slice(&source_row[rect.min_x()..rect.max_x()]);
+        }
+        copy
+    }
+
+    match buffer {
+        #[cfg(feature = "image-pixel-format-rgb565")]
+        SharedImageBuffer::RGB565(..) => {
+            unreachable!("RGB565 buffers are converted to RGB8 before the femtovg upload")
+        }
+        SharedImageBuffer::RGB8(buffer) => Some(SharedImageBuffer::RGB8(copy(buffer, rect))),
+        SharedImageBuffer::RGBA8(buffer) => Some(SharedImageBuffer::RGBA8(copy(buffer, rect))),
+        SharedImageBuffer::RGBA8Premultiplied(buffer) => {
+            Some(SharedImageBuffer::RGBA8Premultiplied(copy(buffer, rect)))
+        }
+        #[cfg(feature = "image-pixel-format-gray8")]
+        SharedImageBuffer::Gray8(buffer) => Some(SharedImageBuffer::Gray8(copy(buffer, rect))),
+        _ => None,
+    }
+}
+
+#[test]
+fn test_tile_ranges() {
+    assert_eq!(tile_ranges(10, 10), vec![(0..10, 0..10)]);
+    assert_eq!(tile_ranges(10, 6), vec![(0..4, 0..5), (4..8, 3..9), (8..10, 7..10)]);
+    for (length, max) in [(20000, 16384), (4097, 4096), (100, 3)] {
+        let ranges = tile_ranges(length, max);
+        assert!(ranges.windows(2).all(|pair| pair[0].0.end == pair[1].0.start));
+        assert_eq!(ranges.first().unwrap().0.start, 0);
+        assert_eq!(ranges.last().unwrap().0.end, length);
+        assert!(ranges.iter().all(|(_, texture)| texture.len() as u32 <= max));
+    }
+}
+
+#[test]
+fn test_copy_rect() {
+    use i_slint_core::graphics::Rgb8Pixel;
+    let mut buffer = SharedPixelBuffer::<Rgb8Pixel>::new(4, 3);
+    for (i, pixel) in buffer.make_mut_slice().iter_mut().enumerate() {
+        *pixel = Rgb8Pixel::new(i as u8, 0, 0);
+    }
+    let Some(SharedImageBuffer::RGB8(copy)) = copy_rect(
+        &SharedImageBuffer::RGB8(buffer),
+        IntRect::new(euclid::point2(1, 1), euclid::size2(2, 2)),
+    ) else {
+        unreachable!()
+    };
+    let reds: Vec<u8> = copy.as_slice().iter().map(|pixel| pixel.r).collect();
+    assert_eq!(reds, [5, 6, 9, 10]);
 }
 
 impl<R: femtovg::Renderer + TextureImporter> Drop for Texture<R> {
@@ -277,7 +470,7 @@ impl TextureCacheKey {
 // Cache used to avoid repeatedly decoding images from disk. Entries with a count
 // of 1 are drained after flushing the renderer commands to the screen.
 pub struct TextureCache<R: femtovg::Renderer + TextureImporter>(
-    HashMap<TextureCacheKey, Rc<Texture<R>>>,
+    HashMap<TextureCacheKey, ImageTexture<R>>,
 );
 
 impl<R: femtovg::Renderer + TextureImporter> Default for TextureCache<R> {
@@ -292,8 +485,8 @@ impl<R: femtovg::Renderer + TextureImporter> TextureCache<R> {
     pub(crate) fn lookup_image_in_cache_or_create(
         &mut self,
         cache_key: TextureCacheKey,
-        image_create_fn: impl Fn() -> Option<Rc<Texture<R>>>,
-    ) -> Option<Rc<Texture<R>>> {
+        image_create_fn: impl Fn() -> Option<ImageTexture<R>>,
+    ) -> Option<ImageTexture<R>> {
         Some(match self.0.entry(cache_key) {
             std::collections::hash_map::Entry::Occupied(existing_entry) => {
                 existing_entry.get().clone()
@@ -316,7 +509,7 @@ impl<R: femtovg::Renderer + TextureImporter> TextureCache<R> {
             // yet, we report (0, 0) to the layout, the image gets removed here, the closure
             // still triggers a load and marks the layout as dirt, which loads the
             // image again, etc.
-            Rc::strong_count(cached_image) > 1 || cached_image.size().is_none()
+            cached_image.is_shared() || cached_image.size().is_none()
         });
     }
 
