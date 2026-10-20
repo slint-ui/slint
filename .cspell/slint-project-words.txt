@@ -794,6 +794,7 @@ wldisplay
 wlsurface
 WNDCLASS
 wordlike
+Wpedantic
 WQXGA
 writeback
 wrappable

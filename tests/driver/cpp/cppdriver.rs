@@ -246,7 +246,7 @@ const PCH_PRELUDE: &str = r"#include <array>
 #include <private/slint_tests_helpers.h>
 ";
 
-const WARNING_FLAGS: [&str; 4] = ["-Werror", "-Wall", "-Wextra", "-Wextra-semi"];
+const WARNING_FLAGS: [&str; 5] = ["-Werror", "-Wall", "-Wextra", "-Wextra-semi", "-Wpedantic"];
 
 /// Build the precompiled header once per process, and return the path of the
 /// prelude header. Returns None for compilers without precompiled header
