@@ -90,13 +90,13 @@ fn describe(error: &libloading::Error) -> String {
     }
 }
 
-#[cfg(feature = "libinput")]
+#[cfg(feature = "libinput-mouse-touch")]
 library!(libudev, "libudev.so.1", libudev_sys, {
     fn udev_new() -> *mut udev;
     fn udev_unref(udev: *mut udev) -> *mut udev;
 });
 
-#[cfg(feature = "libinput")]
+#[cfg(feature = "libinput-mouse-touch")]
 library!(libinput, "libinput.so.10", input::ffi, {
     fn libinput_dispatch(libinput: *mut libinput) -> c_int;
     fn libinput_event_destroy(event: *mut libinput_event);

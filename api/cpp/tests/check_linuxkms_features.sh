@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copyright © SixtyFPS GmbH <info@slint.dev>
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
-# cSpell: ignore DSLINT
+# cSpell: ignore DSLINT xkbcommon
 #
 # Assert how the LinuxKMS backend features resolve to the libseat and libinput
 # system dependencies.
@@ -31,13 +31,18 @@ has() {
 }
 
 # expect <description> <want-libseat> <want-libinput> <cargo-tree-args...>
+# <want-libinput> is false, true (libinput with xkbcommon), or mouse-touch (without xkbcommon).
 expect() {
     local desc=$1 want_seat=$2 want_input=$3; shift 3
     local seat=false input=false
     has libseat "$@" && seat=true
-    # The `input` crate reaches the graph only through the backend's libinput
-    # feature or through `unstable-libinput-09`, which forces that same feature.
+    # The `input` crate reaches the graph only through the backend's libinput or
+    # libinput-mouse-touch feature, or through `unstable-libinput-09`, which forces
+    # the libinput feature.
     has input "$@" && input=true
+    if [ "$input" = true ] && ! has xkbcommon "$@"; then
+        input=mouse-touch
+    fi
     if [ "$seat" = "$want_seat" ] && [ "$input" = "$want_input" ]; then
         printf 'ok   %-54s libseat=%-5s libinput=%s\n' "$desc" "$seat" "$input"
     else
@@ -70,6 +75,10 @@ expect "compat-1-18 + backend-linuxkms-noseat" false true \
     -p slint --no-default-features --features compat-1-18,backend-linuxkms-noseat
 expect "compat-1-18 + libseat + libinput" true true \
     -p slint --no-default-features --features compat-1-18,backend-linuxkms-libseat,backend-linuxkms-libinput
+expect "compat-1-18 + backend-linuxkms-libinput-mouse-touch" false mouse-touch \
+    -p slint --no-default-features --features compat-1-18,backend-linuxkms-libinput-mouse-touch
+expect "compat-1-18 + libseat + libinput-mouse-touch" true mouse-touch \
+    -p slint --no-default-features --features compat-1-18,backend-linuxkms-libseat,backend-linuxkms-libinput-mouse-touch
 expect "compat-1-18 + backend-linuxkms + unstable-libinput-09" false true \
     -p slint --no-default-features --features compat-1-18,backend-linuxkms,unstable-libinput-09
 
@@ -110,6 +119,8 @@ expect "backend-linuxkms-libinput" false true \
     -p slint-cpp --features backend-linuxkms-libinput
 expect "backend-linuxkms-libseat + libinput" true true \
     -p slint-cpp --features backend-linuxkms-libseat,backend-linuxkms-libinput
+expect "backend-linuxkms-libinput-mouse-touch" false mouse-touch \
+    -p slint-cpp --features backend-linuxkms-libinput-mouse-touch
 
 echo "== CMake: SLINT_FEATURE_BACKEND_LINUXKMS selects both, the capabilities compose =="
 expect_cmake "no LinuxKMS option" false false
@@ -123,6 +134,10 @@ expect_cmake "BACKEND_LINUXKMS_LIBSEAT" true false \
     -DSLINT_FEATURE_BACKEND_LINUXKMS_LIBSEAT=ON
 expect_cmake "BACKEND_LINUXKMS_LIBINPUT" false true \
     -DSLINT_FEATURE_BACKEND_LINUXKMS_LIBINPUT=ON
+expect_cmake "BACKEND_LINUXKMS_LIBINPUT_MOUSE_TOUCH" false mouse-touch \
+    -DSLINT_FEATURE_BACKEND_LINUXKMS_LIBINPUT_MOUSE_TOUCH=ON
+expect_cmake "BACKEND_LINUXKMS + LIBINPUT_MOUSE_TOUCH" true mouse-touch \
+    -DSLINT_FEATURE_BACKEND_LINUXKMS=ON -DSLINT_FEATURE_BACKEND_LINUXKMS_LIBINPUT_MOUSE_TOUCH=ON
 expect_cmake "BACKEND_LINUXKMS_NOSEAT (deprecated)" false true \
     -DSLINT_FEATURE_BACKEND_LINUXKMS_NOSEAT=ON
 expect_cmake "FREESTANDING + BACKEND_LINUXKMS" false false \

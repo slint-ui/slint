@@ -113,6 +113,10 @@ backend-linuxkms-libseat = ["i-slint-backend-selector/backend-linuxkms-libseat",
 ## Add libinput to the LinuxKMS backend, to react to mouse, touch and keyboard input.
 backend-linuxkms-libinput = ["i-slint-backend-selector/backend-linuxkms-libinput", "std"]
 
+## Add libinput to the LinuxKMS backend for mouse and touch input only, without keyboard input,
+## so libxkbcommon isn't needed. `backend-linuxkms-libinput` adds keyboard input to this.
+backend-linuxkms-libinput-mouse-touch = ["i-slint-backend-selector/backend-linuxkms-libinput-mouse-touch", "std"]
+
 ## **Deprecated** Use `backend-linuxkms-libinput` instead, which selects the same
 ## combination of the LinuxKMS backend: libinput for mouse, touch and keyboard input,
 ## but no libseat.

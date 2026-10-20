@@ -21,7 +21,7 @@ use crate::BackendBuilder;
 use crate::fullscreenwindowadapter::FullscreenWindowAdapter;
 
 #[cfg(all(
-    feature = "libinput",
+    feature = "libinput-mouse-touch",
     not(any(target_family = "windows", target_vendor = "apple", target_arch = "wasm32"))
 ))]
 mod input;
@@ -86,7 +86,7 @@ pub struct Backend {
     requested_graphics_api: Option<i_slint_core::graphics::RequestedGraphicsAPI>,
     sel_clipboard: RefCell<Option<String>>,
     clipboard: RefCell<Option<String>>,
-    #[cfg(feature = "libinput")]
+    #[cfg(feature = "libinput-mouse-touch")]
     libinput_event_hook: Option<Box<dyn Fn(&::input::Event) -> bool>>,
     drm_lease_fd: Option<Rc<OwnedFd>>,
 }
@@ -178,10 +178,11 @@ fn drm_lease_fd_from_manager() -> Result<Option<OwnedFd>, String> {
 
 impl Backend {
     pub fn build(builder: BackendBuilder) -> Result<Self, PlatformError> {
-        #[cfg(all(feature = "dlopen", feature = "libinput", not(test)))]
+        #[cfg(all(feature = "dlopen", feature = "libinput-mouse-touch", not(test)))]
         {
             crate::dlopen::libudev::load()?;
             crate::dlopen::libinput::load()?;
+            #[cfg(feature = "libinput")]
             crate::dlopen::xkbcommon::load()?;
         }
 
@@ -255,14 +256,14 @@ impl Backend {
             requested_graphics_api: builder.requested_graphics_api,
             sel_clipboard: Default::default(),
             clipboard: Default::default(),
-            #[cfg(feature = "libinput")]
+            #[cfg(feature = "libinput-mouse-touch")]
             libinput_event_hook: builder.libinput_event_hook,
             drm_lease_fd,
         })
     }
 }
 
-#[cfg(all(test, enable_skia, not(any(feature = "libseat", feature = "libinput"))))]
+#[cfg(all(test, enable_skia, not(any(feature = "libseat", feature = "libinput-mouse-touch"))))]
 impl Backend {
     pub(crate) fn with_renderer_factory(
         mut self,
@@ -351,7 +352,7 @@ impl i_slint_core::platform::Platform for Backend {
         }
         let quit_loop = self.proxy.quit_loop.clone();
 
-        #[cfg(feature = "libinput")]
+        #[cfg(feature = "libinput-mouse-touch")]
         input::LibInputHandler::init(
             &self.window,
             &event_loop.handle(),
