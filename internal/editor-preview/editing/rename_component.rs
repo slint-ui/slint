@@ -1786,7 +1786,7 @@ export component Bar inherits Foo /* <- TEST_ME_3 */ {
         Foo /* <- TEST_ME_7 */ { }
     }
 
-    function Foo(Foo: int) { Foo + 1; }
+    function Foo(Foo: int) -> int { return Foo + 1; }
     function F() { self.Foo(42); }
 
     for i in [1, 2, 3]: Foo /* <- TEST_ME_8 */ { }
@@ -2772,7 +2772,7 @@ export component Bar inherits Foo /* <- TEST_ME_3 */ {
         Foo /* <- TEST_ME_7 */ { }
     }
 
-    function Foo(Foo: int) { Foo + 1; }
+    function Foo(Foo: int) -> int { return Foo + 1; }
     function F() { self.Foo(42); }
 
     for i in [1, 2, 3]: Foo /* <- TEST_ME_8 */ { }

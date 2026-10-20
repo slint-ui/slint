@@ -97,10 +97,13 @@ fn resolve_expression(
             }
             SyntaxKind::PropertyChangedCallback => {
                 let node = syntax_nodes::PropertyChangedCallback::from(node.clone());
+                lookup_ctx.value_discarded = true;
                 if let Some(code_block_node) = node.CodeBlock() {
                     Expression::from_codeblock_node(code_block_node, &mut lookup_ctx)
                 } else if let Some(expr_node) = node.Expression() {
-                    Expression::from_expression_node(expr_node, &mut lookup_ctx)
+                    let expr = Expression::from_expression_node(expr_node.clone(), &mut lookup_ctx);
+                    remove_noop::warn_discarded(&expr, &expr_node, lookup_ctx.diag);
+                    expr
                 } else {
                     assert!(diag.has_errors());
                     Expression::Invalid
@@ -627,8 +630,25 @@ impl Expression {
             ctx.diag.push_error(format!("Must return a value of type '{return_type}'"), &node);
         }
         Expression::ReturnStatement(e.map(|n| {
-            let e = ctx
-                .with_expected_type(return_type.clone(), |ctx| Self::from_expression_node(n, ctx));
+            let value_discarded = return_type == Type::Void;
+            let e = ctx.with_expected_type(return_type.clone(), |ctx| {
+                ctx.value_discarded = value_discarded;
+                Self::from_expression_node(n.clone(), ctx)
+            });
+            if value_discarded
+                && !matches!(e.ty(), Type::Void | Type::Invalid)
+                && !remove_noop::warns_about_own_values(&e)
+            {
+                let fix = if remove_noop::without_side_effects(&e) {
+                    "remove it from the 'return' statement"
+                } else {
+                    "move the expression to its own statement before the 'return'"
+                };
+                ctx.diag.push_warning(
+                    format!("The value is discarded because there's no return type; {fix}"),
+                    &n,
+                );
+            }
             Box::new(e.maybe_convert_to(
                 return_type,
                 Some(&node.into()),
@@ -645,6 +665,7 @@ impl Expression {
         ctx.arguments =
             node.DeclaredIdentifier().map(|x| identifier_text(&x).unwrap_or_default()).collect();
         if let Some(code_block_node) = node.CodeBlock() {
+            ctx.value_discarded = *ctx.return_type() == Type::Void;
             Self::from_codeblock_node(code_block_node.clone(), ctx).maybe_convert_to(
                 ctx.return_type().clone(),
                 Some(&code_block_node.into()),
@@ -652,7 +673,13 @@ impl Expression {
                 &ctx.symbol_counters,
             )
         } else if let Some(expr_node) = node.Expression() {
-            Self::from_expression_node(expr_node.clone(), ctx).maybe_convert_to(
+            let value_discarded = *ctx.return_type() == Type::Void;
+            ctx.value_discarded = value_discarded;
+            let expr = Self::from_expression_node(expr_node.clone(), ctx);
+            if value_discarded {
+                remove_noop::warn_discarded(&expr, &expr_node, ctx.diag);
+            }
+            expr.maybe_convert_to(
                 ctx.return_type().clone(),
                 Some(&expr_node.into()),
                 ctx.diag,
@@ -672,6 +699,7 @@ impl Expression {
             debug_assert!(ctx.diag.has_errors());
             return Expression::Invalid;
         };
+        ctx.value_discarded = *ctx.return_type() == Type::Void;
         Self::from_codeblock_node(code_block.clone(), ctx).maybe_convert_to(
             ctx.return_type().clone(),
             Some(&code_block.into()),

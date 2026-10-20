@@ -17,6 +17,8 @@ export component Xxx inherits Rectangle {
 //  <error{Cannot convert string to int}
 
     function plop3() { return 45; "xxx" }
+//                            ><warning{The value is discarded because there's no return type; remove it from the 'return' statement}
+//                                >    <^warning{Expression has no effect}
 
     function plop4(string: int) -> int {  return "45"; }
 //                                        >          <error{Cannot convert string to int}

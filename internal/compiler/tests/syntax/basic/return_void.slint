@@ -1,0 +1,55 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+export component Demo {
+    callback handle-event() -> EventResult;
+    callback notify();
+    callback expression-handler();
+    property <int> counter;
+    property <bool> flag;
+
+    expression-handler => 42;
+//                        ><warning{Expression has no effect}
+    changed counter => {
+        notify();
+        12
+//      >warning{Expression has no effect}
+    }
+// <warning{Expression has no effect}
+
+    function no-return-type() {
+        counter += 1;
+        42
+//      >warning{Expression has no effect}
+    }
+// <warning{Expression has no effect}
+
+    function early-return(x: int) {
+        if x > 0 {
+            return x;
+//                 ^warning{The value is discarded because there's no return type; remove it from the 'return' statement}
+        }
+        return notify();
+    }
+
+    function mixed-branches() {
+        return flag ? 1 : notify();
+//                    ><warning{Expression has no effect}
+    }
+
+    TouchArea {
+        pointer-event(event) => {
+            return handle-event();
+//                 >            <warning{The value is discarded because there's no return type; move the expression to its own statement before the 'return'}
+        }
+        clicked => {
+            counter += 1;
+            EventResult.accept
+//          >warning{Expression has no effect}
+        }
+//     <warning{Expression has no effect}
+        moved => {
+            handle-event()
+        }
+    }
+}

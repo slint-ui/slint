@@ -4,7 +4,7 @@
 export global MyGlobal {
     in-out property <string> global-prop: "This is global";
     callback global-callback(string) -> string;
-    public function minus-one(value: int) {
+    public function minus-one(value: int) -> int {
         return value - 1;
     }
 }
@@ -47,7 +47,7 @@ export component App inherits Window {
     invoke-global-callback(arg) => {
         return MyGlobal.global-callback(arg);
     }
-    public function plus-one(value: int) {
+    public function plus-one(value: int) -> int {
         return value + 1;
     }
     callback invoke-call-void();
