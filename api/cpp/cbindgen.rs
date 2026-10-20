@@ -744,9 +744,10 @@ fn gen_corelib(
             "slint_color_transparentize",
             "slint_color_with_alpha",
             "slint_color_from_hsva",
-            "slint_color_from_oklch",],
+            "slint_color_from_oklch",
+            "slint_color_from_string",],
             "slint_color_internal.h",
-            "",
+            "#include \"private/slint_string.h\"",
         ),
         (
             vec!["PathData", "PathElement", "slint_new_path_elements", "slint_new_path_events", "Point"],

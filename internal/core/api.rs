@@ -16,6 +16,8 @@ use alloc::string::String;
 pub use crate::data_transfer::DataTransfer;
 #[cfg(target_has_atomic = "ptr")]
 pub use crate::future::*;
+#[cfg(feature = "std")]
+pub use crate::graphics::ParseColorError;
 pub use crate::graphics::{
     Brush, Color, Gray8Pixel, Image, LoadImageError, OklchColor, Rgb8Pixel, Rgb565Pixel,
     Rgba8Pixel, RgbaColor, SharedPixelBuffer,
