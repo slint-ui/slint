@@ -3451,6 +3451,7 @@ fn build(l: &mut Loader) {
     element! {
         Tab {
             in property <string> title;
+            in property <bool> enabled: true;
         }
     }
 

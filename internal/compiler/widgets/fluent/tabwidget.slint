@@ -52,7 +52,9 @@ export component TabImpl inherits Rectangle {
     accessible-item-selectable: true;
     accessible-item-selected: root.is-current;
     accessible-action-default => {
-        i-touch-area.clicked();
+        if root.enabled {
+            i-touch-area.clicked();
+        }
     }
     Rectangle {
         clip: true;
@@ -120,22 +122,22 @@ component FluentTabBarBase inherits TabBarBase {
         width: 0px;
         key-pressed(event) => {
             if (event.text == Key.Return) {
-                root.current = root.current-focused;
+                root.select-tab(root.current-focused);
                 return accept;
             }
             if (event.text == Key.LeftArrow) {
-                self.focused-tab = Math.max(self.focused-tab - 1,  0);
+                self.focused-tab = root.previous-tab(self.focused-tab);
                 return accept;
             }
             if (event.text == Key.RightArrow) {
-                self.focused-tab = Math.min(self.focused-tab + 1, root.num-tabs - 1);
+                self.focused-tab = root.next-tab(self.focused-tab);
                 return accept;
             }
             return reject;
         }
         key-released(event) => {
             if (event.text == Key.Space) {
-                root.current = root.current-focused;
+                root.select-tab(root.current-focused);
                 return accept;
             }
             return reject;

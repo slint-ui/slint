@@ -8,14 +8,28 @@ export component TabBarBase inherits TouchArea {
     // The total number of tabs
     in-out property <int> num-tabs;
 
-    // Returns the index of the previous tab
-    protected pure function previous-tab() -> int {
-        return Math.max(root.current - 1,  0);
+    // For each tab, whether it's enabled,
+    // and the index of the closest enabled tab before and after it, or -1
+    in property <[bool]> enabled-tabs;
+    in property <[int]> previous-enabled-tabs;
+    in property <[int]> next-enabled-tabs;
+
+    protected pure function previous-tab(index: int) -> int {
+        let clamped = max(0, min(index, root.num-tabs - 1));
+        let previous = root.previous-enabled-tabs[clamped];
+        return previous >= 0 ? previous : clamped;
     }
 
-    // Returns the index of the next tab
-    protected pure function next-tab() -> int {
-        return Math.min(root.current + 1, root.num-tabs - 1);
+    protected pure function next-tab(index: int) -> int {
+        let clamped = max(0, min(index, root.num-tabs - 1));
+        let next = root.next-enabled-tabs[clamped];
+        return next >= 0 ? next : clamped;
+    }
+
+    protected function select-tab(index: int) {
+        if root.enabled-tabs[index] {
+            root.current = index;
+        }
     }
 
     private property <length> scroll-delta: 2px;
@@ -23,11 +37,11 @@ export component TabBarBase inherits TouchArea {
     // Allows scrolling through the tabs
     scroll-event(event) => {
         if (event.delta-y < -root.scroll-delta) {
-            root.current = next-tab();
+            root.current = root.next-tab(root.current);
             return accept;
         }
         if (event.delta-y > root.scroll-delta) {
-            root.current = previous-tab();
+            root.current = root.previous-tab(root.current);
             return accept;
         }
         reject
