@@ -9,6 +9,8 @@
 #![warn(missing_docs)]
 
 use crate::SharedVector;
+use alloc::borrow::Cow;
+use alloc::boxed::Box;
 use alloc::string::String;
 use core::fmt::{Debug, Display, Write};
 use core::ops::Deref;
@@ -321,13 +323,53 @@ impl Extend<char> for SharedString {
     }
 }
 
-impl FromIterator<char> for SharedString {
-    fn from_iter<T: IntoIterator<Item = char>>(iter: T) -> Self {
-        let mut str = Self::new();
-        str.extend(iter);
-        str
+impl<'a> Extend<&'a char> for SharedString {
+    fn extend<X: IntoIterator<Item = &'a char>>(&mut self, iter: X) {
+        self.extend(iter.into_iter().copied());
     }
 }
+
+macro_rules! extend_with_str {
+    ($([$($lt:lifetime)?] $item:ty),*) => {$(
+        impl<$($lt)?> Extend<$item> for SharedString {
+            fn extend<X: IntoIterator<Item = $item>>(&mut self, iter: X) {
+                for s in iter {
+                    self.push_str(&s);
+                }
+            }
+        }
+    )*};
+}
+extend_with_str!(
+    ['a] &'a str,
+    [] String,
+    [] Box<str>,
+    ['a] Cow<'a, str>,
+    [] SharedString,
+    ['a] &'a SharedString
+);
+
+macro_rules! from_iterator {
+    ($([$($lt:lifetime)?] $item:ty),*) => {$(
+        impl<$($lt)?> FromIterator<$item> for SharedString {
+            fn from_iter<T: IntoIterator<Item = $item>>(iter: T) -> Self {
+                let mut str = Self::new();
+                str.extend(iter);
+                str
+            }
+        }
+    )*};
+}
+from_iterator!(
+    [] char,
+    ['a] &'a char,
+    ['a] &'a str,
+    [] String,
+    [] Box<str>,
+    ['a] Cow<'a, str>,
+    [] SharedString,
+    ['a] &'a SharedString
+);
 
 /// Same as [`std::fmt::format()`], but return a [`SharedString`] instead
 pub fn format(args: core::fmt::Arguments<'_>) -> SharedString {
@@ -545,6 +587,29 @@ fn threading() {
     assert_eq!(shared_cst.clone(), "Hello there!");
     assert_eq!(shared_mtx.lock().unwrap().as_str(), "Shared:!!!!!!!!!!!!!!!!!!!!");
     // 20x"!"
+}
+
+#[test]
+fn test_collect_from_strings() {
+    let words = ["hello", " ", "world"];
+    assert_eq!(words.iter().copied().collect::<SharedString>(), "hello world");
+    assert_eq!(words.map(String::from).into_iter().collect::<SharedString>(), "hello world");
+    assert_eq!(words.map(SharedString::from).into_iter().collect::<SharedString>(), "hello world");
+    let shared = words.map(SharedString::from);
+    assert_eq!(shared.iter().collect::<SharedString>(), "hello world");
+    assert_eq!(words.map(Box::<str>::from).into_iter().collect::<SharedString>(), "hello world");
+    assert_eq!(words.map(Cow::from).into_iter().collect::<SharedString>(), "hello world");
+    assert_eq!(['a', 'b'].iter().collect::<SharedString>(), "ab");
+
+    let mut s = SharedString::from("a");
+    s.extend(["b", "c"]);
+    s.extend([String::from("d")]);
+    s.extend([SharedString::from("e")]);
+    s.extend(&['f']);
+    s.extend(&[SharedString::from("g")]);
+    s.extend([Cow::Borrowed("h")]);
+    s.extend([Box::<str>::from("i")]);
+    assert_eq!(s, "abcdefghi");
 }
 
 #[test]
