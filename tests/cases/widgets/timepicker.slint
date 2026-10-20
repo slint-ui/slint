@@ -23,8 +23,17 @@ export component TestCase inherits Window {
         }
     }
 
+    text-picker := TimePickerPopup {
+        start-with-text-input: true;
+    }
+
     b := Button {
         clicked => { t.show(); }
+    }
+
+    public function show-text-picker() {
+        t.close();
+        text-picker.show();
     }
 
     in property <Time> time;
@@ -56,6 +65,32 @@ button.invoke_accessible_default_action();
 let minute = slint_testing::ElementHandle::find_by_accessible_label(&instance, "minute").collect::<Vec<_>>();
 assert_eq!(minute.len(), 1);
 assert_eq!(minute[0].accessible_value().unwrap(), "05");
+```
+
+```rust
+let clock_numbers = |instance: &TestCase| {
+    i_slint_backend_testing::ElementQuery::from_root(instance)
+        .match_descendants()
+        .match_predicate(|e| {
+            e.accessible_label().is_some_and(|label| label.contains("Hours or minutes of"))
+        })
+        .find_all()
+        .len()
+};
+let hour_fields = |instance: &TestCase| {
+    slint_testing::ElementHandle::find_by_accessible_label(instance, "hour").count()
+};
+
+let instance = TestCase::new().unwrap();
+
+let button = slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::b").next().unwrap();
+button.invoke_accessible_default_action();
+assert_eq!(hour_fields(&instance), 1);
+assert!(clock_numbers(&instance) > 0);
+
+instance.invoke_show_text_picker();
+assert_eq!(hour_fields(&instance), 1);
+assert_eq!(clock_numbers(&instance), 0);
 ```
 
 ```cpp

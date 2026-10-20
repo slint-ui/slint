@@ -9,6 +9,7 @@ export struct Time {
 
 export interface TimePickerPopup {
     in property <string> title;
+    @shadowable in property <bool> start-with-text-input;
     in property <Time> time;
     in property <bool> use-24-hour-format;
 
