@@ -26,6 +26,7 @@ members = [
   'manual/module-builds/app',
   'issues/test-11836-project/test-app',
   'issues/test-11836-project/test-library',
+  'issues/test-3217-multiple-compile',
 ]
 
 resolver = "3"

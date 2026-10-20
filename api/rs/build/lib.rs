@@ -392,6 +392,13 @@ fn project_file_path_in(manifest_dir: impl AsRef<Path>) -> PathBuf {
 /// slint::include_modules!();
 /// ```
 ///
+/// To compile several `.slint` files, call this function once for each of them.
+/// `slint::include_modules!()` then includes the code generated for all of them.
+/// Each file gets its own copy of the structs and enums it uses,
+/// so the files must not export or use types with the same name,
+/// and at most one of them may export no component.
+/// To share types, compile a single file that re-exports the components of the others.
+///
 /// The path is relative to the `CARGO_MANIFEST_DIR`.
 ///
 /// In case of compilation error, the errors are shown in `stderr`, the error
@@ -436,16 +443,12 @@ pub fn compile_with_config(
         path.as_ref().to_path_buf(),
     ))?;
 
-    let absolute_rust_output_file_path =
-        Path::new(&env::var_os("OUT_DIR").ok_or(CompileError::NotRunViaCargo)?).join(
-            input
-                .source
-                .as_native_path()
-                .and_then(Path::file_stem)
-                .map(Path::new)
-                .unwrap_or_else(|| Path::new("slint_out"))
-                .with_extension("rs"),
-        );
+    let source_key = input.source.to_string();
+    let absolute_rust_output_file_path = output_file_path(
+        Path::new(&env::var_os("OUT_DIR").ok_or(CompileError::NotRunViaCargo)?),
+        &source_key,
+        input.source.as_native_path().and_then(Path::file_stem).unwrap_or("slint_out".as_ref()),
+    );
 
     let config = config.resolve_for_cargo(input.project_file.as_ref(), &manifest_path);
 
@@ -489,12 +492,50 @@ pub fn compile_with_config(
     println!("cargo:rerun-if-env-changed=SLINT_BUNDLE_TRANSLATIONS");
     println!("cargo:rerun-if-env-changed=SLINT_ENABLE_EXPERIMENTAL_FEATURES");
 
-    println!(
-        "cargo:rustc-env=SLINT_INCLUDE_GENERATED={}",
-        absolute_rust_output_file_path.display()
-    );
+    let include_path = record_generated_file(source_key, absolute_rust_output_file_path)?;
+    println!("cargo:rustc-env=SLINT_INCLUDE_GENERATED={}", include_path.display());
 
     Ok(())
+}
+
+// Cargo keeps only the last `SLINT_INCLUDE_GENERATED` value,
+// so after several `compile` calls it names a file that includes all generated files.
+static GENERATED_FILES: std::sync::Mutex<Vec<(String, PathBuf)>> =
+    std::sync::Mutex::new(Vec::new());
+const INCLUDE_ALL_FILE_NAME: &str = "_slint_include_modules.rs";
+
+fn output_file_path(out_dir: &Path, source: &str, stem: &std::ffi::OsStr) -> PathBuf {
+    let generated_files = GENERATED_FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, path)) = generated_files.iter().find(|(s, _)| s == source) {
+        return path.clone();
+    }
+    let is_free = |path: &PathBuf| {
+        !path.ends_with(INCLUDE_ALL_FILE_NAME) && generated_files.iter().all(|(_, p)| p != path)
+    };
+    let mut path = out_dir.join(Path::new(stem).with_extension("rs"));
+    let mut index = 1;
+    while !is_free(&path) {
+        let mut name = stem.to_os_string();
+        name.push(format!("_{index}.rs"));
+        path = out_dir.join(name);
+        index += 1;
+    }
+    path
+}
+
+fn record_generated_file(source: String, generated_file: PathBuf) -> Result<PathBuf, CompileError> {
+    let mut generated_files = GENERATED_FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if !generated_files.iter().any(|(s, _)| *s == source) {
+        generated_files.push((source, generated_file));
+    }
+    if let [(_, single)] = generated_files.as_slice() {
+        return Ok(single.clone());
+    }
+    let path = generated_files[0].1.with_file_name(INCLUDE_ALL_FILE_NAME);
+    let content: String =
+        generated_files.iter().map(|(_, f)| format!("include!({f:?});\n")).collect();
+    std::fs::write(&path, content).map_err(CompileError::SaveError)?;
+    Ok(path)
 }
 
 /// Similar to [`compile_with_config`], but meant to be used independently of cargo.
