@@ -40,12 +40,12 @@ pub const DEFAULT_FONT_SIZE: crate::lengths::LogicalLength =
 #[cfg(feature = "unicode-linebreak")]
 mod linebreak_unicode;
 #[cfg(feature = "unicode-linebreak")]
-use linebreak_unicode::{BreakOpportunity, LineBreakIterator};
+pub(crate) use linebreak_unicode::{BreakOpportunity, LineBreakIterator, is_line_break};
 
 #[cfg(not(feature = "unicode-linebreak"))]
 mod linebreak_simple;
 #[cfg(not(feature = "unicode-linebreak"))]
-use linebreak_simple::{BreakOpportunity, LineBreakIterator};
+pub(crate) use linebreak_simple::{BreakOpportunity, LineBreakIterator, is_line_break};
 
 mod fragments;
 mod glyphclusters;
