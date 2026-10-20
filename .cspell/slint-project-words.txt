@@ -525,6 +525,7 @@ Preedit
 PREMUL
 premultiplication
 premultiply
+premultiplying
 PRIMASK
 printk
 println
@@ -747,6 +748,7 @@ unpark
 unparseable
 unpic
 Unpremul
+unpremultiplied
 unpremultiplies
 unpremultiply
 unsendable

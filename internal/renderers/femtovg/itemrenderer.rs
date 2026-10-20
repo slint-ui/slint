@@ -1771,15 +1771,59 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
     }
 }
 
-fn to_femtovg_stops(
-    stops: &[i_slint_core::graphics::GradientStop],
-) -> impl Iterator<Item = (f32, femtovg::Color)> + '_ {
+fn to_femtovg_stops(stops: &[i_slint_core::graphics::GradientStop]) -> Vec<(f32, femtovg::Color)> {
     // The extra stop at 1.0 keeps femtovg from extrapolating the last color.
     let extra = stops
         .last()
         .filter(|last| last.position != 1.0)
         .map(|last| (1.0, to_femtovg_color(&last.color)));
-    stops.iter().map(|stop| (stop.position, to_femtovg_color(&stop.color))).chain(extra)
+    let stops: Vec<_> = stops
+        .iter()
+        .map(|stop| (stop.position, to_femtovg_color(&stop.color)))
+        .chain(extra)
+        .collect();
+    // femtovg draws two stops at 0 and 1 with a shader that interpolates premultiplied colors,
+    // but bakes other stops into a texture interpolated without premultiplying.
+    match stops.as_slice() {
+        [] | [_] => stops,
+        [(start, _), (end, _)] if *start <= 0. && *end >= 1. => stops,
+        _ => premultiplied_stops(&stops),
+    }
+}
+
+/// Returns stops that femtovg's unpremultiplied interpolation renders like the
+/// premultiplied interpolation of `stops` that CSS specifies.
+fn premultiplied_stops(stops: &[(f32, femtovg::Color)]) -> Vec<(f32, femtovg::Color)> {
+    const STEPS: usize = 8;
+    let mut result = Vec::with_capacity(stops.len() * 2);
+    for pair in stops.windows(2) {
+        let [(start_pos, start), (end_pos, end)] = [pair[0], pair[1]];
+        let steps = if start.a == end.a { 1 } else { STEPS };
+        result.extend((0..=steps).map(|step| {
+            let t = step as f32 / steps as f32;
+            (start_pos + (end_pos - start_pos) * t, mix_premultiplied(start, end, t))
+        }));
+    }
+    result
+}
+
+/// Mixes two colors in premultiplied space and returns the unpremultiplied result.
+/// A transparent end takes the color of the other end, like CSS gradients do.
+fn mix_premultiplied(start: femtovg::Color, end: femtovg::Color, t: f32) -> femtovg::Color {
+    let start_weight = start.a * (1. - t);
+    let end_weight = end.a * t;
+    let alpha = start_weight + end_weight;
+    if alpha == 0. {
+        let color = if start.a == 0. { end } else { start };
+        return femtovg::Color::rgbaf(color.r, color.g, color.b, alpha);
+    }
+    let channel = |s: f32, e: f32| (s * start_weight + e * end_weight) / alpha;
+    femtovg::Color::rgbaf(
+        channel(start.r, end.r),
+        channel(start.g, end.g),
+        channel(start.b, end.b),
+        alpha,
+    )
 }
 
 fn to_femtovg_color_space(
@@ -1796,4 +1840,29 @@ fn to_femtovg_color_space(
 
 pub fn to_femtovg_color(col: &Color) -> femtovg::Color {
     femtovg::Color::rgba(col.red(), col.green(), col.blue(), col.alpha())
+}
+
+#[test]
+fn gradient_stops_interpolate_premultiplied() {
+    use i_slint_core::graphics::GradientStop;
+    let stop = |position, color| GradientStop { position, color };
+    let red = Color::from_rgb_u8(255, 0, 0);
+    let blue = Color::from_rgb_u8(0, 0, 255);
+    let transparent = Color::from_argb_u8(0, 0, 0, 0);
+
+    // The transparent stop in the middle takes the color of each neighbor, not black.
+    let stops = to_femtovg_stops(&[stop(0., red), stop(0.5, transparent), stop(1., blue)]);
+    let (left, right): (Vec<_>, Vec<_>) =
+        stops.iter().partition(|(position, color)| *position < 0.5 || color.r > 0.);
+    assert!(left.iter().all(|(_, c)| (c.r, c.g, c.b) == (1., 0., 0.)), "{stops:?}");
+    assert!(right.iter().all(|(_, c)| (c.r, c.g, c.b) == (0., 0., 1.)), "{stops:?}");
+
+    let half = mix_premultiplied(to_femtovg_color(&red), to_femtovg_color(&transparent), 0.5);
+    assert_eq!(half, femtovg::Color::rgbaf(1., 0., 0., 0.5));
+    let mixed = mix_premultiplied(
+        femtovg::Color::rgbaf(1., 0., 0., 1.),
+        femtovg::Color::rgbaf(0., 0., 1., 0.5),
+        0.5,
+    );
+    assert_eq!(mixed, femtovg::Color::rgbaf(2. / 3., 0., 1. / 3., 0.75));
 }
