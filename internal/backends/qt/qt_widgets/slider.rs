@@ -30,6 +30,7 @@ pub struct NativeSlider {
     pub orientation: Property<Orientation>,
     pub enabled: Property<bool>,
     pub has_focus: Property<bool>,
+    pub pressed: Property<bool>,
     pub value: Property<f32>,
     pub minimum: Property<f32>,
     pub maximum: Property<f32>,
@@ -228,10 +229,12 @@ impl Item for NativeSlider {
                 InputEventResult::GrabMouse
             }
             MouseEvent::Exit | MouseEvent::Released { button: PointerEventButton::Left, .. } => {
-                if data.pressed != 0 {
+                let was_pressed = data.pressed != 0;
+                data.pressed = 0;
+                self.pressed.set(false);
+                if was_pressed {
                     Self::FIELD_OFFSETS.released().apply_pin(self).call(&(self.value(),));
                 }
-                data.pressed = 0;
                 InputEventResult::EventAccepted
             }
             MouseEvent::Moved { position: pos, .. } => {
@@ -281,6 +284,7 @@ impl Item for NativeSlider {
         };
         data.active_controls = new_control;
 
+        self.pressed.set(data.pressed != 0);
         self.data.set(data);
         result
     }

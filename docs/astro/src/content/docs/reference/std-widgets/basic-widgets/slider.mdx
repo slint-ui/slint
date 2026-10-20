@@ -36,6 +36,22 @@ You can't interact with the slider if enabled is false.
 Set to true when the slider currently has the focus
 </SlintProperty>
 
+### pressed
+<SlintProperty propName="pressed" typeName="bool" propertyVisibility="out">
+Set to true while the user presses the slider with the pointer.
+Use it to react when the user starts or stops dragging.
+When a press moves the handle, `pressed` is already true in the `changed` callback.
+Changing the value with the keyboard doesn't set it.
+
+```slint {2-4}
+Slider {
+    changed pressed => {
+        debug("Pressed: ", self.pressed);
+    }
+}
+```
+</SlintProperty>
+
 ### value
 <SlintProperty propName="value" typeName="float" defaultValue="0" propertyVisibility="in-out">
 The value. Defaults to the minimum.
