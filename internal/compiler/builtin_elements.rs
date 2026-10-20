@@ -2480,6 +2480,16 @@ fn build(l: &mut Loader) {
         in property <bool> single-line: true;
         /// When set to `true`, text editing via keyboard and mouse is disabled but selecting text is still enabled as well as editing text programmatically.
         in property <bool> read-only: false;
+        /// When true, the `TextInput` will make itself the focused element when clicked.
+        /// When false, clicks pass through an unfocused `TextInput` to the elements below it.
+        ///
+        /// This property has no effect if the `enabled` property is set to false.
+        in property <bool> focus-on-click: true;
+        /// When true, the `TextInput` will accept focus as part of the tab focus traversal.
+        /// Set it to `false` to keep a read-only `TextInput` that only serves to select text out of the tab focus chain.
+        ///
+        /// This property has no effect if the `enabled` property is set to false.
+        in property <bool> focus-on-tab-navigation: true;
         // Internal, undocumented property, only exposed for IME.
         out property <string> preedit-text;
         /// The design metrics of the font scaled to the font pixel size used by the element.
