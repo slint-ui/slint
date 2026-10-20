@@ -111,7 +111,7 @@ export interface Window {
 
     /**
      * Returns the visibility state of the window. This function can return false even if you previously called show()
-     * on it, for example if the user minimized the window.
+     * on it, for example when an Android app is in the background.
      */
     get visible(): boolean;
 

@@ -407,7 +407,7 @@ public:
     }
 
     /// Returns the visibility state of the window. This function can return false even if you
-    /// previously called show() on it, for example if the user minimized the window.
+    /// previously called show() on it, for example when an Android app is in the background.
     bool is_visible() const
     {
         private_api::assert_main_thread();

@@ -304,6 +304,12 @@ impl AndroidWindowAdapter {
                 }
             }
             PollEvent::Main(MainEvent::LowMemory) => self.renderer.free_gpu_resources(),
+            PollEvent::Main(MainEvent::Start) => {
+                WindowInner::from_pub(&self.window).set_hidden_by_system(false)
+            }
+            PollEvent::Main(MainEvent::Stop) => {
+                WindowInner::from_pub(&self.window).set_hidden_by_system(true)
+            }
             PollEvent::Main(MainEvent::TerminateWindow { .. }) => {
                 // The window, and with it the context that a rendering notifier's resources belong
                 // to, is only valid until this callback returns.
