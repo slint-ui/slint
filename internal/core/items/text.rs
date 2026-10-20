@@ -1058,11 +1058,20 @@ fn text_layout_info(
     }
 }
 
+/// Calls [`TextInput::notify_selection_changed`] when an event handler returns.
+struct NotifySelectionChangedOnDrop<'a>(Pin<&'a TextInput>);
+
+impl Drop for NotifySelectionChangedOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.notify_selection_changed();
+    }
+}
+
 #[repr(C)]
 #[derive(Default, Clone, Copy, PartialEq)]
 /// Similar as `Option<core::ops::Range<i32>>` but `repr(C)`
 ///
-/// This is the selection within a preedit
+/// This is the selection within a preedit, or the last reported selection of a `TextInput`.
 struct PreEditSelection {
     valid: bool,
     start: i32,
@@ -1130,6 +1139,7 @@ pub struct TextInput {
     pub enabled: Property<bool>,
     pub accepted: Callback<VoidArg>,
     pub cursor_position_changed: Callback<PointArg>,
+    pub selection_changed: Callback<VoidArg>,
     pub edited: Callback<VoidArg>,
     pub key_pressed: Callback<KeyEventArg, EventResult>,
     pub key_released: Callback<KeyEventArg, EventResult>,
@@ -1144,6 +1154,8 @@ pub struct TextInput {
     preferred_x_pos: Cell<Coord>,
     /// 0 = not pressed, 1 = single press, 2 = double clicked+press , ...
     pressed: Cell<u8>,
+    /// The selection as of the last `selection-changed` callback.
+    reported_selection: Cell<PreEditSelection>,
     undo_items: Cell<SharedVector<UndoItem>>,
     redo_items: Cell<SharedVector<UndoItem>>,
     /// Mirror of `text` as of the last internal edit. Used by the change handler installed
@@ -1249,6 +1261,7 @@ impl Item for TextInput {
         if !self.enabled() {
             return InputEventResult::EventIgnored;
         }
+        let _notify = NotifySelectionChangedOnDrop(self);
 
         *cursor = super::MouseCursorInner::BuiltIn(super::BuiltInMouseCursor::Text);
 
@@ -1374,6 +1387,7 @@ impl Item for TextInput {
         if !self.enabled() {
             return KeyEventResult::EventIgnored;
         }
+        let _notify = NotifySelectionChangedOnDrop(self);
         match event.event_type {
             KeyEventType::KeyPressed => {
                 // invoke first key_pressed callback to give the developer/designer the possibility to implement a custom behavior
@@ -1601,6 +1615,7 @@ impl Item for TextInput {
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
     ) -> FocusEventResult {
+        let _notify = NotifySelectionChangedOnDrop(self);
         match event {
             FocusEvent::FocusIn(_reason) => {
                 if !self.enabled() {
@@ -2406,6 +2421,7 @@ impl TextInput {
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
     ) {
+        let _notify = NotifySelectionChangedOnDrop(self);
         if self.is_password() {
             return;
         }
@@ -2434,6 +2450,7 @@ impl TextInput {
         );
         // Keep the cursor visible while it moves, as for the arrow keys.
         self.show_cursor(window_adapter);
+        self.notify_selection_changed();
     }
 
     pub fn select_all(self: Pin<&Self>, window_adapter: &Rc<dyn WindowAdapter>, self_rc: &ItemRc) {
@@ -2451,10 +2468,25 @@ impl TextInput {
             window_adapter,
             self_rc,
         );
+        self.notify_selection_changed();
     }
 
     pub fn clear_selection(self: Pin<&Self>) {
         self.as_ref().anchor_position_byte_offset.set(self.as_ref().cursor_position_byte_offset());
+        self.notify_selection_changed();
+    }
+
+    /// Invokes `selection-changed` if the selection differs from the last reported one,
+    /// unless a mouse button is still held to select.
+    fn notify_selection_changed(self: Pin<&Self>) {
+        if self.pressed.get() > 0 {
+            return;
+        }
+        let (start, end) = self.selection_anchor_and_cursor();
+        let selection = PreEditSelection::from((start != end).then_some(start as i32..end as i32));
+        if self.reported_selection.replace(selection) != selection {
+            Self::FIELD_OFFSETS.selection_changed().apply_pin(self).call(&());
+        }
     }
 
     pub fn select_word(self: Pin<&Self>, window_adapter: &Rc<dyn WindowAdapter>, self_rc: &ItemRc) {
@@ -2543,6 +2575,7 @@ impl TextInput {
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
     ) {
+        let _notify = NotifySelectionChangedOnDrop(self);
         self.paste_clipboard(access, window_adapter, self_rc, Clipboard::DefaultClipboard);
     }
 
@@ -2746,6 +2779,7 @@ impl TextInput {
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
     ) {
+        let _notify = NotifySelectionChangedOnDrop(self);
         // The change tracker runs delayed, so `text` may have been assigned since (#13814).
         self.align_to_text(&self.text(), self_rc);
         let mut items = self.undo_items.take();
@@ -2798,6 +2832,7 @@ impl TextInput {
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
     ) {
+        let _notify = NotifySelectionChangedOnDrop(self);
         // See `undo`.
         self.align_to_text(&self.text(), self_rc);
         let mut items = self.redo_items.take();
