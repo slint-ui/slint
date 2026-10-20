@@ -1381,6 +1381,7 @@ impl WinitWindowAdapter {
         // window will remain in fullscreen. Fullscreen must be false to switch
         // to maximized.
         let fullscreen = winit_window.fullscreen().is_some();
+        self.fullscreen.set(fullscreen);
         if fullscreen != self.window().is_fullscreen() {
             self.window().set_fullscreen(fullscreen);
         }
@@ -2438,14 +2439,12 @@ impl WindowAdapter for WinitWindowAdapter {
 
         let m = properties.is_fullscreen();
         if m != self.fullscreen.get() {
-            if m {
-                if winit_window_or_none.fullscreen().is_none() {
-                    winit_window_or_none
-                        .set_fullscreen(Some(winit::monitor::Fullscreen::Borderless(None)));
-                }
-            } else {
-                winit_window_or_none.set_fullscreen(None);
-            }
+            // Keep a fullscreen mode set through winit, such as an exclusive video mode.
+            winit_window_or_none.set_fullscreen(m.then(|| {
+                winit_window_or_none
+                    .fullscreen()
+                    .unwrap_or(winit::monitor::Fullscreen::Borderless(None))
+            }));
             self.fullscreen.set(m);
         }
 
