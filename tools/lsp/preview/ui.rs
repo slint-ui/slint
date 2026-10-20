@@ -678,6 +678,7 @@ struct ValueMapping {
     headers: Vec<SharedString>,
     current_values: Vec<PropertyValue>,
     array_values: Vec<Vec<PropertyValue>>,
+    new_row: Vec<PropertyValue>,
     code_value: PropertyValue,
 }
 
@@ -1020,6 +1021,17 @@ fn map_value_and_type(
 
             let model = get_value::<ModelRc<slint_interpreter::Value>>(value);
 
+            if model.row_count() == 0 {
+                let mut sub_mapping =
+                    ValueMapping { name_prefix: mapping.name_prefix.clone(), ..Default::default() };
+                map_value_and_type(array_ty, &None, &mut sub_mapping);
+                mapping.is_too_complex = mapping.is_too_complex || sub_mapping.is_too_complex;
+                mapping.headers = sub_mapping.headers;
+                if !sub_mapping.is_too_complex {
+                    mapping.new_row = std::mem::take(&mut sub_mapping.array_values[0]);
+                }
+            }
+
             for (idx, sub_value) in model.iter().enumerate() {
                 let mut sub_mapping =
                     ValueMapping { name_prefix: mapping.name_prefix.clone(), ..Default::default() };
@@ -1231,22 +1243,26 @@ fn get_property_value(container: SharedString, property_name: SharedString) -> P
 
 fn map_preview_data_to_property_value_table(
     preview_data: &preview_data::PreviewData,
-) -> (bool, Vec<SharedString>, Vec<Vec<PropertyValue>>) {
+) -> (bool, Vec<SharedString>, Vec<Vec<PropertyValue>>, Vec<PropertyValue>) {
     let mut mapping = ValueMapping::default();
     map_value_and_type(&preview_data.ty, &preview_data.value, &mut mapping);
 
     let is_array = mapping.is_array;
     let headers = std::mem::take(&mut mapping.headers);
-    let values = std::mem::take(&mut mapping.array_values);
+    let mut values = std::mem::take(&mut mapping.array_values);
+    if is_array && values.iter().all(Vec::is_empty) {
+        values.clear();
+    }
+    let new_row = std::mem::take(&mut mapping.new_row);
 
-    (is_array, headers, values)
+    (is_array, headers, values, new_row)
 }
 
 fn get_property_value_table(
     container: SharedString,
     property_name: SharedString,
 ) -> PropertyValueTable {
-    let (is_array, headers, mut values) = preview::component_instance()
+    let (is_array, headers, mut values, new_row) = preview::component_instance()
         .and_then(|component_instance| {
             preview_data::get_preview_data(
                 &component_instance,
@@ -1255,15 +1271,16 @@ fn get_property_value_table(
             )
         })
         .map(|pd| map_preview_data_to_property_value_table(&pd))
-        .unwrap_or_else(|| (false, Default::default(), Default::default()));
+        .unwrap_or_default();
 
     let headers = Rc::new(VecModel::from(headers)).into();
     let values = Rc::new(VecModel::from(
         values.drain(..).map(|cv| Rc::new(VecModel::from(cv)).into()).collect::<Vec<_>>(),
     ))
     .into();
+    let new_row = Rc::new(VecModel::from(new_row)).into();
 
-    PropertyValueTable { is_array, headers, values }
+    PropertyValueTable { is_array, headers, values, new_row }
 }
 
 fn table_to_array(table: ModelRc<ModelRc<PropertyValue>>) -> Option<String> {
@@ -1470,13 +1487,8 @@ fn insert_row_into_value_table(table: PropertyValueTable, insert_before: i32) {
         return;
     };
 
-    let row_data = {
-        let mut result = Vec::new();
-        if let Some(row) = vec_model.row_data(0) {
-            result = row.iter().map(|pv| default_property_value(&pv)).collect::<Vec<_>>();
-        }
-        result
-    };
+    let template = vec_model.row_data(0).unwrap_or(table.new_row);
+    let row_data = template.iter().map(|pv| default_property_value(&pv)).collect::<Vec<_>>();
 
     let row_model = Rc::new(VecModel::from(row_data));
     if vec_model.row_count() == insert_before {
@@ -1771,7 +1783,8 @@ export component Tester {{
         let pv = super::map_preview_data_to_property_value(&value);
         compare_pv(&pv, &expected_value);
 
-        let (is_array, headers, values) = super::map_preview_data_to_property_value_table(&value);
+        let (is_array, headers, values, _) =
+            super::map_preview_data_to_property_value_table(&value);
         assert!(!is_array);
         assert!(headers.len() == 1);
         assert_eq!(headers[0], header);
@@ -1802,7 +1815,8 @@ export component Tester {{
             },
         );
 
-        let (is_array, headers, values) = super::map_preview_data_to_property_value_table(&value);
+        let (is_array, headers, values, _) =
+            super::map_preview_data_to_property_value_table(&value);
 
         assert_eq!(is_array, expected_is_array);
 
@@ -2317,6 +2331,41 @@ export component Tester {{
                     },
                 ],
             ],
+        );
+    }
+
+    #[test]
+    fn test_add_row_to_empty_struct_array() {
+        let (_, value) = generate_preview_data(
+            "in-out",
+            "struct FooStruct { name: string, count: int }",
+            "[FooStruct]",
+            "[]",
+        );
+        let (is_array, headers, values, new_row) =
+            super::map_preview_data_to_property_value_table(&value);
+        assert!(is_array);
+        assert_eq!(headers, ["count", "name"]);
+        assert!(values.is_empty());
+
+        let values = std::rc::Rc::new(VecModel::<slint::ModelRc<super::PropertyValue>>::default());
+        super::insert_row_into_value_table(
+            super::PropertyValueTable {
+                is_array,
+                headers: std::rc::Rc::new(VecModel::from(headers)).into(),
+                values: values.clone().into(),
+                new_row: std::rc::Rc::new(VecModel::from(new_row)).into(),
+            },
+            0,
+        );
+        assert_eq!(values.row_count(), 1);
+        let row = values.row_data(0).unwrap();
+        assert_eq!(row.row_count(), 2);
+        assert_eq!(row.row_data(0).unwrap().code, "0");
+        assert_eq!(row.row_data(1).unwrap().code, "\"\"");
+        assert_eq!(
+            super::table_to_array(values.into()).unwrap(),
+            "[\n  {\n    \"count\": 0,\n    \"name\": \"\"\n  }\n]"
         );
     }
 
