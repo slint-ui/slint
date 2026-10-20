@@ -101,7 +101,9 @@ impl Item for TouchArea {
             Self::FIELD_OFFSETS.mouse_y().apply_pin(self).set(pos.y_length());
         }
         let hovering = !matches!(event, MouseEvent::Exit);
-        Self::FIELD_OFFSETS.has_hover().apply_pin(self).set(hovering);
+        if !matches!(event, MouseEvent::PinchGesture { .. } | MouseEvent::RotationGesture { .. }) {
+            Self::FIELD_OFFSETS.has_hover().apply_pin(self).set(hovering && !event.is_from_touch());
+        }
         if hovering {
             *cursor = self.mouse_cursor();
         }

@@ -1,0 +1,63 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// A finger doesn't hover: `has-hover` stays false for touch input, while `pressed` and `clicked` work.
+
+export component TestCase inherits Window {
+    width: 100phx;
+    height: 100phx;
+
+    ta := TouchArea {
+        clicked => {
+            root.clicked-count += 1;
+        }
+    }
+
+    out property <bool> has-hover: ta.has-hover;
+    out property <bool> pressed: ta.pressed;
+    out property <int> clicked-count;
+}
+
+/*
+
+```rust
+use slint::{platform::WindowEvent, LogicalPosition};
+use slint_testing::{InternalEvent, LogicalPoint, TouchPhase};
+let instance = TestCase::new().unwrap();
+
+let finger = |id: i32, x: f32, phase: TouchPhase| {
+    instance.window().dispatch_event(WindowEvent::internal(InternalEvent::Touch { id, position: LogicalPoint::new(x, 50.0), phase, event_time: None, history: Default::default() }));
+};
+let touch = |phase: TouchPhase| finger(0, 50.0, phase);
+
+touch(TouchPhase::Started);
+assert!(instance.get_pressed());
+assert!(!instance.get_has_hover());
+touch(TouchPhase::Moved);
+assert!(!instance.get_has_hover());
+touch(TouchPhase::Ended);
+assert!(!instance.get_pressed());
+assert!(!instance.get_has_hover());
+assert_eq!(instance.get_clicked_count(), 1);
+
+// A mouse still hovers
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(50.0, 50.0) });
+assert!(instance.get_has_hover());
+// and a touch on the same area ends the mouse hover
+touch(TouchPhase::Started);
+assert!(!instance.get_has_hover());
+touch(TouchPhase::Ended);
+assert_eq!(instance.get_clicked_count(), 2);
+
+// Neither does a two-finger pinch
+finger(0, 40.0, TouchPhase::Started);
+finger(1, 60.0, TouchPhase::Started);
+finger(1, 80.0, TouchPhase::Moved);
+finger(1, 90.0, TouchPhase::Moved);
+assert!(!instance.get_has_hover());
+finger(1, 90.0, TouchPhase::Ended);
+finger(0, 40.0, TouchPhase::Ended);
+assert!(!instance.get_has_hover());
+```
+
+*/

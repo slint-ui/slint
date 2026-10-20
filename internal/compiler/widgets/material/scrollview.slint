@@ -22,11 +22,11 @@ component ScrollBar inherits Rectangle {
             background.border-color: MaterialPalette.control-foreground;
             handle.opacity: 0.12;
         }
+        pressed when touch-area.pressed : {
+            state-layer.opacity: 0.12;
+        }
         hover when touch-area.has-hover : {
             state-layer.opacity: 0.08;
-        }
-        pressed when touch-area.has-hover : {
-            state-layer.opacity: 0.12;
         }
     ]
 
