@@ -55,9 +55,20 @@ component MyDialog4 inherits Dialog {
     }
 }
 
+component MyDialog5 inherits Dialog {
+    callback ok-clicked(int);
+//  >                       <warning{The 'ok' StandardButton isn't connected to 'ok-clicked' because it isn't declared as 'callback ok-clicked()'}
+    in-out property <int> cancel-clicked;
+//  >                                   <warning{The 'cancel' StandardButton isn't connected to 'cancel-clicked' because it isn't declared as 'callback cancel-clicked()'}
+    Rectangle { }
+    StandardButton { kind: ok; }
+    StandardButton { kind: cancel; }
+}
+
 export component Test inherits Rectangle {
     MyDiag1 {}
     MyDiag2 {}
     MyDiag3 {}
     MyDialog4 {}
+    MyDialog5 {}
 }
