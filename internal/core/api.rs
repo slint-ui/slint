@@ -599,6 +599,18 @@ impl Window {
         self.0.set_minimized(minimized);
     }
 
+    /// Returns true if the window is set to stay above all other windows.
+    /// It returns the requested state, also on window managers that ignore it.
+    pub fn is_always_on_top(&self) -> bool {
+        self.0.is_always_on_top()
+    }
+
+    /// Place the window above all other windows, or not.
+    /// This only has an effect on window managers that support it.
+    pub fn set_always_on_top(&self, always_on_top: bool) {
+        self.0.set_always_on_top(always_on_top);
+    }
+
     /// The area of the window covered by the software keyboard is changing (animated).
     #[doc(hidden)]
     pub fn set_virtual_keyboard(

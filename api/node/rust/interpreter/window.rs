@@ -227,4 +227,16 @@ impl JsWindow {
     pub fn set_minimized(&self, minimized: bool) {
         self.inner.window().set_minimized(minimized)
     }
+
+    /// Returns true if the window is set to stay above all other windows.
+    #[napi(getter)]
+    pub fn get_always_on_top(&self) -> bool {
+        self.inner.window().is_always_on_top()
+    }
+
+    /// Place the window above all other windows, or not.
+    #[napi(setter)]
+    pub fn set_always_on_top(&self, always_on_top: bool) {
+        self.inner.window().set_always_on_top(always_on_top)
+    }
 }

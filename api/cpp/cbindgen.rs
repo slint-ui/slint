@@ -874,6 +874,8 @@ fn gen_corelib(
             "slint_windowrc_is_fullscreen",
             "slint_windowrc_is_minimized",
             "slint_windowrc_is_maximized",
+            "slint_windowrc_set_always_on_top",
+            "slint_windowrc_is_always_on_top",
             "slint_windowrc_take_snapshot",
             "slint_windowrc_hwnd_win32",
             "slint_windowrc_hinstance_win32",

@@ -74,6 +74,28 @@ test("Window logicalSize setter honors the scale factor", () => {
     expect(instance.getProperty("win-height")).toBe(100);
 });
 
+test("Window alwaysOnTop", () => {
+    const compiler = new private_api.ComponentCompiler();
+    const definition = compiler.buildFromSource(
+        `
+    export component App inherits Window {
+        in-out property <bool> on-top <=> self.always-on-top;
+    }`,
+        "",
+    );
+    expect(definition.App).not.toBeNull();
+
+    const instance = definition.App!.create();
+    expect(instance).not.toBeNull();
+
+    const window = instance!.window();
+    expect(window.alwaysOnTop).toBe(false);
+    window.alwaysOnTop = true;
+    expect(instance.getProperty("on-top")).toBe(true);
+    instance.setProperty("on-top", false);
+    expect(window.alwaysOnTop).toBe(false);
+});
+
 test("Window dispatch pointer event", () => {
     const compiler = new private_api.ComponentCompiler();
     const definition = compiler.buildFromSource(

@@ -110,6 +110,12 @@ export interface Window {
     minimized: boolean;
 
     /**
+     * Gets or sets whether the window stays above all other windows.
+     * Setting it only has an effect on window managers that support it.
+     */
+    alwaysOnTop: boolean;
+
+    /**
      * Returns the visibility state of the window. This function can return false even if you previously called show()
      * on it, for example if the user minimized the window.
      */
