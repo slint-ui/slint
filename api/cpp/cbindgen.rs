@@ -449,6 +449,28 @@ fn default_config() -> cbindgen::Config {
     config
 }
 
+/// Writes `bindings` to `path` like `Bindings::write_to_file`,
+/// but with the `;` of each cfg-guarded field before its `#endif` (mozilla/cbindgen#1058).
+fn write_with_semicolons_in_cfg(bindings: &cbindgen::Bindings, path: &Path) -> anyhow::Result<()> {
+    let mut generated = Vec::new();
+    bindings.write(&mut generated);
+    let generated = String::from_utf8(generated).context("cbindgen generated invalid UTF-8")?;
+    let mut fixed = String::with_capacity(generated.len());
+    for line in generated.split_inclusive('\n') {
+        if line.trim() == ";" && fixed.ends_with("\n#endif\n") {
+            fixed.truncate(fixed.len() - "\n#endif\n".len());
+            fixed.push_str(";\n#endif\n");
+        } else {
+            fixed.push_str(line);
+        }
+    }
+    if std::fs::read(path).ok().as_deref() != Some(fixed.as_bytes()) {
+        std::fs::write(path, fixed)
+            .with_context(|| format!("Unable to write {}", path.display()))?;
+    }
+    Ok(())
+}
+
 fn gen_item_declarations(items: &[&str]) -> String {
     format!(
         r#"
@@ -1072,7 +1094,7 @@ fn gen_corelib(
         ".into()
     );
 
-    cbindgen::Builder::new()
+    let bindings = cbindgen::Builder::new()
         .with_config(config)
         .with_src(crate_dir.join("lib.rs"))
         .with_src(crate_dir.join("../common/bitmapfont.rs"))
@@ -1139,8 +1161,8 @@ namespace slint {
         )
         .with_trailer(gen_item_declarations(&items))
         .generate()
-        .expect("Unable to generate bindings")
-        .write_to_file(include_dir.join("slint_internal.h"));
+        .context("Unable to generate bindings for slint_internal.h")?;
+    write_with_semicolons_in_cfg(&bindings, &include_dir.join("slint_internal.h"))?;
 
     Ok(())
 }
