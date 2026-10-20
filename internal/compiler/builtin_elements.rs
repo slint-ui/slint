@@ -2013,6 +2013,8 @@ fn build(l: &mut Loader) {
     element! {
         /// Place the `Menu` element in a <Link type="MenuBar" />, a `ContextMenuArea`, or within another `Menu`.
         /// Use `MenuItem` children of individual menu items, `Menu` children to create sub-menus, and `MenuSeparator` to create separators.
+        /// To split a large menu into reusable parts, declare components that inherit `Menu` or `MenuItem`,
+        /// and place them where a `Menu` or `MenuItem` element can be.
         ///
         /// Depending on the platform, the menu might be native or rendered by Slint.
         @is_non_item_type @disallow_global_types_as_child_elements
@@ -2706,6 +2708,7 @@ fn build(l: &mut Loader) {
         /// </SlintProperty>
         ///
         /// To implicitly sequentially assign row indices&mdash;just like with `col`&mdash;wrap cell elements in `Row` elements.
+        /// To reuse a row in several grids, declare a component that inherits `Row`.
         ///
         /// The following example creates a 2-by-2 grid with `Row` elements, omitting one cell:
         ///

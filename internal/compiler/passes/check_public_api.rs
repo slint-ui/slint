@@ -18,6 +18,21 @@ pub fn check_public_api(
     config: &CompilerConfiguration,
     diag: &mut BuildDiagnostics,
 ) {
+    doc.exports.retain(|export| {
+        let Either::Left(c) = &export.1 else { return true };
+        let Some(base) = c.root_element.borrow().builtin_type() else { return true };
+        if !crate::typeregister::is_inheritable_child_element(&base.name) {
+            return true;
+        }
+        diag.push_warning(
+            format!(
+                "Exported component '{}' inherits '{}' and can only be used as a child element. No code will be generated for it",
+                export.0.name, base.name
+            ),
+            &export.0.name_ident,
+        );
+        false
+    });
     let last = doc.last_exported_component();
 
     if last.is_none()

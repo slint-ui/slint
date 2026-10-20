@@ -135,6 +135,29 @@ pub async fn run_passes(
     lower_tooltips::lower_tooltips(doc, type_loader, diag).await;
     lower_tabwidget::lower_tabwidget(doc, type_loader, diag).await;
     lower_radiogroup::lower_radiogroup(doc, type_loader, diag).await;
+    let inherited_child_elements = doc
+        .used_types
+        .borrow()
+        .sub_components
+        .iter()
+        .filter(|c| inlining::inherits_child_element(c))
+        .cloned()
+        .collect::<Vec<_>>();
+    if !inherited_child_elements.is_empty() {
+        for component in &inherited_child_elements {
+            let edition = component.root_element.borrow().edition();
+            lower_states::lower_states(
+                component,
+                &doc.local_registry,
+                &symbol_counters,
+                &mut forwarded_references,
+                edition,
+                diag,
+            );
+        }
+        inlining::inline(doc, inlining::InlineSelection::InlineOnlyInheritedChildElements, diag);
+        collect_subcomponents::collect_subcomponents(doc);
+    }
     lower_menus::lower_menus(doc, type_loader, diag).await;
     lower_component_container::lower_component_container(doc, type_loader, diag);
     collect_subcomponents::collect_subcomponents(doc);
