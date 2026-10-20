@@ -264,8 +264,20 @@ pub(super) fn organize_grid_layout(
     ctx: &mut ExpressionLoweringCtx,
 ) -> llr_Expression {
     let input_data = grid_layout_input_data(layout, ctx);
+    let repeater_arg = |name: &'static str| {
+        if input_data.compute_cells.is_none() {
+            empty_int32_slice()
+        } else {
+            llr_Expression::ReadLocalVariable {
+                name: SmolStr::new_static(name),
+                ty: Type::Array(Type::Int32.into()),
+            }
+        }
+    };
+    let mut arguments =
+        vec![input_data.cells, repeater_arg("repeated_indices"), repeater_arg("repeater_steps")];
 
-    if let Some(button_roles) = &layout.dialog_button_roles {
+    let function = if let Some(button_roles) = &layout.dialog_button_roles {
         let e = crate::typeregister::BUILTIN.enums.DialogButtonRole.clone();
         let roles = button_roles
             .iter()
@@ -276,51 +288,30 @@ pub(super) fn organize_grid_layout(
                 })
             })
             .collect();
-        let roles_expr = llr_Expression::Array {
+        arguments.push(llr_Expression::Array {
             element_ty: Type::Enumeration(e),
             values: roles,
             output: llr_ArrayOutput::Slice,
-        };
-        llr_Expression::ExtraBuiltinFunctionCall {
-            function: "organize_dialog_button_layout".into(),
-            arguments: vec![input_data.cells, roles_expr],
-            return_ty: Type::Array(Type::Int32.into()),
+        });
+        "organize_dialog_button_layout"
+    } else {
+        "organize_grid_layout"
+    };
+    let sub_expression = llr_Expression::ExtraBuiltinFunctionCall {
+        function: function.into(),
+        arguments,
+        return_ty: Type::Array(Type::Int32.into()),
+    };
+    if let Some((cells_variable, elements)) = input_data.compute_cells {
+        llr_Expression::WithGridInputData {
+            cells_variable,
+            repeater_indices_var_name: SmolStr::new_static("repeated_indices"),
+            repeater_steps_var_name: SmolStr::new_static("repeater_steps"),
+            elements,
+            sub_expression: Box::new(sub_expression),
         }
     } else {
-        let sub_expression = llr_Expression::ExtraBuiltinFunctionCall {
-            function: "organize_grid_layout".into(),
-            arguments: vec![
-                input_data.cells,
-                if input_data.compute_cells.is_none() {
-                    empty_int32_slice()
-                } else {
-                    llr_Expression::ReadLocalVariable {
-                        name: SmolStr::new_static("repeated_indices"),
-                        ty: Type::Array(Type::Int32.into()),
-                    }
-                },
-                if input_data.compute_cells.is_none() {
-                    empty_int32_slice()
-                } else {
-                    llr_Expression::ReadLocalVariable {
-                        name: SmolStr::new_static("repeater_steps"),
-                        ty: Type::Array(Type::Int32.into()),
-                    }
-                },
-            ],
-            return_ty: Type::Array(Type::Int32.into()),
-        };
-        if let Some((cells_variable, elements)) = input_data.compute_cells {
-            llr_Expression::WithGridInputData {
-                cells_variable,
-                repeater_indices_var_name: SmolStr::new_static("repeated_indices"),
-                repeater_steps_var_name: SmolStr::new_static("repeater_steps"),
-                elements,
-                sub_expression: Box::new(sub_expression),
-            }
-        } else {
-            sub_expression
-        }
+        sub_expression
     }
 }
 

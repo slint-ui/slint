@@ -55,9 +55,24 @@ component MyDialog4 inherits Dialog {
     }
 }
 
+component MyDialog5 inherits Dialog {
+    in property <bool> cond;
+    Rectangle { }
+    StandardButton { kind: ok; }
+    if cond: StandardButton { kind: ok; }
+//                                  > <error{Duplicated `kind`: There are two StandardButton in this Dialog with the same kind}
+    if cond: StandardButton { kind: cancel; }
+    if !cond: StandardButton { kind: cancel; }
+//                                   >     <error{Duplicated `kind`: There are two StandardButton in this Dialog with the same kind}
+    for _ in 2: StandardButton { kind: help; }
+//              >             <error{A 'StandardButton' in a Dialog can't be repeated with 'for': use 'if'}
+    for _ in 2: Rectangle { dialog-button-role: action; }
+}
+
 export component Test inherits Rectangle {
     MyDiag1 {}
     MyDiag2 {}
     MyDiag3 {}
     MyDialog4 {}
+    MyDialog5 {}
 }

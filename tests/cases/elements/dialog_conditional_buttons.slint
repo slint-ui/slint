@@ -1,0 +1,85 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// cSpell: ignore mainwidget
+import { StandardButton, Button } from "std-widgets.slint";
+
+export component TestCase inherits Dialog {
+    in-out property <bool> show-extra: true;
+    width: 600px;
+    height: 400px;
+
+    mainwidget := Rectangle { }
+
+    if show-extra: help-button := StandardButton { kind: help; }
+    close-button := Button {
+        text: "Close";
+        dialog-button-role: accept;
+    }
+    if show-extra: quit-button := Button {
+        text: "Quit";
+        dialog-button-role: reject;
+    }
+
+    out property <length> close-x: close-button.x;
+
+    // The button order depends on the platform. Without the conditional buttons,
+    // the spacer comes first and the close button ends at the right edge.
+    out property <bool> test: mainwidget.x == 8px && mainwidget.y == 8px
+        && close-button.y == mainwidget.y + mainwidget.height + 8px
+        && (show-extra || close-button.x + close-button.width == mainwidget.x + mainwidget.width);
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert!(instance.get_test());
+let x = |id| slint_testing::ElementHandle::find_by_element_id(&instance, id).next().unwrap().absolute_position().x;
+let mut xs = [instance.get_close_x(), x("TestCase::quit-button"), x("TestCase::help-button")];
+xs.sort_by(f32::total_cmp);
+assert!(xs[0] < xs[1] && xs[1] < xs[2], "{xs:?}");
+let help_clicked = std::rc::Rc::new(std::cell::Cell::new(0));
+instance.on_help_clicked({
+    let help_clicked = help_clicked.clone();
+    move || help_clicked.set(help_clicked.get() + 1)
+});
+slint_testing::ElementHandle::find_by_accessible_label(&instance, "Help")
+    .find(|e| e.accessible_role() == Some(slint::language::AccessibleRole::Button))
+    .unwrap()
+    .invoke_accessible_default_action();
+assert_eq!(help_clicked.get(), 1);
+instance.set_show_extra(false);
+// Visiting the item tree updates the repeaters.
+assert_eq!(slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::quit-button").count(), 0);
+assert!(instance.get_test());
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert(instance.get_test());
+auto x = [&](std::string_view id) {
+    return slint::testing::ElementHandle::find_by_element_id(handle, id)[0].absolute_position().x;
+};
+std::array xs { instance.get_close_x(), x("TestCase::quit-button"), x("TestCase::help-button") };
+std::sort(xs.begin(), xs.end());
+assert(xs[0] < xs[1] && xs[1] < xs[2]);
+int help_clicked = 0;
+instance.on_help_clicked([&] { help_clicked++; });
+for (auto &e : slint::testing::ElementHandle::find_by_accessible_label(handle, "Help")) {
+    if (e.accessible_role() == slint::language::AccessibleRole::Button) {
+        e.invoke_accessible_default_action();
+    }
+}
+assert_eq(help_clicked, 1);
+instance.set_show_extra(false);
+// Visiting the item tree updates the repeaters.
+assert_eq(slint::testing::ElementHandle::find_by_element_id(handle, "TestCase::quit-button").size(), 0);
+assert(instance.get_test());
+```
+
+```js
+var instance = new slint.TestCase({});
+assert(instance.test);
+```
+*/
