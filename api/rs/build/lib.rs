@@ -221,7 +221,7 @@ impl CompilerConfiguration {
     /// If given a relative path, it will be resolved relative to `$CARGO_MANIFEST_DIR`.
     ///
     /// The translation files should be in the gettext `.po` format and follow this pattern:
-    /// `<path>/<lang>/LC_MESSAGES/<crate>.po`
+    /// `<path>/<lang>/LC_MESSAGES/<crate>.po`, or `<domain>.po` with [`Self::with_translation_domain()`].
     #[must_use]
     pub fn with_bundled_translations(
         mut self,
@@ -242,6 +242,21 @@ impl CompilerConfiguration {
         default_translation_context: DefaultTranslationContext,
     ) -> Self {
         self.overrides.default_translation_context = Some(default_translation_context);
+        self
+    }
+
+    /// Sets the translation domain, which defaults to the package name.
+    ///
+    /// With [bundled translations](Self::with_bundled_translations),
+    /// the translation files are then `<path>/<lang>/LC_MESSAGES/<domain>.po`.
+    /// Use this to share translation files between several packages.
+    ///
+    /// With gettext,
+    /// [`slint::init_translations!`](https://docs.rs/slint/latest/slint/macro.init_translations.html) binds only the package name as domain,
+    /// so use this option with bundled translations.
+    #[must_use]
+    pub fn with_translation_domain(mut self, domain: impl Into<String>) -> Self {
+        self.overrides.translation_domain = Some(domain.into());
         self
     }
 
@@ -548,7 +563,9 @@ fn compile_resolved(
     output_rust_file_path: &Path,
     mut compiler_config: i_slint_compiler::CompilerConfiguration,
 ) -> Result<Vec<std::path::PathBuf>, CompileError> {
-    compiler_config.translation_domain = std::env::var("CARGO_PKG_NAME").ok();
+    if compiler_config.translation_domain.is_none() {
+        compiler_config.translation_domain = std::env::var("CARGO_PKG_NAME").ok();
+    }
     compiler_config.input_project_directory =
         input.project_file.as_ref().map(|project_file| project_file.source_path().parent());
 
@@ -722,6 +739,31 @@ mod tests {
             "{messages:?}"
         );
         assert!(!output_path.exists());
+    }
+
+    #[test]
+    fn translation_domain_selects_the_bundled_translation_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let source_path = directory.path().join("main.slint");
+        let output_path = directory.path().join("main.rs");
+        std::fs::write(
+            &source_path,
+            r#"export component Main inherits Window { out property <string> greeting: @tr("Hello"); }"#,
+        )
+        .unwrap();
+        let translations = directory.path().join("lang");
+        std::fs::create_dir_all(translations.join("fr/LC_MESSAGES")).unwrap();
+        std::fs::write(
+            translations.join("fr/LC_MESSAGES/shared.po"),
+            "msgid \"\"\nmsgstr \"\"\n\"Language: fr\\n\"\n\nmsgctxt \"Main\"\nmsgid \"Hello\"\nmsgstr \"Bonjour\"\n",
+        )
+        .unwrap();
+
+        let config = CompilerConfiguration::new()
+            .with_bundled_translations(&translations)
+            .with_translation_domain("shared");
+        compile_with_output_path(&source_path, &output_path, config).unwrap();
+        assert!(std::fs::read_to_string(&output_path).unwrap().contains("Bonjour"));
     }
 }
 

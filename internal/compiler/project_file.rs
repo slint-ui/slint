@@ -695,6 +695,7 @@ pub struct Overrides {
     pub bundled_translations_path: Option<PathBuf>,
     #[serde(default, deserialize_with = "deserialize_supported_enum")]
     pub default_translation_context: Option<crate::DefaultTranslationContext>,
+    pub translation_domain: Option<String>,
     pub debug_info: Option<bool>,
     pub library_name: Option<String>,
     pub rust_module: Option<String>,
@@ -736,6 +737,7 @@ impl Overrides {
             #[cfg(feature = "bundle-translations")]
             bundled_translations_path,
             default_translation_context,
+            translation_domain,
             debug_info,
             library_name,
             rust_module,
@@ -763,6 +765,9 @@ impl Overrides {
         if let Some(default_translation_context) = default_translation_context {
             config.default_translation_context = default_translation_context.clone();
         }
+        if let Some(translation_domain) = translation_domain {
+            config.translation_domain = Some(translation_domain.clone());
+        }
         if let Some(debug_info) = debug_info {
             config.debug_info = *debug_info;
         }
@@ -787,6 +792,7 @@ impl Overrides {
             #[cfg(feature = "bundle-translations")]
             bundled_translations_path,
             default_translation_context,
+            translation_domain,
             debug_info,
             library_name,
             rust_module,
@@ -814,6 +820,7 @@ impl Overrides {
         #[cfg(feature = "bundle-translations")]
         replace_if_supplied(&mut self.bundled_translations_path, bundled_translations_path);
         replace_if_supplied(&mut self.default_translation_context, default_translation_context);
+        replace_if_supplied(&mut self.translation_domain, translation_domain);
         replace_if_supplied(&mut self.debug_info, debug_info);
         replace_if_supplied(&mut self.library_name, library_name);
         replace_if_supplied(&mut self.rust_module, rust_module);
