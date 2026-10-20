@@ -152,6 +152,16 @@ export component HeaderView {
                         }
                     }
                 }
+
+                Button {
+                    horizontal-stretch: 0;
+                    visible: !Api.runs-in-slintpad;
+                    checkable: true;
+                    checked <=> Api.always-on-top;
+                    icon: Icons.pinned;
+                    colorize-icon: !self.checked;
+                    primary: self.checked;
+                }
             }
         }
 
