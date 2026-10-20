@@ -1,0 +1,35 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// With `anti-alias: false`, each pixel of a path is either fully covered or not at all.
+// SKIP_LINE_BY_LINE  - Path not implemented in line-by-line mode
+
+export component TestCase inherits Window {
+    width: 32px;
+    height: 64px;
+    background: white;
+    Path {
+        x: 2px;
+        y: 2px;
+        width: 28px;
+        height: 60px;
+        viewbox-width: 28;
+        viewbox-height: 60;
+        anti-alias: false;
+        fill: black;
+        // A triangle, and two 1px bars with a 1px gap, as in #4113.
+        commands: "M 2.2 2.3 L 25.7 8.1 L 6.4 24.9 Z M 4.3 30 h 1 v 12 h -1 z m 2 0 h 1 v 12 h -1 z";
+    }
+    Path {
+        x: 2px;
+        y: 2px;
+        width: 28px;
+        height: 60px;
+        viewbox-width: 28;
+        viewbox-height: 60;
+        anti-alias: false;
+        stroke: blue;
+        stroke-width: 1.3px;
+        commands: "M 12.2 31.3 L 25.6 57.1";
+    }
+}
