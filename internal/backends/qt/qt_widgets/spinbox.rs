@@ -67,17 +67,25 @@ option.frame = true;
 
 impl NativeSpinBox {
     fn increment(self: Pin<&Self>) {
-        self.set_value_clamped(self.value().saturating_add(self.step_size()));
+        self.set_value_clamped(self.displayed_value().saturating_add(self.step_size()));
     }
 
     fn decrement(self: Pin<&Self>) {
-        self.set_value_clamped(self.value().saturating_sub(self.step_size()));
+        self.set_value_clamped(self.displayed_value().saturating_sub(self.step_size()));
+    }
+
+    fn clamp_to_range(self: Pin<&Self>, value: i32) -> i32 {
+        // i32::clamp panics when the minimum is above the maximum, and nothing
+        // keeps a .slint file from setting the properties that way.
+        self.minimum().max(value.min(self.maximum()))
+    }
+
+    fn displayed_value(self: Pin<&Self>) -> i32 {
+        self.clamp_to_range(self.value())
     }
 
     fn set_value_clamped(self: Pin<&Self>, value: i32) {
-        // i32::clamp panics when the minimum is above the maximum, and nothing
-        // keeps a .slint file from setting the properties that way.
-        let new_val = self.minimum().max(value.min(self.maximum()));
+        let new_val = self.clamp_to_range(value);
         if new_val == self.value() {
             return;
         }
@@ -313,7 +321,7 @@ impl Item for NativeSpinBox {
     }
 
     fn_render! { this size painter widget initial_state =>
-        let value: i32 = this.value();
+        let value: i32 = this.displayed_value();
         let enabled = this.enabled();
         let has_focus = this.has_focus();
         let data = this.data();
