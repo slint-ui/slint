@@ -219,9 +219,29 @@ export component PreviewUi inherits Window {
 
     ap := VerticalLayout {
         if !Api.show-preview-ui: no-ui-drawing-rect := Rectangle {
-            VerticalLayout {
-                ComponentContainer {
-                    component-factory: Api.preview-area;
+            min-width: no-ui-container.min-width;
+            max-width: no-ui-container.max-width;
+            preferred-width: no-ui-container.preferred-width;
+            min-height: no-ui-container.min-height;
+            max-height: no-ui-container.max-height;
+            preferred-height: no-ui-container.preferred-height;
+
+            changed width => {
+                no-ui-container.width = self.width;
+            }
+            changed height => {
+                no-ui-container.height = self.height;
+            }
+
+            // See preview-area-container in preview-view.slint (#3989, #7256)
+            no-ui-container := ComponentContainer {
+                component-factory: Api.preview-area;
+                width: 0px;
+                height: 0px;
+
+                init => {
+                    self.width = no-ui-drawing-rect.width;
+                    self.height = no-ui-drawing-rect.height;
                 }
             }
         }
