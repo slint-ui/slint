@@ -581,6 +581,7 @@ Renderable
 Renesas
 repr
 reqwest
+resizability
 respawn
 resvg
 rfind
