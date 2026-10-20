@@ -1342,11 +1342,15 @@ fn visit_expression_reads(
                     );
                 }
             }
-            BuiltinFunction::HasSelection => {
+            BuiltinFunction::HasSelection | BuiltinFunction::SelectedText => {
                 if let Some(Expression::ElementReference(item)) = arguments.first() {
                     let item = item.upgrade().unwrap();
+                    let input_type =
+                        matches!(b, BuiltinFunction::SelectedText).then_some("input-type");
                     for name in
                         ["text", "cursor-position-byte-offset", "anchor-position-byte-offset"]
+                            .into_iter()
+                            .chain(input_type)
                     {
                         vis(
                             &NamedReference::new(&item, SmolStr::new_static(name)).into(),

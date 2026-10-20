@@ -76,6 +76,7 @@ export component TextEdit {
     out property <length> visible-height <=> scroll-view.visible-height;
     out property <bool> has-focus: text-input.has-focus;
     @shadowable out property <bool> has-selection: text-input.has-selection;
+    @shadowable out property <string> selected-text: text-input.selected-text;
     in-out property <string> text <=> text-input.text;
     in-out property <length> content-x <=> scroll-view.content-x;
     in-out property <length> content-y <=> scroll-view.content-y;

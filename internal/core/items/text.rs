@@ -2352,6 +2352,14 @@ impl TextInput {
         anchor_pos != cursor_pos
     }
 
+    pub fn selected_text(self: Pin<&Self>) -> SharedString {
+        if self.is_password() {
+            return SharedString::default();
+        }
+        let (anchor_pos, cursor_pos) = self.selection_anchor_and_cursor();
+        self.text()[anchor_pos..cursor_pos].into()
+    }
+
     fn insert(
         self: Pin<&Self>,
         access: TextEditAccess,
@@ -2522,19 +2530,15 @@ impl TextInput {
         window_adapter: &Rc<dyn WindowAdapter>,
         clipboard: Clipboard,
     ) {
-        if self.is_password() {
+        let text = self.selected_text();
+        if text.is_empty() {
             return;
         }
-        let (anchor, cursor) = self.selection_anchor_and_cursor();
-        if anchor == cursor {
-            return;
-        }
-        let text = self.text();
 
         WindowInner::from_pub(window_adapter.window())
             .context()
             .platform()
-            .set_clipboard_text(&text[anchor..cursor], clipboard);
+            .set_clipboard_text(&text, clipboard);
     }
 
     pub fn paste(

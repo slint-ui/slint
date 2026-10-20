@@ -35,6 +35,7 @@ export component LineEditBase {
 
     out property <bool> has-focus: input.has-focus;
     @shadowable out property <bool> has-selection: input.has-selection;
+    @shadowable out property <string> selected-text: input.selected-text;
     out property <bool> hovered: root.enabled && pointer.has-hover;
 
     changed has-focus => { if !self.has-focus { self.password-revealed = false; } }
