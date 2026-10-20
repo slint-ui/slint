@@ -390,6 +390,9 @@ public:
     /// Shows the window on the screen. An additional strong reference on the
     /// associated component is maintained while the window is visible.
     ///
+    /// If the window is already shown, this brings it to the front and asks the windowing
+    /// system to focus it. Some windowing systems ignore this request.
+    ///
     /// Call hide() to make the window invisible again, and drop the additional
     /// strong reference.
     void show()

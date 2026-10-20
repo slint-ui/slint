@@ -2301,6 +2301,7 @@ impl WindowInner {
     /// Registers the window with the windowing system, in order to render the component's items and react
     /// to input events once the event loop spins.
     pub fn show(&self) -> Result<(), PlatformError> {
+        let already_shown = self.is_visible();
         if let Some(component) = self.try_component() {
             let previous = self.strong_component_ref.take();
             let keepalive = match previous {
@@ -2329,6 +2330,11 @@ impl WindowInner {
             self.context().platform_context().window_shown_hook.borrow_mut().as_mut()
         {
             hook(&self.window_adapter());
+        }
+        if already_shown
+            && let Some(internal) = self.window_adapter().internal(crate::InternalToken)
+        {
+            internal.bring_to_front()?;
         }
         Ok(())
     }
