@@ -187,6 +187,7 @@ macro_rules! for_each_builtin_function {
             ReducedMotion: pure fn reduced_motion(&context) -> bool {
                 cfg!(feature = "std") && context.motion_preference() == crate::MotionPreference::Reduced
             }
+            KeyboardModifiers: pure fn keyboard_modifiers(&context) -> KeyboardModifiers { context.modifiers().get().into() }
             SupportsNativeMenuBar: pure fn() -> bool
             /// Setup the menu bar
             ///

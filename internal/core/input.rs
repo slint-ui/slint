@@ -428,7 +428,7 @@ pub mod key_codes {
 
 /// Internal struct to maintain the pressed/released state of the keys that
 /// map to keyboard modifiers.
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub(crate) struct InternalKeyboardModifierState {
     left_alt: bool,
     right_alt: bool,

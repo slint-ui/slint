@@ -54,6 +54,7 @@ macro_rules! for_each_builtin_structs {
         $macro! {
             /// The `KeyboardModifiers` struct provides booleans to indicate possible modifier keys on a keyboard, such as Shift, Control, etc.
             /// It is provided as part of `KeyEvent`'s `modifiers` field.
+            /// `TextInputInterface.keyboard-modifiers` holds the modifiers that are currently pressed.
             ///
             /// Keyboard shortcuts on Apple platforms typically use the Command key (⌘), such as Command+C for "Copy". On other platforms
             /// the same shortcut is typically represented using Control+C. To make it easier to develop cross-platform applications, on macOS,

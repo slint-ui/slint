@@ -3869,10 +3869,15 @@ fn build(l: &mut Loader) {
         TextInputInterface {
             //! ## Properties
             //!
-            //! The `TextInputInterface.text-input-focused` property can be used to find out if a `TextInput` element has the focus.
+            //! Use `TextInputInterface.text-input-focused` to find out if a `TextInput` element has the focus.
             //! If you're implementing your own virtual keyboard, this property is an indicator whether the virtual keyboard should be shown or hidden.
+            //! Use `TextInputInterface.keyboard-modifiers` to read the modifier keys that are currently pressed.
             /// True if an `TextInput` element has the focus; false otherwise.
             in property <bool> text-input-focused;
+            /// The modifier keys that are currently pressed, such as Shift or Control.
+            /// Use it where no event carries them, such as in `TouchArea`'s `moved` callback,
+            /// or to change a label while a modifier is held.
+            out property <KeyboardModifiers> keyboard-modifiers;
         }
     }
 

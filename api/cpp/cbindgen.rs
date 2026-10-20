@@ -329,11 +329,12 @@ fn builtin_functions(path: &Path) -> anyhow::Result<()> {
         out,
         "namespace slint {{ class Brush; class Color; class Keys; struct HsvaColor; struct OklchColor; \
          template<typename T> struct RgbaColor; struct SharedString; struct StyledText; \
-         struct LogicalPosition; }}"
+         struct LogicalPosition; }} namespace slint::language {{ struct KeyboardModifiers; }}"
     )?;
     writeln!(
         out,
-        "namespace slint::cbindgen_private {{ struct FontMetrics; struct ItemRc; extern \"C\" {{"
+        "namespace slint::cbindgen_private {{ using slint::language::KeyboardModifiers; \
+         struct FontMetrics; struct ItemRc; extern \"C\" {{"
     )?;
     macro_rules! print_builtin_functions {
         ($(

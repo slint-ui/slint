@@ -22,6 +22,7 @@ Slint's <Link type="KeyBinding"/> elements and the built-in <Link type="keys" />
 
 - **`text`** (_string_):  The unicode representation of the key pressed.
 - **`modifiers`** (_KeyboardModifiers_):  The keyboard modifiers active at the time of the key press event.
+  To read the modifiers outside of an event, such as in a `TouchArea`'s `moved` callback, use `TextInputInterface.keyboard-modifiers`.
 - **`repeat`** (_bool_):  This field is set to true for key press events that are repeated, i.e. the key is held down. It's always false for key release events.
 
 ## Key Bindings
