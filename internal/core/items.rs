@@ -2156,15 +2156,25 @@ impl Item for TooltipArea {
             return InputEventFilterResult::ForwardAndIgnore;
         }
 
+        let mut moved = false;
         if let Some(pos) = event.position() {
-            Self::FIELD_OFFSETS.mouse_x().apply_pin(self).set(pos.x_length());
-            Self::FIELD_OFFSETS.mouse_y().apply_pin(self).set(pos.y_length());
+            let mouse_x = Self::FIELD_OFFSETS.mouse_x().apply_pin(self);
+            let mouse_y = Self::FIELD_OFFSETS.mouse_y().apply_pin(self);
+            moved = mouse_x.get_untracked() != pos.x_length()
+                || mouse_y.get_untracked() != pos.y_length();
+            mouse_x.set(pos.x_length());
+            mouse_y.set(pos.y_length());
         }
 
         let next_hover = !matches!(event, MouseEvent::Exit);
         self.set_hover_state(next_hover, self_rc);
 
-        if next_hover && !self.popup_visible.get() && matches!(event, MouseEvent::Moved { .. }) {
+        // A move at the same position, like a hover refresh, doesn't restart the delay.
+        if next_hover
+            && moved
+            && !self.popup_visible.get()
+            && matches!(event, MouseEvent::Moved { .. })
+        {
             self.schedule_show(self_rc);
         }
 
@@ -2241,7 +2251,7 @@ impl TooltipArea {
         let delay_ms = self.delay().max(0) as u64;
         if delay_ms == 0 {
             if self.has_hover() {
-                self.show.call(&());
+                crate::properties::evaluate_no_tracking(|| self.show.call(&()));
                 self.popup_visible.set(true);
             }
             return;
@@ -2267,7 +2277,7 @@ impl TooltipArea {
     fn hide_now(self: Pin<&Self>) {
         self.timer.stop();
         if self.popup_visible.replace(false) {
-            self.hide.call(&());
+            crate::properties::evaluate_no_tracking(|| self.hide.call(&()));
         }
     }
 

@@ -55,6 +55,8 @@ pub struct TouchArea {
     pub cached_rendering_data: CachedRenderingData,
     /// true when we are currently grabbing the mouse
     grabbed: Cell<bool>,
+    /// Whether the last event that reached the filter entered or moved over this item
+    pointer_moved: Cell<bool>,
 }
 
 impl Item for TouchArea {
@@ -97,8 +99,15 @@ impl Item for TouchArea {
             return InputEventFilterResult::ForwardAndIgnore;
         }
         if let Some(pos) = event.position() {
-            Self::FIELD_OFFSETS.mouse_x().apply_pin(self).set(pos.x_length());
-            Self::FIELD_OFFSETS.mouse_y().apply_pin(self).set(pos.y_length());
+            let mouse_x = Self::FIELD_OFFSETS.mouse_x().apply_pin(self);
+            let mouse_y = Self::FIELD_OFFSETS.mouse_y().apply_pin(self);
+            self.pointer_moved.set(
+                !Self::FIELD_OFFSETS.has_hover().apply_pin(self).get_untracked()
+                    || mouse_x.get_untracked() != pos.x_length()
+                    || mouse_y.get_untracked() != pos.y_length(),
+            );
+            mouse_x.set(pos.x_length());
+            mouse_y.set(pos.y_length());
         }
         let hovering = !matches!(event, MouseEvent::Exit);
         Self::FIELD_OFFSETS.has_hover().apply_pin(self).set(hovering);
@@ -183,12 +192,14 @@ impl Item for TouchArea {
                 InputEventResult::EventAccepted
             }
             MouseEvent::Moved { touch_finger_id, .. } => {
-                Self::FIELD_OFFSETS.pointer_event().apply_pin(self).call(&(PointerEvent {
-                    button: PointerEventButton::Other,
-                    kind: PointerEventKind::Move,
-                    modifiers: window_adapter.window().0.context().modifiers().get().into(),
-                    touch_finger_id: *touch_finger_id,
-                },));
+                if self.pointer_moved.get() || !window_adapter.window().0.is_refreshing_hover() {
+                    Self::FIELD_OFFSETS.pointer_event().apply_pin(self).call(&(PointerEvent {
+                        button: PointerEventButton::Other,
+                        kind: PointerEventKind::Move,
+                        modifiers: window_adapter.window().0.context().modifiers().get().into(),
+                        touch_finger_id: *touch_finger_id,
+                    },));
+                }
                 if self.grabbed.get() {
                     Self::FIELD_OFFSETS.moved().apply_pin(self).call(&());
                     InputEventResult::GrabMouse

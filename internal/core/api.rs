@@ -672,26 +672,30 @@ impl Window {
             })
             .flatten();
         let dispatch_result = match event {
-            crate::platform::WindowEvent::PointerPressed { position, button } => self
-                .0
-                .process_mouse_input(MouseEvent::Pressed {
-                    position: position.to_euclid().cast(),
-                    button,
-                    click_count: 0,
-                    touch_finger_id: 0,
-                    event_time: None,
-                })
-                .into(),
-            crate::platform::WindowEvent::PointerReleased { position, button } => self
-                .0
-                .process_mouse_input(MouseEvent::Released {
-                    position: position.to_euclid().cast(),
-                    button,
-                    click_count: 0,
-                    touch_finger_id: 0,
-                    event_time: None,
-                })
-                .into(),
+            crate::platform::WindowEvent::PointerPressed { position, button } => {
+                self.0.software_cursor_position.set(Some(position.to_euclid().cast()));
+                self.0
+                    .process_mouse_input(MouseEvent::Pressed {
+                        position: position.to_euclid().cast(),
+                        button,
+                        click_count: 0,
+                        touch_finger_id: 0,
+                        event_time: None,
+                    })
+                    .into()
+            }
+            crate::platform::WindowEvent::PointerReleased { position, button } => {
+                self.0.software_cursor_position.set(Some(position.to_euclid().cast()));
+                self.0
+                    .process_mouse_input(MouseEvent::Released {
+                        position: position.to_euclid().cast(),
+                        button,
+                        click_count: 0,
+                        touch_finger_id: 0,
+                        event_time: None,
+                    })
+                    .into()
+            }
             crate::platform::WindowEvent::PointerMoved { position } => {
                 self.0.set_pointer_position(Some(position.to_euclid().cast()));
                 self.0

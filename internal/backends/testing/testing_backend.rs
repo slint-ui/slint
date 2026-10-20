@@ -239,8 +239,10 @@ impl i_slint_core::platform::Platform for TestingBackend {
 
     fn duration_since_start(&self) -> core::time::Duration {
         if self.mock_time {
-            // The slint::testing::mock_elapsed_time updates the animation tick directly
-            i_slint_core::animations::current_tick().into()
+            // The slint::testing::mock_elapsed_time updates the animation tick directly.
+            // Like a real clock, reading it doesn't make the current binding depend on it.
+            i_slint_core::properties::evaluate_no_tracking(i_slint_core::animations::current_tick)
+                .into()
         } else {
             static INITIAL_INSTANT: std::sync::OnceLock<std::time::Instant> =
                 std::sync::OnceLock::new();

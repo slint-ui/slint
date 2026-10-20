@@ -1560,6 +1560,11 @@ impl MouseInputState {
         self.grabbed
     }
 
+    /// Whether an item grabbed the mouse, a drag is in progress, or a press is delayed.
+    pub(crate) fn is_busy(&self) -> bool {
+        self.grabbed || self.drag_data.is_some() || self.delayed.is_some()
+    }
+
     /// The action negotiated with the `DropArea` that accepted the most recent
     /// `DragMove`/`Drop`, or `None` if none accepted.
     pub fn drop_target_action(&self) -> Option<crate::items::DragAction> {
@@ -1863,7 +1868,9 @@ pub fn process_mouse_input(
         mouse_input_state.cursor = result.cursor;
         return MouseInputResult { state: mouse_input_state, accepted };
     }
-    send_exit_events(&mouse_input_state, &mut result, mouse_event.position(), window_adapter);
+    crate::properties::evaluate_no_tracking(|| {
+        send_exit_events(&mouse_input_state, &mut result, mouse_event.position(), window_adapter)
+    });
 
     if let MouseEvent::Wheel { position, .. } = mouse_event
         && accepted
@@ -2137,7 +2144,10 @@ fn send_mouse_event_to_item(
         if last_top_item.is_none_or(|x| *x != item_rc) {
             event.set_click_count(0);
         }
-        item.as_ref().input_event(&event, window_adapter, &item_rc, &mut result.cursor)
+        // The hover tracker in `WindowInner` records the hit test, not what the handlers read.
+        crate::properties::evaluate_no_tracking(|| {
+            item.as_ref().input_event(&event, window_adapter, &item_rc, &mut result.cursor)
+        })
     };
     match r {
         InputEventResult::EventAccepted => VisitChildrenResult::abort(item_rc.index(), 0),
