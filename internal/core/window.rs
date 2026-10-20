@@ -2018,20 +2018,16 @@ impl WindowInner {
     /// Re-evaluates the position tracker for the popup with the given ID, re-subscribing to its
     /// property dependencies so subsequent changes continue to trigger notifications.
     fn update_popup_properties(&self, popup_id: NonZeroU32) {
-        let offset = {
-            let active_popups = self.active_popups.borrow();
-            let Some(popup) = active_popups.iter().find(|p| p.popup_id == popup_id) else { return };
-            if let Some(parent) = popup.parent_item.clone().upgrade() {
+        let active_popups = self.active_popups.borrow();
+        let Some(popup) = active_popups.iter().find(|p| p.popup_id == popup_id) else { return };
+        let offset = || {
+            popup.parent_item.clone().upgrade().map(|parent| {
                 parent.map_to_native_window(
                     parent.geometry().origin + (popup.position_access)().to_euclid().to_vector(),
                 )
-            } else {
-                LogicalPoint::zero()
-            }
+            })
         };
-        let mut active_popups = self.active_popups.borrow_mut();
-        let Some(popup) = active_popups.iter_mut().find(|p| p.popup_id == popup_id) else { return };
-        match &mut popup.location {
+        match &popup.location {
             PopupWindowLocation::ChildWindow(old_location) => {
                 let (old_popup_region, new_popup_region) =
                     popup.properties_tracker.as_ref().evaluate_as_dependency_root(|| {
@@ -2073,6 +2069,11 @@ impl WindowInner {
                             h
                         };
 
+                        // Re-place the popup when the window is resized.
+                        if let Some(parent_window_item) = self.window_item() {
+                            parent_window_item.as_pin_ref().width();
+                            parent_window_item.as_pin_ref().height();
+                        }
                         let clip_region = Some(LogicalRect::new(
                             LogicalPoint::new(0.0 as crate::Coord, 0.0 as crate::Coord),
                             self.window_adapter()
@@ -2083,7 +2084,7 @@ impl WindowInner {
 
                         let new_region_clipped = popup::place_popup(
                             popup::Placement::Fixed(LogicalRect::new(
-                                offset,
+                                offset().unwrap_or(*old_location),
                                 crate::lengths::LogicalSize::new(width, height),
                             )),
                             &clip_region,
@@ -2091,11 +2092,23 @@ impl WindowInner {
 
                         (old_popup_region, new_region_clipped)
                     });
+                drop(active_popups);
 
                 self.window_adapter().request_redraw();
 
                 // Set new location
-                *old_location = new_popup_region.origin;
+                let mut nested_popups = Vec::new();
+                {
+                    let mut active_popups = self.active_popups.borrow_mut();
+                    if let Some(index) = active_popups.iter().position(|p| p.popup_id == popup_id)
+                        && let PopupWindowLocation::ChildWindow(location) =
+                            &mut active_popups[index].location
+                        && *location != new_popup_region.origin
+                    {
+                        *location = new_popup_region.origin;
+                        nested_popups.extend(active_popups[index + 1..].iter().map(|p| p.popup_id));
+                    }
+                }
 
                 if let Some(adapter) = self.window_adapter_weak.upgrade() {
                     if !old_popup_region.is_empty() {
@@ -2107,16 +2120,19 @@ impl WindowInner {
                     }
                     adapter.request_redraw();
                 }
+
+                for nested_popup_id in nested_popups {
+                    self.update_popup_properties(nested_popup_id);
+                }
             }
             PopupWindowLocation::TopLevel(adapter) => {
                 // The size is already tracked in the windowadapter
-                let mut new_position: Option<LogicalPosition> = None;
-                popup.properties_tracker.as_ref().evaluate_as_dependency_root(|| {
-                    (popup.position_access)(); // Dummy access to track position changes
-                    new_position = Some(LogicalPosition::from_euclid(offset));
-                });
-                if let Some(pos) = new_position {
-                    adapter.window().set_position(pos);
+                let adapter = adapter.clone();
+                let position =
+                    popup.properties_tracker.as_ref().evaluate_as_dependency_root(offset);
+                drop(active_popups);
+                if let Some(position) = position {
+                    adapter.window().set_position(LogicalPosition::from_euclid(position));
                 }
             }
         }
