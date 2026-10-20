@@ -98,6 +98,8 @@ impl anyrender::WindowRenderer for RecordingWindowRenderer {
 }
 
 impl SlintWindowRenderer for RecordingWindowRenderer {
+    const NAME: &'static str = "recording";
+
     fn slint_render<F>(
         &mut self,
         _surface_size: i_slint_core::api::PhysicalSize,

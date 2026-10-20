@@ -116,6 +116,17 @@ export interface Window {
     get visible(): boolean;
 
     /**
+     * Returns the name of the backend that created this window, such as `"winit"`, `"qt"`, or `"linuxkms"`.
+     */
+    get backendName(): string;
+
+    /**
+     * Returns the name of the renderer that renders this window, such as `"skia"`, `"femtovg"`, `"software"`, or `"qt"`.
+     * Use it together with `backendName` to log which backend and renderer Slint selected.
+     */
+    get rendererName(): string;
+
+    /**
      * Shows the window on the screen. An additional strong reference on the
      * associated component is maintained while the window is visible.
      */

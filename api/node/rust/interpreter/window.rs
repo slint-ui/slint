@@ -192,6 +192,18 @@ impl JsWindow {
         Ok(())
     }
 
+    /// Returns the name of the backend that created the window
+    #[napi(getter)]
+    pub fn get_backend_name(&self) -> String {
+        self.inner.window().backend_name().into()
+    }
+
+    /// Returns the name of the renderer that renders the window
+    #[napi(getter)]
+    pub fn get_renderer_name(&self) -> String {
+        self.inner.window().renderer_name().into()
+    }
+
     /// Returns if the window is currently fullscreen
     #[napi(getter)]
     pub fn get_fullscreen(&self) -> bool {

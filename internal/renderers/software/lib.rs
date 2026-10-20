@@ -744,6 +744,10 @@ impl SoftwareRenderer {
 
 #[doc(hidden)]
 impl RendererSealed for SoftwareRenderer {
+    fn name(&self) -> &'static str {
+        "software"
+    }
+
     #[cfg(feature = "systemfonts")]
     fn text_layout_cache(&self) -> Option<&sharedparley::TextLayoutCache> {
         Some(&self.text_layout_cache)

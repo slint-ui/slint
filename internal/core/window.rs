@@ -233,6 +233,11 @@ pub(crate) struct NativePendingDrag {
 // TODO: add events for window receiving and loosing focus
 #[doc(hidden)]
 pub trait WindowAdapterInternal: core::any::Any {
+    /// See [`Window::backend_name()`](crate::api::Window::backend_name)
+    fn backend_name(&self) -> &'static str {
+        ""
+    }
+
     /// This function is called by the generated code when a component and therefore its tree of items are created.
     fn register_item_tree(&self, _: ItemTreeRefPin) {}
 
@@ -3204,6 +3209,26 @@ pub mod ffi {
             let window = &*(handle as *const Rc<dyn WindowAdapter>);
             window.window().is_visible()
         }
+    }
+
+    /// See [`Window::backend_name()`](crate::api::Window::backend_name)
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_backend_name(
+        handle: *const WindowAdapterRcOpaque,
+        out: &mut SharedString,
+    ) {
+        let window = unsafe { &*(handle as *const Rc<dyn WindowAdapter>) };
+        *out = window.window().backend_name().into();
+    }
+
+    /// See [`Window::renderer_name()`](crate::api::Window::renderer_name)
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_renderer_name(
+        handle: *const WindowAdapterRcOpaque,
+        out: &mut SharedString,
+    ) {
+        let window = unsafe { &*(handle as *const Rc<dyn WindowAdapter>) };
+        *out = window.window().renderer_name().into();
     }
 
     /// Returns the window scale factor.

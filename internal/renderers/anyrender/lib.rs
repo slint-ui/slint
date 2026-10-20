@@ -84,6 +84,9 @@ pub type VelloRenderer = AnyrenderSlintRenderer<VelloWindowRenderer>;
 /// caller-supplied base color and a `Result`-returning closure, and a
 /// fallible resize.
 pub trait SlintWindowRenderer: anyrender::WindowRenderer {
+    /// See [`Window::renderer_name()`](i_slint_core::api::Window::renderer_name)
+    const NAME: &'static str;
+
     /// Render one frame of `surface_size` and present it. The surface starts
     /// out filled with `base_color`; `draw` then paints the window's items on
     /// top of it. Errors from `draw` are propagated to the caller.
@@ -369,6 +372,10 @@ fn window_background_color(window_inner: &WindowInner) -> peniko::Color {
 
 #[doc(hidden)]
 impl<W: SlintWindowRenderer> RendererSealed for AnyrenderSlintRenderer<W> {
+    fn name(&self) -> &'static str {
+        W::NAME
+    }
+
     fn text_layout_cache(&self) -> Option<&sharedparley::TextLayoutCache> {
         Some(&self.text_layout_cache)
     }

@@ -3490,6 +3490,10 @@ mod tests {
     }
 
     impl crate::renderer::RendererSealed for Renderer {
+        fn name(&self) -> &'static str {
+            "test"
+        }
+
         fn char_size(
             &self,
             _font_request: crate::graphics::FontRequest,

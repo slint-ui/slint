@@ -842,6 +842,8 @@ fn gen_corelib(
             "slint_windowrc_show",
             "slint_windowrc_hide",
             "slint_windowrc_is_visible",
+            "slint_windowrc_backend_name",
+            "slint_windowrc_renderer_name",
             "slint_windowrc_get_scale_factor",
             "slint_windowrc_set_const_scale_factor",
             "slint_windowrc_get_text_input_focused",

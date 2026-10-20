@@ -1,0 +1,28 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+export component TestCase inherits Window {
+    width: 100px;
+    height: 100px;
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert_eq!(instance.window().backend_name(), "testing");
+assert_eq!(instance.window().renderer_name(), "testing");
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert_eq(instance.window().backend_name(), "testing");
+assert_eq(instance.window().renderer_name(), "testing");
+```
+
+```js
+let instance = new slint.TestCase({});
+assert.equal(instance.window.backendName, "testing");
+assert.equal(instance.window.rendererName, "testing");
+```
+*/
