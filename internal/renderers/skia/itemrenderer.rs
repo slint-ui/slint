@@ -1135,7 +1135,17 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
     ) -> RenderingResult {
         let opacity = opacity_item.opacity();
         if Opacity::need_layer(item_rc, opacity) {
-            let mut layer = skia_safe::canvas::SaveLayerRec::default();
+            let window_adapter = WindowInner::from_pub(self.window).window_adapter();
+            // Without bounds, Skia allocates a layer of the size of the clip.
+            let bounds = to_skia_rect(
+                &(i_slint_core::properties::evaluate_no_tracking(|| {
+                    i_slint_core::item_rendering::item_children_bounding_rect(
+                        item_rc,
+                        &window_adapter,
+                    )
+                }) * self.scale_factor),
+            );
+            let mut layer = skia_safe::canvas::SaveLayerRec::default().bounds(&bounds);
             let paint = if opacity_item.wraps_backdrop_blur() {
                 // Skia's backdrop filter only reads the layer it's drawn into.
                 layer = layer.flags(skia_safe::canvas::SaveLayerFlags::INIT_WITH_PREVIOUS);
