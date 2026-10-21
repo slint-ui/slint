@@ -17,6 +17,10 @@ use super::*;
 /// that visually marks them as code.
 const INLINE_CODE_FONT_SCALE: f32 = 0.85;
 
+// Proportions of GitHub's Markdown style.
+pub(super) const QUOTE_INDENT_EM: f32 = 1.25;
+pub(super) const QUOTE_BAR_WIDTH_EM: f32 = 0.2;
+
 std::thread_local! {
     static LAYOUT_CONTEXT: RefCell<parley::LayoutContext<Brush>> = Default::default();
 }
@@ -298,6 +302,12 @@ impl TextSource {
         self.builder.line_height_factor
     }
 
+    fn quote_step(&self) -> PhysicalLength {
+        PhysicalLength::new(
+            (self.builder.pixel_size * self.builder.scale_factor * QUOTE_INDENT_EM).get().round(),
+        )
+    }
+
     /// The number of paragraphs at the start and at the end of the text that `previous` shaped
     /// the same way.
     fn unchanged_paragraphs(&self, previous: &TextSource) -> (usize, usize) {
@@ -365,6 +375,10 @@ impl ParagraphSource<'_> {
         let link_color = self.styled.map(|_| source.link_color);
         source.builder.build(font_context, self.text, formatting, link_color)
     }
+
+    fn quote_depth(&self) -> u8 {
+        self.styled.map_or(0, |styled| styled.quote_depth)
+    }
 }
 
 /// The lengths of the longest prefix and then suffix that `old` and `new` have in common.
@@ -383,6 +397,7 @@ pub(super) fn create_text_paragraphs(
     font_context: &mut FontContext,
     previous: Option<(Vec<TextParagraph>, TextSource)>,
 ) -> Vec<TextParagraph> {
+    let quote_step = source.quote_step();
     let mut paragraphs =
         source.map_paragraphs(font_context, previous, |font_context, paragraph| {
             let layout = paragraph.build(source, font_context);
@@ -398,7 +413,12 @@ pub(super) fn create_text_paragraphs(
                     (styled.links.clone(), code_ranges)
                 })
                 .unwrap_or_default();
-            TextParagraph::new(paragraph.text, paragraph.range, layout, links, code_ranges)
+            let quote_depth = paragraph.quote_depth();
+            let mut shaped =
+                TextParagraph::new(paragraph.text, paragraph.range, layout, links, code_ranges);
+            shaped.quote_depth = quote_depth;
+            shaped.quote_step = quote_step;
+            shaped
         });
     for (paragraph, range) in paragraphs.iter_mut().zip(&source.ranges) {
         paragraph.range = range.clone();
@@ -413,8 +433,13 @@ pub(super) fn paragraph_content_widths(
     font_context: &mut FontContext,
     previous: Option<(Vec<parley::ContentWidths>, TextSource)>,
 ) -> Vec<parley::ContentWidths> {
+    let quote_step = source.quote_step();
     source.map_paragraphs(font_context, previous, |font_context, paragraph| {
-        paragraph.build(source, font_context).calculate_content_widths()
+        let mut widths = paragraph.build(source, font_context).calculate_content_widths();
+        let x = (quote_step * paragraph.quote_depth() as f32).get();
+        widths.min += x;
+        widths.max += x;
+        widths
     })
 }
 
@@ -518,6 +543,8 @@ pub(super) struct TextParagraph {
     pub(super) broken_for: Option<(Option<PhysicalLength>, parley::Alignment)>,
     /// The width and height of the lines when broken without a maximum width.
     pub(super) unconstrained_size: Option<PhysicalSize>,
+    pub(super) quote_depth: u8,
+    pub(super) quote_step: PhysicalLength,
 }
 
 impl TextParagraph {
@@ -540,6 +567,12 @@ impl TextParagraph {
                 .collect(),
             broken_for: None,
             unconstrained_size: None,
+            quote_depth: 0,
+            quote_step: PhysicalLength::default(),
         }
+    }
+
+    pub(super) fn x(&self) -> PhysicalLength {
+        self.quote_step * self.quote_depth as f32
     }
 }
