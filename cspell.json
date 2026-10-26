@@ -214,6 +214,7 @@
     "Pipfile",
     "pixmap",
     "prestart",
+    "premultiplies",
     "printerdemo",
     "pycache",
     "pythonw",
@@ -251,6 +252,7 @@
     "tabwidget",
     "Tauri",
     "testcase",
+    "texel",
     "textedit",
     "threadsafe", // asyncio loop.call_soon_threadsafe()
     "tmpfs",
