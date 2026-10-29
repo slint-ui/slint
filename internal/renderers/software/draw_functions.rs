@@ -9,7 +9,8 @@
 
 use super::{Fixed, PhysicalLength, PhysicalRect};
 use crate::scene::{
-    GradientFactor, GradientPosition, LinearGradientPosition, PremultipliedGradientStop,
+    DELTA_SHIFT, GradientFactor, GradientPosition, LinearGradientPosition,
+    PremultipliedGradientStop,
 };
 #[cfg(any(test, feature = "image-pixel-format-rgb565"))]
 use crate::target_pixel::Rgb565Pixel;
@@ -47,10 +48,10 @@ pub(super) fn draw_texture_line(
     let y = line - span.origin.y_length();
     let y = if rotation.mirror_width() { span.size.height - y.get() - 1 } else { y.get() } as i32;
 
-    let off_y = Fixed::<i32, 8>::from_fixed(off_y);
-    let dx = Fixed::<i32, 8>::from_fixed(dx);
-    let dy = Fixed::<i32, 8>::from_fixed(dy);
-    let off_x = Fixed::<i32, 8>::from_fixed(off_x);
+    let off_y = Fixed::<i32, DELTA_SHIFT>(off_y.0 as i32);
+    let dx = Fixed::<i32, DELTA_SHIFT>(dx.0 as i32);
+    let dy = Fixed::<i32, DELTA_SHIFT>(dy.0 as i32);
+    let off_x = Fixed::<i32, DELTA_SHIFT>(off_x.0 as i32);
     let bpp = format.bpp();
 
     if !rotation.is_transpose() {
@@ -283,7 +284,7 @@ pub(super) fn draw_texture_line(
         data: &[u8],
         alpha: u8,
         color: Color,
-        (stride, delta): (usize, Fixed<i32, 8>),
+        (stride, delta): (usize, Fixed<i32, DELTA_SHIFT>),
         mut pos: impl FnMut(usize) -> (usize, u8, u8),
     ) {
         match format {
@@ -360,7 +361,7 @@ pub(super) fn draw_texture_line(
             }
             TexturePixelFormat::SignedDistanceField => {
                 const RANGE: i32 = 6;
-                let factor = (362 * 256 / delta.0) * RANGE; // 362 ≃ 255 * sqrt(2)
+                let factor = (Fixed::from_integer(362) / delta) * RANGE; // 362 ≃ 255 * sqrt(2)
                 let opaque = TargetPixel::from_rgb(color.red(), color.green(), color.blue());
                 for pix in line_buffer {
                     let (pos, col_f, row_f) = pos(1);
@@ -2185,7 +2186,7 @@ fn unscaled_texture_line_wraps_into_next_tile() {
             extra: TextureExtra {
                 dx: Fixed::from_integer(1),
                 dy: Fixed::from_integer(1),
-                off_x: Fixed(24),
+                off_x: Fixed(3 << (DELTA_SHIFT - 1)),
                 off_y: Fixed(0),
                 colorize: Color::default(),
                 alpha: 0xff,
@@ -2320,4 +2321,61 @@ fn clipped_line_does_not_depend_on_split() {
             }
         }
     }
+}
+
+#[test]
+fn scaled_texture_samples_every_source_pixel() {
+    use crate::RenderingRotation;
+    use crate::target_pixel_buffer::{DrawTextureArgs, TextureData, TextureDataContainer};
+    use alloc::vec::Vec;
+    use i_slint_core::graphics::IntSize;
+
+    // `clip` cuts that many pixels off the left and the top.
+    let check = |n: u32, dst: usize, clip: usize| {
+        let data: Vec<u8> = (0..n * n).flat_map(|i| [(i % n) as u8, (i / n) as u8, 0]).collect();
+        let args = DrawTextureArgs {
+            data: TextureDataContainer::Static(TextureData::new(
+                Vec::leak(data),
+                TexturePixelFormat::Rgb,
+                n as usize * 3,
+                IntSize::new(n, n),
+            )),
+            colorize: None,
+            alpha: 255,
+            dst_x: 0,
+            dst_y: 0,
+            dst_width: dst,
+            dst_height: dst,
+            rotation: RenderingRotation::NoRotation,
+            tiling: None,
+        };
+        let clip_rect = PhysicalRect::new(
+            euclid::point2(clip as _, clip as _),
+            euclid::size2((dst - clip) as _, (dst - clip) as _),
+        );
+        let (texture, geometry) =
+            crate::scene::Texture::from_target_texture(&args, &clip_rect).unwrap();
+        let mut line = alloc::vec![Rgb8Pixel::default(); dst - clip];
+        for y in clip..dst {
+            draw_texture_line(&geometry, PhysicalLength::new(y as _), &texture, &mut line, 0, 0);
+            for (x, pixel) in (clip..).zip(line.iter()) {
+                let expected =
+                    ((x as u32 * n / dst as u32) as u8, (y as u32 * n / dst as u32) as u8);
+                assert_eq!(
+                    (pixel.r, pixel.g),
+                    expected,
+                    "{n}x{n} drawn at {dst}: pixel ({x}, {y})"
+                );
+            }
+        }
+    };
+    for n in [3, 5, 7, 10, 20, 50, 100] {
+        check(n, 330, 0);
+        check(n, 330, 100);
+    }
+    check(4, 12, 0);
+    check(4, 400, 0);
+    check(4, 400, 1);
+    check(100, 33, 0);
+    check(100, 33, 10);
 }
