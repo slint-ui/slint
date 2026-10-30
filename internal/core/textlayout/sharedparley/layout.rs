@@ -126,6 +126,7 @@ pub(super) fn layout(
     let max_physical_height = options.max_height.map(|max_height| max_height * scale_factor);
 
     let inputs = LineBreakingInputs::new(&options, max_physical_width);
+    let quote_step = layout_builder.quote_step();
     if let Some(line_breaking) =
         line_breaking.filter(|line_breaking| line_breaking.inputs == inputs)
     {
@@ -143,6 +144,7 @@ pub(super) fn layout(
             line_limit_cut: line_breaking.line_limit_cut,
             line_breaking_inputs: inputs,
             broke_lines: false,
+            quote_step,
         };
     }
 
@@ -179,7 +181,7 @@ pub(super) fn layout(
         let max_width = if width_aligns_only && !para.layout.is_rtl() {
             None
         } else {
-            max_physical_width.map(|width| (width - para.x()).max(PhysicalLength::zero()))
+            max_physical_width.map(|width| (width - para.x(quote_step)).max(PhysicalLength::zero()))
         };
         para.break_lines(max_width, inputs.alignment);
         para.y = PhysicalLength::new(para_y);
@@ -215,7 +217,7 @@ pub(super) fn layout(
                     .fold(PhysicalLength::zero(), PhysicalLength::max),
                 _ => PhysicalLength::new(p.layout.full_width()),
             };
-            p.x() + width
+            p.x(quote_step) + width
         })
         .fold(PhysicalLength::zero(), PhysicalLength::max);
     // With an active line limit, the height only extends to the bottom of the last kept line, so
@@ -247,17 +249,21 @@ pub(super) fn layout(
         line_limit_cut,
         line_breaking_inputs: inputs,
         broke_lines: true,
+        quote_step,
     }
 }
 
 /// The size of `paragraphs` without a maximum width or line limit, as [`layout`] measures it.
 /// Returns whether the lines of any paragraph had to be broken again.
-pub(super) fn unconstrained_size(paragraphs: &mut [TextParagraph]) -> (PhysicalSize, bool) {
+pub(super) fn unconstrained_size(
+    paragraphs: &mut [TextParagraph],
+    quote_step: PhysicalLength,
+) -> (PhysicalSize, bool) {
     let mut size = PhysicalSize::zero();
     let mut broke_lines = false;
     for paragraph in paragraphs {
         let (paragraph_size, broke) = paragraph.unconstrained_size();
-        size.width = size.width.max(paragraph.x().get() + paragraph_size.width);
+        size.width = size.width.max(paragraph.x(quote_step).get() + paragraph_size.width);
         size.height += paragraph_size.height;
         broke_lines |= broke;
     }
@@ -359,6 +365,8 @@ pub(super) struct Layout {
     /// Whether this layout ran the full breaking pass rather than reusing a [`RetainedLineBreaking`].
     /// Read by the `layout_miss_count` test counter.
     pub(super) broke_lines: bool,
+    /// The x offset of one block quote level. See [`TextParagraph::x`].
+    pub(super) quote_step: PhysicalLength,
 }
 
 impl Layout {

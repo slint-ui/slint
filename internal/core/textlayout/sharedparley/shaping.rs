@@ -48,6 +48,11 @@ pub(super) struct LayoutWithoutLineBreaksBuilder {
 }
 
 impl LayoutWithoutLineBreaksBuilder {
+    /// The x offset of one block quote level, in whole pixels.
+    pub(super) fn quote_step(&self) -> PhysicalLength {
+        PhysicalLength::new((self.pixel_size * self.scale_factor * QUOTE_INDENT_EM).get().round())
+    }
+
     pub(super) fn new(
         font_request: Option<FontRequest>,
         line_height_factor: Option<f32>,
@@ -302,12 +307,6 @@ impl TextSource {
         self.builder.line_height_factor
     }
 
-    fn quote_step(&self) -> PhysicalLength {
-        PhysicalLength::new(
-            (self.builder.pixel_size * self.builder.scale_factor * QUOTE_INDENT_EM).get().round(),
-        )
-    }
-
     /// The number of paragraphs at the start and at the end of the text that `previous` shaped
     /// the same way.
     fn unchanged_paragraphs(&self, previous: &TextSource) -> (usize, usize) {
@@ -397,7 +396,6 @@ pub(super) fn create_text_paragraphs(
     font_context: &mut FontContext,
     previous: Option<(Vec<TextParagraph>, TextSource)>,
 ) -> Vec<TextParagraph> {
-    let quote_step = source.quote_step();
     let mut paragraphs =
         source.map_paragraphs(font_context, previous, |font_context, paragraph| {
             let layout = paragraph.build(source, font_context);
@@ -417,7 +415,6 @@ pub(super) fn create_text_paragraphs(
             let mut shaped =
                 TextParagraph::new(paragraph.text, paragraph.range, layout, links, code_ranges);
             shaped.quote_depth = quote_depth;
-            shaped.quote_step = quote_step;
             shaped
         });
     for (paragraph, range) in paragraphs.iter_mut().zip(&source.ranges) {
@@ -433,7 +430,7 @@ pub(super) fn paragraph_content_widths(
     font_context: &mut FontContext,
     previous: Option<(Vec<parley::ContentWidths>, TextSource)>,
 ) -> Vec<parley::ContentWidths> {
-    let quote_step = source.quote_step();
+    let quote_step = source.builder.quote_step();
     source.map_paragraphs(font_context, previous, |font_context, paragraph| {
         let mut widths = paragraph.build(source, font_context).calculate_content_widths();
         let x = (quote_step * paragraph.quote_depth() as f32).get();
@@ -543,8 +540,8 @@ pub(super) struct TextParagraph {
     pub(super) broken_for: Option<(Option<PhysicalLength>, parley::Alignment)>,
     /// The width and height of the lines when broken without a maximum width.
     pub(super) unconstrained_size: Option<PhysicalSize>,
+    /// See [`i_slint_common::styled_text::StyledTextParagraph::quote_depth`].
     pub(super) quote_depth: u8,
-    pub(super) quote_step: PhysicalLength,
 }
 
 impl TextParagraph {
@@ -568,11 +565,13 @@ impl TextParagraph {
             broken_for: None,
             unconstrained_size: None,
             quote_depth: 0,
-            quote_step: PhysicalLength::default(),
         }
     }
 
-    pub(super) fn x(&self) -> PhysicalLength {
-        self.quote_step * self.quote_depth as f32
+    /// The paragraph's x offset in the layout.
+    /// Cursor and selection geometry ignore it,
+    /// because only `StyledText` has quotes and it has no cursor or selection.
+    pub(super) fn x(&self, quote_step: PhysicalLength) -> PhysicalLength {
+        quote_step * self.quote_depth as f32
     }
 }
