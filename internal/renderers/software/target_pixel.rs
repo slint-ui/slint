@@ -3,6 +3,7 @@
 
 //! The pixels the software renderer draws into.
 
+use crate::Fixed;
 use i_slint_core::graphics::{Rgb8Pixel, Rgba8Pixel};
 use i_slint_core::{Color, InternalToken};
 
@@ -44,6 +45,52 @@ impl PremultipliedRgbaColor {
     }
 }
 
+/// A premultiplied gradient color with 8 fractional bits per component.
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub struct GradientColor {
+    pub(crate) red: Fixed<u16, 8>,
+    pub(crate) green: Fixed<u16, 8>,
+    pub(crate) blue: Fixed<u16, 8>,
+    pub(crate) alpha: Fixed<u16, 8>,
+}
+
+impl From<PremultipliedRgbaColor> for GradientColor {
+    fn from(col: PremultipliedRgbaColor) -> Self {
+        let fixed = |v: u8| Fixed::from_integer(v as u16);
+        Self {
+            red: fixed(col.red),
+            green: fixed(col.green),
+            blue: fixed(col.blue),
+            alpha: fixed(col.alpha),
+        }
+    }
+}
+
+impl GradientColor {
+    /// Rounds to a format that drops `bits` of red, green, and blue.
+    /// `noise` in 0..=255 is a fraction of one level of that format.
+    /// `alpha_noise` dithers alpha to 8 bits, and 0 truncates it.
+    #[inline]
+    fn dither(
+        self,
+        [red, green, blue]: [u8; 3],
+        noise: u8,
+        alpha_noise: u8,
+    ) -> PremultipliedRgbaColor {
+        let alpha = ((self.alpha.0 as u32 + alpha_noise as u32) >> 8).min(255);
+        let dither = |v: Fixed<u16, 8>, bits: u8| {
+            ((v.0 as u32 + ((noise as u32) << bits)) >> 8).min(alpha) as u8
+        };
+        PremultipliedRgbaColor {
+            red: dither(self.red, red),
+            green: dither(self.green, green),
+            blue: dither(self.blue, blue),
+            alpha: alpha as u8,
+        }
+    }
+}
+
 /// Trait for the pixels in the buffer
 pub trait TargetPixel: Sized + Copy {
     /// Blend a single pixel with a color
@@ -66,12 +113,11 @@ pub trait TargetPixel: Sized + Copy {
         Self::from_rgb(0, 0, 0)
     }
 
-    /// Like `blend`, with `noise` in 0..=255 (a fraction of one quantization step).
-    /// Formats with less than 8 bits per channel can use it to dither.
+    /// Like `blend`, with a color that has fractional bits, and `noise` in 0..=255 to dither it.
     #[doc(hidden)]
     #[inline]
-    fn blend_dithered(&mut self, color: PremultipliedRgbaColor, _noise: u8, _: InternalToken) {
-        self.blend(color)
+    fn blend_dithered(&mut self, color: GradientColor, noise: u8, _: InternalToken) {
+        self.blend(color.dither([0; 3], noise, noise))
     }
 
     /// Blends `src`, pixels of an RGBA texture, at opacity `alpha`.
@@ -227,24 +273,12 @@ impl TargetPixel for Rgb565Pixel {
     }
 
     #[inline]
-    fn blend_dithered(&mut self, color: PremultipliedRgbaColor, noise: u8, _: InternalToken) {
-        self.blend(dither_rgb565(color, noise))
+    fn blend_dithered(&mut self, color: GradientColor, noise: u8, _: InternalToken) {
+        self.blend(color.dither([3, 2, 3], noise, 0))
     }
 
     fn blend_rgba_slice<S: RgbaTexel>(slice: &mut [Self], src: &[S], alpha: u8, _: InternalToken) {
         blend_rgba_slice_in_bulk(slice, src, alpha, crate::simd::rgb565_blend_opaque)
-    }
-}
-
-/// See [`TargetPixel::blend_dithered`].
-#[inline]
-pub(crate) fn dither_rgb565(color: PremultipliedRgbaColor, noise: u8) -> PremultipliedRgbaColor {
-    let dither = |v: u8, bits: u8| v.saturating_add(noise >> bits).min(color.alpha);
-    PremultipliedRgbaColor {
-        red: dither(color.red, 5),
-        green: dither(color.green, 6),
-        blue: dither(color.blue, 5),
-        alpha: color.alpha,
     }
 }
 
@@ -297,8 +331,10 @@ impl TargetPixel for Rgb565BigEndianPixel {
     }
 
     #[inline]
-    fn blend_dithered(&mut self, color: PremultipliedRgbaColor, noise: u8, _: InternalToken) {
-        self.blend(dither_rgb565(color, noise))
+    fn blend_dithered(&mut self, color: GradientColor, noise: u8, token: InternalToken) {
+        let mut native = Rgb565Pixel(u16::from_be(self.0));
+        native.blend_dithered(color, noise, token);
+        self.0 = native.0.to_be();
     }
 
     #[inline]
