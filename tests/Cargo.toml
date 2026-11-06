@@ -24,6 +24,11 @@ members = [
   'manual/module-builds/blogica',
   'manual/module-builds/blogicb',
   'manual/module-builds/app',
+  # These two dev-depend on `i-slint-core/occlusion-culling`. Under resolver "3", CI's
+  # `--all-features --workspace` unifies that on for every other member too, so a culling
+  # regression can surface as an unrelated screenshot/interpreter test failure.
+  'issues/test-1051-occlusion-culling/software',
+  'issues/test-1051-occlusion-culling/skia',
   'issues/test-11836-project/test-app',
   'issues/test-11836-project/test-library',
 ]
