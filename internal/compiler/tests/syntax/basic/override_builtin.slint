@@ -116,3 +116,16 @@ export component Test8 inherits Text {
     in property <int> stroke;
 //                    >    <error{Cannot override property 'stroke'}
 }
+
+// `GridLayout.column-count` is newer than this file's edition, so code that declared it before can shadow it
+export component Test9 inherits GridLayout {
+    in property <string> column-count;
+//                       >          <warning{'column-count' shadows the builtin property of the same name}
+}
+
+export component Test10 {
+    GridLayout {
+        property <int> column-count: 2;
+//                     >          <warning{'column-count' shadows the builtin property of the same name}
+    }
+}
