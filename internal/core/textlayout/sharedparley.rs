@@ -159,6 +159,8 @@ type PhysicalPoint = euclid::Point2D<f32, PhysicalPx>;
 
 pub use super::DEFAULT_FONT_SIZE;
 
+#[cfg(feature = "shared-swash")]
+mod bitmap_glyphs;
 mod cache;
 mod draw;
 mod layout;
@@ -167,6 +169,8 @@ mod shaping;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "shared-swash")]
+pub use bitmap_glyphs::fill_bitmap_only_glyphs;
 pub use cache::TextLayoutCache;
 pub use draw::{GlyphRenderer, RectangleBorder};
 

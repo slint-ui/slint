@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 // Regression test for #14126: Terminus has only embedded bitmaps.
-// FemtoVG and Vello don't render such glyphs yet.
+// The vello_cpu case covers the anyrender drawing.
 
-//ignore: femtovg
-//ignore: vello_cpu
+//ignore: anyrender
 
 import "../../fonts/Terminus-subset.otf";
 
@@ -15,6 +14,8 @@ export component TestCase inherits Window {
     background: white;
     VerticalLayout {
         alignment: center;
+        padding-left: 0.25px;
+        padding-top: 0.5px;
         Text {
             text: "Bitmap";
             font-family: "Bitmap Test";

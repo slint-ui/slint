@@ -29,7 +29,7 @@ wgpu-31 = ["dep:wgpu-31", "femtovg/wgpu", "i-slint-core/wgpu-31"]
 unstable-wgpu-31 = ["wgpu-31", "i-slint-core/unstable-wgpu-31"]
 
 [dependencies]
-i-slint-core = { workspace = true, features = ["default", "box-shadow-cache", "shared-fontique", "shared-parley"] }
+i-slint-core = { workspace = true, features = ["default", "box-shadow-cache", "shared-fontique", "shared-parley", "shared-swash"] }
 i-slint-core-macros = { workspace = true, features = ["default"] }
 i-slint-common = { workspace = true, features = ["default", "shared-fontique"] }
 
