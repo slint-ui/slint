@@ -529,47 +529,7 @@
           "id": 69,
           "x": 74.192,
           "y": 14.966
-        }
-      ],
-      "normalized_coords": [],
-      "pixel_snap": "Baseline",
-      "style": {
-        "Fill": "NonZero"
-      },
-      "transform": [
-        1.0,
-        0.0,
-        0.0,
-        1.0,
-        5.0,
-        81.272
-      ]
-    }
-  },
-  {
-    "GlyphRun": {
-      "brush": {
-        "Solid": {
-          "components": [
-            0.0,
-            0.0,
-            0.0,
-            1.0
-          ]
-        }
-      },
-      "brush_alpha": 1.0,
-      "embolden": {
-        "x": 0.0,
-        "y": 0.0
-      },
-      "font_data": {
-        "index": 0,
-        "resource_id": 0
-      },
-      "font_size": 14.0,
-      "glyph_transform": null,
-      "glyphs": [
+        },
         {
           "id": 1,
           "x": 82.802,
@@ -2032,47 +1992,7 @@
           "id": 69,
           "x": 74.192,
           "y": 14.966
-        }
-      ],
-      "normalized_coords": [],
-      "pixel_snap": "Baseline",
-      "style": {
-        "Fill": "NonZero"
-      },
-      "transform": [
-        1.0,
-        0.0,
-        0.0,
-        1.0,
-        5.0,
-        261.272
-      ]
-    }
-  },
-  {
-    "GlyphRun": {
-      "brush": {
-        "Solid": {
-          "components": [
-            0.9294,
-            0.9294,
-            0.9294,
-            1.0
-          ]
-        }
-      },
-      "brush_alpha": 1.0,
-      "embolden": {
-        "x": 0.0,
-        "y": 0.0
-      },
-      "font_data": {
-        "index": 0,
-        "resource_id": 0
-      },
-      "font_size": 14.0,
-      "glyph_transform": null,
-      "glyphs": [
+        },
         {
           "id": 1,
           "x": 82.802,
