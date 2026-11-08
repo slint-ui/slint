@@ -103,8 +103,8 @@ pub fn setup(
         let Some(tree) = controller.as_mut() else { return tr::tr!("No project available").into() };
         tree.rename_target(path, name.as_str())
             .and_then(|target| {
-                let follow_image =
-                    tree.selected_path.as_deref() == Some(path) && is_image_file(path);
+                let follow_image = is_image_file(path)
+                    && tree.selected_path.as_deref().map(dunce::simplified) == Some(path);
                 let destination_available = follow_image && !target.exists();
                 let local_uri = |path: &Path| {
                     Url::from_file_path(path).map_err(|_| tr::tr!("Expected a local file"))
@@ -552,11 +552,13 @@ pub(in crate::preview) fn refresh_parent(url: &Url) {
     let Some((editor, controller)) = editor_and_controller() else { return };
     let mut controller = controller.borrow_mut();
     let Some(tree) = controller.as_mut() else { return };
-    if !path.parent().is_some_and(|parent| parent.starts_with(&tree.root)) {
+    if !path.parent().is_some_and(|parent| parent.starts_with(dunce::simplified(&tree.root))) {
         return;
     }
     let project = editor.global::<Project>();
-    if tree.selected_path.as_deref() == Some(&path) && !path.is_file() {
+    if tree.selected_path.as_deref().map(dunce::simplified) == Some(path.as_path())
+        && !path.is_file()
+    {
         let api = editor.global::<Api>();
         if let Some(target) = tree.pending_image_rename.take().filter(|target| target.is_file()) {
             tree.open_from_file_tree(&target, &api, &project);
@@ -1029,7 +1031,9 @@ fn rename_selection_end(path: &Path, is_folder: bool) -> i32 {
 }
 
 fn path_to_shared_string(path: &Path) -> SharedString {
-    path.to_string_lossy().to_shared_string()
+    // Keep canonical paths inside the tree. On Windows a long file can require
+    // the verbatim prefix even when its project root doesn't.
+    dunce::simplified(path).to_string_lossy().to_shared_string()
 }
 
 fn file_name_sort_key(path: &Path) -> String {
@@ -1128,6 +1132,42 @@ mod tests {
         let root = controller.root.clone();
         controller.expanded.extend(expanded.iter().map(|path| root.join(path)));
         controller.rows(tree_folder(&controller.files))
+    }
+
+    #[test]
+    fn file_tree_rows_match_diagnostics_from_file_urls() {
+        use super::super::{DiagnosticLevel, Diagnostics, EditorUi, diagnostics};
+        use slint::ComponentHandle;
+
+        i_slint_backend_testing::init_no_event_loop();
+        let editor = EditorUi::new().unwrap();
+        let global = editor.global::<Diagnostics>();
+        diagnostics::setup(&global);
+        let tree = TempTree::new();
+        let file = tree.file("Main.slint");
+        let controller = scanned_controller(tree.root.clone(), None);
+        let rows = controller.rows(slint_files(&controller.files));
+        let url = Url::from_file_path(fs::canonicalize(file).unwrap()).unwrap();
+        let path = url.to_file_path().unwrap();
+        diagnostics::append_diagnostic(
+            &global,
+            DiagnosticLevel::Error,
+            Some((path.to_string_lossy().as_ref().into(), 1, 1)),
+            "Message",
+        );
+        assert_eq!(global.invoke_file_diagnostics(rows[0].path.clone()).error_count, 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn long_file_in_short_project_root_can_be_selected() {
+        let tree = TempTree::new();
+        let folder = "a".repeat(120);
+        let file = tree.file(&format!("{folder}/{folder}/Main.slint"));
+        let mut controller = scanned_controller(tree.root.clone(), None);
+        assert!(controller.open_preview(&file));
+        let rows = controller.rows(slint_files(&controller.files));
+        assert!(rows.iter().any(|row| row.label == "Main.slint" && row.is_selected));
     }
 
     #[test]
