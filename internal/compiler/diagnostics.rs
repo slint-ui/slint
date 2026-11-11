@@ -716,7 +716,7 @@ impl BuildDiagnostics {
     #[must_use]
     pub fn check_and_exit_on_error(self) -> Self {
         if self.has_errors() {
-            self.print();
+            self.print_styled_if_terminal();
             std::process::exit(-1);
         }
         self
