@@ -42,7 +42,13 @@ sparkle-bin
 # Helix local config
 .helix
 
-.claude
+# Claude Code local config
+CLAUDE.local.md
+**/.claude/settings.local.json
+**/.claude/scheduled_tasks.json
+**/.claude/*.lock
+**/.claude/agent-memory-local/
+**/.claude/worktrees/
 
 *.node
 *.d.ts
