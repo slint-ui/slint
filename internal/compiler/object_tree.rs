@@ -17,6 +17,7 @@ use crate::layout::LayoutConstraints;
 use crate::namedreference::NamedReference;
 use crate::native_class::PropertyVisibility;
 use crate::parser::{SyntaxKind, SyntaxNode, TextSize, syntax_nodes};
+use crate::project_file::SlintEdition;
 use crate::property_analysis::PropertyAnalysis;
 use crate::source_path::SourcePath;
 use crate::typeloader::{ImportKind, ImportedTypes, LibraryInfo};
@@ -1558,20 +1559,8 @@ impl Spanned for Element {
         self.debug.first().map(|n| &n.node.source_file)
     }
 
-    /// Uses the edition of the component that declares the element, which inlining doesn't change.
-    /// An element that a pass created takes the edition of its component.
-    fn edition_from(&self, edition: crate::project_file::SlintEdition) -> bool {
-        if let Some(file) = self.source_file() {
-            return file.edition_from(edition);
-        }
-        let Some(component) = self.enclosing_component.upgrade() else { return false };
-        if let Some(node) = &component.node {
-            return node.source_file.edition_from(edition);
-        }
-        component
-            .root_element
-            .try_borrow()
-            .is_ok_and(|root| root.source_file().is_some_and(|f| f.edition_from(edition)))
+    fn edition_from(&self, edition: SlintEdition) -> bool {
+        self.edition() >= Some(edition)
     }
 }
 
@@ -1796,6 +1785,20 @@ impl Element {
         let g = GeometryProps::new(&r);
         r.borrow_mut().geometry_props = Some(g);
         r
+    }
+
+    /// The edition of the component that declares the element, which inlining doesn't change.
+    /// An element that a pass created takes the edition of its component.
+    pub fn edition(&self) -> Option<SlintEdition> {
+        if let Some(file) = self.source_file() {
+            return file.edition();
+        }
+        let component = self.enclosing_component.upgrade()?;
+        if let Some(node) = &component.node {
+            return node.source_file.edition();
+        }
+        let root = component.root_element.try_borrow().ok()?;
+        root.source_file()?.edition()
     }
 
     pub fn from_node(
@@ -2535,7 +2538,12 @@ impl Element {
         // surprise anyone. Anything else has to be opted into by the base declaration.
         let private =
             declared_in.is_some() && existing.property_visibility == PropertyVisibility::Private;
-        if !private && !existing.is_shadowable {
+        let shadowable = existing.is_shadowable
+            || existing.since.is_some_and(|since| {
+                let edition = SlintEdition::effective(self.edition());
+                (since >= SlintEdition::V1_17 && edition < SlintEdition::V1_20) || edition < since
+            });
+        if !private && !shadowable {
             return MemberDeclaration::Conflict {
                 existing_type: existing.property_type,
                 declared_in,
