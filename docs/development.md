@@ -82,6 +82,14 @@ It shares `codex-skills/` with Codex.
 Antigravity starts the preview server with `--headless`, because its MCP App views can't compile WebAssembly ([ext-apps#605](https://github.com/modelcontextprotocol/ext-apps/issues/605)).
 Cursor has its manifest at the `ai-plugins` root, next to an Antigravity manifest for installs from the repository root.
 
+The Rust `slint` crate ships the standalone skill and registers the documentation MCP server through `api/rs/slint/Symposium.toml`.
+Its `skills` symlink points to `ai-plugins/skills`, so edits apply to both path dependencies and published packages.
+Cargo packages the skill and its linked guidance as regular files, keeping the published crate self-contained.
+Symposium cannot match path or Git dependencies against an audit because the symlink leaves the crate directory.
+Explicit consent still enables them; published crates remain eligible for auditing.
+Run `python3 -m unittest discover -s ai-plugins -p 'test_symposium.py'` to check the package contents and extracted skill references.
+The workspace package check needs network access when the Cargo registry cache is incomplete.
+
 `mcp/slint-preview` contains the MCP App that shows `.slint` source as a live preview in the conversation.
 The "Publish AI plugins" workflow packages the plugin with `scripts/prepare_ai_plugins.sh` and pushes it to one of two mirrors.
 The nightly snapshot runs it on the commit it builds.
