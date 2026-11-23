@@ -130,6 +130,7 @@ figma_inspector:
 
 ai_plugins: &ai_plugins
  - 'ai-plugins/**'
+ - 'scripts/test_symposium_package.py'
  - 'api/rs/slint/Cargo.toml'
  - 'api/rs/slint/skills'
  - 'api/rs/slint/Symposium.toml'
