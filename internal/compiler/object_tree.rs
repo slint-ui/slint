@@ -1508,6 +1508,9 @@ pub struct Element {
     /// True when this element is in a component was declared with the `:=` symbol instead of the `component` keyword
     pub is_legacy_syntax: bool,
 
+    /// Whether the element has the anchor properties of the `anchors` experimental feature.
+    pub has_anchors: bool,
+
     /// How deep the element was inlined. Its own bindings have a
     /// [`BindingExpression::priority`] of `1 + inline_depth`.
     pub inline_depth: i32,
@@ -2039,6 +2042,8 @@ impl Element {
                 element_boundary: false,
             }],
             is_legacy_syntax,
+            has_anchors: !is_legacy_syntax
+                && tr.experimental_features.contains(ExperimentalFeature::Anchors),
             ..Default::default()
         };
 
@@ -2461,6 +2466,29 @@ impl Element {
         name: &'a str,
         mode: PropertyLookupMode,
     ) -> PropertyLookupResult<'a> {
+        let result = self.lookup_property_without_anchors(name, mode);
+        if !result.is_valid()
+            && let Some(anchor) = self.anchor_property(name)
+        {
+            return anchor;
+        }
+        result
+    }
+
+    /// The anchor `name` of this element, if the `anchors` experimental feature gives it one.
+    /// The document that uses the element decides, not the one that declares its component.
+    pub fn anchor_property(&self, name: &str) -> Option<PropertyLookupResult<'static>> {
+        (self.has_anchors
+            && self.builtin_type().is_some_and(|b| !b.is_non_item_type && !b.is_global))
+        .then(|| crate::passes::lower_anchors::anchor_property(name))?
+    }
+
+    /// Like [`Self::lookup_property`], without the anchors.
+    pub fn lookup_property_without_anchors<'a>(
+        &self,
+        name: &'a str,
+        mode: PropertyLookupMode,
+    ) -> PropertyLookupResult<'a> {
         let declaration = match mode {
             PropertyLookupMode::InternalName => self.property_declarations.get_key_value(name),
             PropertyLookupMode::ComponentLocal | PropertyLookupMode::FromOutside => {
@@ -2523,7 +2551,8 @@ impl Element {
                 warning: None,
             };
         }
-        let existing = self.lookup_property(name, PropertyLookupMode::ComponentLocal);
+        let existing =
+            self.lookup_property_without_anchors(name, PropertyLookupMode::ComponentLocal);
         if !existing.is_valid() {
             return MemberDeclaration::New;
         }
