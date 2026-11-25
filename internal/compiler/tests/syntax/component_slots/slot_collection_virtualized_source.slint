@@ -10,7 +10,7 @@ component ListView inherits Rectangle {
     in-out property <length> content-width;
     out property <length> visible-height: root.height;
     out property <length> visible-width: root.width;
-    default slot <[implements Entry]> rows;
+    default slot <[Entry]> rows;
     HorizontalLayout { for row in rows: Text { text: row.title; } }
     Flickable {
         content-y <=> root.content-y;
