@@ -22,6 +22,10 @@ component Group {
     }
 }
 
+component InheritedGroup inherits Group {
+    Item { title: "Inherited"; }
+}
+
 component AnyGroup {
     default slot <[*]> entries;
     in property <int> index;
@@ -38,11 +42,13 @@ export component TestCase inherits Window {
     out property <bool> repeated-enabled: repeated-group.selected-enabled;
     out property <string> static-title: static-group.selected-title;
     out property <string> repeated-title: repeated-group.selected-title;
+    out property <string> inherited-title: inherited-group.selected-title;
     out property <bool> wildcard-static-visible: wildcard-static.selected-visible;
     out property <bool> wildcard-repeated-visible: wildcard-repeated.selected-visible;
     out property <bool> test: !root.wildcard-static-visible && !root.wildcard-repeated-visible
         && !root.static-enabled && !root.repeated-enabled
-        && root.static-title == "Second" && root.repeated-title == "B";
+        && root.static-title == "Second" && root.repeated-title == "B"
+        && root.inherited-title == "Appended";
     wildcard-static := AnyGroup {
         index: root.index;
         Text { text: "First"; }
@@ -59,6 +65,10 @@ export component TestCase inherits Window {
         index: root.index;
         Item { title: "First"; }
         Item { title: "Second"; enabled: root.second-enabled; }
+    }
+    inherited-group := InheritedGroup {
+        index: root.index;
+        Item { title: "Appended"; }
     }
     repeated-group := Group {
         index: root.index;
@@ -81,6 +91,7 @@ assert!(instance.get_static_enabled());
 assert!(instance.get_repeated_enabled());
 instance.set_index(0);
 assert_eq!(instance.get_static_title(), "First");
+assert_eq!(instance.get_inherited_title(), "Inherited");
 assert_eq!(instance.get_repeated_title(), "A");
 let names = std::rc::Rc::new(slint::VecModel::from(vec!["X".into(), "Y".into()]));
 instance.set_names(names.clone().into());
@@ -109,6 +120,7 @@ assert(instance->get_static_enabled());
 assert(instance->get_repeated_enabled());
 instance->set_index(0);
 assert(instance->get_static_title() == "First");
+assert(instance->get_inherited_title() == "Inherited");
 assert(instance->get_repeated_title() == "A");
 auto names = std::make_shared<slint::VectorModel<slint::SharedString>>(std::vector<slint::SharedString>{"X", "Y"});
 instance->set_names(names);
