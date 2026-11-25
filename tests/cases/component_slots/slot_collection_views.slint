@@ -22,7 +22,7 @@ component Group {
     in property <string> suffix;
     out property <int> length: entries.length;
     out property <int> last-index: -1;
-    default slot <[implements Entry]> entries;
+    default slot <[Entry]> entries;
     helper := Rectangle { property <int> delta: 3; }
     VerticalLayout {
         HorizontalLayout {

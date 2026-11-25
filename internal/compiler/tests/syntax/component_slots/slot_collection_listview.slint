@@ -27,7 +27,7 @@ component CollectionList {
 }
 
 component ProjectedList {
-    default slot <[implements Entry]> rows;
+    default slot <[Entry]> rows;
     StandardListView { for row in rows: Text { text: row.title; } }
 //                                >  <error{Collection slots cannot be expanded directly in 'ListView'; use a model 'for' loop instead}
     VerticalLayout { for row in rows: row { } }
