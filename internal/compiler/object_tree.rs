@@ -898,7 +898,7 @@ impl Component {
             if !expanded && !slot.has_rejected_placeholder {
                 diagnostics.push_error(
                     format!(
-                        "Collection slot '{0}' is declared but not used. Expand it with a 'for' loop, such as 'for item in {0}: item {{ }}'",
+                        "Collection slot '{0}' is declared but not used. Expand it with a 'for' loop, such as 'for item in {0}: item {{ }}', or forward it to another collection slot",
                         slot.name
                     ),
                     &slot.name_node,

@@ -26,6 +26,14 @@ component InheritedGroup inherits Group {
     Item { title: "Inherited"; }
 }
 
+component Wrapper {
+    default slot <[Entry]> entries;
+    in property <int> index;
+    out property <bool> selected-enabled: group.selected-enabled;
+    out property <string> selected-title: group.selected-title;
+    group := Group { index: root.index; entries << entries; }
+}
+
 component AnyGroup {
     default slot <[*]> entries;
     in property <int> index;
@@ -61,7 +69,7 @@ export component TestCase inherits Window {
             visible: index != 1 || root.second-visible;
         }
     }
-    static-group := Group {
+    static-group := Wrapper {
         index: root.index;
         Item { title: "First"; }
         Item { title: "Second"; enabled: root.second-enabled; }
@@ -70,7 +78,7 @@ export component TestCase inherits Window {
         index: root.index;
         Item { title: "Appended"; }
     }
-    repeated-group := Group {
+    repeated-group := Wrapper {
         index: root.index;
         for name[index] in root.names: Item {
             title: name;

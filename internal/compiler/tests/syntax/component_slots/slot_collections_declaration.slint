@@ -65,7 +65,7 @@ export component InvalidBody {
 //                            >           <error{Slot expansions only accept property bindings and callback connections}
 }
 export component MissingExpansion { default slot <[Entry]> items; }
-//                                                         >   <error{Collection slot 'items' is declared but not used. Expand it with a 'for' loop, such as 'for item in items: item { }'}
+//                                                         >   <error{Collection slot 'items' is declared but not used. Expand it with a 'for' loop, such as 'for item in items: item { }', or forward it to another collection slot}
 export component DuplicateExpansion {
     default slot <[Entry]> items;
     for item in items: item { }
@@ -75,7 +75,7 @@ export component DuplicateExpansion {
 }
 export component WrongExpansion {
     default slot <[Entry]> items;
-//                         >   <error{Collection slot 'items' is declared but not used. Expand it with a 'for' loop, such as 'for item in items: item { }'}
+//                         >   <error{Collection slot 'items' is declared but not used. Expand it with a 'for' loop, such as 'for item in items: item { }', or forward it to another collection slot}
     for item in items: Rectangle { }
 }
 export component ScalarDefault {
@@ -107,3 +107,36 @@ export component SlotNamedLikeElement {
     VerticalLayout { for item in items: item { } }
 }
 export component Test inherits Window { }
+
+component ScalarHost {
+    slot content;
+    content { }
+}
+export component CollectionToScalar {
+    slot <[*]> entries;
+    ScalarHost { content << entries; }
+//                          >     <error{Declare both 'entries' and 'content' as collection slots to forward a collection}
+}
+export component ScalarToCollection {
+    slot content;
+    Base { items << content; }
+//                  >     <error{Declare both 'content' and 'items' as collection slots to forward a collection}
+}
+export component ForwardedDefault {
+    slot <[Entry]> entries << Rectangle { in property <int> value; }
+//                                       >                                    <error{Remove the default content of the forwarded slot 'entries'; set it on the target slot 'items' instead}
+    Base { items << entries; }
+}
+export component ForwardedAndPlaced {
+    default slot <[Entry]> entries;
+    Base { items << entries; }
+//                  >     <note{The slot 'entries' is already used here}
+    for entry in entries: entry { }
+//  >                             <error{The slot 'entries' can only appear once in an element}
+}
+export component ForwardedTwice {
+    slot <[Entry]> entries;
+    Base { items << entries; }
+    Base { items << entries; }
+//                  >     <error{The slot 'entries' can only appear once in an element}
+}
