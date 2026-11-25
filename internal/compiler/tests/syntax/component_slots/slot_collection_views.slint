@@ -5,7 +5,7 @@ interface Entry { in property <string> title; }
 component Page { in property <string> title; }
 
 component Views {
-    default slot <[implements Entry]> entries;
+    default slot <[Entry]> entries;
     HorizontalLayout {
         for entry[index] in entries: Text { text: entry.title; }
     }
@@ -16,7 +16,7 @@ component Views {
 
 export component Test inherits Window {
     Views {
-        Page { title: "One"; }
-        Page { title: "Two"; }
+        for title in ["One", "Two"]: Page { title: title; }
+//                                   >   <error{Generating views from repeated collection entries is not supported yet}
     }
 }

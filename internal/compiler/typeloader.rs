@@ -3259,7 +3259,7 @@ fn snapshotting_slot_collections() {
         interface Entry { in property <int> value; }
         export component Group {
             out property <int> count: items.length;
-            default slot <[implements Entry]> items;
+            default slot <[Entry]> items;
             for item[index] in items: item { value: index; }
         }
         export component NominalEntry { in property <int> value; }
@@ -3268,7 +3268,7 @@ fn snapshotting_slot_collections() {
             for item[index] in items: item { value: index; }
         }
         export component ViewGroup {
-            default slot <[implements Entry]> items;
+            default slot <[Entry]> items;
             HorizontalLayout {
                 for item in items: Text { text: "\{item.value}"; }
             }
