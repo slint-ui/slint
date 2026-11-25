@@ -44,7 +44,7 @@ component Editor inherits Rectangle {
 }
 
 component EntryGroup inherits Rectangle {
-    default slot <[implements Entry]> entries;
+    default slot <[Entry]> entries;
     VerticalLayout {
         for entry in entries: HorizontalLayout {
             Button {
