@@ -382,6 +382,10 @@ Use an element type after the colon, such as `Text`, to create a separate view f
 The loop variable exposes the slot API that is allowed by the collection constraint.
 Property visibility and directions apply as normal.
 The reference is scoped to the loop and can't be stored in properties or models.
+Outside a loop, read an exposed property with `entries[index].property`.
+Indexed reads return the property's default value when the index is out of bounds.
+They follow the current entry at that index after model edits.
+They don't support assignments, callback or function calls, or storing the entry itself.
 The collection still requires one placement expansion.
 
 ```slint
