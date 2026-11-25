@@ -211,7 +211,7 @@ export component TestCase inherits Window {
         }
         repeated := EntryGroup {
             factor: 7;
-            for label in root.model: EntryView { }
+            for _ in root.model: EntryView { }
         }
         inherited := FixedGroup { factor: 9; }
         empty := EntryGroup { }
@@ -245,7 +245,7 @@ export component TestCase inherits Window {
             nominal-second := DerivedPositionedView { }
         }
         nominal-repeated := ComponentChildren {
-            for label in root.model: DerivedPositionedView { }
+            for _ in root.model: DerivedPositionedView { }
         }
         inherited-only := MoreEntries { }
         appended := MoreEntries { appended-third := PositionedView { } }
