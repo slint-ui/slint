@@ -61,7 +61,7 @@ pub struct LspSuggestion {
 
 /// `d` as an LSP diagnostic, without its help.
 /// Its `data` holds the help's suggestions, as an array of [`LspSuggestion`].
-pub fn to_lsp_diagnostic(d: &Diagnostic, format: ByteFormat) -> lsp_types::Diagnostic {
+fn to_lsp_diagnostic(d: &Diagnostic, format: ByteFormat) -> lsp_types::Diagnostic {
     let start = diagnostics::diagnostic_line_column_with_format(d, format);
     let end = diagnostics::diagnostic_end_line_column_with_format(d, format);
     let mut result = lsp_types::Diagnostic::new(

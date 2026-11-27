@@ -35,7 +35,7 @@ pub(super) fn add(
     }
 }
 
-/// The suggestions that [`i_slint_live_preview::protocol::to_lsp_diagnostic()`] stored in `diagnostic`.
+/// The suggestions that [`i_slint_live_preview::protocol::to_lsp_diagnostics()`] stored in `diagnostic`.
 fn suggestions(diagnostic: &lsp_types::Diagnostic) -> Vec<LspSuggestion> {
     diagnostic
         .data

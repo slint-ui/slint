@@ -96,7 +96,9 @@ impl CodeActionRequest {
                 i_slint_live_preview::protocol::diagnostic_url(d).as_ref() == Some(&url)
                     && (span.offset..=span.offset + span.length).contains(&self.cursor)
             })
-            .map(|d| i_slint_live_preview::protocol::to_lsp_diagnostic(d, document_cache.format))
+            .flat_map(|d| {
+                i_slint_live_preview::protocol::to_lsp_diagnostics(d, document_cache.format)
+            })
             .collect::<Vec<_>>();
         if let Some(edited) = self.edited {
             let mut ignored = i_slint_compiler::diagnostics::BuildDiagnostics::default();
