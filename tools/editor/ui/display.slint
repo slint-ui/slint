@@ -1,0 +1,39 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+@rust-attr(derive(Eq, serde::Serialize, serde::Deserialize))
+export struct CanvasPreset {
+    name: string,
+    width: int,
+    height: int,
+    rotatable: bool,
+}
+
+@rust-attr(derive(Copy, Eq, serde::Serialize, serde::Deserialize))
+export struct DisplayId {
+    personal: bool,
+    index: int = -1,
+}
+
+export global Displays {
+    in property <[CanvasPreset]> project-canvas-presets;
+    in property <[CanvasPreset]> personal-canvas-presets;
+    in property <DisplayId> selected-display-id;
+    out property <CanvasPreset> selected-display: self.presets(self.selected-display-id.personal)[self.selected-display-id.index];
+    out property <bool> landscape: self.selected-display.width > self.selected-display.height;
+
+    changed selected-display => { self.landscape = self.selected-display.width > self.selected-display.height; }
+    changed selected-display-id => { self.landscape = self.selected-display.width > self.selected-display.height; }
+    public function set-landscape(value: bool) {
+        if self.selected-display.rotatable { self.landscape = value; }
+    }
+    public pure function presets(personal: bool) -> [CanvasPreset] {
+        return personal ? self.personal-canvas-presets : self.project-canvas-presets;
+    }
+
+    callback add-project-canvas-preset(CanvasPreset) -> bool;
+    callback add-personal-canvas-preset(CanvasPreset) -> bool;
+    callback update-canvas-preset(DisplayId, CanvasPreset) -> bool;
+    callback delete-canvas-preset(DisplayId) -> bool;
+    callback select-canvas-preset(DisplayId);
+}

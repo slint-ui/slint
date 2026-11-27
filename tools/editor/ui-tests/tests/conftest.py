@@ -54,8 +54,15 @@ def fixture_project(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def radial_scene(tmp_path: Path) -> Path:
-    path = tmp_path / "RadialGradientScene.slint"
+def canvas_scene_directory(tmp_path: Path) -> Path:
+    # These gesture coordinates assume a 390 × 720 artboard.
+    shutil.copy(FIXTURE_PROJECT / "slint-project.json", tmp_path)
+    return tmp_path
+
+
+@pytest.fixture
+def radial_scene(canvas_scene_directory: Path) -> Path:
+    path = canvas_scene_directory / "RadialGradientScene.slint"
     path.write_text("""export component RadialGradientScene inherits Window {
     width: 400px;
     height: 400px;
