@@ -2633,8 +2633,10 @@ impl Element {
                                         format!("Use {replacement} instead of {unresolved_name}"),
                                         [Suggestion::replace(&name_token, replacement)],
                                     )),
-                                    None => self.did_you_mean_property(&unresolved_name)
-                                        .map(|c| crate::lookup::did_you_mean_help(&name_token, &c)),
+                                    None => crate::lookup::did_you_mean_help(
+                                        &name_token,
+                                        self.did_you_mean_property(&unresolved_name),
+                                    ),
                                 };
                                 let msg = if self.base_type.to_smolstr() == "Empty" {
                                     format!("Unknown property {unresolved_name}")

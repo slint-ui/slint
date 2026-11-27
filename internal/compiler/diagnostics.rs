@@ -297,6 +297,9 @@ impl Help {
 /// position in the code
 #[derive(Debug, Clone)]
 pub struct Diagnostic {
+    /// With a `help`, ends with [`HELP_SEPARATOR`] and the help's message.
+    /// [`Self::message()`] is public API and returns `&str`, so it includes the help for the language bindings.
+    /// [`diagnostic_message()`] slices the help off for the renderers that show it apart.
     message: String,
     span: SourceLocation,
     level: DiagnosticLevel,
@@ -405,14 +408,14 @@ pub fn diagnostic_help(diagnostic: &Diagnostic) -> Option<&Help> {
     diagnostic.help.as_ref()
 }
 
+const HELP_SEPARATOR: &str = ". ";
+
 /// The message of `diagnostic` without its help, which [`Diagnostic::message()`] ends with.
 pub fn diagnostic_message(diagnostic: &Diagnostic) -> &str {
-    diagnostic
-        .help
-        .as_ref()
-        .and_then(|help| diagnostic.message.strip_suffix(help.message.as_str()))
-        .and_then(|message| message.strip_suffix(". "))
-        .unwrap_or(&diagnostic.message)
+    let Some(help) = &diagnostic.help else { return &diagnostic.message };
+    let len = diagnostic.message.len() - help.message.len() - HELP_SEPARATOR.len();
+    debug_assert_eq!(&diagnostic.message[len..], format!("{HELP_SEPARATOR}{}", help.message));
+    &diagnostic.message[..len]
 }
 
 pub fn diagnostic_end_line_column_with_format(
@@ -478,7 +481,7 @@ impl BuildDiagnostics {
 
     fn push_diagnostic_with_help(
         &mut self,
-        message: String,
+        mut message: String,
         span: SourceLocation,
         level: DiagnosticLevel,
         help: Option<Help>,
@@ -487,10 +490,10 @@ impl BuildDiagnostics {
             !message.as_str().ends_with('.'),
             "Error message should not end with a period: ({message:?})"
         );
-        let message = match &help {
-            Some(help) => format!("{message}. {}", help.message),
-            None => message,
-        };
+        if let Some(help) = &help {
+            message.push_str(HELP_SEPARATOR);
+            message.push_str(&help.message);
+        }
         self.inner.push(Diagnostic { message, span, level, help });
     }
     pub fn push_error_with_span(&mut self, message: String, span: SourceLocation) {

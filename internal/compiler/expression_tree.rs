@@ -1395,7 +1395,7 @@ impl Expression {
                 ));
             }
             if let Some((identifier, qualified)) = shadowed_value(&target_type, node, diag) {
-                help = Some(crate::lookup::did_you_mean_help(&identifier, &qualified));
+                help = crate::lookup::did_you_mean_help(&identifier, [qualified]);
             }
             diag.push_error_with_help(message, &node, help);
             self

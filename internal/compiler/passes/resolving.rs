@@ -2856,7 +2856,7 @@ fn lookup_qualified_name_node(
                     ctx.diag.push_error_with_help(
                         format!("Unknown unqualified identifier '{}'", first.text()),
                         &node,
-                        crate::lookup::did_you_mean_help(&first, &qualified),
+                        crate::lookup::did_you_mean_help(&first, [qualified]),
                     );
                     return None;
                 }
@@ -2866,19 +2866,12 @@ fn lookup_qualified_name_node(
                 ctx.diag.push_error(format!("Cannot access id '{}'", first.text()), &node);
             } else {
                 let qualified = crate::lookup::enum_or_color_suggestions(ctx, &first_str);
-                let parts = qualified.iter().map(|s| format!("'{s}'")).collect::<Vec<_>>();
-                let help = match parts.split_last() {
-                    None => crate::lookup::did_you_mean_entry(ctx, &global_lookup, &first_str)
-                        .map(|c| crate::lookup::did_you_mean_help(&first, &c)),
-                    Some((last, rest)) => Some(Help::new(
-                        if rest.is_empty() {
-                            format!("Did you mean {last}?")
-                        } else {
-                            format!("Did you mean {} or {last}?", rest.join(", "))
-                        },
-                        qualified.iter().map(|q| Suggestion::replace(&first, q.as_str())),
-                    )),
-                };
+                let help = crate::lookup::did_you_mean_help(&first, qualified).or_else(|| {
+                    crate::lookup::did_you_mean_help(
+                        &first,
+                        crate::lookup::did_you_mean_entry(ctx, &global_lookup, &first_str),
+                    )
+                });
                 ctx.diag.push_error_with_help(
                     format!("Unknown unqualified identifier '{}'", first.text()),
                     &node,
@@ -3019,7 +3012,7 @@ fn continue_lookup_within_element(
         } else if let Some(qualified) =
             crate::lookup::TypeSpecificLookup::qualified_name(ctx, &elem.borrow().id)
         {
-            help = Some(crate::lookup::did_you_mean_help(&node, &qualified));
+            help = crate::lookup::did_you_mean_help(&node, [qualified]);
         }
         ctx.diag.push_error_with_help("Cannot take reference of an element".into(), &node, help);
         return None;
@@ -3133,7 +3126,7 @@ fn continue_lookup_within_element(
             LookupResult::from(callable).into()
         }
     } else {
-        let hint = crate::lookup::did_you_mean_entry(ctx, elem, &prop_name);
+        let candidate = crate::lookup::did_you_mean_entry(ctx, elem, &prop_name);
         let mut err = |help: Option<Help>| {
             let what = match &elem.borrow().base_type {
                 ElementType::Global | ElementType::Interface(_) => {
@@ -3169,7 +3162,7 @@ fn continue_lookup_within_element(
                 return None;
             }
         }
-        err(hint.map(|c| crate::lookup::did_you_mean_help(&second, &c)));
+        err(crate::lookup::did_you_mean_help(&second, candidate));
         None
     }
 }
@@ -3206,8 +3199,10 @@ fn maybe_lookup_object(
                     return None;
                 }
 
-                let help = crate::lookup::did_you_mean_entry(ctx, &base, &next_str)
-                    .map(|c| crate::lookup::did_you_mean_help(&next, &c));
+                let help = crate::lookup::did_you_mean_help(
+                    &next,
+                    crate::lookup::did_you_mean_entry(ctx, &base, &next_str),
+                );
                 match base {
                     LookupResult::Callable(LookupResultCallable::Callable(Callable::Callback(
                         ..,

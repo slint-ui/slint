@@ -4,6 +4,7 @@
 use super::Context;
 use i_slint_live_preview::protocol::LspSuggestion;
 use lsp_types::{CodeActionKind, CodeActionOrCommand};
+use serde::Deserialize;
 
 /// The compiler's suggestions for the `diagnostics` the client sent with the request,
 /// unless the document changed where they apply.
@@ -19,7 +20,9 @@ pub(super) fn add(
         source_file.source()?.get(usize::from(range.start())..usize::from(range.end()))
     };
     for diagnostic in diagnostics {
-        let suggestions = suggestions(diagnostic)
+        let suggestions = (diagnostic.data.as_ref())
+            .and_then(|data| Vec::<LspSuggestion>::deserialize(data).ok())
+            .unwrap_or_default()
             .into_iter()
             .filter(|s| current_text(s.edit.range) == Some(s.replaced.as_str()))
             .collect::<Vec<_>>();
@@ -33,15 +36,6 @@ pub(super) fn add(
             }));
         }
     }
-}
-
-/// The suggestions that [`i_slint_live_preview::protocol::to_lsp_diagnostics()`] stored in `diagnostic`.
-fn suggestions(diagnostic: &lsp_types::Diagnostic) -> Vec<LspSuggestion> {
-    diagnostic
-        .data
-        .as_ref()
-        .and_then(|data| serde::Deserialize::deserialize(data).ok())
-        .unwrap_or_default()
 }
 
 #[cfg(test)]

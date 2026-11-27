@@ -869,9 +869,21 @@ pub fn did_you_mean_entry(
     did_you_mean(name, candidates)
 }
 
-/// "Did you mean 'width'?", replacing `source` with `candidate`.
-pub fn did_you_mean_help(source: &dyn Spanned, candidate: &str) -> Help {
-    Help::new(format!("Did you mean '{candidate}'?"), [Suggestion::replace(source, candidate)])
+/// "Did you mean 'a', 'b' or 'c'?", with a suggestion that replaces `source` by each candidate.
+/// Returns `None` without candidates.
+pub fn did_you_mean_help<S: AsRef<str>>(
+    source: &dyn Spanned,
+    candidates: impl IntoIterator<Item = S>,
+) -> Option<Help> {
+    let candidates = candidates.into_iter().collect::<Vec<_>>();
+    let quoted = candidates.iter().map(|c| format!("'{}'", c.as_ref())).collect::<Vec<_>>();
+    let (last, rest) = quoted.split_last()?;
+    let message = if rest.is_empty() {
+        format!("Did you mean {last}?")
+    } else {
+        format!("Did you mean {} or {last}?", rest.join(", "))
+    };
+    Some(Help::new(message, candidates.iter().map(|c| Suggestion::replace(source, c.as_ref()))))
 }
 
 /// The candidate close enough to `name` to be what a typo meant.

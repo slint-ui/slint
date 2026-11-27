@@ -3,9 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use i_slint_compiler::diagnostics::{
-    self, ByteFormat, Diagnostic, DiagnosticLevel, Spanned, Suggestion,
-};
+use i_slint_compiler::diagnostics::{self, ByteFormat, Diagnostic, DiagnosticLevel, Spanned};
 use lsp_types::Url;
 
 use super::SourceFileVersion;
@@ -44,9 +42,9 @@ pub fn to_lsp_diagnostics(
     let result = to_lsp_diagnostic(d, format);
     let help = diagnostics::diagnostic_help(d).map(|help| lsp_types::Diagnostic {
         severity: Some(lsp_types::DiagnosticSeverity::HINT),
+        range: result.range,
         message: help.message.clone(),
-        data: None,
-        ..result.clone()
+        ..Default::default()
     });
     std::iter::once(result).chain(help)
 }
@@ -77,16 +75,16 @@ fn to_lsp_diagnostic(d: &Diagnostic, format: ByteFormat) -> lsp_types::Diagnosti
         && let Some(help) = diagnostics::diagnostic_help(d)
         && !help.suggestions.is_empty()
     {
-        let range = |s: &Suggestion| s.span.offset..s.span.offset + s.span.length;
         let suggestions = help
             .suggestions
             .iter()
             .map(|s| {
-                let start = sf.line_column(s.span.offset, format);
-                let end = sf.line_column(range(s).end, format);
+                let range = s.span.offset..s.span.offset + s.span.length;
+                let start = sf.line_column(range.start, format);
+                let end = sf.line_column(range.end, format);
                 LspSuggestion {
                     edit: lsp_types::TextEdit::new(to_range(start, end), s.replacement.clone()),
-                    replaced: sf.source().and_then(|t| t.get(range(s))).unwrap_or_default().into(),
+                    replaced: sf.source().and_then(|t| t.get(range)).unwrap_or_default().into(),
                 }
             })
             .collect::<Vec<_>>();
