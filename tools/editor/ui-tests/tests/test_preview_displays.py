@@ -22,32 +22,64 @@ from ui_driver import (
 
 
 @pytest.fixture
-def display_project(tmp_path: Path) -> Path:
+def display_source(tmp_path: Path) -> Path:
     source = tmp_path / "Main.slint"
     source.write_text(
         "export component Main inherits Window { background: #47a87b; }\n"
     )
-    (tmp_path / "slint-project.json").write_text(
+    return source
+
+
+@pytest.fixture
+def display_project(display_source: Path) -> Path:
+    display_source.with_name("slint-project.json").write_text(
         json.dumps(
             {
                 "edition": "1.20",
                 "main": "Main.slint",
                 "metadata": {
-                    "visual-editor": {"canvas-presets": [{"width": 320, "height": 240}]}
+                    "visual-editor": {
+                        "canvas-presets": [
+                            {"width": 320, "height": 240},
+                            {"width": 1024, "height": 600},
+                        ]
+                    }
                 },
             }
         )
     )
-    return source
+    return display_source
 
 
-def choose_display(window: slint_testing.Window, name: str) -> None:
+def open_displays(window: slint_testing.Window) -> None:
     element(
         window, "Preview display", role=slint_testing.AccessibleRole.Combobox
     ).invoke_accessible_expand_action()
-    element(window, name, role=slint_testing.AccessibleRole.Button).single_click(
+
+
+def click_button(
+    scope: slint_testing.Window | slint_testing.Element, label: str
+) -> None:
+    element(scope, label, role=slint_testing.AccessibleRole.Button).single_click(
         slint_testing.PointerEventButton.Left
     )
+
+
+def display_section(window: slint_testing.Window, label: str) -> slint_testing.Element:
+    return element(window, label, role=slint_testing.AccessibleRole.Groupbox)
+
+
+def choose_display(window: slint_testing.Window, section: str, name: str) -> None:
+    open_displays(window)
+    click_button(display_section(window, section), name)
+
+
+def fill_field(window: slint_testing.Window, label: str, value: str) -> None:
+    field = element(window, label, role=slint_testing.AccessibleRole.TextInput)
+    field.single_click(slint_testing.PointerEventButton.Left)
+    press_shortcut(window, keys.Control, "a")
+    press_keys(window, value)
+    press_key(window, keys.Return)
 
 
 def expect_canvas_size(window: slint_testing.Window, width: int, height: int) -> None:
@@ -57,13 +89,16 @@ def expect_canvas_size(window: slint_testing.Window, width: int, height: int) ->
     )
 
 
-def test_desktop_size_and_disabled_orientation(
-    editor_binary: Path, editor_environment: dict[str, str], display_project: Path
+def test_personal_desktop_without_project_file_has_fixed_orientation(
+    editor_binary: Path, editor_environment: dict[str, str], display_source: Path
 ) -> None:
-    with launch_editor(editor_binary, editor_environment, display_project) as editor:
-        wait_for_source(display_project, display_project.read_bytes())
+    with launch_editor(editor_binary, editor_environment, display_source) as editor:
+        wait_for_source(display_source, display_source.read_bytes())
         window = first_window(editor)
-        choose_display(window, "Desktop")
+        open_displays(window)
+        expect(element(window, "Add project display")).to_be_enabled(False)
+        click_button(display_section(window, "Personal displays"), "Desktop")
+        assert not display_source.with_name("slint-project.json").exists()
         expect_canvas_size(window, 1280, 720)
         for label in ["Portrait", "Landscape"]:
             button = element(window, label, role=slint_testing.AccessibleRole.Button)
@@ -82,7 +117,7 @@ def test_mobile_rotation_does_not_change_project_files(
     with launch_editor(editor_binary, editor_environment, display_project) as editor:
         wait_for_source(display_project, display_project.read_bytes())
         window = first_window(editor)
-        choose_display(window, "Mobile")
+        choose_display(window, "Personal displays", "Mobile")
         for label, width, height in [("Landscape", 844, 390), ("Portrait", 390, 844)]:
             button = element(window, label, role=slint_testing.AccessibleRole.Button)
             expect(button).to_be_enabled()
@@ -99,50 +134,48 @@ def test_project_size_restores_shared_dimensions(
         wait_for_source(display_project, display_project.read_bytes())
         window = first_window(editor)
         expect_canvas_size(window, 320, 240)
-        choose_display(window, "Tablet")
+        choose_display(window, "Personal displays", "Tablet")
         expect_canvas_size(window, 768, 1024)
-        choose_display(window, "Project size")
+        choose_display(window, "Project displays", "1024 × 600")
+        expect_canvas_size(window, 1024, 600)
+        choose_display(window, "Project displays", "320 × 240")
         expect_canvas_size(window, 320, 240)
 
 
-def test_custom_displays_can_be_added_and_deleted_independently(
+def test_custom_displays_can_be_added_edited_and_deleted_independently(
     editor_binary: Path, editor_environment: dict[str, str], display_project: Path
 ) -> None:
-    left = slint_testing.PointerEventButton.Left
     with launch_editor(editor_binary, editor_environment, display_project) as editor:
         wait_for_source(display_project, display_project.read_bytes())
         window = first_window(editor)
-        element(
-            window, "Preview display", role=slint_testing.AccessibleRole.Combobox
-        ).invoke_accessible_expand_action()
-        for width, height in [(640, 360), (800, 480)]:
-            element(
-                window, "Add display", role=slint_testing.AccessibleRole.Button
-            ).single_click(left)
-            picker = element(window, id="DisplayManager::picker")
-            for label, value in [("Width", width), ("Height", height)]:
-                field = element(
-                    picker, label, role=slint_testing.AccessibleRole.TextInput
-                )
-                field.single_click(left)
-                press_shortcut(window, keys.Control, "a")
-                press_keys(window, str(value))
-                press_key(window, keys.Return)
-            element(
-                picker, "Add display", role=slint_testing.AccessibleRole.Button
-            ).single_click(left)
+        open_displays(window)
+        for scope, name, width, height in [
+            ("project", "Operator panel", 640, 360),
+            ("personal", "Wall panel", 800, 480),
+        ]:
+            click_button(window, f"Add {scope} display")
+            fill_field(window, "Name", name)
+            fill_field(window, "Width (px)", str(width))
+            fill_field(window, "Height (px)", str(height))
+            click_button(window, "Add display")
             expect_canvas_size(window, width, height)
-        element(
-            window, "Delete 800 × 480", role=slint_testing.AccessibleRole.Button
-        ).single_click(left)
+
+        click_button(display_section(window, "Personal displays"), "Edit Wall panel")
         expect(
-            query(window, "800 × 480", role=slint_testing.AccessibleRole.Button)
-        ).to_be_hidden()
+            element(window, "Name", role=slint_testing.AccessibleRole.TextInput)
+        ).to_have_value("Wall panel")
+        fill_field(window, "Name", "Desk panel")
+        fill_field(window, "Width (px)", "960")
+        click_button(window, "Save")
+        expect_canvas_size(window, 960, 480)
+        click_button(display_section(window, "Personal displays"), "Edit Desk panel")
+        click_button(window, "Delete")
+        expect(query(window, "Desk panel")).to_be_hidden()
         expect(
-            query(window, "640 × 360", role=slint_testing.AccessibleRole.Button)
+            query(
+                display_section(window, "Project displays"),
+                "Operator panel",
+                role=slint_testing.AccessibleRole.Button,
+            )
         ).to_be_visible()
         expect_canvas_size(window, 320, 240)
-        element(
-            window, "Add display", role=slint_testing.AccessibleRole.Button
-        ).single_click(left)
-        expect(query(window, id="DisplayManager::picker")).to_be_visible()
