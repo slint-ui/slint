@@ -81,7 +81,7 @@ function encodePng(frame) {
 }
 
 export async function checkSlint(previewInput) {
-    const colorScheme = await systemColorScheme();
+    const colorScheme = systemColorScheme();
     const checkerInstance = loadChecker();
     const { interpreter, runtime } = checkerInstance;
     const readSource = async (value) => {
@@ -136,7 +136,7 @@ export async function checkSlint(previewInput) {
         component = compilation.component;
         if (!component) return result;
         result.status = "render-error";
-        frame = component.render(colorScheme);
+        frame = component.render(await colorScheme);
         result.image = {
             png: encodePng(frame),
             width: frame.width,
