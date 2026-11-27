@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { Icons } from "../icons/index.slint";
-import { PreviewDisplays } from "../preview-displays.slint";
+import { Displays } from "../display.slint";
 import { Colors, Metrics, Style, SegmentStyle } from "../style.slint";
 import { InputSurface } from "input-surface.slint";
 import { DisplayManager } from "display-manager.slint";
@@ -13,8 +13,8 @@ component OrientationSegment inherits ButtonBase {
     in property <bool> landscape;
     in property <bool> selected;
     in property <string> label;
-    private property <string> tooltip: PreviewDisplays.can-rotate ? root.label
-        : @tr("Not supported for {}", PreviewDisplays.selected-name);
+    private property <string> tooltip: Displays.selected-display.rotatable ? root.label
+        : @tr("Not supported for {}", Displays.selected-display.name);
     text: root.label;
     focus-on-click: true;
     horizontal-stretch: 1;
@@ -54,7 +54,7 @@ export component PreviewDisplayControls inherits Rectangle {
         hovered: selector-button.hovered;
         accessible-role: combobox;
         accessible-label: @tr("Preview display");
-        accessible-value: PreviewDisplays.selected-name;
+        accessible-value: Displays.selected-display.name;
         accessible-expanded: popup.is-open;
         accessible-action-expand => { if root.enabled { popup.show(); } }
         accessible-action-default => { if root.enabled { popup.show(); } }
@@ -66,7 +66,7 @@ export component PreviewDisplayControls inherits Rectangle {
             cross-axis-alignment: center;
             Text {
                 horizontal-stretch: 1;
-                text: PreviewDisplays.selected-name;
+                text: Displays.selected-display-id.index < 0 ? @tr("Select display") : Displays.selected-display.name;
                 color: selector.paint.foreground;
                 font-size: selector.style.text.size;
                 vertical-alignment: center;
@@ -113,7 +113,7 @@ export component PreviewDisplayControls inherits Rectangle {
     orientation := InputSurface {
         x: selector.width + 12px; y: 0px;
         width: 76px;
-        enabled: root.enabled && PreviewDisplays.can-rotate;
+        enabled: root.enabled && Displays.selected-display.rotatable;
         opacity: self.enabled ? 1 : 0.2;
         accessible-role: groupbox;
         accessible-label: @tr("Preview orientation");
@@ -125,16 +125,16 @@ export component PreviewDisplayControls inherits Rectangle {
                 enabled: orientation.enabled;
                 height: parent.height;
                 label: @tr("Portrait");
-                selected: PreviewDisplays.can-rotate && !PreviewDisplays.landscape;
-                clicked => { if root.enabled { PreviewDisplays.set-landscape(false); } }
+                selected: Displays.selected-display.rotatable && !Displays.landscape;
+                clicked => { if root.enabled { Displays.set-landscape(false); } }
             }
             OrientationSegment {
                 enabled: orientation.enabled;
                 height: parent.height;
                 label: @tr("Landscape");
                 landscape: true;
-                selected: PreviewDisplays.can-rotate && PreviewDisplays.landscape;
-                clicked => { if root.enabled { PreviewDisplays.set-landscape(true); } }
+                selected: Displays.selected-display.rotatable && Displays.landscape;
+                clicked => { if root.enabled { Displays.set-landscape(true); } }
             }
         }
     }

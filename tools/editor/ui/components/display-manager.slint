@@ -3,7 +3,8 @@
 
 import { Icons } from "../icons/index.slint";
 import { Colors, Metrics, Typography, ViewerStyle } from "../style.slint";
-import { PreviewDisplays, PreviewDisplay, DisplayKind, DisplayScope } from "../preview-displays.slint";
+import { Displays, CanvasPreset, DisplayId } from "../display.slint";
+import { Project, ProjectFileState } from "../project.slint";
 import { FloatingSurface } from "floating-surface.slint";
 import { DeviceField } from "device-manager.slint";
 import { DeviceAction, SoftButton } from "device-action.slint";
@@ -12,9 +13,12 @@ import { InspectorIconButton } from "inspector/icon-button.slint";
 import { InspectorSwitch } from "inspector/switch.slint";
 
 component DisplayRow inherits DeviceAction {
-    in property <DisplayKind> kind;
     in property <Size> display-size: { width: 600px, height: 300px };
     in property <bool> selected;
+    pure function name-contains(word: string) -> bool {
+        return root.label.replace-all(word, "") != root.label;
+    }
+
     height: 40px;
     Rectangle {
         border-radius: Metrics.radius-medium;
@@ -31,9 +35,8 @@ component DisplayRow inherits DeviceAction {
                 width: parent.width; height: parent.height;
                 colorize: root.selected ? ViewerStyle.accent : ViewerStyle.icon;
                 states [
-                    desktop when root.kind == DisplayKind.desktop: { source: Icons.monitor; }
-                    handheld when root.kind == DisplayKind.handheld: { source: Icons.smartphone; }
-                    project when root.kind == DisplayKind.project: { source: Icons.panels-top-left; }
+                    desktop when root.name-contains("Desktop"): { source: Icons.monitor; }
+                    handheld when root.name-contains("Mobile") || root.name-contains("Tablet"): { source: Icons.smartphone; }
                 ]
             }
             if device-icon.source.width == 0: Rectangle {
@@ -62,16 +65,15 @@ component DisplayRow inherits DeviceAction {
 }
 
 component DisplaySection inherits VerticalLayout {
-    in property <DisplayScope> scope;
-    private property <bool> project: root.scope == DisplayScope.project;
-    private property <[PreviewDisplay]> displays: PreviewDisplays.displays(root.scope);
-    private property <int> selected-index: PreviewDisplays.selected-scope == root.scope ? PreviewDisplays.selected-index : -1;
+    in property <bool> personal;
+    private property <[CanvasPreset]> displays: Displays.presets(root.personal);
+    private property <int> selected-index: Displays.selected-display-id.personal == root.personal ? Displays.selected-display-id.index : -1;
     private property <length> row-height: 44px;
-    callback open-form(DisplayScope, int);
+    callback open-form(DisplayId);
     callback selected();
 
     accessible-role: groupbox;
-    accessible-label: root.project ? @tr("Project displays") : @tr("Personal displays");
+    accessible-label: !root.personal ? @tr("Project displays") : @tr("Personal displays");
 
     HorizontalLayout {
         padding-left: Metrics.space-regular;
@@ -87,17 +89,17 @@ component DisplaySection inherits VerticalLayout {
         InspectorIconButton {
             width: Metrics.control-small; height: self.width;
             icon: Icons.plus;
-            label: root.project ? @tr("Add project display") : @tr("Add personal display");
-            enabled: !root.project || PreviewDisplays.has-project;
-            clicked => { root.open-form(root.scope, -1); }
+            label: !root.personal ? @tr("Add project display") : @tr("Add personal display");
+            enabled: root.personal || (Project.project-file-state == ProjectFileState.Available);
+            clicked => { root.open-form({ personal: root.personal, index: -1 }); }
             Tooltip { text: @markdown("\{parent.label}"); }
         }
     }
     if root.displays.length == 0: HorizontalLayout {
         padding: Metrics.space-regular;
         Text {
-            text: !root.project ? @tr("No personal displays yet.")
-                : PreviewDisplays.has-project ? @tr("No project displays yet.")
+            text: root.personal ? @tr("No personal displays yet.")
+                : (Project.project-file-state == ProjectFileState.Available) ? @tr("No project displays yet.")
                 : @tr("Create a project file to add project displays");
             color: ViewerStyle.muted;
             font-size: Typography.control.size;
@@ -125,16 +127,15 @@ component DisplaySection inherits VerticalLayout {
                     horizontal-stretch: 1;
                     height: root.row-height;
                     label: display.name;
-                    kind: display.kind;
-                    display-size: { width: display.width, height: display.height };
+                    display-size: { width: display.width * 1px, height: display.height * 1px };
                     selected: index == root.selected-index;
-                    activated => { PreviewDisplays.select-display(root.scope, index); root.selected(); }
+                    activated => { Displays.select-canvas-preset({ personal: root.personal, index: index }); root.selected(); }
                 }
                 InspectorIconButton {
                     width: Metrics.control-small; height: self.width;
                     icon: Icons.pencil;
                     label: @tr("Edit {}", display.name);
-                    clicked => { root.open-form(root.scope, index); }
+                    clicked => { root.open-form({ personal: root.personal, index: index }); }
                     Tooltip { text: @markdown("\{parent.label}"); }
                 }
             }
@@ -159,11 +160,14 @@ component DisplayField inherits VerticalLayout {
 }
 
 component DisplayForm inherits VerticalLayout {
-    in property <DisplayScope> scope;
-    in property <int> index;
-    private property <bool> project: root.scope == DisplayScope.project;
-    private property <bool> editing: root.index >= 0;
-    private property <PreviewDisplay> original: PreviewDisplays.displays(root.scope)[root.index];
+    in property <DisplayId> display-id;
+    private property <bool> personal: root.display-id.personal;
+    private property <bool> editing: root.display-id.index >= 0;
+    private property <CanvasPreset> original: Displays.presets(root.personal)[root.display-id.index];
+    pure function valid-dimension(value: string) -> bool {
+        return value.is-float() && value.to-float() > 0 && value.to-float() < 2147483648
+            && value.to-float().floor() == value.to-float();
+    }
     callback finished();
 
     padding: Metrics.space-large;
@@ -171,8 +175,8 @@ component DisplayForm inherits VerticalLayout {
     HorizontalLayout {
         cross-axis-alignment: center;
         Text {
-            text: root.editing ? (root.project ? @tr("Edit project display") : @tr("Edit personal display"))
-                : (root.project ? @tr("Add project display") : @tr("Add personal display"));
+            text: root.editing ? (!root.personal ? @tr("Edit project display") : @tr("Edit personal display"))
+                : (!root.personal ? @tr("Add project display") : @tr("Add personal display"));
             horizontal-stretch: 1;
             color: ViewerStyle.ink;
             font-size: Typography.action.size;
@@ -194,11 +198,11 @@ component DisplayForm inherits VerticalLayout {
         spacing: Metrics.space-medium;
         display-width := DisplayField {
             label: @tr("Width (px)"); input-type: number;
-            value: root.editing ? "\{root.original.width / 1px}" : "600";
+            value: root.editing ? "\{root.original.width}" : "600";
         }
         display-height := DisplayField {
             label: @tr("Height (px)"); input-type: number;
-            value: root.editing ? "\{root.original.height / 1px}" : "300";
+            value: root.editing ? "\{root.original.height}" : "300";
         }
     }
     HorizontalLayout {
@@ -221,20 +225,20 @@ component DisplayForm inherits VerticalLayout {
         if root.editing: SoftButton {
             height: Metrics.control-medium;
             label: @tr("Delete");
-            activated => { PreviewDisplays.delete-display(root.scope, root.index); root.finished(); }
+            activated => { if Displays.delete-canvas-preset(root.display-id) { root.finished(); } }
         }
         SoftButton {
             primary: true;
             label: root.editing ? @tr("Save") : @tr("Add display");
-            enabled: name.value != "" && PreviewDisplays.valid-dimension(display-width.value)
-                && PreviewDisplays.valid-dimension(display-height.value);
+            enabled: name.value != "" && root.valid-dimension(display-width.value)
+                && root.valid-dimension(display-height.value);
             activated => {
-                PreviewDisplays.save-display(root.scope, root.index, {
-                    name: name.value, width: display-width.value.to-float() * 1px,
-                    height: display-height.value.to-float() * 1px, rotatable: rotate.checked,
-                    kind: root.editing ? root.original.kind : DisplayKind.custom,
-                });
-                root.finished();
+                let preset = { name: name.value, width: display-width.value.to-float(),
+                    height: display-height.value.to-float(), rotatable: rotate.checked };
+                if root.editing ? Displays.update-canvas-preset(root.display-id, preset)
+                    : root.personal ? Displays.add-personal-canvas-preset(preset) : Displays.add-project-canvas-preset(preset) {
+                    root.finished();
+                }
             }
         }
     }
@@ -243,16 +247,14 @@ component DisplayForm inherits VerticalLayout {
 export component DisplayManager inherits FloatingSurface {
     callback closed();
     private property <bool> form-open;
-    private property <DisplayScope> form-scope;
-    private property <int> form-index;
-    private property <[PreviewDisplay]> project-displays: PreviewDisplays.project;
-    changed project-displays => {
-        if root.form-scope == DisplayScope.project { root.form-open = false; }
-    }
+    private property <DisplayId> form-id;
+    private property <[CanvasPreset]> project-presets: Displays.project-canvas-presets;
+    private property <[CanvasPreset]> personal-presets: Displays.personal-canvas-presets;
+    changed project-presets => { if !root.form-id.personal { root.form-open = false; } }
+    changed personal-presets => { if root.form-id.personal { root.form-open = false; } }
 
-    function open-form(scope: DisplayScope, index: int) {
-        root.form-scope = scope;
-        root.form-index = index;
+    function open-form(display-id: DisplayId) {
+        root.form-id = display-id;
         root.form-open = true;
     }
 
@@ -264,20 +266,19 @@ export component DisplayManager inherits FloatingSurface {
             padding: Metrics.space-medium;
             spacing: Metrics.space-small;
             DisplaySection {
-                scope: DisplayScope.project;
-                open-form(scope, index) => { root.open-form(scope, index); }
+                personal: false;
+                open-form(display-id) => { root.open-form(display-id); }
                 selected => { root.closed(); }
             }
             Rectangle { height: Metrics.border-width; background: ViewerStyle.border; }
             DisplaySection {
-                scope: DisplayScope.personal;
-                open-form(scope, index) => { root.open-form(scope, index); }
+                personal: true;
+                open-form(display-id) => { root.open-form(display-id); }
                 selected => { root.closed(); }
             }
         }
         if root.form-open: DisplayForm {
-            scope: root.form-scope;
-            index: root.form-index;
+            display-id: root.form-id;
             finished => { root.form-open = false; }
         }
     }

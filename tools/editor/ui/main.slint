@@ -8,8 +8,8 @@ import { Style, Metrics, Typography, Colors } from "style.slint";
 import "./assets/Inter-VariableFont.ttf";
 
 import { Api, CoordinateSpace, EditorSurfaceMode, ElementKind, Hover, InlineTextEdit, InlineTextEditStart } from "api.slint";
-import { Project, CanvasPreset } from "project.slint";
-import { PreviewDisplays } from "preview-displays.slint";
+import { Project } from "project.slint";
+export { Displays, CanvasPreset, DisplayId } from "display.slint";
 import { Snapping } from "snapping.slint";
 import { Diagnostics } from "diagnostics.slint";
 export { Diagnostics, Diagnostic, DiagnosticLevel, FileDiagnosticSummary, PreviewAvailability } from "diagnostics.slint";
@@ -42,10 +42,6 @@ export {
 }
 
 export component EditorUi inherits Window {
-    private property <string> project-root: Project.file-tree[0].path;
-    private property <[CanvasPreset]> project-presets: PreviewDisplays.has-project ? Project.canvas-presets : [];
-    changed project-root => { PreviewDisplays.load-project(root.project-presets, true); }
-    changed project-presets => { PreviewDisplays.load-project(root.project-presets, false); }
     private property <bool> preview-editable: Diagnostics.preview-editable;
     changed preview-editable => {
         if !root.preview-editable {

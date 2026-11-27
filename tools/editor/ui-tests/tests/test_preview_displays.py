@@ -89,12 +89,18 @@ def expect_canvas_size(window: slint_testing.Window, width: int, height: int) ->
     )
 
 
+def project_presets(source: Path) -> list[dict]:
+    manifest = json.loads(source.with_name("slint-project.json").read_text())
+    return manifest["metadata"]["visual-editor"]["canvas-presets"]
+
+
 def test_personal_desktop_without_project_file_has_fixed_orientation(
     editor_binary: Path, editor_environment: dict[str, str], display_source: Path
 ) -> None:
     with launch_editor(editor_binary, editor_environment, display_source) as editor:
         wait_for_source(display_source, display_source.read_bytes())
         window = first_window(editor)
+        expect_canvas_size(window, 1280, 720)
         open_displays(window)
         expect(element(window, "Add project display")).to_be_enabled(False)
         click_button(display_section(window, "Personal displays"), "Desktop")
@@ -125,6 +131,9 @@ def test_mobile_rotation_does_not_change_project_files(
             expect_canvas_size(window, width, height)
         snapshot.assert_unchanged()
         assert project_file.read_bytes() == manifest
+    with launch_editor(editor_binary, editor_environment, display_project) as editor:
+        wait_for_source(display_project, display_project.read_bytes())
+        expect_canvas_size(first_window(editor), 390, 844)
 
 
 def test_project_size_restores_shared_dimensions(
@@ -148,11 +157,11 @@ def test_custom_displays_can_be_added_edited_and_deleted_independently(
     with launch_editor(editor_binary, editor_environment, display_project) as editor:
         wait_for_source(display_project, display_project.read_bytes())
         window = first_window(editor)
-        open_displays(window)
         for scope, name, width, height in [
             ("project", "Operator panel", 640, 360),
             ("personal", "Wall panel", 800, 480),
         ]:
+            open_displays(window)
             click_button(window, f"Add {scope} display")
             fill_field(window, "Name", name)
             fill_field(window, "Width (px)", str(width))
@@ -160,6 +169,14 @@ def test_custom_displays_can_be_added_edited_and_deleted_independently(
             click_button(window, "Add display")
             expect_canvas_size(window, width, height)
 
+        expect.poll(lambda: project_presets(display_project)[-1]).to_equal(
+            {"name": "Operator panel", "width": 640, "height": 360, "rotatable": False}
+        )
+    with launch_editor(editor_binary, editor_environment, display_project) as editor:
+        wait_for_source(display_project, display_project.read_bytes())
+        window = first_window(editor)
+        expect_canvas_size(window, 800, 480)
+        open_displays(window)
         click_button(display_section(window, "Personal displays"), "Edit Wall panel")
         expect(
             element(window, "Name", role=slint_testing.AccessibleRole.TextInput)
@@ -179,3 +196,6 @@ def test_custom_displays_can_be_added_edited_and_deleted_independently(
             )
         ).to_be_visible()
         expect_canvas_size(window, 320, 240)
+        click_button(display_section(window, "Project displays"), "Edit Operator panel")
+        click_button(window, "Delete")
+        expect.poll(lambda: len(project_presets(display_project))).to_equal(2)

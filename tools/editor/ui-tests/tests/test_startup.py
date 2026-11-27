@@ -181,7 +181,9 @@ def test_invalid_project_input_reports_startup_error(
     error: str,
 ) -> None:
     manifest = fixture_project / "slint-project.json"
-    if manifest_contents is not None:
+    if manifest_contents is None:
+        manifest.unlink()
+    else:
         manifest.write_text(manifest_contents)
     target = manifest if project_input == "manifest" else fixture_project
     result = subprocess.run(

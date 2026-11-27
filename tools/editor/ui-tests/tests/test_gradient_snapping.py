@@ -30,6 +30,8 @@ from ui_driver import (
     select_outline_row,
 )
 
+pytestmark = pytest.mark.usefixtures("canvas_scene_directory")
+
 
 def gradient_scene(tmp_path, kind, rotation=0):
     fixture = (
