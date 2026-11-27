@@ -11,7 +11,10 @@ const execute = promisify(execFile);
 
 function run(command, args) {
     const execution = execute(command, args, { windowsHide: true });
-    // execFile's timeout discards buffered output if Wasm keeps the event loop busy.
+    // The first attempt used execFile's timeout option. If Wasm compilation
+    // holds up the event loop, that timeout can close the pipes before Node
+    // reads the output of a completed command. Signaling the child directly
+    // lets Node read the buffered output.
     const timeout = setTimeout(() => execution.child.kill(), 500);
     return execution.finally(() => clearTimeout(timeout));
 }
