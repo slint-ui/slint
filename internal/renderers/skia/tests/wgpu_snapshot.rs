@@ -169,6 +169,20 @@ fn color_target(wgpu: &Wgpu, mip_level_count: u32) -> wgpu::Texture {
     })
 }
 
+fn write_center_texel(wgpu: &Wgpu, texture: &wgpu::Texture, texel: [u8; 4]) {
+    wgpu.queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d { x: SIZE / 2, y: SIZE / 2, z: 0 },
+            aspect: wgpu::TextureAspect::All,
+        },
+        &texel,
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: None, rows_per_image: None },
+        wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+    );
+}
+
 /// Reads the center texel back through WGPU, as an application using the texture would.
 fn center_texel(wgpu: &Wgpu, texture: &wgpu::Texture) -> [u8; 4] {
     let buffer = wgpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -242,4 +256,29 @@ fn rendering() {
     let texture = color_target(&wgpu, 2);
     renderer.render_to_texture(&texture).unwrap();
     assert_eq!(center_texel(&wgpu, &texture), [0, 0, 255, 255]);
+
+    // A texture Skia can't draw into is rejected before anything touches it.
+    let texture = wgpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("3D texture"),
+        size: wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 2 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D3,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    write_center_texel(&wgpu, &texture, [0, 255, 0, 255]);
+    assert!(renderer.render_to_texture(&texture).is_err());
+    assert_eq!(center_texel(&wgpu, &texture), [0, 255, 0, 255]);
+
+    // So is a call from a renderer that no window uses yet.
+    let Wgpu { instance, adapter, device, queue } = wgpu.clone();
+    let unused = SkiaWGPU30Renderer::new(instance, adapter, device, queue).unwrap();
+    let texture = color_target(&wgpu, 1);
+    write_center_texel(&wgpu, &texture, [0, 255, 0, 255]);
+    assert!(unused.render_to_texture(&texture).is_err());
+    assert_eq!(center_texel(&wgpu, &texture), [0, 255, 0, 255]);
 }
