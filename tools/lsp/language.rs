@@ -1233,19 +1233,19 @@ fn get_document_color(
                 push_color(&mut result, range, col);
                 Some(())
             })();
-        } else if token.kind() == SyntaxKind::Identifier && matches!(token.text(), "rgb" | "rgba") {
-            if let Some(call) =
+        } else if token.kind() == SyntaxKind::Identifier
+            && matches!(token.text(), "rgb" | "rgba")
+            && let Some(call) =
                 token.parent_ancestors().find_map(syntax_nodes::FunctionCallExpression::new)
-                && let Some(callee) = call.Expression().next()
-                && callee.text_range().contains_range(token.text_range())
-                && let Some((red, green, blue, alpha)) = literal_rgb_color(&call)
-            {
-                let col = ((alpha as u32) << 24)
-                    | ((red as u32) << 16)
-                    | ((green as u32) << 8)
-                    | (blue as u32);
-                push_color(&mut result, util::node_to_lsp_range(&call, document_cache.format), col);
-            }
+            && let Some(callee) = call.Expression().next()
+            && callee.text_range().contains_range(token.text_range())
+            && let Some((red, green, blue, alpha)) = literal_rgb_color(&call)
+        {
+            let col = ((alpha as u32) << 24)
+                | ((red as u32) << 16)
+                | ((green as u32) << 8)
+                | (blue as u32);
+            push_color(&mut result, util::node_to_lsp_range(&call, document_cache.format), col);
         }
         token = match token.next_token() {
             Some(token) => token,
