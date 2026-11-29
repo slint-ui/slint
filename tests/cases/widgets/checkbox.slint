@@ -119,25 +119,30 @@ assert_eq(checkbox.accessible_checked().value(), true);
 assert_eq(instance.get_toggled(), "a");
 assert_eq(checkbox.accessible_enabled().value(), true);
 
-// space toggles the focused CheckBox
-slint_testing::send_keyboard_string_sequence(&instance, "\t");
-slint_testing::send_keyboard_string_sequence(&instance, " ");
+// A click focuses the CheckBox, so Space toggles it without Tab.
+const auto position = checkbox.absolute_position();
+const auto size = checkbox.size();
+slint_testing::send_mouse_click(&instance, position.x + size.width / 2,
+                               position.y + size.height / 2);
 assert_eq(instance.get_checked(), false);
 assert_eq(instance.get_toggled(), "aa");
+slint_testing::send_keyboard_string_sequence(&instance, " ");
+assert_eq(instance.get_checked(), true);
+assert_eq(instance.get_toggled(), "aaa");
 
 instance.set_enabled(false);
 assert_eq(checkbox.accessible_enabled().value(), false);
-assert_eq(instance.get_toggled(), "aa");
+assert_eq(instance.get_toggled(), "aaa");
 checkbox.invoke_accessible_default_action();
 slint_testing::send_keyboard_string_sequence(&instance, " ");
-assert_eq(instance.get_checked(), false);
-assert_eq(instance.get_toggled(), "aa");
+assert_eq(instance.get_checked(), true);
+assert_eq(instance.get_toggled(), "aaa");
 
 // space toggles again once enabled
 instance.set_enabled(true);
 slint_testing::send_keyboard_string_sequence(&instance, " ");
-assert_eq(instance.get_checked(), true);
-assert_eq(instance.get_toggled(), "aaa");
+assert_eq(instance.get_checked(), false);
+assert_eq(instance.get_toggled(), "aaaa");
 ```
 
 */
