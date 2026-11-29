@@ -991,7 +991,7 @@ fn item_paints_overlapping_primitives(item_ref: Pin<ItemRef<'_>>) -> bool {
     }
     #[cfg(feature = "path")]
     if let Some(path) = ItemRef::downcast_pin::<Path>(item_ref) {
-        return path.stroke_width().get() > 0.
+        return path.stroke_width().get() > 0 as Coord
             && !path.fill().is_transparent()
             && !path.stroke().is_transparent();
     }
@@ -999,7 +999,7 @@ fn item_paints_overlapping_primitives(item_ref: Pin<ItemRef<'_>>) -> bool {
 }
 
 fn border_overlaps_fill(width: LogicalLength, background: Brush, border_color: Brush) -> bool {
-    width.get() > 0. && !background.is_transparent() && !border_color.is_transparent()
+    width.get() > 0 as Coord && !background.is_transparent() && !border_color.is_transparent()
 }
 
 impl ItemConsts for Opacity {
