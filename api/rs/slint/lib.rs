@@ -245,6 +245,29 @@ pub use i_slint_core::styled_text::StyledTextFromMarkdownError;
 pub use i_slint_core::timers::{Timer, TimerMode};
 pub use i_slint_core::translations::{SelectBundledTranslationError, select_bundled_translation};
 
+// Applications build these values in other threads and send them to the event loop.
+const _: () = {
+    const fn assert_send_sync<T: Send + Sync>() {}
+    #[cfg(not(all(target_arch = "wasm32", not(target_os = "emscripten"))))]
+    assert_send_sync::<Image>();
+    assert_send_sync::<LoadImageError>();
+    assert_send_sync::<SharedPixelBuffer<Rgba8Pixel>>();
+    assert_send_sync::<SharedString>();
+    assert_send_sync::<SharedVector<SharedString>>();
+    assert_send_sync::<StyledText>();
+    assert_send_sync::<Brush>();
+    assert_send_sync::<Color>();
+    assert_send_sync::<Keys>();
+    assert_send_sync::<StandardListViewItem>();
+    assert_send_sync::<LogicalPosition>();
+    assert_send_sync::<LogicalSize>();
+    assert_send_sync::<PhysicalPosition>();
+    assert_send_sync::<PhysicalSize>();
+    assert_send_sync::<WindowPosition>();
+    assert_send_sync::<WindowSize>();
+    assert_send_sync::<PlatformError>();
+};
+
 pub mod private_unstable_api;
 
 /// Enters the main event loop. This is necessary in order to receive
@@ -457,10 +480,7 @@ pub mod platform {
     /// This module contains the [`femtovg_renderer::FemtoVGRenderer`] and related types.
     ///
     /// It is only enabled when the `renderer-femtovg` Slint feature is enabled.
-    #[cfg(all(
-        not(target_os = "android"),
-        any(feature = "renderer-femtovg", feature = "renderer-femtovg-wgpu")
-    ))]
+    #[cfg(any(feature = "renderer-femtovg", feature = "renderer-femtovg-wgpu"))]
     pub mod femtovg_renderer {
         #[cfg(feature = "renderer-femtovg")]
         pub use i_slint_renderer_femtovg::FemtoVGOpenGLRenderer as FemtoVGRenderer;
@@ -744,9 +764,9 @@ pub mod winit_030 {
     pub type WinitWindowEventResult = EventResult;
 }
 
-#[cfg(feature = "unstable-fontique-012")]
-pub mod fontique_012 {
-    //! Fontique 0.12 specific types and re-exports.
+#[cfg(feature = "unstable-fontique-013")]
+pub mod fontique_013 {
+    //! Fontique 0.13 specific types and re-exports.
     //!
     //! *Note*: This module is behind a feature flag and may be removed or changed in future minor releases,
     //!         as new major Fontique releases become available.
@@ -768,18 +788,18 @@ pub mod fontique_012 {
     ///
     /// `Cargo.toml`:
     /// ```toml
-    /// slint = { version = "~1.20", features = ["unstable-fontique-012"] }
+    /// slint = { version = "~1.20", features = ["unstable-fontique-013"] }
     /// ```
     ///
     /// `main.rs`:
     /// ```rust,no_run
-    /// use slint::fontique_012::fontique;
+    /// use slint::fontique_013::fontique;
     ///
     /// fn main() {
     ///     // ...
     ///     let downloaded_font: Vec<u8> = todo!("Download https://somewebsite.com/font.ttf");
     ///     let blob = fontique::Blob::new(std::sync::Arc::new(downloaded_font));
-    ///     let mut collection = slint::fontique_012::shared_collection();
+    ///     let mut collection = slint::fontique_013::shared_collection();
     ///     let fonts = collection.register_fonts(blob, None);
     ///     collection
     ///         .append_fallbacks(fontique::FallbackKey::new(fontique::Script::from_bytes(*b"Hira"), None), fonts.iter().map(|x| x.0));
@@ -810,7 +830,7 @@ pub mod fontique_012 {
     /// For example, to make a font bundled with your application the default font:
     ///
     /// ```rust,no_run
-    /// use slint::fontique_012::fontique;
+    /// use slint::fontique_013::fontique;
     ///
     /// let mut collection = fontique::Collection::new(fontique::CollectionOptions {
     ///     system_fonts: false,
@@ -823,7 +843,7 @@ pub mod fontique_012 {
     ///     fontique::GenericFamily::SansSerif,
     ///     fonts.iter().map(|(family_id, _)| *family_id),
     /// );
-    /// slint::fontique_012::set_shared_collection(collection)?;
+    /// slint::fontique_013::set_shared_collection(collection)?;
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn set_shared_collection(
