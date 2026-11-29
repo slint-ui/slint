@@ -12,7 +12,7 @@ To run the bundled preview server, put Node.js 24 on your `PATH`.
 The standalone Slint skill covers the `.slint` language, layouts, common gotchas, host-language interop, and the embedded MCP server.
 
 The plugin and skills are available from the [slint-ui/ai-plugins](https://github.com/slint-ui/ai-plugins) repository.
-For Rust projects using Slint 1.20.0 or later, [Symposium](https://symposium.dev/) installs the skill and documentation tools from the crate's configuration.
+For Rust projects, [Symposium](https://symposium.dev/) can install the Slint skill and documentation tools from the crate.
 
 <Tabs syncKey="ai-tool">
   <TabItem label="Claude Code">
@@ -76,7 +76,8 @@ For Rust projects using Slint 1.20.0 or later, [Symposium](https://symposium.dev
   This works for any agent supported by the `skills` CLI (Claude Code, Cursor, and others) and installs into the project's agent skills directory by default. Pass `-g` to install globally for all projects.
   </TabItem>
   <TabItem label="Symposium (Rust)">
-  If your Rust project depends on `slint`, you can use [Symposium](https://symposium.dev/) to install the Slint skill and documentation MCP server.
+  If your Rust project uses Slint 1.19.1 or later, [Symposium](https://symposium.dev/) can install the standalone Slint skill for your coding agents.
+  With Slint 1.20.0 or later, it also registers the documentation MCP server.
 
   First, set up Symposium:
 
@@ -90,11 +91,11 @@ For Rust projects using Slint 1.20.0 or later, [Symposium](https://symposium.dev
   cargo agents sync
   ```
 
-  When `cargo agents sync` asks whether to enable Slint, accept, then restart your agent to load the skill and documentation tools.
+  When `cargo agents sync` asks whether to enable Slint, accept, then restart your agent to load the installed skill and tools.
   To check whether Slint is enabled, run `cargo agents status`.
-  If your project uses Slint 1.19.x or older, install the standalone skill with the `GitHub CLI` or `npx skills` tab.
+  If your project uses Slint 1.19.0 or older, install the standalone skill with the `GitHub CLI` or `npx skills` tab.
 
-  Symposium doesn't install the preview tools; for those, use the Claude Code or Codex plugin.
+  Symposium doesn't install the preview tools; for those, use the Claude Code or Codex plugin, or the [Slint VS Code extension](./vscode).
 
   :::note
   To avoid duplicate Slint skills, choose one installation method per agent.
