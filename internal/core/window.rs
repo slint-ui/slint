@@ -748,37 +748,37 @@ impl Drop for WindowInner {
     }
 }
 
-#[derive(Clone, PartialEq)]
-struct PointerSceneItem {
-    x: u32,
-    y: u32,
-    w: u32,
-    h: u32,
-    /// `mouse-cursor` when this item is a `TouchArea`. Other items contribute geometry only.
-    cursor: Option<MouseCursorInner>,
-}
+/// An item under the pointer, with its `mouse-cursor` if it is a `TouchArea`.
+type PointerSceneItem = (crate::item_tree::ItemWeak, Option<MouseCursorInner>);
 
-fn collect_pointer_scene(component: &ItemTreeRc, scene: &mut alloc::vec::Vec<PointerSceneItem>) {
+/// Appends the items of `component` that contain `position`, skipping clipped subtrees that don't.
+fn collect_pointer_scene(
+    component: &ItemTreeRc,
+    position: LogicalPoint,
+    transformations: bool,
+    scene: &mut alloc::vec::Vec<PointerSceneItem>,
+) {
     crate::item_tree::visit_items(
         component,
         crate::item_tree::TraversalOrder::BackToFront,
-        |tree, _item, index, _| {
+        |tree, item_ref, index, position: &LogicalPoint| {
             let item = ItemRc::new(tree.clone(), index);
             let geometry = item.geometry();
-            let origin = item.map_to_native_window(geometry.origin);
-            let cursor = item
-                .downcast::<crate::items::TouchArea>()
-                .map(|area| area.as_pin_ref().mouse_cursor());
-            scene.push(PointerSceneItem {
-                x: origin.x.to_bits(),
-                y: origin.y.to_bits(),
-                w: geometry.width().to_bits(),
-                h: geometry.height().to_bits(),
-                cursor,
-            });
-            crate::item_tree::ItemVisitorResult::Continue(())
+            if geometry.contains(*position) {
+                let cursor = item
+                    .downcast::<crate::items::TouchArea>()
+                    .map(|area| area.as_pin_ref().mouse_cursor());
+                scene.push((item.downgrade(), cursor));
+            } else if item_ref.as_ref().clips_children() {
+                return crate::item_tree::ItemVisitorResult::SkipChildren;
+            }
+            let mut local = *position - geometry.origin.to_vector();
+            if transformations && let Some(transform) = item.inverse_children_transform() {
+                local = transform.transform_point(local.cast()).cast();
+            }
+            crate::item_tree::ItemVisitorResult::Continue(local)
         },
-        (),
+        position,
     );
 }
 
@@ -1741,22 +1741,27 @@ impl WindowInner {
         }
     }
 
-    /// Geometry and `mouse-cursor` of every item the stationary pointer might rest on.
-    /// Reading them subscribes the change tracker: a later edit re-hit-tests the pointer.
-    fn pointer_scene_snapshot(&self) -> alloc::vec::Vec<PointerSceneItem> {
+    /// The items under `position`, in the window and in its popups.
+    fn pointer_scene_snapshot(&self, position: LogicalPoint) -> alloc::vec::Vec<PointerSceneItem> {
         let _popups = self.popups_generation();
+        let transformations = self.window_adapter().renderer().supports_transformations();
         let mut scene = alloc::vec::Vec::new();
         if let Some(component) = self.try_component() {
-            collect_pointer_scene(&component, &mut scene);
+            collect_pointer_scene(&component, position, transformations, &mut scene);
         }
         let popups = self
             .active_popups
             .borrow()
             .iter()
-            .map(|popup| popup.component.clone())
+            .filter_map(|popup| match popup.location {
+                PopupWindowLocation::ChildWindow(location) => {
+                    Some((popup.component.clone(), position - location.to_vector()))
+                }
+                PopupWindowLocation::TopLevel(..) => None,
+            })
             .collect::<alloc::vec::Vec<_>>();
-        for component in popups {
-            collect_pointer_scene(&component, &mut scene);
+        for (component, position) in popups {
+            collect_pointer_scene(&component, position, transformations, &mut scene);
         }
         scene
     }
@@ -1771,10 +1776,11 @@ impl WindowInner {
         };
         let weak = self.window_adapter_weak.clone();
         self.pointer_scene_tracker.init(
+            self.context().change_handler_queue(),
             weak,
-            |weak| {
+            move |weak| {
                 let Some(adapter) = weak.upgrade() else { return alloc::vec::Vec::new() };
-                WindowInner::from_pub(adapter.window()).pointer_scene_snapshot()
+                WindowInner::from_pub(adapter.window()).pointer_scene_snapshot(position)
             },
             move |weak, _scene| {
                 let Some(adapter) = weak.upgrade() else { return };
