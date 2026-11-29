@@ -23,7 +23,7 @@ struct Context<'a> {
     node: SyntaxNode,
     uri: Url,
     snippets: bool,
-    /// Caret requests stay `None`. A drag selection is the LSP range.
+    /// The non-empty selection range of the request.
     selection: Option<TextRange>,
 }
 

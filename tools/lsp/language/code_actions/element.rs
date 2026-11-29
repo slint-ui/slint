@@ -34,62 +34,59 @@ pub(super) fn add(ctx: &Context, result: &mut Vec<CodeActionOrCommand>) {
         element.text_range(),
         ctx.document_cache.format,
     );
-    add_wrap(ctx, &element, range, result);
+    if ctx.selection.is_none() {
+        add_wrap(ctx, &element, range, result);
+    }
     add_remove(ctx, &element, range, result);
     add_repeat_and_conditional(ctx, &element, range, result);
 }
 
-/// Sibling sub-elements fully inside the selection, with only whitespace between them.
+/// Match a selection of consecutive sibling sub-elements, ignoring surrounding whitespace.
 fn selected_sibling_sub_elements(ctx: &Context) -> Option<Vec<SyntaxNode>> {
     let selection = ctx.selection?;
     let source = ctx.token.source_file.source()?;
-    let mut root = ctx.node.clone();
-    while let Some(parent) = root.parent() {
-        root = parent;
+    let start = usize::from(selection.start());
+    let selected = source.get(start..usize::from(selection.end()))?;
+    let trimmed = selected.trim_start();
+    let start = start + (selected.len() - trimmed.len());
+    let trimmed = trimmed.trim_end();
+    if trimmed.is_empty() {
+        return None;
     }
-    let mut candidates: Vec<SyntaxNode> = root
-        .descendants()
+    let selection = TextRange::new(
+        u32::try_from(start).ok()?.into(),
+        u32::try_from(start + trimmed.len()).ok()?.into(),
+    );
+    let parent = ctx.token.parent_ancestors().find(|node| {
+        node.kind() == SyntaxKind::Element && node.text_range().contains_range(selection)
+    })?;
+    if std::iter::successors(parent.parent(), |node| node.parent())
+        .find_map(syntax_nodes::Component::new)
+        .is_some_and(|component| super::is_global(&component))
+    {
+        return None;
+    }
+
+    let elements: Vec<_> = parent
+        .children()
         .filter(|node| {
             node.kind() == SyntaxKind::SubElement && selection.contains_range(node.text_range())
         })
         .collect();
-    let ranges: Vec<TextRange> = candidates.iter().map(|node| node.text_range()).collect();
-    candidates.retain(|node| {
-        !ranges
-            .iter()
-            .any(|other| *other != node.text_range() && other.contains_range(node.text_range()))
-    });
-    let mut groups: Vec<Vec<SyntaxNode>> = Vec::new();
-    for node in candidates {
-        if let Some(group) =
-            groups.iter_mut().find(|group| group[0].node.parent() == node.node.parent())
-        {
-            group.push(node);
-        } else {
-            groups.push(vec![node]);
-        }
-    }
-    let mut best =
-        groups.into_iter().filter(|group| group.len() >= 2).max_by_key(|group| group.len())?;
-    best.sort_by_key(|node| node.text_range().start());
-    let in_global = best.iter().any(|node| {
-        std::iter::successors(Some(node.clone()), |n| n.parent())
-            .find_map(syntax_nodes::Component::new)
-            .is_some_and(|component| super::is_global(&component))
-    });
-    if in_global {
+    if elements.len() < 2
+        || elements.first()?.text_range().start() != selection.start()
+        || elements.last()?.text_range().end() != selection.end()
+    {
         return None;
     }
-    for pair in best.windows(2) {
-        let gap = TextRange::new(pair[0].text_range().end(), pair[1].text_range().start());
-        let start = usize::try_from(u32::from(gap.start())).ok()?;
-        let end = usize::try_from(u32::from(gap.end())).ok()?;
-        let between = source.get(start..end)?;
-        if between.chars().any(|ch| !ch.is_whitespace()) {
+    for pair in elements.windows(2) {
+        let start = usize::from(pair[0].text_range().end());
+        let end = usize::from(pair[1].text_range().start());
+        if !source.get(start..end)?.trim().is_empty() {
             return None;
         }
     }
-    Some(best)
+    Some(elements)
 }
 
 fn add_wrap_elements(
@@ -416,16 +413,39 @@ mod tests {
         let source = "export component Test {\n    Image {}\n    Image {}\n}\n";
         let start = source.find("Image").unwrap();
         let end = source.rfind("Image").unwrap() + "Image {}".len();
-        let actions =
-            CodeActionRequest::at_offset(source, start).selection_end(end).snippets().load();
-        assert_eq!(actions.titles(), ["Wrap in element"]);
-        actions
-            .assert(
-                "Wrap in element",
-                Some(lsp_types::CodeActionKind::REFACTOR),
-                "export component Test {\n    ${0:element} {\n        Image {}\n        Image {}\n}\n}\n",
-            )
-            .compiles_with(&[("element", "Rectangle")]);
+        for (start, end) in [(start, end), (start - 4, end + 1)] {
+            let actions =
+                CodeActionRequest::at_offset(source, start).selection_end(end).snippets().load();
+            assert_eq!(actions.titles(), ["Wrap in element"]);
+            actions
+                .assert(
+                    "Wrap in element",
+                    Some(lsp_types::CodeActionKind::REFACTOR),
+                    "export component Test {\n    ${0:element} {\n        Image {}\n        Image {}\n}\n}\n",
+                )
+                .compiles_with(&[("element", "Rectangle")]);
+        }
+    }
+
+    #[test]
+    fn test_code_action_no_wrap_for_inexact_selection() {
+        for (before, selected, after) in [
+            ("", "export component Test { Image {} Image {} }", ""),
+            ("export component Test { ", "Image {} Image {} width: 100px;", " }"),
+            ("export component Test { ", "Image {} width: 100px; Image {}", " }"),
+            ("export component Test { ", "Image {} for item in 3 : Image {} Image {}", " }"),
+            ("export component Test { ", "Image {} if true : Image {} Image {}", " }"),
+            ("export component Test { ", "Image {} // Keep this comment\nImage {}", " }"),
+            ("export component Test { ", "Image {} Image {} Image {", "} }"),
+            ("export component Test { Rectangle { ", "Image {} } Rectangle { Image {}", " } }"),
+        ] {
+            let source = format!("{before}{selected}{after}");
+            let actions = CodeActionRequest::at_offset(&source, before.len())
+                .selection_end(before.len() + selected.len())
+                .snippets()
+                .load();
+            assert!(!actions.titles().contains(&"Wrap in element"), "{selected}");
+        }
     }
 
     #[test]
