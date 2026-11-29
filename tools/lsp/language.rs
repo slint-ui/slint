@@ -527,29 +527,8 @@ pub fn register_request_handlers(rh: &mut RequestHandler) {
         Ok(get_document_color(&mut ctx.session.document_cache, &params.text_document)
             .unwrap_or_default())
     });
-    rh.register::<ColorPresentationRequest>(|params, _ctx| {
-        // Convert the color from the color picker to a string representation. This could try to produce a minimal
-        // representation.
-        let requested_color = params.color;
-
-        let color_literal = if requested_color.alpha < 1. {
-            format!(
-                "#{:0>2x}{:0>2x}{:0>2x}{:0>2x}",
-                (requested_color.red * 255.) as u8,
-                (requested_color.green * 255.) as u8,
-                (requested_color.blue * 255.) as u8,
-                (requested_color.alpha * 255.) as u8
-            )
-        } else {
-            format!(
-                "#{:0>2x}{:0>2x}{:0>2x}",
-                (requested_color.red * 255.) as u8,
-                (requested_color.green * 255.) as u8,
-                (requested_color.blue * 255.) as u8,
-            )
-        };
-
-        Ok(vec![ColorPresentation { label: color_literal, ..Default::default() }])
+    rh.register::<ColorPresentationRequest>(|params, ctx| {
+        Ok(color_presentations(&ctx.session.document_cache, params))
     });
     rh.register::<DocumentSymbolRequest>(|params, ctx| {
         Ok(get_document_symbols(&mut ctx.session.document_cache, &params.text_document))
@@ -1147,16 +1126,68 @@ pub fn token_at_offset(doc: &syntax_nodes::Document, offset: TextSize) -> Option
     Some(token)
 }
 
+fn color_presentations(
+    document_cache: &editor_preview::DocumentCache,
+    params: lsp_types::ColorPresentationParams,
+) -> Vec<ColorPresentation> {
+    let requested_color = params.color;
+    let rgb_function = (|| {
+        let (doc, offset) = document_cache
+            .get_document_and_offset(&params.text_document.uri, &params.range.start)?;
+        let token = doc.node.as_ref()?.token_at_offset(offset).right_biased()?;
+        let call = rgb_function_call(&token)?;
+        (util::node_to_lsp_range(&call, document_cache.format) == params.range)
+            .then_some(token.text() == "rgba")
+    })();
+
+    let color_literal = if let Some(was_rgba) = rgb_function {
+        let channel = |value: f32| (value * 255.).round() as u8;
+        let red = channel(requested_color.red);
+        let green = channel(requested_color.green);
+        let blue = channel(requested_color.blue);
+        let alpha = requested_color.alpha;
+        if was_rgba || alpha < 1. {
+            format!("rgba({red}, {green}, {blue}, {alpha})")
+        } else {
+            format!("rgb({red}, {green}, {blue})")
+        }
+    } else if requested_color.alpha < 1. {
+        format!(
+            "#{:0>2x}{:0>2x}{:0>2x}{:0>2x}",
+            (requested_color.red * 255.) as u8,
+            (requested_color.green * 255.) as u8,
+            (requested_color.blue * 255.) as u8,
+            (requested_color.alpha * 255.) as u8
+        )
+    } else {
+        format!(
+            "#{:0>2x}{:0>2x}{:0>2x}",
+            (requested_color.red * 255.) as u8,
+            (requested_color.green * 255.) as u8,
+            (requested_color.blue * 255.) as u8,
+        )
+    };
+
+    vec![ColorPresentation { label: color_literal, ..Default::default() }]
+}
+
+fn rgb_function_call(token: &SyntaxToken) -> Option<syntax_nodes::FunctionCallExpression> {
+    if token.kind() != SyntaxKind::Identifier || !matches!(token.text(), "rgb" | "rgba") {
+        return None;
+    }
+    let call = token.parent_ancestors().find_map(syntax_nodes::FunctionCallExpression::new)?;
+    let callee = call.Expression().next()?;
+    (callee.text_range().contains_range(token.text_range())
+        && callee.text().to_string().trim() == token.text())
+    .then_some(call)
+}
+
 /// A constant `rgb` / `rgba` call, using the same channel rules as the compiler.
 ///
 /// `rgb()` and `rgba()` are macros, so they never become `ColorLiteral` tokens.
 /// Non-constant arguments are skipped: there is no single swatch to report.
 fn literal_rgb_color(call: &syntax_nodes::FunctionCallExpression) -> Option<(u8, u8, u8, u8)> {
-    let mut args = call.Expression();
-    let callee = args.next()?;
-    if !matches!(callee.text().to_string().trim(), "rgb" | "rgba") {
-        return None;
-    }
+    let mut args = call.Expression().skip(1);
     let red = rgb_channel(&args.next()?)?;
     let green = rgb_channel(&args.next()?)?;
     let blue = rgb_channel(&args.next()?)?;
@@ -1233,12 +1264,7 @@ fn get_document_color(
                 push_color(&mut result, range, col);
                 Some(())
             })();
-        } else if token.kind() == SyntaxKind::Identifier
-            && matches!(token.text(), "rgb" | "rgba")
-            && let Some(call) =
-                token.parent_ancestors().find_map(syntax_nodes::FunctionCallExpression::new)
-            && let Some(callee) = call.Expression().next()
-            && callee.text_range().contains_range(token.text_range())
+        } else if let Some(call) = rgb_function_call(&token)
             && let Some((red, green, blue, alpha)) = literal_rgb_color(&call)
         {
             let col = ((alpha as u32) << 24)
@@ -2103,8 +2129,9 @@ pub mod tests {
             .into(),
         );
 
-        let result = get_document_color(&mut dc, &lsp_types::TextDocumentIdentifier { uri })
-            .expect("Color Vec was returned");
+        let result =
+            get_document_color(&mut dc, &lsp_types::TextDocumentIdentifier { uri: uri.clone() })
+                .expect("Color Vec was returned");
 
         assert_eq!(result.len(), 4);
         let channel = |c: f32| f64::trunc(c as f64 * 255.0);
@@ -2123,6 +2150,25 @@ pub mod tests {
             assert_eq!(channel(info.color.green), green);
             assert_eq!(channel(info.color.blue), blue);
             assert_eq!(channel(info.color.alpha), alpha);
+        }
+
+        for (index, alpha, expected) in [
+            (0, 1., "#ff0000"),
+            (1, 1., "rgb(255, 0, 0)"),
+            (1, 0.5, "rgba(255, 0, 0, 0.5)"),
+            (2, 1., "rgba(255, 0, 0, 1)"),
+        ] {
+            let presentations = color_presentations(
+                &dc,
+                lsp_types::ColorPresentationParams {
+                    text_document: lsp_types::TextDocumentIdentifier { uri: uri.clone() },
+                    color: Color { red: 1., green: 0., blue: 0., alpha },
+                    range: result[index].range,
+                    work_done_progress_params: Default::default(),
+                    partial_result_params: Default::default(),
+                },
+            );
+            assert_eq!(presentations[0].label, expected);
         }
     }
 
