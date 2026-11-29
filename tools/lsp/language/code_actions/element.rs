@@ -13,7 +13,11 @@ pub(super) fn add(ctx: &Context, result: &mut Vec<CodeActionOrCommand>) {
     if !ctx.snippets {
         return;
     }
-    if let Some(elements) = selected_sibling_sub_elements(ctx) {
+    let source = ctx.token.source_file.source();
+    let selection = ctx.selection.and_then(|selection| trim_selection(source?, selection));
+    if let Some(elements) =
+        selection.and_then(|selection| selected_sibling_sub_elements(ctx, source?, selection))
+    {
         add_wrap_elements(ctx, &elements, result);
         return;
     }
@@ -34,17 +38,16 @@ pub(super) fn add(ctx: &Context, result: &mut Vec<CodeActionOrCommand>) {
         element.text_range(),
         ctx.document_cache.format,
     );
-    if ctx.selection.is_none() {
+    if ctx.selection.is_none()
+        || selection.is_some_and(|selection| element.text_range().contains_range(selection))
+    {
         add_wrap(ctx, &element, range, result);
     }
     add_remove(ctx, &element, range, result);
     add_repeat_and_conditional(ctx, &element, range, result);
 }
 
-/// Match a selection of consecutive sibling sub-elements, ignoring surrounding whitespace.
-fn selected_sibling_sub_elements(ctx: &Context) -> Option<Vec<SyntaxNode>> {
-    let selection = ctx.selection?;
-    let source = ctx.token.source_file.source()?;
+fn trim_selection(source: &str, selection: TextRange) -> Option<TextRange> {
     let start = usize::from(selection.start());
     let selected = source.get(start..usize::from(selection.end()))?;
     let trimmed = selected.trim_start();
@@ -53,10 +56,18 @@ fn selected_sibling_sub_elements(ctx: &Context) -> Option<Vec<SyntaxNode>> {
     if trimmed.is_empty() {
         return None;
     }
-    let selection = TextRange::new(
+    Some(TextRange::new(
         u32::try_from(start).ok()?.into(),
         u32::try_from(start + trimmed.len()).ok()?.into(),
-    );
+    ))
+}
+
+/// Match a trimmed selection of consecutive sibling sub-elements exactly.
+fn selected_sibling_sub_elements(
+    ctx: &Context,
+    source: &str,
+    selection: TextRange,
+) -> Option<Vec<SyntaxNode>> {
     let parent = ctx.token.parent_ancestors().find(|node| {
         node.kind() == SyntaxKind::Element && node.text_range().contains_range(selection)
     })?;
@@ -405,6 +416,25 @@ mod tests {
             "global Foo 🔺Bar {\n    a := Text { }\n}\n",
         ] {
             CodeActionRequest::at(source).snippets().load().assert_empty();
+        }
+    }
+
+    #[test]
+    fn test_code_action_wrap_selected_element() {
+        let source = "export component Test {\n    Image {}\n}\n";
+        let start = source.find("Image").unwrap();
+        let end = start + "Image {}".len();
+        for (start, end) in [(start, start + "Image".len()), (start, end), (start, end + 1)] {
+            CodeActionRequest::at_offset(source, start)
+                .selection_end(end)
+                .snippets()
+                .load()
+                .assert(
+                    "Wrap in element",
+                    Some(lsp_types::CodeActionKind::REFACTOR),
+                    "export component Test {\n    ${0:element} {\n        Image {}\n}\n}\n",
+                )
+                .compiles_with(&[("element", "Rectangle")]);
         }
     }
 
