@@ -6,6 +6,7 @@ import { Displays } from "../display.slint";
 import { Colors, Metrics, Style, SegmentStyle } from "../style.slint";
 import { InputSurface } from "input-surface.slint";
 import { DisplayManager } from "display-manager.slint";
+import { PreviewMetrics } from "index.slint";
 import { ButtonBase } from "../../controls/src/headless.slint";
 
 component OrientationSegment inherits ButtonBase {
@@ -42,6 +43,8 @@ component OrientationSegment inherits ButtonBase {
 
 export component PreviewDisplayControls inherits Rectangle {
     in property <bool> enabled: true;
+    private property <bool> popup-open: popup.is-open;
+    changed popup-open => { if !root.popup-open { PreviewMetrics.display-form-size = {}; } }
     width: 296px;
     height: Style.field.height;
 
@@ -55,7 +58,7 @@ export component PreviewDisplayControls inherits Rectangle {
         accessible-role: combobox;
         accessible-label: @tr("Preview display");
         accessible-value: Displays.selected-display.name;
-        accessible-expanded: popup.is-open;
+        accessible-expanded: root.popup-open;
         accessible-action-expand => { if root.enabled { popup.show(); } }
         accessible-action-default => { if root.enabled { popup.show(); } }
 
@@ -75,7 +78,7 @@ export component PreviewDisplayControls inherits Rectangle {
             Image {
                 width: Metrics.icon-medium; height: Metrics.icon-medium;
                 source: Icons.chevron-down;
-                transform-rotation: popup.is-open ? 180deg : 0deg;
+                transform-rotation: root.popup-open ? 180deg : 0deg;
                 colorize: selector.style.appearance.muted;
             }
         }
@@ -95,7 +98,7 @@ export component PreviewDisplayControls inherits Rectangle {
                 focus-on-click: true;
                 accessible-role: none;
                 clicked => {
-                    if popup.is-open { popup.close(); } else { popup.show(); }
+                    if root.popup-open { popup.close(); } else { popup.show(); }
                 }
             }
         }

@@ -23,10 +23,15 @@ export global EditorAngles {
 }
 
 export global PreviewMetrics {
+    in-out property <Size> display-form-size;
     private property <bool> rotated: Displays.selected-display.rotatable
         && Displays.landscape != (Displays.selected-display.width > Displays.selected-display.height);
-    out property <length> canvas-width: (self.rotated ? Displays.selected-display.height : Displays.selected-display.width) * 1px + 2 * Style.artboard.padding;
-    out property <length> canvas-height: (self.rotated ? Displays.selected-display.width : Displays.selected-display.height) * 1px + 2 * Style.artboard.padding;
+    private property <Size> display-size: self.display-form-size.width > 0px ? self.display-form-size : {
+        width: (self.rotated ? Displays.selected-display.height : Displays.selected-display.width) * 1px,
+        height: (self.rotated ? Displays.selected-display.width : Displays.selected-display.height) * 1px,
+    };
+    out property <length> canvas-width: self.display-size.width + 2 * Style.artboard.padding;
+    out property <length> canvas-height: self.display-size.height + 2 * Style.artboard.padding;
 }
 
 export global EditorWindow {

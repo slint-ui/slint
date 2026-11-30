@@ -6,6 +6,7 @@ import { Colors, Metrics, Typography, ViewerStyle } from "../style.slint";
 import { Displays, CanvasPreset, DisplayId } from "../display.slint";
 import { Project, ProjectFileState } from "../project.slint";
 import { FloatingSurface } from "floating-surface.slint";
+import { PreviewMetrics } from "index.slint";
 import { DeviceField } from "device-manager.slint";
 import { DeviceAction, SoftButton } from "device-action.slint";
 import { EditorScrollView } from "editor-scroll-view.slint";
@@ -164,9 +165,21 @@ component DisplayForm inherits VerticalLayout {
     private property <bool> personal: root.display-id.personal;
     private property <bool> editing: root.display-id.index >= 0;
     private property <CanvasPreset> original: Displays.presets(root.personal)[root.display-id.index];
-    pure function valid-dimension(value: string) -> bool {
-        return value.is-float() && value.to-float() > 0 && value.to-float() < 2147483648
-            && value.to-float().floor() == value.to-float();
+    private property <CanvasPreset> draft: {
+        name: name.value, width: root.dimension(display-width.value),
+        height: root.dimension(display-height.value), rotatable: rotate.checked,
+    };
+    private property <bool> valid-size: root.draft.width > 0 && root.draft.height > 0;
+    init => { root.preview-size(); }
+    changed draft => { root.preview-size(); }
+    function preview-size() {
+        if root.valid-size {
+            PreviewMetrics.display-form-size = { width: root.draft.width * 1px, height: root.draft.height * 1px };
+        }
+    }
+    pure function dimension(value: string) -> int {
+        let pixels = value.to-float();
+        return pixels > 0 && pixels < 2147483648 && pixels.floor() == pixels ? pixels : 0;
     }
     callback finished();
 
@@ -230,13 +243,10 @@ component DisplayForm inherits VerticalLayout {
         SoftButton {
             primary: true;
             label: root.editing ? @tr("Save") : @tr("Add display");
-            enabled: name.value != "" && root.valid-dimension(display-width.value)
-                && root.valid-dimension(display-height.value);
+            enabled: root.draft.name != "" && root.valid-size;
             activated => {
-                let preset = { name: name.value, width: display-width.value.to-float(),
-                    height: display-height.value.to-float(), rotatable: rotate.checked };
-                if root.editing ? Displays.update-canvas-preset(root.display-id, preset)
-                    : root.personal ? Displays.add-personal-canvas-preset(preset) : Displays.add-project-canvas-preset(preset) {
+                if root.editing ? Displays.update-canvas-preset(root.display-id, root.draft)
+                    : root.personal ? Displays.add-personal-canvas-preset(root.draft) : Displays.add-project-canvas-preset(root.draft) {
                     root.finished();
                 }
             }
@@ -247,6 +257,7 @@ component DisplayForm inherits VerticalLayout {
 export component DisplayManager inherits FloatingSurface {
     callback closed();
     private property <bool> form-open;
+    changed form-open => { if !root.form-open { PreviewMetrics.display-form-size = {}; } }
     private property <DisplayId> form-id;
     private property <[CanvasPreset]> project-presets: Displays.project-canvas-presets;
     private property <[CanvasPreset]> personal-presets: Displays.personal-canvas-presets;

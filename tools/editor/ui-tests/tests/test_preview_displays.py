@@ -14,7 +14,6 @@ from ui_driver import (
     element,
     first_window,
     launch_editor,
-    press_key,
     press_keys,
     press_shortcut,
     query,
@@ -79,7 +78,7 @@ def fill_field(window: slint_testing.Window, label: str, value: str) -> None:
     field.single_click(slint_testing.PointerEventButton.Left)
     press_shortcut(window, keys.Control, "a")
     press_keys(window, value)
-    press_key(window, keys.Return)
+    expect(field).to_have_value(value)
 
 
 def expect_canvas_size(window: slint_testing.Window, width: int, height: int) -> None:
@@ -166,6 +165,7 @@ def test_custom_displays_can_be_added_edited_and_deleted_independently(
             fill_field(window, "Name", name)
             fill_field(window, "Width (px)", str(width))
             fill_field(window, "Height (px)", str(height))
+            expect_canvas_size(window, width, height)
             click_button(window, "Add display")
             expect_canvas_size(window, width, height)
 
@@ -177,14 +177,21 @@ def test_custom_displays_can_be_added_edited_and_deleted_independently(
         window = first_window(editor)
         expect_canvas_size(window, 800, 480)
         open_displays(window)
+        click_button(display_section(window, "Project displays"), "Edit Operator panel")
+        expect_canvas_size(window, 640, 360)
+        expect(element(window, "Preview display")).to_have_value("Wall panel")
+        click_button(window, "Cancel")
+        expect_canvas_size(window, 800, 480)
         click_button(display_section(window, "Personal displays"), "Edit Wall panel")
         expect(
             element(window, "Name", role=slint_testing.AccessibleRole.TextInput)
         ).to_have_value("Wall panel")
         fill_field(window, "Name", "Desk panel")
-        fill_field(window, "Width (px)", "960")
+        for value, preview_width in [("960", 960), ("0", 960), ("976", 976)]:
+            fill_field(window, "Width (px)", value)
+            expect_canvas_size(window, preview_width, 480)
         click_button(window, "Save")
-        expect_canvas_size(window, 960, 480)
+        expect_canvas_size(window, 976, 480)
         click_button(display_section(window, "Personal displays"), "Edit Desk panel")
         click_button(window, "Delete")
         expect(query(window, "Desk panel")).to_be_hidden()
