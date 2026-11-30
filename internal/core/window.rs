@@ -746,9 +746,6 @@ pub struct WindowInner {
 
 impl Drop for WindowInner {
     fn drop(&mut self) {
-        if let Some(parent) = self.parent.as_ref().and_then(Weak::upgrade) {
-            WindowInner::from_pub(parent.window()).child_about_to_remove(&self.window_adapter_weak);
-        }
         if let Some(existing_blinker) = self.cursor_blinker.borrow().upgrade() {
             existing_blinker.stop();
         }
@@ -855,25 +852,23 @@ impl WindowInner {
         };
 
         if let Some(parent) = this.parent_window_adapter() {
-            WindowInner::from_pub(parent.window())
-                .children
-                .borrow_mut()
-                .push(this.window_adapter_weak.clone());
+            let mut children = WindowInner::from_pub(parent.window()).children.borrow_mut();
+            children.retain(|c| c.strong_count() > 0);
+            children.push(this.window_adapter_weak.clone());
         }
 
         this
     }
 
-    /// Called when a child is about to be removed
-    fn child_about_to_remove(&self, child: &Weak<dyn WindowAdapter>) {
-        self.children.borrow_mut().retain(|v| !Weak::ptr_eq(v, child));
-    }
-
     /// Calls `visitor` for each direct child window of this window.
     fn visit_children(&self, visitor: &mut dyn FnMut(&Rc<dyn WindowAdapter>)) {
-        let children = self.children.borrow().clone(); // Do not borrow for the complete visit
-        for child in children.iter().filter_map(Weak::upgrade) {
-            visitor(&(child as Rc<dyn WindowAdapter>));
+        let children: Vec<_> = {
+            let mut children = self.children.borrow_mut();
+            children.retain(|c| c.strong_count() > 0);
+            children.iter().filter_map(Weak::upgrade).collect()
+        };
+        for child in &children {
+            visitor(child);
         }
     }
 
