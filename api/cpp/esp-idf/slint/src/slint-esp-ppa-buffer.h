@@ -119,23 +119,19 @@ public:
         config.out.blend_cm = PPA_BLEND_COLOR_MODE_RGB565;
         config.mode = PPA_TRANS_MODE_BLOCKING;
         const int x0 = texture.dst_x, y0 = texture.dst_y;
-        // Declining after drawing part of it would make the renderer blend that part twice.
-        bool drew_any = false;
-        for_each_clipped(x0, y0, x0 + texture.dst_width, y0 + texture.dst_height, clip,
-                         [&](int left, int top, int right, int bottom) {
-                             config.in_bg.block_w = config.in_fg.block_w = right - left;
-                             config.in_bg.block_h = config.in_fg.block_h = bottom - top;
-                             config.in_bg.block_offset_x = left;
-                             config.in_bg.block_offset_y = top;
-                             config.in_fg.block_offset_x = left - x0;
-                             config.in_fg.block_offset_y = top - y0;
-                             set_output(config.out, left, top, bottom);
-                             SLINT_TRACE_FIELD("px", (right - left) * (bottom - top));
-                             SLINT_TRACE_SPAN("ppa_blend");
-                             drew_any |= ppa_do_blend(blend_client, &config) == ESP_OK;
-                             return drew_any;
-                         });
-        return drew_any;
+        return for_each_clipped(x0, y0, x0 + texture.dst_width, y0 + texture.dst_height, clip,
+                                [&](int left, int top, int right, int bottom) {
+                                    config.in_bg.block_w = config.in_fg.block_w = right - left;
+                                    config.in_bg.block_h = config.in_fg.block_h = bottom - top;
+                                    config.in_bg.block_offset_x = left;
+                                    config.in_bg.block_offset_y = top;
+                                    config.in_fg.block_offset_x = left - x0;
+                                    config.in_fg.block_offset_y = top - y0;
+                                    set_output(config.out, left, top, bottom);
+                                    SLINT_TRACE_FIELD("px", (right - left) * (bottom - top));
+                                    SLINT_TRACE_SPAN("ppa_blend");
+                                    return ppa_do_blend(blend_client, &config) == ESP_OK;
+                                });
     }
 
 private:
