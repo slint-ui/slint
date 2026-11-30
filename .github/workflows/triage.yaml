@@ -98,10 +98,16 @@ jobs:
               if (!manual && !await isTeamMember(pr.user.login) && !await acceptedAgreement(pr)) continue;
               numbers.push(pr.number);
             }
-            core.notice(numbers.length ? `Triaging ${numbers.map(n => `#${n}`).join(', ')}` : 'Nothing to triage');
+            const hasToken = process.env.HAS_TOKEN === 'true';
+            const list = numbers.map(n => `#${n}`).join(', ');
+            if (numbers.length > 0 && !hasToken) {
+              core.warning(`CLAUDE_TOKEN_TRIAGE isn't set, skipping triage of ${list}`);
+              numbers.length = 0;
+            } else {
+              core.notice(numbers.length ? `Triaging ${list}` : 'Nothing to triage');
+            }
             core.setOutput('numbers', JSON.stringify(numbers));
 
-            const hasToken = process.env.HAS_TOKEN === 'true';
             if (!hasToken) core.warning("CLAUDE_TOKEN_TRIAGE isn't set, skipping the issues");
             // Like a PR, an issue that an earlier run failed on is only retried by a manual run.
             const issues = !hasToken ? []
