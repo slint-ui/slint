@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 
 //re-export for the generated code:
 pub use i_slint_compiler::project_file::Overrides;
+pub use i_slint_compiler::source_path::SourcePath;
 pub use i_slint_core::InternalToken;
 pub use slint_interpreter::{Compiler, ComponentInstance, DefaultTranslationContext, Value};
 
