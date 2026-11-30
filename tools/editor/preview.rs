@@ -3934,20 +3934,15 @@ mod tests {
         let source_file = PREVIEW_STATE.with_borrow(|state| {
             workspace_edit_source_file(&document_cache, &state.source_code, &url).unwrap()
         });
-        let edit = project_file::update_canvas_presets_edit(
+        let edit = project_file::update_displays_edit(
             &source_file,
             Some(1),
-            &[ui::CanvasPreset {
-                width: 720,
-                height: 1280,
-                name: "Tablet".into(),
-                rotatable: true,
-            }],
+            &[ui::Display { width: 720, height: 1280, name: "Tablet".into(), rotatable: true }],
             document_cache.format,
         )
         .unwrap();
-        assert!(send_workspace_edit("Canvas presets".into(), edit.clone(), true));
-        assert!(!send_workspace_edit("Successive presets".into(), edit.clone(), true));
+        assert!(send_workspace_edit("Displays".into(), edit.clone(), true));
+        assert!(!send_workspace_edit("Successive displays".into(), edit.clone(), true));
         let result =
             text_edit::apply_workspace_edit_with_source(&edit, document_cache.format, |_| {
                 Some(source_file.clone())

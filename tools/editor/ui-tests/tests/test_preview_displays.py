@@ -88,7 +88,7 @@ def expect_canvas_size(window: slint_testing.Window, width: int, height: int) ->
     )
 
 
-def project_presets(source: Path) -> list[dict]:
+def project_displays(source: Path) -> list[dict]:
     manifest = json.loads(source.with_name("slint-project.json").read_text())
     return manifest["metadata"]["visual-editor"]["canvas-presets"]
 
@@ -178,7 +178,7 @@ def test_custom_displays_can_be_added_edited_and_deleted_independently(
                 query(section, name, role=slint_testing.AccessibleRole.Button)
             ).to_be_visible()
 
-        expect.poll(lambda: project_presets(display_project)[-1]).to_equal(
+        expect.poll(lambda: project_displays(display_project)[-1]).to_equal(
             {"name": "Operator panel", "width": 640, "height": 360, "rotatable": False}
         )
     with launch_editor(editor_binary, editor_environment, display_project) as editor:
@@ -234,7 +234,7 @@ def test_custom_displays_can_be_added_edited_and_deleted_independently(
         ]:
             click_button(display_section(window, "Project displays"), f"Edit {name}")
             click_button(window, "Delete")
-            expect.poll(lambda: len(project_presets(display_project))).to_equal(
+            expect.poll(lambda: len(project_displays(display_project))).to_equal(
                 remaining
             )
             wait_for_source(display_project, display_project.read_bytes())
