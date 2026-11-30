@@ -6,7 +6,8 @@ import { Properties, PropertyEditKind } from "../../../properties.slint";
 
 import { Style, Metrics, InspectorStyle } from "../../../style.slint";
 
-import { InspectorEffectSlider, InspectorSection, InspectorShadowControl, Switch } from "../index.slint";
+import { InspectorEffectSlider, InspectorSection, InspectorShadowControl } from "../index.slint";
+import { Switch } from "../../switch.slint";
 import { InspectorContext } from "context.slint";
 import { ShadowSession } from "../shadow-session.slint";
 
@@ -57,6 +58,7 @@ export component InspectorEffectsSection inherits InspectorSection {
             }
             blur-toggle := Switch {
                 enabled: Diagnostics.preview-editable;
+                dimmed: Diagnostics.preview-status-visible;
                 accessible-label: @tr("Enable backdrop blur");
                 checked: root.blur-enabled;
                 toggled => {

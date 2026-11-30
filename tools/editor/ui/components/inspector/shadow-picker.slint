@@ -80,6 +80,7 @@ export component InspectorShadowControl inherits Rectangle {
         }
         toggle := Switch {
             enabled: Diagnostics.preview-editable;
+            dimmed: Diagnostics.preview-status-visible;
             accessible-label: root.inner ? @tr("Enable inner shadow") : @tr("Enable drop shadow");
             checked: root.effect-enabled;
             toggled => {

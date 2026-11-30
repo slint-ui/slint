@@ -110,6 +110,7 @@ Switch includes the shared styled inputs above.
 | Input | Type | Default |
 | --- | --- | --- |
 | `style` | `SwitchStyle` | `SwitchStyles.standard` |
+| `dimmed` | `bool` | `!enabled` |
 | `checked-color` | `brush` | State style's `track-color` |
 | `foreground-color` | `brush` | State style |
 | `spacing` | `length` | `6px`, or `0px` when text is empty |
@@ -122,6 +123,7 @@ Switch includes the shared styled inputs above.
 
 Minimum size follows the track, label, and padding.
 The styled control places its track beside the label, centered vertically.
+Set `dimmed` separately when a temporary input lock should preserve the track appearance.
 The thumb fills the track height inside its padding.
 Its width fits within the padded track.
 `checked-color` overrides the track fill only while enabled and checked.

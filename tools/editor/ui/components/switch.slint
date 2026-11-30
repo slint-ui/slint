@@ -48,8 +48,16 @@ export global SwitchStyles {
     };
 }
 
+component SwitchMark inherits Image {
+    in property <bool> on;
+    width: root.on ? 1.5px : 6px;
+    height: root.on ? 7px : 6px;
+    source: root.on ? Icons.switch-on : Icons.switch-off;
+}
+
 export component Switch inherits SwitchBase {
     in property <SwitchStyle> style: SwitchStyles.standard;
+    in property <bool> dimmed: !root.enabled;
 
     in property <brush> checked-color: root.state-style.track-color;
     in property <brush> foreground-color: root.state-style.foreground-color;
@@ -102,7 +110,7 @@ export component Switch inherits SwitchBase {
             width: root.track-width;
             height: root.track-height;
             vertical-stretch: 0;
-            opacity: root.enabled ? 1 : Metrics.disabled-opacity;
+            opacity: root.dimmed ? Metrics.disabled-opacity : 1;
             background: root.enabled && root.checked ? root.checked-color : root.state-style.track-color;
             border-color: root.state-style.track-border-color;
             border-width: root.track-border-width;
@@ -111,11 +119,9 @@ export component Switch inherits SwitchBase {
             inner-shadow-color: Style.rotation-dial.shadow.color;
             inner-shadow-blur: Style.rotation-dial.shadow.blur;
             inner-shadow-offset-y: Style.rotation-dial.shadow.offset-y;
-            for on in [false, true]: Image {
-                x: parent.width * (on ? 0.75 : 0.25) - self.width / 2;
-                width: on ? 1.5px : 6px;
-                height: on ? 7px : 6px;
-                source: on ? Icons.switch-on : Icons.switch-off;
+            for mark-on in [false, true]: SwitchMark {
+                on: mark-on;
+                x: parent.width * (self.on ? 0.75 : 0.25) - self.width / 2;
                 colorize: Colors.muted.with-alpha(0.3);
             }
             thumb := Rectangle {
@@ -141,10 +147,8 @@ export component Switch inherits SwitchBase {
                     border-width: Metrics.hairline-width;
                     border-color: Style.rotation-dial.face-border;
                 }
-                Image {
-                    width: root.checked ? 1.5px : 6px;
-                    height: root.checked ? 7px : 6px;
-                    source: root.checked ? Icons.switch-on : Icons.switch-off;
+                SwitchMark {
+                    on: root.checked;
                     colorize: root.checked ? Style.rotation-dial.dot : Colors.muted;
                 }
             }
