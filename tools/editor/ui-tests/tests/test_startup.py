@@ -14,7 +14,10 @@ from ui_driver import (
     file_row,
     first_window,
     launch_editor,
+    open_recent_project,
     screenshot,
+    seed_recent_project,
+    wait_for_recent_project,
     wait_until,
 )
 
@@ -89,77 +92,48 @@ def test_file_menu_opens_the_same_recent_project_as_the_startup_page(
     project_input: str,
 ) -> None:
     editor_environment["SLINT_NO_MUDA"] = "1"
-    target = fixture_project / "Main.slint"
-    if project_input != "source":
-        target = fixture_project
-        (target / "slint-project.json").write_text(project_file("Main.slint"))
-        if project_input == "manifest":
-            target = target / "slint-project.json"
-
+    target = project_input_path(fixture_project, project_input)
     with launch_editor(editor_binary, editor_environment, target) as editor:
-        window = first_window(editor)
-        assert window.size.width > 0
-        assert window.size.height > 0
-        element(window, "Editor canvas", role=slint_testing.AccessibleRole.Main)
-        element(
-            window, "Project and elements", role=slint_testing.AccessibleRole.Navigation
-        )
-        element(
-            window,
-            "Inspector and outline",
-            role=slint_testing.AccessibleRole.Complementary,
-        )
-        element(window, "Fixture text", role=slint_testing.AccessibleRole.Text)
-        element(window, "root-text", role=slint_testing.AccessibleRole.ListItem)
-        assert not elements(window, "Startup wizard")
-
-        def recent_project_was_saved() -> Path | None:
-            settings_directory = Path(editor_environment["HOME"]).parent
-            settings_files = list(
-                settings_directory.rglob("visual-editor-user-settings.json")
-            )
-            if len(settings_files) != 1:
-                return None
-            contents = json.loads(settings_files[0].read_text())
-            recent = contents.get("recent_projects", [])
-            return (
-                settings_files[0]
-                if recent
-                and recent[0]["preview"]["url"]
-                == (fixture_project / "Main.slint").as_uri()
-                else None
-            )
-
-        wait_until(recent_project_was_saved)
+        expect_fixture_project_open(first_window(editor))
+        wait_for_recent_project(editor_environment, fixture_project / "Main.slint")
 
     with launch_editor(editor_binary, editor_environment) as editor:
         window = first_window(editor)
-        recent_row = element(
-            window, fixture_project.name, role=slint_testing.AccessibleRole.ListItem
-        )
-        assert recent_row.accessible_description == str(fixture_project)
+        expect_recent_project(window, fixture_project)
+        open_recent_project(window, fixture_project.name)
+        expect_sibling_navigation(window, fixture_project)
 
-        element(window, "File").single_click(slint_testing.PointerEventButton.Left)
-        open_recent = element(window, "Open Recent")
-        open_recent.single_click(slint_testing.PointerEventButton.Left)
 
-        def recent_menu_item() -> slint_testing.Element | None:
-            return next(
-                (
-                    element
-                    for element in elements(window, fixture_project.name)
-                    if element.accessible_role != slint_testing.AccessibleRole.ListItem
-                ),
-                None,
-            )
+def expect_recent_project(window: slint_testing.Window, project: Path) -> None:
+    row = element(window, project.name, role=slint_testing.AccessibleRole.ListItem)
+    assert row.accessible_description == str(project)
 
-        recent_item = wait_until(recent_menu_item)
-        recent_item.single_click(slint_testing.PointerEventButton.Left)
-        element(window, "Fixture text", role=slint_testing.AccessibleRole.Text)
-        file_row(
-            window, fixture_project / "Sibling.slint"
-        ).invoke_accessible_default_action()
-        element(window, "sibling-rectangle", role=slint_testing.AccessibleRole.ListItem)
+
+def expect_sibling_navigation(window: slint_testing.Window, project: Path) -> None:
+    element(window, "Fixture text", role=slint_testing.AccessibleRole.Text)
+    file_row(window, project / "Sibling.slint").invoke_accessible_default_action()
+    element(window, "sibling-rectangle", role=slint_testing.AccessibleRole.ListItem)
+
+
+def project_input_path(project: Path, kind: str) -> Path:
+    if kind == "source":
+        return project / "Main.slint"
+    manifest = project / "slint-project.json"
+    manifest.write_text(project_file("Main.slint"))
+    return manifest if kind == "manifest" else project
+
+
+def expect_fixture_project_open(window: slint_testing.Window) -> None:
+    assert window.size.width > 0 and window.size.height > 0
+    for label, role in [
+        ("Editor canvas", slint_testing.AccessibleRole.Main),
+        ("Project and elements", slint_testing.AccessibleRole.Navigation),
+        ("Inspector and outline", slint_testing.AccessibleRole.Complementary),
+        ("Fixture text", slint_testing.AccessibleRole.Text),
+        ("root-text", slint_testing.AccessibleRole.ListItem),
+    ]:
+        element(window, label, role=role)
+    assert not elements(window, "Startup wizard")
 
 
 @pytest.mark.parametrize(
@@ -248,11 +222,7 @@ def test_source_without_project_main_allows_navigation(
         editor_binary, editor_environment, fixture_project / "Main.slint"
     ) as editor:
         window = first_window(editor)
-        element(window, "Fixture text", role=slint_testing.AccessibleRole.Text)
-        file_row(
-            window, fixture_project / "Sibling.slint"
-        ).invoke_accessible_default_action()
-        element(window, "sibling-rectangle", role=slint_testing.AccessibleRole.ListItem)
+        expect_sibling_navigation(window, fixture_project)
 
 
 @pytest.mark.parametrize(
@@ -329,58 +299,33 @@ def test_switching_to_a_broken_project_removes_the_previous_preview(
     tmp_path: Path,
 ) -> None:
     editor_environment["SLINT_NO_MUDA"] = "1"
-    broken_root = fixture_project / "Broken"
-    broken_root.mkdir()
-    manifest = broken_root / "slint-project.json"
-    manifest.write_text(manifest_contents)
-    sibling = broken_root / "Recovery.slint"
-    sibling.write_text(
+    recovery = create_broken_project(fixture_project / "Broken", manifest_contents)
+    seed_recent_project(editor_environment, recovery)
+    with launch_editor(
+        editor_binary, editor_environment, fixture_project / "Main.slint"
+    ) as editor:
+        window = first_window(editor)
+        element(window, "Fixture text", role=slint_testing.AccessibleRole.Text)
+        open_recent_project(window, recovery.parent.name)
+        expect_broken_project_open(window, recovery.parent, tmp_path)
+        recovery.with_name("slint-project.json").write_text(project_file(recovery.name))
+        element(window, "Recovered project", role=slint_testing.AccessibleRole.Text)
+
+
+def create_broken_project(root: Path, manifest_contents: str) -> Path:
+    root.mkdir()
+    (root / "slint-project.json").write_text(manifest_contents)
+    recovery = root / "Recovery.slint"
+    recovery.write_text(
         'export component Main inherits Window { Text { text: "Recovered project"; } }'
     )
-    with launch_editor(
-        editor_binary, editor_environment, fixture_project / "Main.slint"
-    ) as editor:
-        window = first_window(editor)
-        element(window, "Fixture text", role=slint_testing.AccessibleRole.Text)
-        settings_directory = Path(editor_environment["HOME"]).parent
-        settings_path = wait_until(
-            lambda: next(
-                settings_directory.rglob("visual-editor-user-settings.json"), None
-            )
-        )
-    settings = json.loads(settings_path.read_text())
-    settings["recent_projects"].append(
-        {
-            "root": str(broken_root),
-            "preview": {"url": sibling.as_uri(), "component": "Main"},
-        }
-    )
-    settings_path.write_text(json.dumps(settings))
-    with launch_editor(
-        editor_binary, editor_environment, fixture_project / "Main.slint"
-    ) as editor:
-        window = first_window(editor)
-        element(window, "Fixture text", role=slint_testing.AccessibleRole.Text)
-        element(window, "File").single_click(slint_testing.PointerEventButton.Left)
-        element(window, "Open Recent").single_click(
-            slint_testing.PointerEventButton.Left
-        )
-        recent_item = wait_until(
-            lambda: next(
-                (
-                    item
-                    for item in elements(window, "Broken")
-                    if item.accessible_role != slint_testing.AccessibleRole.ListItem
-                ),
-                None,
-            )
-        )
-        recent_item.single_click(slint_testing.PointerEventButton.Left)
-        element(window, "Preview unavailable", role=slint_testing.AccessibleRole.Region)
-        file_row(window, broken_root)
-        screenshot(window).save(tmp_path / "switched-broken-project.png")
-        assert not elements(
-            window, "Fixture text", role=slint_testing.AccessibleRole.Text
-        )
-        manifest.write_text(project_file(sibling.name))
-        element(window, "Recovered project", role=slint_testing.AccessibleRole.Text)
+    return recovery
+
+
+def expect_broken_project_open(
+    window: slint_testing.Window, root: Path, tmp_path: Path
+) -> None:
+    element(window, "Preview unavailable", role=slint_testing.AccessibleRole.Region)
+    file_row(window, root)
+    screenshot(window).save(tmp_path / "switched-broken-project.png")
+    assert not elements(window, "Fixture text", role=slint_testing.AccessibleRole.Text)
