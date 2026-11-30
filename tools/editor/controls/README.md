@@ -1,7 +1,7 @@
-# Basic and Headless Controls
+# Basic Controls
 
 Import styled controls, styles, and theme types from `src/basic.slint`.
-Import behavior components and slot surfaces from `../../headless/headless.slint` when supplying your own visuals.
+See the [headless controls guide](../../headless/README.md) for custom visuals and the reusable controls gallery.
 These controls require experimental Slint features for interfaces and typed slots.
 Example import paths below are relative to this directory.
 See the [API reference](API.md) for each control's inputs, outputs, callbacks, functions, slots, and style fields.
@@ -121,36 +121,7 @@ export component App inherits Window {
 Set `style` on the application component to share state colors as well.
 Individual instances can override these defaults.
 
-## Custom Visuals and Slots
-
-Headless controls supply state, input handling, and accessibility while slot content supplies the visuals:
-
-```slint
-import { CheckBoxBase } from "../../headless/headless.slint";
-
-export component App inherits Window {
-    choice := CheckBoxBase {
-        text: "Show guides";
-        spacing: 8px;
-        content << HorizontalLayout {
-            spacing: choice.spacing;
-            cross-axis-alignment: center;
-            Rectangle {
-                width: 18px;
-                height: 18px;
-                background: choice.checked ? #2563eb : transparent;
-                border-color: #2563eb;
-                border-width: 1px;
-            }
-            Text { text: choice.text; }
-        }
-    }
-}
-```
-
-Replace default visuals in inherited untyped slots with `<<`.
-Use the `content` slot to arrange custom visuals in ButtonBase, CheckBoxBase, and SwitchBase.
-The [API reference](API.md) lists each base's slots and required geometry inputs.
+## Styled Slots
 
 For content around a styled text field, fill LineEdit's `leading` and `trailing` slots:
 
@@ -167,7 +138,7 @@ export component App inherits Window {
 }
 ```
 
-Derived components must explicitly forward these slots to expose them; see `PreviewLineEdit` in `examples/preview_controls.slint`.
+To expose these slots on a derived component, forward them as shown in [`PreviewLineEdit`](../../headless/examples/preview_controls.slint).
 
 For password fields, set `input-type: password` and bind a reveal action to `password-revealed`.
 Use an action that preserves input focus; revealing resets when the field loses focus.
@@ -180,18 +151,3 @@ These additions aren't requirements for other standard widget implementations.
 Import these directly from [`std-widget-interfaces.slint`](../../../internal/compiler/widgets/common/std-widget-interfaces.slint); the control entry points don't re-export them.
 Use these interfaces for typed slots accepting styled controls or custom implementations.
 Each `src/basic/<control>.slint` file defines the component, its style structs, and its presets.
-
-## Gallery
-
-Run the gallery with the checkout's viewer:
-
-```powershell
-$env:SLINT_ENABLE_EXPERIMENTAL_FEATURES = "interfaces,shadowable,closures,named-slots"
-.\target\debug\slint-viewer.exe --auto-reload tools/editor/controls/examples/controls.slint
-```
-
-Styled control pages provide size and disabled settings for previews, and the gallery supports light and dark palettes.
-Preview sizes are defined by gallery components in `examples/preview_controls.slint`; headless examples keep their custom dimensions.
-The Button page shows defaults, direct adjustments, reusable application defaults, and custom visuals through slots.
-Its customization examples keep their own dimensions independently of the preview size selector.
-Every control page demonstrates custom visuals through slots.

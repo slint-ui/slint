@@ -10,7 +10,7 @@ Enable experimental Slint features to use interfaces and typed slots.
 
 This reference covers additions to the standard widget interfaces, behavior differences, and styled defaults.
 Each control links to its standard API and behavior documentation.
-For examples and customization rules, see the [usage guide](README.md).
+See the [Basic Controls guide](README.md) for styled customization and the [Headless Controls guide](../../headless/README.md) for custom slot visuals.
 
 Defaults described as “state style” follow the active state of the selected `style`.
 
