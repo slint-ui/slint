@@ -490,9 +490,8 @@ impl WindowAdapterInternal for TestingWindow {
                 .map(|name| create_headless_renderer(name))
                 .transpose()
                 .ok()?;
-            let parent = Rc::downgrade(&WindowInner::from_pub(&self.window).window_adapter());
             let window = Rc::new_cyclic(|self_weak| TestingWindow {
-                window: i_slint_core::api::Window::new_with_parent(self_weak.clone() as _, parent),
+                window: i_slint_core::api::Window::new(self_weak.clone() as _),
                 size: Default::default(),
                 ime_requests: Default::default(),
                 mouse_cursor: Default::default(),

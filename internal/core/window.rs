@@ -740,7 +740,7 @@ pub struct WindowInner {
     /// the OS round-trip can't carry in-app `user_data`.
     native_drag: RefCell<Option<NativePendingDrag>>,
 
-    parent: Option<Weak<dyn WindowAdapter>>,
+    parent: RefCell<Option<Weak<dyn WindowAdapter>>>,
     children: RefCell<alloc::vec::Vec<Weak<dyn WindowAdapter>>>,
 }
 
@@ -778,10 +778,7 @@ fn collect_popups_to_close(
 
 impl WindowInner {
     /// Create a new instance of the window, given the window_adapter factory fn
-    pub fn new(
-        window_adapter_weak: Weak<dyn WindowAdapter>,
-        parent: Option<Weak<dyn WindowAdapter>>,
-    ) -> Self {
+    pub fn new(window_adapter_weak: Weak<dyn WindowAdapter>) -> Self {
         #![allow(unused_mut)]
 
         let mut window_properties_tracker =
@@ -800,7 +797,7 @@ impl WindowInner {
             redraw_tracker.set_debug_name("i_slint_core::Window::redraw_tracker".into());
         }
 
-        let this = Self {
+        Self {
             window_adapter_weak,
             component: Default::default(),
             strong_component_ref: Default::default(),
@@ -847,19 +844,9 @@ impl WindowInner {
             ctx: Default::default(),
             menubar: Default::default(),
             native_drag: Default::default(),
-            parent,
+            parent: Default::default(),
             children: Default::default(),
-        };
-
-        if let Some(parent) = this.parent_window_adapter() {
-            let mut children = WindowInner::from_pub(parent.window()).children.borrow_mut();
-            // Clean up dead windows because visit_children is called only on mouse press and
-            // when hovering with tooltips the list would increase
-            children.retain(|c| c.strong_count() > 0);
-            children.push(this.window_adapter_weak.clone());
         }
-
-        this
     }
 
     /// Calls `visitor` for each direct child window of this window.
@@ -947,7 +934,7 @@ impl WindowInner {
 
     /// When this window is a native popup, the window that lists it in its active popups.
     pub fn parent_window_adapter(&self) -> Option<WindowAdapterRc> {
-        self.parent.as_ref()?.upgrade()
+        self.parent.borrow().as_ref()?.upgrade()
     }
 
     /// Returns a slice of the active popups.
@@ -2359,10 +2346,31 @@ impl WindowInner {
             .window_adapter()
             .internal(crate::InternalToken)
             .and_then(|s| s.create_child_window_adapter(kind))?;
+        let child = WindowInner::from_pub(adapter.window());
         if let Some(ctx) = self.try_context() {
-            WindowInner::from_pub(adapter.window()).set_context(ctx.clone());
+            child.set_context(ctx.clone());
         }
+        child.set_parent(Some(&self.window_adapter()));
         Some(adapter)
+    }
+
+    /// Makes `parent` the parent window of this window, replacing the previous one.
+    pub(crate) fn set_parent(&self, parent: Option<&WindowAdapterRc>) {
+        let this = &self.window_adapter_weak;
+        let old = self.parent.replace(parent.map(Rc::downgrade));
+        if let Some(old) = old.and_then(|old| old.upgrade()) {
+            WindowInner::from_pub(old.window())
+                .children
+                .borrow_mut()
+                .retain(|c| !Weak::ptr_eq(c, this));
+        }
+        if let Some(parent) = parent {
+            let mut children = WindowInner::from_pub(parent.window()).children.borrow_mut();
+            // Clean up dead windows because visit_children is called only on mouse press and
+            // when hovering with tooltips the list would increase
+            children.retain(|c| c.strong_count() > 0);
+            children.push(this.clone());
+        }
     }
 
     /// Show a popup at the given position relative to the `parent_item` and returns its ID.

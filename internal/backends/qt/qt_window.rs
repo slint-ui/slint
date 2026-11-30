@@ -2343,7 +2343,7 @@ impl Drop for QtWindow {
 }
 
 impl QtWindow {
-    pub fn new(parent: Weak<QtWindow>) -> Rc<Self> {
+    pub fn new() -> Rc<Self> {
         let rc = Rc::new_cyclic(|self_weak| {
             let window_ptr = self_weak.clone().into_raw();
             let widget_ptr = cpp! {unsafe [window_ptr as "void*"] -> QWidgetPtr as "std::unique_ptr<QWidget, QWidgetDeleteLater>" {
@@ -2358,7 +2358,7 @@ impl QtWindow {
 
             QtWindow {
                 widget_ptr,
-                window: i_slint_core::api::Window::new_with_parent(self_weak.clone() as _, parent),
+                window: i_slint_core::api::Window::new(self_weak.clone() as _),
                 self_weak: self_weak.clone(),
                 rendering_metrics_collector: Default::default(),
                 cache: Default::default(),
@@ -2963,7 +2963,7 @@ impl WindowAdapterInternal for QtWindow {
         &self,
         window_kind: WindowKind,
     ) -> Option<Rc<dyn WindowAdapter>> {
-        let child_window = QtWindow::new(self.self_weak.clone());
+        let child_window = QtWindow::new();
         let child_ptr = child_window.widget_ptr();
         let parent_ptr = self.widget_ptr();
 
