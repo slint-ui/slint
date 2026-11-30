@@ -16,6 +16,7 @@ export struct DisplayId {
 }
 
 export global Displays {
+    in-out property <bool> picker-open;
     in property <[CanvasPreset]> project-canvas-presets;
     in property <[CanvasPreset]> personal-canvas-presets;
     in property <DisplayId> selected-display-id;

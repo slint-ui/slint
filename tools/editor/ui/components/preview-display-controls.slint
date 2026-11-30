@@ -44,7 +44,10 @@ component OrientationSegment inherits ButtonBase {
 export component PreviewDisplayControls inherits Rectangle {
     in property <bool> enabled: true;
     private property <bool> popup-open: popup.is-open;
-    changed popup-open => { if !root.popup-open { PreviewMetrics.display-form-size = {}; } }
+    changed popup-open => {
+        Displays.picker-open = root.popup-open;
+        if !root.popup-open { PreviewMetrics.display-form-size = {}; }
+    }
     width: 296px;
     height: Style.field.height;
 

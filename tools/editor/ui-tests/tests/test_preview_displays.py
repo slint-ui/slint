@@ -156,18 +156,27 @@ def test_custom_displays_can_be_added_edited_and_deleted_independently(
     with launch_editor(editor_binary, editor_environment, display_project) as editor:
         wait_for_source(display_project, display_project.read_bytes())
         window = first_window(editor)
+        open_displays(window)
         for scope, name, width, height in [
             ("project", "Operator panel", 640, 360),
             ("personal", "Wall panel", 800, 480),
         ]:
-            open_displays(window)
             click_button(window, f"Add {scope} display")
-            fill_field(window, "Name", name)
+            fill_field(window, "Name", f"{name} draft")
             fill_field(window, "Width (px)", str(width))
             fill_field(window, "Height (px)", str(height))
             expect_canvas_size(window, width, height)
             click_button(window, "Add display")
+            wait_for_source(display_project, display_project.read_bytes())
             expect_canvas_size(window, width, height)
+            section = display_section(window, f"{scope.title()} displays")
+            click_button(section, f"Edit {name} draft")
+            fill_field(window, "Name", name)
+            click_button(window, "Save")
+            wait_for_source(display_project, display_project.read_bytes())
+            expect(
+                query(section, name, role=slint_testing.AccessibleRole.Button)
+            ).to_be_visible()
 
         expect.poll(lambda: project_presets(display_project)[-1]).to_equal(
             {"name": "Operator panel", "width": 640, "height": 360, "rotatable": False}
@@ -217,12 +226,12 @@ def test_custom_displays_can_be_added_edited_and_deleted_independently(
         click_button(window, "Cancel")
         click_button(display_section(window, "Project displays"), "320 × 240")
 
+        open_displays(window)
         for remaining, name in [
             (2, "Operator panel"),
             (1, "1024 × 600"),
             (0, "320 × 240"),
         ]:
-            open_displays(window)
             click_button(display_section(window, "Project displays"), f"Edit {name}")
             click_button(window, "Delete")
             expect.poll(lambda: len(project_presets(display_project))).to_equal(
