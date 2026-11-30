@@ -8,9 +8,8 @@
 // used to panic when it was more than 32767 physical pixels out of view, or taller than that,
 // and so did a child as tall as such a clip (#14998).
 //
-// FemtoVG is excluded because it renders a rounded clip into a texture as tall as the clip,
-// which exceeds the wgpu texture size limit.
-//ignore:femtovg
+// FemtoVG used to render a rounded clip into a texture as tall as the clip, which
+// exceeds the wgpu texture size limit; layers now cover only the visible part (#15025).
 
 component RoundedClip inherits Rectangle {
     width: 12px;
