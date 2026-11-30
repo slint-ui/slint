@@ -207,8 +207,8 @@ impl LiveReloadingComponent {
         self.post_reload_hook = Some(Box::new(hook));
     }
 
-    /// Set a hook that receives the message for what can't be set again after a reload,
-    /// instead of panicking.
+    /// Set a hook to receive failures when restoring state on reload or accessing Rust properties.
+    /// The default hook panics.
     pub fn set_error_hook(&mut self, hook: impl Fn(String) + 'static) {
         self.error_hook = Box::new(hook);
     }
@@ -234,9 +234,9 @@ impl LiveReloadingComponent {
     /// Store a generated Rust setter's value even when the current UI can't accept it.
     pub fn set_rust_property(&self, name: &str, value: Value) {
         if let Err(error) = self.write_property(name, value.clone()) {
-            eprintln!(
-                "Warning: Live preview could not set '{name}': {error}. Keeping the Rust value for a later reload."
-            );
+            (self.error_hook)(format!(
+                "Could not set '{name}': {error}. Keeping the Rust value for a later reload."
+            ));
         }
         self.properties.borrow_mut().insert(name.into(), value);
     }
@@ -258,14 +258,14 @@ impl LiveReloadingComponent {
         }
         let cached = self.properties.borrow().get(name).cloned();
         if let Some(value) = cached.and_then(|value| convert(value).ok()) {
-            eprintln!(
-                "Warning: Live preview could not read '{name}' with the compiled Rust type. Returning the cached Rust value."
-            );
+            (self.error_hook)(format!(
+                "Could not read '{name}' with the compiled Rust type. Returning the cached Rust value."
+            ));
             return value;
         }
-        eprintln!(
-            "Warning: Live preview could not read '{name}' with the compiled Rust type. Returning its default value."
-        );
+        (self.error_hook)(format!(
+            "Could not read '{name}' with the compiled Rust type. Returning its default value."
+        ));
         default()
     }
 
