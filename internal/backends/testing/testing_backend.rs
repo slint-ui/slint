@@ -224,7 +224,6 @@ impl i_slint_core::platform::Platform for TestingBackend {
             simulate_native_drag: Cell::new(false),
             native_drag: Default::default(),
             window_move_requests: Default::default(),
-            parent: None,
             #[cfg(supports_headless)]
             renderer_name: self.renderer_name.clone(),
             #[cfg(supports_headless)]
@@ -332,7 +331,6 @@ pub struct TestingWindow {
     /// so the receive-side helpers can build the drop they deliver to a target window.
     native_drag: RefCell<Option<(i_slint_core::data_transfer::DataTransfer, AllowedDragActions)>>,
     window_move_requests: Cell<usize>,
-    parent: Option<Weak<dyn WindowAdapter>>,
     /// Remembered for child popups, so they pick the same rasterizer.
     #[cfg(supports_headless)]
     renderer_name: Option<SharedString>,
@@ -492,8 +490,9 @@ impl WindowAdapterInternal for TestingWindow {
                 .map(|name| create_headless_renderer(name))
                 .transpose()
                 .ok()?;
+            let parent = Rc::downgrade(&WindowInner::from_pub(&self.window).window_adapter());
             let window = Rc::new_cyclic(|self_weak| TestingWindow {
-                window: i_slint_core::api::Window::new(self_weak.clone() as _),
+                window: i_slint_core::api::Window::new_with_parent(self_weak.clone() as _, parent),
                 size: Default::default(),
                 ime_requests: Default::default(),
                 mouse_cursor: Default::default(),
@@ -504,7 +503,6 @@ impl WindowAdapterInternal for TestingWindow {
                 simulate_native_drag: self.simulate_native_drag.clone(),
                 native_drag: Default::default(),
                 window_move_requests: Default::default(),
-                parent: Some(Rc::downgrade(&WindowInner::from_pub(&self.window).window_adapter())),
                 #[cfg(supports_headless)]
                 renderer_name: self.renderer_name.clone(),
                 #[cfg(supports_headless)]

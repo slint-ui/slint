@@ -949,7 +949,7 @@ impl WindowInner {
     }
 
     /// When this window is a native popup, the window that lists it in its active popups.
-    fn parent_window_adapter(&self) -> Option<WindowAdapterRc> {
+    pub fn parent_window_adapter(&self) -> Option<WindowAdapterRc> {
         self.parent.as_ref()?.upgrade()
     }
 
