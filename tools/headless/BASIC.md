@@ -138,7 +138,7 @@ export component App inherits Window {
 }
 ```
 
-To expose these slots on a derived component, forward them as shown in [`PreviewLineEdit`](examples/preview_controls.slint).
+Derived components inherit both slots, as shown by [`PreviewLineEdit`](examples/preview_controls.slint).
 
 For password fields, set `input-type: password` and bind a reveal action to `password-revealed`.
 Use an action that preserves input focus; revealing resets when the field loses focus.

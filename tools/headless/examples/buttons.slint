@@ -6,11 +6,10 @@ import {
     ButtonStyle,
     ButtonStyles,
     BasicTheme,
-    ComboBox,
-    Switch,
 } from "../basic.slint";
 import { ButtonBase } from "../headless.slint";
 import { PreviewButton } from "preview_controls.slint";
+import { PreviewSettings } from "preview_settings.slint";
 import { ExampleSection } from "section.slint";
 
 component AppButton inherits Button {
@@ -123,27 +122,11 @@ export component ButtonExamples inherits Rectangle {
         ExampleSection {
             title: "Button styles";
             description: "Hover, press, or use Tab and Space or Enter to try each button.";
-            HorizontalLayout {
-                spacing: 12px;
-                alignment: start;
-                Text {
-                    text: "Preview size";
-                    color: BasicTheme.foreground;
-                    vertical-alignment: center;
-                }
-
-                ComboBox {
-                    accessible-label: "Control size";
-                    model: ["Small", "Medium", "Large"];
-                    current-index <=> root.size-index;
-                    width: 160px;
-                }
-
-                Switch {
-                    text: "Disabled";
-                    accessible-label: "Disable preview controls";
-                    checked <=> root.button-disabled;
-                }
+            PreviewSettings {
+                size-label: "Control size";
+                disabled-label: "Disable preview controls";
+                size-index <=> root.size-index;
+                disabled <=> root.button-disabled;
             }
 
             FlexboxLayout {
