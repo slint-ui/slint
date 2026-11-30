@@ -3,7 +3,7 @@
 
 import { Icons } from "../icons/index.slint";
 import { Colors, Metrics, Typography, ViewerStyle } from "../style.slint";
-import { Displays, CanvasPreset, DisplayId } from "../display.slint";
+import { Displays, Display, DisplayId } from "../display.slint";
 import { Project, ProjectFileState } from "../project.slint";
 import { FloatingSurface } from "floating-surface.slint";
 import { PreviewMetrics } from "index.slint";
@@ -67,7 +67,7 @@ component DisplayRow inherits DeviceAction {
 
 component DisplaySection inherits VerticalLayout {
     in property <bool> personal;
-    private property <[CanvasPreset]> displays: Displays.presets(root.personal);
+    private property <[Display]> displays: Displays.displays(root.personal);
     private property <int> selected-index: Displays.selected-display-id.personal == root.personal ? Displays.selected-display-id.index : -1;
     private property <length> row-height: 44px;
     callback open-form(DisplayId);
@@ -130,7 +130,7 @@ component DisplaySection inherits VerticalLayout {
                     label: display.name;
                     display-size: { width: display.width * 1px, height: display.height * 1px };
                     selected: index == root.selected-index;
-                    activated => { Displays.select-canvas-preset({ personal: root.personal, index: index }); root.selected(); }
+                    activated => { Displays.select-display({ personal: root.personal, index: index }); root.selected(); }
                 }
                 InspectorIconButton {
                     width: Metrics.control-small; height: self.width;
@@ -164,8 +164,8 @@ component DisplayForm inherits VerticalLayout {
     in property <DisplayId> display-id;
     private property <bool> personal: root.display-id.personal;
     private property <bool> editing: root.display-id.index >= 0;
-    private property <CanvasPreset> original: Displays.presets(root.personal)[root.display-id.index];
-    private property <CanvasPreset> draft: {
+    private property <Display> original: Displays.displays(root.personal)[root.display-id.index];
+    private property <Display> draft: {
         name: name.value, width: root.dimension(display-width.value),
         height: root.dimension(display-height.value), rotatable: rotate.checked,
     };
@@ -238,9 +238,9 @@ component DisplayForm inherits VerticalLayout {
         if root.editing: delete-button := SoftButton {
             height: Metrics.control-medium;
             label: @tr("Delete");
-            enabled: Displays.can-delete-canvas-preset(root.display-id);
+            enabled: Displays.can-delete-display(root.display-id);
             description: self.enabled ? "" : @tr("Cannot delete the last personal display");
-            activated => { if Displays.delete-canvas-preset(root.display-id) { root.finished(); } }
+            activated => { if Displays.delete-display(root.display-id) { root.finished(); } }
             if !delete-button.enabled: Tooltip {
                 text: @markdown("\{delete-button.description}");
             }
@@ -250,8 +250,8 @@ component DisplayForm inherits VerticalLayout {
             label: root.editing ? @tr("Save") : @tr("Add display");
             enabled: root.draft.name != "" && root.valid-size;
             activated => {
-                if root.editing ? Displays.update-canvas-preset(root.display-id, root.draft)
-                    : root.personal ? Displays.add-personal-canvas-preset(root.draft) : Displays.add-project-canvas-preset(root.draft) {
+                if root.editing ? Displays.update-display(root.display-id, root.draft)
+                    : root.personal ? Displays.add-personal-display(root.draft) : Displays.add-project-display(root.draft) {
                     root.finished();
                 }
             }
@@ -264,10 +264,10 @@ export component DisplayManager inherits FloatingSurface {
     private property <bool> form-open;
     changed form-open => { if !root.form-open { PreviewMetrics.display-form-size = {}; } }
     private property <DisplayId> form-id;
-    private property <[CanvasPreset]> project-presets: Displays.project-canvas-presets;
-    private property <[CanvasPreset]> personal-presets: Displays.personal-canvas-presets;
-    changed project-presets => { if !root.form-id.personal { root.form-open = false; } }
-    changed personal-presets => { if root.form-id.personal { root.form-open = false; } }
+    private property <[Display]> project-displays: Displays.project-displays;
+    private property <[Display]> personal-displays: Displays.personal-displays;
+    changed project-displays => { if !root.form-id.personal { root.form-open = false; } }
+    changed personal-displays => { if root.form-id.personal { root.form-open = false; } }
 
     function open-form(display-id: DisplayId) {
         root.form-id = display-id;

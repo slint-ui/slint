@@ -21,10 +21,10 @@ pub(crate) struct Project {
     pub selected_display_id: ui::DisplayId,
 }
 
-fn default_personal_presets() -> Vec<ui::CanvasPreset> {
+fn default_personal_displays() -> Vec<ui::Display> {
     [("Desktop", 1280, 720, false), ("Mobile", 390, 844, true), ("Tablet", 768, 1024, true)]
         .into_iter()
-        .map(|(name, width, height, rotatable)| ui::CanvasPreset {
+        .map(|(name, width, height, rotatable)| ui::Display {
             name: name.into(),
             width,
             height,
@@ -37,7 +37,7 @@ fn default_personal_presets() -> Vec<ui::CanvasPreset> {
 #[serde(try_from = "VisualEditorSettingsSerde", into = "VisualEditorSettingsSerde")]
 pub(crate) struct VisualEditorSettings {
     recent_projects: Vec<Project>,
-    pub(crate) personal_canvas_presets: Vec<ui::CanvasPreset>,
+    pub(crate) personal_displays: Vec<ui::Display>,
     pub(crate) elements_pane_height: Option<i32>,
     pub(crate) outline_pane_height: Option<i32>,
     pub(crate) left_pane_width: Option<i32>,
@@ -48,7 +48,7 @@ impl Default for VisualEditorSettings {
     fn default() -> Self {
         Self {
             recent_projects: Vec::new(),
-            personal_canvas_presets: default_personal_presets(),
+            personal_displays: default_personal_displays(),
             elements_pane_height: None,
             outline_pane_height: None,
             left_pane_width: None,
@@ -213,8 +213,8 @@ impl Project {
 #[serde(deny_unknown_fields)]
 struct VisualEditorSettingsSerde {
     version: u32,
-    #[serde(default)]
-    personal_canvas_presets: Vec<ui::CanvasPreset>,
+    #[serde(default, rename = "personal_canvas_presets")]
+    personal_displays: Vec<ui::Display>,
     #[serde(default)]
     recent_projects: Vec<Project>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -242,10 +242,10 @@ impl TryFrom<VisualEditorSettingsSerde> for VisualEditorSettings {
         recent_projects.truncate(MAX_RECENT_PROJECTS);
         Ok(Self {
             recent_projects,
-            personal_canvas_presets: if settings.personal_canvas_presets.is_empty() {
-                default_personal_presets()
+            personal_displays: if settings.personal_displays.is_empty() {
+                default_personal_displays()
             } else {
-                settings.personal_canvas_presets
+                settings.personal_displays
             },
             elements_pane_height: positive_size(settings.elements_pane_height),
             outline_pane_height: positive_size(settings.outline_pane_height),
@@ -259,7 +259,7 @@ impl From<VisualEditorSettings> for VisualEditorSettingsSerde {
     fn from(value: VisualEditorSettings) -> Self {
         let VisualEditorSettings {
             recent_projects,
-            personal_canvas_presets,
+            personal_displays,
             elements_pane_height,
             outline_pane_height,
             left_pane_width,
@@ -268,7 +268,7 @@ impl From<VisualEditorSettings> for VisualEditorSettingsSerde {
         Self {
             version: VisualEditorSettings::CURRENT_VERSION,
             recent_projects,
-            personal_canvas_presets,
+            personal_displays,
             elements_pane_height: positive_size(elements_pane_height),
             outline_pane_height: positive_size(outline_pane_height),
             left_pane_width: positive_size(left_pane_width),
@@ -303,7 +303,7 @@ mod tests {
                 Url::parse("file:///project/main.slint").unwrap(),
                 "MainWindow",
             )],
-            personal_canvas_presets: default_personal_presets(),
+            personal_displays: default_personal_displays(),
             elements_pane_height: None,
             outline_pane_height: None,
             left_pane_width: None,
@@ -329,7 +329,7 @@ mod tests {
     fn pane_heights_round_trip_and_non_positive_values_are_unset() {
         let settings = VisualEditorSettings {
             recent_projects: Vec::new(),
-            personal_canvas_presets: default_personal_presets(),
+            personal_displays: default_personal_displays(),
             elements_pane_height: Some(320),
             outline_pane_height: Some(240),
             left_pane_width: Some(400),
@@ -498,7 +498,7 @@ mod tests {
                     "Missing",
                 ),
             ],
-            personal_canvas_presets: default_personal_presets(),
+            personal_displays: default_personal_displays(),
             elements_pane_height: None,
             outline_pane_height: None,
             left_pane_width: None,

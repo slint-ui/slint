@@ -3,11 +3,11 @@
 
 use super::{PREVIEW_STATE, project_file, ui};
 use slint::{ComponentHandle, Model};
-use ui::{CanvasPreset, DisplayId, Displays};
+use ui::{Display, DisplayId, Displays};
 
 enum Change {
-    Add(CanvasPreset),
-    Update(i32, CanvasPreset),
+    Add(Display),
+    Update(i32, Display),
     Delete(i32),
 }
 
@@ -22,48 +22,47 @@ pub(super) fn after_delete(id: DisplayId, removed: DisplayId) -> DisplayId {
 }
 
 pub(super) fn setup(editor: &ui::EditorUi) {
-    let displays = editor.global::<Displays>();
-    displays.on_add_project_canvas_preset(|preset| change(false, Change::Add(preset)));
-    displays.on_add_personal_canvas_preset(|preset| change(true, Change::Add(preset)));
-    displays.on_update_canvas_preset(|id, preset| {
-        change(id.personal, Change::Update(id.index, preset))
-    });
-    displays.on_delete_canvas_preset(|id| change(id.personal, Change::Delete(id.index)));
-    displays.on_select_canvas_preset(|id| {
+    let display_api = editor.global::<Displays>();
+    display_api.on_add_project_display(|display| change(false, Change::Add(display)));
+    display_api.on_add_personal_display(|display| change(true, Change::Add(display)));
+    display_api
+        .on_update_display(|id, display| change(id.personal, Change::Update(id.index, display)));
+    display_api.on_delete_display(|id| change(id.personal, Change::Delete(id.index)));
+    display_api.on_select_display(|id| {
         if let Some(editor) = PREVIEW_STATE
             .with_borrow(|state| state.editor_ui.as_ref().map(ComponentHandle::clone_strong))
         {
-            let displays = editor.global::<Displays>();
-            let selected = resolve(&displays, id);
-            displays.set_selected_display_id(selected);
+            let display_api = editor.global::<Displays>();
+            let selected = resolve(&display_api, id);
+            display_api.set_selected_display_id(selected);
             remember(selected, false);
         }
     });
 }
 
-fn resolve(displays: &Displays, id: DisplayId) -> DisplayId {
-    if displays.invoke_presets(id.personal).row_data(id.index as usize).is_some() {
+fn resolve(display_api: &Displays, id: DisplayId) -> DisplayId {
+    if display_api.invoke_displays(id.personal).row_data(id.index as usize).is_some() {
         return id;
     }
     for personal in [false, true] {
-        if displays.invoke_presets(personal).row_count() > 0 {
+        if display_api.invoke_displays(personal).row_count() > 0 {
             return DisplayId { personal, index: 0 };
         }
     }
     DisplayId::default()
 }
 
-pub(super) fn publish(displays: &Displays, personal: bool, presets: Vec<CanvasPreset>) {
-    if !displays.invoke_presets(personal).iter().eq(presets.iter().cloned()) {
-        let rows = std::rc::Rc::new(slint::VecModel::from(presets)).into();
+pub(super) fn publish(display_api: &Displays, personal: bool, displays: Vec<Display>) {
+    if !display_api.invoke_displays(personal).iter().eq(displays.iter().cloned()) {
+        let rows = std::rc::Rc::new(slint::VecModel::from(displays)).into();
         if personal {
-            displays.set_personal_canvas_presets(rows);
+            display_api.set_personal_displays(rows);
         } else {
-            displays.set_project_canvas_presets(rows);
+            display_api.set_project_displays(rows);
         }
     }
     let preferred = PREVIEW_STATE.with_borrow(|state| state.requested_display);
-    displays.set_selected_display_id(resolve(displays, preferred));
+    display_api.set_selected_display_id(resolve(display_api, preferred));
 }
 
 pub(super) fn restore_selection() {
@@ -79,13 +78,10 @@ pub(super) fn restore_selection() {
 
 pub(super) fn load_settings() {
     restore_selection();
-    if let Some((editor, presets)) = PREVIEW_STATE.with_borrow(|state| {
-        Some((
-            state.editor_ui.as_ref()?.clone_strong(),
-            state.settings.personal_canvas_presets.clone(),
-        ))
+    if let Some((editor, displays)) = PREVIEW_STATE.with_borrow(|state| {
+        Some((state.editor_ui.as_ref()?.clone_strong(), state.settings.personal_displays.clone()))
     }) {
-        publish(&editor.global::<Displays>(), true, presets);
+        publish(&editor.global::<Displays>(), true, displays);
     }
 }
 
@@ -110,28 +106,28 @@ fn change(personal: bool, change: Change) -> bool {
     }) else {
         return false;
     };
-    let displays = editor.global::<Displays>();
-    let mut presets: Vec<_> = displays.invoke_presets(personal).iter().collect();
+    let display_api = editor.global::<Displays>();
+    let mut displays: Vec<_> = display_api.invoke_displays(personal).iter().collect();
     match change {
-        Change::Add(preset) | Change::Update(_, preset)
-            if preset.name.is_empty() || preset.width <= 0 || preset.height <= 0 =>
+        Change::Add(display) | Change::Update(_, display)
+            if display.name.is_empty() || display.width <= 0 || display.height <= 0 =>
         {
             return false;
         }
-        Change::Add(preset) => {
-            selected = DisplayId { personal, index: presets.len() as i32 };
-            presets.push(preset);
+        Change::Add(display) => {
+            selected = DisplayId { personal, index: displays.len() as i32 };
+            displays.push(display);
         }
-        Change::Update(index, preset) => {
-            let Some(row) = presets.get_mut(index as usize) else { return false };
-            *row = preset;
+        Change::Update(index, display) => {
+            let Some(row) = displays.get_mut(index as usize) else { return false };
+            *row = display;
         }
         Change::Delete(index) => {
             let removed = DisplayId { personal, index };
-            if !displays.invoke_can_delete_canvas_preset(removed) {
+            if !display_api.invoke_can_delete_display(removed) {
                 return false;
             }
-            presets.remove(index as usize);
+            displays.remove(index as usize);
             selected = after_delete(selected, removed);
             if personal {
                 PREVIEW_STATE
@@ -140,12 +136,11 @@ fn change(personal: bool, change: Change) -> bool {
         }
     }
     if personal {
-        PREVIEW_STATE
-            .with_borrow_mut(|state| state.settings.personal_canvas_presets = presets.clone());
+        PREVIEW_STATE.with_borrow_mut(|state| state.settings.personal_displays = displays.clone());
         remember(selected, true);
-        publish(&displays, true, presets);
+        publish(&display_api, true, displays);
     } else {
-        if let Err(error) = project_file::update(&presets) {
+        if let Err(error) = project_file::update(&displays) {
             tracing::warn!("Cannot update project displays: {error}");
             return false;
         }
