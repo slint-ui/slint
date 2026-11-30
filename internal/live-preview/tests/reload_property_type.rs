@@ -8,7 +8,7 @@ mod harness;
 
 use i_slint_core::SharedString;
 use i_slint_live_preview::live_component::Value;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 const COMPATIBLE: &str = r#"
@@ -38,7 +38,11 @@ fn rust_writes_survive_an_incompatible_reload() {
     let directory = harness::TestDir::new("property-type");
     let file = directory.write("app.slint", COMPATIBLE);
     let component = harness::start(&file);
-    component.borrow_mut().set_error_hook(|error| eprintln!("Warning: Live preview: {error}"));
+    let warnings = Rc::new(RefCell::new(Vec::new()));
+    component.borrow_mut().set_error_hook({
+        let warnings = warnings.clone();
+        move |warning| warnings.borrow_mut().push(warning)
+    });
     for name in ["Directory.current", "Directory.description"] {
         component.borrow().set_rust_property(name, Value::String("before reload".into()));
     }
@@ -53,8 +57,10 @@ fn rust_writes_survive_an_incompatible_reload() {
                 component.get_rust_property(name, SharedString::try_from, SharedString::default)
             };
             reloads.set(reloads.get() + 1);
-            if reloads.get() == 1 {
-                assert_eq!(read("Directory.current"), "before reload");
+            if reloads.get() != 2 {
+                let cached_title =
+                    if reloads.get() == 1 { "before reload" } else { "during reload" };
+                assert_eq!(read("Directory.current"), cached_title);
                 assert_eq!(read("Directory.description"), "read from Slint");
                 assert_eq!(read("label"), "");
                 component
@@ -64,7 +70,20 @@ fn rust_writes_survive_an_incompatible_reload() {
                     instance.get_global_property("Directory", "current").unwrap(),
                     Value::EnumerationValue("Location".into(), "home".into()),
                 );
-                std::fs::write(&file, COMPATIBLE).unwrap();
+                let warnings = warnings.take();
+                let properties = ["Directory.current", "Directory.description", "label"];
+                assert_eq!(warnings.len(), properties.len(), "{warnings:?}");
+                for property in properties {
+                    assert!(
+                        warnings.iter().any(|warning| warning.contains(&format!("'{property}'"))),
+                        "Missing warning for {property}: {warnings:?}"
+                    );
+                }
+                if reloads.get() == 1 {
+                    std::fs::write(&file, COMPATIBLE).unwrap();
+                } else {
+                    i_slint_core::api::quit_event_loop().unwrap();
+                }
             } else {
                 assert_eq!(
                     instance.get_property("label").unwrap(),
@@ -72,7 +91,7 @@ fn rust_writes_survive_an_incompatible_reload() {
                 );
                 instance.invoke("update-title", &[]).unwrap();
                 assert_eq!(read("Directory.current"), "set in Slint");
-                i_slint_core::api::quit_event_loop().unwrap();
+                std::fs::write(&file, INCOMPATIBLE).unwrap();
             }
         }
     });
@@ -80,5 +99,5 @@ fn rust_writes_survive_an_incompatible_reload() {
     harness::watchdog();
     std::fs::write(&file, INCOMPATIBLE).unwrap();
     slint_interpreter::run_event_loop().unwrap();
-    assert_eq!(reloads.get(), 2);
+    assert_eq!(reloads.get(), 3);
 }
