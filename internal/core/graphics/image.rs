@@ -384,8 +384,8 @@ impl PartialEq for SharedImageBuffer {
     }
 }
 
-use i_slint_common::pre_rendered::{premultiply, unpremultiply};
 pub use i_slint_common::pre_rendered::{StaticTexture, TexturePixelFormat};
+use i_slint_common::pre_rendered::{premultiply, unpremultiply};
 
 /// cbindgen:ignore
 pub type StaticTextures<S = StaticStorage> = i_slint_common::pre_rendered::StaticTextures<S>;
@@ -420,9 +420,9 @@ fn textures_to_buffer(size: IntSize, data: &[u8], textures: &[StaticTexture]) ->
                     let pm = |c: u8| (c as u16 * p[3] as u16 / 255) as u8;
                     Rgba8Pixel::new(pm(p[0]), pm(p[1]), pm(p[2]), p[3])
                 }),
-                TexturePixelFormat::Bgra => fill(slice, source, |&[b, g, r, a]: &[u8; 4]| {
-                    premultiply([r, g, b, a]).into()
-                }),
+                TexturePixelFormat::Bgra => {
+                    fill(slice, source, |&[b, g, r, a]: &[u8; 4]| premultiply([r, g, b, a]).into())
+                }
                 TexturePixelFormat::AlphaMap => {
                     let [a, r, g, b] = t.color.to_be_bytes().map(u32::from);
                     fill(slice, source, |p: &[u8; 1]| {
@@ -2230,7 +2230,6 @@ mod tests {
         // ...but never shrinks an image that's already larger.
         assert_eq!(magnified_render_size(size(3000, 100), 4.), size(3000, 100));
     }
-
 
     #[cfg(feature = "image-pixel-format-rgb565")]
     #[test]

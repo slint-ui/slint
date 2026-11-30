@@ -87,7 +87,8 @@ public:
         default:
             return false;
         }
-        // The DMA reads images in flash only when CONFIG_SPIRAM_XIP_FROM_PSRAM copies them to PSRAM.
+        // The DMA reads images in flash only when CONFIG_SPIRAM_XIP_FROM_PSRAM copies them to
+        // PSRAM.
         if (alpha_map != (texture.colorize.alpha() != 0) || texture.rotation != 0
             || texture.has_tiling || texture.dst_width != texture.width
             || texture.dst_height != texture.height
@@ -104,10 +105,9 @@ public:
                        .pic_h = uint32_t(num_lines()),
                        .blend_cm = PPA_BLEND_COLOR_MODE_RGB565 },
             .in_fg = { .buffer = texture.image_data,
-                       .pic_w = uint32_t(
-                               texture.byte_stride
-                               / slint::cbindgen_private::slint_texture_pixel_format_bpp(
-                                       texture.pixel_format)),
+                       .pic_w = uint32_t(texture.byte_stride
+                                         / slint::cbindgen_private::slint_texture_pixel_format_bpp(
+                                                 texture.pixel_format)),
                        .pic_h = texture.height,
                        .blend_cm = color_mode },
             .out = { .blend_cm = PPA_BLEND_COLOR_MODE_RGB565 },
