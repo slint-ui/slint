@@ -202,7 +202,6 @@ tests:
  - 'tests/{cases,helper_components,driver}/**'
  - 'tests/Cargo.{toml,lock}'
  - 'internal/backends/testing/**'
- - 'tools/editor/controls/**'
  - 'tools/headless/**'
 
 # The other members of the tests/ workspace, which only the integration tests build.

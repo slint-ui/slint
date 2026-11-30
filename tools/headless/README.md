@@ -2,6 +2,7 @@
 
 Import behavior components and slot surfaces from [`headless.slint`](headless.slint) when supplying your own visuals.
 These controls require experimental Slint features for interfaces and typed slots.
+See the [Basic Controls guide](BASIC.md) for the styled controls used in the gallery.
 
 ## Custom Visuals
 
@@ -33,7 +34,7 @@ export component App inherits Window {
 
 Replace default visuals in inherited untyped slots with `<<`.
 Use the `content` slot to arrange custom visuals in ButtonBase, CheckBoxBase, and SwitchBase.
-The [API reference](../editor/controls/API.md) lists each base's slots and required geometry inputs.
+The [API reference](API.md) lists each base's slots and required geometry inputs.
 
 ## Gallery
 

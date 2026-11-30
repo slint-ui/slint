@@ -1,7 +1,7 @@
 # Basic Controls
 
-Import styled controls, styles, and theme types from `src/basic.slint`.
-See the [headless controls guide](../../headless/README.md) for custom visuals and the reusable controls gallery.
+Import styled controls, styles, and theme types from `basic.slint`.
+See the [headless controls guide](README.md) for custom visuals and the reusable controls gallery.
 These controls require experimental Slint features for interfaces and typed slots.
 Example import paths below are relative to this directory.
 See the [API reference](API.md) for each control's inputs, outputs, callbacks, functions, slots, and style fields.
@@ -9,7 +9,7 @@ See the [API reference](API.md) for each control's inputs, outputs, callbacks, f
 ## Get Started
 
 ```slint
-import { Button, ButtonStyles } from "src/basic.slint";
+import { Button, ButtonStyles } from "basic.slint";
 
 export component App inherits Window {
     Button {
@@ -37,7 +37,7 @@ Controls use `BasicPalettes.light` by default.
 Select a palette through one `BasicThemeProvider` inside the root window:
 
 ```slint
-import { BasicPalettes, BasicThemeProvider, Button } from "src/basic.slint";
+import { BasicPalettes, BasicThemeProvider, Button } from "basic.slint";
 
 export component App inherits Window {
     in-out property <bool> dark-mode;
@@ -78,7 +78,7 @@ See [Style Struct Fields](API.md#style-struct-fields) for the states and colors 
 Set dimensions, padding, fonts, borders, and focus geometry directly:
 
 ```slint
-import { Button } from "src/basic.slint";
+import { Button } from "basic.slint";
 
 export component App inherits Window {
     Button {
@@ -101,7 +101,7 @@ See the [API reference](API.md) for each control's geometry inputs and defaults.
 Use an application component to share defaults across instances without changing other controls:
 
 ```slint
-import { Switch } from "src/basic.slint";
+import { Switch } from "basic.slint";
 
 component AppSwitch inherits Switch {
     checked-color: #0f766e;
@@ -126,7 +126,7 @@ Individual instances can override these defaults.
 For content around a styled text field, fill LineEdit's `leading` and `trailing` slots:
 
 ```slint
-import { LineEdit } from "src/basic.slint";
+import { LineEdit } from "basic.slint";
 
 export component App inherits Window {
     LineEdit {
@@ -138,7 +138,7 @@ export component App inherits Window {
 }
 ```
 
-To expose these slots on a derived component, forward them as shown in [`PreviewLineEdit`](../../headless/examples/preview_controls.slint).
+To expose these slots on a derived component, forward them as shown in [`PreviewLineEdit`](examples/preview_controls.slint).
 
 For password fields, set `input-type: password` and bind a reveal action to `password-revealed`.
 Use an action that preserves input focus; revealing resets when the field loses focus.
@@ -148,6 +148,6 @@ These interfaces define the shared compatibility contract, not the full API of e
 Headless bases can expose additional properties, callbacks, and functions for interaction and styling.
 For example, ComboBoxBase adds `highlighted-index` and the `highlighted` callback.
 These additions aren't requirements for other standard widget implementations.
-Import these directly from [`std-widget-interfaces.slint`](../../../internal/compiler/widgets/common/std-widget-interfaces.slint); the control entry points don't re-export them.
+Import these directly from [`std-widget-interfaces.slint`](../../internal/compiler/widgets/common/std-widget-interfaces.slint); the control entry points don't re-export them.
 Use these interfaces for typed slots accepting styled controls or custom implementations.
-Each `src/basic/<control>.slint` file defines the component, its style structs, and its presets.
+Each `basic/<control>.slint` file defines the component, its style structs, and its presets.
