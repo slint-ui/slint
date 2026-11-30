@@ -1,15 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-// cSpell: ignore Lanczos
-
 use crate::EmbedResourcesKind;
 use crate::diagnostics::BuildDiagnostics;
 use crate::embedded_resources::*;
 use crate::expression_tree::Expression;
 use crate::expression_types::ImageReference;
-use crate::expression_types::Unit;
-use crate::namedreference::NamedReference;
 use crate::object_tree::*;
 use crate::source_path::SourcePath;
 #[cfg(feature = "renderer-software")]
@@ -19,7 +15,6 @@ use image::GenericImageView;
 use smol_str::SmolStr;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
 use typed_index_collections::TiVec;
 use url::Url;
 
@@ -74,15 +69,9 @@ pub async fn embed_images(
         urls
     };
 
-    #[cfg(feature = "renderer-software")]
-    let at_drawn_size =
-        embed_files == EmbedResourcesKind::EmbedTextures && resource_url_mapper.is_none();
-    #[cfg(not(feature = "renderer-software"))]
-    let at_drawn_size = false;
-
     // Use URLs (sync!):
-    let mut embed_in = |elem: &ElementRc, drawn_size: Option<(u32, u32)>| {
-        visit_element_expressions(elem, |e, binding, _| {
+    for component in &all_components {
+        visit_all_expressions(component, |e, _| {
             embed_images_from_expression(
                 e,
                 &mapped_urls,
@@ -90,44 +79,17 @@ pub async fn embed_images(
                 &mut resource_ids,
                 embed_files,
                 scale_factor,
-                drawn_size.filter(|_| binding == Some("source")),
                 diag,
                 font_collection,
             )
-        })
-    };
-    for component in &all_components {
-        // A transform magnifies the image, and the renderer rasterizes an SVG at the magnified size.
-        recurse_elem_including_sub_components_no_borrow(
-            component,
-            &false,
-            &mut |elem, transformed| {
-                let transformed = *transformed
-                    || elem.borrow().builtin_type().is_some_and(|b| b.name == "Transform");
-                let drawn_size = (at_drawn_size && !transformed)
-                    .then(|| drawn_size_of_image(elem, scale_factor))
-                    .flatten();
-                embed_in(elem, drawn_size);
-                // Elements optimized out of the tree, such as a `Rectangle` that draws nothing,
-                // keep their bindings, and other elements can still read an image from them.
-                // Each component's list is visited once, at its root.
-                let component = elem.borrow().enclosing_component.upgrade().unwrap();
-                if Rc::ptr_eq(&component.root_element, elem) {
-                    for optimized in component.optimized_elements.borrow().iter() {
-                        embed_in(&optimized.element, None);
-                    }
-                }
-                transformed
-            },
-        );
+        });
     }
 }
 
 /// The resources already embedded, so that each is embedded once.
 #[derive(Default)]
 struct ResourceIds {
-    /// The size in physical pixels of an image that is embedded at the size it's drawn at.
-    by_path: HashMap<(SourcePath, Option<(u32, u32)>), EmbeddedResourcesIdx>,
+    by_path: HashMap<SourcePath, EmbeddedResourcesIdx>,
     by_data_uri: HashMap<SmolStr, EmbeddedResourcesIdx>,
     #[cfg(feature = "renderer-software")]
     animated: std::collections::HashSet<EmbeddedResourcesIdx>,
@@ -178,11 +140,10 @@ fn embed_images_from_expression(
     resource_ids: &mut ResourceIds,
     embed_files: EmbedResourcesKind,
     scale_factor: f32,
-    drawn_size: Option<(u32, u32)>,
     diag: &mut BuildDiagnostics,
     font_collection: Option<&SharedFontCollection>,
 ) {
-    if let Expression::ImageReference { resource_ref, source_location, nine_slice } = e {
+    if let Expression::ImageReference { resource_ref, source_location, nine_slice: _ } = e {
         // Apply the resource mapper. A Source may be replaced with the mapped
         // URL (e.g. a `data:` URL), so re-classify the reference.
         if !urls.is_empty()
@@ -231,7 +192,6 @@ fn embed_images_from_expression(
                         embed_files,
                         path,
                         scale_factor,
-                        drawn_size.filter(|_| nine_slice.is_none()),
                         diag,
                         source_location,
                         font_collection,
@@ -255,46 +215,10 @@ fn embed_images_from_expression(
             resource_ids,
             embed_files,
             scale_factor,
-            None,
             diag,
             font_collection,
         )
     });
-}
-
-/// The size in physical pixels that an `Image` with a constant size draws its source stretched to,
-/// when no property that changes how it's drawn is set.
-fn drawn_size_of_image(elem: &ElementRc, scale_factor: f32) -> Option<(u32, u32)> {
-    let element = elem.borrow();
-    let image = element.builtin_type().filter(|b| b.prerenderable)?;
-    if std::iter::successors(Some(&image.native_class), |class| class.parent.as_ref())
-        .flat_map(|class| class.properties.iter())
-        .any(|(name, info)| {
-            info.blocks_prebake && element.binding_cell_including_synthetic(name).is_some()
-        })
-    {
-        return None;
-    }
-    let length = |name: &'static str| {
-        if !NamedReference::new(elem, SmolStr::new_static(name)).is_constant() {
-            return None;
-        }
-        match &element.binding_cell_including_synthetic(name)?.borrow().expression {
-            Expression::NumberLiteral(value, Unit::Px) if *value > 0. => Some(*value),
-            _ => None,
-        }
-    };
-    let physical = |logical: f64| (logical * scale_factor as f64).round().max(1.) as u32;
-    Some((physical(length("width")?), physical(length("height")?)))
-}
-
-/// The size to embed an image at, which is its drawn size if that's smaller than the image.
-#[cfg(feature = "renderer-software")]
-fn shrink_to(drawn_size: Option<(u32, u32)>, natural: (u32, u32)) -> (u32, u32) {
-    match drawn_size {
-        Some((width, height)) if width <= natural.0 && height <= natural.1 => (width, height),
-        _ => natural,
-    }
 }
 
 fn embed_image(
@@ -303,14 +227,13 @@ fn embed_image(
     embed_files: EmbedResourcesKind,
     path: &SourcePath,
     _scale_factor: f32,
-    _drawn_size: Option<(u32, u32)>,
     diag: &mut BuildDiagnostics,
     source_location: &Option<crate::diagnostics::SourceLocation>,
     _font_collection: Option<&SharedFontCollection>,
 ) -> ImageReference {
     let extension = || path.extension().unwrap_or_default().to_string();
 
-    if let Some(&resource_id) = resource_ids.by_path.get(&(path.clone(), _drawn_size)) {
+    if let Some(&resource_id) = resource_ids.by_path.get(path) {
         #[cfg(feature = "renderer-software")]
         resource_ids.warn_if_animated(resource_id, diag, source_location);
         return match global_embedded_resources.borrow()[resource_id].kind {
@@ -329,7 +252,7 @@ fn embed_image(
     let mut resources = global_embedded_resources.borrow_mut();
     let mut push = |kind| {
         let id = resources.push_and_get_key(EmbeddedResources { path: Some(path.clone()), kind });
-        resource_ids.by_path.insert((path.clone(), _drawn_size), id);
+        resource_ids.by_path.insert(path.clone(), id);
         id
     };
 
@@ -367,14 +290,8 @@ fn embed_image(
     #[cfg(feature = "renderer-software")]
     if embed_files == EmbedResourcesKind::EmbedTextures {
         let loaded = _file.read().map_err(image::ImageError::IoError).and_then(|data| {
-            load_image_from_bytes(
-                &data,
-                _file.extension(),
-                _scale_factor,
-                _drawn_size,
-                _font_collection,
-            )
-            .map(|loaded| (loaded, is_animated(&data)))
+            load_image_from_bytes(&data, _file.extension(), _scale_factor, _font_collection)
+                .map(|loaded| (loaded, is_animated(&data)))
         });
         return match loaded {
             Ok(((img, source_format, original_size), animated)) => {
@@ -549,9 +466,16 @@ fn convert_image(
         | (SourceFormat::Rgba, TexturePixelFormat::Rgba) => {
             i.pixels().flat_map(|(_, _, p)| IntoIterator::into_iter(p.0)).collect()
         }
-        (SourceFormat::Rgba, TexturePixelFormat::RgbaPremultiplied) => {
-            i.pixels().flat_map(|(_, _, p)| premultiply(p)).collect()
-        }
+        (SourceFormat::Rgba, TexturePixelFormat::RgbaPremultiplied) => i
+            .pixels()
+            .flat_map(|(_, _, p)| {
+                let a = p.0[3] as u32;
+                IntoIterator::into_iter(p.0)
+                    .take(3)
+                    .map(move |x| (x as u32 * a / 255) as u8)
+                    .chain(std::iter::once(a as u8))
+            })
+            .collect(),
         (SourceFormat::RgbaPremultiplied, TexturePixelFormat::Rgba) => i
             .pixels()
             .flat_map(|(_, _, p)| {
@@ -565,13 +489,6 @@ fn convert_image(
         (_, TexturePixelFormat::AlphaMap) => i.pixels().map(|(_, _, p)| p[3]).collect(),
         (_, format) => unreachable!("the compiler doesn't produce {format:?} textures"),
     }
-}
-
-#[cfg(feature = "renderer-software")]
-fn premultiply(pixel: image::Rgba<u8>) -> [u8; 4] {
-    let [r, g, b, a] = pixel.0;
-    let scale = |channel: u8| (channel as u32 * a as u32 / 255) as u8;
-    [scale(r), scale(g), scale(b), a]
 }
 
 #[cfg(feature = "renderer-software")]
@@ -610,7 +527,6 @@ fn load_image_from_bytes(
     data: &[u8],
     extension: Option<&str>,
     scale_factor: f32,
-    drawn_size: Option<(u32, u32)>,
     font_collection: Option<&SharedFontCollection>,
 ) -> image::ImageResult<(image::RgbaImage, SourceFormat, IntSize)> {
     use resvg::{tiny_skia, usvg};
@@ -628,17 +544,8 @@ fn load_image_from_bytes(
         };
 
         let original_size = tree.size();
-        let natural = (
-            (original_size.width() * scale_factor) as u32,
-            (original_size.height() * scale_factor) as u32,
-        );
-        let (width, height) = shrink_to(drawn_size, natural);
-        let (scale_x, scale_y) = match drawn_size {
-            Some(_) => {
-                (width as f32 / original_size.width(), height as f32 / original_size.height())
-            }
-            None => (scale_factor, scale_factor),
-        };
+        let width = (original_size.width() * scale_factor) as u32;
+        let height = (original_size.height() * scale_factor) as u32;
 
         let mut buffer = vec![0u8; width as usize * height as usize * 4];
 
@@ -652,7 +559,11 @@ fn load_image_from_bytes(
             tiny_skia::PixmapMut::from_bytes(buffer.as_mut_slice(), width, height)
                 .ok_or_else(size_error)?;
 
-        resvg::render(&tree, tiny_skia::Transform::from_scale(scale_x, scale_y), &mut skia_buffer);
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(scale_factor, scale_factor),
+            &mut skia_buffer,
+        );
 
         return image::RgbaImage::from_raw(width, height, buffer).ok_or_else(size_error).map(
             |img| {
@@ -667,26 +578,6 @@ fn load_image_from_bytes(
 
     image::load_from_memory(data).map(|mut image| {
         let (original_width, original_height) = image.dimensions();
-
-        let (width, height) = shrink_to(drawn_size, (original_width, original_height));
-        if drawn_size.is_some() && (width, height) != (original_width, original_height) {
-            // Resize premultiplied, so that the color of transparent pixels doesn't bleed in.
-            let mut rgba = image.to_rgba8();
-            for pixel in rgba.pixels_mut() {
-                pixel.0 = premultiply(*pixel);
-            }
-            let resized = image::imageops::resize(
-                &rgba,
-                width,
-                height,
-                image::imageops::FilterType::Lanczos3,
-            );
-            return (
-                resized,
-                SourceFormat::RgbaPremultiplied,
-                IntSize::new(original_width, original_height),
-            );
-        }
 
         if scale_factor < 1.0 {
             image = image.resize_exact(
@@ -786,7 +677,6 @@ fn embed_data_uri(
             &decoded_data,
             Some(&extension),
             _scale_factor,
-            None,
             _font_collection,
         )
         .map(|loaded| (loaded, is_animated(&decoded_data)))
