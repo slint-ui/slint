@@ -155,12 +155,12 @@ jobs:
               Read that file first.
               An item in an `i-slint-*` crate is public API only when a public crate re-exports it, so check the re-export.
             - `breaking_change`: true if existing code using the public API would stop compiling or behave differently.
-            - `complexity`: how much review effort and risk the change carries.
-              - `trivial`: typo, docs, a version bump, or a small, obviously correct fix. Minutes to review.
-              - `moderate`: a contained change in one area, the normal case.
+            - `complexity`: how likely the change is to break something, not how many lines or areas it touches.
+              - `trivial`: typo, docs, a version bump, or an obviously correct fix.
+              - `moderate`: a change with limited risk of regressions, the normal case.
               - `high`: public API, compiler passes or code generation, the property system, `unsafe`,
-                `api/slint-sc`, several areas at once, or a large refactor. Needs the area maintainer.
-            - `complexity_reason`: one plain sentence saying why.
+                `api/slint-sc`, or any change likely to cause regressions that are hard to spot. Needs the area maintainer.
+            - `complexity_reason`: one plain sentence saying why the change carries that risk.
             - `new_api`: declarations, without bodies, of the public API the PR adds or changes. Leave out internal items.
               One fenced code block per language, such as `rust`, `cpp`, `ts`, `python`, or `slint`. Empty if none.
             - `ready`: true if the PR can be merged as it is. Nitpicks alone don't make it not ready.
@@ -229,7 +229,7 @@ jobs:
                 ...context.repo,
                 name: complexityLabel,
                 color: complexityColors[result.complexity],
-                description: 'Review effort and risk, estimated by the PR triage bot',
+                description: 'Risk of breaking something, estimated by the PR triage bot',
               });
             }
             const labels = [...areas, complexityLabel];
