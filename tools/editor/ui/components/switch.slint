@@ -1,19 +1,18 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Icons } from "../../icons/index.slint";
-import { SwitchBase } from "../../../controls/src/headless.slint";
+import { Icons } from "../icons/index.slint";
+import { SwitchBase } from "../../controls/src/headless.slint";
 
-import { Style, Colors, Metrics, Motion } from "../../style.slint";
-import { Diagnostics } from "../../diagnostics.slint";
+import { Style, Colors, Metrics, Motion } from "../style.slint";
 
-export component InspectorSwitch inherits SwitchBase {
-    enabled: Diagnostics.preview-editable;
+export component Switch inherits SwitchBase {
+    in property <bool> dimmed: !root.enabled;
     width: Metrics.control-medium;
     height: Metrics.icon-medium;
 
     content << Rectangle {
-        opacity: Diagnostics.preview-status-visible ? Metrics.disabled-opacity : 1;
+        opacity: root.dimmed ? Metrics.disabled-opacity : 1;
         background: Style.inspector-slider.track;
         border-color: root.hovered || root.pressed
             ? Style.inspector-slider.hover-border : Style.inspector-slider.track-border;
@@ -58,7 +57,7 @@ export component InspectorSwitch inherits SwitchBase {
                 colorize: root.checked ? Style.rotation-dial.dot : Colors.muted;
             }
         }
-        if !Diagnostics.preview-status-visible && root.focus-visible: switch-focus-ring := Rectangle {
+        if root.enabled && root.focus-visible: switch-focus-ring := Rectangle {
             x: -2px;
             y: -2px;
             width: parent.width + 4px;

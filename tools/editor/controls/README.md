@@ -26,9 +26,9 @@ Set geometry directly on the control and use `style` for state colors.
 Set `enabled: false` to disable interaction.
 Supply `accessible-label` for controls without a text label, including icon-only buttons, sliders, and combo boxes.
 
-Button, CheckBox, and Switch default both layout stretch factors to zero.
+Button and Switch default both layout stretch factors to zero.
 Set `horizontal-stretch` or `vertical-stretch` to one to fill extra space.
-They participate in Tab navigation and preserve the current input focus when clicked.
+Both participate in Tab navigation and preserve the current input focus when clicked.
 Set `focus-on-click: true` for click focus, or `focus-on-tab-navigation: false` for actions outside the Tab order.
 
 ## Application Theme
@@ -101,19 +101,19 @@ See the [API reference](API.md) for each control's geometry inputs and defaults.
 Use an application component to share defaults across instances without changing other controls:
 
 ```slint
-import { CheckBox } from "src/basic.slint";
+import { Switch } from "src/basic.slint";
 
-component AppCheckBox inherits CheckBox {
+component AppSwitch inherits Switch {
     checked-color: #0f766e;
-    indicator-size: 18px;
+    track-height: 18px;
     font-size: 13px;
     vertical-padding: 4px;
 }
 
 export component App inherits Window {
     VerticalLayout {
-        AppCheckBox { text: "Notifications"; }
-        AppCheckBox { text: "Autosave"; }
+        AppSwitch { text: "Notifications"; }
+        AppSwitch { text: "Autosave"; }
     }
 }
 ```
@@ -190,7 +190,7 @@ $env:SLINT_ENABLE_EXPERIMENTAL_FEATURES = "interfaces,shadowable,closures,named-
 .\target\debug\slint-viewer.exe --auto-reload tools/editor/controls/examples/controls.slint
 ```
 
-Each page provides size and disabled settings for previews, and the gallery supports light and dark palettes.
+Styled control pages provide size and disabled settings for previews, and the gallery supports light and dark palettes.
 Preview sizes are defined by gallery components in `examples/preview_controls.slint`; headless examples keep their custom dimensions.
 The Button page shows defaults, direct adjustments, reusable application defaults, and custom visuals through slots.
 Its customization examples keep their own dimensions independently of the preview size selector.

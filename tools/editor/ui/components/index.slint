@@ -8,6 +8,8 @@ import { ElementVisuals } from "element-presentation.slint";
 import { Project } from "../project.slint";
 import { Api, CanvasCorner, ElementKind } from "../api.slint";
 
+export { Switch } from "switch.slint";
+
 export global EditorAngles {
     public pure function rounded(value: angle) -> float {
         return EditorAngles.normalize((value / 1deg).round() * 1deg) / 1deg;
