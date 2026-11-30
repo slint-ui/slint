@@ -4,9 +4,7 @@
 import {
     Button,
     ButtonStyles,
-    CheckBox,
-    CheckBoxStyle,
-    CheckBoxStyles,
+    SwitchStyle,
     Switch,
     SwitchStyles,
     Slider,
@@ -15,23 +13,23 @@ import {
     ComboBoxStyles,
     BasicTheme,
 } from "../../../tools/editor/controls/src/basic.slint";
-export { CheckBoxStyles, BasicTheme }
+export { SwitchStyles, BasicTheme }
 global AppColors {
-    in-out property <brush> checkbox: #0f766e;
+    in-out property <brush> switch: #0f766e;
 }
 
-component AppCheckBox inherits CheckBox {
-    checked-color: AppColors.checkbox;
+component AppSwitch inherits Switch {
+    checked-color: AppColors.switch;
 }
 
 export component TestCase inherits Window {
     width: 600px;
     height: 220px;
-    in-out property <brush> custom-color <=> AppColors.checkbox;
+    in-out property <brush> custom-color <=> AppColors.switch;
     in-out property <brush> foreground-color: #ffffff;
     in-out property <bool> enabled: true;
     in-out property <bool> checked: true;
-    in-out property <CheckBoxStyle> checkbox-style: CheckBoxStyles.standard;
+    in-out property <SwitchStyle> switch-style: SwitchStyles.standard;
     out property <int> activations;
     out property <brush> switch-foreground: switch.foreground-color;
     out property <bool> test: first.checked-color == second.checked-color
@@ -43,7 +41,7 @@ export component TestCase inherits Window {
         && slider.handle-color == root.custom-color
         && combo.background-color == root.custom-color
         && combo.foreground-color == root.foreground-color
-        && first.style == root.checkbox-style
+        && first.style == root.switch-style
         && button.style == ButtonStyles.primary
         && switch.style == SwitchStyles.standard
         && slider.style == SliderStyles.standard
@@ -59,16 +57,16 @@ export component TestCase inherits Window {
 
     VerticalLayout {
         HorizontalLayout {
-            first := AppCheckBox {
-                style: root.checkbox-style;
+            first := AppSwitch {
+                style: root.switch-style;
                 text: "Shared one";
                 checked <=> root.checked;
                 enabled: root.enabled;
                 toggled => { root.activations += 1; }
             }
 
-            second := AppCheckBox {
-                style: root.checkbox-style;
+            second := AppSwitch {
+                style: root.switch-style;
                 text: "Shared two";
                 checked <=> root.checked;
                 enabled: root.enabled;
@@ -138,10 +136,10 @@ instance.invoke_activate_all();
 assert_eq!(instance.get_activations(), before);
 assert!(instance.get_test());
 
-let presets = instance.global::<CheckBoxStyles<'_>>();
+let presets = instance.global::<SwitchStyles<'_>>();
 let mut style = presets.get_standard();
-style.checked.disabled.indicator_color = brush(0x12, 0x34, 0x56);
-instance.set_checkbox_style(style);
+style.checked.disabled.track_color = brush(0x12, 0x34, 0x56);
+instance.set_switch_style(style);
 assert!(instance.get_test());
 instance.set_enabled(true);
 assert!(instance.get_test());

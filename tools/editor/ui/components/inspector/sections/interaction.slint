@@ -1,9 +1,10 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { Diagnostics } from "../../../diagnostics.slint";
 import { Properties } from "../../../properties.slint";
 
-import { InspectorPropertyRow, InspectorSection, InspectorSwitch } from "../index.slint";
+import { InspectorPropertyRow, InspectorSection, Switch } from "../index.slint";
 import { InspectorContext } from "context.slint";
 
 export component InspectorInteractionSection inherits InspectorSection {
@@ -21,7 +22,8 @@ export component InspectorInteractionSection inherits InspectorSection {
 
         label: @tr("Enabled");
 
-        toggle := InspectorSwitch {
+        toggle := Switch {
+            enabled: Diagnostics.preview-editable;
             accessible-label: @tr("Enabled");
             checked: root.value;
             toggled => {
@@ -39,7 +41,8 @@ export component InspectorInteractionSection inherits InspectorSection {
 
         label: @tr("Read-only");
 
-        read-only-toggle := InspectorSwitch {
+        read-only-toggle := Switch {
+            enabled: Diagnostics.preview-editable;
             accessible-label: @tr("Read-only");
             checked: root.read-only;
             toggled => {
@@ -57,7 +60,8 @@ export component InspectorInteractionSection inherits InspectorSection {
 
         label: @tr("Checkable");
 
-        checkable-toggle := InspectorSwitch {
+        checkable-toggle := Switch {
+            enabled: Diagnostics.preview-editable;
             accessible-label: @tr("Checkable");
             checked: root.checkable;
             toggled => {
@@ -75,7 +79,8 @@ export component InspectorInteractionSection inherits InspectorSection {
 
         label: @tr("Mouse Drag Pan");
 
-        mouse-drag-pan-toggle := InspectorSwitch {
+        mouse-drag-pan-toggle := Switch {
+            enabled: Diagnostics.preview-editable;
             accessible-label: @tr("Mouse Drag Pan");
             checked: root.mouse-drag-pan;
             toggled => {

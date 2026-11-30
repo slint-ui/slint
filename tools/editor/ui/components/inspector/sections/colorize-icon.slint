@@ -1,8 +1,9 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { Diagnostics } from "../../../diagnostics.slint";
 import { Properties } from "../../../properties.slint";
-import { InspectorPropertyRow, InspectorSection, InspectorSwitch } from "../index.slint";
+import { InspectorPropertyRow, InspectorSection, Switch } from "../index.slint";
 import { InspectorContext } from "context.slint";
 
 export component InspectorColorizeIconSection inherits InspectorSection {
@@ -14,7 +15,8 @@ export component InspectorColorizeIconSection inherits InspectorSection {
     InspectorPropertyRow {
         label: @tr("Colorize Icon");
 
-        toggle := InspectorSwitch {
+        toggle := Switch {
+            enabled: Diagnostics.preview-editable;
             accessible-label: @tr("Colorize Icon");
             checked: root.value;
             toggled => {
