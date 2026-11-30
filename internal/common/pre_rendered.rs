@@ -31,6 +31,9 @@ pub enum TexturePixelFormat {
     /// and i8::MAX corresponds to 3 pixels inside the shape.
     /// The array must be width * height +1 bytes long. (the extra bit is read but never used)
     SignedDistanceField,
+    /// Blue, green, red, alpha. 32bits.
+    /// The order in which 2D accelerators, such as the ESP32-P4's PPA, read 32-bit ARGB pixels.
+    Bgra,
     /// Grayscale. 8bits. Each pixel is a luminance value rendered as (v, v, v, 255).
     ///
     /// This variant is only available with the `image-pixel-format-gray8` feature.
@@ -52,6 +55,7 @@ impl TexturePixelFormat {
             TexturePixelFormat::RgbaPremultiplied => 4,
             TexturePixelFormat::AlphaMap => 1,
             TexturePixelFormat::SignedDistanceField => 1,
+            TexturePixelFormat::Bgra => 4,
             #[cfg(feature = "image-pixel-format-gray8")]
             TexturePixelFormat::Gray8 => 1,
             #[cfg(feature = "image-pixel-format-rgb565")]

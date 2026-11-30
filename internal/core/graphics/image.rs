@@ -419,6 +419,10 @@ fn textures_to_buffer(size: IntSize, data: &[u8], textures: &[StaticTexture]) ->
                     let pm = |c: u8| (c as u16 * p[3] as u16 / 255) as u8;
                     Rgba8Pixel::new(pm(p[0]), pm(p[1]), pm(p[2]), p[3])
                 }),
+                TexturePixelFormat::Bgra => fill(slice, source, |p: &[u8; 4]| {
+                    let pm = |c: u8| (c as u16 * p[3] as u16 / 255) as u8;
+                    Rgba8Pixel::new(pm(p[2]), pm(p[1]), pm(p[0]), p[3])
+                }),
                 TexturePixelFormat::AlphaMap => {
                     let [a, r, g, b] = t.color.to_be_bytes().map(u32::from);
                     fill(slice, source, |p: &[u8; 1]| {
