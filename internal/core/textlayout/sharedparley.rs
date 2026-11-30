@@ -330,8 +330,18 @@ pub fn draw_text(
             // horizontally.
             let clip_overflowing_first_line =
                 text_overflow == TextOverflow::Elide && layout.first_line_exceeds_height();
+            // `overflow: clip` cuts text that doesn't fit the item. Text whose lines fit draws
+            // without the clip and its cost; only glyph ink reaching past the lines, such as
+            // anti-aliased edges, is then left uncut. A stroke widens the glyphs beyond their
+            // lines, so stroked text keeps the clip.
+            let physical_size = size * scale_factor;
+            let lines_fit = layout.max_width <= physical_size.width_length()
+                && layout.height <= physical_size.height_length();
+            let clip = clip_overflowing_first_line
+                || (text_overflow == TextOverflow::Clip
+                    && (!lines_fit || platform_stroke_brush.is_some()));
 
-            let render = if text_overflow == TextOverflow::Clip || clip_overflowing_first_line {
+            let render = if clip {
                 item_renderer.save_state();
 
                 item_renderer.combine_clip(
@@ -363,7 +373,7 @@ pub fn draw_text(
                 );
             }
 
-            if text_overflow == TextOverflow::Clip || clip_overflowing_first_line {
+            if clip {
                 item_renderer.restore_state();
             }
         },
