@@ -497,7 +497,15 @@ impl Window {
     /// }
     /// ```
     pub fn new(window_adapter_weak: alloc::rc::Weak<dyn WindowAdapter>) -> Self {
-        Self(WindowInner::new(window_adapter_weak))
+        Self(WindowInner::new(window_adapter_weak, None))
+    }
+
+    #[doc(hidden)]
+    pub fn new_with_parent(
+        window_adapter_weak: alloc::rc::Weak<dyn WindowAdapter>,
+        parent: alloc::rc::Weak<dyn WindowAdapter>,
+    ) -> Self {
+        Self(WindowInner::new(window_adapter_weak, Some(parent)))
     }
 
     /// Shows the window on the screen. An additional strong reference on the

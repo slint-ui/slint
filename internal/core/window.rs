@@ -245,14 +245,6 @@ pub trait WindowAdapterInternal: core::any::Any {
     ) {
     }
 
-    /// Get the parent window adapter of this window adapter
-    fn get_parent(&self) -> Option<Rc<dyn WindowAdapter>> {
-        None
-    }
-
-    /// Calls `visitor` for each direct child window of this window.
-    fn visit_children(&self, _visitor: &mut dyn FnMut(&Rc<dyn WindowAdapter>)) {}
-
     /// Create a window for a popup.
     /// This function will create only the window adapter but does not show the popup it self
     /// Use this window adapter to create a new popup window and show it with `show_popup()`
@@ -747,10 +739,16 @@ pub struct WindowInner {
     /// fallback, and lets a drop back onto this same window restore the source's `DataTransfer`:
     /// the OS round-trip can't carry in-app `user_data`.
     native_drag: RefCell<Option<NativePendingDrag>>,
+
+    parent: Option<Weak<dyn WindowAdapter>>,
+    children: RefCell<alloc::vec::Vec<Weak<dyn WindowAdapter>>>,
 }
 
 impl Drop for WindowInner {
     fn drop(&mut self) {
+        if let Some(parent) = self.parent.as_ref().and_then(Weak::upgrade) {
+            WindowInner::from_pub(parent.window()).child_about_to_remove(&self.window_adapter_weak);
+        }
         if let Some(existing_blinker) = self.cursor_blinker.borrow().upgrade() {
             existing_blinker.stop();
         }
@@ -773,8 +771,7 @@ fn collect_popups_to_close(
     // Reaches popups of child windows that aren't popups themselves,
     // such as a non-modal dialog: main window -> dialog -> popup.
     // A press in the main window then closes the dialog's popup.
-    let Some(internal) = window_adapter.internal(crate::InternalToken) else { return };
-    internal.visit_children(&mut |child| {
+    WindowInner::from_pub(window_adapter.window()).visit_children(&mut |child| {
         // A popup window is on the chain that its parent walks.
         let is_popup =
             WindowInner::from_pub(child.window()).kind.get().is_some_and(WindowKind::is_popup);
@@ -784,7 +781,10 @@ fn collect_popups_to_close(
 
 impl WindowInner {
     /// Create a new instance of the window, given the window_adapter factory fn
-    pub fn new(window_adapter_weak: Weak<dyn WindowAdapter>) -> Self {
+    pub fn new(
+        window_adapter_weak: Weak<dyn WindowAdapter>,
+        parent: Option<Weak<dyn WindowAdapter>>,
+    ) -> Self {
         #![allow(unused_mut)]
 
         let mut window_properties_tracker =
@@ -801,6 +801,13 @@ impl WindowInner {
             window_properties_tracker
                 .set_debug_name("i_slint_core::Window::window_properties_tracker".into());
             redraw_tracker.set_debug_name("i_slint_core::Window::redraw_tracker".into());
+        }
+
+        if let Some(parent) = parent.as_ref().and_then(|p| p.upgrade()) {
+            WindowInner::from_pub(parent.window())
+                .children
+                .borrow_mut()
+                .push(window_adapter_weak.clone());
         }
 
         Self {
@@ -850,6 +857,21 @@ impl WindowInner {
             ctx: Default::default(),
             menubar: Default::default(),
             native_drag: Default::default(),
+            parent,
+            children: Default::default(),
+        }
+    }
+
+    /// Called when a child is about to be removed
+    fn child_about_to_remove(&self, child: &Weak<dyn WindowAdapter>) {
+        self.children.borrow_mut().retain(|v| !Weak::ptr_eq(v, child));
+    }
+
+    /// Calls `visitor` for each direct child window of this window.
+    fn visit_children(&self, visitor: &mut dyn FnMut(&Rc<dyn WindowAdapter>)) {
+        let children = self.children.borrow().clone(); // Do not borrow for the complete visit
+        for child in children.iter().filter_map(Weak::upgrade) {
+            visitor(&(child as Rc<dyn WindowAdapter>));
         }
     }
 
@@ -926,7 +948,7 @@ impl WindowInner {
 
     /// When this window is a native popup, the window that lists it in its active popups.
     fn parent_window_adapter(&self) -> Option<WindowAdapterRc> {
-        self.window_adapter().internal(crate::InternalToken)?.get_parent()
+        self.parent.as_ref()?.upgrade()
     }
 
     /// Returns a slice of the active popups.
