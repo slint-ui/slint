@@ -994,6 +994,35 @@ fn unchanged_layout_inputs_reuse_the_line_breaking() {
     assert!(count > 0, "a text change must break lines again");
 }
 
+#[test]
+fn sweeps_of_a_frame_that_shapes_many_texts_stay_proportional_to_them() {
+    let window = setup();
+
+    // Every text is in use, so no sweep can drop any of them. Each sweep visits all entries, so
+    // sweeping after a fixed number of new ones would visit about TEXTS² / 1024 entries.
+    const TEXTS: usize = 10_000;
+    slint::slint! {
+        #[edition = "1.20"]
+        export component TestComponent inherits Window {
+            for i in 10000: Text { text: "x"; }
+        }
+    }
+
+    let ui = TestComponent::new().unwrap();
+    ui.show().unwrap();
+
+    let mut visited = 0u64;
+    assert!(window.draw_if_needed(|renderer| {
+        let mut buf = vec![TestPixel(false); WIDTH * HEIGHT];
+        renderer.render(buf.as_mut_slice(), WIDTH);
+        visited = renderer.text_layout_cache().swept_entry_count();
+    }));
+    assert!(
+        visited <= 4 * TEXTS as u64,
+        "the sweeps visited {visited} entries while {TEXTS} texts were shaped"
+    );
+}
+
 fn reset_counts(renderer: &SoftwareRenderer) {
     renderer.text_layout_cache().reset_cache_miss_count();
     renderer.text_layout_cache().reset_layout_miss_count();
