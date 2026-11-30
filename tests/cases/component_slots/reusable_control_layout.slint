@@ -87,9 +87,11 @@ for overrides in [false, true] {
         let switch = ElementHandle::find_by_accessible_label(&instance, "Layout switch").next().unwrap();
         for label in ["", "Optional label", ""] {
             instance.set_label(label.into());
-            let empty_width = instance.get_switch_indicator_width() + padding.left + padding.right;
-            if label.is_empty() { assert_eq!(switch.size().width, empty_width); }
-            else { assert!(switch.size().width > empty_width); }
+            for (control, indicator_width) in [(&switch, instance.get_switch_indicator_width())] {
+                let empty_width = indicator_width + padding.left + padding.right;
+                if label.is_empty() { assert_eq!(control.size().width, empty_width); }
+                else { assert!(control.size().width > empty_width); }
+            }
         }
         let field = ElementHandle::find_by_accessible_label(&instance, "Layout field").next().unwrap();
         let leading = ElementHandle::find_by_element_id(&instance, "TestCase::leading").next().unwrap();

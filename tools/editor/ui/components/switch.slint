@@ -1,179 +1,70 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { SwitchBase } from "../../controls/src/headless.slint";
-import { Style, Colors, Metrics, Motion } from "../style.slint";
 import { Icons } from "../icons/index.slint";
-import { BasicTheme } from "../../controls/src/basic/theme.slint";
+import { SwitchBase } from "../../controls/src/headless.slint";
 
-export struct SwitchStateStyle {
-    track-color: brush,
-    thumb-color: brush,
-    foreground-color: brush,
-    track-border-color: brush,
-}
-
-export struct SwitchStateStyles {
-    rest: SwitchStateStyle,
-    hover: SwitchStateStyle,
-    pressed: SwitchStateStyle,
-    disabled: SwitchStateStyle,
-}
-
-export struct SwitchStyle {
-    unchecked: SwitchStateStyles,
-    checked: SwitchStateStyles,
-    focus-color: brush,
-}
-
-export global SwitchStyles {
-    pure function state(border: brush, foreground: brush) -> SwitchStateStyle {
-        return {
-            track-color: Style.inspector-slider.track,
-            track-border-color: border,
-            thumb-color: Style.rotation-dial.face,
-            foreground-color: foreground,
-        };
-    }
-    private property <SwitchStateStyles> states-by-interaction: {
-        rest: self.state(Style.inspector-slider.track-border, BasicTheme.foreground),
-        hover: self.state(Style.inspector-slider.hover-border, BasicTheme.foreground),
-        pressed: self.state(Style.inspector-slider.hover-border, BasicTheme.foreground),
-        disabled: self.state(Style.inspector-slider.track-border, BasicTheme.disabled-foreground),
-    };
-    out property <SwitchStyle> standard: {
-        unchecked: self.states-by-interaction,
-        checked: self.states-by-interaction,
-        focus-color: Colors.focus,
-    };
-}
-
-component SwitchMark inherits Image {
-    in property <bool> on;
-    width: root.on ? 1.5px : 6px;
-    height: root.on ? 7px : 6px;
-    source: root.on ? Icons.switch-on : Icons.switch-off;
-}
+import { Style, Colors, Metrics, Motion } from "../style.slint";
 
 export component Switch inherits SwitchBase {
-    in property <SwitchStyle> style: SwitchStyles.standard;
     in property <bool> dimmed: !root.enabled;
+    width: Metrics.control-medium;
+    height: Metrics.icon-medium;
 
-    in property <brush> checked-color: root.state-style.track-color;
-    in property <brush> foreground-color: root.state-style.foreground-color;
-
-    in property <string> font-family;
-    in property <length> font-size: 14px;
-    in property <int> font-weight: 400;
-    in property <bool> font-italic;
-
-    in property <length> track-width: Metrics.control-medium;
-    in property <length> track-height: Metrics.icon-medium;
-    in property <length> track-border-width: Metrics.hairline-width;
-    in property <length> track-radius: -1px;
-
-    in property <length> thumb-size: root.track-width / 2 + Metrics.space-tight;
-    in property <length> thumb-padding: 0px;
-    in property <length> thumb-radius: -1px;
-
-    in property <length> focus-width: Metrics.focus-width;
-    in property <length> focus-offset: 2px;
-
-    private property <SwitchStateStyles> selected-styles: root.checked ? root.style.checked : root.style.unchecked;
-    private property <SwitchStateStyle> state-style: root.selected-styles.rest;
-    private property <length> effective-track-radius: root.track-radius < 0px ? root.track-height / 2 : root.track-radius;
-    private property <length> effective-thumb-radius: root.thumb-radius < 0px ? root.track-height / 2 : root.thumb-radius;
-
-    spacing: root.text == "" ? 0px : 6px;
-
-    states [
-        disabled when !root.enabled: {
-            state-style: root.selected-styles.disabled;
+    content << Rectangle {
+        opacity: root.dimmed ? Metrics.disabled-opacity : 1;
+        background: Style.inspector-slider.track;
+        border-color: root.hovered || root.pressed
+            ? Style.inspector-slider.hover-border : Style.inspector-slider.track-border;
+        border-width: Metrics.hairline-width;
+        border-radius: self.height / 2;
+        inner-shadow-color: Style.rotation-dial.shadow.color;
+        inner-shadow-blur: Style.rotation-dial.shadow.blur;
+        inner-shadow-offset-y: Style.rotation-dial.shadow.offset-y;
+        for on in [false, true]: Image {
+            x: parent.width * (on ? 0.75 : 0.25) - self.width / 2;
+            width: on ? 1.5px : 6px;
+            height: on ? 7px : 6px;
+            source: on ? Icons.switch-on : Icons.switch-off;
+            colorize: Colors.muted.with-alpha(0.3);
         }
-        pressed when root.pressed: {
-            state-style: root.selected-styles.pressed;
-        }
-        hover when root.hovered: {
-            state-style: root.selected-styles.hover;
-        }
-    ]
-
-    content << HorizontalLayout {
-        padding-left: root.left-padding;
-        padding-right: root.right-padding;
-        padding-top: root.top-padding;
-        padding-bottom: root.bottom-padding;
-        spacing: root.spacing;
-        cross-axis-alignment: center;
-
-        track := Rectangle {
-            width: root.track-width;
-            height: root.track-height;
-            vertical-stretch: 0;
-            opacity: root.dimmed ? Metrics.disabled-opacity : 1;
-            background: root.enabled && root.checked ? root.checked-color : root.state-style.track-color;
-            border-color: root.state-style.track-border-color;
-            border-width: root.track-border-width;
-            border-radius: root.effective-track-radius;
-
-            inner-shadow-color: Style.rotation-dial.shadow.color;
-            inner-shadow-blur: Style.rotation-dial.shadow.blur;
-            inner-shadow-offset-y: Style.rotation-dial.shadow.offset-y;
-            for mark-on in [false, true]: SwitchMark {
-                on: mark-on;
-                x: parent.width * (self.on ? 0.75 : 0.25) - self.width / 2;
-                colorize: Colors.muted.with-alpha(0.3);
-            }
-            thumb := Rectangle {
-                x: root.checked ? parent.width - self.width - root.thumb-padding : root.thumb-padding;
-                y: (parent.height - self.height) / 2;
-                width: min(root.thumb-size, max(0px, parent.width - 2 * root.thumb-padding));
-                height: max(0px, parent.height - 2 * root.thumb-padding);
-                border-radius: root.effective-thumb-radius;
-                background: Style.rotation-dial.ring;
-                border-width: Metrics.hairline-width;
-                border-color: Style.rotation-dial.ring-border;
-                drop-shadow-color: Style.rotation-dial.shadow.color;
-                drop-shadow-blur: Style.rotation-dial.shadow.blur;
-                drop-shadow-offset-y: Style.rotation-dial.shadow.offset-y;
-                animate x { duration: Motion.fast; easing: ease-out; }
-                Rectangle {
-                    x: 1px;
-                    y: 1px;
-                    width: parent.width - 2px;
-                    height: parent.height - 2px;
-                    border-radius: self.height / 2;
-                    background: root.state-style.thumb-color;
-                    border-width: Metrics.hairline-width;
-                    border-color: Style.rotation-dial.face-border;
-                }
-                SwitchMark {
-                    on: root.checked;
-                    colorize: root.checked ? Style.rotation-dial.dot : Colors.muted;
-                }
-            }
-            if root.enabled && root.focus-visible: switch-focus-ring := Rectangle {
-                x: -root.focus-offset;
-                y: -root.focus-offset;
-                width: parent.width + 2 * root.focus-offset;
-                height: parent.height + 2 * root.focus-offset;
-                border-width: root.focus-width;
-                border-color: root.style.focus-color;
+        Rectangle {
+            x: root.checked ? parent.width - self.width : 0px;
+            width: parent.width / 2 + Metrics.space-tight;
+            height: parent.height;
+            border-radius: self.height / 2;
+            background: Style.rotation-dial.ring;
+            border-width: Metrics.hairline-width;
+            border-color: Style.rotation-dial.ring-border;
+            drop-shadow-color: Style.rotation-dial.shadow.color;
+            drop-shadow-blur: Style.rotation-dial.shadow.blur;
+            drop-shadow-offset-y: Style.rotation-dial.shadow.offset-y;
+            animate x { duration: Motion.fast; easing: ease-out; }
+            Rectangle {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
                 border-radius: self.height / 2;
+                background: Style.rotation-dial.face;
+                border-width: Metrics.hairline-width;
+                border-color: Style.rotation-dial.face-border;
+            }
+            Image {
+                width: root.checked ? 1.5px : 6px;
+                height: root.checked ? 7px : 6px;
+                source: root.checked ? Icons.switch-on : Icons.switch-off;
+                colorize: root.checked ? Style.rotation-dial.dot : Colors.muted;
             }
         }
-
-        HorizontalLayout {
-            if root.text != "": Text {
-                text: root.text;
-                color: root.enabled ? root.foreground-color : root.state-style.foreground-color;
-                font-size: root.font-size;
-                font-weight: root.font-weight;
-                font-family: root.font-family;
-                font-italic: root.font-italic;
-                vertical-alignment: center;
-            }
+        if root.enabled && root.focus-visible: switch-focus-ring := Rectangle {
+            x: -2px;
+            y: -2px;
+            width: parent.width + 4px;
+            height: parent.height + 4px;
+            border-width: Metrics.focus-width;
+            border-color: Colors.focus;
+            border-radius: self.height / 2;
         }
-        @children
     }
 }

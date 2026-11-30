@@ -50,7 +50,7 @@ export component TestCase inherits Window {
         && BasicTheme.danger == AppTheme.palette.danger
         && ((root.enabled && primary.background-color == AppTheme.palette.accent)
             || (!root.enabled && primary.background-color == AppTheme.palette.disabled-background))
-        && switch.foreground-color == AppTheme.palette.foreground
+        && switch.style.checked.rest.track-color == AppTheme.palette.accent
         && slider.style.rest.handle-color == AppTheme.palette.accent
         && combo.style.popup.highlighted.background-color == AppTheme.palette.accent
         && ((root.enabled && field.background-color == AppTheme.palette.background)

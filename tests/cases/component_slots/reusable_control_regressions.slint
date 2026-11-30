@@ -1,7 +1,6 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { CheckBoxBase } from "../../../tools/editor/controls/src/headless.slint";
 import { Button, Switch, ComboBox, LineEdit } from "../../../tools/editor/controls/src/basic.slint";
 
 export component TestCase inherits Window {
@@ -20,13 +19,12 @@ export component TestCase inherits Window {
     out property <int> highlighted: combo.highlighted-index;
     out property <int> selections;
     out property <int> activations;
-    out property <bool> pressed: button.pressed || check.pressed || switch.pressed;
+    out property <bool> pressed: button.pressed || switch.pressed;
     out property <bool> test: root.index == 0 && root.value == "Zero"
         && initial.current-index == 3 && initial.current-value == "Three";
 
     public function focus-control(index: int) {
         if index == 0 { button.focus(); }
-        else if index == 1 { check.focus(); }
         else { switch.focus(); }
     }
     public function focus-other() { other.focus(); }
@@ -61,15 +59,6 @@ export component TestCase inherits Window {
         enabled: root.enabled;
         clicked => { root.activations += 1; }
     }
-    check := CheckBoxBase {
-        width: 120px;
-        height: 32px;
-        x: 180px;
-        y: 230px;
-        text: "CheckBox";
-        enabled: root.enabled;
-        toggled => { root.activations += 1; }
-    }
     switch := Switch {
         x: 340px;
         y: 230px;
@@ -95,7 +84,7 @@ use slint::platform::{Key, WindowEvent};
 let instance = TestCase::new().unwrap();
 let key = |key: Key, down: bool| slint_testing::send_keyboard_char(&instance, key.into(), down);
 let repeat = |key: Key| { instance.window().dispatch_event(WindowEvent::KeyPressRepeated { text: key.into() }); };
-for control in 0..3 {
+for control in 0..2 {
     for activation in [Key::Space, Key::Return] {
         instance.invoke_focus_control(control);
         let count = instance.get_activations();

@@ -179,8 +179,7 @@ For example, ComboBoxBase adds `highlighted-index` and the `highlighted` callbac
 These additions aren't requirements for other standard widget implementations.
 Import these directly from [`std-widget-interfaces.slint`](../../../internal/compiler/widgets/common/std-widget-interfaces.slint); the control entry points don't re-export them.
 Use these interfaces for typed slots accepting styled controls or custom implementations.
-The editor and gallery import the same [Switch](../ui/components/switch.slint).
-The other styled controls live in `src/basic/`.
+Each `src/basic/<control>.slint` file defines the component, its style structs, and its presets.
 
 ## Gallery
 
@@ -191,9 +190,8 @@ $env:SLINT_ENABLE_EXPERIMENTAL_FEATURES = "interfaces,shadowable,closures,named-
 .\target\debug\slint-viewer.exe --auto-reload tools/editor/controls/examples/controls.slint
 ```
 
-Each page provides size and disabled settings for previews, and the gallery supports light and dark palettes.
-The Switch page sets the track size directly.
-The other pages use the sizing helpers in `examples/preview_controls.slint`.
+Styled control pages provide size and disabled settings for previews, and the gallery supports light and dark palettes.
+Preview sizes are defined by gallery components in `examples/preview_controls.slint`; headless examples keep their custom dimensions.
 The Button page shows defaults, direct adjustments, reusable application defaults, and custom visuals through slots.
 Its customization examples keep their own dimensions independently of the preview size selector.
-The Switch page demonstrates checked colors and state-dependent labels.
+Every control page demonstrates custom visuals through slots.

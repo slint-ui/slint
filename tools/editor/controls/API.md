@@ -95,7 +95,7 @@ CheckBoxBase defaults both stretch factors to zero.
 
 ## Switch
 
-Sources: [styled](../ui/components/switch.slint), [headless](src/headless/switch_base.slint), [standard interface](../../../internal/compiler/widgets/interfaces/switch.slint), [standard behavior](../../../docs/astro/src/content/docs/reference/std-widgets/basic-widgets/switch.mdx).
+Sources: [styled](src/basic/switch.slint), [headless](src/headless/switch_base.slint), [standard interface](../../../internal/compiler/widgets/interfaces/switch.slint), [standard behavior](../../../docs/astro/src/content/docs/reference/std-widgets/basic-widgets/switch.mdx).
 
 ### Additions: Switch and SwitchBase
 
@@ -110,22 +110,19 @@ Switch includes the shared styled inputs above.
 | Input | Type | Default |
 | --- | --- | --- |
 | `style` | `SwitchStyle` | `SwitchStyles.standard` |
-| `dimmed` | `bool` | `!enabled` |
 | `checked-color` | `brush` | State style's `track-color` |
 | `foreground-color` | `brush` | State style |
 | `spacing` | `length` | `6px`, or `0px` when text is empty |
-| `horizontal-padding`, `vertical-padding` | `length` | `0px`, `0px` |
-| `track-width`, `track-height` | `length` | `32px`, `16px` |
-| `track-border-width` | `length` | `1phx` |
+| `horizontal-padding`, `vertical-padding` | `length` | `6px`, `5px` |
+| `track-width`, `track-height` | `length` | `40px`, `22px` |
+| `track-border-width` | `length` | `1px` |
 | `track-radius`, `thumb-radius` | `length` | `-1px` for automatic rounding |
-| `thumb-padding` | `length` | `0px` |
-| `thumb-size` | `length` | `track-width / 2 + 2px` |
+| `thumb-padding` | `length` | `3px` |
+| `thumb-size` | `length` | `max(0px, track-height - 2 * thumb-padding)` |
 
 Minimum size follows the track, label, and padding.
 The styled control places its track beside the label, centered vertically.
-Set `dimmed` separately when a temporary input lock should preserve the track appearance.
-The thumb fills the track height inside its padding.
-Its width fits within the padded track.
+The thumb's rendered size is bounded by the track's inner dimensions.
 `checked-color` overrides the track fill only while enabled and checked.
 
 ## Slider
@@ -352,8 +349,7 @@ All color fields are `brush`, except LineEdit selection colors, which are `color
 
 Read-only preset globals expose `ButtonStyles.secondary`, `primary`, `danger`, and `invisible`.
 `SwitchStyles`, `SliderStyles`, `ComboBoxStyles`, and `LineEditStyles` each expose `standard`.
-The switch uses the editor theme for its track and thumb and BasicTheme for its label.
-The other presets use BasicTheme.
+Presets derive their colors from BasicTheme.
 
 ## Theme API
 

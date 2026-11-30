@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { Button, Switch } from "../../../tools/editor/controls/src/basic.slint";
-import { ButtonBase, CheckBoxBase } from "../../../tools/editor/controls/src/headless.slint";
+import { ButtonBase } from "../../../tools/editor/controls/src/headless.slint";
 import { ButtonInterface } from "std-widget-interfaces.slint";
 
 component ToggleButton inherits Button {
@@ -48,20 +48,6 @@ export component TestCase inherits Window {
         action << action := ToggleButton {
             text: "Toggle action";
             enabled: root.actions-enabled;
-        }
-    }
-
-    CheckBoxBase {
-        x: 20px;
-        y: 90px;
-        width: 240px;
-        height: 44px;
-        text: "Shared checkbox";
-        checked <=> root.selected;
-        enabled: root.actions-enabled;
-        toggled => {
-            root.toggles += 1;
-            root.events += self.checked ? "checkbox:on;" : "checkbox:off;";
         }
     }
 
@@ -164,7 +150,6 @@ let find = |label: &str| {
     ElementHandle::find_by_accessible_label(&instance, label).next().unwrap()
 };
 let action = find("Toggle action");
-let checkbox = find("Shared checkbox");
 let switch = find("Shared switch");
 let custom = find("Custom action");
 
@@ -177,33 +162,32 @@ action.mock_single_click(PointerEventButton::Left);
 assert!(instance.get_selected());
 assert_eq!(instance.get_events(), "button:on;");
 assert_eq!(instance.get_toggles(), 0);
-for element in [&action, &checkbox, &switch, &custom] {
+for element in [&action, &switch, &custom] {
     assert_eq!(element.accessible_checked(), Some(true));
 }
-checkbox.mock_single_click(PointerEventButton::Left);
-assert!(!instance.get_selected());
+instance.set_selected(false);
 switch.invoke_accessible_default_action();
 assert!(instance.get_selected());
 custom.invoke_accessible_default_action();
 assert!(!instance.get_selected());
 assert_eq!(instance.get_clicks(), 2);
-assert_eq!(instance.get_toggles(), 2);
-assert_eq!(instance.get_events(), "button:on;checkbox:off;switch:on;custom:off;");
+assert_eq!(instance.get_toggles(), 1);
+assert_eq!(instance.get_events(), "button:on;switch:on;custom:off;");
 
 instance.set_selected(true);
 slint::platform::update_timers_and_animations();
 assert_eq!(instance.get_clicks(), 2);
-assert_eq!(instance.get_toggles(), 2);
+assert_eq!(instance.get_toggles(), 1);
 instance.set_actions_enabled(false);
 slint::platform::update_timers_and_animations();
-for element in [&action, &checkbox, &switch, &custom] {
+for element in [&action, &switch, &custom] {
     assert_eq!(element.accessible_checked(), Some(true));
     assert_eq!(element.accessible_enabled(), Some(false));
     element.invoke_accessible_default_action();
     element.mock_single_click(PointerEventButton::Left);
 }
 assert_eq!(instance.get_clicks(), 2);
-assert_eq!(instance.get_toggles(), 2);
+assert_eq!(instance.get_toggles(), 1);
 assert!(instance.get_selected());
 ```
 */

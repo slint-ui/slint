@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Button, Slider, ComboBox, LineEdit } from "../src/basic.slint";
+import { Button, Switch, Slider, ComboBox, LineEdit } from "../src/basic.slint";
 
 export component PreviewButton inherits Button {
     in property <int> size-index: 1;
@@ -12,6 +12,19 @@ export component PreviewButton inherits Button {
     font-size: [12px, 14px, 16px][root.index];
     icon-size: [16px, 20px, 24px][root.index];
     spacing: [4px, 6px, 8px][root.index];
+}
+
+export component PreviewSwitch inherits Switch {
+    in property <int> size-index: 1;
+    private property <int> index: clamp(root.size-index, 0, 2);
+    min-height: [24px, 32px, 40px][root.index];
+    track-width: [32px, 40px, 48px][root.index];
+    track-height: [18px, 22px, 26px][root.index];
+    thumb-size: [12px, 16px, 20px][root.index];
+    horizontal-padding: [4px, 6px, 8px][root.index];
+    vertical-padding: [3px, 5px, 7px][root.index];
+    font-size: [12px, 14px, 16px][root.index];
+    spacing: root.text == "" ? 0px : [4px, 6px, 8px][root.index];
 }
 
 export component PreviewSlider inherits Slider {
