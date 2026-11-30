@@ -920,10 +920,21 @@ where
     let cache = renderer.layer_cache();
     let scale_factor = renderer.scale_factor();
 
+    // A rounded clip only needs the part of its children that is inside the
+    // current clip. A cached layer (opacity or `cache-rendering-hint`) must
+    // keep the whole item so its texture stays valid while the item scrolls.
+    let is_clip = ItemRef::downcast_pin::<Clip>(item_rc.borrow()).is_some();
     let compute_bounds = |r: &R| -> LogicalRect {
-        item_children_bounding_rect(item_rc, &r.window().window_adapter())
-            .intersection(&r.get_current_clip())
-            .unwrap_or_default()
+        let children = item_children_bounding_rect(item_rc, &r.window().window_adapter());
+        if is_clip {
+            children.intersection(&r.get_current_clip()).unwrap_or_default()
+        } else {
+            children
+                .intersection(
+                    &r.get_current_clip().union(&LogicalRect::from_size(item_rc.geometry().size)),
+                )
+                .unwrap_or_default()
+        }
     };
 
     cache.get_or_update_cache_entry(item_rc, || {
