@@ -14,7 +14,7 @@ use i_slint_core::graphics::euclid::{self};
 use i_slint_core::graphics::rendering_metrics_collector::RenderingMetrics;
 use i_slint_core::graphics::{IntRect, Point, Size};
 use i_slint_core::item_rendering::{
-    BorderRectLayout, CachedRenderingData, ItemCache, ItemRenderer, LayerRenderer,
+    BorderRectLayout, CachedLayer, CachedRenderingData, ItemCache, ItemRenderer, LayerRenderer,
     RenderBorderRectangle, RenderImage, RenderRectangle, RenderText,
 };
 use i_slint_core::item_tree::ParentItemTraversalMode;
@@ -74,7 +74,7 @@ impl<R: femtovg::Renderer + TextureImporter> ItemGraphicsCacheEntry<R> {
 }
 
 pub(super) type ItemGraphicsCache<R> = ItemCache<Option<ItemGraphicsCacheEntry<R>>>;
-pub(super) type LayerCache<R> = ItemCache<Option<(PhysicalPoint, Rc<Texture<R>>)>>;
+pub(super) type LayerCache<R> = ItemCache<CachedLayer<Rc<Texture<R>>>>;
 
 #[derive(Clone)]
 struct State {
@@ -1163,7 +1163,7 @@ impl<'a, R: femtovg::Renderer + TextureImporter> LayerRenderer<'a> for GLItemRen
     type LayerTarget = Rc<Texture<R>>;
     type Image = Rc<Texture<R>>;
 
-    fn layer_cache(&self) -> &'a ItemCache<Option<(PhysicalPoint, Self::Image)>> {
+    fn layer_cache(&self) -> &'a ItemCache<CachedLayer<Self::Image>> {
         self.layer_cache
     }
 
@@ -1176,8 +1176,8 @@ impl<'a, R: femtovg::Renderer + TextureImporter> LayerRenderer<'a> for GLItemRen
 
         // Reuse the previously cached layer texture if its size matches: the
         // cache entry holds the only other reference, so once we return from
-        // the outer `get_or_update_cache_entry` that ref is dropped.
-        let reused = self.layer_cache.with_entry(item_rc, |cache_entry| match cache_entry {
+        // the outer cache update that ref is dropped.
+        let reused = self.layer_cache.with_entry(item_rc, |cache_entry| match &cache_entry.image {
             Some((_, texture)) if texture.size() == Some(size.to_untyped()) => {
                 let cloned = texture.clone();
                 debug_assert_eq!(Rc::strong_count(&cloned), 2);
