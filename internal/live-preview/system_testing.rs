@@ -62,6 +62,21 @@ fn spawn_answer(
     Err("This preview was built without the 'system-testing' feature".into())
 }
 
+/// Returns the item of the element that `handle` refers to.
+#[cfg(feature = "system-testing")]
+pub fn item(
+    handle: crate::protocol::SystemTestHandle,
+) -> Result<i_slint_core::items::ItemRc, String> {
+    i_slint_backend_testing::systest::item(handle.into())
+}
+
+#[cfg(all(feature = "preview-session", not(feature = "system-testing")))]
+pub fn item(
+    _handle: crate::protocol::SystemTestHandle,
+) -> Result<i_slint_core::items::ItemRc, String> {
+    Err("This preview was built without the 'system-testing' feature".into())
+}
+
 fn send(to_editor: &Weak<dyn PreviewToLsp>, id: u64, response: Result<SystemTestMessage, String>) {
     let Some(to_editor) = to_editor.upgrade() else { return };
     to_editor

@@ -16,4 +16,6 @@ export global DebuggerApi {
     /// Shown instead of the tree when there are no elements.
     in property <string> tree-status;
     callback element-clicked(row: int);
+    /// `row` is -1 when the pointer leaves the rows.
+    callback element-hovered(row: int);
 }
