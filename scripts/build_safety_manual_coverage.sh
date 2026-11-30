@@ -1,7 +1,6 @@
 #!/bin/bash
 # Copyright © SixtyFPS GmbH <info@slint.dev>
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
-
 #
 # Build the Slint SC Safety Manual with the slint-sc test results and the
 # measured code coverage in its Test Results and Test Coverage chapters.

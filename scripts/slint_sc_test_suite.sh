@@ -1,7 +1,6 @@
 #!/bin/bash
 # Copyright © SixtyFPS GmbH <info@slint.dev>
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
-
 #
 # Run the slint-sc test suites and measure the runtime's code coverage.
 # Writes into the directory given as the first argument:

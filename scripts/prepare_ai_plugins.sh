@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Copyright © SixtyFPS GmbH <info@slint.dev>
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
-
 #
 # Replace the plugin in a checkout of a mirror with ai-plugins/ and the preview checker built from it:
 # slint-ui/ai-plugins for the `release` channel, slint-ui/ai-plugins-nightly for `snapshot`.
