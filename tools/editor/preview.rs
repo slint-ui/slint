@@ -2702,7 +2702,9 @@ fn set_preview_factory(
     callback: Box<dyn Fn(ComponentInstance)>,
     behavior: LoadBehavior,
 ) {
-    i_slint_core::window::WindowInner::from_pub(editor_ui.window()).close_all_popups();
+    if behavior != LoadBehavior::Reload || !editor_ui.global::<ui::Displays>().get_picker_open() {
+        i_slint_core::window::WindowInner::from_pub(editor_ui.window()).close_all_popups();
+    }
 
     let _ = i_slint_core::window::WindowInner::from_pub(editor_ui.window())
         .context()
