@@ -2,7 +2,8 @@
 
 - Follow [the writing style guide](docs/internal/writing-style-guide.md) for new comments, documentation, Markdown, and commit messages.
 - The default branch is `master`.
-  During review, add follow-up commits; squash or rebase when review is complete.
+  Keep each commit to one concern; see [atomic commits](CONTRIBUTING.md#atomic-commits).
+  During human review, add follow-up commits; squash or rebase when review is complete.
 - For new API, look at how other toolkits solve the problem.
   For `.slint` syntax, follow CSS unless it's overly complicated or a Slint concept fits better.
 
