@@ -69,52 +69,36 @@ export component TestCase inherits Window {
 /*
 ```rust
 // Native popup windows.
-use slint_testing::{PopupWindowLocation, WindowInner};
-type Adapter = std::rc::Rc<dyn slint::platform::WindowAdapter>;
-
-// The windows of all open popups, the ones opened from a popup listed after it.
-fn popup_windows(window: &slint::Window) -> Vec<Adapter> {
-    let inner = WindowInner::from_pub(window);
-    let locations: Vec<_> = inner.active_popups().iter().map(|p| match &p.location {
-        PopupWindowLocation::TopLevel(adapter) => adapter.clone(),
-        PopupWindowLocation::ChildWindow(_) => panic!("the popup should be a native popup window"),
-    }).collect();
-    locations.into_iter().flat_map(|a| {
-        let nested = popup_windows(a.window());
-        std::iter::once(a).chain(nested)
-    }).collect()
-}
-
 let instance = TestCase::new().unwrap();
 slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(true));
 
 instance.invoke_show_outer();
-let [outer] = &popup_windows(instance.window())[..] else { panic!("the outer popup") };
+let [outer] = &slint_testing::native_popup_windows(instance.window()).unwrap()[..] else { panic!("the outer popup") };
 let outer = outer.clone();
 slint_testing::testing_backend::send_mouse_click(25., 175., &outer);
-let [_, inner] = &popup_windows(instance.window())[..] else { panic!("the inner popup") };
+let [_, inner] = &slint_testing::native_popup_windows(instance.window()).unwrap()[..] else { panic!("the inner popup") };
 let inner = inner.clone();
 slint_testing::testing_backend::send_mouse_click(40., 40., &inner);
-let [_, _, innermost] = &popup_windows(instance.window())[..] else { panic!("the innermost popup") };
+let [_, _, innermost] = &slint_testing::native_popup_windows(instance.window()).unwrap()[..] else { panic!("the innermost popup") };
 let innermost = innermost.clone();
 
 // The innermost popup keeps the inner and the outer popup open.
 slint_testing::testing_backend::send_mouse_click(150., 100., &outer);
-assert_eq!(popup_windows(instance.window()).len(), 3, "a click in the outer popup closes nothing");
+assert_eq!(slint_testing::native_popup_windows(instance.window()).unwrap().len(), 3, "a click in the outer popup closes nothing");
 slint_testing::send_mouse_click(&instance, 250., 250.);
-assert_eq!(popup_windows(instance.window()).len(), 3, "a click in the main window closes nothing");
+assert_eq!(slint_testing::native_popup_windows(instance.window()).unwrap().len(), 3, "a click in the main window closes nothing");
 
 // Once the innermost popup is closed, a click in the outer popup closes the inner popup.
 slint_testing::testing_backend::send_mouse_click(10., 10., &innermost);
-let open = popup_windows(instance.window());
+let open = slint_testing::native_popup_windows(instance.window()).unwrap();
 assert_eq!(open.len(), 2, "the innermost popup closes itself");
 assert!(std::rc::Rc::ptr_eq(&open[1], &inner));
 slint_testing::testing_backend::send_mouse_click(150., 100., &outer);
-let open = popup_windows(instance.window());
+let open = slint_testing::native_popup_windows(instance.window()).unwrap();
 assert_eq!(open.len(), 1, "a click in the outer popup closes the inner popup");
 assert!(std::rc::Rc::ptr_eq(&open[0], &outer));
 slint_testing::send_mouse_click(&instance, 250., 250.);
-assert!(popup_windows(instance.window()).is_empty());
+assert!(slint_testing::native_popup_windows(instance.window()).unwrap().is_empty());
 ```
 
 ```rust
