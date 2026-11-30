@@ -77,8 +77,6 @@ export component Switch inherits SwitchBase {
     private property <length> effective-thumb-radius: root.thumb-radius < 0px ? root.track-height / 2 : root.thumb-radius;
 
     spacing: root.text == "" ? 0px : 6px;
-    horizontal-padding: 0px;
-    vertical-padding: 0px;
 
     states [
         disabled when !root.enabled: {

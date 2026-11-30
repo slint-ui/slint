@@ -140,41 +140,36 @@ let move_to = |x, y| instance.window().dispatch_event(WindowEvent::PointerMoved 
 let press = |x, y| instance.window().dispatch_event(WindowEvent::PointerPressed { position: slint::LogicalPosition::new(x, y), button: PointerEventButton::Left });
 let release = |x, y| instance.window().dispatch_event(WindowEvent::PointerReleased { position: slint::LogicalPosition::new(x, y), button: PointerEventButton::Left });
 
-macro_rules! toggle_states {
-    ($preset:expr_2021, $set:ident, $get:ident, $color:ident, $field:ident, $x:expr_2021) => {{
-        let mut custom = $preset;
-        custom.unchecked.hover.$field = brush(0x51, 0x21, 0x91);
-        custom.checked.hover.$field = brush(0x81, 0x31, 0xb1);
-        custom.unchecked.pressed.$field = brush(0x31, 0x11, 0x71);
-        custom.checked.pressed.$field = brush(0x61, 0x21, 0x91);
-        instance.$set(custom.clone());
-        for checked in [false, true] {
-            instance.set_checked(checked);
-            move_to(590., 310.);
-            let states = if checked { &custom.checked } else { &custom.unchecked };
-            assert_eq!(instance.$color(), states.rest.$field);
-            move_to($x, 45.);
-            assert_eq!(instance.$color(), states.hover.$field);
-            press($x, 45.);
-            assert_eq!(instance.$color(), states.pressed.$field);
-            instance.set_checked(!checked);
-            let other = if checked { &custom.unchecked } else { &custom.checked };
-            assert_eq!(instance.$color(), other.pressed.$field);
-            release($x, 45.);
-            instance.set_checked(checked);
-            instance.set_enabled(false);
-            assert_eq!(instance.$color(), states.disabled.$field);
-            let before = instance.get_activations();
-            press($x, 45.); release($x, 45.);
-            instance.invoke_activate_all();
-            assert_eq!(instance.get_activations(), before);
-            assert!(instance.get_test());
-            instance.set_enabled(true);
-        }
-        assert_eq!(instance.$get(), custom);
-    }};
+let mut custom = instance.global::<SwitchStyles<'_>>().get_standard();
+custom.unchecked.hover.track_color = brush(0x51, 0x21, 0x91);
+custom.checked.hover.track_color = brush(0x81, 0x31, 0xb1);
+custom.unchecked.pressed.track_color = brush(0x31, 0x11, 0x71);
+custom.checked.pressed.track_color = brush(0x61, 0x21, 0x91);
+instance.set_switch_style(custom.clone());
+for checked in [false, true] {
+    instance.set_checked(checked);
+    move_to(590., 310.);
+    let states = if checked { &custom.checked } else { &custom.unchecked };
+    assert_eq!(instance.get_switch_color(), states.rest.track_color);
+    move_to(100., 45.);
+    assert_eq!(instance.get_switch_color(), states.hover.track_color);
+    press(100., 45.);
+    assert_eq!(instance.get_switch_color(), states.pressed.track_color);
+    instance.set_checked(!checked);
+    let other = if checked { &custom.unchecked } else { &custom.checked };
+    assert_eq!(instance.get_switch_color(), other.pressed.track_color);
+    release(100., 45.);
+    instance.set_checked(checked);
+    instance.set_enabled(false);
+    assert_eq!(instance.get_switch_color(), states.disabled.track_color);
+    let before = instance.get_activations();
+    press(100., 45.); release(100., 45.);
+    instance.invoke_activate_all();
+    assert_eq!(instance.get_activations(), before);
+    assert!(instance.get_test());
+    instance.set_enabled(true);
 }
-toggle_states!(instance.global::<SwitchStyles<'_>>().get_standard(), set_switch_style, get_switch_style, get_switch_color, track_color, 100.);
+assert_eq!(instance.get_switch_style(), custom);
 
 macro_rules! control_states {
     ($preset:expr_2021, $set:ident, $color:ident, $field:ident, $x:expr_2021) => {{
