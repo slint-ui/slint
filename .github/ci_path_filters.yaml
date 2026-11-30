@@ -119,11 +119,14 @@ tree_sitter:
  - 'demos/**/*.slint'
  - *ci_config
 
+zed_extension:
+ - 'editors/zed/**'
+
 figma_inspector:
  - 'tools/figma-inspector/**'
  - *js_config
 
-ai_plugins:
+ai_plugins: &ai_plugins
  - 'ai-plugins/**'
  - *ci_config
 
@@ -198,6 +201,7 @@ tests:
  - 'tests/{cases,helper_components,driver}/**'
  - 'tests/Cargo.{toml,lock}'
  - 'internal/backends/testing/**'
+ - 'tools/editor/controls/**'
 
 # The other members of the tests/ workspace, which only the integration tests build.
 integration_tests:
@@ -223,6 +227,8 @@ examples_mcu:
 vsce:
  - *js_config
  - *ci_config
+ # The VS Code Extension packages the MCP
+ - *ai_plugins
  - 'editors/vscode/**'
  - 'docs/common/src/utils/slint.tmLanguage.json'
 
