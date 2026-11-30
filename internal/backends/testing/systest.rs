@@ -11,8 +11,11 @@ use prost::Message;
 use std::io::Cursor;
 use std::rc::Rc;
 
-use crate::introspection::{self, IntrospectionState, dispatch, proto, subscriptions};
+use crate::introspection::{self, IntrospectionState, dispatch, subscriptions};
 use introspection::handle_to_index;
+
+/// The messages of `slint_systest.proto`, for clients of [`handle_encoded_request`].
+pub use crate::introspection::proto;
 
 const SERVER_VAR: &str = "SLINT_TEST_SERVER";
 
