@@ -8,7 +8,7 @@ use core::cell::RefCell;
 use core::task::Waker;
 use i_slint_core::api::{ComponentHandle, PlatformError};
 use slint_interpreter::{SetCallbackError, SetPropertyError};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -37,6 +37,7 @@ pub struct LiveReloadingComponent {
     callbacks: RefCell<HashMap<String, Rc<dyn Fn(&[Value]) -> Value + 'static>>>,
     post_reload_hook: Option<Box<dyn Fn(&ComponentInstance)>>,
     error_hook: Box<dyn Fn(String)>,
+    warned_properties: RefCell<HashSet<String>>,
     extra_watch_paths: Vec<PathBuf>,
 }
 
@@ -84,6 +85,7 @@ impl LiveReloadingComponent {
                 callbacks: Default::default(),
                 post_reload_hook: None,
                 error_hook: Box::new(|error| panic!("{error}")),
+                warned_properties: Default::default(),
                 extra_watch_paths: Vec::new(),
             })
         });
@@ -134,7 +136,10 @@ impl LiveReloadingComponent {
 
         if let Some(definition) = self.find_component(&result) {
             match definition.create_with_existing_window(self.instance().window()) {
-                Ok(instance) => self.instance.replace(instance),
+                Ok(instance) => {
+                    self.warned_properties.get_mut().clear();
+                    self.instance.replace(instance)
+                }
                 Err(e) => {
                     eprintln!("Error while creating the component: {e}");
                     None
@@ -180,7 +185,9 @@ impl LiveReloadingComponent {
     pub fn reload_properties_and_callbacks(&self) {
         for (name, value) in self.properties.borrow().iter() {
             if let Err(error) = self.write_property(name, value.clone()) {
-                (self.error_hook)(format!("Cannot restore property '{name}': {error}"));
+                self.warn_about_property(name, || {
+                    format!("Cannot restore property '{name}': {error}")
+                });
             }
         }
         for (name, callback) in self.callbacks.borrow_mut().iter() {
@@ -213,6 +220,17 @@ impl LiveReloadingComponent {
         self.error_hook = Box::new(hook);
     }
 
+    fn warn_about_property(&self, name: &str, message: impl FnOnce() -> String) {
+        {
+            let mut warned_properties = self.warned_properties.borrow_mut();
+            if warned_properties.contains(name) {
+                return;
+            }
+            warned_properties.insert(name.into());
+        }
+        (self.error_hook)(message());
+    }
+
     /// Set extra file paths to watch in addition to the .slint file and its imports.
     pub fn set_extra_watch_paths(&mut self, paths: Vec<PathBuf>) {
         self.extra_watch_paths = paths;
@@ -234,9 +252,11 @@ impl LiveReloadingComponent {
     /// Store a generated Rust setter's value even when the current UI can't accept it.
     pub fn set_rust_property(&self, name: &str, value: Value) {
         if let Err(error) = self.write_property(name, value.clone()) {
-            (self.error_hook)(format!(
-                "Could not set '{name}': {error}. Keeping the Rust value for a later reload."
-            ));
+            self.warn_about_property(name, || {
+                format!(
+                    "Could not set '{name}': {error}. Keeping the Rust value for a later reload."
+                )
+            });
         }
         self.properties.borrow_mut().insert(name.into(), value);
     }
@@ -258,14 +278,16 @@ impl LiveReloadingComponent {
         }
         let cached = self.properties.borrow().get(name).cloned();
         if let Some(value) = cached.and_then(|value| convert(value).ok()) {
-            (self.error_hook)(format!(
+            self.warn_about_property(name, || format!(
                 "Could not read '{name}' with the compiled Rust type. Returning the cached Rust value."
             ));
             return value;
         }
-        (self.error_hook)(format!(
-            "Could not read '{name}' with the compiled Rust type. Returning its default value."
-        ));
+        self.warn_about_property(name, || {
+            format!(
+                "Could not read '{name}' with the compiled Rust type. Returning its default value."
+            )
+        });
         default()
     }
 
