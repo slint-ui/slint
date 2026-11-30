@@ -853,6 +853,8 @@ impl WindowInner {
 
         if let Some(parent) = this.parent_window_adapter() {
             let mut children = WindowInner::from_pub(parent.window()).children.borrow_mut();
+            // Clean up dead windows because visit_children is called only on mouse press and
+            // when hovering with tooltips the list would increase
             children.retain(|c| c.strong_count() > 0);
             children.push(this.window_adapter_weak.clone());
         }
