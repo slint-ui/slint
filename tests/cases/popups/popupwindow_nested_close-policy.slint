@@ -66,18 +66,8 @@ export component TestCase inherits Window {
 /*
 ```rust
 // Native popup windows.
-use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 use slint_testing::{PopupWindowLocation, WindowInner};
 type Adapter = std::rc::Rc<dyn slint::platform::WindowAdapter>;
-
-fn click(window: &slint::Window, x: f32, y: f32) {
-    let position = LogicalPosition::new(x, y);
-    let button = PointerEventButton::Left;
-    window.dispatch_event(WindowEvent::PointerMoved { position });
-    window.dispatch_event(WindowEvent::PointerPressed { position, button });
-    slint_testing::mock_elapsed_time(50);
-    window.dispatch_event(WindowEvent::PointerReleased { position, button });
-}
 
 // The windows of all open popups, the ones opened from a popup listed after it.
 fn popup_windows(window: &slint::Window) -> Vec<Adapter> {
@@ -97,7 +87,7 @@ fn open_nested(instance: &TestCase, x: f32) -> (Adapter, Adapter) {
     instance.invoke_show_outer();
     let [outer] = &popup_windows(instance.window())[..] else { panic!("one outer popup") };
     let outer = outer.clone();
-    click(outer.window(), x, 175.);
+    slint_testing::testing_backend::send_mouse_click(x, 175., &outer);
     let [_, inner] = &popup_windows(instance.window())[..] else { panic!("an inner popup") };
     (outer, inner.clone())
 }
@@ -110,22 +100,22 @@ let (_outer, inner) = open_nested(&instance, 25.);
 let inner_weak = std::rc::Rc::downgrade(&inner);
 drop(inner);
 drop(_outer);
-click(instance.window(), 250., 250.);
+slint_testing::send_mouse_click(&instance, 250., 250.);
 assert!(popup_windows(instance.window()).is_empty(), "all popups close");
 assert!(inner_weak.upgrade().is_none(), "the inner popup's window is gone");
 
 // close-on-click: a click in the inner popup closes it, and the outer one stays open.
 let (outer, inner) = open_nested(&instance, 125.);
-click(inner.window(), 10., 10.);
+slint_testing::testing_backend::send_mouse_click(10., 10., &inner);
 let open = popup_windows(instance.window());
 assert_eq!(open.len(), 1, "a click in a close-on-click popup closes it");
 assert!(std::rc::Rc::ptr_eq(&open[0], &outer));
-click(instance.window(), 250., 250.);
+slint_testing::send_mouse_click(&instance, 250., 250.);
 assert!(popup_windows(instance.window()).is_empty());
 
 // close-on-click-outside: a click in the outer popup, outside the inner one, closes the inner one.
 let (outer, _) = open_nested(&instance, 25.);
-click(outer.window(), 10., 10.);
+slint_testing::testing_backend::send_mouse_click(10., 10., &outer);
 let open = popup_windows(instance.window());
 assert_eq!(open.len(), 1, "a click in the outer popup closes a close-on-click-outside inner popup");
 assert!(std::rc::Rc::ptr_eq(&open[0], &outer));
@@ -133,17 +123,7 @@ assert!(std::rc::Rc::ptr_eq(&open[0], &outer));
 
 ```rust
 // Non-native popups, shown inside the main window.
-use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 use slint_testing::{PopupWindowLocation, WindowInner};
-
-fn click(window: &slint::Window, x: f32, y: f32) {
-    let position = LogicalPosition::new(x, y);
-    let button = PointerEventButton::Left;
-    window.dispatch_event(WindowEvent::PointerMoved { position });
-    window.dispatch_event(WindowEvent::PointerPressed { position, button });
-    slint_testing::mock_elapsed_time(50);
-    window.dispatch_event(WindowEvent::PointerReleased { position, button });
-}
 
 fn open_popups(window: &slint::Window) -> usize {
     let popups = WindowInner::from_pub(window).active_popups();
@@ -161,27 +141,27 @@ let window = instance.window();
 // The outer popup is at (0, 0), so its coordinates are the same as the main window's.
 let open_nested = |x: f32| {
     instance.invoke_show_outer();
-    click(window, x, 175.);
+    slint_testing::send_mouse_click(&instance, x, 175.);
     assert_eq!(open_popups(window), 2, "an inner popup opens");
 };
 
 // A click in the main window closes the outer popup and the inner one opened from it.
 open_nested(25.);
-click(window, 250., 250.);
+slint_testing::send_mouse_click(&instance, 250., 250.);
 assert_eq!(open_popups(window), 0, "all popups close");
 
 // close-on-click: a click in the inner popup closes it, and the outer one stays open.
 open_nested(125.);
-click(window, 110., 10.);
+slint_testing::send_mouse_click(&instance, 110., 10.);
 assert_eq!(open_popups(window), 1, "a click in a close-on-click popup closes it");
-click(window, 250., 250.);
+slint_testing::send_mouse_click(&instance, 250., 250.);
 assert_eq!(open_popups(window), 0);
 
 // close-on-click-outside: a click in the outer popup, outside the inner one, closes the inner one.
 open_nested(25.);
-click(window, 10., 10.);
+slint_testing::send_mouse_click(&instance, 10., 10.);
 assert_eq!(open_popups(window), 1, "a click in the outer popup closes a close-on-click-outside inner popup");
-click(window, 10., 10.);
+slint_testing::send_mouse_click(&instance, 10., 10.);
 assert_eq!(open_popups(window), 1, "a click in the outer popup keeps it open");
 ```
 */
