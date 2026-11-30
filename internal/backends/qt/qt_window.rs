@@ -2341,16 +2341,10 @@ pub struct QtWindow {
 
     // Last icon image set on the window
     window_icon_cache_key: RefCell<Option<ImageCacheKey>>,
-
-    parent: RefCell<Weak<QtWindow>>,
-    children: RefCell<alloc::vec::Vec<Weak<QtWindow>>>,
 }
 
 impl Drop for QtWindow {
     fn drop(&mut self) {
-        if let Some(parent) = self.parent.borrow().upgrade() {
-            parent.child_about_to_remove(&self.self_weak);
-        }
         let widget_ptr = self.widget_ptr();
         cpp! {unsafe [widget_ptr as "SlintWidget*"]  {
             // widget_ptr uses deleteLater to destroy the SlintWidget, we must prevent events to still call us
@@ -2360,7 +2354,7 @@ impl Drop for QtWindow {
 }
 
 impl QtWindow {
-    pub fn new(parent: Weak<QtWindow>) -> Rc<Self> {
+    pub fn new() -> Rc<Self> {
         let rc = Rc::new_cyclic(|self_weak| {
             let window_ptr = self_weak.clone().into_raw();
             let widget_ptr = cpp! {unsafe [window_ptr as "void*"] -> QWidgetPtr as "std::unique_ptr<QWidget, QWidgetDeleteLater>" {
@@ -2382,13 +2376,8 @@ impl QtWindow {
                 text_layout_cache: Default::default(),
                 tree_structure_changed: RefCell::new(false),
                 window_icon_cache_key: Default::default(),
-                parent: RefCell::new(parent.clone()),
-                children: Default::default(),
             }
         });
-        if let Some(parent) = parent.upgrade() {
-            parent.children.borrow_mut().push(Rc::downgrade(&rc));
-        }
         let widget_ptr = rc.widget_ptr();
         let rust_window = Rc::as_ptr(&rc);
         cpp! {unsafe [widget_ptr as "SlintWidget*", rust_window as "void*"]  {
@@ -2601,19 +2590,6 @@ impl QtWindow {
             self.window().set_fullscreen(fullscreen);
         }
     }
-
-    fn set_parent(&self, parent: Weak<QtWindow>) {
-        if let Some(old) = self.parent.replace(parent.clone()).upgrade() {
-            old.child_about_to_remove(&self.self_weak);
-        }
-        if let Some(new) = parent.upgrade() {
-            new.children.borrow_mut().push(self.self_weak.clone());
-        }
-    }
-
-    fn child_about_to_remove(&self, child: &Weak<QtWindow>) {
-        self.children.borrow_mut().retain(|v| !Weak::ptr_eq(v, child));
-    }
 }
 
 impl WindowAdapter for QtWindow {
@@ -2672,7 +2648,7 @@ impl WindowAdapter for QtWindow {
         } else {
             self.rendering_metrics_collector.take();
             let widget_ptr = self.widget_ptr();
-            let was_modal = cpp! {unsafe [widget_ptr as "QWidget*"] -> bool as "bool" {
+            cpp! {unsafe [widget_ptr as "QWidget*"] {
 
                 bool wasVisible = widget_ptr->isVisible();
 
@@ -2691,11 +2667,7 @@ impl WindowAdapter for QtWindow {
                     });
                     g_lastWindowClosed = !visible_windows_left;
                 }
-                return wasModal;
             }};
-            if was_modal {
-                self.set_parent(Weak::new());
-            }
 
             Ok(())
         }
@@ -2898,17 +2870,6 @@ fn into_qsize(logical_size: i_slint_core::api::LogicalSize) -> qttypes::QSize {
 }
 
 impl WindowAdapterInternal for QtWindow {
-    fn get_parent(&self) -> Option<Rc<dyn WindowAdapter>> {
-        self.parent.borrow().clone().upgrade().map(|rc| rc as _)
-    }
-
-    fn visit_children(&self, visitor: &mut dyn FnMut(&Rc<dyn WindowAdapter>)) {
-        let children = self.children.borrow().clone(); // Do not borrow for the complete visit
-        for child in children.iter().filter_map(Weak::upgrade) {
-            visitor(&(child as Rc<dyn WindowAdapter>));
-        }
-    }
-
     fn start_drag(&self, request: &DragRequest) -> bool {
         let widget_ptr = self.widget_ptr();
 
@@ -3034,7 +2995,7 @@ impl WindowAdapterInternal for QtWindow {
         &self,
         window_kind: WindowKind,
     ) -> Option<Rc<dyn WindowAdapter>> {
-        let child_window = QtWindow::new(self.self_weak.clone());
+        let child_window = QtWindow::new();
         let child_ptr = child_window.widget_ptr();
         let parent_ptr = self.widget_ptr();
 
@@ -3193,12 +3154,6 @@ impl WindowAdapterInternal for QtWindow {
                 });
             }
             WindowModality::Window(parent) => {
-                let parent_adapter = WindowInner::from_pub(parent).window_adapter();
-                let parent_window = parent_adapter
-                    .internal(i_slint_core::InternalToken)
-                    .and_then(|wa| (wa as &dyn core::any::Any).downcast_ref::<QtWindow>())
-                    .ok_or(PlatformError::Unsupported)?;
-                self.set_parent(parent_window.self_weak.clone());
                 let parent_widget_ptr = crate::QtWidgetAccessor::qt_widget_ptr(parent)
                     .ok_or(PlatformError::Unsupported)?;
                 cpp!(unsafe [widget_ptr as "QWidget*", parent_widget_ptr as "QWidget*"] {

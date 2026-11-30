@@ -83,9 +83,7 @@ fn open_popups(window: &slint::Window) -> usize {
 
 fn children(adapter: &Rc<dyn WindowAdapter>) -> Vec<Rc<dyn WindowAdapter>> {
     let mut children = Vec::new();
-    adapter
-        .internal(i_slint_core::InternalToken)
-        .unwrap()
+    WindowInner::from_pub(adapter.window())
         .visit_children(&mut |child| children.push(child.clone()));
     children
 }

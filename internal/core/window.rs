@@ -29,12 +29,11 @@ use crate::renderer::Renderer;
 use crate::{Callback, Coord, SharedString, SharedVector};
 use alloc::boxed::Box;
 use alloc::rc::{Rc, Weak};
-use alloc::vec::{self, Vec};
+use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::num::NonZeroU32;
 use core::pin::Pin;
 use euclid::num::Zero;
-use std::println;
 use vtable::{VRc, VRcMapped};
 
 pub mod popup;
@@ -245,14 +244,6 @@ pub trait WindowAdapterInternal: core::any::Any {
         _items: &mut dyn Iterator<Item = Pin<ItemRef<'_>>>,
     ) {
     }
-
-    /// Get the parent window adapter of this window adapter
-    fn get_parent(&self) -> Option<Rc<dyn WindowAdapter>> {
-        None
-    }
-
-    /// Calls `visitor` for each direct child window of this window.
-    fn visit_children(&self, _visitor: &mut dyn FnMut(&Rc<dyn WindowAdapter>)) {}
 
     /// Create a window for a popup.
     /// This function will create only the window adapter but does not show the popup it self
@@ -758,6 +749,9 @@ pub struct WindowInner {
     /// fallback, and lets a drop back onto this same window restore the source's `DataTransfer`:
     /// the OS round-trip can't carry in-app `user_data`.
     native_drag: RefCell<Option<NativePendingDrag>>,
+
+    parent: RefCell<Option<Weak<dyn WindowAdapter>>>,
+    children: RefCell<alloc::vec::Vec<Weak<dyn WindowAdapter>>>,
 }
 
 impl Drop for WindowInner {
@@ -784,8 +778,7 @@ fn collect_popups_to_close(
     // Reaches popups of child windows that aren't popups themselves,
     // such as a non-modal dialog: main window -> dialog -> popup.
     // A press in the main window then closes the dialog's popup.
-    let Some(internal) = window_adapter.internal(crate::InternalToken) else { return };
-    internal.visit_children(&mut |child| {
+    WindowInner::from_pub(window_adapter.window()).visit_children(&mut |child| {
         // A popup window is on the chain that its parent walks.
         let is_popup =
             WindowInner::from_pub(child.window()).kind.get().is_some_and(WindowKind::is_popup);
@@ -862,6 +855,20 @@ impl WindowInner {
             ctx: Default::default(),
             menubar: Default::default(),
             native_drag: Default::default(),
+            parent: Default::default(),
+            children: Default::default(),
+        }
+    }
+
+    /// Calls `visitor` for each direct child window of this window.
+    pub fn visit_children(&self, visitor: &mut dyn FnMut(&Rc<dyn WindowAdapter>)) {
+        let children: Vec<_> = {
+            let mut children = self.children.borrow_mut();
+            children.retain(|c| c.strong_count() > 0);
+            children.iter().filter_map(Weak::upgrade).collect()
+        };
+        for child in &children {
+            visitor(child);
         }
     }
 
@@ -937,8 +944,8 @@ impl WindowInner {
     }
 
     /// When this window is a native popup, the window that lists it in its active popups.
-    fn parent_window_adapter(&self) -> Option<WindowAdapterRc> {
-        self.window_adapter().internal(crate::InternalToken)?.get_parent()
+    pub fn parent_window_adapter(&self) -> Option<WindowAdapterRc> {
+        self.parent.borrow().as_ref()?.upgrade()
     }
 
     /// Returns a slice of the active popups.
@@ -2265,7 +2272,14 @@ impl WindowInner {
         }
         let adapter = self.window_adapter();
         let internal = adapter.internal(crate::InternalToken).ok_or(PlatformError::Unsupported)?;
-        self.show_with(|| internal.show_modal(modality))
+        if let crate::api::WindowModality::Window(parent) = &modality {
+            self.set_parent(Some(&WindowInner::from_pub(parent).window_adapter()));
+        }
+        let result = self.show_with(|| internal.show_modal(modality));
+        if result.is_err() {
+            self.set_parent(None);
+        }
+        result
     }
 
     /// Registers the window with the windowing system, in order to render the component's items and react
@@ -2320,6 +2334,9 @@ impl WindowInner {
     pub fn hide(&self) -> Result<(), PlatformError> {
         let result = self.window_adapter().set_visible(false);
         self.strong_component_ref.take();
+        if !self.kind.get().is_some_and(WindowKind::is_popup) {
+            self.set_parent(None);
+        }
         result
     }
 
@@ -2380,10 +2397,31 @@ impl WindowInner {
             .window_adapter()
             .internal(crate::InternalToken)
             .and_then(|s| s.create_child_window_adapter(kind))?;
+        let child = WindowInner::from_pub(adapter.window());
         if let Some(ctx) = self.try_context() {
-            WindowInner::from_pub(adapter.window()).set_context(ctx.clone());
+            child.set_context(ctx.clone());
         }
+        child.set_parent(Some(&self.window_adapter()));
         Some(adapter)
+    }
+
+    /// Makes `parent` the parent window of this window, replacing the previous one.
+    pub(crate) fn set_parent(&self, parent: Option<&WindowAdapterRc>) {
+        let this = &self.window_adapter_weak;
+        let old = self.parent.replace(parent.map(Rc::downgrade));
+        if let Some(old) = old.and_then(|old| old.upgrade()) {
+            WindowInner::from_pub(old.window())
+                .children
+                .borrow_mut()
+                .retain(|c| !Weak::ptr_eq(c, this));
+        }
+        if let Some(parent) = parent {
+            let mut children = WindowInner::from_pub(parent.window()).children.borrow_mut();
+            // Clean up dead windows because visit_children is called only on mouse press and
+            // when hovering with tooltips the list would increase
+            children.retain(|c| c.strong_count() > 0);
+            children.push(this.clone());
+        }
     }
 
     /// Show a popup at the given position relative to the `parent_item` and returns its ID.
