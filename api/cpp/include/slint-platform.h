@@ -626,9 +626,9 @@ public:
     /// Arguments for draw_path: a path outline to fill with a solid color.
     using DrawPathArgs = cbindgen_private::DrawPathArgs;
     /// One element of a DrawPathArgs outline.
-    using PathElement = cbindgen_private::PathOutlineElement;
+    using PathElement = cbindgen_private::PathElement;
     /// The kind of a PathElement.
-    using PathElementKind = cbindgen_private::PathOutlineElementKind;
+    using PathElementKind = cbindgen_private::PathElementKind;
 
     /// Abstract base class for a target pixel buffer where certain drawing operations can be
     /// delegated. Use this to implement support for hardware accelerators such as DMA2D, PPA, or

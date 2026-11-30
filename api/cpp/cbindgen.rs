@@ -1243,10 +1243,13 @@ fn gen_platform(
     crate_dir.extend(["api", "cpp"].iter());
 
     ensure_cargo_rerun_for_crate(&crate_dir, dependencies)?;
+    let target_pixel_buffer = root_dir.join("internal/renderers/software/target_pixel_buffer.rs");
+    dependencies.push(target_pixel_buffer.clone());
 
     cbindgen::Builder::new()
         .with_config(config)
         .with_crate(crate_dir)
+        .with_src(target_pixel_buffer)
         .with_include("private/slint_image_internal.h")
         .with_include("private/slint_internal.h")
         .with_after_include(
