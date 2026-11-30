@@ -111,6 +111,7 @@ jobs:
               uses: slint-ui/ui-testing-auth@v1
               with:
                   account-url: https://account-staging.slint.dev
+                  audience: https://testing-staging.slint.dev
             - name: Install UI test dependencies
               if: matrix.run_ui_tests
               working-directory: tools/editor/ui-tests
