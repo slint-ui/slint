@@ -2261,7 +2261,6 @@ impl RecordedRasterCommands {
     /// The buffer has the `pixels_per_line` and `num_lines` that
     /// [`SoftwareRenderer::record_frame`] recorded the frame for,
     /// so it must hold at least `pixels_per_line * num_lines` pixels.
-    #[cfg_attr(feature = "tracing", tracing::instrument(name = "render_recorded", skip_all))]
     pub fn rasterize(&self, buffer: &mut [impl TargetPixel]) -> PhysicalRegion {
         assert!(
             buffer.len() >= self.pixels_per_line * self.num_lines,
@@ -2270,9 +2269,20 @@ impl RecordedRasterCommands {
             self.num_lines,
             self.pixels_per_line,
         );
-        let mut buffer = TargetPixelSlice { data: buffer, pixel_stride: self.pixels_per_line };
+        self.rasterize_into_buffer(&mut TargetPixelSlice {
+            data: buffer,
+            pixel_stride: self.pixels_per_line,
+        })
+    }
+
+    /// Rasterizes the frame into `buffer`, like [`SoftwareRenderer::render_into_buffer`] renders it.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "render_recorded", skip_all))]
+    pub fn rasterize_into_buffer(
+        &self,
+        buffer: &mut impl target_pixel_buffer::TargetPixelBuffer,
+    ) -> PhysicalRegion {
         let mut rasterizer = BufferRasterizer {
-            buffer: &mut buffer,
+            buffer,
             dirty_range_cache: Vec::new(),
             dirty_region: Default::default(),
             scale_factor: self.scale_factor,

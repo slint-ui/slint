@@ -8,6 +8,8 @@ idf_component_register(
     PRIV_REQUIRES esp_lcd_touch_gt911
 )
 
+# Embeds images with transparency in the order the PPA blends them, see `use_ppa` in main.cpp.
+set(SLINT_COMPILER_ENV_VARS SLINT_BGRA_TEXTURES=1)
 slint_target_sources(${COMPONENT_LIB} ../../ui/demo-sw-renderer.slint EDITION 1.20)
 target_link_options(${COMPONENT_LIB} PUBLIC -Wl,--allow-multiple-definition)
 

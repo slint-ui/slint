@@ -13,6 +13,10 @@
 #if defined(SLINT_FEATURE_EXPERIMENTAL) && SOC_CPU_CORES_NUM > 1 && !CONFIG_FREERTOS_UNICORE
 #    define SLINT_ESP_RASTERIZE_IN_SEPARATE_TASK 1
 #endif
+// The PPA draws into the frame buffer from the raster task, and only the ESP32-P4 has one.
+#if defined(SLINT_ESP_RASTERIZE_IN_SEPARATE_TASK) && SOC_PPA_SUPPORTED
+#    define SLINT_ESP_PPA 1
+#endif
 
 /**
  * The type of LCD peripheral that drives the panel.
@@ -111,6 +115,19 @@ struct SlintPlatformConfiguration
     bool rasterize_in_separate_task = false;
     /// The stack size in bytes of the task that rasterizes, if `rasterize_in_separate_task` is set.
     uint32_t raster_task_stack_size = 8192;
+#endif
+#ifdef SLINT_ESP_PPA
+    /// Draw opaque solid fills, and the embedded images drawn at their own size,
+    /// with the Pixel-Processing Accelerator of the ESP32-P4. The CPU draws everything else.
+    /// The PPA reads embedded images in flash only with `CONFIG_SPIRAM_XIP_FROM_PSRAM`,
+    /// and images with transparency only when compiled with `SLINT_BGRA_TEXTURES=1`.
+    /// It needs `rasterize_in_separate_task`.
+    ///
+    /// **Note**: This field is still experimental - its API is subject to changes and not
+    /// stabilized yet. To use it, build Slint from source with the environment variable
+    /// `SLINT_ESP_EXPERIMENTAL=1` set when running CMake.
+    /// It only exists on chips with a PPA.
+    bool use_ppa = false;
 #endif
 };
 
