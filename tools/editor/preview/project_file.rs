@@ -480,16 +480,18 @@ mod tests {
         displays.invoke_select_canvas_preset(project_id(99));
         assert_eq!(displays.get_selected_display().width, 720);
         publish_file(directory.path(), contents(&[]));
-        while displays.get_personal_canvas_presets().row_count() > 0 {
-            assert!(displays.invoke_delete_canvas_preset(DisplayId { personal: true, index: 0 }));
+        let first_personal = DisplayId { personal: true, index: 0 };
+        while displays.get_personal_canvas_presets().row_count() > 1 {
+            assert!(displays.invoke_delete_canvas_preset(first_personal));
         }
-        assert_eq!(displays.get_selected_display_id(), DisplayId::default());
+        assert!(!displays.invoke_delete_canvas_preset(first_personal));
+        assert_eq!(displays.get_selected_display_id(), first_personal);
+        assert_eq!(displays.get_selected_display().name, "Tablet");
         let settings = crate::preview::session_settings().unwrap();
-        assert!(settings.personal_canvas_presets.is_empty());
         let reopened =
             crate::preview::settings::VisualEditorSettings::deserialize(&settings.serialize())
                 .unwrap();
-        assert_eq!(reopened.personal_canvas_presets.len(), 3);
+        assert_eq!(reopened.personal_canvas_presets, [displays.get_selected_display()]);
     }
 
     #[test]

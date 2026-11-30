@@ -30,6 +30,10 @@ export global Displays {
     public pure function presets(personal: bool) -> [CanvasPreset] {
         return personal ? self.personal-canvas-presets : self.project-canvas-presets;
     }
+    public pure function can-delete-canvas-preset(id: DisplayId) -> bool {
+        let count = self.presets(id.personal).length;
+        return id.index >= 0 && id.index < count && (!id.personal || count > 1);
+    }
 
     callback add-project-canvas-preset(CanvasPreset) -> bool;
     callback add-personal-canvas-preset(CanvasPreset) -> bool;
