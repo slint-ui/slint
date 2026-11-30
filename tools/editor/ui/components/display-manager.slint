@@ -235,10 +235,15 @@ component DisplayForm inherits VerticalLayout {
     }
     HorizontalLayout {
         spacing: Metrics.space-medium;
-        if root.editing: SoftButton {
+        if root.editing: delete-button := SoftButton {
             height: Metrics.control-medium;
             label: @tr("Delete");
+            enabled: Displays.can-delete-canvas-preset(root.display-id);
+            description: self.enabled ? "" : @tr("Cannot delete the last personal display");
             activated => { if Displays.delete-canvas-preset(root.display-id) { root.finished(); } }
+            if !delete-button.enabled: Tooltip {
+                text: @markdown("\{delete-button.description}");
+            }
         }
         SoftButton {
             primary: true;

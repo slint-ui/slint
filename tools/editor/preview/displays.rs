@@ -127,11 +127,11 @@ fn change(personal: bool, change: Change) -> bool {
             *row = preset;
         }
         Change::Delete(index) => {
-            if index as usize >= presets.len() {
+            let removed = DisplayId { personal, index };
+            if !displays.invoke_can_delete_canvas_preset(removed) {
                 return false;
             }
             presets.remove(index as usize);
-            let removed = DisplayId { personal, index };
             selected = after_delete(selected, removed);
             if personal {
                 PREVIEW_STATE

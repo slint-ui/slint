@@ -203,6 +203,31 @@ def test_custom_displays_can_be_added_edited_and_deleted_independently(
             )
         ).to_be_visible()
         expect_canvas_size(window, 320, 240)
-        click_button(display_section(window, "Project displays"), "Edit Operator panel")
-        click_button(window, "Delete")
-        expect.poll(lambda: len(project_presets(display_project))).to_equal(2)
+        personal = display_section(window, "Personal displays")
+        for name in ["Desktop", "Mobile"]:
+            click_button(personal, f"Edit {name}")
+            click_button(window, "Delete")
+        click_button(personal, "Edit Tablet")
+        delete = element(window, "Delete", role=slint_testing.AccessibleRole.Button)
+        expect(delete).to_be_enabled(False)
+        assert (
+            delete.accessible_description == "Cannot delete the last personal display"
+        )
+        delete.single_click(slint_testing.PointerEventButton.Left)
+        click_button(window, "Cancel")
+        click_button(display_section(window, "Project displays"), "320 × 240")
+
+        for remaining, name in [
+            (2, "Operator panel"),
+            (1, "1024 × 600"),
+            (0, "320 × 240"),
+        ]:
+            open_displays(window)
+            click_button(display_section(window, "Project displays"), f"Edit {name}")
+            click_button(window, "Delete")
+            expect.poll(lambda: len(project_presets(display_project))).to_equal(
+                remaining
+            )
+            wait_for_source(display_project, display_project.read_bytes())
+        expect(element(window, "Preview display")).to_have_value("Tablet")
+        expect_canvas_size(window, 768, 1024)
