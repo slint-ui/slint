@@ -803,14 +803,7 @@ impl WindowInner {
             redraw_tracker.set_debug_name("i_slint_core::Window::redraw_tracker".into());
         }
 
-        if let Some(parent) = parent.as_ref().and_then(|p| p.upgrade()) {
-            WindowInner::from_pub(parent.window())
-                .children
-                .borrow_mut()
-                .push(window_adapter_weak.clone());
-        }
-
-        Self {
+        let this = Self {
             window_adapter_weak,
             component: Default::default(),
             strong_component_ref: Default::default(),
@@ -859,7 +852,16 @@ impl WindowInner {
             native_drag: Default::default(),
             parent,
             children: Default::default(),
+        };
+
+        if let Some(parent) = this.parent_window_adapter() {
+            WindowInner::from_pub(parent.window())
+                .children
+                .borrow_mut()
+                .push(this.window_adapter_weak.clone());
         }
+
+        this
     }
 
     /// Called when a child is about to be removed
