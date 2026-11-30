@@ -53,6 +53,8 @@ enum EditorToSessionMessage {
         id: u64,
         message: i_slint_live_preview::protocol::DebuggerToPreviewMessage,
     },
+    #[cfg(feature = "debugger")]
+    DebuggerNotification(i_slint_live_preview::protocol::DebuggerToPreviewNotification),
 }
 
 type DebuggerEvents =
@@ -432,6 +434,10 @@ async fn lsp_main(
                     #[cfg(feature = "debugger")]
                     Some(EditorToSessionMessage::Debugger { id, message }) => {
                         springboard.send_debugger_message(id, message);
+                    }
+                    #[cfg(feature = "debugger")]
+                    Some(EditorToSessionMessage::DebuggerNotification(notification)) => {
+                        springboard.send_debugger_notification(notification);
                     }
                     None => break Ok(()),
                 }

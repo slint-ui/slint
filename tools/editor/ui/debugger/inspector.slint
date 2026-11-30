@@ -16,6 +16,7 @@ component Placeholder inherits Text {
 
 component ElementRow inherits Rectangle {
     in property <DebuggerElementRow> element;
+    out property <bool> has-hover: touch.has-hover;
     callback clicked();
 
     height: Style.tree.row.height;
@@ -69,6 +70,13 @@ component ElementRow inherits Rectangle {
 }
 
 export component Inspector inherits HorizontalLayout {
+    // Tracks the row in Slint, since the previous row can report the pointer leaving
+    // after the next one reports it entering.
+    property <int> hovered-row: -1;
+    changed hovered-row => {
+        DebuggerApi.element-hovered(self.hovered-row);
+    }
+
     Rectangle {
         background: Style.panel-background;
 
@@ -78,10 +86,26 @@ export component Inspector inherits HorizontalLayout {
             text: DebuggerApi.tree-status;
         }
 
-        ListView {
-            for row[index] in DebuggerApi.elements: ElementRow {
-                element: row;
-                clicked => { DebuggerApi.element-clicked(index); }
+        TouchArea {
+            // Replacing the rows destroys the hovered one before it reports the pointer leaving.
+            changed has-hover => {
+                if !self.has-hover {
+                    root.hovered-row = -1;
+                }
+            }
+
+            ListView {
+                for row[index] in DebuggerApi.elements: ElementRow {
+                    element: row;
+                    clicked => { DebuggerApi.element-clicked(index); }
+                    changed has-hover => {
+                        if self.has-hover {
+                            root.hovered-row = index;
+                        } else if root.hovered-row == index {
+                            root.hovered-row = -1;
+                        }
+                    }
+                }
             }
         }
     }

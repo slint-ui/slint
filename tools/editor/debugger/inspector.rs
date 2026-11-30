@@ -14,8 +14,8 @@ use i_slint_backend_testing::systest::proto::{
 };
 use i_slint_editor_preview::springboard::DebuggerEvent;
 use i_slint_live_preview::protocol::{
-    DebuggerToPreviewMessage, PreviewToDebuggerMessage, PreviewToDebuggerNotification,
-    SystemTestMessage,
+    DebuggerToPreviewMessage, DebuggerToPreviewNotification, PreviewToDebuggerMessage,
+    PreviewToDebuggerNotification, SystemTestMessage,
 };
 use prost::Message as _;
 use slint::{ComponentHandle, SharedString};
@@ -24,6 +24,7 @@ use crate::preview::ui::{DebuggerApi, DebuggerUi};
 
 /// Sends a request with its `id` to the preview.
 pub type RequestSender = Box<dyn Fn(u64, DebuggerToPreviewMessage)>;
+pub type NotificationSender = Box<dyn Fn(DebuggerToPreviewNotification)>;
 
 #[derive(PartialEq)]
 enum Request {
@@ -40,26 +41,39 @@ enum Subscription {
 /// Shows the element tree of the running preview.
 /// It fetches the children of an element when the user first expands it,
 /// and keeps what it fetched up to date through system-testing subscriptions.
+/// The preview highlights the hovered element, or the selected one when none is hovered.
+/// The code editor's highlight replaces the debugger's, and hovering takes it back.
+/// Other changes send the highlight only when it differs, to leave the editor's in place.
 pub struct Inspector {
     ui: slint::Weak<DebuggerUi>,
     send: RequestSender,
+    notify: NotificationSender,
     next_id: u64,
     requests: HashMap<u64, Request>,
     subscriptions: HashMap<u64, Subscription>,
     tree: Rc<ElementTree>,
+    /// The row under the pointer, which keeps its index when the rows change.
+    hovered_row: Option<usize>,
+    /// What the preview was last told to highlight.
+    highlighted: Option<Handle>,
+    visible: bool,
 }
 
 impl Inspector {
-    pub fn new(ui: &DebuggerUi, send: RequestSender) -> Self {
+    pub fn new(ui: &DebuggerUi, send: RequestSender, notify: NotificationSender) -> Self {
         let tree = Rc::new(ElementTree::default());
         ui.global::<DebuggerApi>().set_elements(tree.clone().into());
         let mut inspector = Self {
             ui: ui.as_weak(),
             send,
+            notify,
             next_id: 1,
             requests: HashMap::new(),
             subscriptions: HashMap::new(),
             tree,
+            hovered_row: None,
+            highlighted: None,
+            visible: true,
         };
         inspector.fetch_roots();
         inspector
@@ -95,6 +109,7 @@ impl Inspector {
             }
             _ => {}
         }
+        self.update_highlight();
     }
 
     pub fn element_clicked(&mut self, row: usize) {
@@ -111,12 +126,46 @@ impl Inspector {
             }
             Some(Expansion::Unfetched | Expansion::Leaf) | None => {}
         }
+        self.update_highlight();
     }
 
     fn set_tree_status(&self, status: impl Into<SharedString>) {
         if let Some(ui) = self.ui.upgrade() {
             ui.global::<DebuggerApi>().set_tree_status(status.into());
         }
+    }
+
+    /// Highlights the element under the pointer, even if the preview already highlights it.
+    pub fn element_hovered(&mut self, row: Option<usize>) {
+        self.hovered_row = row;
+        self.send_highlight();
+    }
+
+    /// Removes the highlight from the preview while the window is hidden.
+    pub fn set_visible(&mut self, visible: bool) {
+        if self.visible == visible {
+            return;
+        }
+        self.visible = visible;
+        self.hovered_row = None;
+        self.send_highlight();
+    }
+
+    fn highlight(&self) -> Option<Handle> {
+        let hovered = self.hovered_row.and_then(|row| self.tree.handle_at(row));
+        hovered.or(self.tree.selected()).filter(|_| self.visible)
+    }
+
+    fn update_highlight(&mut self) {
+        if self.highlight() != self.highlighted {
+            self.send_highlight();
+        }
+    }
+
+    fn send_highlight(&mut self) {
+        self.highlighted = self.highlight();
+        let handle = self.highlighted.map(Into::into);
+        (self.notify)(DebuggerToPreviewNotification::HighlightItem { handle });
     }
 
     fn fetch_children(&mut self, handle: Handle) {
@@ -275,19 +324,30 @@ mod tests {
 
     use super::*;
 
-    type Sent = Rc<RefCell<Vec<(u64, request_to_aut::Msg)>>>;
+    struct Sent {
+        requests: RefCell<Vec<(u64, request_to_aut::Msg)>>,
+        /// The handle index of each `HighlightItem`.
+        highlights: RefCell<Vec<Option<u64>>>,
+    }
 
-    fn inspector() -> (DebuggerUi, Inspector, Sent) {
+    fn inspector() -> (DebuggerUi, Inspector, Rc<Sent>) {
         i_slint_backend_testing::init_no_event_loop();
         let ui = DebuggerUi::new().unwrap();
-        let sent = Sent::default();
+        let sent = Rc::new(Sent { requests: Default::default(), highlights: Default::default() });
         let sink = sent.clone();
         let send = Box::new(move |id, message| {
             let DebuggerToPreviewMessage::SystemTestRequest(request) = message;
             let request = proto::RequestToAut::decode(request.0.as_slice()).unwrap();
-            sink.borrow_mut().push((id, request.msg.unwrap()));
+            sink.requests.borrow_mut().push((id, request.msg.unwrap()));
         });
-        let inspector = Inspector::new(&ui, send);
+        let sink = sent.clone();
+        let notify = Box::new(move |notification| match notification {
+            DebuggerToPreviewNotification::HighlightItem { handle } => {
+                sink.highlights.borrow_mut().push(handle.map(|handle| handle.index));
+            }
+            other => panic!("Unexpected notification {other:?}"),
+        });
+        let inspector = Inspector::new(&ui, send, notify);
         (ui, inspector, sent)
     }
 
@@ -344,11 +404,15 @@ mod tests {
     }
 
     fn take(sent: &Sent) -> Vec<(u64, request_to_aut::Msg)> {
-        std::mem::take(&mut sent.borrow_mut())
+        std::mem::take(&mut sent.requests.borrow_mut())
+    }
+
+    fn take_highlights(sent: &Sent) -> Vec<Option<u64>> {
+        std::mem::take(&mut sent.highlights.borrow_mut())
     }
 
     /// Loads one `Window` root with a `Button` and a `Text` child, and selects the root.
-    fn loaded() -> (DebuggerUi, Inspector, Sent) {
+    fn loaded() -> (DebuggerUi, Inspector, Rc<Sent>) {
         let (ui, mut inspector, sent) = inspector();
         let [(roots_id, _)] = take(&sent).try_into().unwrap();
         respond(&mut inspector, roots_id, children(vec![child(1, "Window", true)], 100));
@@ -494,7 +558,7 @@ mod tests {
     }
 
     /// Gives the `Text` of `loaded` an `Image` child, fetched with subscription 102.
-    fn text_expanded() -> (DebuggerUi, Inspector, Sent) {
+    fn text_expanded() -> (DebuggerUi, Inspector, Rc<Sent>) {
         let (ui, mut inspector, sent) = loaded();
         change_window_children(
             &mut inspector,
@@ -665,5 +729,65 @@ mod tests {
         inspector.handle_event(DebuggerEvent::PreviewEnded);
         assert!(rows(&ui).is_empty());
         assert_eq!(ui.global::<DebuggerApi>().get_tree_status(), "The preview isn't running.");
+    }
+
+    #[test]
+    fn the_preview_highlights_the_hovered_or_else_the_selected_element() {
+        let (_ui, mut inspector, sent) = loaded();
+        assert_eq!(take_highlights(&sent), [Some(1)]);
+
+        inspector.element_hovered(Some(1));
+        inspector.element_hovered(Some(2));
+        assert_eq!(take_highlights(&sent), [Some(2), Some(3)]);
+
+        inspector.element_hovered(None);
+        assert_eq!(take_highlights(&sent), [Some(1)]);
+        inspector.element_clicked(2);
+        assert_eq!(take_highlights(&sent), [Some(3)]);
+    }
+
+    #[test]
+    fn removing_the_hovered_row_highlights_the_row_that_moves_under_the_pointer() {
+        let (_ui, mut inspector, sent) = loaded();
+        inspector.element_hovered(Some(1));
+        take_highlights(&sent);
+        let remove = |handles| {
+            subscription_notification::Msg::ChildrenChanged(proto::ElementChildrenChanged {
+                removed: handles,
+                ..Default::default()
+            })
+        };
+        notify(&mut inspector, 101, remove(vec![handle(2)]));
+        assert_eq!(take_highlights(&sent), [Some(3)]);
+        notify(&mut inspector, 101, remove(vec![handle(3)]));
+        assert_eq!(take_highlights(&sent), [Some(1)], "No row is under the pointer");
+    }
+
+    #[test]
+    fn hovering_highlights_even_an_element_the_preview_already_highlights() {
+        let (_ui, mut inspector, sent) = loaded();
+        take_highlights(&sent);
+        inspector.element_hovered(Some(0));
+        assert_eq!(take_highlights(&sent), [Some(1)]);
+    }
+
+    #[test]
+    fn hiding_the_window_removes_the_highlight() {
+        let (_ui, mut inspector, sent) = loaded();
+        inspector.element_hovered(Some(1));
+        take_highlights(&sent);
+        inspector.set_visible(false);
+        inspector.element_clicked(2);
+        assert_eq!(take_highlights(&sent), [None]);
+        inspector.set_visible(true);
+        assert_eq!(take_highlights(&sent), [Some(3)], "The selection is highlighted again");
+    }
+
+    #[test]
+    fn the_preview_ending_removes_the_highlight() {
+        let (_ui, mut inspector, sent) = loaded();
+        take_highlights(&sent);
+        inspector.handle_event(DebuggerEvent::PreviewEnded);
+        assert_eq!(take_highlights(&sent), [None]);
     }
 }

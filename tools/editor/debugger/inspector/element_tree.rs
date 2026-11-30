@@ -78,6 +78,10 @@ impl ElementTree {
         })
     }
 
+    pub fn selected(&self) -> Option<Handle> {
+        self.state.borrow().selected
+    }
+
     pub fn select(&self, handle: Handle) {
         let old = self.state.borrow_mut().selected.replace(handle);
         if old != Some(handle) {

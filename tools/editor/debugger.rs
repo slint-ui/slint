@@ -65,7 +65,13 @@ impl DebuggerWindow {
                 let send = Box::new(move |id, message| {
                     request_sender.send(EditorToSessionMessage::Debugger { id, message }).ok();
                 });
-                *self.inspector.borrow_mut() = Some(Inspector::new(&ui, send));
+                let notification_sender = self.session.clone();
+                let notify = Box::new(move |notification| {
+                    notification_sender
+                        .send(EditorToSessionMessage::DebuggerNotification(notification))
+                        .ok();
+                });
+                *self.inspector.borrow_mut() = Some(Inspector::new(&ui, send, notify));
                 let inspector = Rc::downgrade(&self.inspector);
                 ui.global::<DebuggerApi>().on_element_clicked(move |row| {
                     let (Some(inspector), Ok(row)) = (inspector.upgrade(), usize::try_from(row))
@@ -76,15 +82,37 @@ impl DebuggerWindow {
                         inspector.element_clicked(row);
                     }
                 });
+                let inspector = Rc::downgrade(&self.inspector);
+                ui.global::<DebuggerApi>().on_element_hovered(move |row| {
+                    let Some(inspector) = inspector.upgrade() else { return };
+                    if let Some(inspector) = inspector.borrow_mut().as_mut() {
+                        inspector.element_hovered(usize::try_from(row).ok());
+                    }
+                });
+                let inspector = Rc::downgrade(&self.inspector);
+                ui.window().on_close_requested(move || {
+                    if let Some(inspector) = inspector.upgrade()
+                        && let Some(inspector) = inspector.borrow_mut().as_mut()
+                    {
+                        inspector.set_visible(false);
+                    }
+                    slint::CloseRequestResponse::HideWindow
+                });
                 self.ui.get_or_init(|| ui)
             }
         };
         ui.show()?;
+        if let Some(inspector) = self.inspector.borrow_mut().as_mut() {
+            inspector.set_visible(true);
+        }
         ui.window().with_winit_window(|window| window.focus_window());
         Ok(ui)
     }
 
     fn hide(&self) {
+        if let Some(inspector) = self.inspector.borrow_mut().as_mut() {
+            inspector.set_visible(false);
+        }
         if let Some(Err(err)) = self.ui.get().map(ComponentHandle::hide) {
             tracing::warn!("Failed to hide the Slint Debugger window: {err}");
         }
@@ -173,5 +201,47 @@ mod tests {
 
         editor_ui.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
         assert!(!debugger_ui.upgrade().unwrap().window().is_visible());
+    }
+
+    #[test]
+    fn leaving_the_tree_forgets_a_hovered_row_that_was_replaced() {
+        use crate::preview::ui::DebuggerElementRow;
+        use slint::platform::WindowEvent;
+
+        i_slint_backend_testing::init_no_event_loop();
+        let (sender, _receiver) = crossbeam_channel::unbounded();
+        let ui = create(&sender).unwrap();
+        ui.window().set_size(slint::LogicalSize::new(800., 600.));
+        ui.show().unwrap();
+        let hovered = Rc::new(RefCell::new(Vec::new()));
+        ui.global::<DebuggerApi>().on_element_hovered({
+            let hovered = hovered.clone();
+            move |row| hovered.borrow_mut().push(row)
+        });
+        let rows = |count| {
+            let rows: Vec<_> = (0..count)
+                .map(|row| DebuggerElementRow {
+                    type_name: "Row".into(),
+                    id: row.to_string().into(),
+                    ..Default::default()
+                })
+                .collect();
+            ui.global::<DebuggerApi>().set_elements(Rc::new(slint::VecModel::from(rows)).into());
+        };
+        rows(3);
+        let row = i_slint_backend_testing::ElementHandle::find_by_accessible_label(&ui, "Row 2")
+            .next()
+            .unwrap();
+        let mut position = row.absolute_position();
+        position.x += row.size().width / 2.;
+        position.y += row.size().height / 2.;
+        ui.window().dispatch_event(WindowEvent::PointerMoved { position });
+        assert_eq!(hovered.take(), [2]);
+
+        rows(1);
+        ui.window().dispatch_event(WindowEvent::PointerMoved { position });
+        ui.window().dispatch_event(WindowEvent::PointerExited);
+        ui.window().dispatch_event(WindowEvent::PointerMoved { position });
+        assert_eq!(hovered.take(), [-1]);
     }
 }

@@ -280,6 +280,13 @@ pub async fn handle_encoded_request(request: &[u8], sink: NotificationSink) -> V
     proto::AutResponse { msg: Some(response) }.encode_to_vec()
 }
 
+/// Returns the item of the element that `handle` refers to,
+/// a handle from a response of [`handle_encoded_request`].
+pub fn item(handle: proto::Handle) -> Result<i_slint_core::items::ItemRc, String> {
+    let element = introspection::shared_state().element("item", handle_to_index(handle)?)?;
+    element.item().ok_or_else(|| "The element was destroyed".into())
+}
+
 pub fn init() -> Result<(), EventLoopError> {
     introspection::ensure_window_tracking()?;
     let state = introspection::shared_state();
