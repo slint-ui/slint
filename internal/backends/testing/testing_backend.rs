@@ -441,10 +441,6 @@ impl TestingWindow {
 }
 
 impl WindowAdapterInternal for TestingWindow {
-    fn get_parent(&self) -> Option<Rc<dyn WindowAdapter>> {
-        self.parent.as_ref()?.upgrade()
-    }
-
     fn input_method_request(&self, request: i_slint_core::window::InputMethodRequest) {
         self.ime_requests.borrow_mut().push(request)
     }
