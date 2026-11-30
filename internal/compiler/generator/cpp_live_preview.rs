@@ -147,8 +147,7 @@ fn generate_public_component(
     let project_root = compiler_config
         .input_project_directory
         .as_ref()
-        .map(|directory| std::path::absolute(directory).unwrap_or_else(|_| directory.clone()))
-        .map(|directory| escape_string(&directory.to_string_lossy()))
+        .map(|directory| escape_string(&directory.to_string()))
         .unwrap_or_default();
     let create_code = vec![
         format!(

@@ -158,8 +158,7 @@ fn generate_public_component(
         .then(|| quote!(compiler.set_default_translation_context(sp::live_preview::DefaultTranslationContext::None);));
     let style = compiler_config.style.iter();
     let project_root = compiler_config.input_project_directory.as_ref().map(|directory| {
-        let directory = std::path::absolute(directory).unwrap_or_else(|_| directory.clone());
-        let directory = directory.to_string_lossy();
+        let directory = directory.to_string();
         quote!(compiler.set_project_root(Some(sp::live_preview::SourcePath::new(#directory)), sp::live_preview::InternalToken);)
     });
     let edition = compiler_config.edition.map(|edition| {

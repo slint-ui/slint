@@ -549,12 +549,8 @@ fn compile_resolved(
     mut compiler_config: i_slint_compiler::CompilerConfiguration,
 ) -> Result<Vec<std::path::PathBuf>, CompileError> {
     compiler_config.translation_domain = std::env::var("CARGO_PKG_NAME").ok();
-    compiler_config.input_project_directory = input
-        .project_file
-        .as_ref()
-        .and_then(|project_file| project_file.source_path().as_native_path())
-        .and_then(Path::parent)
-        .map(Path::to_path_buf);
+    compiler_config.input_project_directory =
+        input.project_file.as_ref().map(|project_file| project_file.source_path().parent());
 
     let (doc, mut diag, loader) = i_slint_compiler::poll_ready(i_slint_compiler::compile_source(
         &input.source,
