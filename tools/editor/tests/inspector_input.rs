@@ -15,7 +15,7 @@ slint::slint! {
     import { InspectorTextFieldBase } from "../ui/components/inspector/text-field-base.slint";
     import { InspectorComboBox } from "../ui/components/inspector/combo-box.slint";
     import { EditorWindow } from "../ui/components/index.slint";
-    import { ComboBoxBase, ComboBoxPopupBase } from "../controls/src/headless.slint";
+    import { ComboBoxBase, ComboBoxPopupBase } from "../../headless/headless.slint";
     import { Style, FieldStyle } from "../ui/style.slint";
 
     export component InspectorInputTest inherits Window {

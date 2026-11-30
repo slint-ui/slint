@@ -1,7 +1,7 @@
 # Controls API Reference
 
 Import styled controls and theme types from [`src/basic.slint`](src/basic.slint).
-Import headless controls and surface interfaces from [`src/headless.slint`](src/headless.slint).
+Import headless controls and surface interfaces from [`../../headless/headless.slint`](../../headless/headless.slint).
 The controls implement the existing standard widget interfaces from [`std-widget-interfaces.slint`](../../../internal/compiler/widgets/common/std-widget-interfaces.slint).
 These interfaces define the common compatibility API; headless bases can expose additional properties, callbacks, and functions for interaction and styling.
 The additional members don't become requirements for other implementations of the standard interfaces.
@@ -41,7 +41,7 @@ Focus outlines don't change layout dimensions.
 
 ## Button
 
-Sources: [styled](src/basic/button.slint), [headless](src/headless/button_base.slint), [standard interface](../../../internal/compiler/widgets/interfaces/button.slint), [standard behavior](../../../docs/astro/src/content/docs/reference/std-widgets/basic-widgets/button.mdx).
+Sources: [styled](src/basic/button.slint), [headless](../../headless/button_base.slint), [standard interface](../../../internal/compiler/widgets/interfaces/button.slint), [standard behavior](../../../docs/astro/src/content/docs/reference/std-widgets/basic-widgets/button.mdx).
 
 ### Additions: Button and ButtonBase
 
@@ -79,7 +79,7 @@ Set `icon-color: transparent` to retain original image colors while enabled.
 
 ## CheckBoxBase
 
-Sources: [headless](src/headless/check_box_base.slint), [standard interface](../../../internal/compiler/widgets/interfaces/checkbox.slint), [standard behavior](../../../docs/astro/src/content/docs/reference/std-widgets/basic-widgets/checkbox.mdx).
+Sources: [headless](../../headless/check_box_base.slint), [standard interface](../../../internal/compiler/widgets/interfaces/checkbox.slint), [standard behavior](../../../docs/astro/src/content/docs/reference/std-widgets/basic-widgets/checkbox.mdx).
 
 ### Additions to CheckBoxBase
 
@@ -95,7 +95,7 @@ CheckBoxBase defaults both stretch factors to zero.
 
 ## Switch
 
-Sources: [styled](src/basic/switch.slint), [headless](src/headless/switch_base.slint), [standard interface](../../../internal/compiler/widgets/interfaces/switch.slint), [standard behavior](../../../docs/astro/src/content/docs/reference/std-widgets/basic-widgets/switch.mdx).
+Sources: [styled](src/basic/switch.slint), [headless](../../headless/switch_base.slint), [standard interface](../../../internal/compiler/widgets/interfaces/switch.slint), [standard behavior](../../../docs/astro/src/content/docs/reference/std-widgets/basic-widgets/switch.mdx).
 
 ### Additions: Switch and SwitchBase
 
@@ -127,7 +127,7 @@ The thumb's rendered size is bounded by the track's inner dimensions.
 
 ## Slider
 
-Sources: [styled](src/basic/slider.slint), [headless](src/headless/slider_base.slint), [standard interface](../../../internal/compiler/widgets/interfaces/slider.slint), [standard behavior](../../../docs/astro/src/content/docs/reference/std-widgets/basic-widgets/slider.mdx).
+Sources: [styled](src/basic/slider.slint), [headless](../../headless/slider_base.slint), [standard interface](../../../internal/compiler/widgets/interfaces/slider.slint), [standard behavior](../../../docs/astro/src/content/docs/reference/std-widgets/basic-widgets/slider.mdx).
 
 ### Additions: Slider and SliderBase
 
@@ -171,7 +171,7 @@ The preferred size never falls below the minimum size.
 
 ### LinearSliderSurface and SliderSurface
 
-Source: [LinearSliderSurface](src/headless/linear_slider_surface.slint).
+Source: [LinearSliderSurface](../../headless/linear_slider_surface.slint).
 SliderBase supplies the surface interface inputs and handles its callbacks.
 
 | Direction | Property | Type | Meaning |
@@ -188,7 +188,7 @@ Its geometry inputs determine both visual placement and pointer mapping.
 
 ## ComboBox
 
-Sources: [styled](src/basic/combo_box.slint), [headless](src/headless/combo_box_base.slint), [standard interface](../../../internal/compiler/widgets/interfaces/combobox.slint), [standard behavior](../../../docs/astro/src/content/docs/reference/std-widgets/basic-widgets/combobox.mdx).
+Sources: [styled](src/basic/combo_box.slint), [headless](../../headless/combo_box_base.slint), [standard interface](../../../internal/compiler/widgets/interfaces/combobox.slint), [standard behavior](../../../docs/astro/src/content/docs/reference/std-widgets/basic-widgets/combobox.mdx).
 
 ### Additions and Differences: ComboBox and ComboBoxBase
 
@@ -255,7 +255,7 @@ Popup row colors come from `style.popup`; disabled colors take priority over hig
 
 ### ComboBoxPopup and ComboBoxPopupBase
 
-Sources: [styled popup](src/basic/combo_box.slint), [headless popup](src/headless/combo_box_popup_base.slint).
+Sources: [styled popup](src/basic/combo_box.slint), [headless popup](../../headless/combo_box_popup_base.slint).
 Both implement `ComboBoxPopupSurface`, which declares:
 
 | Direction | Property | Type | Default in ComboBoxPopupBase |
@@ -291,7 +291,7 @@ Standalone popup usage must supply popup dimensions and connect its selection an
 
 ## LineEdit
 
-Sources: [styled](src/basic/line_edit.slint), [headless](src/headless/line_edit_base.slint), [standard interface](../../../internal/compiler/widgets/interfaces/lineedit.slint), [standard behavior](../../../docs/astro/src/content/docs/reference/std-widgets/views/lineedit.mdx).
+Sources: [styled](src/basic/line_edit.slint), [headless](../../headless/line_edit_base.slint), [standard interface](../../../internal/compiler/widgets/interfaces/lineedit.slint), [standard behavior](../../../docs/astro/src/content/docs/reference/std-widgets/views/lineedit.mdx).
 
 ### Additions: LineEdit and LineEditBase
 

@@ -1,7 +1,7 @@
 # Basic and Headless Controls
 
 Import styled controls, styles, and theme types from `src/basic.slint`.
-Import behavior components and slot surfaces from `src/headless.slint` when supplying your own visuals.
+Import behavior components and slot surfaces from `../../headless/headless.slint` when supplying your own visuals.
 These controls require experimental Slint features for interfaces and typed slots.
 Example import paths below are relative to this directory.
 See the [API reference](API.md) for each control's inputs, outputs, callbacks, functions, slots, and style fields.
@@ -126,7 +126,7 @@ Individual instances can override these defaults.
 Headless controls supply state, input handling, and accessibility while slot content supplies the visuals:
 
 ```slint
-import { CheckBoxBase } from "src/headless.slint";
+import { CheckBoxBase } from "../../headless/headless.slint";
 
 export component App inherits Window {
     choice := CheckBoxBase {
