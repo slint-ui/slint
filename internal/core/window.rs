@@ -863,7 +863,7 @@ impl WindowInner {
     }
 
     /// Calls `visitor` for each direct child window of this window.
-    fn visit_children(&self, visitor: &mut dyn FnMut(&Rc<dyn WindowAdapter>)) {
+    pub fn visit_children(&self, visitor: &mut dyn FnMut(&Rc<dyn WindowAdapter>)) {
         let children: Vec<_> = {
             let mut children = self.children.borrow_mut();
             children.retain(|c| c.strong_count() > 0);
