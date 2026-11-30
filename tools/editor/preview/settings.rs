@@ -213,7 +213,7 @@ impl Project {
 #[serde(deny_unknown_fields)]
 struct VisualEditorSettingsSerde {
     version: u32,
-    #[serde(default, rename = "personal_canvas_presets")]
+    #[serde(default)]
     personal_displays: Vec<ui::Display>,
     #[serde(default)]
     recent_projects: Vec<Project>,

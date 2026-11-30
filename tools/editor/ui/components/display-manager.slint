@@ -40,7 +40,7 @@ component DisplayRow inherits DeviceAction {
                     handheld when root.name-contains("Mobile") || root.name-contains("Tablet"): { source: Icons.smartphone; }
                 ]
             }
-            if device-icon.source.width == 0: Rectangle {
+            if device-icon.source.width == 0: custom-icon := Rectangle {
                 private property <float> scale: parent.width / max(1px, root.display-size.width, root.display-size.height);
                 width: root.display-size.width * self.scale;
                 height: root.display-size.height * self.scale;
