@@ -50,6 +50,10 @@ if (SLINT_ESP_EXPERIMENTAL OR "$ENV{SLINT_ESP_EXPERIMENTAL}" STREQUAL "1" OR sli
 endif()
 if (slint_esp_ppa)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE SLINT_ESP_PPA=1)
+    if (NOT CONFIG_SPIRAM_RODATA)
+        message(WARNING "The PPA can't read the embedded images in flash: "
+            "set CONFIG_SPIRAM_XIP_FROM_PSRAM so that they're copied to PSRAM")
+    endif()
 endif()
 # The PPA blends images with transparency only in this order, see slint_target_sources().
 set(SLINT_BGRA_TEXTURES ${slint_esp_ppa} CACHE INTERNAL "")

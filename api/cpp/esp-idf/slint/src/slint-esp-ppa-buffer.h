@@ -98,6 +98,9 @@ public:
         }
         const unsigned alpha =
                 alpha_map ? texture.alpha * texture.colorize.alpha() / 255 : texture.alpha;
+        // The blocks are set for each clip rectangle below, the rest stays zero.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
         ppa_blend_oper_config_t config = {
             .in_bg = { .buffer = pixels.data(),
                        .pic_w = uint32_t(width),
@@ -118,6 +121,7 @@ public:
             .fg_fix_rgb_val = { .val = rgb888(texture.colorize) },
             .mode = PPA_TRANS_MODE_BLOCKING,
         };
+#pragma GCC diagnostic pop
         const int x0 = texture.dst_x, y0 = texture.dst_y;
         return for_each_clipped(x0, y0, x0 + texture.dst_width, y0 + texture.dst_height, clip,
                                 [&](int left, int top, int right, int bottom) {
