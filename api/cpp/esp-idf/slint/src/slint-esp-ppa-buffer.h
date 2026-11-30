@@ -73,22 +73,16 @@ public:
     {
         using Format = slint::cbindgen_private::TexturePixelFormat;
         const bool alpha_map = texture.pixel_format == Format::AlphaMap;
-        ppa_blend_oper_config_t config = {};
-        int bytes_per_pixel;
+        ppa_blend_color_mode_t color_mode;
         switch (texture.pixel_format) {
         case Format::Bgra:
-            config.in_fg.blend_cm = PPA_BLEND_COLOR_MODE_ARGB8888;
-            bytes_per_pixel = 4;
+            color_mode = PPA_BLEND_COLOR_MODE_ARGB8888;
             break;
         case Format::Rgb:
-            // The PPA reads RGB888 blue first.
-            config.in_fg.blend_cm = PPA_BLEND_COLOR_MODE_RGB888;
-            config.fg_rgb_swap = true;
-            bytes_per_pixel = 3;
+            color_mode = PPA_BLEND_COLOR_MODE_RGB888;
             break;
         case Format::AlphaMap:
-            config.in_fg.blend_cm = PPA_BLEND_COLOR_MODE_A8;
-            bytes_per_pixel = 1;
+            color_mode = PPA_BLEND_COLOR_MODE_A8;
             break;
         default:
             return false;
@@ -102,22 +96,28 @@ public:
                  || esp_ptr_dma_ext_capable(texture.image_data))) {
             return false;
         }
-        config.in_fg.buffer = texture.image_data;
-        config.in_fg.pic_w = texture.byte_stride / bytes_per_pixel;
-        config.in_fg.pic_h = texture.height;
-        config.fg_fix_rgb_val.val = rgb888(texture.colorize);
         const unsigned alpha =
                 alpha_map ? texture.alpha * texture.colorize.alpha() / 255 : texture.alpha;
-        if (alpha != 255) {
-            config.fg_alpha_update_mode = PPA_ALPHA_SCALE;
-            config.fg_alpha_scale_ratio = alpha / 256.f;
-        }
-        config.in_bg.buffer = pixels.data();
-        config.in_bg.pic_w = width;
-        config.in_bg.pic_h = num_lines();
-        config.in_bg.blend_cm = PPA_BLEND_COLOR_MODE_RGB565;
-        config.out.blend_cm = PPA_BLEND_COLOR_MODE_RGB565;
-        config.mode = PPA_TRANS_MODE_BLOCKING;
+        ppa_blend_oper_config_t config = {
+            .in_bg = { .buffer = pixels.data(),
+                       .pic_w = uint32_t(width),
+                       .pic_h = uint32_t(num_lines()),
+                       .blend_cm = PPA_BLEND_COLOR_MODE_RGB565 },
+            .in_fg = { .buffer = texture.image_data,
+                       .pic_w = uint32_t(
+                               texture.byte_stride
+                               / slint::cbindgen_private::slint_texture_pixel_format_bpp(
+                                       texture.pixel_format)),
+                       .pic_h = texture.height,
+                       .blend_cm = color_mode },
+            .out = { .blend_cm = PPA_BLEND_COLOR_MODE_RGB565 },
+            // The PPA reads RGB888 blue first.
+            .fg_rgb_swap = texture.pixel_format == Format::Rgb,
+            .fg_alpha_update_mode = alpha != 255 ? PPA_ALPHA_SCALE : PPA_ALPHA_NO_CHANGE,
+            .fg_alpha_scale_ratio = alpha / 256.f,
+            .fg_fix_rgb_val = { .val = rgb888(texture.colorize) },
+            .mode = PPA_TRANS_MODE_BLOCKING,
+        };
         const int x0 = texture.dst_x, y0 = texture.dst_y;
         return for_each_clipped(x0, y0, x0 + texture.dst_width, y0 + texture.dst_height, clip,
                                 [&](int left, int top, int right, int bottom) {

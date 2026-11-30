@@ -9,7 +9,9 @@ use crate::expression_types::ImageReference;
 use crate::object_tree::*;
 use crate::source_path::SourcePath;
 #[cfg(feature = "renderer-software")]
-use i_slint_common::pre_rendered::{IntRect, IntSize, StaticTexture, TexturePixelFormat};
+use i_slint_common::pre_rendered::{
+    IntRect, IntSize, StaticTexture, TexturePixelFormat, unpremultiply,
+};
 #[cfg(feature = "renderer-software")]
 use image::GenericImageView;
 use smol_str::SmolStr;
@@ -502,9 +504,8 @@ fn convert_image(
         (SourceFormat::RgbaPremultiplied, TexturePixelFormat::Bgra) => i
             .pixels()
             .flat_map(|(_, _, p)| {
-                let unmultiply =
-                    |c: u8| (c as u32 * 255).checked_div(p[3] as u32).unwrap_or(0).min(255) as u8;
-                [unmultiply(p[2]), unmultiply(p[1]), unmultiply(p[0]), p[3]]
+                let [r, g, b, a] = unpremultiply(p.0);
+                [b, g, r, a]
             })
             .collect(),
         (_, TexturePixelFormat::AlphaMap) => i.pixels().map(|(_, _, p)| p[3]).collect(),

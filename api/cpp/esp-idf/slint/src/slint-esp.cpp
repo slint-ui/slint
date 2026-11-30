@@ -66,9 +66,6 @@ struct EspPlatform : public slint::platform::Platform
         rasterize_in_separate_task = config.rasterize_in_separate_task;
         raster_task_stack_size = config.raster_task_stack_size;
 #endif
-#ifdef SLINT_ESP_PPA
-        use_ppa = config.use_ppa;
-#endif
     }
 
     std::unique_ptr<slint::platform::WindowAdapter> create_window_adapter() override;
@@ -95,9 +92,6 @@ private:
 #ifdef SLINT_ESP_RASTERIZE_IN_SEPARATE_TASK
     bool rasterize_in_separate_task = false;
     uint32_t raster_task_stack_size = 8192;
-#endif
-#ifdef SLINT_ESP_PPA
-    bool use_ppa = false;
 #endif
     class EspWindowAdapter *m_window = nullptr;
 
@@ -384,12 +378,10 @@ void EspPlatform<PixelType>::run_event_loop()
         SLINT_TRACE_REGISTER_CORE();
 #    ifdef SLINT_ESP_PPA
         if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
-            if (use_ppa) {
-                ppa.emplace();
-                if (!ppa->init()) {
-                    ESP_LOGW(TAG, "The PPA is unavailable, rasterizing without it");
-                    ppa.reset();
-                }
+            ppa.emplace();
+            if (!ppa->init()) {
+                ESP_LOGW(TAG, "The PPA is unavailable, rasterizing without it");
+                ppa.reset();
             }
         }
 #    endif
