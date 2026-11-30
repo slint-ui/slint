@@ -722,6 +722,7 @@ pub struct WindowInner {
     active_popups: RefCell<Vec<PopupWindow>>,
     next_popup_id: Cell<NonZeroU32>,
     overlays: RefCell<Vec<ItemTreeRc>>,
+    overlays_generation: Cell<u32>,
     had_popup_on_press: Cell<bool>,
     /// Bit mask of the buttons whose press an open menu blocked, indexed by `PointerEventButton as u8`.
     buttons_blocked_by_menu: Cell<u8>,
@@ -802,6 +803,7 @@ impl WindowInner {
             active_popups: Default::default(),
             next_popup_id: Cell::new(NonZeroU32::MIN),
             overlays: Default::default(),
+            overlays_generation: Default::default(),
             had_popup_on_press: Default::default(),
             buttons_blocked_by_menu: Default::default(),
             close_requested: Default::default(),
@@ -855,7 +857,7 @@ impl WindowInner {
         self.component.borrow().upgrade()
     }
 
-    /// Walk the component tree and every active popup to materialize every
+    /// Walk the component tree, active popups, and overlays to materialize every
     /// Repeater, Conditional and ComponentContainer.  Runs change handlers
     /// and the instantiation pass in a loop because init callbacks may set
     /// properties that trigger change handlers, and change handlers may
@@ -869,11 +871,36 @@ impl WindowInner {
             if let Some(component) = self.try_component() {
                 changed |= crate::item_tree::ensure_item_tree_instantiated(&component);
             }
-            for popup in self.active_popups.borrow().iter() {
-                changed |= crate::item_tree::ensure_item_tree_instantiated(&popup.component);
+            let generation = self.pinned_fields.as_ref().project_ref().popups_generation;
+            let initial_generation = generation.get_untracked();
+            let popup_count = self.active_popups.borrow().len();
+            for index in 0..popup_count {
+                {
+                    // Updating or dropping the tree can close popups, which also borrows the list
+                    // of active_popups.
+                    // Release the list borrow by cloning the popups VRc before calling
+                    // ensure_item_tree_instantiated.
+                    let component = self.active_popups.borrow()[index].component.clone();
+                    changed |= crate::item_tree::ensure_item_tree_instantiated(&component);
+                }
+                if generation.get_untracked() != initial_generation {
+                    // Indices can shift. Retry on the next pass so repeated mutations stay bounded.
+                    changed = true;
+                    break;
+                }
             }
-            for overlay in self.overlays.borrow().iter() {
-                changed |= crate::item_tree::ensure_item_tree_instantiated(overlay);
+            let initial_overlays_generation = self.overlays_generation.get();
+            let overlay_count = self.overlays.borrow().len();
+            for index in 0..overlay_count {
+                {
+                    // An init callback can replace the overlays while this tree is updating.
+                    let overlay = self.overlays.borrow()[index].clone();
+                    changed |= crate::item_tree::ensure_item_tree_instantiated(&overlay);
+                }
+                if self.overlays_generation.get() != initial_overlays_generation {
+                    changed = true;
+                    break;
+                }
             }
             changed |= self
                 .try_context()
@@ -2593,15 +2620,19 @@ impl WindowInner {
         window_item.height.set(size.height_length());
 
         self.overlays.borrow_mut().push(component.clone());
+        self.overlays_generation.set(self.overlays_generation.get().wrapping_add(1));
         self.window_adapter().request_redraw();
         Ok(())
     }
 
     /// Removes all overlays.
     pub fn clear_overlays(&self) {
-        if self.overlays.take().is_empty() {
+        let overlays = self.overlays.take();
+        if overlays.is_empty() {
             return;
         }
+        self.overlays_generation.set(self.overlays_generation.get().wrapping_add(1));
+        drop(overlays);
         self.mark_overlay_region_dirty();
     }
 

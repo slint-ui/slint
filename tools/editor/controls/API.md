@@ -16,7 +16,7 @@ Defaults described as “state style” follow the active state of the selected 
 
 ## Shared Styled Inputs
 
-Button, CheckBox, Switch, ComboBox, and LineEdit accept these `in` properties:
+Button, Switch, ComboBox, and LineEdit accept these `in` properties:
 
 | Property | Type | Default |
 | --- | --- | --- |
@@ -30,7 +30,7 @@ Button, CheckBox, Switch, ComboBox, and LineEdit accept these `in` properties:
 | `top-padding`, `bottom-padding` | `length` | `vertical-padding` |
 | `spacing` | `length` | See each control |
 
-All six styled controls accept `focus-width: length = 2px` and `focus-offset: length = 2px`.
+All five styled controls accept `focus-width: length = 2px` and `focus-offset: length = 2px`.
 Set `focus-width` to zero to hide the focus outline.
 Focus color comes from `style.focus-color`.
 
@@ -77,11 +77,11 @@ Icons retain their original colors unless `colorize-icon` is true, including whi
 When tinting is enabled, `icon-color` applies while enabled; disabled icons use the style's disabled foreground color.
 Set `icon-color: transparent` to retain original image colors while enabled.
 
-## CheckBox
+## CheckBoxBase
 
-Sources: [styled](src/basic/check_box.slint), [headless](src/headless/check_box_base.slint), [standard interface](../../../internal/compiler/widgets/interfaces/checkbox.slint), [standard behavior](../../../docs/astro/src/content/docs/reference/std-widgets/basic-widgets/checkbox.mdx).
+Sources: [headless](src/headless/check_box_base.slint), [standard interface](../../../internal/compiler/widgets/interfaces/checkbox.slint), [standard behavior](../../../docs/astro/src/content/docs/reference/std-widgets/basic-widgets/checkbox.mdx).
 
-### Additions: CheckBox and CheckBoxBase
+### Additions to CheckBoxBase
 
 | Direction | Property | Type | Default or Meaning |
 | --- | --- | --- | --- |
@@ -93,32 +93,13 @@ CheckBoxBase also accepts the seven padding and spacing inputs from the shared t
 Use the `content` slot to arrange custom visuals and apply padding and spacing.
 CheckBoxBase defaults both stretch factors to zero.
 
-### Styled Inputs
-
-CheckBox includes the shared styled inputs above.
-
-| Input | Type | Default |
-| --- | --- | --- |
-| `style` | `CheckBoxStyle` | `CheckBoxStyles.standard` |
-| `checked-color` | `brush` | State style's `indicator-color` |
-| `foreground-color` | `brush` | State style |
-| `spacing` | `length` | `6px`, or `0px` when text is empty |
-| `horizontal-padding`, `vertical-padding` | `length` | `6px`, `6px` |
-| `indicator-size` | `length` | `20px` |
-| `indicator-border-width`, `indicator-radius` | `length` | `1px`, `4px` |
-| `checkmark-padding`, `checkmark-width` | `length` | `3px`, `2px` |
-
-Minimum size follows the indicator, label, and padding.
-The styled control places its indicator beside the label, centered vertically.
-`checked-color` overrides the indicator fill only while enabled and checked.
-
 ## Switch
 
 Sources: [styled](src/basic/switch.slint), [headless](src/headless/switch_base.slint), [standard interface](../../../internal/compiler/widgets/interfaces/switch.slint), [standard behavior](../../../docs/astro/src/content/docs/reference/std-widgets/basic-widgets/switch.mdx).
 
 ### Additions: Switch and SwitchBase
 
-Switch and SwitchBase expose the same additions, padding inputs, and slots as CheckBox and CheckBoxBase.
+Switch and SwitchBase expose the same additions, padding inputs, and slots as CheckBoxBase.
 They implement `SwitchInterface` and expose an additional `out property <bool> focus-visible` for keyboard focus indication.
 `focus-visible` isn't part of `SwitchInterface`.
 
@@ -354,9 +335,6 @@ All color fields are `brush`, except LineEdit selection colors, which are `color
 | --- | --- |
 | `ButtonStateStyle` | `background-color`, `foreground-color`, `border-color`: `brush` |
 | `ButtonStyle` | `rest`, `hover`, `pressed`, `disabled`: `ButtonStateStyle`; `focus-color`: `brush` |
-| `CheckBoxStateStyle` | `indicator-color`, `checkmark-color`, `foreground-color`, `indicator-border-color`: `brush` |
-| `CheckBoxStateStyles` | `rest`, `hover`, `pressed`, `disabled`: `CheckBoxStateStyle` |
-| `CheckBoxStyle` | `unchecked`, `checked`: `CheckBoxStateStyles`; `focus-color`: `brush` |
 | `SwitchStateStyle` | `track-color`, `thumb-color`, `foreground-color`, `track-border-color`: `brush` |
 | `SwitchStateStyles` | `rest`, `hover`, `pressed`, `disabled`: `SwitchStateStyle` |
 | `SwitchStyle` | `unchecked`, `checked`: `SwitchStateStyles`; `focus-color`: `brush` |
@@ -370,7 +348,7 @@ All color fields are `brush`, except LineEdit selection colors, which are `color
 | `LineEditStyle` | `rest`, `hover`, `disabled`: `LineEditStateStyle`; `selection-background-color`, `selection-foreground-color`: `color`; `focus-color`: `brush` |
 
 Read-only preset globals expose `ButtonStyles.secondary`, `primary`, `danger`, and `invisible`.
-`CheckBoxStyles`, `SwitchStyles`, `SliderStyles`, `ComboBoxStyles`, and `LineEditStyles` each expose `standard`.
+`SwitchStyles`, `SliderStyles`, `ComboBoxStyles`, and `LineEditStyles` each expose `standard`.
 Presets derive their colors from BasicTheme.
 
 ## Theme API
