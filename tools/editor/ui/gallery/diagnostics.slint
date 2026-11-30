@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { Button, ComboBox, Palette } from "std-widgets.slint";
-import { Diagnostics, DiagnosticsMock, DiagnosticMockScenario, PreviewAvailability } from "../ui/diagnostics.slint";
-import { FileTreeNodeKind } from "../ui/api.slint";
-import { Project } from "../ui/project.slint";
-import { FileTreeView } from "../ui/components/file-tree-view.slint";
-import { PreviewDiagnostics } from "../ui/components/preview-diagnostics.slint";
-import { Colors, Metrics, Typography } from "../ui/style.slint";
-import "../ui/assets/Inter-VariableFont.ttf";
+import { Diagnostics, DiagnosticsMock, DiagnosticMockScenario, PreviewAvailability } from "../diagnostics.slint";
+import { FileTreeNodeKind } from "../api.slint";
+import { Project } from "../project.slint";
+import { FileTreeView } from "../components/file-tree-view.slint";
+import { PreviewDiagnostics } from "../components/preview-diagnostics.slint";
+import { Colors, Metrics, Typography } from "../style.slint";
+import "../assets/Inter-VariableFont.ttf";
 
-export { DiagnosticMockScenario } from "../ui/diagnostics.slint";
+export { DiagnosticMockScenario } from "../diagnostics.slint";
 
 export component DiagnosticsGalleryWindow inherits Window {
     title: "Visual Editor · Diagnostics Gallery";

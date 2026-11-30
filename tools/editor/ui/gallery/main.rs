@@ -7,13 +7,13 @@ mod ui {
     slint::slint! {
         #[edition = "1.20"]
         export { GalleryWindow, Gallery, GalleryPage } from "gallery.slint";
-        export { Api, ElementKind, ElementLibraryEntry, ElementLibraryGroup, ElementLibrarySection } from "../ui/api.slint";
-        export { Properties, BrushKind, ColorFieldData, ColorFieldEdit, ColorFieldMode, ColorValueData, FillData, GradientStop, GradientStopOrder, LinearGradientAxis, PropertyValue, PropertyValueKind } from "../ui/properties.slint";
+        export { Api, ElementKind, ElementLibraryEntry, ElementLibraryGroup, ElementLibrarySection } from "../api.slint";
+        export { Properties, BrushKind, ColorFieldData, ColorFieldEdit, ColorFieldMode, ColorValueData, FillData, GradientStop, GradientStopOrder, LinearGradientAxis, PropertyValue, PropertyValueKind } from "../properties.slint";
     }
 }
 
 #[allow(dead_code)]
-#[path = "../component_support/mod.rs"]
+#[path = "../../component_support/mod.rs"]
 mod component_support;
 
 use component_support::{brushes, element_library, recent_fills};
