@@ -2217,9 +2217,7 @@ impl ScanlineRasterCommands {
     }
 
     /// Rasterizes a path into an alpha map and pushes it as a texture, like a glyph.
-    ///
-    /// Only solid paints are drawn: the scanline rasterizer has no command that
-    /// fills a coverage mask with a gradient.
+    /// A path with a gradient paint isn't drawn.
     #[cfg(feature = "path")]
     fn push_path_mask(
         &mut self,
