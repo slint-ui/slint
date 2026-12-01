@@ -1410,8 +1410,14 @@ fn generate_child_item_trees(
         RustGeneratorContext { global_access: quote!(_self.globals()) },
         parent_ctx,
     );
-    let popups = component.sub_windows.iter().map(|popup| {
-        generate_item_tree(&popup.item_tree, root, Some(&ParentScope::new(&ctx, None)), None, true)
+    let sub_windows = component.sub_windows.iter().map(|sub_window| {
+        generate_item_tree(
+            &sub_window.item_tree,
+            root,
+            Some(&ParentScope::new(&ctx, None)),
+            None,
+            true,
+        )
     });
     let menus = component.menu_item_trees.iter().map(|tree| {
         generate_item_tree(tree, root, Some(&ParentScope::new(&ctx, None)), None, false)
@@ -1419,7 +1425,7 @@ fn generate_child_item_trees(
     let repeated = component.repeated.iter_enumerated().map(|(idx, repeated)| {
         generate_repeated_component(repeated, root, &ParentScope::new(&ctx, Some(idx)))
     });
-    popups.chain(menus).chain(repeated).collect()
+    sub_windows.chain(menus).chain(repeated).collect()
 }
 
 fn generate_sub_component_body(

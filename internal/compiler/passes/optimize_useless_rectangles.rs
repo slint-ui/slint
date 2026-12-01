@@ -29,10 +29,10 @@ pub fn optimize_useless_rectangles(root_component: &Rc<Component>) {
 
             let enclosing = parent.enclosing_component.upgrade().unwrap();
 
-            for popup in enclosing.sub_windows.borrow_mut().iter_mut() {
-                if Rc::ptr_eq(&popup.parent_element, &elem) {
+            for sub_window in enclosing.sub_windows.borrow_mut().iter_mut() {
+                if Rc::ptr_eq(&sub_window.parent_element, &elem) {
                     // parent element is use for x/y, and the position of the removed element is 0,0
-                    popup.parent_element = parent_.clone();
+                    sub_window.parent_element = parent_.clone();
                 }
             }
 
