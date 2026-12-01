@@ -768,12 +768,12 @@ fn collect_popups_to_close(
     // Reaches popups of child windows that aren't popups themselves,
     // such as a non-modal dialog: main window -> dialog -> popup.
     // A press in the main window then closes the dialog's popup.
-    WindowInner::from_pub(window_adapter.window()).visit_children(&mut |child| {
+    for child in WindowInner::from_pub(window_adapter.window()).children() {
         // A popup window is on the chain that its parent walks.
         let is_popup =
             WindowInner::from_pub(child.window()).kind.get().is_some_and(WindowKind::is_popup);
-        collect_popups_to_close(child, !is_popup, to_close);
-    });
+        collect_popups_to_close(&child, !is_popup, to_close);
+    }
 }
 
 impl WindowInner {
@@ -849,16 +849,11 @@ impl WindowInner {
         }
     }
 
-    /// Calls `visitor` for each direct child window of this window.
-    pub fn visit_children(&self, visitor: &mut dyn FnMut(&Rc<dyn WindowAdapter>)) {
-        let children: Vec<_> = {
-            let mut children = self.children.borrow_mut();
-            children.retain(|c| c.strong_count() > 0);
-            children.iter().filter_map(Weak::upgrade).collect()
-        };
-        for child in &children {
-            visitor(child);
-        }
+    /// Returns the direct child windows of this window.
+    pub fn children(&self) -> Vec<WindowAdapterRc> {
+        let mut children = self.children.borrow_mut();
+        children.retain(|c| c.strong_count() > 0);
+        children.iter().filter_map(Weak::upgrade).collect()
     }
 
     /// Associates this window with the specified component. Further event handling and rendering, etc. will be
@@ -2366,7 +2361,7 @@ impl WindowInner {
         }
         if let Some(parent) = parent {
             let mut children = WindowInner::from_pub(parent.window()).children.borrow_mut();
-            // Clean up dead windows because visit_children is called only on mouse press and
+            // Clean up dead windows because children() is called only on mouse press and
             // when hovering with tooltips the list would increase
             children.retain(|c| c.strong_count() > 0);
             children.push(this.clone());
