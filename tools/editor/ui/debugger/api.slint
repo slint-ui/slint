@@ -11,10 +11,18 @@ export struct DebuggerElementRow {
     selected: bool,
 }
 
+export enum DebuggerTreeStatus {
+    loading,
+    not-running,
+    compile-failed,
+    failed,
+    no-debug-info,
+    loaded,
+}
+
 export global DebuggerApi {
     in property <[DebuggerElementRow]> elements;
-    /// Shown instead of the tree when there are no elements.
-    in property <string> tree-status;
+    in property <DebuggerTreeStatus> tree-status;
     callback element-clicked(row: int);
     /// `row` is -1 when the pointer leaves the rows.
     callback element-hovered(row: int);

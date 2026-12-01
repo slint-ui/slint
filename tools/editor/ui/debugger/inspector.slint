@@ -4,7 +4,7 @@
 import { ListView } from "std-widgets.slint";
 import { Style, Metrics, Typography, Colors } from "../style.slint";
 import { Icons } from "../icons/index.slint";
-import { DebuggerApi, DebuggerElementRow } from "api.slint";
+import { DebuggerApi, DebuggerElementRow, DebuggerTreeStatus } from "api.slint";
 
 component Placeholder inherits Text {
     color: Colors.muted;
@@ -83,7 +83,12 @@ export component Inspector inherits HorizontalLayout {
         if DebuggerApi.elements.length == 0: Placeholder {
             x: Metrics.space-large;
             width: parent.width - 2 * Metrics.space-large;
-            text: DebuggerApi.tree-status;
+            text: DebuggerApi.tree-status == DebuggerTreeStatus.loading ? @tr("Loading…")
+                : DebuggerApi.tree-status == DebuggerTreeStatus.not-running ? @tr("The preview isn't running.")
+                : DebuggerApi.tree-status == DebuggerTreeStatus.compile-failed ? @tr("The preview failed to compile.")
+                : DebuggerApi.tree-status == DebuggerTreeStatus.failed ? @tr("The debugger couldn't load the element tree.")
+                : DebuggerApi.tree-status == DebuggerTreeStatus.no-debug-info ? @tr("The preview was built without debug info.")
+                : @tr("No window shows a component.");
         }
 
         TouchArea {
