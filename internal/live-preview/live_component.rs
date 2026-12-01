@@ -74,11 +74,14 @@ impl LiveReloadingComponent {
     ) -> Result<Rc<RefCell<Self>>, PlatformError> {
         let (compile_request, compile_rx) = std::sync::mpsc::channel();
         let watcher_file_name = file_name.clone();
+        // Designs come over the network instead of from the files, see `listen`
+        let listen_address = std::env::var("SLINT_LIVE_PREVIEW_LISTEN").ok();
+        let watch_files = listen_address.is_none();
         let self_rc = Rc::<RefCell<Self>>::new_cyclic(move |self_weak| {
             RefCell::new(Self {
                 instance: None,
                 window_adapter: None,
-                watcher: Watcher::new(self_weak.clone(), compile_request),
+                watcher: Watcher::new(self_weak.clone(), compile_request, watch_files),
                 file_name,
                 component_name,
                 properties: Default::default(),
@@ -118,40 +121,37 @@ impl LiveReloadingComponent {
         self_mut.window_adapter =
             Some(i_slint_core::window::WindowInner::from_pub(instance.window()).window_adapter());
         self_mut.instance = Some(instance);
+        if let Some(address) = listen_address {
+            listen::spawn(
+                address,
+                Arc::downgrade(&self_mut.watcher),
+                self_mut.component_name.clone(),
+            );
+        }
         drop(self_mut);
         Ok(self_rc)
     }
 
-    /// Swap in a new instance from a result the compile worker produced.
-    /// Return the replaced instance, or `None` in case of errors.
+    /// Swap in a new instance from a result the compile worker produced, or one that
+    /// arrived over the network. Return the replaced instance, or why there's none.
     fn apply_reload(
         &mut self,
         result: slint_interpreter::CompilationResult,
-    ) -> Option<ComponentInstance> {
+    ) -> Result<ComponentInstance, String> {
         self.update_watched_paths(&result);
         result.print_diagnostics();
         if result.has_errors() {
-            return None;
+            return Err("The design has errors".into());
         }
 
-        if let Some(definition) = self.find_component(&result) {
-            match definition.create_with_existing_window(self.instance().window()) {
-                Ok(instance) => {
-                    self.warned_properties.get_mut().clear();
-                    self.instance.replace(instance)
-                }
-                Err(e) => {
-                    eprintln!("Error while creating the component: {e}");
-                    None
-                }
-            }
-        } else {
-            eprintln!(
-                "Component {} not found",
-                self.component_name.as_deref().unwrap_or("<default>")
-            );
-            None
-        }
+        let definition = self.find_component(&result).ok_or_else(|| {
+            format!("Component {} not found", self.component_name.as_deref().unwrap_or("<default>"))
+        })?;
+        let instance = definition
+            .create_with_existing_window(self.instance().window())
+            .map_err(|e| format!("Error while creating the component: {e}"))?;
+        self.warned_properties.get_mut().clear();
+        Ok(self.instance.replace(instance).expect("always set after Self is created"))
     }
 
     fn find_component(
@@ -400,9 +400,12 @@ struct Watcher {
     waker: Option<Waker>,
     /// Where a compile request (the generation counter) is sent to the worker.
     compile_request: std::sync::mpsc::Sender<u64>,
-    /// The result of the latest background compilation, waiting to be applied
-    /// on the event-loop thread.
+    /// The result of the latest background compilation, or the latest design that
+    /// arrived over the network, waiting to be applied on the event-loop thread.
     pending_result: Option<slint_interpreter::SendableCompilationResult>,
+    /// Where to tell whether `pending_result` could be shown, for a design that
+    /// arrived over the network.
+    pending_reply: Option<std::sync::mpsc::Sender<Result<(), String>>>,
     /// Bumped on every detected change so the worker can coalesce bursts of
     /// file events into a single compilation of the latest state.
     generation: u64,
@@ -412,12 +415,14 @@ impl Watcher {
     fn new(
         component_weak: std::rc::Weak<RefCell<LiveReloadingComponent>>,
         compile_request: std::sync::mpsc::Sender<u64>,
+        watch_files: bool,
     ) -> Arc<Mutex<Self>> {
         let arc = Arc::new(Mutex::new(Self {
             waker: None,
             watcher: None,
             compile_request,
             pending_result: None,
+            pending_reply: None,
             generation: 0,
         }));
 
@@ -429,26 +434,36 @@ impl Watcher {
                 // When the instance is dropped, we can stop this future
                 return std::task::Poll::Ready(());
             };
-            let reload = {
+            let (reload, reply) = {
                 let mut locked = watcher.lock().unwrap();
                 locked.waker = Some(cx.waker().clone());
-                locked.pending_result.take()
+                (locked.pending_result.take(), locked.pending_reply.take())
             };
             // Dropped once the borrow ends, as dropping it can run code that reaches `instance`.
-            let replaced =
-                reload.and_then(|result| instance.borrow_mut().apply_reload(result.into()));
-            if replaced.is_some() {
-                let borrowed = instance.borrow();
-                borrowed.reload_properties_and_callbacks();
-                if let Some(hook) = &borrowed.post_reload_hook {
-                    hook(borrowed.instance());
+            let replaced = reload.map(|result| instance.borrow_mut().apply_reload(result.into()));
+            let outcome = match &replaced {
+                Some(Ok(_)) => {
+                    let borrowed = instance.borrow();
+                    borrowed.reload_properties_and_callbacks();
+                    if let Some(hook) = &borrowed.post_reload_hook {
+                        hook(borrowed.instance());
+                    }
+                    Ok(())
                 }
+                Some(Err(error)) => {
+                    eprintln!("{error}");
+                    Err(error.clone())
+                }
+                None => Err("Nothing to show".into()),
+            };
+            if let Some(reply) = reply {
+                let _ = reply.send(outcome);
             }
             std::task::Poll::Pending
         }));
 
         // no event loop, no need to start a watcher
-        if result.is_err() {
+        if result.is_err() || !watch_files {
             return arc;
         }
 
@@ -703,5 +718,156 @@ mod ffi {
         let borrow = component.borrow();
         let adapter = borrow.window_adapter.as_ref().unwrap();
         (adapter as *const Rc<dyn WindowAdapter>).cast()
+    }
+}
+
+/// Receives designs that a host compiled and pushes over TCP, instead of compiling the files,
+/// when `SLINT_LIVE_PREVIEW_LISTEN` holds the address to listen on, such as `127.0.0.1:7777`.
+///
+/// The host speaks the [`crate::serial`] protocol, see [`crate::push`], and must be built from
+/// the same Slint version. Anyone who can connect can change the UI: listen on a loopback
+/// address, and reach it through an SSH tunnel or a container's published port.
+mod listen {
+    use super::Watcher;
+    use crate::SLINT_VERSION;
+    use crate::serial::{
+        DeviceEvent, DeviceMessage, DeviceSession, PROTOCOL_VERSION, encode_frame,
+    };
+    use i_slint_compiler::llr::serialize;
+    use std::collections::HashSet;
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::{Mutex, Weak};
+    use std::time::Duration;
+
+    /// The biggest unit or resource that a host may send.
+    const MAX_BLOB_LEN: usize = 256 << 20;
+
+    /// How long the app may take to show a design, after it arrived.
+    const SHOW_TIMEOUT: Duration = Duration::from_secs(30);
+
+    pub(super) fn spawn(address: String, watcher: Weak<Mutex<Watcher>>, component: Option<String>) {
+        let listener = match TcpListener::bind(&address) {
+            Ok(listener) => listener,
+            Err(err) => {
+                eprintln!("Warning: Live preview: cannot listen on {address}: {err}");
+                return;
+            }
+        };
+        eprintln!("Live preview: waiting for designs on {address}");
+        std::thread::Builder::new()
+            .name("slint-live-preview-listener".into())
+            .spawn(move || {
+                for stream in listener.incoming() {
+                    if watcher.upgrade().is_none() {
+                        return;
+                    }
+                    let Ok(stream) = stream else { continue };
+                    let peer = stream.peer_addr().map_or_else(|_| "?".into(), |a| a.to_string());
+                    eprintln!("Live preview: {peer} connected");
+                    match serve(stream, &watcher, component.as_deref()) {
+                        Ok(()) => eprintln!("Live preview: {peer} disconnected"),
+                        Err(err) => eprintln!("Live preview: lost {peer}: {err}"),
+                    }
+                }
+            })
+            .expect("failed to spawn the live-preview listener thread");
+    }
+
+    /// Talks to one host until it disconnects.
+    fn serve(
+        mut stream: TcpStream,
+        watcher: &Weak<Mutex<Watcher>>,
+        component: Option<&str>,
+    ) -> std::io::Result<()> {
+        let _ = stream.set_nodelay(true);
+        let mut session = DeviceSession::new(MAX_BLOB_LEN);
+        // The keys of resources that the compiler pre-rendered, which only the software
+        // renderer of a microcontroller viewer draws
+        let mut pre_rendered = HashSet::new();
+        let mut buffer = vec![0u8; 64 * 1024];
+        loop {
+            let len = stream.read(&mut buffer)?;
+            if len == 0 {
+                return Ok(());
+            }
+            let mut events = Vec::new();
+            session.push(&buffer[..len], |event| events.push(event));
+            // A later `Show` supersedes an earlier one, and the host waits for the last
+            let last_show =
+                events.iter().rposition(|event| matches!(event, DeviceEvent::Show { .. }));
+            for (index, event) in events.into_iter().enumerate() {
+                let reply = match event {
+                    DeviceEvent::Show { .. } if Some(index) != last_show => None,
+                    DeviceEvent::Hello => Some(DeviceMessage::Ready {
+                        boot: false,
+                        protocol: PROTOCOL_VERSION,
+                        slint_version: SLINT_VERSION.into(),
+                        board: board_name(),
+                        scale_factor: 1.,
+                    }),
+                    DeviceEvent::Resource { key, data } => {
+                        if matches!(serialize::resource_from_bytes(&data), Ok(Some(_))) {
+                            pre_rendered.insert(key);
+                        }
+                        None
+                    }
+                    DeviceEvent::Show { id, component: shown, unit, resources } => {
+                        let result = if let Some(expected) = component.filter(|c| *c != shown) {
+                            Err(format!("This app shows {expected}, not {shown}"))
+                        } else if resources.iter().any(|key| pre_rendered.contains(key)) {
+                            Err("The design has pre-rendered images or fonts, which only a microcontroller viewer shows: embed the files instead".into())
+                        } else {
+                            match session.blob(unit) {
+                                Some(unit) => show(unit, watcher),
+                                None => Err("The design went missing".into()),
+                            }
+                        };
+                        Some(match result {
+                            Ok(()) => DeviceMessage::Loaded { id, heap_free: 0 },
+                            Err(message) => DeviceMessage::Error { id: Some(id), message },
+                        })
+                    }
+                    DeviceEvent::Clear => None,
+                    DeviceEvent::Error(message) => Some(DeviceMessage::Error { id: None, message }),
+                };
+                if let Some(reply) = reply {
+                    stream.write_all(&encode_frame(&reply))?;
+                }
+            }
+        }
+    }
+
+    /// Hands the serialized `unit` to the event loop, and waits until it shows it or fails to.
+    fn show(unit: &[u8], watcher: &Weak<Mutex<Watcher>>) -> Result<(), String> {
+        let unit = serialize::from_bytes(unit).map_err(|err| {
+            format!("Cannot read the design ({err}): the app needs the exact same Slint version as the host")
+        })?;
+        let result = slint_interpreter::SendableCompilationResult::from_compilation_unit(
+            unit,
+            i_slint_core::InternalToken,
+        );
+        let (reply, outcome) = std::sync::mpsc::channel();
+        let watcher = watcher.upgrade().ok_or("The app is closing")?;
+        let mut locked = watcher.lock().unwrap();
+        locked.pending_result = Some(result);
+        locked.pending_reply = Some(reply);
+        let waker = locked.waker.take();
+        drop(locked);
+        drop(watcher);
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+        outcome
+            .recv_timeout(SHOW_TIMEOUT)
+            .map_err(|_| "The app didn't show the design".to_string())?
+    }
+
+    /// The app, as the host lists it: the name of its executable.
+    fn board_name() -> String {
+        std::env::current_exe()
+            .ok()
+            .and_then(|path| path.file_stem().map(|name| name.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "Slint app".into())
     }
 }

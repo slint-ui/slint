@@ -1239,6 +1239,35 @@ const _: () = {
     assert_send::<SendableCompilationResult>();
 };
 
+impl SendableCompilationResult {
+    /// This is an internal function without API stability guarantees.
+    /// A result holding `unit`, such as one that `i_slint_compiler::llr::serialize` read,
+    /// without resources, diagnostics or watch paths.
+    #[doc(hidden)]
+    #[cfg(feature = "internal")]
+    pub fn from_compilation_unit(
+        unit: i_slint_compiler::llr::CompilationUnit,
+        _: i_slint_core::InternalToken,
+    ) -> Self {
+        let components = unit
+            .public_components
+            .iter_enumerated()
+            .map(|(public_index, component)| (component.name.to_string(), public_index))
+            .collect();
+        Self {
+            compilation_unit: Some(unit),
+            components,
+            font_files: HashMap::new(),
+            #[cfg(feature = "internal-mcu-interpreter")]
+            pre_rendered: Vec::new(),
+            #[cfg(feature = "std")]
+            diagnostics: Vec::new(),
+            watch_paths: Vec::new(),
+            structs_and_enums: Vec::new(),
+        }
+    }
+}
+
 impl From<SendableCompilationResult> for CompilationResult {
     #[cfg_attr(not(feature = "internal-mcu-interpreter"), allow(unused_mut))]
     fn from(mut sent: SendableCompilationResult) -> Self {
@@ -1370,23 +1399,9 @@ impl CompilationResult {
     pub fn from_compilation_unit(
         unit: i_slint_compiler::llr::CompilationUnit,
         resources: impl IntoIterator<Item = LoadedResource>,
-        _: i_slint_core::InternalToken,
+        token: i_slint_core::InternalToken,
     ) -> Self {
-        let components = unit
-            .public_components
-            .iter_enumerated()
-            .map(|(public_index, component)| (component.name.to_string(), public_index))
-            .collect();
-        let sent = SendableCompilationResult {
-            compilation_unit: Some(unit),
-            components,
-            font_files: HashMap::new(),
-            pre_rendered: Vec::new(),
-            #[cfg(feature = "std")]
-            diagnostics: Vec::new(),
-            watch_paths: Vec::new(),
-            structs_and_enums: Vec::new(),
-        };
+        let sent = SendableCompilationResult::from_compilation_unit(unit, token);
         Self::from_sendable(sent, crate::static_resources::PreRendered::from_loaded(resources))
     }
 

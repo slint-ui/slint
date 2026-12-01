@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 #![doc = include_str!("README.md")]
-#![cfg_attr(not(any(feature = "protocol", feature = "file-watcher")), no_std)]
+#![cfg_attr(not(any(feature = "protocol", feature = "file-watcher", feature = "push")), no_std)]
 
 extern crate alloc;
 
@@ -41,3 +41,6 @@ pub mod remote;
 
 #[cfg(feature = "serial")]
 pub mod serial;
+
+#[cfg(feature = "push")]
+pub mod push;

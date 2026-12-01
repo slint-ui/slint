@@ -96,7 +96,15 @@ protocol = [
   "dep:base64",
 ]
 file-watcher = ["dep:notify", "dep:i-slint-compiler"]
-live-component = ["file-watcher", "dep:slint-interpreter", "dep:i-slint-core", "slint-interpreter/bundle-translations"]
+# The receiving end of `push` is part of it: see `SLINT_LIVE_PREVIEW_LISTEN`.
+live-component = [
+  "file-watcher",
+  "serial",
+  "dep:slint-interpreter",
+  "dep:i-slint-core",
+  "slint-interpreter/bundle-translations",
+  "i-slint-compiler/serde",
+]
 ffi = ["live-component", "slint-interpreter/ffi"]
 preview-session = [
   "protocol",
@@ -135,6 +143,8 @@ system-testing = [
 # The protocol for showing a design on a microcontroller over a serial port, see `serial`.
 # It builds without std.
 serial = ["dep:cobs", "dep:crc32fast", "dep:miniz_oxide", "dep:postcard", "dep:serde", "serde/alloc"]
+# The host's end of the `serial` protocol over any byte stream, such as TCP, see `push`.
+push = ["serial"]
 
 [package.metadata.docs.rs]
 all-features = true
