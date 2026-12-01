@@ -11,6 +11,34 @@ const interpreter = createRequire(import.meta.url)(
 );
 const repository = new URL("../../../", import.meta.url);
 
+test("Headless Wasm renders the requested platform color scheme", async () => {
+    const compilation = await interpreter.compile_from_string_with_style(
+        'import { Palette } from "std-widgets.slint";\n' +
+            "export component Preview inherits Window {\n" +
+            "    width: 4px; height: 4px; background: Palette.background;\n" +
+            "}",
+        new URL("preview.slint", repository).href,
+        "fluent",
+    );
+    const component = compilation.component;
+    assert.ok(component, compilation.error_string);
+    for (const [scheme, expected] of [
+        ["light", [250, 250, 250, 255]],
+        ["dark", [28, 28, 28, 255]],
+        [undefined, [250, 250, 250, 255]],
+    ]) {
+        const frame = component.render(scheme);
+        assert.deepEqual(
+            [...frame.pixels.subarray(0, 4)],
+            expected,
+            String(scheme),
+        );
+        frame.free();
+    }
+    component.free();
+    compilation.free();
+});
+
 test("Headless Wasm renders text, an SVG, and a raster image in plain Node", async () => {
     const source = `
         import { CheckBox } from "std-widgets.slint";
@@ -117,5 +145,49 @@ test("Headless Wasm renders text, an SVG, and a raster image in plain Node", asy
         assert.equal(diagnostic.lineNumber, 2);
         assert.equal(diagnostic.columnNumber, 21);
         invalid.free();
+    }
+});
+
+test("Headless Wasm reports a resource that fails while an earlier one loads", async () => {
+    const files = {
+        png: await readFile(
+            new URL("examples/iot-dashboard/images/up.png", repository),
+        ),
+        ttf: await readFile(
+            new URL("tests/screenshots/fonts/NotoSans-Regular.ttf", repository),
+        ),
+    };
+    for (const [extension, source, level, message] of [
+        [
+            "png",
+            'export component Preview inherits Window {\n    Image { source: @image-url("a.png"); }\n    Image { source: @image-url("b.png"); }\n}',
+            0,
+            /Cannot load image .*b\.png: File not found/,
+        ],
+        [
+            "ttf",
+            'import "a.ttf";\nimport "b.ttf";\nexport component Preview inherits Window {}',
+            1,
+            /Cannot load the font: File not found/,
+        ],
+    ]) {
+        const compilation = await interpreter.compile_from_string_with_style(
+            source,
+            new URL("preview.slint", repository).href,
+            "",
+            async () => null,
+            (url) =>
+                url.endsWith(`a.${extension}`)
+                    ? new Promise((resolve) =>
+                          setTimeout(resolve, 50, files[extension]),
+                      )
+                    : Promise.reject(new Error("File not found")),
+            undefined,
+            undefined,
+        );
+        assert.equal(compilation.diagnostics.length, 1);
+        assert.match(compilation.diagnostics[0].message, message);
+        assert.equal(compilation.diagnostics[0].level, level);
+        compilation.free();
     }
 });

@@ -195,7 +195,7 @@ def test_gallery_slider_drag_cancel_and_reset(
             lambda: float(slider.accessible_value), message=f"{label} value"
         ).to_equal(75)
         other = element(
-            window, "Rotation knob", role=slint_testing.AccessibleRole.Slider
+            window, "Rotation dial", role=slint_testing.AccessibleRole.Slider
         )
         assert float(other.accessible_value) == 24
         press_key(window, keys.RightArrow)

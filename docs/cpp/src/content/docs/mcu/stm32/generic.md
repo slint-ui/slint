@@ -10,10 +10,10 @@ as well as the peripherals of our board.
 
 1. Make sure to install all the [prerequisites](../#prerequisites).
 2. Start a new project with STM32CubeMX:
-   - Select your base board.
-   - Enable all peripherals needed. This includes LTDC and typically the FMC to be able
-     to place the framebuffers in RAM.
-   - Select CMake in the code generator options.
+    - Select your base board.
+    - Enable all peripherals needed. This includes LTDC and typically the FMC to be able
+      to place the framebuffers in RAM.
+    - Select CMake in the code generator options.
 3. Generate the CMake project and skeleton code.
 4. In the STM32 VS Code Extension, choose the command to import a CMake project.
 5. In STM32CubeMX select the STM32Cube BSP that matches your board and install it.

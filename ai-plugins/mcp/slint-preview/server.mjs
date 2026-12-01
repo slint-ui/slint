@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { extname, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createInterface } from "node:readline";
+import { systemColorScheme } from "./system-color-scheme.mjs";
 
 const headless = process.argv.slice(2).includes("--headless");
 const VIEW_URI = "ui://slint/preview.html";
@@ -674,6 +675,11 @@ function rpcError(code, message) {
 
 function send(message) {
     process.stdout.write(JSON.stringify(message) + "\n");
+}
+
+// D-Bus may need to start the desktop portal before the first check.
+if (process.platform === "linux") {
+    void systemColorScheme();
 }
 
 createInterface({ input: process.stdin }).on("line", (line) => {
