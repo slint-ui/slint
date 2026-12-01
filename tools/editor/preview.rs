@@ -2797,6 +2797,16 @@ pub fn set_remote_connection_state(
     });
 }
 
+fn bring_to_front(window: &slint::Window) -> Result<(), PlatformError> {
+    let window_inner = i_slint_core::window::WindowInner::from_pub(window);
+    if let Some(window_adapter_internal) =
+        window_inner.window_adapter().internal(i_slint_core::InternalToken)
+    {
+        window_adapter_internal.bring_to_front()?;
+    }
+    Ok(())
+}
+
 pub fn highlight(url: Option<Url>, offset: TextSize) {
     let Some(path) = url.as_ref().map(SourcePath::from_url) else {
         element_selection::unselect_element(SelectionNotification::Never);
@@ -3121,12 +3131,7 @@ fn update_preview_area(
 
     editor_ui.show().and_then(|_| {
         if matches!(behavior, LoadBehavior::BringWindowToFront) {
-            let window_inner = i_slint_core::window::WindowInner::from_pub(editor_ui.window());
-            if let Some(window_adapter_internal) =
-                window_inner.window_adapter().internal(i_slint_core::InternalToken)
-            {
-                window_adapter_internal.bring_to_front()?;
-            }
+            bring_to_front(editor_ui.window())?;
         }
 
         Ok(())
