@@ -873,12 +873,23 @@ impl WindowInner {
     pub fn is_parent_of(&self, child_wa: &WindowAdapterRc) -> bool {
         let mut children = self.children.borrow_mut();
         children.retain(|c| c.strong_count() > 0);
-        for child in children.iter().filter_map(Weak::upgrade) {
-            if Rc::ptr_eq(&child, child_wa) || child.window().0.is_parent_of(child_wa) {
-                return true;
-            }
-        }
-        return false;
+        children
+            .iter()
+            .filter_map(Weak::upgrade)
+            .any(|child| Rc::ptr_eq(&child, child_wa) || child.window().0.is_parent_of(child_wa))
+    }
+
+    /// Returns whether an application-modal window that isn't this window or one of its ancestors
+    /// is shown, so this window must not receive input.
+    pub fn is_blocked_by_application_modal_window(&self) -> bool {
+        let Some(modal) = self
+            .try_context()
+            .and_then(|ctx| ctx.platform_context().topmost_application_modal_window())
+        else {
+            return false;
+        };
+        let this = self.window_adapter();
+        !(Rc::ptr_eq(&this, &modal) || modal.window().0.is_parent_of(&this))
     }
 
     /// Associates this window with the specified component. Further event handling and rendering, etc. will be
@@ -2306,12 +2317,21 @@ impl WindowInner {
         }
         let adapter = self.window_adapter();
         let internal = adapter.internal(crate::InternalToken).ok_or(PlatformError::Unsupported)?;
+        let application_modal = matches!(modality, crate::api::WindowModality::Application);
         if let crate::api::WindowModality::Window(parent) = &modality {
             self.set_parent(Some(&WindowInner::from_pub(parent).window_adapter()));
         }
         let result = self.show_with(|| internal.show_modal(modality));
         if result.is_err() {
             self.set_parent(None);
+        } else if application_modal {
+            let platform_context = self.context().platform_context();
+            platform_context.push_application_modal_window(&adapter);
+            if let Some(pointer_window) = platform_context.pointer_window()
+                && pointer_window.window().0.is_blocked_by_application_modal_window()
+            {
+                pointer_window.window().dispatch_event(crate::platform::WindowEvent::PointerExited);
+            }
         }
         result
     }
@@ -2373,6 +2393,9 @@ impl WindowInner {
             }
         }
         let result = self.window_adapter().set_visible(false);
+        if let Some(ctx) = self.try_context() {
+            ctx.platform_context().remove_application_modal_window(&self.window_adapter());
+        }
         self.strong_component_ref.take();
         if !self.kind.get().is_some_and(WindowKind::is_popup) {
             self.set_parent(None);

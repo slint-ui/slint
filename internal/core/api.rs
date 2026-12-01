@@ -11,7 +11,6 @@ use crate::input::{BackendMouseEvent, InternalKeyEvent, KeyEventType, MouseEvent
 use crate::platform::WindowEventDispatchResult;
 use crate::window::{WindowAdapter, WindowInner};
 use alloc::boxed::Box;
-use alloc::rc::Rc;
 use alloc::string::String;
 
 pub use crate::data_transfer::DataTransfer;
@@ -674,23 +673,12 @@ impl Window {
         // Only clone the event when a hook is installed to avoid allocation on the hot path.
         // Events a backend delivers in the internal representation are reported as the public
         // event they correspond to, if there is one.
-        let (hook_installed, application_modal_window) = self
+        let hook_installed = self
             .0
             .try_context()
-            .map(|ctx| {
-                let ctx = ctx.platform_context();
-                (
-                    ctx.window_event_hook.borrow().is_some(),
-                    ctx.application_modality.as_ref().and_then(|w| w.upgrade()),
-                )
-            })
-            .unwrap_or((false, None));
+            .is_some_and(|ctx| ctx.platform_context().window_event_hook.borrow().is_some());
 
-        let skip = application_modal_window.as_ref().is_some_and(|aw| {
-            !(Rc::ptr_eq(&self.0.window_adapter(), aw)
-                || aw.window().0.is_parent_of(&self.0.window_adapter()))
-        });
-        if skip {
+        if self.0.is_blocked_by_application_modal_window() {
             use crate::platform::{InternalEvent, WindowEvent};
             match &event {
                 WindowEvent::CloseRequested => {
@@ -719,6 +707,38 @@ impl Window {
                     // Accept so it will not be propagated to something else
                     return Ok(WindowEventDispatchResult::Accepted);
                 }
+            }
+        }
+
+        if let Some(ctx) = self.0.try_context() {
+            use crate::platform::{InternalEvent, WindowEvent};
+            let platform_context = ctx.platform_context();
+            match &event {
+                WindowEvent::PointerExited => {
+                    platform_context.clear_pointer_window(&self.0.window_adapter())
+                }
+                WindowEvent::PointerPressed { .. }
+                | WindowEvent::PointerReleased { .. }
+                | WindowEvent::PointerMoved { .. }
+                | WindowEvent::PointerScrolled { .. } => {
+                    platform_context.set_pointer_window(&self.0.window_adapter())
+                }
+                WindowEvent::Internal(event) => match **event {
+                    InternalEvent::Mouse(BackendMouseEvent::Exit) => {
+                        platform_context.clear_pointer_window(&self.0.window_adapter())
+                    }
+                    InternalEvent::Mouse(_) | InternalEvent::Touch { .. } => {
+                        platform_context.set_pointer_window(&self.0.window_adapter())
+                    }
+                    InternalEvent::Key(_) => {}
+                },
+                WindowEvent::KeyPressed { .. }
+                | WindowEvent::KeyPressRepeated { .. }
+                | WindowEvent::KeyReleased { .. }
+                | WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::Resized { .. }
+                | WindowEvent::CloseRequested
+                | WindowEvent::WindowActiveChanged(_) => {}
             }
         }
 

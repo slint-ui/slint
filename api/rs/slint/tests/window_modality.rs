@@ -8,6 +8,7 @@
 use i_slint_core::window::{WindowAdapter, WindowAdapterInternal, WindowInner};
 use slint::PhysicalSize;
 use slint::platform::software_renderer::SoftwareRenderer;
+use slint::platform::{WindowEvent, WindowEventDispatchResult};
 use slint::{DialogHandle, PlatformError, WindowModality};
 use std::rc::Rc;
 
@@ -17,6 +18,16 @@ slint::slint! {
         width: 100px;
         height: 100px;
         Rectangle {}
+    }
+
+    export component MainWindow inherits Window {
+        width: 100px;
+        height: 100px;
+        out property <bool> pressed: area.pressed;
+        out property <int> clicks;
+        area := TouchArea {
+            clicked => { clicks += 1; }
+        }
     }
 }
 
@@ -109,4 +120,65 @@ fn a_window_modal_dialog_has_the_window_as_parent() {
             .is_some_and(|p| Rc::ptr_eq(&p, &parent_adapter)),
         "the dialog has the window as parent"
     );
+}
+
+fn click(window: &slint::Window) {
+    let position = slint::LogicalPosition::new(50., 50.);
+    let button = slint::platform::PointerEventButton::Left;
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+}
+
+#[test]
+fn an_application_modal_dialog_blocks_input_to_other_windows() {
+    slint::platform::set_platform(Box::new(ModalPlatform)).unwrap();
+
+    let main = MainWindow::new().unwrap();
+    main.show().unwrap();
+    main.window().dispatch_event(WindowEvent::PointerPressed {
+        position: slint::LogicalPosition::new(50., 50.),
+        button: slint::platform::PointerEventButton::Left,
+    });
+    assert!(main.get_pressed());
+
+    let dialog = ConfirmDialog::new().unwrap();
+    dialog.show_modal(WindowModality::Application).unwrap();
+    assert!(!main.get_pressed(), "showing the dialog ends the press in the blocked window");
+
+    click(main.window());
+    assert_eq!(main.get_clicks(), 0);
+    assert_eq!(
+        main.window().dispatch_event_with_result(WindowEvent::CloseRequested).unwrap(),
+        WindowEventDispatchResult::Rejected
+    );
+    assert!(main.window().is_visible());
+
+    dialog.hide().unwrap();
+    click(main.window());
+    assert_eq!(main.get_clicks(), 1);
+}
+
+#[test]
+fn nested_application_modal_dialogs_block_the_one_below() {
+    slint::platform::set_platform(Box::new(ModalPlatform)).unwrap();
+
+    let main = MainWindow::new().unwrap();
+    main.show().unwrap();
+    let first = ConfirmDialog::new().unwrap();
+    first.show_modal(WindowModality::Application).unwrap();
+    let second = ConfirmDialog::new().unwrap();
+    second.show_modal(WindowModality::Application).unwrap();
+
+    let blocked = |window: &slint::Window| {
+        WindowInner::from_pub(window).is_blocked_by_application_modal_window()
+    };
+    assert!(blocked(main.window()));
+    assert!(blocked(first.window()));
+    assert!(!blocked(second.window()));
+
+    // Closing the dialogs out of order unblocks only what nothing else blocks.
+    first.hide().unwrap();
+    assert!(blocked(main.window()));
+    second.hide().unwrap();
+    assert!(!blocked(main.window()));
 }
