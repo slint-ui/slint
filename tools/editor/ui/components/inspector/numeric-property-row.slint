@@ -9,7 +9,7 @@ import { InspectorContext } from "sections/context.slint";
 export component InspectorNumericPropertyRow inherits InspectorPropertyRow {
     in property <string> property-name;
     in property <string> fallback: "0";
-    in property <string> accessible-name;
+    in property <string> accessible-name: root.label;
     in property <bool> force-integer;
 
     InspectorEditableField {
