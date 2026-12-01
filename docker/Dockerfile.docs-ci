@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 # cSpell: ignore mscorefonts msttcorefonts debconf libsystemd libwayland tlsv dejavu lato
 
-ARG PLAYWRIGHT_VERSION=1.65.0
-FROM mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe
+ARG PLAYWRIGHT_VERSION=1.65.1
+FROM mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
 
 ENV DEBIAN_FRONTEND=noninteractive \
     CARGO_HOME=/home/runner/.cargo \
