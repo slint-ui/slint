@@ -109,6 +109,13 @@ impl ElementTree {
         self.state.borrow().selected
     }
 
+    /// The type and unqualified id of `handle`.
+    pub fn type_name_and_id(&self, handle: Handle) -> Option<(SharedString, SharedString)> {
+        let state = self.state.borrow();
+        let node = state.nodes.get(&handle)?;
+        Some((node.type_name.clone(), node.id.clone()))
+    }
+
     pub fn select(&self, handle: Handle) {
         let old = {
             let mut state = self.state.borrow_mut();
