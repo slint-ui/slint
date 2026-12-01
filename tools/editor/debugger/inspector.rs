@@ -18,9 +18,9 @@ use i_slint_live_preview::protocol::{
     PreviewToDebuggerNotification, SystemTestMessage,
 };
 use prost::Message as _;
-use slint::{ComponentHandle, SharedString};
+use slint::ComponentHandle;
 
-use crate::preview::ui::{DebuggerApi, DebuggerUi};
+use crate::preview::ui::{DebuggerApi, DebuggerTreeStatus, DebuggerUi};
 
 /// Sends a request with its `id` to the preview.
 pub type RequestSender = Box<dyn Fn(u64, DebuggerToPreviewMessage)>;
@@ -103,11 +103,11 @@ impl Inspector {
             DebuggerEvent::Notification(PreviewToDebuggerNotification::Reloaded {
                 success: false,
             }) if !self.has_roots_subscription() => {
-                self.set_tree_status("The preview failed to compile.")
+                self.set_tree_status(DebuggerTreeStatus::CompileFailed)
             }
             DebuggerEvent::PreviewEnded => {
                 self.reset();
-                self.set_tree_status("The preview isn't running.");
+                self.set_tree_status(DebuggerTreeStatus::NotRunning);
             }
             _ => {}
         }
@@ -132,9 +132,9 @@ impl Inspector {
         self.update_highlight();
     }
 
-    fn set_tree_status(&self, status: impl Into<SharedString>) {
+    fn set_tree_status(&self, status: DebuggerTreeStatus) {
         if let Some(ui) = self.ui.upgrade() {
-            ui.global::<DebuggerApi>().set_tree_status(status.into());
+            ui.global::<DebuggerApi>().set_tree_status(status);
         }
     }
 
@@ -184,7 +184,7 @@ impl Inspector {
     }
 
     fn fetch_roots(&mut self) {
-        self.set_tree_status("Loading…");
+        self.set_tree_status(DebuggerTreeStatus::Loading);
         self.request(
             Request::Children(None),
             request_to_aut::Msg::RequestGetElementChildren(Default::default()),
@@ -244,7 +244,10 @@ impl Inspector {
                 self.children_received(parent, r)
             }
             (Request::Unsubscribe, _) => {}
-            (Request::Children(None), Err(error)) => self.set_tree_status(error),
+            (Request::Children(None), Err(error)) => {
+                tracing::warn!("The debugger couldn't fetch the element tree: {error}");
+                self.set_tree_status(DebuggerTreeStatus::Failed);
+            }
             (_, Err(error)) => tracing::debug!("Debugger request {id} failed: {error}"),
             (_, Ok(response)) => tracing::warn!("Unexpected debugger response {response:?}"),
         }
@@ -265,10 +268,10 @@ impl Inspector {
             return;
         }
         if parent.is_none() {
-            self.set_tree_status(if !response.debug_info_available {
-                "The preview was built without debug info."
+            self.set_tree_status(if response.debug_info_available {
+                DebuggerTreeStatus::Loaded
             } else {
-                "No window shows a component."
+                DebuggerTreeStatus::NoDebugInfo
             });
         }
         let changed = self.tree.set_children(parent, response.children, response.truncated);
@@ -673,12 +676,13 @@ mod tests {
 
     #[test]
     fn a_reload_fetches_the_roots_that_failed_to_load() {
-        let (_ui, mut inspector, sent) = inspector();
+        let (ui, mut inspector, sent) = inspector();
         let [(roots_id, _)] = take(&sent).try_into().unwrap();
         inspector.handle_event(DebuggerEvent::Message {
             id: roots_id,
             message: PreviewToDebuggerMessage::SystemTestResponse(Err("No preview".into())),
         });
+        assert_eq!(ui.global::<DebuggerApi>().get_tree_status(), DebuggerTreeStatus::Failed);
         send_reloaded(&mut inspector);
         let [(_, request_to_aut::Msg::RequestGetElementChildren(request))] =
             <[_; 1]>::try_from(take(&sent)).unwrap()
@@ -714,7 +718,7 @@ mod tests {
         inspector.handle_event(DebuggerEvent::Notification(
             PreviewToDebuggerNotification::Reloaded { success: false },
         ));
-        assert_eq!(ui.global::<DebuggerApi>().get_tree_status(), "The preview failed to compile.");
+        assert_eq!(ui.global::<DebuggerApi>().get_tree_status(), DebuggerTreeStatus::CompileFailed);
     }
 
     #[test]
@@ -733,7 +737,7 @@ mod tests {
             }),
         );
         assert!(rows(&ui).is_empty());
-        assert_eq!(ui.global::<DebuggerApi>().get_tree_status(), "No window shows a component.");
+        assert_eq!(ui.global::<DebuggerApi>().get_tree_status(), DebuggerTreeStatus::Loaded);
     }
 
     /// `child` with the handle a reload gives it.
@@ -1024,7 +1028,7 @@ mod tests {
         let (ui, mut inspector, _sent) = loaded();
         inspector.handle_event(DebuggerEvent::PreviewEnded);
         assert!(rows(&ui).is_empty());
-        assert_eq!(ui.global::<DebuggerApi>().get_tree_status(), "The preview isn't running.");
+        assert_eq!(ui.global::<DebuggerApi>().get_tree_status(), DebuggerTreeStatus::NotRunning);
     }
 
     #[test]
