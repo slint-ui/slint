@@ -8,8 +8,8 @@ import { Diagnostics } from "../diagnostics.slint";
 import { EdgeDivider, HorizontalResizeDivider } from "index.slint";
 import { OutlinePane } from "outline-pane.slint";
 import {
-    InspectorAppearanceFields, InspectorBooleanPropertyRow, InspectorCodeField, InspectorEditableField,
-    InspectorEnumOptions, InspectorEnumSection, InspectorPropertyRow, InspectorSection,
+    InspectorAppearanceFields, InspectorBooleanPropertyRow, InspectorCodeField,
+    InspectorEnumOptions, InspectorEnumSection, InspectorNumericPropertyRow, InspectorSection,
 } from "inspector/index.slint";
 import {
     InspectorBorderSection, InspectorContext,
@@ -116,20 +116,11 @@ export component InspectorPane inherits Rectangle {
                 if InspectorContext.has-current-index-selection(): InspectorSection {
                     title: @tr("InspectorCurrentIndexSection" => "Selection");
 
-                    InspectorPropertyRow {
+                    InspectorNumericPropertyRow {
                         label: @tr("InspectorCurrentIndexSection" => "Current Index");
-
-                        InspectorEditableField {
-                            private property <string> edited-property: "current-index";
-                            accessible-name: @tr("InspectorCurrentIndexSection" => "Current index");
-                            value: InspectorContext.property-number-label(self.edited-property, "-1");
-                            commit-key: InspectorContext.field-key(self.edited-property);
-                            accepted(text) => {
-                                return text.is-float()
-                                    ? InspectorContext.commit-number(self.edited-property, text.to-float(), "")
-                                    : InspectorContext.commit-code(self.edited-property, text);
-                            }
-                        }
+                        accessible-name: @tr("InspectorCurrentIndexSection" => "Current index");
+                        property-name: "current-index";
+                        fallback: "-1";
                     }
                 }
 
