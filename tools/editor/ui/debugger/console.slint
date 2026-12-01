@@ -1,0 +1,127 @@
+// Copyright © Klarälvdalens Datakonsult AB, a KDAB Group company, info@kdab.com, author Robin Cramer <robin.cramer@kdab.com>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { ListView } from "std-widgets.slint";
+import { Style, Metrics, Typography, Colors } from "../style.slint";
+import { Icons } from "../icons/index.slint";
+import { Switch } from "../components/index.slint";
+import { InspectorIconButton } from "../components/inspector/icon-button.slint";
+import { DiagnosticLevel } from "../diagnostics.slint";
+import { DebuggerConsoleApi, DebuggerConsoleRow } from "api.slint";
+
+component ConsoleRow inherits Rectangle {
+    in property <DebuggerConsoleRow> data;
+
+    min-height: Style.tree.row.height;
+    background: touch.has-hover ? Style.tree.row.hover-background : transparent;
+    accessible-role: list-item;
+    accessible-label: "\{level.text} \{root.data.location} \{root.data.entry.message}";
+
+    touch := TouchArea { }
+
+    HorizontalLayout {
+        padding-left: Metrics.space-medium;
+        padding-right: Metrics.space-medium;
+        padding-top: Metrics.space-small;
+        padding-bottom: Metrics.space-small;
+        spacing: Metrics.space-regular;
+
+        level := Text {
+            width: 56px;
+            text: root.data.entry.level == DiagnosticLevel.Error ? @tr("error")
+                : root.data.entry.level == DiagnosticLevel.Warning ? @tr("warning")
+                : root.data.entry.level == DiagnosticLevel.Info ? @tr("info")
+                : root.data.entry.level == DiagnosticLevel.Note ? @tr("note")
+                : @tr("debug");
+            color: root.data.entry.level == DiagnosticLevel.Error ? Colors.danger
+                : root.data.entry.level == DiagnosticLevel.Warning ? Colors.warning
+                : Colors.muted;
+            font-size: Typography.control.size;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.data.entry.message;
+            color: Colors.foreground;
+            font-size: Typography.control.size;
+            wrap: word-wrap;
+        }
+
+        if root.data.location != "": Text {
+            horizontal-stretch: 0;
+            max-width: root.width * 40%;
+            text: root.data.location;
+            color: Colors.muted;
+            font-size: Typography.control.size;
+            overflow: elide;
+        }
+    }
+}
+
+export component Console inherits VerticalLayout {
+    HorizontalLayout {
+        height: Metrics.control-medium;
+        padding-left: Metrics.space-medium;
+        padding-right: Metrics.space-medium;
+        spacing: Metrics.space-small;
+        alignment: stretch;
+
+        Rectangle { horizontal-stretch: 1; }
+
+        Text {
+            text: @tr("Auto clear");
+            color: Colors.muted;
+            font-size: Typography.control.size;
+            vertical-alignment: center;
+        }
+
+        Switch {
+            y: (parent.height - self.height) / 2;
+            accessible-label: @tr("Auto clear");
+            checked <=> DebuggerConsoleApi.auto-clear;
+            toggled => { DebuggerConsoleApi.auto-clear-changed(); }
+        }
+
+        InspectorIconButton {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.trash;
+            label: @tr("Clear the console");
+            focus-on-click: false;
+            clicked => { DebuggerConsoleApi.clear(); }
+        }
+    }
+
+    Rectangle {
+        height: Metrics.border-width;
+        background: Colors.border;
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+
+        if DebuggerConsoleApi.rows.length == 0: Text {
+            text: @tr("No output.");
+            color: Colors.muted;
+            font-size: Typography.body.size;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        ListView {
+            property <bool> follow-new-rows: true;
+            property <length> bottom: min(0px, self.visible-height - self.content-height);
+            changed bottom => {
+                if self.follow-new-rows {
+                    self.content-y = self.bottom;
+                }
+            }
+            changed content-y => {
+                self.follow-new-rows = self.content-y <= self.bottom + 1px;
+            }
+
+            for row in DebuggerConsoleApi.rows: ConsoleRow {
+                data: row;
+            }
+        }
+    }
+}
