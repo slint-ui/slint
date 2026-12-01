@@ -234,7 +234,7 @@ jobs:
 
     cpp_test_driver_32bit:
         if: ${{ inputs.full || contains(fromJSON(inputs.changes), 'internal') || contains(fromJSON(inputs.changes), 'widgets') || contains(fromJSON(inputs.changes), 'api_cpp') || contains(fromJSON(inputs.changes), 'tests') }}
-        runs-on: blacksmith-4vcpu-ubuntu-2404
+        runs-on: blacksmith-16vcpu-ubuntu-2404
         env:
             SLINT_NO_QT: 1
             RUSTFLAGS: -D warnings
@@ -274,7 +274,7 @@ jobs:
             matrix:
                 include: ${{ fromJSON((inputs.full || contains(fromJSON(inputs.changes), 'api_cpp'))
                     && '[{"os":"blacksmith-4vcpu-windows-2025","rust_version":"nightly"},{"os":"blacksmith-6vcpu-macos-15","rust_version":"1.95"},{"os":"blacksmith-4vcpu-ubuntu-2204","rust_version":"stable"}]'
-                    || '[{"os":"blacksmith-4vcpu-windows-2025","rust_version":"nightly"}]') }}
+                    || '[{"os":"blacksmith-16vcpu-windows-2025","rust_version":"nightly"}]') }}
         runs-on: ${{ matrix.os }}
         steps:
             - uses: actions/checkout@v7
