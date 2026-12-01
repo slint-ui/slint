@@ -6,12 +6,11 @@ import { Colors, Metrics, Typography, ViewerStyle } from "../style.slint";
 import { Displays, Display, DisplayId } from "../display.slint";
 import { Project, ProjectFileState } from "../project.slint";
 import { FloatingSurface } from "floating-surface.slint";
-import { PreviewMetrics } from "index.slint";
+import { Button, PreviewMetrics, Switch } from "index.slint";
 import { DeviceField } from "device-manager.slint";
-import { DeviceAction, SoftButton } from "device-action.slint";
+import { DeviceAction } from "device-action.slint";
 import { EditorScrollView } from "editor-scroll-view.slint";
 import { InspectorIconButton } from "inspector/icon-button.slint";
-import { InspectorSwitch } from "inspector/switch.slint";
 
 component DisplayRow inherits DeviceAction {
     in property <Size> display-size: { width: 600px, height: 300px };
@@ -226,7 +225,7 @@ component DisplayForm inherits VerticalLayout {
             color: ViewerStyle.ink; font-size: Typography.control.size;
             horizontal-stretch: 1;
         }
-        rotate := InspectorSwitch {
+        rotate := Switch {
             enabled: true;
             checked: root.original.rotatable;
             accessible-label: @tr("Allow portrait and landscape");
@@ -235,21 +234,21 @@ component DisplayForm inherits VerticalLayout {
     }
     HorizontalLayout {
         spacing: Metrics.space-medium;
-        if root.editing: delete-button := SoftButton {
+        if root.editing: delete-button := Button {
             height: Metrics.control-medium;
-            label: @tr("Delete");
+            text: @tr("Delete");
             enabled: Displays.can-delete-display(root.display-id);
-            description: self.enabled ? "" : @tr("Cannot delete the last personal display");
-            activated => { if Displays.delete-display(root.display-id) { root.finished(); } }
+            accessible-description: self.enabled ? "" : @tr("Cannot delete the last personal display");
+            clicked => { if Displays.delete-display(root.display-id) { root.finished(); } }
             if !delete-button.enabled: Tooltip {
-                text: @markdown("\{delete-button.description}");
+                text: @markdown("\{delete-button.accessible-description}");
             }
         }
-        SoftButton {
+        Button {
             primary: true;
-            label: root.editing ? @tr("Save") : @tr("Add display");
+            text: root.editing ? @tr("Save") : @tr("Add display");
             enabled: root.draft.name != "" && root.valid-size;
-            activated => {
+            clicked => {
                 if root.editing ? Displays.update-display(root.display-id, root.draft)
                     : root.personal ? Displays.add-personal-display(root.draft) : Displays.add-project-display(root.draft) {
                     root.finished();
