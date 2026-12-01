@@ -4,7 +4,7 @@
 // cSpell: ignore unfetched
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use i_slint_backend_testing::systest::proto::{self, Handle};
@@ -12,7 +12,18 @@ use slint::{Model, ModelNotify, ModelTracker, SharedString};
 
 use crate::preview::ui::DebuggerElementRow;
 
+/// Identifies an element across reloads, which give every element a new handle.
+/// Each step from a window root is the element's type and qualified id,
+/// and how many siblings before it have the same ones.
+type ElementPath = Vec<PathStep>;
+type PathStep = (SharedString, usize);
+
 struct Node {
+    parent: Option<Handle>,
+    /// The type and qualified id.
+    key: SharedString,
+    /// `None` until the node is numbered among its siblings.
+    step: Option<PathStep>,
     type_name: SharedString,
     id: SharedString,
     has_children: bool,
@@ -36,6 +47,22 @@ struct State {
     /// The visible elements, in display order.
     rows: Vec<Row>,
     selected: Option<Handle>,
+    /// The elements the user expanded, which expand again when they reappear.
+    expanded_paths: HashSet<ElementPath>,
+    /// The selected element, which is selected again when it reappears.
+    selected_path: Option<ElementPath>,
+    /// Whether removed elements keep their paths, at any depth,
+    /// until the reload replaces the roots.
+    reloading: bool,
+}
+
+/// What the inspector has to do after a change of the tree.
+#[derive(Default)]
+pub struct Changed {
+    /// The elements whose fetched children are forgotten.
+    pub forgotten: Vec<Handle>,
+    /// The elements to expand again, whose children have to be fetched.
+    pub to_fetch: Vec<Handle>,
 }
 
 /// The state of an element's children.
@@ -83,7 +110,11 @@ impl ElementTree {
     }
 
     pub fn select(&self, handle: Handle) {
-        let old = self.state.borrow_mut().selected.replace(handle);
+        let old = {
+            let mut state = self.state.borrow_mut();
+            state.selected_path = state.path(handle);
+            state.selected.replace(handle)
+        };
         if old != Some(handle) {
             for handle in old.into_iter().chain([handle]) {
                 self.row_changed(handle);
@@ -91,26 +122,36 @@ impl ElementTree {
         }
     }
 
-    /// Shows the fetched children of `handle`.
-    pub fn expand(&self, handle: Handle) {
+    /// Shows the children of `handle`, and expands it again when it reappears after a reload.
+    /// Returns whether its children have to be fetched first.
+    pub fn expand(&self, handle: Handle) -> bool {
         let children = {
             let mut state = self.state.borrow_mut();
-            let Some(node) = state.nodes.get_mut(&handle) else { return };
+            let Some(path) = state.path(handle) else { return false };
+            state.expanded_paths.insert(path);
+            let node = state.nodes.get_mut(&handle).unwrap();
             if node.expanded {
-                return;
+                return false;
             }
-            let Some(children) = node.children.clone() else { return };
+            let Some(children) = node.children.clone() else { return node.has_children };
             node.expanded = true;
             children
         };
         self.row_changed(handle);
         self.insert_children_rows(Some(handle), None, &children);
+        false
     }
 
     /// Hides the children of `handle`, and keeps them for the next `expand`,
     /// except truncated ones, which have to be fetched again.
     /// Returns the elements whose fetched children are forgotten.
     pub fn collapse(&self, handle: Handle) -> Vec<Handle> {
+        {
+            let mut state = self.state.borrow_mut();
+            if let Some(path) = state.path(handle) {
+                state.expanded_paths.remove(&path);
+            }
+        }
         self.hide_children(handle);
         let mut truncated = Vec::new();
         self.state.borrow().truncated_in(handle, &mut truncated);
@@ -123,7 +164,6 @@ impl ElementTree {
     }
 
     /// Collapses `handle` and forgets its children, which have to be fetched again.
-    /// Returns the elements whose fetched children are forgotten.
     pub fn collapse_and_forget_children(&self, handle: Handle) -> Vec<Handle> {
         let mut forgotten = Vec::new();
         self.forget_children(handle, &mut forgotten);
@@ -131,18 +171,23 @@ impl ElementTree {
         forgotten
     }
 
+    /// Keeps the paths of removed elements until the reload replaces the roots,
+    /// since a reload replaces every element.
+    pub fn start_reload(&self) {
+        self.state.borrow_mut().reloading = true;
+    }
+
     /// Replaces the children of `parent`, or the roots if it's `None`, and expands `parent`.
     /// `truncated` marks the children of `parent` as only some of them.
-    /// Returns the elements whose fetched children are forgotten.
     pub fn set_children(
         &self,
         parent: Option<Handle>,
         children: Vec<proto::ElementChild>,
         truncated: bool,
-    ) -> Vec<Handle> {
+    ) -> Changed {
         let mut forgotten = Vec::new();
         if parent.is_some_and(|parent| !self.contains(parent)) {
-            return forgotten;
+            return Changed::default();
         }
         let visible = self.state.borrow().visible_children_range(parent);
         if let Some(visible) = visible {
@@ -150,14 +195,16 @@ impl ElementTree {
         }
         let children = children
             .into_iter()
-            .filter_map(|child| self.set_node(child, &mut forgotten))
+            .filter_map(|child| self.set_node(parent, child, &mut forgotten))
             .collect::<Vec<_>>();
         {
             let mut state = self.state.borrow_mut();
             let old = match parent {
                 None => std::mem::replace(&mut state.roots, children.clone()),
                 Some(parent) => {
-                    let Some(node) = state.nodes.get_mut(&parent) else { return forgotten };
+                    let Some(node) = state.nodes.get_mut(&parent) else {
+                        return Changed { forgotten, to_fetch: Vec::new() };
+                    };
                     node.expanded = true;
                     node.has_children = !children.is_empty();
                     node.truncated = truncated;
@@ -167,34 +214,46 @@ impl ElementTree {
             for handle in old.into_iter().filter(|handle| !children.contains(handle)) {
                 state.forget(handle, &mut forgotten);
             }
+            state.renumber(parent);
+            if parent.is_none() {
+                state.reloading = false;
+            }
         }
         if let Some(parent) = parent {
             self.row_changed(parent);
         }
         self.insert_children_rows(parent, None, &children);
-        forgotten
+        Changed { forgotten, to_fetch: self.restore(&children) }
     }
 
     /// Applies a change to the fetched children of `parent`, or the roots if it's `None`.
-    /// Returns the elements whose fetched children are forgotten.
+    /// An element that's removed outside of a reload is gone,
+    /// so it and its descendants aren't expanded or selected again.
     pub fn children_changed(
         &self,
         parent: Option<Handle>,
         change: proto::ElementChildrenChanged,
-    ) -> Vec<Handle> {
+    ) -> Changed {
         let mut forgotten = Vec::new();
         if self.state.borrow().children(parent).is_none() {
-            return forgotten;
+            return Changed::default();
         }
 
+        let mut removed_any = false;
         for removed in change.removed {
             let rows = {
                 let mut state = self.state.borrow_mut();
-                let children = state.children_mut(parent).unwrap();
+                let children = state.children(parent).unwrap();
                 let Some(index) = children.iter().position(|handle| *handle == removed) else {
                     continue;
                 };
-                children.remove(index);
+                removed_any = true;
+                if !state.reloading
+                    && let Some(path) = state.path(removed)
+                {
+                    state.drop_paths_under(&path);
+                }
+                state.children_mut(parent).unwrap().remove(index);
                 state.row_of(removed).map(|row| row..state.subtree_end(row))
             };
             if let Some(rows) = rows {
@@ -203,6 +262,7 @@ impl ElementTree {
             self.state.borrow_mut().forget(removed, &mut forgotten);
         }
 
+        let inserted_any = !change.inserted.is_empty();
         for run in change.inserted {
             let index = match run.after {
                 None => Some(0),
@@ -219,7 +279,7 @@ impl ElementTree {
             let inserted = run
                 .children
                 .into_iter()
-                .filter_map(|child| self.set_node(child, &mut forgotten))
+                .filter_map(|child| self.set_node(parent, child, &mut forgotten))
                 .collect::<Vec<_>>();
             let previous = {
                 let mut state = self.state.borrow_mut();
@@ -238,19 +298,27 @@ impl ElementTree {
             else {
                 continue;
             };
-            self.set_node(updated, &mut forgotten);
+            self.set_node(parent, updated, &mut forgotten);
             self.row_changed(handle);
         }
 
-        if let Some(parent) = parent {
-            {
-                let mut state = self.state.borrow_mut();
-                let has_children = !state.children(Some(parent)).unwrap().is_empty();
-                state.nodes.get_mut(&parent).unwrap().has_children = has_children;
+        let children = {
+            let mut state = self.state.borrow_mut();
+            state.renumber(parent);
+            match parent {
+                None if removed_any || inserted_any => state.reloading = false,
+                None => {}
+                Some(parent) => {
+                    let has_children = !state.children(Some(parent)).unwrap().is_empty();
+                    state.nodes.get_mut(&parent).unwrap().has_children = has_children;
+                }
             }
+            state.children(parent).unwrap().clone()
+        };
+        if let Some(parent) = parent {
             self.row_changed(parent);
         }
-        forgotten
+        Changed { forgotten, to_fetch: self.restore(&children) }
     }
 
     /// Forgets every element.
@@ -331,7 +399,12 @@ impl ElementTree {
 
     /// Adds or updates the node of `child`, keeping what's known about an existing one,
     /// unless it has no children any more.
-    fn set_node(&self, child: proto::ElementChild, forgotten: &mut Vec<Handle>) -> Option<Handle> {
+    fn set_node(
+        &self,
+        parent: Option<Handle>,
+        child: proto::ElementChild,
+        forgotten: &mut Vec<Handle>,
+    ) -> Option<Handle> {
         let handle = child.handle?;
         if !child.has_children {
             self.forget_children(handle, forgotten);
@@ -339,10 +412,13 @@ impl ElementTree {
         let (type_name, id) = child
             .type_names_and_ids
             .first()
-            .map(|name| (name.type_name.as_str(), unqualified(&name.id)))
+            .map(|name| (name.type_name.as_str(), name.id.as_str()))
             .unwrap_or_default();
         let mut state = self.state.borrow_mut();
         let node = state.nodes.entry(handle).or_insert_with(|| Node {
+            parent,
+            key: SharedString::new(),
+            step: None,
             type_name: SharedString::new(),
             id: SharedString::new(),
             has_children: false,
@@ -350,14 +426,111 @@ impl ElementTree {
             children: None,
             truncated: false,
         });
+        node.key = slint::format!("{type_name}#{id}");
         node.type_name = type_name.into();
-        node.id = id.into();
+        node.id = unqualified(id).into();
         node.has_children = child.has_children;
         Some(handle)
+    }
+
+    /// Selects or expands again each of `handles` that was selected or expanded before.
+    /// Returns the elements to expand, whose children have to be fetched.
+    fn restore(&self, handles: &[Handle]) -> Vec<Handle> {
+        let mut to_fetch = Vec::new();
+        let mut selected = None;
+        {
+            let mut state = self.state.borrow_mut();
+            for &handle in handles {
+                let Some(node) = state.nodes.get(&handle) else { continue };
+                let restores_expansion = node.has_children
+                    && node.children.is_none()
+                    && !state.expanded_paths.is_empty();
+                let restores_selection = state.selected.is_none() && state.selected_path.is_some();
+                if !restores_expansion && !restores_selection {
+                    continue;
+                }
+                let Some(path) = state.path(handle) else { continue };
+                if restores_selection && state.selected_path.as_ref() == Some(&path) {
+                    state.selected = Some(handle);
+                    selected = Some(handle);
+                }
+                if restores_expansion && state.expanded_paths.contains(&path) {
+                    to_fetch.push(handle);
+                }
+            }
+        }
+        if let Some(selected) = selected {
+            self.row_changed(selected);
+        }
+        to_fetch
     }
 }
 
 impl State {
+    fn path(&self, handle: Handle) -> Option<ElementPath> {
+        let mut path = ElementPath::new();
+        let mut current = Some(handle);
+        while let Some(handle) = current {
+            let node = self.nodes.get(&handle)?;
+            path.push(node.step.clone()?);
+            current = node.parent;
+        }
+        path.reverse();
+        Some(path)
+    }
+
+    /// Numbers the children of `parent` among their siblings with the same key,
+    /// and moves the remembered paths under the renumbered ones,
+    /// including those of descendants that aren't fetched.
+    fn renumber(&mut self, parent: Option<Handle>) {
+        let Some(parent_path) = parent.map_or(Some(ElementPath::new()), |parent| self.path(parent))
+        else {
+            return;
+        };
+        let Some(children) = self.children(parent).cloned() else { return };
+        let mut occurrences = HashMap::<SharedString, usize>::new();
+        let mut moves = Vec::new();
+        for handle in children {
+            let Some(node) = self.nodes.get_mut(&handle) else { continue };
+            let occurrence = occurrences.entry(node.key.clone()).or_default();
+            let step = (node.key.clone(), *occurrence);
+            *occurrence += 1;
+            if let Some(old) = node.step.replace(step.clone())
+                && old != step
+            {
+                moves.push((old, step));
+            }
+        }
+        if moves.is_empty() {
+            return;
+        }
+        let depth = parent_path.len();
+        let moved = |path: &ElementPath| {
+            if path.len() <= depth || !path.starts_with(&parent_path) {
+                return None;
+            }
+            let (_, new) = moves.iter().find(|(old, _)| *old == path[depth])?;
+            let mut path = path.clone();
+            path[depth] = new.clone();
+            Some(path)
+        };
+        self.expanded_paths = std::mem::take(&mut self.expanded_paths)
+            .into_iter()
+            .map(|path| moved(&path).unwrap_or(path))
+            .collect();
+        if let Some(path) = self.selected_path.as_ref().and_then(moved) {
+            self.selected_path = Some(path);
+        }
+    }
+
+    /// Stops expanding or selecting the element at `path` and its descendants again.
+    fn drop_paths_under(&mut self, path: &ElementPath) {
+        self.expanded_paths.retain(|expanded| !expanded.starts_with(path));
+        if self.selected_path.as_ref().is_some_and(|selected| selected.starts_with(path)) {
+            self.selected_path = None;
+        }
+    }
+
     fn row_of(&self, handle: Handle) -> Option<usize> {
         self.rows.iter().position(|row| row.handle == handle)
     }
@@ -659,7 +832,7 @@ mod tests {
         let mut mirror = loaded();
         mirror.tree.select(handle(2));
         mirror.changes();
-        let forgotten = mirror.tree.children_changed(
+        let changed = mirror.tree.children_changed(
             Some(handle(1)),
             proto::ElementChildrenChanged {
                 removed: vec![handle(2)],
@@ -673,7 +846,7 @@ mod tests {
                 updated: vec![child(3, true)],
             },
         );
-        assert_eq!(forgotten, [handle(2)]);
+        assert_eq!(changed.forgotten, [handle(2)]);
         assert_eq!(
             mirror.changes(),
             [
@@ -768,11 +941,11 @@ mod tests {
     #[test]
     fn an_update_without_children_forgets_them() {
         let mut mirror = loaded();
-        let forgotten = mirror.tree.children_changed(
+        let changed = mirror.tree.children_changed(
             Some(handle(1)),
             proto::ElementChildrenChanged { updated: vec![child(2, false)], ..Default::default() },
         );
-        assert_eq!(forgotten, [handle(2)]);
+        assert_eq!(changed.forgotten, [handle(2)]);
         assert_eq!(
             mirror.changes(),
             [Change::Removed(2, 2), Change::Changed(1), Change::Changed(0)]
@@ -790,11 +963,11 @@ mod tests {
         );
         mirror.tree.set_children(Some(handle(4)), vec![child(6, false)], false);
         mirror.changes();
-        let forgotten = mirror.tree.children_changed(
+        let changed = mirror.tree.children_changed(
             Some(handle(1)),
             proto::ElementChildrenChanged { removed: vec![handle(2)], ..Default::default() },
         );
-        assert_eq!(forgotten, [handle(2), handle(4)]);
+        assert_eq!(changed.forgotten, [handle(2), handle(4)]);
         assert_eq!(mirror.changes(), [Change::Removed(1, 4), Change::Changed(0)]);
         assert!(!mirror.tree.contains(handle(6)));
     }
@@ -802,12 +975,12 @@ mod tests {
     #[test]
     fn fetching_children_again_replaces_their_rows() {
         let mut mirror = loaded();
-        let forgotten = mirror.tree.set_children(
+        let changed = mirror.tree.set_children(
             Some(handle(1)),
             vec![child(3, false), child(6, false)],
             false,
         );
-        assert_eq!(forgotten, [handle(2)]);
+        assert_eq!(changed.forgotten, [handle(2)]);
         assert_eq!(
             mirror.changes(),
             [Change::Removed(1, 4), Change::Changed(0), Change::Added(1, 2)]
@@ -818,8 +991,8 @@ mod tests {
     #[test]
     fn fetching_again_forgets_the_children_of_a_kept_element_without_them() {
         let mut mirror = loaded();
-        let forgotten = mirror.tree.set_children(None, vec![child(1, false)], false);
-        assert_eq!(forgotten, [handle(1), handle(2)]);
+        let changed = mirror.tree.set_children(None, vec![child(1, false)], false);
+        assert_eq!(changed.forgotten, [handle(1), handle(2)]);
         assert_eq!(mirror.changes(), [Change::Removed(0, 5), Change::Added(0, 1)]);
         assert_eq!(mirror.rows, [" e1"]);
         assert!(!mirror.tree.contains(handle(2)));
