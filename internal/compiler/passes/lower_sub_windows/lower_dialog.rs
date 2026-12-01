@@ -11,6 +11,7 @@ use crate::langtype::Type;
 use crate::layout::{GridLayout, Layout, LayoutGeometry, create_new_prop};
 use crate::native_class::PropertyVisibility;
 use crate::object_tree::*;
+use crate::passes::lower_layout::is_standard_button;
 use crate::typeregister::layout_info_type;
 use smol_str::{SmolStr, format_smolstr};
 use std::collections::HashSet;
@@ -100,14 +101,14 @@ pub fn lower_dialog_layout(
                     &role_binding,
                 );
             }
-            if crate::passes::lower_layout::is_standard_button(&layout_child.borrow()) {
+            if is_standard_button(&layout_child.borrow()) {
                 diag.push_warning(
                     "'dialog-button-role' overrides the role that a 'StandardButton' gets from its 'kind': remove it, or use a 'Button' for a custom role".into(),
                     &role_binding,
                 );
             }
             true
-        } else if crate::passes::lower_layout::is_standard_button(&layout_child.borrow()) {
+        } else if is_standard_button(&layout_child.borrow()) {
             // layout_child is a StandardButton
             match layout_child.borrow().binding("kind") {
                 None => diag.push_error(
