@@ -207,3 +207,39 @@ pub fn block_on<R>(future: impl Future<Output = R>) -> R {
         crate::testing_backend::mock_elapsed_time(duration.as_millis() as u64);
     }
 }
+
+/// Error returned by [`native_popup_windows`] when a popup is shown inside its parent window
+/// instead of in a native window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChildWindowPopupError;
+
+impl core::fmt::Display for ChildWindowPopupError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("a popup is shown inside its parent window, not in a native window")
+    }
+}
+
+impl std::error::Error for ChildWindowPopupError {}
+
+/// Returns the windows of all open popups of `window`, recursively.
+/// The popups opened from a popup follow it in the list.
+/// Fails if any of the popups is shown inside its parent window instead of in a native window.
+pub fn native_popup_windows(
+    window: &i_slint_core::api::Window,
+) -> Result<Vec<i_slint_core::window::WindowAdapterRc>, ChildWindowPopupError> {
+    let adapters = WindowInner::from_pub(window)
+        .active_popups()
+        .iter()
+        .map(|popup| match &popup.location {
+            PopupWindowLocation::TopLevel(adapter) => Ok(adapter.clone()),
+            PopupWindowLocation::ChildWindow(_) => Err(ChildWindowPopupError),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut windows = Vec::new();
+    for adapter in adapters {
+        let nested = native_popup_windows(adapter.window())?;
+        windows.push(adapter);
+        windows.extend(nested);
+    }
+    Ok(windows)
+}
