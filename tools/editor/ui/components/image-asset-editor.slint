@@ -1,10 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { Button } from "index.slint";
 import { EditorGrid } from "editor-grid.slint";
 import { FloatingSurface } from "floating-surface.slint";
 import { ErrorNotice } from "error-notice.slint";
-import { Style, PaintStyle, Metrics, Typography, Colors, NineSliceStyle, ImageTabsStyle, ImageFieldStyle, ImageSyntaxStyle, ButtonStyle, ImageDetailsStyle, ImageAssetEditorStyle } from "../style.slint";
+import { Style, Metrics, Typography, Colors, NineSliceStyle, ImageTabsStyle, ImageFieldStyle, ImageSyntaxStyle, ImageDetailsStyle, ImageAssetEditorStyle } from "../style.slint";
 // cspell:ignore nesw
 
 import { Api, CanvasCorner } from "../api.slint";
@@ -162,52 +163,6 @@ component FloatingSyntaxField inherits Rectangle {
     }
 }
 
-component FloatingCopyButton inherits Rectangle {
-    in property <ButtonStyle> style: Style.copy-button;
-    in property <string> label: @tr("Copy");
-    callback clicked;
-    private property <PaintStyle> paint: touch.pressed ? root.style.appearance.pressed
-        : touch.has-hover || copy-focus.has-focus ? root.style.appearance.hover : root.style.appearance.normal;
-
-    width: root.style.width;
-    height: root.style.height;
-    border-radius: root.style.radius;
-    border-width: copy-focus.has-focus ? Metrics.focus-width : Metrics.border-width;
-    border-color: copy-focus.has-focus ? root.style.appearance.focus-border : root.paint.border;
-    background: root.paint.background;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-action-default => {
-        root.clicked();
-    }
-
-    copy-focus := FocusScope {
-        key-pressed(event) => {
-            if event.text == Key.Return || event.text == Key.Space {
-                root.clicked();
-                return accept;
-            }
-            return reject;
-        }
-    }
-
-    Text {
-        text: root.label;
-        color: root.paint.foreground;
-        font-size: root.style.text.size;
-        font-weight: root.style.text.weight;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-
-    touch := TouchArea {
-        clicked => {
-            copy-focus.focus();
-            root.clicked();
-        }
-    }
-}
-
 component FloatingImageDetailsPanel inherits FloatingSurface {
     in property <ImageDetailsStyle> style: Style.image-details;
     in property <string> file;
@@ -282,8 +237,13 @@ component FloatingImageDetailsPanel inherits FloatingSurface {
             width: parent.width - 2 * root.style.padding;
             alignment: end;
 
-            FloatingCopyButton {
-                style: root.style.copy;
+            Button {
+                width: 54px;
+                height: Metrics.control-compact;
+                radius: Metrics.radius-small;
+                label-style: { size: Typography.control.size, weight: FontWeight.extra-bold };
+                text: @tr("Copy");
+                focus-on-click: true;
                 clicked => {
                     root.copy-clicked();
                 }
