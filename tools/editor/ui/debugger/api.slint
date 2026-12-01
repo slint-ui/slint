@@ -11,6 +11,14 @@ export struct DebuggerElementRow {
     selected: bool,
 }
 
+export struct DebuggerProperty {
+    name: string,
+    type-name: string,
+    value: string,
+    /// False when the value has no string encoding, such as a struct or model.
+    has-value: bool,
+}
+
 export enum DebuggerTreeStatus {
     loading,
     not-running,
@@ -20,9 +28,22 @@ export enum DebuggerTreeStatus {
     loaded,
 }
 
+export enum DebuggerPropertiesStatus {
+    not-selected,
+    loading,
+    /// The preview carries no property information.
+    unavailable,
+    loaded,
+    failed,
+}
+
 export global DebuggerApi {
     in property <[DebuggerElementRow]> elements;
     in property <DebuggerTreeStatus> tree-status;
+    in property <string> selected-type-name;
+    in property <string> selected-id;
+    in property <[DebuggerProperty]> properties;
+    in property <DebuggerPropertiesStatus> properties-status;
     callback element-clicked(row: int);
     /// `row` is -1 when the pointer leaves the rows.
     callback element-hovered(row: int);

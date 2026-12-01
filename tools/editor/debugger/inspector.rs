@@ -18,9 +18,11 @@ use i_slint_live_preview::protocol::{
     PreviewToDebuggerNotification, SystemTestMessage,
 };
 use prost::Message as _;
-use slint::ComponentHandle;
+use slint::{ComponentHandle, VecModel};
 
-use crate::preview::ui::{DebuggerApi, DebuggerTreeStatus, DebuggerUi};
+use crate::preview::ui::{
+    DebuggerApi, DebuggerPropertiesStatus, DebuggerProperty, DebuggerTreeStatus, DebuggerUi,
+};
 
 /// Sends a request with its `id` to the preview.
 pub type RequestSender = Box<dyn Fn(u64, DebuggerToPreviewMessage)>;
@@ -29,6 +31,7 @@ pub type NotificationSender = Box<dyn Fn(DebuggerToPreviewNotification)>;
 #[derive(PartialEq)]
 enum Request {
     Children(Option<Handle>),
+    Properties(Handle),
     Unsubscribe,
 }
 
@@ -36,9 +39,10 @@ enum Request {
 #[derive(Clone, Copy, PartialEq)]
 enum Subscription {
     Children(Option<Handle>),
+    Properties(Handle),
 }
 
-/// Shows the element tree of the running preview.
+/// Shows the element tree of the running preview, and the properties of the selected element.
 /// It fetches the children of an element when the user first expands it,
 /// and keeps what it fetched up to date through system-testing subscriptions.
 /// After a reload, it expands and selects again the elements the user expanded and selected.
@@ -58,12 +62,19 @@ pub struct Inspector {
     /// What the preview was last told to highlight.
     highlighted: Option<Handle>,
     visible: bool,
+    /// The element whose properties are shown.
+    properties_of: Option<Handle>,
+    /// The latest properties request, the only one whose response is shown.
+    properties_request: Option<u64>,
+    properties: Rc<VecModel<DebuggerProperty>>,
 }
 
 impl Inspector {
     pub fn new(ui: &DebuggerUi, send: RequestSender, notify: NotificationSender) -> Self {
         let tree = Rc::new(ElementTree::default());
+        let properties = Rc::new(VecModel::default());
         ui.global::<DebuggerApi>().set_elements(tree.clone().into());
+        ui.global::<DebuggerApi>().set_properties(properties.clone().into());
         let mut inspector = Self {
             ui: ui.as_weak(),
             send,
@@ -75,6 +86,9 @@ impl Inspector {
             hovered_row: None,
             highlighted: None,
             visible: true,
+            properties_of: None,
+            properties_request: None,
+            properties,
         };
         inspector.fetch_roots();
         inspector
@@ -111,11 +125,18 @@ impl Inspector {
             }
             _ => {}
         }
+        self.update_properties();
         self.update_highlight();
     }
 
     pub fn element_clicked(&mut self, row: usize) {
         let Some(handle) = self.tree.handle_at(row) else { return };
+        if self.tree.selected() == Some(handle)
+            && self.properties_request.is_none()
+            && self.properties_subscription().is_none()
+        {
+            self.fetch_properties(handle);
+        }
         self.tree.select(handle);
         match self.tree.expansion(handle) {
             Some(Expansion::Expanded) => {
@@ -129,6 +150,7 @@ impl Inspector {
             }
             Some(Expansion::Leaf) | None => {}
         }
+        self.update_properties();
         self.update_highlight();
     }
 
@@ -183,6 +205,56 @@ impl Inspector {
         );
     }
 
+    /// Shows the selected element, and moves the properties subscription to it when it changed.
+    fn update_properties(&mut self) {
+        let selected = self.tree.selected();
+        if let Some(ui) = self.ui.upgrade() {
+            let (type_name, id) =
+                selected.and_then(|handle| self.tree.type_name_and_id(handle)).unwrap_or_default();
+            let api = ui.global::<DebuggerApi>();
+            api.set_selected_type_name(type_name);
+            api.set_selected_id(id);
+        }
+        if selected == self.properties_of {
+            return;
+        }
+        if let Some(subscription) = self.properties_subscription() {
+            self.unsubscribe(subscription);
+        }
+        self.properties_of = selected;
+        match selected {
+            Some(handle) => self.fetch_properties(handle),
+            None => {
+                self.properties_request = None;
+                self.properties.clear();
+                self.set_properties_status(DebuggerPropertiesStatus::NotSelected);
+            }
+        }
+    }
+
+    fn fetch_properties(&mut self, handle: Handle) {
+        self.properties.clear();
+        self.set_properties_status(DebuggerPropertiesStatus::Loading);
+        self.properties_request = Some(self.request(
+            Request::Properties(handle),
+            request_to_aut::Msg::RequestSubscribeElementProperties(
+                proto::RequestSubscribeElementProperties { element_handle: Some(handle) },
+            ),
+        ));
+    }
+
+    fn properties_subscription(&self) -> Option<u64> {
+        self.subscriptions
+            .iter()
+            .find_map(|(id, target)| matches!(target, Subscription::Properties(_)).then_some(*id))
+    }
+
+    fn set_properties_status(&self, status: DebuggerPropertiesStatus) {
+        if let Some(ui) = self.ui.upgrade() {
+            ui.global::<DebuggerApi>().set_properties_status(status);
+        }
+    }
+
     fn fetch_roots(&mut self) {
         self.set_tree_status(DebuggerTreeStatus::Loading);
         self.request(
@@ -198,12 +270,13 @@ impl Inspector {
         self.tree.clear();
     }
 
-    fn request(&mut self, request: Request, message: request_to_aut::Msg) {
+    fn request(&mut self, request: Request, message: request_to_aut::Msg) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
         self.requests.insert(id, request);
         let encoded = proto::RequestToAut { msg: Some(message) }.encode_to_vec();
         (self.send)(id, DebuggerToPreviewMessage::SystemTestRequest(SystemTestMessage(encoded)));
+        id
     }
 
     fn is_requested(&self, request: &Request) -> bool {
@@ -243,10 +316,19 @@ impl Inspector {
             (Request::Children(parent), Ok(aut_response::Msg::GetElementChildrenResponse(r))) => {
                 self.children_received(parent, r)
             }
+            (
+                Request::Properties(handle),
+                Ok(aut_response::Msg::SubscribeElementPropertiesResponse(r)),
+            ) => self.properties_received(id, handle, r),
             (Request::Unsubscribe, _) => {}
             (Request::Children(None), Err(error)) => {
                 tracing::warn!("The debugger couldn't fetch the element tree: {error}");
                 self.set_tree_status(DebuggerTreeStatus::Failed);
+            }
+            (Request::Properties(_), Err(error)) if self.properties_request == Some(id) => {
+                tracing::warn!("The debugger couldn't fetch the properties: {error}");
+                self.properties_request = None;
+                self.set_properties_status(DebuggerPropertiesStatus::Failed);
             }
             (_, Err(error)) => tracing::debug!("Debugger request {id} failed: {error}"),
             (_, Ok(response)) => tracing::warn!("Unexpected debugger response {response:?}"),
@@ -281,6 +363,28 @@ impl Inspector {
         self.apply(changed);
     }
 
+    fn properties_received(
+        &mut self,
+        id: u64,
+        handle: Handle,
+        response: proto::SubscribeElementPropertiesResponse,
+    ) {
+        if self.properties_request != Some(id) {
+            if response.available {
+                self.unsubscribe(response.subscription_id);
+            }
+            return;
+        }
+        self.properties_request = None;
+        if !response.available {
+            self.set_properties_status(DebuggerPropertiesStatus::Unavailable);
+            return;
+        }
+        self.subscribe(response.subscription_id, Subscription::Properties(handle));
+        self.properties.set_vec(response.properties.into_iter().map(property).collect::<Vec<_>>());
+        self.set_properties_status(DebuggerPropertiesStatus::Loaded);
+    }
+
     fn notified(&mut self, notification: proto::SubscriptionNotification) {
         let Some(&target) = self.subscriptions.get(&notification.subscription_id) else { return };
         match (target, notification.msg) {
@@ -306,6 +410,7 @@ impl Inspector {
                 let forgotten = self.tree.collapse_and_forget_children(handle);
                 self.children_forgotten(forgotten);
             }
+            Subscription::Properties(_) => {}
         }
     }
 
@@ -332,6 +437,15 @@ impl Inspector {
     }
 }
 
+fn property(property: proto::TestableProperty) -> DebuggerProperty {
+    DebuggerProperty {
+        name: property.name.into(),
+        type_name: property.type_name.into(),
+        has_value: property.value.is_some(),
+        value: property.value.unwrap_or_default().into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -342,6 +456,8 @@ mod tests {
 
     struct Sent {
         requests: RefCell<Vec<(u64, request_to_aut::Msg)>>,
+        /// The id and element of each properties request, which `requests` leaves out.
+        properties: RefCell<Vec<(u64, Handle)>>,
         /// The handle index of each `HighlightItem`.
         highlights: RefCell<Vec<Option<u64>>>,
     }
@@ -349,12 +465,21 @@ mod tests {
     fn inspector() -> (DebuggerUi, Inspector, Rc<Sent>) {
         i_slint_backend_testing::init_no_event_loop();
         let ui = DebuggerUi::new().unwrap();
-        let sent = Rc::new(Sent { requests: Default::default(), highlights: Default::default() });
+        let sent = Rc::new(Sent {
+            requests: Default::default(),
+            properties: Default::default(),
+            highlights: Default::default(),
+        });
         let sink = sent.clone();
         let send = Box::new(move |id, message| {
             let DebuggerToPreviewMessage::SystemTestRequest(request) = message;
             let request = proto::RequestToAut::decode(request.0.as_slice()).unwrap();
-            sink.requests.borrow_mut().push((id, request.msg.unwrap()));
+            match request.msg.unwrap() {
+                request_to_aut::Msg::RequestSubscribeElementProperties(request) => {
+                    sink.properties.borrow_mut().push((id, request.element_handle.unwrap()));
+                }
+                request => sink.requests.borrow_mut().push((id, request)),
+            }
         });
         let sink = sent.clone();
         let notify = Box::new(move |notification| match notification {
@@ -421,6 +546,47 @@ mod tests {
 
     fn take(sent: &Sent) -> Vec<(u64, request_to_aut::Msg)> {
         std::mem::take(&mut sent.requests.borrow_mut())
+    }
+
+    fn take_properties(sent: &Sent) -> Vec<(u64, Handle)> {
+        std::mem::take(&mut sent.properties.borrow_mut())
+    }
+
+    fn title(value: &str) -> proto::TestableProperty {
+        proto::TestableProperty {
+            name: "title".into(),
+            type_name: "string".into(),
+            value: Some(value.into()),
+        }
+    }
+
+    fn properties_response(
+        subscription_id: u64,
+        properties: Vec<proto::TestableProperty>,
+    ) -> aut_response::Msg {
+        aut_response::Msg::SubscribeElementPropertiesResponse(
+            proto::SubscribeElementPropertiesResponse {
+                subscription_id,
+                properties,
+                available: true,
+            },
+        )
+    }
+
+    fn property_values(ui: &DebuggerUi) -> Vec<String> {
+        ui.global::<DebuggerApi>().get_properties().iter().map(|p| p.value.into()).collect()
+    }
+
+    fn properties_status(ui: &DebuggerUi) -> DebuggerPropertiesStatus {
+        ui.global::<DebuggerApi>().get_properties_status()
+    }
+
+    /// `loaded` with the properties of the selected `Window`, subscribed with subscription 150.
+    fn loaded_with_properties() -> (DebuggerUi, Inspector, Rc<Sent>) {
+        let (ui, mut inspector, sent) = loaded();
+        let [(properties_id, _)] = take_properties(&sent).try_into().unwrap();
+        respond(&mut inspector, properties_id, properties_response(150, vec![title("Hello")]));
+        (ui, inspector, sent)
     }
 
     fn take_highlights(sent: &Sent) -> Vec<Option<u64>> {
@@ -637,7 +803,8 @@ mod tests {
     fn removing_the_selected_element_deselects_it() {
         let (ui, mut inspector, sent) = loaded();
         inspector.element_clicked(1);
-        take(&sent);
+        let [_, (properties_id, _)] = take_properties(&sent).try_into().unwrap();
+        respond(&mut inspector, properties_id, properties_response(150, vec![title("Hello")]));
         notify(
             &mut inspector,
             101,
@@ -647,6 +814,80 @@ mod tests {
             }),
         );
         assert!(rows(&ui).iter().all(|row| !row.2));
+        assert_eq!(unsubscribed(&sent), [150]);
+        assert!(property_values(&ui).is_empty());
+        assert_eq!(properties_status(&ui), DebuggerPropertiesStatus::NotSelected);
+        assert_eq!(ui.global::<DebuggerApi>().get_selected_type_name(), "");
+    }
+
+    #[test]
+    fn selecting_an_element_shows_its_properties() {
+        let (ui, _inspector, _sent) = loaded_with_properties();
+        let api = ui.global::<DebuggerApi>();
+        assert_eq!(api.get_selected_type_name(), "Window");
+        assert_eq!(api.get_selected_id(), "window-1");
+        assert_eq!(property_values(&ui), ["Hello"]);
+        assert_eq!(properties_status(&ui), DebuggerPropertiesStatus::Loaded);
+    }
+
+    #[test]
+    fn selecting_another_element_moves_the_properties_subscription() {
+        let (ui, mut inspector, sent) = loaded_with_properties();
+        inspector.element_clicked(2);
+        assert_eq!(unsubscribed(&sent), [150]);
+        let [(_, element)] = take_properties(&sent).try_into().unwrap();
+        assert_eq!(element, handle(3));
+        assert!(property_values(&ui).is_empty());
+        assert_eq!(properties_status(&ui), DebuggerPropertiesStatus::Loading);
+        assert_eq!(ui.global::<DebuggerApi>().get_selected_type_name(), "Text");
+    }
+
+    #[test]
+    fn only_the_latest_properties_response_keeps_its_subscription() {
+        let (_ui, mut inspector, sent) = loaded();
+        inspector.element_clicked(1);
+        inspector.element_clicked(2);
+        inspector.element_clicked(1);
+        let properties = take_properties(&sent);
+        for (&(id, _), subscription_id) in properties.iter().zip(200..) {
+            respond(&mut inspector, id, properties_response(subscription_id, Vec::new()));
+        }
+        assert_eq!(unsubscribed(&sent), [200, 201, 202]);
+        assert!(matches!(
+            inspector.subscriptions.get(&203),
+            Some(Subscription::Properties(selected)) if *selected == handle(2)
+        ));
+    }
+
+    #[test]
+    fn properties_without_debug_info_are_unavailable() {
+        let (ui, mut inspector, sent) = loaded();
+        let [(properties_id, _)] = take_properties(&sent).try_into().unwrap();
+        respond(
+            &mut inspector,
+            properties_id,
+            aut_response::Msg::SubscribeElementPropertiesResponse(Default::default()),
+        );
+        assert_eq!(properties_status(&ui), DebuggerPropertiesStatus::Unavailable);
+        assert!(
+            inspector.subscriptions.values().all(|s| !matches!(s, Subscription::Properties(_)))
+        );
+    }
+
+    #[test]
+    fn clicking_the_selected_element_again_retries_its_failed_properties() {
+        let (ui, mut inspector, sent) = loaded();
+        let [(properties_id, _)] = take_properties(&sent).try_into().unwrap();
+        inspector.handle_event(DebuggerEvent::Message {
+            id: properties_id,
+            message: PreviewToDebuggerMessage::SystemTestResponse(Err("Gone".into())),
+        });
+        assert_eq!(properties_status(&ui), DebuggerPropertiesStatus::Failed);
+
+        inspector.element_clicked(0);
+        let [(_, element)] = take_properties(&sent).try_into().unwrap();
+        assert_eq!(element, handle(1));
+        assert_eq!(properties_status(&ui), DebuggerPropertiesStatus::Loading);
     }
 
     #[test]
@@ -840,6 +1081,7 @@ mod tests {
     fn a_reload_selects_the_selected_element_again() {
         let (ui, mut inspector, sent) = loaded();
         inspector.element_clicked(2);
+        take_properties(&sent);
         reload(&mut inspector);
         let [(children_id, _)] = take_subscribing(&sent).try_into().unwrap();
         respond(
@@ -848,6 +1090,8 @@ mod tests {
             children(vec![reloaded(2, "Button", false), reloaded(3, "Text", false)], 201),
         );
         assert_eq!(rows(&ui)[2], ("Text text-3".into(), 1, true));
+        let [(_, element)] = take_properties(&sent).try_into().unwrap();
+        assert_eq!(element, handle(13));
     }
 
     #[test]
