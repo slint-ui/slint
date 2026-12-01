@@ -2330,8 +2330,6 @@ pub struct QtWindow {
 
     // Last icon image set on the window
     window_icon_cache_key: RefCell<Option<ImageCacheKey>>,
-
-    parent: Weak<QtWindow>,
 }
 
 impl Drop for QtWindow {
@@ -2345,7 +2343,7 @@ impl Drop for QtWindow {
 }
 
 impl QtWindow {
-    pub fn new(parent: Weak<QtWindow>) -> Rc<Self> {
+    pub fn new() -> Rc<Self> {
         let rc = Rc::new_cyclic(|self_weak| {
             let window_ptr = self_weak.clone().into_raw();
             let widget_ptr = cpp! {unsafe [window_ptr as "void*"] -> QWidgetPtr as "std::unique_ptr<QWidget, QWidgetDeleteLater>" {
@@ -2367,7 +2365,6 @@ impl QtWindow {
                 text_layout_cache: Default::default(),
                 tree_structure_changed: RefCell::new(false),
                 window_icon_cache_key: Default::default(),
-                parent,
             }
         });
         let widget_ptr = rc.widget_ptr();
@@ -2841,10 +2838,6 @@ fn into_qsize(logical_size: i_slint_core::api::LogicalSize) -> qttypes::QSize {
 }
 
 impl WindowAdapterInternal for QtWindow {
-    fn get_parent(&self) -> Option<Rc<dyn WindowAdapter>> {
-        self.parent.clone().upgrade().map(|rc| rc as _)
-    }
-
     fn start_drag(&self, request: &DragRequest) -> bool {
         let widget_ptr = self.widget_ptr();
 
@@ -2970,7 +2963,7 @@ impl WindowAdapterInternal for QtWindow {
         &self,
         window_kind: WindowKind,
     ) -> Option<Rc<dyn WindowAdapter>> {
-        let child_window = QtWindow::new(self.self_weak.clone());
+        let child_window = QtWindow::new();
         let child_ptr = child_window.widget_ptr();
         let parent_ptr = self.widget_ptr();
 
