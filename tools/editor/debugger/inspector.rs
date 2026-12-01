@@ -18,7 +18,7 @@ use i_slint_live_preview::protocol::{
     PreviewToDebuggerNotification, SystemTestMessage,
 };
 use prost::Message as _;
-use slint::{ComponentHandle, VecModel};
+use slint::{ComponentHandle, Model, VecModel};
 
 use crate::preview::ui::{
     DebuggerApi, DebuggerPropertiesStatus, DebuggerProperty, DebuggerTreeStatus, DebuggerUi,
@@ -395,6 +395,10 @@ impl Inspector {
                 let changed = self.tree.children_changed(parent, change);
                 self.apply(changed);
             }
+            (
+                Subscription::Properties(_),
+                Some(subscription_notification::Msg::PropertiesChanged(change)),
+            ) => self.properties_changed(change),
             (_, Some(subscription_notification::Msg::Ended(_))) => {
                 self.subscriptions.remove(&notification.subscription_id);
                 self.subscription_ended(target);
@@ -410,7 +414,21 @@ impl Inspector {
                 let forgotten = self.tree.collapse_and_forget_children(handle);
                 self.children_forgotten(forgotten);
             }
+            Subscription::Properties(handle) if self.properties_of == Some(handle) => {
+                self.properties.clear();
+                self.set_properties_status(DebuggerPropertiesStatus::ElementGone);
+            }
             Subscription::Properties(_) => {}
+        }
+    }
+
+    fn properties_changed(&mut self, change: proto::ElementPropertiesChanged) {
+        for changed in change.changed {
+            let row = self.properties.iter().position(|row| row.name == changed.name);
+            match row {
+                Some(row) => self.properties.set_row_data(row, property(changed)),
+                None => self.properties.push(property(changed)),
+            }
         }
     }
 
@@ -449,8 +467,6 @@ fn property(property: proto::TestableProperty) -> DebuggerProperty {
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
-
-    use slint::Model;
 
     use super::*;
 
@@ -857,6 +873,28 @@ mod tests {
             inspector.subscriptions.get(&203),
             Some(Subscription::Properties(selected)) if *selected == handle(2)
         ));
+    }
+
+    #[test]
+    fn properties_notifications_update_the_properties() {
+        let (ui, mut inspector, _sent) = loaded_with_properties();
+        let other = proto::TestableProperty { name: "other".into(), ..title("New") };
+        notify(
+            &mut inspector,
+            150,
+            subscription_notification::Msg::PropertiesChanged(proto::ElementPropertiesChanged {
+                changed: vec![title("Bye"), other],
+            }),
+        );
+        assert_eq!(property_values(&ui), ["Bye", "New"]);
+    }
+
+    #[test]
+    fn the_end_of_the_properties_subscription_says_the_element_is_gone() {
+        let (ui, mut inspector, _sent) = loaded_with_properties();
+        notify(&mut inspector, 150, subscription_notification::Msg::Ended(Default::default()));
+        assert!(property_values(&ui).is_empty());
+        assert_eq!(properties_status(&ui), DebuggerPropertiesStatus::ElementGone);
     }
 
     #[test]
