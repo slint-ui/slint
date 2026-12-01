@@ -272,11 +272,8 @@ jobs:
             if (!ready && nitpicks.length > 0) {
               tail.push('', '<details><summary>Nitpicks</summary>', '', ...nitpicks, '', '</details>');
             }
+            tail.push('', `Auto-merge method: ${result.merge_method}`);
             tail.push('', '<sub>Claude also set the labels and requested the reviewers. Change them if they\'re wrong.</sub>');
-
-            if (result.merge_method === 'squash' || result.merge_method === 'rebase') {
-              tail.push('', `Auto-merge method: ${result.merge_method}`);
-            }
 
             // GitHub rejects the whole review when one comment points at a
             // line outside the diff. Those comments, and all of them when the
