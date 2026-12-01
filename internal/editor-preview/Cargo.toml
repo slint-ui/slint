@@ -41,7 +41,7 @@ serial = [
   "dep:serialport",
   "i-slint-compiler/serde",
   "i-slint-compiler/renderer-software",
-  "i-slint-live-preview/serial",
+  "i-slint-live-preview/push",
 ]
 ## Expose the test fixtures so that dependent crates can build on them
 testing = ["dep:i-slint-backend-testing"]

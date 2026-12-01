@@ -26,6 +26,11 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use smol_str::SmolStr;
 
+/// Identifies the format that [`to_bytes()`] writes: a hash of the compiler's sources.
+/// [`from_bytes()`] only reads what a build with the same value wrote. Unlike the version,
+/// it differs between builds from different revisions, or modified sources, of one version.
+pub const FORMAT: u64 = include!(concat!(env!("OUT_DIR"), "/llr_format.rs"));
+
 /// Serializes `unit` for [`from_bytes()`].
 pub fn to_bytes(unit: &CompilationUnit) -> postcard::Result<Vec<u8>> {
     postcard::to_allocvec(&(NativeClasses::of(unit), unit))

@@ -14,7 +14,7 @@ use alloc::vec::Vec;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped when a message changes. Both ends must speak the same one.
-pub const PROTOCOL_VERSION: u16 = 5;
+pub const PROTOCOL_VERSION: u16 = 6;
 
 /// The size of the pieces a unit is sent in.
 pub const CHUNK_SIZE: usize = 16 * 1024;
@@ -67,6 +67,9 @@ pub enum DeviceMessage {
         protocol: u16,
         /// The [`crate::SLINT_VERSION`] of the device's interpreter, which only reads units of that version.
         slint_version: String,
+        /// The `i_slint_compiler::llr::serialize::FORMAT` of the units the device reads:
+        /// builds of one version from different sources differ in it.
+        format: u64,
         board: String,
         scale_factor: f32,
     },

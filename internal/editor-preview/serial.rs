@@ -7,7 +7,7 @@
 //! running `examples/mcu-viewer`. The device can't compile, so the host compiles the design
 //! with images and fonts rendered ahead of time, and sends the serialized compilation unit.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,11 +22,11 @@ use i_slint_compiler::{CompilerConfiguration, project_file};
 use i_slint_live_preview::protocol::{
     LspToPreviewMessage, PreviewComponent, PreviewConfig, PreviewToLspMessage,
 };
+use i_slint_live_preview::REBUILD_DEBOUNCE;
+use i_slint_live_preview::push::{HostState, Plan, Shown, check_ready};
 use i_slint_live_preview::serial::{
-    DeviceMessage, FrameDecoder, HostMessage, MAX_FRAME_LEN, PROTOCOL_VERSION, Received, blob_key,
-    encode_frame, store_frames,
+    DeviceMessage, FrameDecoder, HostMessage, Received, encode_frame, store_frames,
 };
-use i_slint_live_preview::{REBUILD_DEBOUNCE, SLINT_VERSION};
 use lsp_types::Url;
 use tokio::sync::mpsc as tokio_mpsc;
 
@@ -334,30 +334,18 @@ struct Device {
     scale_factor: f32,
     /// Changes when the device drops the blob being stored.
     epoch: u32,
-    /// The keys of the embedded resources that the device keeps, see
-    /// [`HostMessage::StoreBegin`] and [`HostMessage::Show`].
-    resources: HashSet<u64>,
-    /// The design of the last [`HostMessage::Show`], unless the device failed to show it.
-    shown: Option<Shown>,
-}
-
-/// What a [`HostMessage::Show`] asks the device to show.
-#[derive(Clone, PartialEq)]
-struct Shown {
-    component: String,
-    unit: u64,
-    resources: Vec<u64>,
+    /// The blobs that the device keeps, and what it shows.
+    state: HostState,
 }
 
 impl Device {
     fn new(board: String, scale_factor: f32) -> Self {
-        Self { board, scale_factor, epoch: 0, resources: HashSet::new(), shown: None }
+        Self { board, scale_factor, epoch: 0, state: HostState::default() }
     }
 
     /// Forgets what the device keeps, so that it's all sent again.
     fn forget(&mut self) {
-        self.resources.clear();
-        self.shown = None;
+        self.state.forget();
     }
 }
 
@@ -386,7 +374,6 @@ struct Session<'a, P> {
     /// [`REBUILD_DEBOUNCE`].
     send_at: Option<Instant>,
     showing: Option<Showing>,
-    last_id: u32,
     /// The design sent last since the device started, which crashed it if it restarts.
     sent: Option<Shown>,
     /// The last panic message in the device's output.
@@ -421,7 +408,6 @@ fn run_session(
         device,
         send_at,
         showing: None,
-        last_id: 0,
         sent: None,
         last_panic: None,
         crashed: None,
@@ -509,7 +495,7 @@ impl<P: Write> Session<'_, P> {
                     self.report_problem(None);
                     log(format!(
                         "The device shows {}: {} KiB sent in {} ms, {} KiB free",
-                        self.device.shown.as_ref().map_or("", |shown| shown.component.as_str()),
+                        self.device.state.shown().map_or("", |shown| shown.component.as_str()),
                         showing.sent / 1024,
                         showing.started.elapsed().as_millis(),
                         heap_free / 1024
@@ -553,45 +539,35 @@ impl<P: Write> Session<'_, P> {
                 return Ok(Flow::Continue);
             }
         };
-        let shown = Shown {
-            component: compiled.component.clone(),
-            unit: blob_key(&compiled.unit),
-            resources: compiled.resources.iter().map(|r| blob_key(r)).collect(),
+        let sending = match self.device.state.plan(
+            &compiled.component,
+            &compiled.unit,
+            &compiled.resources,
+        ) {
+            Plan::Unchanged => {
+                self.report_problem(None);
+                return Ok(Flow::Continue);
+            }
+            Plan::TooManyResources(count) => {
+                self.report_problem(Some(format!(
+                    "The design has too many images and fonts for the device: {count}"
+                )));
+                return Ok(Flow::Continue);
+            }
+            Plan::Send(sending) => sending,
         };
-        if self.device.shown.as_ref() == Some(&shown) {
-            self.report_problem(None);
+        if self.crashed.as_ref() == Some(&sending.shown) {
             return Ok(Flow::Continue);
         }
-        if self.crashed.as_ref() == Some(&shown) {
-            return Ok(Flow::Continue);
-        }
-        let show = HostMessage::Show {
-            id: self.last_id + 1,
-            component: shown.component.clone(),
-            unit: shown.unit,
-            resources: shown.resources.clone(),
-        };
-        let show = encode_frame(&show);
-        if show.len() > MAX_FRAME_LEN {
-            self.report_problem(Some(format!(
-                "The design has too many images and fonts for the device: {}",
-                shown.resources.len()
-            )));
-            return Ok(Flow::Continue);
-        }
-        self.sent = Some(shown.clone());
+        self.sent = Some(sending.shown.clone());
         let epoch = self.device.epoch;
         let started = Instant::now();
         let mut sent = 0;
-        let shown_unit = self.device.shown.as_ref().map(|shown| shown.unit);
-        let unit = (shown_unit != Some(shown.unit)).then_some((shown.unit, &compiled.unit, false));
-        let resources = shown.resources.iter().zip(&compiled.resources);
-        let mut listed = HashSet::new();
-        let resources = resources
-            .filter(|(key, _)| !self.device.resources.contains(key) && listed.insert(**key))
-            .map(|(key, resource)| (*key, resource, true));
-        let blobs = unit.into_iter().chain(resources).collect::<Vec<_>>();
-        for (key, blob, resource) in blobs {
+        for &(key, index) in &sending.blobs {
+            let (blob, resource) = match index {
+                Some(index) => (&compiled.resources[index], true),
+                None => (&compiled.unit, false),
+            };
             for frame in store_frames(key, blob, resource) {
                 write_patiently(&mut self.port, &frame)
                     .map_err(|err| format!("Cannot send the design: {err}"))?;
@@ -607,16 +583,14 @@ impl<P: Write> Session<'_, P> {
                 }
             }
             if resource {
-                self.device.resources.insert(key);
+                self.device.state.stored_resource(key);
             }
             sent += blob.len();
         }
-        write_patiently(&mut self.port, &show)
+        write_patiently(&mut self.port, &sending.show)
             .map_err(|err| format!("Cannot send the design: {err}"))?;
-        self.last_id += 1;
-        self.device.resources = shown.resources.iter().copied().collect();
-        self.device.shown = Some(shown);
-        self.showing = Some(Showing { id: self.last_id, sent, started });
+        self.device.state.sent(&sending);
+        self.showing = Some(Showing { id: sending.id, sent, started });
         Ok(Flow::Continue)
     }
 }
@@ -648,21 +622,13 @@ fn handshake(
             Ok(Input::Device(DeviceMessage::Ready {
                 protocol,
                 slint_version,
+                format,
                 board,
                 scale_factor,
                 ..
             })) => {
-                // A unit only reads back with an interpreter of the same Slint version
-                if slint_version != SLINT_VERSION {
-                    return Err(format!(
-                        "The device runs Slint {slint_version}, not {SLINT_VERSION}: flash the firmware of Slint {SLINT_VERSION}"
-                    ));
-                }
-                if protocol != PROTOCOL_VERSION {
-                    return Err(format!(
-                        "The device speaks protocol {protocol}, not {PROTOCOL_VERSION}: flash the viewer firmware of this exact Slint version"
-                    ));
-                }
+                // A unit only reads back with an interpreter of exactly the same Slint
+                check_ready(protocol, &slint_version, format)?;
                 log(format!("Connected to {board}"));
                 return Ok(Some(Device::new(board, scale_factor)));
             }
@@ -717,7 +683,8 @@ mod tests {
     use super::*;
     use i_slint_core::InternalToken;
     use i_slint_live_preview::protocol::VersionedUrl;
-    use i_slint_live_preview::serial::{DeviceEvent, DeviceSession};
+    use i_slint_live_preview::SLINT_VERSION;
+    use i_slint_live_preview::serial::{DeviceEvent, DeviceSession, PROTOCOL_VERSION};
     use slint_interpreter::LoadedResource;
 
     #[test]
@@ -759,6 +726,7 @@ mod tests {
                 boot,
                 protocol: PROTOCOL_VERSION,
                 slint_version: slint_version.into(),
+                format: i_slint_compiler::llr::serialize::FORMAT,
                 board: "fake".into(),
                 scale_factor: 1.,
             })

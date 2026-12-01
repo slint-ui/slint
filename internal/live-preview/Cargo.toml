@@ -144,7 +144,7 @@ system-testing = [
 # It builds without std.
 serial = ["dep:cobs", "dep:crc32fast", "dep:miniz_oxide", "dep:postcard", "dep:serde", "serde/alloc"]
 # The host's end of the `serial` protocol over any byte stream, such as TCP, see `push`.
-push = ["serial"]
+push = ["serial", "dep:i-slint-compiler", "i-slint-compiler/serde"]
 
 [package.metadata.docs.rs]
 all-features = true

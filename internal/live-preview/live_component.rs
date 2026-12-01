@@ -803,6 +803,7 @@ mod listen {
                         boot: false,
                         protocol: PROTOCOL_VERSION,
                         slint_version: SLINT_VERSION.into(),
+                        format: serialize::FORMAT,
                         board: board_name(),
                         scale_factor: 1.,
                     }),

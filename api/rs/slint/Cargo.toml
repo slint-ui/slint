@@ -131,6 +131,12 @@ image-pixel-format-gray8 = [
 ## ```bash
 ## SLINT_LIVE_PREVIEW=1 cargo build --features slint/live-preview
 ## ```
+##
+## To edit the .slint files on another computer than the one that runs the app, such as an embedded
+## device, set `SLINT_LIVE_PREVIEW_LISTEN` to an address when the app starts, such as `127.0.0.1:7777`.
+## The app then shows the designs that a host compiles and sends to that address, instead of
+## reloading the files. The host must be built from exactly the same Slint as the app.
+## Anyone who can connect can change the UI: reach the address through an SSH tunnel.
 live-preview = ["dep:i-slint-live-preview"]
 
 ## Enable the embedded MCP (Model Context Protocol) server.

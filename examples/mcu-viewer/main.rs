@@ -208,6 +208,7 @@ impl<Link: HostLink> Viewer<Link> {
             boot,
             protocol: PROTOCOL_VERSION,
             slint_version: SLINT_VERSION.into(),
+            format: serialize::FORMAT,
             board: self.link.borrow().board_name().into(),
             scale_factor: window.map_or(1., |window| window.scale_factor()),
         }
