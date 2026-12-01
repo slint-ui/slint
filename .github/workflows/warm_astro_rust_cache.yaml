@@ -1,0 +1,33 @@
+# Copyright © SixtyFPS GmbH <info@slint.dev>
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+name: Warm Astro Rust cache
+
+on:
+    push:
+        branches: [master]
+        paths:
+            - '**/Cargo.toml'
+            - '**/Cargo.lock'
+            - '**/rust-toolchain*'
+            - '.cargo/**'
+            - '.github/actions/setup-rust/**'
+            - '.github/actions/network-retries.sh'
+            - '.github/workflows/build_docs.yaml'
+            - '.github/workflows/warm_astro_rust_cache.yaml'
+
+permissions:
+    contents: read
+
+concurrency:
+    group: warm-astro-rust-cache
+    cancel-in-progress: false
+
+jobs:
+    docs:
+        if: github.repository == 'slint-ui/slint'
+        # Reuse the Astro job ID and docs image so PRs can restore this cache.
+        uses: ./.github/workflows/build_docs.yaml
+        with:
+            astro-rust-cache-only: true
+            os: blacksmith-4vcpu-ubuntu-2404
