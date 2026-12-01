@@ -46,6 +46,8 @@ enum Subscription {
 /// It fetches the children of an element when the user first expands it,
 /// and keeps what it fetched up to date through system-testing subscriptions.
 /// After a reload, it expands and selects again the elements the user expanded and selected.
+/// While the window is hidden, it forgets the elements and ends its subscriptions,
+/// and it fetches them again, expanded and selected, when the window shows.
 /// The preview highlights the hovered element, or the selected one when none is hovered.
 /// The code editor's highlight replaces the debugger's, and hovering takes it back.
 /// Other changes send the highlight only when it differs, to leave the editor's in place.
@@ -62,6 +64,7 @@ pub struct Inspector {
     /// What the preview was last told to highlight.
     highlighted: Option<Handle>,
     visible: bool,
+    preview_running: bool,
     /// The element whose properties are shown.
     properties_of: Option<Handle>,
     /// The latest properties request, the only one whose response is shown.
@@ -86,6 +89,7 @@ impl Inspector {
             hovered_row: None,
             highlighted: None,
             visible: true,
+            preview_running: true,
             properties_of: None,
             properties_request: None,
             properties,
@@ -109,9 +113,10 @@ impl Inspector {
             DebuggerEvent::Notification(PreviewToDebuggerNotification::Reloaded {
                 success: true,
             }) => {
-                self.tree.start_reload();
-                if !self.has_roots_subscription() && !self.is_requested(&Request::Children(None)) {
-                    self.fetch_roots()
+                self.preview_running = true;
+                if self.visible {
+                    self.tree.start_reload();
+                    self.fetch_roots_once();
                 }
             }
             DebuggerEvent::Notification(PreviewToDebuggerNotification::Reloaded {
@@ -120,6 +125,7 @@ impl Inspector {
                 self.set_tree_status(DebuggerTreeStatus::CompileFailed)
             }
             DebuggerEvent::PreviewEnded => {
+                self.preview_running = false;
                 self.reset();
                 self.set_tree_status(DebuggerTreeStatus::NotRunning);
             }
@@ -166,14 +172,25 @@ impl Inspector {
         self.send_highlight();
     }
 
-    /// Removes the highlight from the preview while the window is hidden.
     pub fn set_visible(&mut self, visible: bool) {
         if self.visible == visible {
             return;
         }
         self.visible = visible;
         self.hovered_row = None;
-        self.send_highlight();
+        if visible {
+            if self.preview_running {
+                self.fetch_roots_once();
+            }
+        } else {
+            let subscriptions = self.subscriptions.keys().copied().collect::<Vec<_>>();
+            for subscription in subscriptions {
+                self.unsubscribe(subscription);
+            }
+            self.tree.forget_elements();
+        }
+        self.update_properties();
+        self.update_highlight();
     }
 
     fn highlight(&self) -> Option<Handle> {
@@ -252,6 +269,12 @@ impl Inspector {
     fn set_properties_status(&self, status: DebuggerPropertiesStatus) {
         if let Some(ui) = self.ui.upgrade() {
             ui.global::<DebuggerApi>().set_properties_status(status);
+        }
+    }
+
+    fn fetch_roots_once(&mut self) {
+        if !self.has_roots_subscription() && !self.is_requested(&Request::Children(None)) {
+            self.fetch_roots();
         }
     }
 
@@ -343,7 +366,11 @@ impl Inspector {
         if response.truncated {
             tracing::warn!("The debugger shows only some children of {parent:?}");
         }
-        if parent.is_some_and(|parent| !self.tree.contains(parent)) {
+        let unwanted = match parent {
+            Some(parent) => !self.tree.contains(parent),
+            None => !self.visible,
+        };
+        if unwanted {
             if response.subscription_id != 0 {
                 self.unsubscribe(response.subscription_id);
             }
@@ -1359,10 +1386,114 @@ mod tests {
         inspector.element_hovered(Some(1));
         take_highlights(&sent);
         inspector.set_visible(false);
-        inspector.element_clicked(2);
         assert_eq!(take_highlights(&sent), [None]);
+    }
+
+    #[test]
+    fn hiding_the_window_ends_every_subscription() {
+        let (ui, mut inspector, sent) = loaded_with_properties();
+        take(&sent);
+        inspector.set_visible(false);
+        let mut unsubscribed = unsubscribed(&sent);
+        unsubscribed.sort();
+        assert_eq!(unsubscribed, [100, 101, 150]);
+        assert!(rows(&ui).is_empty());
+        assert_eq!(properties_status(&ui), DebuggerPropertiesStatus::NotSelected);
+    }
+
+    #[test]
+    fn showing_the_window_expands_and_selects_the_elements_again() {
+        let (ui, mut inspector, sent) = loaded();
+        inspector.element_clicked(2);
+        inspector.set_visible(false);
+        take(&sent);
+        take_properties(&sent);
+        take_highlights(&sent);
+
         inspector.set_visible(true);
-        assert_eq!(take_highlights(&sent), [Some(3)], "The selection is highlighted again");
+        let [(roots_id, _)] = take(&sent).try_into().unwrap();
+        respond(&mut inspector, roots_id, children(vec![child(1, "Window", true)], 200));
+        let [(children_id, _)] = take(&sent).try_into().unwrap();
+        respond(
+            &mut inspector,
+            children_id,
+            children(vec![child(2, "Button", false), child(3, "Text", false)], 201),
+        );
+        assert_eq!(rows(&ui)[2], ("Text text-3".into(), 1, true));
+        let [(_, element)] = take_properties(&sent).try_into().unwrap();
+        assert_eq!(element, handle(3));
+        assert_eq!(take_highlights(&sent), [Some(3)]);
+    }
+
+    #[test]
+    fn a_response_while_hidden_ends_its_subscription() {
+        let (ui, mut inspector, sent) = inspector();
+        let [(roots_id, _)] = take(&sent).try_into().unwrap();
+        inspector.set_visible(false);
+        respond(&mut inspector, roots_id, children(vec![child(1, "Window", true)], 100));
+        assert_eq!(unsubscribed(&sent), [100]);
+        assert!(rows(&ui).is_empty());
+    }
+
+    #[test]
+    fn showing_the_window_fetches_the_roots_once() {
+        let (_ui, mut inspector, sent) = loaded();
+        inspector.set_visible(false);
+        take(&sent);
+        send_reloaded(&mut inspector);
+        assert!(take(&sent).is_empty());
+        inspector.set_visible(true);
+        inspector.set_visible(false);
+        inspector.set_visible(true);
+        let requests = take_subscribing(&sent);
+        let [(_, request_to_aut::Msg::RequestGetElementChildren(request))] = requests.as_slice()
+        else {
+            panic!("Expected one roots request");
+        };
+        assert_eq!(request.element_handle, None);
+    }
+
+    #[test]
+    fn showing_the_window_after_the_preview_ended_fetches_nothing() {
+        let (ui, mut inspector, sent) = loaded();
+        inspector.set_visible(false);
+        inspector.handle_event(DebuggerEvent::PreviewEnded);
+        take(&sent);
+        inspector.set_visible(true);
+        assert!(take(&sent).is_empty());
+        assert_eq!(ui.global::<DebuggerApi>().get_tree_status(), DebuggerTreeStatus::NotRunning);
+    }
+
+    #[test]
+    fn a_failed_compile_while_hidden_after_the_preview_ended_says_so() {
+        let (ui, mut inspector, sent) = loaded();
+        inspector.set_visible(false);
+        inspector.handle_event(DebuggerEvent::PreviewEnded);
+        inspector.handle_event(DebuggerEvent::Notification(
+            PreviewToDebuggerNotification::Reloaded { success: false },
+        ));
+        take(&sent);
+        inspector.set_visible(true);
+        assert!(take(&sent).is_empty());
+        assert_eq!(ui.global::<DebuggerApi>().get_tree_status(), DebuggerTreeStatus::CompileFailed);
+    }
+
+    #[test]
+    fn a_failed_compile_while_hidden_keeps_fetching_the_running_preview() {
+        let (ui, mut inspector, sent) = loaded();
+        inspector.set_visible(false);
+        inspector.handle_event(DebuggerEvent::Notification(
+            PreviewToDebuggerNotification::Reloaded { success: false },
+        ));
+        take(&sent);
+        inspector.set_visible(true);
+        let requests = take_subscribing(&sent);
+        let [(_, request_to_aut::Msg::RequestGetElementChildren(request))] = requests.as_slice()
+        else {
+            panic!("Expected one roots request");
+        };
+        assert_eq!(request.element_handle, None);
+        assert_eq!(ui.global::<DebuggerApi>().get_tree_status(), DebuggerTreeStatus::Loading);
     }
 
     #[test]
