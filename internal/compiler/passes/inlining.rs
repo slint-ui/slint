@@ -604,7 +604,7 @@ fn inline_element(
         }
         visit_all_named_references_in_element(e, |nr| fixup_reference(nr, &mapping));
     }
-    for p in root_component.sub_windows.borrow_mut().iter_mut().filter_map(|p| p.as_popup_mut()) {
+    for p in root_component.sub_windows.borrow_mut().iter_mut() {
         p.visit_named_references(&mut |nr| fixup_reference(nr, &mapping));
     }
     for t in root_component.timers.borrow_mut().iter_mut() {
@@ -796,7 +796,7 @@ fn duplicate_sub_component(
         .iter()
         .map(|p| duplicate_sub_window(p, mapping, priority_delta))
         .collect();
-    for p in new_component.sub_windows.borrow_mut().iter_mut().filter_map(|p| p.as_popup_mut()) {
+    for p in new_component.sub_windows.borrow_mut().iter_mut() {
         p.visit_named_references(&mut |nr| fixup_reference(nr, mapping));
     }
     for t in new_component.timers.borrow_mut().iter_mut() {

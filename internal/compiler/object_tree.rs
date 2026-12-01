@@ -388,19 +388,17 @@ impl SubWindow {
         }
     }
 
-    pub fn as_popup_mut(&mut self) -> Option<&mut PopupWindow> {
-        match &mut self.kind {
-            SubWindowKind::Popup(p) => Some(p),
-        }
-    }
-}
-
-impl PopupWindow {
+    /// Visits the references the sub-window holds into its parent component.
+    /// It doesn't visit the references inside the sub-window's component.
     pub fn visit_named_references(&mut self, vis: &mut dyn FnMut(&mut NamedReference)) {
-        vis(&mut self.x);
-        vis(&mut self.y);
-        if let Some(is_open) = &mut self.is_open {
-            vis(is_open);
+        match &mut self.kind {
+            SubWindowKind::Popup(p) => {
+                vis(&mut p.x);
+                vis(&mut p.y);
+                if let Some(is_open) = &mut p.is_open {
+                    vis(is_open);
+                }
+            }
         }
     }
 }
@@ -4108,11 +4106,11 @@ fn visit_all_named_references_dyn(component: &Component, vis: &mut dyn FnMut(&mu
             if !Weak::ptr_eq(parent_compo, &compo) {
                 let compo = compo.upgrade().unwrap();
                 compo.root_constraints.borrow_mut().visit_named_references(vis);
-                compo.sub_windows.borrow_mut().iter_mut().for_each(|p| {
-                    if let Some(popup) = p.as_popup_mut() {
-                        popup.visit_named_references(vis);
-                    }
-                });
+                compo
+                    .sub_windows
+                    .borrow_mut()
+                    .iter_mut()
+                    .for_each(|p| p.visit_named_references(vis));
                 compo.timers.borrow_mut().iter_mut().for_each(|t| {
                     vis(&mut t.interval);
                     vis(&mut t.triggered);

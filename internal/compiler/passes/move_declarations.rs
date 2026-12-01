@@ -153,9 +153,7 @@ fn do_move_declarations(component: &Rc<Component>, renames: &RenameMap) {
         // `is_open` references the synthesized property on this (the parent) component; it must be
         // remapped to the moved-to-root property just like `x`/`y`, otherwise the runtime setter
         // (see the interpreter's `show_popup`) cannot find it once the declaration is hoisted.
-        if let Some(popup) = p.as_popup_mut() {
-            popup.visit_named_references(&mut |nr| fixup_reference(nr, renames));
-        }
+        p.visit_named_references(&mut |nr| fixup_reference(nr, renames));
         visit_all_named_references(&p.component, &mut |nr| fixup_reference(nr, renames))
     });
     component.timers.borrow_mut().iter_mut().for_each(|t| {
