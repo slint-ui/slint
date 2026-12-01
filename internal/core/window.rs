@@ -734,6 +734,7 @@ pub struct WindowInner {
     active_popups: RefCell<Vec<PopupWindow>>,
     next_popup_id: Cell<NonZeroU32>,
     overlays: RefCell<Vec<ItemTreeRc>>,
+    overlays_generation: Cell<u32>,
     had_popup_on_press: Cell<bool>,
     kind: Cell<Option<WindowKind>>,
     /// Bit mask of the buttons whose press an open menu blocked, indexed by `PointerEventButton as u8`.
@@ -778,12 +779,12 @@ fn collect_popups_to_close(
     // Reaches popups of child windows that aren't popups themselves,
     // such as a non-modal dialog: main window -> dialog -> popup.
     // A press in the main window then closes the dialog's popup.
-    WindowInner::from_pub(window_adapter.window()).visit_children(&mut |child| {
+    for child in WindowInner::from_pub(window_adapter.window()).children() {
         // A popup window is on the chain that its parent walks.
         let is_popup =
             WindowInner::from_pub(child.window()).kind.get().is_some_and(WindowKind::is_popup);
-        collect_popups_to_close(child, !is_popup, to_close);
-    });
+        collect_popups_to_close(&child, !is_popup, to_close);
+    }
 }
 
 impl WindowInner {
@@ -845,6 +846,7 @@ impl WindowInner {
             active_popups: Default::default(),
             next_popup_id: Cell::new(NonZeroU32::MIN),
             overlays: Default::default(),
+            overlays_generation: Default::default(),
             had_popup_on_press: Default::default(),
             kind: Default::default(),
             buttons_blocked_by_menu: Default::default(),
@@ -860,16 +862,11 @@ impl WindowInner {
         }
     }
 
-    /// Calls `visitor` for each direct child window of this window.
-    pub fn visit_children(&self, visitor: &mut dyn FnMut(&Rc<dyn WindowAdapter>)) {
-        let children: Vec<_> = {
-            let mut children = self.children.borrow_mut();
-            children.retain(|c| c.strong_count() > 0);
-            children.iter().filter_map(Weak::upgrade).collect()
-        };
-        for child in &children {
-            visitor(child);
-        }
+    /// Returns the direct child windows of this window.
+    pub fn children(&self) -> Vec<WindowAdapterRc> {
+        let mut children = self.children.borrow_mut();
+        children.retain(|c| c.strong_count() > 0);
+        children.iter().filter_map(Weak::upgrade).collect()
     }
 
     /// Associates this window with the specified component. Further event handling and rendering, etc. will be
@@ -914,7 +911,7 @@ impl WindowInner {
         self.component.borrow().upgrade()
     }
 
-    /// Walk the component tree and every active popup to materialize every
+    /// Walk the component tree, active popups, and overlays to materialize every
     /// Repeater, Conditional and ComponentContainer.  Runs change handlers
     /// and the instantiation pass in a loop because init callbacks may set
     /// properties that trigger change handlers, and change handlers may
@@ -927,11 +924,36 @@ impl WindowInner {
             if let Some(component) = self.try_component() {
                 changed |= crate::item_tree::ensure_item_tree_instantiated(&component);
             }
-            for popup in self.active_popups.borrow().iter() {
-                changed |= crate::item_tree::ensure_item_tree_instantiated(&popup.component);
+            let generation = self.pinned_fields.as_ref().project_ref().popups_generation;
+            let initial_generation = generation.get_untracked();
+            let popup_count = self.active_popups.borrow().len();
+            for index in 0..popup_count {
+                {
+                    // Updating or dropping the tree can close popups, which also borrows the list
+                    // of active_popups.
+                    // Release the list borrow by cloning the popups VRc before calling
+                    // ensure_item_tree_instantiated.
+                    let component = self.active_popups.borrow()[index].component.clone();
+                    changed |= crate::item_tree::ensure_item_tree_instantiated(&component);
+                }
+                if generation.get_untracked() != initial_generation {
+                    // Indices can shift. Retry on the next pass so repeated mutations stay bounded.
+                    changed = true;
+                    break;
+                }
             }
-            for overlay in self.overlays.borrow().iter() {
-                changed |= crate::item_tree::ensure_item_tree_instantiated(overlay);
+            let initial_overlays_generation = self.overlays_generation.get();
+            let overlay_count = self.overlays.borrow().len();
+            for index in 0..overlay_count {
+                {
+                    // An init callback can replace the overlays while this tree is updating.
+                    let overlay = self.overlays.borrow()[index].clone();
+                    changed |= crate::item_tree::ensure_item_tree_instantiated(&overlay);
+                }
+                if self.overlays_generation.get() != initial_overlays_generation {
+                    changed = true;
+                    break;
+                }
             }
             changed |= self
                 .try_context()
@@ -2332,12 +2354,12 @@ impl WindowInner {
 
     /// De-registers the window with the windowing system.
     pub fn hide(&self) -> Result<(), PlatformError> {
-        self.visit_children(&mut |child| {
+        for child in self.children() {
             let child = WindowInner::from_pub(child.window());
             if !child.kind.get().is_some_and(WindowKind::is_popup) {
                 let _ = child.hide();
             }
-        });
+        }
         let result = self.window_adapter().set_visible(false);
         self.strong_component_ref.take();
         if !self.kind.get().is_some_and(WindowKind::is_popup) {
@@ -2423,7 +2445,7 @@ impl WindowInner {
         }
         if let Some(parent) = parent {
             let mut children = WindowInner::from_pub(parent.window()).children.borrow_mut();
-            // Clean up dead windows because visit_children is called only on mouse press and
+            // Clean up dead windows because children() is called only on mouse press and
             // when hovering with tooltips the list would increase
             children.retain(|c| c.strong_count() > 0);
             children.push(this.clone());
@@ -2791,15 +2813,19 @@ impl WindowInner {
         window_item.height.set(size.height_length());
 
         self.overlays.borrow_mut().push(component.clone());
+        self.overlays_generation.set(self.overlays_generation.get().wrapping_add(1));
         self.window_adapter().request_redraw();
         Ok(())
     }
 
     /// Removes all overlays.
     pub fn clear_overlays(&self) {
-        if self.overlays.take().is_empty() {
+        let overlays = self.overlays.take();
+        if overlays.is_empty() {
             return;
         }
+        self.overlays_generation.set(self.overlays_generation.get().wrapping_add(1));
+        drop(overlays);
         self.mark_overlay_region_dirty();
     }
 

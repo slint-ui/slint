@@ -374,9 +374,7 @@ impl TestingWindow {
 
     /// The windows that have this window as parent, such as a window-modal dialog.
     pub fn child_windows(&self) -> Vec<Rc<dyn WindowAdapter>> {
-        let mut children = Vec::new();
-        WindowInner::from_pub(&self.window).visit_children(&mut |c| children.push(c.clone()));
-        children
+        WindowInner::from_pub(&self.window).children()
     }
 
     /// Whether this window was shown with `show_modal()` and not hidden since.

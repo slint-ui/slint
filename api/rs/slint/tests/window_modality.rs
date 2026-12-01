@@ -12,6 +12,7 @@ use slint::{DialogHandle, PlatformError, WindowModality};
 use std::rc::Rc;
 
 slint::slint! {
+    #[edition = "1.20"]
     export component ConfirmDialog inherits Dialog {
         width: 100px;
         height: 100px;

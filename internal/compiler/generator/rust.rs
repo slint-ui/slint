@@ -1607,7 +1607,7 @@ fn generate_sub_component_body(
                 ));
                 ensure_instantiated_stmts.push(quote!({
                     _changed |= #inner_component_id::FIELD_OFFSETS.#repeater_id().apply_pin(_self).ensure_updated_listview(
-                        || { #rep_inner_component_id::new(sp::unwrap(_self.self_weak.get()).clone()).unwrap().into() },
+                        || { #rep_inner_component_id::new(sp::unwrap(_self.self_weak.get()).clone()).into() },
                         #content_w, #content_h, #content_y, #lv_w.get(), #lv_h
                     );
                 }));
@@ -1619,7 +1619,7 @@ fn generate_sub_component_body(
                 ));
                 ensure_instantiated_stmts.push(quote!({
                     _changed |= #inner_component_id::FIELD_OFFSETS.#repeater_id().apply_pin(_self).ensure_updated(
-                        || #rep_inner_component_id::new(sp::unwrap(_self.self_weak.get()).clone()).unwrap().into()
+                        || #rep_inner_component_id::new(sp::unwrap(_self.self_weak.get()).clone()).into()
                     );
                 }));
             }
@@ -2683,12 +2683,6 @@ fn generate_item_tree_body(
     let globals_arg = is_popup.then(|| quote!(globals: sp::Rc<SharedGlobals>));
     let context_arg = is_root_component.then(|| quote!(context: sp::SlintContext));
 
-    let embedding_function = if parent_ctx.is_some() {
-        quote!(todo!("Components written in Rust can not get embedded yet."))
-    } else {
-        quote!(false)
-    };
-
     let parent_item_expression = parent_ctx.map(|parent| parent.repeater_index.map_or_else(|| {
         // No repeater index, this could be a PopupWindow
         quote!{
@@ -2966,7 +2960,7 @@ fn generate_item_tree_body(
         }
 
         fn embed_component(self: ::core::pin::Pin<&Self>, _parent_component: &sp::ItemTreeWeak, _item_tree_index: u32) -> bool {
-            #embedding_function
+            false
         }
 
         fn item_element_infos(
@@ -3010,9 +3004,14 @@ fn generate_item_tree_body(
         }
     );
 
+    let new_result = if is_root_component {
+        quote!(::core::result::Result<sp::VRc<sp::ItemTreeVTable, Self>, slint::PlatformError>)
+    } else {
+        quote!(sp::VRc<sp::ItemTreeVTable, Self>)
+    };
     let item_tree_body = quote!(
         impl #inner_component_id {
-            pub(super) fn new(#(parent: #parent_component_type,)* #globals_arg #context_arg) -> ::core::result::Result<sp::VRc<sp::ItemTreeVTable, Self>, slint::PlatformError> {
+            pub(super) fn new(#(parent: #parent_component_type,)* #globals_arg #context_arg) -> #new_result {
                 #new_body
             }
 
@@ -4120,7 +4119,7 @@ fn compile_expression(expr: &Expression, ctx: &EvaluationContext) -> TokenStream
                     let info = compile_expression(info, ctx);
                     quote!(
                         {
-                            let #known_size_ident = box_ortho_solved.as_slice()[cursor * 2 + 1] as f32;
+                            let #known_size_ident = sp::layout_cache_entry(&box_ortho_solved, cursor * 2 + 1) as f32;
                             let _ = #known_size_ident;
                             cells_vec.push(sp::LayoutItemInfo { constraint: { #info }, ..::core::default::Default::default() });
                             cursor += 1;
@@ -4134,7 +4133,7 @@ fn compile_expression(expr: &Expression, ctx: &EvaluationContext) -> TokenStream
                         for i in 0.._self.#repeater_id.len() {
                             if let Some(sub_comp) = _self.#repeater_id.instance_at(i) {
                                 cells_vec.push(sub_comp.as_pin_ref().layout_item_info_at_cross_width(
-                                    box_ortho_solved.as_slice()[cursor * 2 + 1] as f32,
+                                    sp::layout_cache_entry(&box_ortho_solved, cursor * 2 + 1) as f32,
                                 ));
                             } else {
                                 cells_vec.push(::core::default::Default::default());
@@ -4748,10 +4747,10 @@ fn compile_layout_cache_access(expr: &Expression, ctx: &EvaluationContext) -> To
             let offset = compile_expression(ri, ctx);
             quote!({
                 let cache = #cache.get();
-                *cache.get((cache[#index] as usize) + #offset as usize * #entries_per_item).unwrap_or(&(0 as _))
+                *cache.get((sp::layout_cache_entry(&cache, #index) as usize) + #offset as usize * #entries_per_item).unwrap_or(&(0 as _))
             })
         } else {
-            quote!(#cache.get()[#index])
+            quote!(sp::layout_cache_entry(&#cache.get(), #index))
         }
     })
 }
@@ -5008,7 +5007,7 @@ fn compile_builtin_function_call(
                         let window = sp::WindowInner::from_pub(window_adapter.window());
                         let globals = #globals_init;
 
-                        let popup_instance = #popup_window_id::new(sp::unwrap(#compo.self_weak.get()).clone(), globals).unwrap();
+                        let popup_instance = #popup_window_id::new(sp::unwrap(#compo.self_weak.get()).clone(), globals);
                         let popup_instance_vrc = sp::VRc::map(popup_instance.clone(), |x| x);
                         if let Some(current_id) = #compo.#popup_id_name.take() {
                             window.close_popup(current_id);
@@ -5236,7 +5235,7 @@ fn compile_builtin_function_call(
                     let window_adapter = #window_adapter_tokens;
                     let shared_global = sp::unwrap(_self.globals.get());
                     let globals = #menu_globals;
-                    let popup_instance = #popup_id::new(globals).unwrap();
+                    let popup_instance = #popup_id::new(globals);
                     let popup_instance_vrc = sp::VRc::map(popup_instance.clone(), |x| x);
                     let parent_weak = sp::unwrap(_self.self_weak.get()).clone();
                 };
@@ -5250,7 +5249,7 @@ fn compile_builtin_function_call(
                     );
                     quote! {{
                         #common_init
-                        let menu_item_tree_instance = #item_tree_id::new(sp::unwrap(_self.self_weak.get()).clone()).unwrap();
+                        let menu_item_tree_instance = #item_tree_id::new(sp::unwrap(_self.self_weak.get()).clone());
                         let context_menu_item_tree = sp::VRc::new(sp::MenuFromItemTree::new(sp::VRc::into_dyn(menu_item_tree_instance)));
                         let context_menu_item_tree_ = context_menu_item_tree.clone();
                         {
@@ -5526,7 +5525,7 @@ fn compile_builtin_function_call(
             };
 
             quote!({
-                let menu_item_tree_instance = #item_tree_id::new(sp::unwrap(_self.self_weak.get()).clone()).unwrap();
+                let menu_item_tree_instance = #item_tree_id::new(sp::unwrap(_self.self_weak.get()).clone());
                 #native_impl
                 // These handlers keep the menu item tree alive on the component; the native menu bar
                 // holds only a weak reference to it.
@@ -5594,7 +5593,7 @@ fn compile_builtin_function_call(
             ));
 
             quote!({
-                let menu_item_tree_instance = #item_tree_id::new(sp::unwrap(_self.self_weak.get()).clone()).unwrap();
+                let menu_item_tree_instance = #item_tree_id::new(sp::unwrap(_self.self_weak.get()).clone());
                 let menu_vrc = sp::VRc::into_dyn(sp::VRc::new(#menu_from_item_tree));
                 #system_tray.set_menu(&#system_tray_rc, menu_vrc);
             })
