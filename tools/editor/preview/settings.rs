@@ -326,7 +326,7 @@ mod tests {
     // This is important if the user ever downgrades their visual editor
     // We don't want to just nuke all settings.
     // Let's try to load the settings that are available and ignore the others
-    fn settings_ignore_unkown_entries() {
+    fn settings_ignore_unknown_entries() {
         assert_eq!(
             VisualEditorSettings::deserialize(
                 r#"{"version": 1, "elements_pane_height": 5, "unknown": "Hello world!"}"#

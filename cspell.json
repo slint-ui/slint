@@ -462,8 +462,10 @@
       "words": [
         "backslashreplace",
         "lineterm",
+        "pytestmark",
         "testpaths",
         "tofile",
+        "usefixtures",
         "worksteal",
         "xdist"
       ]
