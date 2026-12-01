@@ -128,7 +128,6 @@ export struct ButtonAppearance {
 }
 
 export struct ButtonStyle {
-    width: length,
     height: length,
     padding-inline: length,
     gap: length,
@@ -149,7 +148,6 @@ export struct DialogStyle {
     footer-background: color,
     footer-border: color,
     error: ErrorNoticeStyle,
-    close-button: ButtonStyle,
 }
 
 export struct UpdateStatusStyle {
@@ -211,7 +209,6 @@ export struct ImageDetailsStyle {
     heading: TextStyle,
     field: ImageFieldStyle,
     syntax: ImageSyntaxStyle,
-    copy: ButtonStyle,
 }
 
 export struct ImagePreviewStyle {
@@ -766,11 +763,8 @@ struct NavigationTheme {
 }
 
 struct ButtonsTheme {
-    primary-button: ButtonAppearance,
-    compact-button: ButtonAppearance,
     welcome-button: ButtonAppearance,
     inspector-icon-button: ButtonAppearance,
-    copy-action: ButtonAppearance,
 }
 
 struct FieldsTheme {
@@ -1013,24 +1007,6 @@ export global LightTheme {
         selected-foreground: LightTheme.colors.focus,
     };
 
-    out property <ButtonAppearance> primary-button: {
-        normal: { background: #0969da, foreground: LightTheme.colors.on-accent, border: #0969da },
-        hover: { background: #0860ca, foreground: LightTheme.colors.on-accent, border: #0860ca },
-        pressed: { background: #0756b5, foreground: LightTheme.colors.on-accent, border: #0756b5 },
-        disabled: { background: LightTheme.colors.subtle, foreground: LightTheme.colors.muted, border: LightTheme.colors.border },
-        focus-border: LightTheme.colors.focus,
-        icon-color: LightTheme.colors.muted,
-    };
-
-    out property <ButtonAppearance> compact-button: {
-        normal: { background: transparent, foreground: LightTheme.colors.muted, border: LightTheme.colors.border },
-        hover: { background: LightTheme.colors.subtle, foreground: LightTheme.colors.muted, border: LightTheme.colors.border },
-        pressed: { background: LightTheme.colors.subtle, foreground: LightTheme.colors.muted, border: LightTheme.colors.border },
-        disabled: { background: transparent, foreground: LightTheme.colors.muted, border: LightTheme.colors.border },
-        focus-border: LightTheme.colors.focus,
-        icon-color: LightTheme.colors.muted,
-    };
-
     out property <ButtonAppearance> welcome-button: {
         normal: { background: #eeeeef, foreground: LightTheme.welcome-shell.foreground, border: LightTheme.colors.border },
         hover: { background: #e2e3e5, foreground: LightTheme.welcome-shell.foreground, border: LightTheme.colors.border },
@@ -1074,15 +1050,6 @@ export global LightTheme {
         normal: { background: LightTheme.colors.surface, foreground: LightTheme.colors.foreground, border: LightTheme.colors.border },
         hover: { background: LightTheme.colors.subtle, foreground: LightTheme.colors.foreground, border: LightTheme.colors.border },
         selected: { background: LightTheme.colors.selection, foreground: LightTheme.colors.focus, border: LightTheme.colors.focus },
-    };
-
-    out property <ButtonAppearance> copy-action: {
-        normal: { background: LightTheme.inspector-field.normal.background, foreground: LightTheme.colors.foreground, border: LightTheme.divider },
-        hover: { background: LightTheme.inspector-field.hover.background, foreground: LightTheme.colors.foreground, border: LightTheme.divider },
-        pressed: { background: LightTheme.inspector-field.hover.background, foreground: LightTheme.colors.foreground, border: LightTheme.divider },
-        disabled: { background: LightTheme.colors.subtle, foreground: LightTheme.colors.muted, border: LightTheme.colors.border },
-        focus-border: LightTheme.colors.focus,
-        icon-color: LightTheme.colors.muted,
     };
 
     out property <CornerModeStyle> corner-mode: {
@@ -1291,24 +1258,6 @@ export global DarkTheme {
         selected-foreground: DarkTheme.colors.focus,
     };
 
-    out property <ButtonAppearance> primary-button: {
-        normal: { background: #196bd6, foreground: DarkTheme.colors.on-accent, border: #196bd6 },
-        hover: { background: #2073dd, foreground: DarkTheme.colors.on-accent, border: #2073dd },
-        pressed: { background: #135bb9, foreground: DarkTheme.colors.on-accent, border: #135bb9 },
-        disabled: { background: DarkTheme.colors.subtle, foreground: DarkTheme.colors.muted, border: DarkTheme.colors.border },
-        focus-border: DarkTheme.colors.focus,
-        icon-color: DarkTheme.colors.muted,
-    };
-
-    out property <ButtonAppearance> compact-button: {
-        normal: { background: transparent, foreground: DarkTheme.colors.muted, border: DarkTheme.colors.border },
-        hover: { background: DarkTheme.colors.subtle, foreground: DarkTheme.colors.muted, border: DarkTheme.colors.border },
-        pressed: { background: DarkTheme.colors.subtle, foreground: DarkTheme.colors.muted, border: DarkTheme.colors.border },
-        disabled: { background: transparent, foreground: DarkTheme.colors.muted, border: DarkTheme.colors.border },
-        focus-border: DarkTheme.colors.focus,
-        icon-color: DarkTheme.colors.muted,
-    };
-
     out property <ButtonAppearance> welcome-button: {
         normal: { background: #424347, foreground: DarkTheme.welcome-shell.foreground, border: DarkTheme.colors.border },
         hover: { background: #4d4f54, foreground: DarkTheme.welcome-shell.foreground, border: DarkTheme.colors.border },
@@ -1352,15 +1301,6 @@ export global DarkTheme {
         normal: { background: DarkTheme.colors.surface, foreground: DarkTheme.colors.foreground, border: DarkTheme.colors.border },
         hover: { background: DarkTheme.colors.subtle, foreground: DarkTheme.colors.foreground, border: DarkTheme.colors.border },
         selected: { background: DarkTheme.colors.selection, foreground: DarkTheme.colors.focus, border: DarkTheme.colors.focus },
-    };
-
-    out property <ButtonAppearance> copy-action: {
-        normal: { background: DarkTheme.inspector-field.normal.background, foreground: DarkTheme.colors.foreground, border: DarkTheme.divider },
-        hover: { background: DarkTheme.inspector-field.hover.background, foreground: DarkTheme.colors.foreground, border: DarkTheme.divider },
-        pressed: { background: DarkTheme.inspector-field.hover.background, foreground: DarkTheme.colors.foreground, border: DarkTheme.divider },
-        disabled: { background: DarkTheme.colors.subtle, foreground: DarkTheme.colors.muted, border: DarkTheme.colors.border },
-        focus-border: DarkTheme.colors.focus,
-        icon-color: DarkTheme.colors.muted,
     };
 
     out property <CornerModeStyle> corner-mode: {
@@ -1477,17 +1417,11 @@ export global Theme {
     };
 
     out property <ButtonsTheme> buttons: root.current == ThemeKind.dark ? {
-        primary-button: DarkTheme.primary-button,
-        compact-button: DarkTheme.compact-button,
         welcome-button: DarkTheme.welcome-button,
         inspector-icon-button: DarkTheme.inspector-icon-button,
-        copy-action: DarkTheme.copy-action,
     } : {
-        primary-button: LightTheme.primary-button,
-        compact-button: LightTheme.compact-button,
         welcome-button: LightTheme.welcome-button,
         inspector-icon-button: LightTheme.inspector-icon-button,
-        copy-action: LightTheme.copy-action,
     };
 
     out property <FieldsTheme> fields: root.current == ThemeKind.dark ? {
@@ -1600,7 +1534,6 @@ export global Style {
 
     out property <DialogStyle> dialog: {
         error: root.error-notice,
-        close-button: root.primary-button,
         border: Theme.shell.dialog.border,
         background: Theme.shell.dialog.background,
         footer-background: Theme.shell.dialog.footer-background,
@@ -1643,7 +1576,6 @@ export global Style {
         heading: { size: Typography.control.size, weight: FontWeight.extra-bold },
         field: root.image-field,
         syntax: root.image-syntax,
-        copy: root.copy-button,
     };
 
     out property <ImageFieldStyle> image-field: {
@@ -1881,28 +1813,6 @@ export global Style {
         selected-foreground: Theme.navigation.palette-row.selected-foreground,
     };
 
-    out property <ButtonStyle> primary-button: {
-        height: Metrics.control-medium,
-        padding-inline: Metrics.space-regular,
-        gap: Metrics.space-regular,
-        radius: Metrics.radius-medium,
-        border-width: Metrics.border-width,
-        text: Typography.strong-body,
-        disabled-opacity: Metrics.disabled-opacity,
-        appearance: Theme.buttons.primary-button,
-    };
-
-    out property <ButtonStyle> compact-button: {
-        height: Metrics.control-small,
-        padding-inline: Metrics.space-regular,
-        gap: Metrics.space-regular,
-        radius: Metrics.radius-medium,
-        border-width: Metrics.border-width,
-        text: Typography.control,
-        disabled-opacity: Metrics.disabled-opacity,
-        appearance: Theme.buttons.compact-button,
-    };
-
     out property <ButtonStyle> welcome-button: {
         height: Metrics.control-large,
         padding-inline: Metrics.space-medium,
@@ -2020,18 +1930,6 @@ export global Style {
         image: root.image-canvas,
     };
 
-    out property <ButtonStyle> copy-button: {
-        width: 54px,
-        height: Metrics.control-compact,
-        padding-inline: Metrics.space-regular,
-        gap: Metrics.space-regular,
-        radius: Metrics.radius-small,
-        border-width: Metrics.border-width,
-        text: { size: Typography.control.size, weight: FontWeight.extra-bold },
-        disabled-opacity: Metrics.disabled-opacity,
-        appearance: Theme.buttons.copy-action,
-    };
-
     out property <CornerModeStyle> corner-mode: {
         width: root.field.height,
         height: root.field.height,
@@ -2087,7 +1985,6 @@ export global ViewerStyle {
     out property <brush> popup: Style.floating-surface.background;
     out property <color> arrow: Theme.surfaces.floating-top;
     out property <brush> field: Theme.surfaces.raised;
-    out property <brush> field-hover: Theme.surfaces.raised-hover;
     out property <color> field-border: Theme.surfaces.raised-border;
     out property <color> action-text: root.dark ? Colors.muted : #556278;
     out property <brush> menu: Style.floating-surface.background;
