@@ -27,10 +27,10 @@ on:
           default: true
           required: false
           description: "Build the Node.js and Python API documentation"
-        astro-rust-cache-only:
+        rust-cpp-docs:
           type: boolean
-          default: false
-          description: Compile the Rust dependencies for Astro docs and save their cache
+          default: true
+          description: Build the Rust and C++ API documentation
         os:
           type: string
           default: ubuntu-26.04
@@ -50,7 +50,7 @@ env:
 jobs:
     # Job 1: Build Rust and C++ documentation
     rust-cpp-docs:
-        if: ${{ !inputs['astro-rust-cache-only'] }}
+        if: ${{ inputs['rust-cpp-docs'] }}
         runs-on: ${{ inputs.os }}
         container:
             image: ${{ inputs.container-image }}
@@ -179,17 +179,15 @@ jobs:
         steps:
             - uses: actions/checkout@v7
             - uses: pnpm/action-setup@v6.1.1
-              if: ${{ !inputs['astro-rust-cache-only'] }}
             - uses: actions/setup-node@v7
-              if: ${{ !inputs['astro-rust-cache-only'] }}
               with:
                 node-version: 24
                 package-manager-cache: false
             - name: Accept the MS fonts license, for comic sans needed by one of the screenshots in the docs
-              if: ${{ inputs.container-image == '' && !inputs['astro-rust-cache-only'] }}
+              if: inputs.container-image == ''
               run: echo ttf-mscorefonts-installer msttcorefonts/accepted-mscorefonts-eula select true | sudo debconf-set-selections
             - uses: ./.github/actions/install-linux-dependencies
-              if: ${{ inputs.container-image == '' && !inputs['astro-rust-cache-only'] }}
+              if: inputs.container-image == ''
               with:
                   extra-packages: ttf-mscorefonts-installer fonts-liberation
             - uses: ./.github/actions/setup-rust
@@ -198,22 +196,16 @@ jobs:
                   toolchain: stable
                   target: aarch64-linux-android
                   components: clippy
-            - name: Warm Astro Rust cache
-              if: ${{ inputs['astro-rust-cache-only'] }}
-              run: |
-                  cargo build --locked --release -p slint-doc-generator
-                  cargo test --locked --manifest-path tests/Cargo.toml -p doctests --no-run
             - name: Install llvm-tools for slint-sc coverage
-              if: ${{ inputs['slint-sc-coverage'] && !inputs['astro-rust-cache-only'] }}
+              if: ${{ inputs['slint-sc-coverage'] }}
               run: rustup component add llvm-tools-preview
             - name: Install cargo-llvm-cov
-              if: ${{ inputs['slint-sc-coverage'] && !inputs['astro-rust-cache-only'] }}
+              if: ${{ inputs['slint-sc-coverage'] }}
               uses: taiki-e/install-action@cargo-llvm-cov
             - name: "Install Node dependencies"
-              if: ${{ !inputs['astro-rust-cache-only'] }}
               run: pnpm i --frozen-lockfile
             - name: Check Playwright image version
-              if: ${{ inputs.container-image != '' && !inputs['astro-rust-cache-only'] }}
+              if: inputs.container-image != ''
               working-directory: docs/astro
               run: |
                   version=$(node -p 'require("@playwright/test/package.json").version')
@@ -225,10 +217,8 @@ jobs:
                       exit 1
                   fi
             - name: Test shared docs utilities and prerendering
-              if: ${{ !inputs['astro-rust-cache-only'] }}
               run: pnpm -C docs/common test
             - name: Extract Version from Cargo.toml
-              if: ${{ !inputs['astro-rust-cache-only'] }}
               id: version
               run: |
                 version=$(awk '/^\[workspace.package\]/ {found=1} found && /^version = / {gsub(/version = |"/, "", $0); print $0; exit}' Cargo.toml)
@@ -238,7 +228,6 @@ jobs:
                 fi
                   echo "VERSION=$version" >> $GITHUB_OUTPUT
             - name: Update URL for sitemap in site-config.ts
-              if: ${{ !inputs['astro-rust-cache-only'] }}
               run: |
                 version="${{ steps.version.outputs.VERSION }}"
                 if [ "$RELEASE_INPUT" != "true" ]; then
@@ -258,7 +247,6 @@ jobs:
                 sed -i "s|export const SAFETY_DOCS_BASE_URL = \".*\"|export const SAFETY_DOCS_BASE_URL = \"$base_url\"|" docs/safety/src/safety-site-config.mjs
                 sed -i "s|export const SAFETY_DOCS_BASE_PATH = \".*\"|export const SAFETY_DOCS_BASE_PATH = \"$safety_base_path\"|" docs/safety/src/safety-site-config.mjs
             - name: "Generate screenshots, language documentation and build"
-              if: ${{ !inputs['astro-rust-cache-only'] }}
               run: |
                 EXTRA_FLAGS=""
                 if [ "$RELEASE_INPUT" != "true" ] && [[ ! "$BRANCH_NAME" =~ ^pre-release/ ]]; then
@@ -270,16 +258,15 @@ jobs:
                 cargo run --release -p slint-doc-generator -- $EXTRA_FLAGS generate-mdx
                 diff -r "$RUNNER_TEMP/generated-first-run" docs/astro/src/content/docs/generated
             - name: "Run the slint-sc test suites and measure coverage"
-              if: ${{ inputs['slint-sc-coverage'] && !inputs['astro-rust-cache-only'] }}
+              if: ${{ inputs['slint-sc-coverage'] }}
               run: scripts/slint_sc_test_suite.sh coverage
             - name: "Upload slint-sc coverage report"
-              if: ${{ inputs['slint-sc-coverage'] && !inputs['astro-rust-cache-only'] }}
+              if: ${{ inputs['slint-sc-coverage'] }}
               uses: actions/upload-artifact@v7
               with:
                   name: slint-sc-coverage
                   path: coverage
             - name: "Generate SC API reference"
-              if: ${{ !inputs['astro-rust-cache-only'] }}
               id: sc-reference
               run: |
                   COVERAGE_FLAGS=""
@@ -302,18 +289,14 @@ jobs:
                       exit $status
                   fi
             - name: "Compile Slint snippets in Markdown (doctests)"
-              if: ${{ !inputs['astro-rust-cache-only'] }}
               run: cargo test --manifest-path tests/Cargo.toml -p doctests
             - name: "Build Safety Manual"
-              if: ${{ !inputs['astro-rust-cache-only'] }}
               working-directory: docs/safety
               run: pnpm build
             - name: "Package Safety Manual for offline reading"
-              if: ${{ !inputs['astro-rust-cache-only'] }}
               working-directory: docs/safety
               run: node scripts/package-offline.mjs
             - name: "Upload offline Safety Manual"
-              if: ${{ !inputs['astro-rust-cache-only'] }}
               uses: actions/upload-artifact@v7
               with:
                   name: slint-sc-offline-docs
@@ -321,21 +304,19 @@ jobs:
                       docs/safety/dist-offline/
                       !docs/safety/dist-offline/*.zip
             - name: Install Playwright browsers on the host
-              if: ${{ inputs.container-image == '' && !inputs['astro-rust-cache-only'] }}
+              if: inputs.container-image == ''
               working-directory: docs/astro
               run: pnpm exec playwright install --with-deps
             - name: Run Playwright tests
-              if: ${{ !inputs['astro-rust-cache-only'] }}
               working-directory: docs/astro
               # Firefox requires HOME to belong to the user running the browser.
               run: |
                   HOME="$(getent passwd "$(id -u)" | cut -d: -f6)" pnpm exec playwright test
             - name: Publish Test Summary Results
-              if: ${{ !inputs['astro-rust-cache-only'] }}
               working-directory: docs/astro
               run: npx github-actions-ctrf playwright-report/ctrf-report.json
             - name: Upload test results
-              if: ${{ always() && !inputs['astro-rust-cache-only'] }}
+              if: always()
               uses: actions/upload-artifact@v7
               with:
                 name: playwright-test-report
@@ -343,7 +324,6 @@ jobs:
                 if-no-files-found: ignore
                 retention-days: 30
             - name: Debug - Verify dist exists before upload
-              if: ${{ !inputs['astro-rust-cache-only'] }}
               run: |
                 echo "=== Checking docs/astro/dist ==="
                 ls -la docs/astro/ || echo "docs/astro/ does not exist"
@@ -352,27 +332,25 @@ jobs:
                 echo "First 10 files:"
                 find docs/astro/dist -type f 2>/dev/null | head -10
             - name: "Prepare docs for website structure"
-              if: ${{ !inputs['astro-rust-cache-only'] }}
               run: |
                 mkdir -p artifact/docs
                 mv docs/astro/dist artifact/docs/slint
                 mv docs/safety/dist artifact/docs/safety
             - name: "Upload Astro Docs Artifacts"
-              if: ${{ !inputs['astro-rust-cache-only'] }}
               uses: actions/upload-artifact@v7
               with:
                 name: docs-astro
                 path: artifact
             # Last, so the manual is built and uploaded before the run fails.
             - name: "Fail on slint-sc coverage or traceability gaps"
-              if: ${{ steps.sc-reference.outputs.gaps == 'true' && !inputs['astro-rust-cache-only'] }}
+              if: ${{ steps.sc-reference.outputs.gaps == 'true' }}
               run: |
                 echo "The safety manual has gaps. See the \"Generate SC API reference\" step for the list."
                 exit 1
 
     # Job 3: Build Node and Python documentation
     node-python-docs:
-        if: ${{ !inputs['astro-rust-cache-only'] && inputs['node-python-docs'] }}
+        if: ${{ inputs['node-python-docs'] }}
         runs-on: ${{ inputs.os }}
         container:
             image: ${{ inputs.container-image }}

@@ -29,5 +29,6 @@ jobs:
         # Reuse the Astro job ID and docs image so PRs can restore this cache.
         uses: ./.github/workflows/build_docs.yaml
         with:
-            astro-rust-cache-only: true
+            rust-cpp-docs: false
+            node-python-docs: false
             os: blacksmith-4vcpu-ubuntu-2404
