@@ -1,8 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-//! This pass transforms the PopupWindow element into a component that is only instantiated
-//! while shown in its own window.
+//! This pass turns each element that gets its own window, such as a `PopupWindow`,
+//! into a component that is only instantiated while shown.
 
 mod lower_dialog;
 mod lower_popup;
@@ -40,7 +40,7 @@ pub fn lower_sub_windows(
     )
 }
 
-/// Throw error when accessing the popup from outside
+/// Reports an error for each reference from the enclosing component into the sub-window.
 // FIXME: Maybe this should actually be allowed
 pub fn check_no_reference_to_sub_window(
     popup_window_element: &ElementRc,
