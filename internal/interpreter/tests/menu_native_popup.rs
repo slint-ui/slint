@@ -64,7 +64,8 @@ fn context_menu_is_native_popup() {
     key(menu.window(), Key::UpArrow);
     key(menu.window(), Key::RightArrow);
     let [sub_menu] = &popup_windows(menu.window())[..] else { panic!("one sub-menu") };
-    let parent = sub_menu.internal(i_slint_core::InternalToken).and_then(|i| i.get_parent());
+    let parent =
+        i_slint_core::window::WindowInner::from_pub(sub_menu.window()).parent_window_adapter();
     assert!(parent.is_some_and(|p| Rc::ptr_eq(&p, menu)), "the menu is the sub-menu's parent");
 
     // Escape closes only the sub-menu.

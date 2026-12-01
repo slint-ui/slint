@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Icons } from "../icons/index.slint";
-import { SwitchBase } from "../../controls/src/headless.slint";
+import { SwitchBase } from "../../../headless/headless.slint";
 
 import { Style, Colors, Metrics, Motion } from "../style.slint";
 
@@ -18,9 +18,9 @@ export component Switch inherits SwitchBase {
             ? Style.inspector-slider.hover-border : Style.inspector-slider.track-border;
         border-width: Metrics.hairline-width;
         border-radius: self.height / 2;
-        inner-shadow-color: Style.rotation-dial.shadow.color;
-        inner-shadow-blur: Style.rotation-dial.shadow.blur;
-        inner-shadow-offset-y: Style.rotation-dial.shadow.offset-y;
+        inner-shadow-color: Style.dial.shadow.color;
+        inner-shadow-blur: Style.dial.shadow.blur;
+        inner-shadow-offset-y: Style.dial.shadow.offset-y;
         for on in [false, true]: Image {
             x: parent.width * (on ? 0.75 : 0.25) - self.width / 2;
             width: on ? 1.5px : 6px;
@@ -33,12 +33,12 @@ export component Switch inherits SwitchBase {
             width: parent.width / 2 + Metrics.space-tight;
             height: parent.height;
             border-radius: self.height / 2;
-            background: Style.rotation-dial.ring;
+            background: Style.dial.ring;
             border-width: Metrics.hairline-width;
-            border-color: Style.rotation-dial.ring-border;
-            drop-shadow-color: Style.rotation-dial.shadow.color;
-            drop-shadow-blur: Style.rotation-dial.shadow.blur;
-            drop-shadow-offset-y: Style.rotation-dial.shadow.offset-y;
+            border-color: Style.dial.ring-border;
+            drop-shadow-color: Style.dial.shadow.color;
+            drop-shadow-blur: Style.dial.shadow.blur;
+            drop-shadow-offset-y: Style.dial.shadow.offset-y;
             animate x { duration: Motion.fast; easing: ease-out; }
             Rectangle {
                 x: 1px;
@@ -46,15 +46,15 @@ export component Switch inherits SwitchBase {
                 width: parent.width - 2px;
                 height: parent.height - 2px;
                 border-radius: self.height / 2;
-                background: Style.rotation-dial.face;
+                background: Style.dial.face;
                 border-width: Metrics.hairline-width;
-                border-color: Style.rotation-dial.face-border;
+                border-color: Style.dial.face-border;
             }
             Image {
                 width: root.checked ? 1.5px : 6px;
                 height: root.checked ? 7px : 6px;
                 source: root.checked ? Icons.switch-on : Icons.switch-off;
-                colorize: root.checked ? Style.rotation-dial.dot : Colors.muted;
+                colorize: root.checked ? Style.dial.dot : Colors.muted;
             }
         }
         if root.enabled && root.focus-visible: switch-focus-ring := Rectangle {
