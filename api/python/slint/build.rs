@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -85,7 +85,7 @@ macro_rules! generate_builtin_structs_pyi {
         fn generate_pyi(writer: &mut impl Write) {
             // REUSE-IgnoreStart
             writeln!(writer, "# Copyright © SixtyFPS GmbH <info@slint.dev>").unwrap();
-            writeln!(writer, "# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0").unwrap();
+            writeln!(writer, "# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0").unwrap();
             // REUSE-IgnoreEnd
             writeln!(writer, "").unwrap();
             writeln!(writer, "from __future__ import annotations").unwrap();

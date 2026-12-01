@@ -56,7 +56,7 @@ You can use Slint under ***any*** of the following licenses, at your choice:
 
 1. [Royalty-free license](LICENSES/LicenseRef-Slint-Royalty-free-2.0.md),
 2. [GNU GPLv3](LICENSES/GPL-3.0-only.txt),
-3. [Commercial license](LICENSES/LicenseRef-Slint-Software-3.0.md).
+3. [Commercial license](LICENSES/LicenseRef-Slint-Software-4.0.md).
 
 ### Can I keep my own code under a permissive license such as MIT?
 
