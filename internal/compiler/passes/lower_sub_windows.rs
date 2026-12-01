@@ -43,27 +43,27 @@ pub fn lower_sub_windows(
 /// Reports an error for each reference from the enclosing component into the sub-window.
 // FIXME: Maybe this should actually be allowed
 pub fn check_no_reference_to_sub_window(
-    popup_window_element: &ElementRc,
+    sub_window_element: &ElementRc,
     parent_component: &Rc<Component>,
     new_weak: &Weak<Component>,
     random_valid_ref: &NamedReference,
     diag: &mut BuildDiagnostics,
 ) {
-    let popup_span = popup_window_element.borrow().to_source_location();
+    let sub_window_span = sub_window_element.borrow().to_source_location();
     #[allow(clippy::mutable_key_type)]
     let mut reported = HashSet::<(ByAddress<ElementRc>, SmolStr)>::new();
     let mut check = |element: &ElementRc, name: &str, span: &SourceLocation| {
-        let in_popup = Weak::ptr_eq(&element.borrow().enclosing_component, new_weak);
-        if in_popup && reported.insert((ByAddress(element.clone()), name.into())) {
-            report_access(element, diag, popup_window_element, name, span);
+        let in_sub_window = Weak::ptr_eq(&element.borrow().enclosing_component, new_weak);
+        if in_sub_window && reported.insert((ByAddress(element.clone()), name.into())) {
+            report_access(element, diag, sub_window_element, name, span);
         }
-        in_popup
+        in_sub_window
     };
     recurse_elem_including_sub_components_no_borrow(parent_component, &(), &mut |elem, _| {
-        visit_element_expressions_with_location(elem, &popup_span, &mut |exp, span| {
+        visit_element_expressions_with_location(elem, &sub_window_span, &mut |exp, span| {
             if let Expression::ElementReference(element) = exp {
                 let elem = element.upgrade().unwrap();
-                if !Rc::ptr_eq(&elem, popup_window_element) {
+                if !Rc::ptr_eq(&elem, sub_window_element) {
                     check(&elem, "", span);
                 }
             } else if let Some(nr) = exp.referenced_property() {
@@ -72,7 +72,7 @@ pub fn check_no_reference_to_sub_window(
         });
     });
     visit_all_named_references(parent_component, &mut |nr| {
-        if check(&nr.element(), nr.name(), &popup_span) {
+        if check(&nr.element(), nr.name(), &sub_window_span) {
             // just set it to whatever is a valid NamedReference, otherwise we'll panic later
             *nr = random_valid_ref.clone();
         }
@@ -82,11 +82,11 @@ pub fn check_no_reference_to_sub_window(
 pub fn report_access(
     element: &ElementRc,
     diag: &mut BuildDiagnostics,
-    popup_window_element: &ElementRc,
+    sub_window_element: &ElementRc,
     prop_name: &str,
     span: &SourceLocation,
 ) {
-    let element_name = popup_window_element
+    let element_name = sub_window_element
         .borrow()
         .builtin_type()
         .map(|t| t.name.clone())
