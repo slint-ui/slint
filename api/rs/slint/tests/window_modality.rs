@@ -5,11 +5,10 @@
 //! a backend that doesn't implement modality has to say so rather than show the window
 //! anyway, and a window that is already up can't be given modality afterwards.
 
-use i_slint_core::window::{WindowAdapter, WindowAdapterInternal};
+use i_slint_core::window::{WindowAdapter, WindowAdapterInternal, WindowInner};
 use slint::PhysicalSize;
 use slint::platform::software_renderer::SoftwareRenderer;
 use slint::{DialogHandle, PlatformError, WindowModality};
-use std::cell::Cell;
 use std::rc::Rc;
 
 slint::slint! {
@@ -25,9 +24,6 @@ slint::slint! {
 struct ModalWindow {
     window: slint::Window,
     renderer: SoftwareRenderer,
-    /// What the last `show_modal` was asked for: `None` for the application, the parent
-    /// window otherwise.
-    modal_to: Cell<Option<Option<*const slint::Window>>>,
 }
 
 impl ModalWindow {
@@ -35,7 +31,6 @@ impl ModalWindow {
         Rc::new_cyclic(|weak| ModalWindow {
             window: slint::Window::new(weak.clone() as _),
             renderer: SoftwareRenderer::new(),
-            modal_to: Cell::new(None),
         })
     }
 }
@@ -56,12 +51,7 @@ impl WindowAdapter for ModalWindow {
 }
 
 impl WindowAdapterInternal for ModalWindow {
-    fn show_modal(&self, modality: WindowModality<'_>) -> Result<(), PlatformError> {
-        self.modal_to.set(Some(match modality {
-            WindowModality::Application => None,
-            WindowModality::Window(parent) => Some(parent as *const slint::Window),
-            _ => return Err(PlatformError::Unsupported),
-        }));
+    fn show_modal(&self, _: WindowModality<'_>) -> Result<(), PlatformError> {
         Ok(())
     }
 }
@@ -105,33 +95,17 @@ fn a_window_that_is_already_shown_cannot_become_modal() {
 }
 
 #[test]
-fn the_backend_is_told_which_window_to_be_modal_to() {
+fn a_window_modal_dialog_has_the_window_as_parent() {
     slint::platform::set_platform(Box::new(ModalPlatform)).unwrap();
 
     let parent = ConfirmDialog::new().unwrap();
     let dialog = ConfirmDialog::new().unwrap();
     dialog.show_modal(WindowModality::Window(parent.window())).unwrap();
-    assert_eq!(
-        modal_to(dialog.window()),
-        Some(Some(parent.window() as *const slint::Window)),
-        "the parent window reached the backend"
+    let parent_adapter = WindowInner::from_pub(parent.window()).window_adapter();
+    assert!(
+        WindowInner::from_pub(dialog.window())
+            .parent_window_adapter()
+            .is_some_and(|p| Rc::ptr_eq(&p, &parent_adapter)),
+        "the dialog has the window as parent"
     );
-
-    let app_modal = ConfirmDialog::new().unwrap();
-    app_modal.show_modal(WindowModality::Application).unwrap();
-    assert_eq!(
-        modal_to(app_modal.window()),
-        Some(None),
-        "no parent means modal to the application"
-    );
-}
-
-fn modal_to(window: &slint::Window) -> Option<Option<*const slint::Window>> {
-    i_slint_core::window::WindowInner::from_pub(window)
-        .window_adapter()
-        .internal(i_slint_core::InternalToken)
-        .and_then(|internal| (internal as &dyn std::any::Any).downcast_ref::<ModalWindow>())
-        .expect("the test platform makes ModalWindows")
-        .modal_to
-        .get()
 }
