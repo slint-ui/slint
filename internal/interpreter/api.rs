@@ -1224,6 +1224,8 @@ pub struct SendableCompilationResult {
     /// The index of each component within the unit, by name.
     components: HashMap<String, i_slint_compiler::llr::PublicComponentIdx>,
     font_files: crate::component::FontFiles,
+    /// The files embedded in a unit compiled elsewhere, such as images and fonts, by index.
+    embedded_files: Vec<Option<alloc::sync::Arc<Vec<u8>>>>,
     #[cfg(feature = "internal-mcu-interpreter")]
     pub(crate) pre_rendered: Vec<Option<i_slint_common::pre_rendered::PreRenderedResource>>,
     #[cfg(feature = "std")]
@@ -1258,6 +1260,7 @@ impl SendableCompilationResult {
             compilation_unit: Some(unit),
             components,
             font_files: HashMap::new(),
+            embedded_files: Vec::new(),
             #[cfg(feature = "internal-mcu-interpreter")]
             pre_rendered: Vec::new(),
             #[cfg(feature = "std")]
@@ -1265,6 +1268,22 @@ impl SendableCompilationResult {
             watch_paths: Vec::new(),
             structs_and_enums: Vec::new(),
         }
+    }
+
+    /// This is an internal function without API stability guarantees.
+    /// Gives the result the files embedded in its unit, such as images and fonts, by the index
+    /// that the unit refers to them with: the resources that `i_slint_compiler::llr::serialize`
+    /// sends as `PreRenderedResource::File`. `None` stands for any other resource.
+    #[doc(hidden)]
+    #[cfg(feature = "internal")]
+    pub fn with_embedded_files(
+        mut self,
+        files: impl IntoIterator<Item = Option<Vec<u8>>>,
+        _: i_slint_core::InternalToken,
+    ) -> Self {
+        self.embedded_files =
+            files.into_iter().map(|file| file.map(alloc::sync::Arc::new)).collect();
+        self
     }
 }
 
@@ -1293,6 +1312,7 @@ impl CompilationResult {
             compilation_unit,
             components,
             font_files,
+            embedded_files,
             #[cfg(feature = "internal-mcu-interpreter")]
                 pre_rendered: _,
             #[cfg(feature = "std")]
@@ -1305,6 +1325,7 @@ impl CompilationResult {
         let compilation_unit = compilation_unit.map(Rc::new);
         let resources = Rc::new(crate::component::Resources {
             font_files,
+            embedded_files: crate::component::EmbeddedFiles::new(embedded_files),
             #[cfg(feature = "std")]
             images: Default::default(),
             #[cfg(feature = "internal-mcu-interpreter")]
@@ -1449,6 +1470,7 @@ impl CompilationResult {
             compilation_unit,
             components,
             font_files: resources.font_files,
+            embedded_files: resources.embedded_files.into_files(),
             #[cfg(feature = "internal-mcu-interpreter")]
             pre_rendered: resources.pre_rendered.into_sendable(),
             #[cfg(feature = "std")]

@@ -5,7 +5,8 @@
 //! or another device.
 //!
 //! Write a unit with [`to_bytes()`] and read it with [`from_bytes()`]; this works without std.
-//! The unit refers to its pre-rendered textures and fonts by index:
+//! The unit refers to its pre-rendered textures and fonts, and to the files it embeds as they
+//! are, such as images and fonts, by index:
 //! write each with [`resource_to_bytes()`], so that a receiver can keep those it already has.
 //! The unit serializes on its own, without any state shared across fields.
 //! The `Arc`s that the builtins provide are written as a reference to them,
@@ -21,7 +22,8 @@ use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use i_slint_common::pre_rendered::PreRenderedResource;
+/// What [`resource_from_bytes()`] reads.
+pub use i_slint_common::pre_rendered::PreRenderedResource;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use smol_str::SmolStr;
@@ -58,7 +60,7 @@ pub async fn compile(
         loader.get_document(path).filter(|_| !diagnostics.has_errors()).map(|document| {
             (
                 super::lower_to_item_tree::lower_to_item_tree(document, &loader.compiler_config),
-                crate::embedded_resources::pre_rendered_resources(document),
+                crate::embedded_resources::sendable_resources(document),
             )
         });
     (diagnostics, compiled)
@@ -75,7 +77,7 @@ pub fn from_bytes(bytes: &[u8]) -> postcard::Result<CompilationUnit> {
 }
 
 /// Serializes a resource of a unit for [`resource_from_bytes()`].
-/// `None` stands for a resource that the compiler didn't pre-render.
+/// `None` stands for a resource that the compiler neither pre-rendered nor embedded.
 pub fn resource_to_bytes(resource: &Option<PreRenderedResource>) -> postcard::Result<Vec<u8>> {
     postcard::to_allocvec(resource)
 }

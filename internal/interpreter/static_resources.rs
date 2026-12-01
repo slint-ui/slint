@@ -18,11 +18,15 @@ enum Resource {
     BitmapFont(SharedPtr<BitmapFont<OwnedStorage>>),
 }
 
-impl From<PreRenderedResource> for Resource {
-    fn from(resource: PreRenderedResource) -> Self {
+impl Resource {
+    /// `None` for a file, which goes to [`crate::component::EmbeddedFiles`] instead.
+    fn new(resource: PreRenderedResource) -> Option<Self> {
         match resource {
-            PreRenderedResource::Texture(texture) => Self::Texture(alloc::sync::Arc::new(texture)),
-            PreRenderedResource::BitmapFont(font) => Self::BitmapFont(SharedPtr::new(font)),
+            PreRenderedResource::Texture(texture) => {
+                Some(Self::Texture(alloc::sync::Arc::new(texture)))
+            }
+            PreRenderedResource::BitmapFont(font) => Some(Self::BitmapFont(SharedPtr::new(font))),
+            PreRenderedResource::File(_) => None,
         }
     }
 }
@@ -38,7 +42,7 @@ impl LoadedResource {
     /// Converts `resource`, such as one that `i_slint_compiler::llr::serialize` read.
     /// `None` stands for a resource that the compiler didn't pre-render.
     pub fn new(resource: Option<PreRenderedResource>, _: i_slint_core::InternalToken) -> Self {
-        Self(resource.map(Resource::from))
+        Self(resource.and_then(Resource::new))
     }
 }
 
@@ -54,7 +58,7 @@ impl PreRendered {
     }
 
     pub fn from_sendable(resources: impl IntoIterator<Item = Option<PreRenderedResource>>) -> Self {
-        Self(resources.into_iter().map(|resource| resource.map(Resource::from)).collect())
+        Self(resources.into_iter().map(|resource| resource.and_then(Resource::new)).collect())
     }
 
     pub fn from_loaded(resources: impl IntoIterator<Item = LoadedResource>) -> Self {

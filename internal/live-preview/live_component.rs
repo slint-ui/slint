@@ -733,8 +733,8 @@ mod listen {
     use crate::serial::{
         DeviceEvent, DeviceMessage, DeviceSession, PROTOCOL_VERSION, encode_frame,
     };
-    use i_slint_compiler::llr::serialize;
-    use std::collections::HashSet;
+    use i_slint_compiler::llr::serialize::{self, PreRenderedResource};
+    use std::collections::HashMap;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::sync::{Mutex, Weak};
@@ -782,9 +782,9 @@ mod listen {
     ) -> std::io::Result<()> {
         let _ = stream.set_nodelay(true);
         let mut session = DeviceSession::new(MAX_BLOB_LEN);
-        // The keys of resources that the compiler pre-rendered, which only the software
-        // renderer of a microcontroller viewer draws
-        let mut pre_rendered = HashSet::new();
+        // The serialized resources, by key: like the host expects, those of the last design
+        // that it showed, and those it sent since
+        let mut resources = HashMap::new();
         let mut buffer = vec![0u8; 64 * 1024];
         loop {
             let len = stream.read(&mut buffer)?;
@@ -808,22 +808,21 @@ mod listen {
                         scale_factor: 1.,
                     }),
                     DeviceEvent::Resource { key, data } => {
-                        if matches!(serialize::resource_from_bytes(&data), Ok(Some(_))) {
-                            pre_rendered.insert(key);
-                        }
+                        resources.insert(key, data);
                         None
                     }
-                    DeviceEvent::Show { id, component: shown, unit, resources } => {
+                    DeviceEvent::Show { id, component: shown, unit, resources: listed } => {
                         let result = if let Some(expected) = component.filter(|c| *c != shown) {
                             Err(format!("This app shows {expected}, not {shown}"))
-                        } else if resources.iter().any(|key| pre_rendered.contains(key)) {
-                            Err("The design has pre-rendered images or fonts, which only a microcontroller viewer shows: embed the files instead".into())
                         } else {
-                            match session.blob(unit) {
-                                Some(unit) => show(unit, watcher),
-                                None => Err("The design went missing".into()),
-                            }
+                            embedded_files(&resources, &listed).and_then(|files| {
+                                match session.blob(unit) {
+                                    Some(unit) => show(unit, files, watcher),
+                                    None => Err("The design went missing".into()),
+                                }
+                            })
                         };
+                        resources.retain(|key, _| listed.contains(key));
                         Some(match result {
                             Ok(()) => DeviceMessage::Loaded { id, heap_free: 0 },
                             Err(message) => DeviceMessage::Error { id: Some(id), message },
@@ -839,15 +838,41 @@ mod listen {
         }
     }
 
-    /// Hands the serialized `unit` to the event loop, and waits until it shows it or fails to.
-    fn show(unit: &[u8], watcher: &Weak<Mutex<Watcher>>) -> Result<(), String> {
+    /// The files that the design embeds, such as images and fonts, from the `resources` with
+    /// the keys `listed`, in the order that the design refers to them.
+    fn embedded_files(
+        resources: &HashMap<u64, Vec<u8>>,
+        listed: &[u64],
+    ) -> Result<Vec<Option<Vec<u8>>>, String> {
+        listed
+            .iter()
+            .map(|key| {
+                let data = resources.get(key).ok_or("A file of the design went missing")?;
+                match serialize::resource_from_bytes(data) {
+                    Ok(Some(PreRenderedResource::File(data))) => Ok(Some(data)),
+                    Ok(None) => Ok(None),
+                    Ok(Some(_)) => Err("The design has pre-rendered images or fonts, which only a microcontroller viewer shows: embed the files instead".into()),
+                    Err(err) => Err(format!("Cannot read a file of the design: {err}")),
+                }
+            })
+            .collect()
+    }
+
+    /// Hands the serialized `unit` with its embedded `files` to the event loop, and waits
+    /// until it shows it or fails to.
+    fn show(
+        unit: &[u8],
+        files: Vec<Option<Vec<u8>>>,
+        watcher: &Weak<Mutex<Watcher>>,
+    ) -> Result<(), String> {
         let unit = serialize::from_bytes(unit).map_err(|err| {
             format!("Cannot read the design ({err}): the app needs the exact same Slint version as the host")
         })?;
         let result = slint_interpreter::SendableCompilationResult::from_compilation_unit(
             unit,
             i_slint_core::InternalToken,
-        );
+        )
+        .with_embedded_files(files, i_slint_core::InternalToken);
         let (reply, outcome) = std::sync::mpsc::channel();
         let watcher = watcher.upgrade().ok_or("The app is closing")?;
         let mut locked = watcher.lock().unwrap();

@@ -37,6 +37,38 @@ pub fn pre_rendered_resources(
         .collect()
 }
 
+/// The resources of `document` by [`EmbeddedResourcesIdx`], for a receiver that has neither
+/// the compiler nor the files, such as a device that gets a design compiled on another computer:
+/// the [`pre_rendered_resources()`], and the content of each file embedded as it is,
+/// such as an image or a font.
+#[cfg(feature = "std")]
+pub fn sendable_resources(
+    document: &crate::object_tree::Document,
+) -> Vec<Option<i_slint_common::pre_rendered::PreRenderedResource>> {
+    use i_slint_common::pre_rendered::PreRenderedResource;
+    let pre_rendered = pre_rendered_resources(document);
+    let resources = document.embedded_file_resources.borrow();
+    resources
+        .iter()
+        .zip(pre_rendered)
+        .map(|(resource, pre_rendered)| {
+            pre_rendered.or_else(|| match &resource.kind {
+                // The embedding passes checked that the file can be read
+                EmbeddedResourcesKind::FileData => resource
+                    .path
+                    .as_ref()?
+                    .read()
+                    .ok()
+                    .map(|data| PreRenderedResource::File(data.into_owned())),
+                EmbeddedResourcesKind::DataUriPayload(data, _) => {
+                    Some(PreRenderedResource::File(data.clone()))
+                }
+                _ => None,
+            })
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone)]
 pub enum EmbeddedResourcesKind {
     /// Only List the resource, do not actually embed it

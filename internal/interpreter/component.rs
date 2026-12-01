@@ -41,10 +41,50 @@ pub type ResourceLoader =
 /// keyed by the path that the compiled code registers each font with.
 pub type FontFiles = HashMap<String, alloc::sync::Arc<Vec<u8>>>;
 
+/// The files embedded in a design compiled elsewhere, such as images and fonts, by the index
+/// that the compiled code refers to them with, and the images decoded from them so far.
+#[derive(Clone, Default)]
+pub struct EmbeddedFiles {
+    files: Vec<Option<alloc::sync::Arc<Vec<u8>>>>,
+    #[cfg(feature = "std")]
+    images: core::cell::RefCell<HashMap<usize, Option<i_slint_core::graphics::Image>>>,
+}
+
+impl EmbeddedFiles {
+    pub fn new(files: Vec<Option<alloc::sync::Arc<Vec<u8>>>>) -> Self {
+        Self { files, ..Default::default() }
+    }
+
+    /// The content of the file `index`, such as a font.
+    pub fn file(&self, index: usize) -> Option<alloc::sync::Arc<Vec<u8>>> {
+        self.files.get(index)?.clone()
+    }
+
+    /// The image in the file `index`, whose format `extension` names, such as `png`.
+    /// It's decoded the first time, and shared after that.
+    #[cfg(feature = "std")]
+    pub fn image(&self, index: usize, extension: &str) -> Option<i_slint_core::graphics::Image> {
+        let file = self.file(index)?;
+        self.images
+            .borrow_mut()
+            .entry(index)
+            .or_insert_with(|| {
+                i_slint_core::graphics::Image::load_from_data(&file, Some(extension)).ok()
+            })
+            .clone()
+    }
+
+    /// The files, without the decoded images, which can't be sent to another thread.
+    pub fn into_files(self) -> Vec<Option<alloc::sync::Arc<Vec<u8>>>> {
+        self.files
+    }
+}
+
 /// What the compiled code refers to besides the compilation unit.
 #[derive(Clone, Default)]
 pub struct Resources {
     pub font_files: FontFiles,
+    pub embedded_files: EmbeddedFiles,
     #[cfg(feature = "std")]
     pub images: HashMap<SourcePath, i_slint_core::graphics::Image>,
     #[cfg(feature = "internal-mcu-interpreter")]
@@ -629,6 +669,7 @@ pub async fn build_from_source(
     let resources = Resources {
         font_files: load_font_files(&loader, &config, resource_loader.as_ref(), &mut diag).await,
         images: load_images(doc, resource_loader.as_ref(), &mut diag).await,
+        embedded_files: Default::default(),
         #[cfg(feature = "internal-mcu-interpreter")]
         pre_rendered: Default::default(),
     };

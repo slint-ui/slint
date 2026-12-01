@@ -1921,6 +1921,14 @@ fn load_image_reference(
         // Without the compiler, only the images it embedded in the unit show
         #[cfg(not(feature = "std"))]
         Ref::DataUri(_) | Ref::Source(_) => Err(Default::default()),
+        // The files that a design compiled elsewhere brings along
+        #[cfg(feature = "std")]
+        Ref::EmbeddedData { resource_id, extension } => Ok(ctx
+            .globals
+            .upgrade()
+            .and_then(|globals| globals.resources.embedded_files.image(resource_id.0, extension))
+            .unwrap_or_default()),
+        #[cfg(not(feature = "std"))]
         Ref::EmbeddedData { .. } => Ok(Default::default()),
     };
     image.unwrap_or_else(|_| {
@@ -2611,7 +2619,17 @@ fn call_builtin_function(
             Value::Void
         }
         BuiltinFunction::RegisterCustomFontByMemory => {
-            // The interpreter doesn't embed font files, only pre-rendered bitmap fonts.
+            // The interpreter doesn't embed font files itself, but a design compiled elsewhere
+            // brings them along.
+            #[cfg(feature = "std")]
+            if let [Expression::NumberLiteral(resource_id)] = arguments
+                && let Some(root) = find_root_instance(ctx)
+                && let Some(data) =
+                    root.globals.resources.embedded_files.file(*resource_id as usize)
+            {
+                let blob = i_slint_core::textlayout::sharedparley::fontique::Blob::new(data);
+                root.globals.context.font_context().borrow_mut().register_fonts(blob);
+            }
             Value::Void
         }
         BuiltinFunction::StartTimer | BuiltinFunction::StopTimer => {

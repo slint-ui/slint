@@ -91,10 +91,14 @@ pub struct StaticTextures<S: Storage> {
     pub textures: S::Slice<StaticTexture>,
 }
 
-/// A texture or a font that the compiler pre-rendered, as an interpreter takes it.
+/// A texture or a font that the compiler pre-rendered, or a file that it embedded as it is,
+/// as an interpreter takes it.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum PreRenderedResource {
     Texture(StaticTextures<OwnedStorage>),
     BitmapFont(BitmapFont<OwnedStorage>),
+    /// The content of an embedded file, such as an image or a font, for a receiver without
+    /// the file: a device that gets a design compiled on another computer.
+    File(alloc::vec::Vec<u8>),
 }
