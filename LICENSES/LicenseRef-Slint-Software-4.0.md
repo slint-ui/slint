@@ -4,11 +4,11 @@ Version 4.0
 
 ## Preamble
 
-Slint is a toolkit that can be used to build user interfaces for applications and embedded systems. Slint (hereafter referred to as **Software**) is made available under different licenses by SixtyFPS GmbH incorporated at Oranienburger Str. 44, 16540 Hohen Neuendorf, Germany (**SixtyFPS**). The Slint Software License (**License**) is suitable for those who do not want to use open source components under copyleft licenses. It forms part of the [SixtyFPS General Terms and Conditions](https://slint.dev/legal/gtc).
+Slint is a toolkit that can be used to build user interfaces for applications and embedded systems. Slint (hereafter referred to as **Software**) is made available under different licenses by SixtyFPS GmbH incorporated at Oranienburger Str. 44, 16540 Hohen Neuendorf, Germany (**SixtyFPS**). The Slint Software License (**License**) is suitable for those who do not want to use open source components under copyleft licenses. It forms part of the [SixtyFPS General Terms and Conditions, version 1.0](https://slint.dev/legal/gtc/1.0) (**GTC**).
 
 ## 1. Grant of Rights
 
-SixtyFPS hereby grants You a world-wide, non-exclusive, non-transferable (except as provided in the SixtyFPS General Terms and Conditions) license to use, reproduce, make available, modify, display, perform, and distribute the Software as part of a Desktop, Mobile, or Web Application, or as part of an Embedded System, to the extent of Your Entitlements under the SixtyFPS General Terms and Conditions.
+SixtyFPS hereby grants You a world-wide, non-exclusive, non-transferable (except as provided in the GTC) license to use, reproduce, make available, modify, display, perform, and distribute the Software as part of a Desktop, Mobile, or Web Application, or as part of an Embedded System, to the extent of Your Entitlements under the GTC.
 
 A **Desktop Application** is a computer program that is designed to run on a general-purpose computer (PC or notebook), typically installed and executed locally on the computer's operating system.
 
