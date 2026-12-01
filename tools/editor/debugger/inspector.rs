@@ -8,7 +8,7 @@ mod element_tree;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use element_tree::{ElementTree, Expansion};
+use element_tree::{Changed, ElementTree, Expansion};
 use i_slint_backend_testing::systest::proto::{
     self, Handle, aut_response, request_to_aut, subscription_notification,
 };
@@ -41,6 +41,7 @@ enum Subscription {
 /// Shows the element tree of the running preview.
 /// It fetches the children of an element when the user first expands it,
 /// and keeps what it fetched up to date through system-testing subscriptions.
+/// After a reload, it expands and selects again the elements the user expanded and selected.
 /// The preview highlights the hovered element, or the selected one when none is hovered.
 /// The code editor's highlight replaces the debugger's, and hovering takes it back.
 /// Other changes send the highlight only when it differs, to leave the editor's in place.
@@ -93,10 +94,11 @@ impl Inspector {
             },
             DebuggerEvent::Notification(PreviewToDebuggerNotification::Reloaded {
                 success: true,
-            }) if !self.has_roots_subscription()
-                && !self.is_requested(&Request::Children(None)) =>
-            {
-                self.fetch_roots()
+            }) => {
+                self.tree.start_reload();
+                if !self.has_roots_subscription() && !self.is_requested(&Request::Children(None)) {
+                    self.fetch_roots()
+                }
             }
             DebuggerEvent::Notification(PreviewToDebuggerNotification::Reloaded {
                 success: false,
@@ -120,11 +122,12 @@ impl Inspector {
                 let forgotten = self.tree.collapse(handle);
                 self.children_forgotten(forgotten);
             }
-            Some(Expansion::Collapsed) => self.tree.expand(handle),
-            Some(Expansion::Unfetched) if !self.is_requested(&Request::Children(Some(handle))) => {
-                self.fetch_children(handle)
+            Some(Expansion::Collapsed | Expansion::Unfetched) => {
+                if self.tree.expand(handle) {
+                    self.fetch_children(handle);
+                }
             }
-            Some(Expansion::Unfetched | Expansion::Leaf) | None => {}
+            Some(Expansion::Leaf) | None => {}
         }
         self.update_highlight();
     }
@@ -169,6 +172,9 @@ impl Inspector {
     }
 
     fn fetch_children(&mut self, handle: Handle) {
+        if self.is_requested(&Request::Children(Some(handle))) {
+            return;
+        }
         self.request(
             Request::Children(Some(handle)),
             request_to_aut::Msg::RequestGetElementChildren(proto::RequestGetElementChildren {
@@ -265,11 +271,11 @@ impl Inspector {
                 "No window shows a component."
             });
         }
-        let forgotten = self.tree.set_children(parent, response.children, response.truncated);
-        self.children_forgotten(forgotten);
+        let changed = self.tree.set_children(parent, response.children, response.truncated);
         if response.subscription_id != 0 {
             self.subscribe(response.subscription_id, Subscription::Children(parent));
         }
+        self.apply(changed);
     }
 
     fn notified(&mut self, notification: proto::SubscriptionNotification) {
@@ -279,8 +285,8 @@ impl Inspector {
                 Subscription::Children(parent),
                 Some(subscription_notification::Msg::ChildrenChanged(change)),
             ) => {
-                let forgotten = self.tree.children_changed(parent, change);
-                self.children_forgotten(forgotten);
+                let changed = self.tree.children_changed(parent, change);
+                self.apply(changed);
             }
             (_, Some(subscription_notification::Msg::Ended(_))) => {
                 self.subscriptions.remove(&notification.subscription_id);
@@ -297,6 +303,13 @@ impl Inspector {
                 let forgotten = self.tree.collapse_and_forget_children(handle);
                 self.children_forgotten(forgotten);
             }
+        }
+    }
+
+    fn apply(&mut self, changed: Changed) {
+        self.children_forgotten(changed.forgotten);
+        for handle in changed.to_fetch {
+            self.fetch_children(handle);
         }
     }
 
@@ -721,6 +734,289 @@ mod tests {
         );
         assert!(rows(&ui).is_empty());
         assert_eq!(ui.global::<DebuggerApi>().get_tree_status(), "No window shows a component.");
+    }
+
+    /// `child` with the handle a reload gives it.
+    fn reloaded(index: u64, type_name: &str, has_children: bool) -> proto::ElementChild {
+        proto::ElementChild {
+            handle: Some(handle(index + 10)),
+            ..child(index, type_name, has_children)
+        }
+    }
+
+    /// Replaces the roots like a successful reload does.
+    fn reload_roots(inspector: &mut Inspector, old: Vec<Handle>, new: Vec<proto::ElementChild>) {
+        send_reloaded(inspector);
+        replace_roots(inspector, old, new);
+    }
+
+    fn replace_roots(inspector: &mut Inspector, old: Vec<Handle>, new: Vec<proto::ElementChild>) {
+        notify(
+            inspector,
+            100,
+            subscription_notification::Msg::ChildrenChanged(proto::ElementChildrenChanged {
+                removed: old,
+                inserted: vec![proto::InsertedChildren { after: None, children: new }],
+                ..Default::default()
+            }),
+        );
+    }
+
+    fn reload(inspector: &mut Inspector) {
+        reload_roots(inspector, vec![handle(1)], vec![reloaded(1, "Window", true)]);
+    }
+
+    /// The requests other than unsubscribing, which forgetting the old elements sends.
+    fn take_subscribing(sent: &Sent) -> Vec<(u64, request_to_aut::Msg)> {
+        take(sent)
+            .into_iter()
+            .filter(|(_, request)| !matches!(request, request_to_aut::Msg::RequestUnsubscribe(_)))
+            .collect()
+    }
+
+    #[test]
+    fn a_reload_keeps_the_expanded_elements_expanded() {
+        let (ui, mut inspector, sent) = loaded();
+        reload(&mut inspector);
+        let requests: [_; 1] = take_subscribing(&sent).try_into().unwrap();
+        let [(children_id, request_to_aut::Msg::RequestGetElementChildren(request))] = requests
+        else {
+            panic!("Expected a children request");
+        };
+        assert_eq!(request.element_handle, Some(handle(11)));
+        respond(
+            &mut inspector,
+            children_id,
+            children(vec![reloaded(2, "Button", false), reloaded(3, "Text", false)], 201),
+        );
+        assert_eq!(
+            rows(&ui).iter().map(|row| (row.0.as_str(), row.1)).collect::<Vec<_>>(),
+            [("Window window-1", 0), ("Button button-2", 1), ("Text text-3", 1)]
+        );
+    }
+
+    #[test]
+    fn a_reload_waits_for_the_roots_to_be_replaced() {
+        let (_ui, mut inspector, sent) = loaded();
+        send_reloaded(&mut inspector);
+        notify(
+            &mut inspector,
+            100,
+            subscription_notification::Msg::ChildrenChanged(proto::ElementChildrenChanged {
+                updated: vec![child(1, "Window", true)],
+                ..Default::default()
+            }),
+        );
+        replace_roots(&mut inspector, vec![handle(1)], vec![reloaded(1, "Window", true)]);
+        let requests: [_; 1] = take_subscribing(&sent).try_into().unwrap();
+        let [(_, request_to_aut::Msg::RequestGetElementChildren(request))] = requests else {
+            panic!("Expected a children request");
+        };
+        assert_eq!(request.element_handle, Some(handle(11)));
+    }
+
+    #[test]
+    fn the_end_of_a_children_subscription_collapses_without_fetching_them_again() {
+        let (ui, mut inspector, sent) = loaded();
+        notify(&mut inspector, 101, subscription_notification::Msg::Ended(Default::default()));
+        assert!(take(&sent).is_empty());
+        assert_eq!(rows(&ui), [("Window window-1".into(), 0, true)]);
+    }
+
+    #[test]
+    fn a_reload_keeps_collapsed_elements_collapsed() {
+        let (ui, mut inspector, sent) = loaded();
+        inspector.element_clicked(0);
+        reload(&mut inspector);
+        assert!(take_subscribing(&sent).is_empty());
+        assert_eq!(rows(&ui).len(), 1);
+    }
+
+    #[test]
+    fn a_reload_selects_the_selected_element_again() {
+        let (ui, mut inspector, sent) = loaded();
+        inspector.element_clicked(2);
+        reload(&mut inspector);
+        let [(children_id, _)] = take_subscribing(&sent).try_into().unwrap();
+        respond(
+            &mut inspector,
+            children_id,
+            children(vec![reloaded(2, "Button", false), reloaded(3, "Text", false)], 201),
+        );
+        assert_eq!(rows(&ui)[2], ("Text text-3".into(), 1, true));
+    }
+
+    #[test]
+    fn a_new_preview_starts_collapsed() {
+        let (ui, mut inspector, sent) = loaded();
+        inspector.element_clicked(2);
+        inspector.handle_event(DebuggerEvent::PreviewEnded);
+        send_reloaded(&mut inspector);
+        let [(roots_id, _)] = take_subscribing(&sent).try_into().unwrap();
+        respond(&mut inspector, roots_id, children(vec![reloaded(1, "Window", true)], 200));
+        assert!(take_subscribing(&sent).is_empty());
+        assert_eq!(rows(&ui), [("Window window-1".into(), 0, false)]);
+    }
+
+    fn repeated(index: u64) -> proto::ElementChild {
+        proto::ElementChild { handle: Some(handle(index)), ..child(0, "Row", true) }
+    }
+
+    /// Loads a `Row` root and expands it, then inserts a `Row` with the same id before it.
+    fn loaded_with_a_repeated_element_inserted_before() -> (DebuggerUi, Inspector, Rc<Sent>) {
+        let (ui, mut inspector, sent) = inspector();
+        let [(roots_id, _)] = take(&sent).try_into().unwrap();
+        respond(&mut inspector, roots_id, children(vec![repeated(1)], 100));
+        inspector.element_clicked(0);
+        let [(children_id, _)] = take(&sent).try_into().unwrap();
+        respond(&mut inspector, children_id, children(vec![child(3, "Text", false)], 101));
+        notify(
+            &mut inspector,
+            100,
+            subscription_notification::Msg::ChildrenChanged(proto::ElementChildrenChanged {
+                inserted: vec![proto::InsertedChildren {
+                    after: None,
+                    children: vec![repeated(2)],
+                }],
+                ..Default::default()
+            }),
+        );
+        (ui, inspector, sent)
+    }
+
+    #[test]
+    fn a_reload_expands_the_element_that_moved_behind_a_repeated_sibling() {
+        let (_ui, mut inspector, sent) = loaded_with_a_repeated_element_inserted_before();
+        reload_roots(&mut inspector, vec![handle(2), handle(1)], vec![repeated(12), repeated(11)]);
+        let requests: [_; 1] = take_subscribing(&sent).try_into().unwrap();
+        let [(_, request_to_aut::Msg::RequestGetElementChildren(request))] = requests else {
+            panic!("Expected a children request");
+        };
+        assert_eq!(request.element_handle, Some(handle(11)));
+    }
+
+    #[test]
+    fn a_reload_selects_the_element_that_moved_behind_a_repeated_sibling() {
+        let (ui, mut inspector, sent) = inspector();
+        let [(roots_id, _)] = take(&sent).try_into().unwrap();
+        respond(&mut inspector, roots_id, children(vec![repeated(1)], 100));
+        inspector.element_clicked(0);
+        let [(children_id, _)] = take(&sent).try_into().unwrap();
+        respond(&mut inspector, children_id, children(vec![child(3, "Text", false)], 101));
+        inspector.element_clicked(1);
+        notify(
+            &mut inspector,
+            100,
+            subscription_notification::Msg::ChildrenChanged(proto::ElementChildrenChanged {
+                inserted: vec![proto::InsertedChildren {
+                    after: None,
+                    children: vec![repeated(2)],
+                }],
+                ..Default::default()
+            }),
+        );
+        reload_roots(&mut inspector, vec![handle(2), handle(1)], vec![repeated(12), repeated(11)]);
+        let [(children_id, _)] = take_subscribing(&sent).try_into().unwrap();
+        respond(&mut inspector, children_id, children(vec![reloaded(3, "Text", false)], 201));
+        assert_eq!(rows(&ui)[2], ("Text text-3".into(), 1, true));
+    }
+
+    #[test]
+    fn collapsing_the_element_that_moved_behind_a_repeated_sibling_forgets_its_path() {
+        let (ui, mut inspector, sent) = loaded_with_a_repeated_element_inserted_before();
+        inspector.element_clicked(1);
+        assert_eq!(rows(&ui).len(), 2);
+        reload_roots(&mut inspector, vec![handle(2), handle(1)], vec![repeated(12), repeated(11)]);
+        assert!(take_subscribing(&sent).is_empty());
+    }
+
+    #[test]
+    fn a_reload_restores_the_descendants_of_an_element_that_moves_while_it_restores() {
+        let (ui, mut inspector, sent) = inspector();
+        let [(roots_id, _)] = take(&sent).try_into().unwrap();
+        respond(&mut inspector, roots_id, children(vec![repeated(1)], 100));
+        inspector.element_clicked(0);
+        let [(children_id, _)] = take(&sent).try_into().unwrap();
+        respond(&mut inspector, children_id, children(vec![child(3, "Text", true)], 101));
+        inspector.element_clicked(1);
+        let [(children_id, _)] = take(&sent).try_into().unwrap();
+        respond(&mut inspector, children_id, children(vec![child(4, "Image", false)], 102));
+
+        reload_roots(&mut inspector, vec![handle(1)], vec![repeated(11)]);
+        let [(children_id, _)] = take_subscribing(&sent).try_into().unwrap();
+        notify(
+            &mut inspector,
+            100,
+            subscription_notification::Msg::ChildrenChanged(proto::ElementChildrenChanged {
+                inserted: vec![proto::InsertedChildren {
+                    after: None,
+                    children: vec![repeated(12)],
+                }],
+                ..Default::default()
+            }),
+        );
+        respond(&mut inspector, children_id, children(vec![reloaded(3, "Text", true)], 201));
+
+        let requests: [_; 1] = take_subscribing(&sent).try_into().unwrap();
+        let [(_, request_to_aut::Msg::RequestGetElementChildren(request))] = requests else {
+            panic!("Expected a children request");
+        };
+        assert_eq!(request.element_handle, Some(handle(13)));
+        assert_eq!(rows(&ui)[2], ("Text text-3".into(), 1, true));
+    }
+
+    /// Loads two `Row` roots with the same id, as a repeater makes them.
+    fn loaded_with_repeated_roots() -> (DebuggerUi, Inspector, Rc<Sent>) {
+        let (ui, mut inspector, sent) = inspector();
+        let [(roots_id, _)] = take(&sent).try_into().unwrap();
+        respond(&mut inspector, roots_id, children(vec![repeated(1), repeated(2)], 100));
+        (ui, inspector, sent)
+    }
+
+    fn remove_root(inspector: &mut Inspector, removed: Handle) {
+        notify(
+            inspector,
+            100,
+            subscription_notification::Msg::ChildrenChanged(proto::ElementChildrenChanged {
+                removed: vec![removed],
+                ..Default::default()
+            }),
+        );
+    }
+
+    #[test]
+    fn a_removed_element_is_not_selected_through_the_sibling_that_takes_its_path() {
+        let (ui, mut inspector, sent) = loaded_with_repeated_roots();
+        inspector.element_clicked(0);
+        take(&sent);
+        remove_root(&mut inspector, handle(1));
+        assert_eq!(rows(&ui), [("Row row-0".into(), 0, false)]);
+        reload_roots(&mut inspector, vec![handle(2)], vec![repeated(12)]);
+        assert!(rows(&ui).iter().all(|row| !row.2));
+    }
+
+    #[test]
+    fn a_removed_element_is_not_expanded_through_the_sibling_that_takes_its_path() {
+        let (_ui, mut inspector, sent) = loaded_with_repeated_roots();
+        inspector.element_clicked(0);
+        take(&sent);
+        remove_root(&mut inspector, handle(1));
+        assert!(take_subscribing(&sent).is_empty());
+        reload_roots(&mut inspector, vec![handle(2)], vec![repeated(12)]);
+        assert!(take_subscribing(&sent).is_empty());
+    }
+
+    #[test]
+    fn a_removed_element_is_forgotten_after_a_reload_that_only_inserts_the_roots() {
+        let (ui, mut inspector, sent) = inspector();
+        let [(roots_id, _)] = take(&sent).try_into().unwrap();
+        respond(&mut inspector, roots_id, children(Vec::new(), 100));
+        reload_roots(&mut inspector, Vec::new(), vec![repeated(1), repeated(2)]);
+        inspector.element_clicked(0);
+        take(&sent);
+        remove_root(&mut inspector, handle(1));
+        reload_roots(&mut inspector, vec![handle(2)], vec![repeated(12)]);
+        assert!(rows(&ui).iter().all(|row| !row.2));
     }
 
     #[test]
