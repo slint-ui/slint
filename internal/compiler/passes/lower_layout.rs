@@ -308,9 +308,9 @@ pub fn lower_layouts(
             // redundant size constraint on a popup root is only a warning (not an error like on a
             // window root) for compatibility with older versions of Slint that did not report it.
             if Rc::ptr_eq(elem, &component.root_element) {
-                for popup in component.sub_windows.borrow().iter() {
-                    *popup.component.root_constraints.borrow_mut() = LayoutConstraints::new(
-                        &popup.component.root_element,
+                for sub_window in component.sub_windows.borrow().iter() {
+                    *sub_window.component.root_constraints.borrow_mut() = LayoutConstraints::new(
+                        &sub_window.component.root_element,
                         Some((&mut *diag, DiagnosticLevel::Warning)),
                     );
                 }

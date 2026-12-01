@@ -916,10 +916,10 @@ impl CompilationUnit {
                     Some(&ParentScope::new(&ctx, Some(idx))),
                 );
             }
-            for popup in &sc.sub_windows {
+            for sub_window in &sc.sub_windows {
                 visit_component(
                     root,
-                    popup.item_tree.root,
+                    sub_window.item_tree.root,
                     visitor,
                     Some(&ParentScope::new(&ctx, None)),
                 );

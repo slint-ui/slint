@@ -1652,8 +1652,8 @@ fn generate_public_component(
         for repeater in &sc.repeated {
             add_friends(friends, unit, repeater.sub_tree.root, false)
         }
-        for popup in &sc.sub_windows {
-            add_friends(friends, unit, popup.item_tree.root, false)
+        for sub_window in &sc.sub_windows {
+            add_friends(friends, unit, sub_window.item_tree.root, false)
         }
         for menu in &sc.menu_item_trees {
             add_friends(friends, unit, menu.root, false)
@@ -2373,12 +2373,12 @@ fn generate_child_item_trees(
     let component = &root.sub_components[component];
     let parent_ctx = ParentScope::new(&ctx, None);
 
-    component.sub_windows.iter().for_each(|popup| {
-        let component_id = ident(&root.sub_components[popup.item_tree.root].name);
-        let mut popup_struct = Struct { name: component_id.clone(), ..Default::default() };
+    component.sub_windows.iter().for_each(|sub_window| {
+        let component_id = ident(&root.sub_components[sub_window.item_tree.root].name);
+        let mut sub_window_struct = Struct { name: component_id.clone(), ..Default::default() };
         generate_item_tree(
-            &mut popup_struct,
-            &popup.item_tree,
+            &mut sub_window_struct,
+            &sub_window.item_tree,
             root,
             Some(&parent_ctx),
             true,
@@ -2387,8 +2387,8 @@ fn generate_child_item_trees(
             file,
             conditional_includes,
         );
-        file.definitions.extend(popup_struct.extract_definitions());
-        file.declarations.push(Declaration::Struct(popup_struct));
+        file.definitions.extend(sub_window_struct.extract_definitions());
+        file.declarations.push(Declaration::Struct(sub_window_struct));
     });
     for menu in &component.menu_item_trees {
         let component_id = ident(&root.sub_components[menu.root].name);
