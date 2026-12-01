@@ -5,7 +5,7 @@ import { Properties } from "../../../properties.slint";
 
 import { Style, Colors, Metrics, Typography, InspectorStyle } from "../../../style.slint";
 
-import { InspectorBooleanPropertyRow, InspectorColorField, InspectorCornerEditor, InspectorSection } from "../index.slint";
+import { InspectorBooleanPropertyRow, InspectorColorField, InspectorCornerEditor } from "../index.slint";
 import { InspectorContext } from "context.slint";
 
 export component InspectorAppearanceFields inherits VerticalLayout {
@@ -104,18 +104,5 @@ export component InspectorAppearanceFields inherits VerticalLayout {
         label: @tr("Clip");
         property-name: "clip";
         commit(requested) => { InspectorContext.commit-code(self.property-name, requested ? "true" : "false"); }
-    }
-}
-
-export component InspectorAppearanceSection inherits InspectorSection {
-    in property <InspectorStyle> style: Style.inspector-layout;
-    in property <length> pane-width;
-
-    title: @tr("APPEARANCE");
-    use-shared-title: true;
-
-    InspectorAppearanceFields {
-        style: root.style;
-        pane-width: root.pane-width;
     }
 }
