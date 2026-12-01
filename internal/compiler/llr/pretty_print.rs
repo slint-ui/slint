@@ -318,7 +318,9 @@ impl PrettyPrinter<'_> {
                         DisplayExpression(&position.borrow(), &popup_ctx)
                     )?;
                 }
-                crate::llr::SubWindowKind::Dialog => write!(self.writer, "dialog : /*@popup({i})*/ ")?,
+                crate::llr::SubWindowKind::Dialog => {
+                    write!(self.writer, "dialog : /*@popup({i})*/ ")?
+                }
             }
             self.print_component(root, w.item_tree.root, Some(&parent))?
         }

@@ -146,7 +146,9 @@ pub fn count_property_use(root: &CompilationUnit) {
 
         // 10. popup x/y coordinates
         for sub_window in &sc.sub_windows {
-            let crate::llr::SubWindowKind::Popup { position, .. } = &sub_window.kind else { continue };
+            let crate::llr::SubWindowKind::Popup { position, .. } = &sub_window.kind else {
+                continue;
+            };
             let parent_ctx = ParentScope::new(ctx, None);
             let popup_ctx = EvaluationContext::new_sub_component(
                 root,
