@@ -140,6 +140,7 @@ path = [
   "pnpm-lock.yaml",
   "rustfmt.toml",
   "*.md",
+  ".agents/skills/*/*.md",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
