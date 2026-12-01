@@ -269,10 +269,11 @@ fn analyze_element(
         component.root_constraints.borrow_mut().visit_named_references(&mut |nr| {
             process_property(&nr.clone().into(), P, context, reverse_aliases, diag);
         });
-        component.sub_windows.borrow().iter().filter_map(|p| p.as_popup()).for_each(|p| {
-            process_property(&p.x.clone().into(), P, context, reverse_aliases, diag);
-            process_property(&p.y.clone().into(), P, context, reverse_aliases, diag);
-        });
+        for sub_window in component.sub_windows.borrow_mut().iter_mut() {
+            sub_window.visit_named_references(&mut |nr| {
+                process_property(&nr.clone().into(), P, context, reverse_aliases, diag);
+            });
+        }
         component.timers.borrow().iter().for_each(|t| {
             process_property(&t.interval.clone().into(), P, context, reverse_aliases, diag);
             process_property(&t.running.clone().into(), P, context, reverse_aliases, diag);
