@@ -5,11 +5,11 @@ import { FloatingSurface } from "../../components/floating-surface.slint";
 import { Gallery } from "../state.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Colors, Style, Typography, Metrics } from "../../style.slint";
-import { BodyLabel, MutedLabel, SectionTitle, PrimerTextInput, SidebarToggleButton, HorizontalResizeDivider, ComponentPaletteRow } from "../../components/index.slint";
+import { Dial, BodyLabel, MutedLabel, SectionTitle, PrimerTextInput, SidebarToggleButton, HorizontalResizeDivider, ComponentPaletteRow } from "../../components/index.slint";
 import { ElementKind } from "../../api.slint";
 import {
     InspectorCodeField, InspectorComboBox, InspectorCornerEditor, InspectorEditableField,
-    InspectorEffectDial, InspectorIconButton, InspectorImageAlignment, InspectorRotationKnob,
+    InspectorIconButton, InspectorImageAlignment,
     InspectorSegment, InspectorSlider, InspectorValueField,
 } from "../../components/inspector/index.slint";
 
@@ -114,8 +114,19 @@ export component GalleryControls inherits Rectangle {
                     InspectorSlider { accessible-name: "Sample slider"; value: root.slider; maximum: 100; preview(v) => { return true; } accepted(v) => { root.slider = v; return true; } }
                     HorizontalLayout {
                         alignment: start; spacing: 24px;
-                        InspectorRotationKnob { value: root.rotation; preview(v) => { return true; } accepted(v) => { root.rotation = v; return true; } }
-                        InspectorEffectDial { accessible-name: "Sample shadow angle"; value: root.shadow-angle; preview(v) => { return true; } accepted(v) => { root.shadow-angle = v; return true; } }
+                        Dial {
+                            accessible-label: "Rotation knob";
+                            value: root.rotation * 1deg;
+                            preview(value) => { return true; }
+                            accepted(value) => { root.rotation = value / 1deg; }
+                        }
+                        Dial {
+                            accessible-label: "Sample shadow angle";
+                            value: root.shadow-angle;
+                            indicator-offset: 90deg;
+                            preview(value) => { return true; }
+                            accepted(value) => { root.shadow-angle = value; }
+                        }
                     }
                     InspectorCornerEditor {
                         values: root.corners; maximum: 100; selection-key: root.reset-generation;

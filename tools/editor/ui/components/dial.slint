@@ -1,32 +1,29 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Style, Metrics, RotationDialStyle } from "../../style.slint";
+import { Style, Metrics, RotationDialStyle } from "../style.slint";
 
-export component InspectorRotationKnob inherits FocusScope {
-    in property <RotationDialStyle> style: Style.rotation-dial;
-    in property <float> value;
-    in property <string> accessible-name: @tr("Rotation knob");
-    in property <angle> angle-offset: 0deg;
+export component Dial inherits FocusScope {
+    in property <angle> value;
+    in property <angle> indicator-offset: 0deg;
     in property <string> commit-key;
-    out property <float> visual-value: root.dragging ? root.drag-value : root.value;
-    callback started();
-    callback preview(float) -> bool;
-    callback accepted(float) -> bool;
+    out property <angle> visual-value: root.dragging ? root.drag-value : root.value;
+    callback preview(angle) -> bool;
+    callback accepted(angle);
     callback canceled();
+    private property <RotationDialStyle> style: Style.rotation-dial;
     private property <bool> dragging;
-    private property <float> drag-value;
-    private property <float> initial-value;
-    private property <float> accumulated;
+    private property <angle> drag-value;
+    private property <angle> initial-value;
+    private property <angle> accumulated;
     private property <angle> last-angle;
     private property <bool> shift-pressed;
     width: root.style.size;
     height: root.style.size;
-    accessible-role: AccessibleRole.slider;
-    accessible-label: root.accessible-name;
-    accessible-value: "\{root.visual-value}";
+    accessible-role: slider;
+    accessible-value: "\{root.visual-value / 1deg}";
     accessible-action-set-value(value) => {
-        if value.is-float() { root.accepted(value.to-float()); }
+        if value.is-float() { root.accepted(value.to-float() * 1deg); }
     }
     changed commit-key => { root.cancel(); }
     function cancel() {
@@ -36,14 +33,15 @@ export component InspectorRotationKnob inherits FocusScope {
         }
     }
     function pointer-angle() -> angle {
-        return atan2((touch.mouse-x - root.style.size / 2) / 1px, (root.style.size / 2 - touch.mouse-y) / 1px) - root.angle-offset;
+        return atan2((touch.mouse-x - root.style.size / 2) / 1px, (root.style.size / 2 - touch.mouse-y) / 1px);
     }
     function update(shift: bool) {
         let angle = root.pointer-angle();
         let difference = (angle - root.last-angle + 540deg).mod(360deg) - 180deg;
-        root.accumulated += difference / 1deg;
+        root.accumulated += difference;
         root.last-angle = angle;
-        root.drag-value = shift ? (root.accumulated / 15).round() * 15 : root.accumulated.round();
+        let step = shift ? 15deg : 1deg;
+        root.drag-value = (root.accumulated / step).round() * step;
         if !root.preview(root.drag-value) { root.cancel(); }
     }
     key-pressed(event) => {
@@ -52,12 +50,13 @@ export component InspectorRotationKnob inherits FocusScope {
             root.shift-pressed = true;
             return accept;
         }
+        let step = event.modifiers.shift ? 15deg : 1deg;
         if event.text == Key.UpArrow || event.text == Key.RightArrow {
-            root.accepted(root.value + (event.modifiers.shift ? 15 : 1));
+            root.accepted(root.value + step);
             return accept;
         }
         if event.text == Key.DownArrow || event.text == Key.LeftArrow {
-            root.accepted(root.value - (event.modifiers.shift ? 15 : 1));
+            root.accepted(root.value - step);
             return accept;
         }
         return reject;
@@ -82,8 +81,8 @@ export component InspectorRotationKnob inherits FocusScope {
             drop-shadow-offset-y: root.style.shadow.offset-y;
         }
         Rectangle {
-            x: (root.style.size - root.style.dot-size) / 2 + (root.visual-value.mod(360) * 1deg + root.angle-offset).sin() * root.style.dot-distance;
-            y: (root.style.size - root.style.dot-size) / 2 - (root.visual-value.mod(360) * 1deg + root.angle-offset).cos() * root.style.dot-distance;
+            x: (root.style.size - root.style.dot-size) / 2 + (root.visual-value.mod(360deg) + root.indicator-offset).sin() * root.style.dot-distance;
+            y: (root.style.size - root.style.dot-size) / 2 - (root.visual-value.mod(360deg) + root.indicator-offset).cos() * root.style.dot-distance;
             width: root.style.dot-size; height: root.style.dot-size; border-radius: root.style.dot-size / 2;
             background: root.style.dot;
             border-width: Metrics.hairline-width;
@@ -94,7 +93,6 @@ export component InspectorRotationKnob inherits FocusScope {
         pointer-event(event) => {
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
                 root.focus();
-                root.started();
                 root.dragging = true;
                 root.drag-value = root.value;
                 root.initial-value = root.value;
