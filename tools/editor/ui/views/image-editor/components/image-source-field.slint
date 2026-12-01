@@ -1,10 +1,10 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Style, FieldStyle, Metrics } from "../../style.slint";
+import { Style, FieldStyle, Metrics } from "../../../style.slint";
 
-import { InputSurface } from "../input-surface.slint";
-import { InspectorIconButton } from "icon-button.slint";
+import { InputSurface } from "../../../components/input-surface.slint";
+import { InspectorIconButton } from "../../../components/inspector/index.slint";
 
 export component InspectorImageSourceField inherits Rectangle {
     in property <FieldStyle> style: Style.inspector-field;

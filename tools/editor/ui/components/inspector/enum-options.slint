@@ -8,21 +8,6 @@ import { Properties, PropertyValueKind } from "../../properties.slint";
 import { InspectorComboOption } from "control-data.slint";
 
 export global InspectorEnumOptions {
-    out property <[InspectorComboOption]> image-fit-options: [
-        { value: "fill", label: "fill" },
-        { value: "preserve", label: "preserve" },
-        { value: "contain", label: "contain" },
-        { value: "cover", label: "cover" },
-    ];
-    out property <[InspectorComboOption]> image-rendering-options: [
-        { value: "smooth", label: "smooth" },
-        { value: "pixelated", label: "pixelated" },
-    ];
-    out property <[InspectorComboOption]> image-tiling-options: [
-        { value: "none", label: "none" },
-        { value: "repeat", label: "repeat" },
-        { value: "round", label: "round" },
-    ];
     out property <[InspectorComboOption]> text-font-weight-options: [
         { value: "100", label: @tr("Thin") },
         { value: "200", label: @tr("Extra Light") },
@@ -41,17 +26,7 @@ export global InspectorEnumOptions {
         { value: "center", label: @tr("Center") },
         { value: "right", label: @tr("Right") },
     ];
-    out property <[InspectorComboOption]> text-vertical-alignment-options: [
-        { value: "top", label: @tr("Top") },
-        { value: "center", label: @tr("Center") },
-        { value: "bottom", label: @tr("Bottom") },
-    ];
-    out property <[InspectorComboOption]> image-horizontal-alignment-options: [
-        { value: "left", label: @tr("Left") },
-        { value: "center", label: @tr("Center") },
-        { value: "right", label: @tr("Right") },
-    ];
-    out property <[InspectorComboOption]> image-vertical-alignment-options: [
+    out property <[InspectorComboOption]> vertical-alignment-options: [
         { value: "top", label: @tr("Top") },
         { value: "center", label: @tr("Center") },
         { value: "bottom", label: @tr("Bottom") },

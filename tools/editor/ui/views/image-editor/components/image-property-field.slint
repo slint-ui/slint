@@ -1,0 +1,53 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Metrics } from "../../../style.slint";
+import { InspectorComboBox, InspectorComboOption, InspectorEnumOptions, InspectorFieldLabel, InspectorInfoIcon } from "../../../components/inspector/index.slint";
+import { InspectorContext } from "../../../components/inspector/sections/index.slint";
+
+export component ImagePropertyLabel inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> documentation-anchor;
+
+    spacing: Metrics.space-compact;
+    cross-axis-alignment: center;
+
+    InspectorFieldLabel {
+        text: root.label;
+        vertical-alignment: center;
+    }
+
+    InspectorInfoIcon {
+        activated => {
+            Platform.open-url("https://docs.slint.dev/latest/docs/slint/reference/elements/image/#" + root.documentation-anchor);
+        }
+    }
+}
+
+export component ImageEnumField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> property-name;
+    in property <string> fallback;
+    in property <[InspectorComboOption]> options;
+    in property <length> field-width;
+
+    spacing: Metrics.space-compact;
+
+    ImagePropertyLabel {
+        label: root.label;
+        documentation-anchor: root.property-name;
+    }
+
+    InspectorComboBox {
+        commit-key: InspectorContext.inspector-key;
+        accessible-name: root.label;
+        value: InspectorEnumOptions.option-value(root.property-name, root.fallback, root.options);
+        selected-index: InspectorEnumOptions.option-index(root.property-name, root.fallback, root.options);
+        options: root.options;
+        wide: true;
+        width: root.field-width;
+        accepted(text) => {
+            return text != "" && InspectorContext.commit-enum(root.property-name, text);
+        }
+    }
+}
