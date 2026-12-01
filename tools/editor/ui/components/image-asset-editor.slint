@@ -1,11 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Button } from "index.slint";
+import { Button, NineSliceEdge, NineSliceGuide } from "index.slint";
 import { EditorGrid } from "editor-grid.slint";
 import { FloatingSurface } from "floating-surface.slint";
 import { ErrorNotice } from "error-notice.slint";
-import { Style, Metrics, Typography, Colors, NineSliceStyle, ImageTabsStyle, ImageFieldStyle, ImageSyntaxStyle, ImageDetailsStyle, ImageAssetEditorStyle } from "../style.slint";
+import { Style, Metrics, Typography, Colors, ImageTabsStyle, ImageFieldStyle, ImageSyntaxStyle, ImageDetailsStyle, ImageAssetEditorStyle } from "../style.slint";
 // cspell:ignore nesw
 
 import { Api, CanvasCorner } from "../api.slint";
@@ -14,34 +14,6 @@ import { EditorScrollView } from "editor-scroll-view.slint";
 enum ImageAssetEditorMode {
     preview,
     nine-slice,
-}
-
-component GuideHandle inherits Rectangle {
-    in property <NineSliceStyle> style: Style.nine-slice;
-    in property <string> label;
-    in property <length> label-x;
-    in property <length> label-y;
-
-    x: label-x;
-    y: label-y;
-    width: root.style.label-size;
-    height: root.style.label-size;
-    border-radius: root.style.label-size / 2;
-    background: root.style.color;
-    border-width: Metrics.focus-width;
-    border-color: root.style.label-border;
-    drop-shadow-blur: root.style.label-shadow.blur;
-    drop-shadow-offset-y: root.style.label-shadow.offset-y;
-    drop-shadow-color: root.style.label-shadow.color;
-
-    Text {
-        text: root.label;
-        color: root.style.label-foreground;
-        font-size: root.style.text.size;
-        font-weight: root.style.text.weight;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
 }
 
 component ImageEditorTab inherits Rectangle {
@@ -333,24 +305,17 @@ export component ImageAssetEditor inherits Rectangle {
         return value * root.fit-scale * 1px;
     }
 
-    function set-left(display-value: length) {
-        Api.image-nine-slice-left = root.display-to-source(display-value)
-            .clamp(0, root.source-width - Api.image-nine-slice-right);
-    }
-
-    function set-right(display-value: length) {
-        Api.image-nine-slice-right = root.display-to-source(display-value)
-            .clamp(0, root.source-width - Api.image-nine-slice-left);
-    }
-
-    function set-top(display-value: length) {
-        Api.image-nine-slice-top = root.display-to-source(display-value)
-            .clamp(0, root.source-height - Api.image-nine-slice-bottom);
-    }
-
-    function set-bottom(display-value: length) {
-        Api.image-nine-slice-bottom = root.display-to-source(display-value)
-            .clamp(0, root.source-height - Api.image-nine-slice-top);
+    function set-inset(edge: NineSliceEdge, display-inset: length) {
+        let inset = root.display-to-source(display-inset);
+        if edge == NineSliceEdge.left {
+            Api.image-nine-slice-left = inset.clamp(0, root.source-width - Api.image-nine-slice-right);
+        } else if edge == NineSliceEdge.right {
+            Api.image-nine-slice-right = inset.clamp(0, root.source-width - Api.image-nine-slice-left);
+        } else if edge == NineSliceEdge.top {
+            Api.image-nine-slice-top = inset.clamp(0, root.source-height - Api.image-nine-slice-bottom);
+        } else {
+            Api.image-nine-slice-bottom = inset.clamp(0, root.source-height - Api.image-nine-slice-top);
+        }
     }
 
     function preview-width() -> length {
@@ -548,112 +513,33 @@ export component ImageAssetEditor inherits Rectangle {
             background: root.style.nine-slice.overlay;
         }
 
-        Rectangle {
-            x: root.left-display - root.style.nine-slice.line-width / 2;
-            width: root.style.nine-slice.line-width;
-            height: parent.height;
-            border-radius: root.style.nine-slice.line-width / 2;
-            background: root.style.nine-slice.color;
-        }
-
-        Rectangle {
-            x: parent.width - root.right-display - root.style.nine-slice.line-width / 2;
-            width: root.style.nine-slice.line-width;
-            height: parent.height;
-            border-radius: root.style.nine-slice.line-width / 2;
-            background: root.style.nine-slice.color;
-        }
-
-        Rectangle {
-            y: root.top-display - root.style.nine-slice.line-width / 2;
-            width: parent.width;
-            height: root.style.nine-slice.line-width;
-            border-radius: root.style.nine-slice.line-width / 2;
-            background: root.style.nine-slice.color;
-        }
-
-        Rectangle {
-            y: parent.height - root.bottom-display - root.style.nine-slice.line-width / 2;
-            width: parent.width;
-            height: root.style.nine-slice.line-width;
-            border-radius: root.style.nine-slice.line-width / 2;
-            background: root.style.nine-slice.color;
-        }
-
-        GuideHandle {
+        NineSliceGuide {
             style: root.style.nine-slice;
+            edge: left;
+            inset: root.left-display;
             label: @tr("Left abbreviation" => "L");
-            label-x: root.left-display - self.width / 2;
-            label-y: parent.height + root.style.nine-slice.label-gap;
+            moved(edge, inset) => { root.set-inset(edge, inset); }
         }
-
-        GuideHandle {
+        NineSliceGuide {
             style: root.style.nine-slice;
+            edge: right;
+            inset: root.right-display;
             label: @tr("Right abbreviation" => "R");
-            label-x: parent.width - root.right-display - self.width / 2;
-            label-y: parent.height + root.style.nine-slice.label-gap;
+            moved(edge, inset) => { root.set-inset(edge, inset); }
         }
-
-        GuideHandle {
+        NineSliceGuide {
             style: root.style.nine-slice;
+            edge: top;
+            inset: root.top-display;
             label: @tr("Top abbreviation" => "T");
-            label-x: parent.width + root.style.nine-slice.label-gap;
-            label-y: root.top-display - self.height / 2;
+            moved(edge, inset) => { root.set-inset(edge, inset); }
         }
-
-        GuideHandle {
+        NineSliceGuide {
             style: root.style.nine-slice;
+            edge: bottom;
+            inset: root.bottom-display;
             label: @tr("Bottom abbreviation" => "B");
-            label-x: parent.width + root.style.nine-slice.label-gap;
-            label-y: parent.height - root.bottom-display - self.height / 2;
-        }
-
-        left-guide := TouchArea {
-            x: root.left-display - root.style.nine-slice.hit-size / 2;
-            width: root.style.nine-slice.hit-size;
-            height: parent.height + root.style.nine-slice.hit-extension;
-            mouse-cursor: ew-resize;
-            moved => {
-                if self.pressed {
-                    root.set-left(self.x + self.mouse-x);
-                }
-            }
-        }
-
-        right-guide := TouchArea {
-            x: parent.width - root.right-display - root.style.nine-slice.hit-size / 2;
-            width: root.style.nine-slice.hit-size;
-            height: parent.height + root.style.nine-slice.hit-extension;
-            mouse-cursor: ew-resize;
-            moved => {
-                if self.pressed {
-                    root.set-right(parent.width - (self.x + self.mouse-x));
-                }
-            }
-        }
-
-        top-guide := TouchArea {
-            y: root.top-display - root.style.nine-slice.hit-size / 2;
-            width: parent.width + root.style.nine-slice.hit-extension;
-            height: root.style.nine-slice.hit-size;
-            mouse-cursor: ns-resize;
-            moved => {
-                if self.pressed {
-                    root.set-top(self.y + self.mouse-y);
-                }
-            }
-        }
-
-        bottom-guide := TouchArea {
-            y: parent.height - root.bottom-display - root.style.nine-slice.hit-size / 2;
-            width: parent.width + root.style.nine-slice.hit-extension;
-            height: root.style.nine-slice.hit-size;
-            mouse-cursor: ns-resize;
-            moved => {
-                if self.pressed {
-                    root.set-bottom(parent.height - (self.y + self.mouse-y));
-                }
-            }
+            moved(edge, inset) => { root.set-inset(edge, inset); }
         }
     }
 
