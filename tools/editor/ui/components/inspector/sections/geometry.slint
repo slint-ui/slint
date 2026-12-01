@@ -68,7 +68,7 @@ export component InspectorGeometrySection inherits InspectorSection {
         label: @tr("Rotation");
         height: Metrics.control-large;
         dial := Dial {
-            accessible-label: @tr("Rotation knob");
+            accessible-label: @tr("Rotation dial");
             value: Properties.editor-number-property("transform-rotation", 0) * 1deg;
             commit-key: InspectorContext.inspector-key;
             preview(value) => { return InspectorContext.preview-number("transform-rotation", value / 1deg, "deg"); }

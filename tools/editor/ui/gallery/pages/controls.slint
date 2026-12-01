@@ -115,7 +115,7 @@ export component GalleryControls inherits Rectangle {
                     HorizontalLayout {
                         alignment: start; spacing: 24px;
                         Dial {
-                            accessible-label: "Rotation knob";
+                            accessible-label: "Rotation dial";
                             value: root.rotation * 1deg;
                             preview(value) => { return true; }
                             accepted(value) => { root.rotation = value / 1deg; }

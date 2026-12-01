@@ -429,7 +429,7 @@ def test_knob_crosses_zero_with_transient_preview(
     ) as app:
         window = first_window(app)
         select_element(window, "Rectangle")
-        knob = element(window, "Rotation knob")
+        knob = element(window, "Rotation dial")
         assert knob.size.width == 32 and knob.size.height == 32
         start, end = point(knob, 350), point(knob, 10)
         window.dispatch_event(
@@ -503,7 +503,7 @@ def test_knob_keyboard_step(
     ) as app:
         window = first_window(app)
         select_element(window, "Rectangle")
-        knob = element(window, "Rotation knob")
+        knob = element(window, "Rotation dial")
         start = point(knob, 32)
         window.dispatch_event(
             slint_testing.PointerPressEvent(
@@ -536,7 +536,7 @@ def test_selection_change_cancels_knob_drag(
     ) as app:
         window = first_window(app)
         select_element(window, "Rectangle")
-        knob = element(window, "Rotation knob")
+        knob = element(window, "Rotation dial")
         start, end = point(knob, 32), point(knob, 62)
         window.dispatch_event(
             slint_testing.PointerPressEvent(
@@ -711,7 +711,7 @@ def test_knob_shift_drag_snaps_and_retains_keyboard_focus(
     ) as app:
         window = first_window(app)
         select_element(window, "Rectangle")
-        knob = element(window, "Rotation knob")
+        knob = element(window, "Rotation dial")
         start, end = point(knob, 90), point(knob, 108)
         window.dispatch_event(
             slint_testing.PointerPressEvent(
@@ -757,7 +757,7 @@ def test_source_reload_cancels_knob_gesture(
         window = first_window(app)
         wait_for_source(fixture_project / SOURCE, baseline)
         select_element(window, "Rectangle")
-        knob = element(window, "Rotation knob")
+        knob = element(window, "Rotation dial")
         start, end = point(knob, 32), point(knob, 62)
         window.dispatch_event(
             slint_testing.PointerPressEvent(
@@ -826,7 +826,7 @@ def test_undo_while_dragging_cancels_release(
                 baseline.replace(b"32deg", b"42deg"), relative_path=SOURCE
             )
             wait_for_field(window, "Rotation", "42")
-        knob = element(window, "Rotation knob")
+        knob = element(window, "Rotation dial")
         start, end = point(knob, 32), point(knob, 62)
         window.dispatch_event(
             slint_testing.PointerPressEvent(
@@ -899,7 +899,7 @@ def test_rotation_release_keeps_preview_until_reload(
     ) as app:
         window = first_window(app)
         select_element(window, "Rectangle")
-        knob = element(window, "Rotation knob")
+        knob = element(window, "Rotation dial")
         start, end = point(knob, 90), point(knob, 108)
         window.dispatch_event(
             slint_testing.PointerPressEvent(

@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Style, Metrics, RotationDialStyle } from "../style.slint";
+import { Style, Metrics, DialStyle } from "../style.slint";
 
 export component Dial inherits FocusScope {
     in property <angle> value;
@@ -11,7 +11,7 @@ export component Dial inherits FocusScope {
     callback preview(angle) -> bool;
     callback accepted(angle);
     callback canceled();
-    private property <RotationDialStyle> style: Style.rotation-dial;
+    private property <DialStyle> style: Style.dial;
     private property <bool> dragging;
     private property <angle> drag-value;
     private property <angle> initial-value;
