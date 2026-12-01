@@ -1424,8 +1424,8 @@ pub struct Element {
     /// true if this Element is the fake Flickable content element
     pub is_flickable_content: bool,
 
-    /// true if this Element may have a popup as child meaning it cannot be optimized
-    /// because the popup references it.
+    /// True if a sub-window was lowered out of this element's children.
+    /// The sub-window's component keeps this element as its parent, so it can't be optimized away.
     pub has_sub_window_child: bool,
 
     /// True for compiler-generated tooltip `PopupWindow` instances (see `lower_tooltips`).
