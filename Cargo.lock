@@ -7517,6 +7517,7 @@ dependencies = [
  "i-slint-core",
  "itertools 0.15.0",
  "slint",
+ "slint-build",
  "tr",
 ]
 
