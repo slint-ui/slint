@@ -8,11 +8,11 @@ import { Diagnostics } from "../diagnostics.slint";
 import { EdgeDivider, HorizontalResizeDivider } from "index.slint";
 import { OutlinePane } from "outline-pane.slint";
 import {
-    InspectorBooleanPropertyRow, InspectorCodeField, InspectorEditableField,
+    InspectorAppearanceFields, InspectorBooleanPropertyRow, InspectorCodeField, InspectorEditableField,
     InspectorEnumOptions, InspectorEnumSection, InspectorPropertyRow, InspectorSection,
 } from "inspector/index.slint";
 import {
-    InspectorAppearanceFields, InspectorBorderSection, InspectorContext,
+    InspectorBorderSection, InspectorContext,
     InspectorEffectsSection, InspectorGeometrySection, InspectorImageSection, InspectorInteractionSection,
     InspectorLayoutAlignmentSection, InspectorLayoutSection,
     InspectorProgressSection, InspectorRangeSection, InspectorScrollBarPolicySection,
@@ -120,11 +120,14 @@ export component InspectorPane inherits Rectangle {
                         label: @tr("InspectorCurrentIndexSection" => "Current Index");
 
                         InspectorEditableField {
+                            private property <string> edited-property: "current-index";
                             accessible-name: @tr("InspectorCurrentIndexSection" => "Current index");
-                            value: InspectorContext.property-number-label("current-index", "-1");
-                            commit-key: InspectorContext.field-key("current-index");
+                            value: InspectorContext.property-number-label(self.edited-property, "-1");
+                            commit-key: InspectorContext.field-key(self.edited-property);
                             accepted(text) => {
-                                return text.is-float() ? InspectorContext.commit-number("current-index", text.to-float(), "") : InspectorContext.commit-code("current-index", text);
+                                return text.is-float()
+                                    ? InspectorContext.commit-number(self.edited-property, text.to-float(), "")
+                                    : InspectorContext.commit-code(self.edited-property, text);
                             }
                         }
                     }
@@ -196,7 +199,7 @@ export component InspectorPane inherits Rectangle {
                     field-width: root.field-width;
                 }
 
-                if InspectorContext.has-placeholder-selection(): InspectorSection {
+                if InspectorContext.has-placeholder-selection(): placeholder-section := InspectorSection {
                     title: @tr("InspectorPlaceholderSection" => "Placeholder");
 
                     HorizontalLayout {
@@ -205,10 +208,10 @@ export component InspectorPane inherits Rectangle {
 
                         InspectorCodeField {
                             accessible-name: @tr("InspectorPlaceholderSection" => "Placeholder text");
-                            prefix: @tr("InspectorPlaceholderSection" => "Placeholder");
+                            prefix: placeholder-section.title;
                             property-name: "placeholder-text";
                             fallback: "\"\"";
-                            commit-key: InspectorContext.field-key("placeholder-text");
+                            commit-key: InspectorContext.field-key(self.property-name);
                         }
                     }
                 }
