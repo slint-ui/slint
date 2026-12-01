@@ -16,13 +16,14 @@ use crate::preview::ui::{
     DebuggerConsoleApi, DebuggerConsoleRow, DebuggerUi, Diagnostic, DiagnosticLevel, diagnostics,
 };
 
-/// Shows a [`Console`] in the debugger window.
+/// Shows a [`Console`] in the debugger window, filtered by text and level.
 /// It collects the output while the window is hidden.
 pub struct ConsolePane {
     console: Console,
     diagnostics: Vec<Rc<Entry>>,
     /// One entry for each of the console's `debug()` messages.
     log: VecDeque<Rc<Entry>>,
+    filter: Filter,
     rows: Rc<ConsoleRows>,
     /// Locations are shown relative to this directory.
     project_root: fn() -> Option<PathBuf>,
@@ -34,6 +35,7 @@ impl ConsolePane {
             console: Console::default(),
             diagnostics: Vec::new(),
             log: VecDeque::new(),
+            filter: Filter::default(),
             rows: Default::default(),
             project_root,
         }
@@ -78,20 +80,23 @@ impl ConsolePane {
                 })
             })
             .collect();
-        self.rows.set_diagnostics(self.diagnostics.clone());
+        self.rows.set_diagnostics(self.filter.shown(&self.diagnostics).collect());
     }
 
     fn push_debug_message(&mut self, location: Option<(PathBuf, usize, usize)>, message: String) {
         let dropped = self.console.push_debug_message(location, message);
-        self.log.drain(..dropped);
-        self.rows.drop_log_front(dropped);
+        let shown_dropped =
+            self.log.drain(..dropped).filter(|entry| self.filter.matches(entry)).count();
+        self.rows.drop_log_front(shown_dropped);
         let Some(newest) = self.console.debug_messages().back() else { return };
         let entry = Rc::new(Entry::debug_message(
             newest.location.as_ref(),
             &newest.message,
             (self.project_root)().as_deref(),
         ));
-        self.rows.push_log(entry.clone());
+        if self.filter.matches(&entry) {
+            self.rows.push_log(entry.clone());
+        }
         self.log.push_back(entry);
     }
 
@@ -99,10 +104,20 @@ impl ConsolePane {
         self.console.set_auto_clear(auto_clear);
     }
 
+    fn set_filter(&mut self, filter: Filter) {
+        self.filter = filter;
+        self.update_rows();
+    }
+
     fn clear(&mut self) {
         self.console.clear_debug_messages();
         self.log.clear();
         self.rows.set_log(VecDeque::new());
+    }
+
+    fn update_rows(&mut self) {
+        self.rows.set_diagnostics(self.filter.shown(&self.diagnostics).collect());
+        self.rows.set_log(self.filter.shown(&self.log).collect());
     }
 }
 
@@ -114,6 +129,14 @@ pub fn attach(pane: &Rc<RefCell<ConsolePane>>, ui: &DebuggerUi) {
         api.set_rows(pane.rows.clone().into());
         api.set_auto_clear(pane.console.auto_clear());
     }
+
+    let weak_pane = Rc::downgrade(pane);
+    let weak_ui = ui.as_weak();
+    api.on_filter_changed(move || {
+        if let (Some(pane), Some(ui)) = (weak_pane.upgrade(), weak_ui.upgrade()) {
+            pane.borrow_mut().set_filter(Filter::new(&ui.global::<DebuggerConsoleApi>()));
+        }
+    });
 
     let weak_pane = Rc::downgrade(pane);
     let weak_ui = ui.as_weak();
@@ -135,12 +158,15 @@ pub fn attach(pane: &Rc<RefCell<ConsolePane>>, ui: &DebuggerUi) {
 struct Entry {
     diagnostic: Diagnostic,
     location: SharedString,
+    lowercase_message_and_location: String,
 }
 
 impl Entry {
     fn new(diagnostic: Diagnostic, project_root: Option<&Path>) -> Self {
         let location = diagnostics::format_location(&diagnostic, project_root);
-        Self { diagnostic, location }
+        let lowercase_message_and_location =
+            format!("{}\n{location}", diagnostic.message).to_lowercase();
+        Self { diagnostic, location, lowercase_message_and_location }
     }
 
     fn diagnostic(
@@ -193,7 +219,56 @@ impl Entry {
     }
 }
 
-/// The diagnostics, then the `debug()` output.
+struct Filter {
+    lowercase_text: String,
+    errors: bool,
+    warnings: bool,
+    infos: bool,
+    debug: bool,
+}
+
+impl Default for Filter {
+    fn default() -> Self {
+        Self {
+            lowercase_text: String::new(),
+            errors: true,
+            warnings: true,
+            infos: true,
+            debug: true,
+        }
+    }
+}
+
+impl Filter {
+    fn new(api: &DebuggerConsoleApi) -> Self {
+        Self {
+            lowercase_text: api.get_filter_text().to_lowercase(),
+            errors: api.get_show_errors(),
+            warnings: api.get_show_warnings(),
+            infos: api.get_show_infos(),
+            debug: api.get_show_debug(),
+        }
+    }
+
+    fn matches(&self, entry: &Entry) -> bool {
+        let level = match entry.diagnostic.level {
+            DiagnosticLevel::Error => self.errors,
+            DiagnosticLevel::Warning => self.warnings,
+            DiagnosticLevel::Info | DiagnosticLevel::Note => self.infos,
+            DiagnosticLevel::Debug => self.debug,
+        };
+        level && entry.lowercase_message_and_location.contains(&self.lowercase_text)
+    }
+
+    fn shown<'a>(
+        &'a self,
+        entries: impl IntoIterator<Item = &'a Rc<Entry>, IntoIter: 'a>,
+    ) -> impl Iterator<Item = Rc<Entry>> + 'a {
+        entries.into_iter().filter(|entry| self.matches(entry)).cloned()
+    }
+}
+
+/// The rows that pass the filter: the diagnostics, then the `debug()` output.
 #[derive(Default)]
 struct ConsoleRows {
     diagnostics: RefCell<Vec<Rc<Entry>>>,
@@ -415,5 +490,45 @@ mod tests {
         assert_eq!(messages.len(), 2 + Console::MAX_DEBUG_MESSAGES);
         assert_eq!(messages[..3], ["broken", "odd", "0"]);
         assert_eq!(messages.last(), Some(&(Console::MAX_DEBUG_MESSAGES - 1).to_string()));
+    }
+
+    #[test]
+    fn the_filter_matches_level_and_text() {
+        let mut pane = pane();
+        pane.set_diagnostics(
+            url("b.slint"),
+            vec![diagnostic("hint", Some(lsp_types::DiagnosticSeverity::HINT))],
+        );
+        pane.set_filter(Filter { errors: false, ..Filter::default() });
+        assert_eq!(messages(&pane), ["odd", "hint", "Hello", "World"]);
+
+        pane.set_filter(Filter { infos: false, debug: false, ..Filter::default() });
+        assert_eq!(messages(&pane), ["broken", "odd"]);
+
+        pane.set_filter(Filter { lowercase_text: "a.slint:7".into(), ..Filter::default() });
+        assert_eq!(messages(&pane), ["Hello"]);
+
+        pane.set_filter(Filter { lowercase_text: "wor".into(), ..Filter::default() });
+        assert_eq!(messages(&pane), ["World"]);
+        pane.push_debug_message(None, "Hello World".into());
+        pane.push_debug_message(None, "Hello".into());
+        assert_eq!(messages(&pane), ["World", "Hello World"]);
+    }
+
+    #[test]
+    fn the_oldest_shown_debug_message_is_dropped_beyond_the_cap() {
+        let mut pane = ConsolePane::new(|| None);
+        pane.set_filter(Filter { lowercase_text: "even".into(), ..Filter::default() });
+        for index in 0..Console::MAX_DEBUG_MESSAGES {
+            let parity = if index % 2 == 0 { "even" } else { "odd" };
+            pane.push_debug_message(None, format!("{parity} {index}"));
+        }
+        assert_eq!(pane.rows.row_count(), Console::MAX_DEBUG_MESSAGES / 2);
+
+        pane.push_debug_message(None, "odd".into());
+        pane.push_debug_message(None, "odd".into());
+        let messages = messages(&pane);
+        assert_eq!(messages.len(), Console::MAX_DEBUG_MESSAGES / 2 - 1);
+        assert_eq!(messages.first().map(String::as_str), Some("even 2"));
     }
 }
