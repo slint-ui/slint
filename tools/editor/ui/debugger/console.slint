@@ -52,6 +52,7 @@ component ConsoleRow inherits Rectangle {
     in property <DebuggerConsoleRow> data;
     in property <length> level-width;
     callback clicked(toggle: bool, extend: bool);
+    callback location-clicked();
 
     min-height: Style.tree.row.height;
     background: root.data.selected ? Style.tree.row.selected-background
@@ -94,9 +95,18 @@ component ConsoleRow inherits Rectangle {
             horizontal-stretch: 0;
             max-width: root.width * 40%;
             text: root.data.location;
-            color: Colors.muted;
+            color: location-touch.has-hover ? Colors.accent : Colors.muted;
             font-size: Typography.control.size;
             overflow: elide;
+            accessible-role: button;
+            accessible-enabled: root.data.can-open;
+            accessible-action-default => { root.location-clicked(); }
+
+            location-touch := TouchArea {
+                enabled: root.data.can-open;
+                mouse-cursor: pointer;
+                clicked => { root.location-clicked(); }
+            }
         }
     }
 }
@@ -237,6 +247,7 @@ export component Console inherits VerticalLayout {
                     rows.focus();
                     DebuggerConsoleApi.row-clicked(index, toggle, extend);
                 }
+                location-clicked => { DebuggerConsoleApi.location-clicked(index); }
             }
         }
     }

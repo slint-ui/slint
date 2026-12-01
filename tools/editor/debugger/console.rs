@@ -155,6 +155,10 @@ impl ConsolePane {
             .join("\n")
     }
 
+    fn source(&self, row: usize) -> Option<(Url, lsp_types::Position)> {
+        self.rows.entry(row)?.source.clone()
+    }
+
     fn update_rows(&mut self) {
         self.selection_anchor = None;
         self.rows.set_diagnostics(self.filter.shown(&self.diagnostics).collect());
@@ -209,6 +213,15 @@ pub fn attach(pane: &Rc<RefCell<ConsolePane>>, ui: &DebuggerUi) {
             diagnostics::set_clipboard_text(&text, "console output");
         }
     });
+
+    let weak_pane = Rc::downgrade(pane);
+    api.on_location_clicked(move |row| {
+        let Some(pane) = weak_pane.upgrade() else { return };
+        let source = usize::try_from(row).ok().and_then(|row| pane.borrow().source(row));
+        if let Some((url, position)) = source {
+            crate::preview::show_source_position(url, position);
+        }
+    });
 }
 
 /// A diagnostic or `debug()` message, formatted once when it arrives.
@@ -216,14 +229,20 @@ struct Entry {
     diagnostic: Diagnostic,
     location: SharedString,
     lowercase_message_and_location: String,
+    /// The file and the zero-based position that clicking the location opens.
+    source: Option<(Url, lsp_types::Position)>,
 }
 
 impl Entry {
-    fn new(diagnostic: Diagnostic, project_root: Option<&Path>) -> Self {
+    fn new(
+        diagnostic: Diagnostic,
+        source: Option<(Url, lsp_types::Position)>,
+        project_root: Option<&Path>,
+    ) -> Self {
         let location = diagnostics::format_location(&diagnostic, project_root);
         let lowercase_message_and_location =
             format!("{}\n{location}", diagnostic.message).to_lowercase();
-        Self { diagnostic, location, lowercase_message_and_location }
+        Self { diagnostic, location, lowercase_message_and_location, source }
     }
 
     fn diagnostic(
@@ -250,6 +269,7 @@ impl Entry {
                     _ => DiagnosticLevel::Error,
                 },
             },
+            path.map(|_| (url.clone(), start)),
             project_root,
         )
     }
@@ -260,6 +280,11 @@ impl Entry {
         project_root: Option<&Path>,
     ) -> Self {
         let path = location.and_then(|location| location.url.to_file_path().ok());
+        let source = location.zip(path.as_ref()).and_then(|(location, _)| {
+            let line = u32::try_from(location.line).ok()?.checked_sub(1)?;
+            let character = u32::try_from(location.column).ok()?.saturating_sub(1);
+            Some((location.url.clone(), lsp_types::Position { line, character }))
+        });
         Self::new(
             Diagnostic {
                 file: path
@@ -271,6 +296,7 @@ impl Entry {
                 message: message.into(),
                 level: DiagnosticLevel::Debug,
             },
+            source,
             project_root,
         )
     }
@@ -373,6 +399,14 @@ impl ConsoleRows {
         }
     }
 
+    fn entry(&self, row: usize) -> Option<Rc<Entry>> {
+        let diagnostics = self.diagnostics.borrow();
+        match row.checked_sub(diagnostics.len()) {
+            None => diagnostics.get(row).map(|row| row.entry.clone()),
+            Some(row) => self.log.borrow().get(row).map(|row| row.entry.clone()),
+        }
+    }
+
     /// Selects each row for which `selected(index, currently_selected)` is true.
     fn select(&self, selected: impl Fn(usize, bool) -> bool) {
         let mut changed = Vec::new();
@@ -411,6 +445,7 @@ impl Model for ConsoleRows {
         Some(DebuggerConsoleRow {
             entry: shown.entry.diagnostic.clone(),
             location: shown.entry.location.clone(),
+            can_open: shown.entry.source.is_some(),
             selected: shown.selected,
         })
     }
@@ -681,5 +716,20 @@ mod tests {
             pane.selection_text(),
             "a.slint:3:5: error: broken\na.slint:7:9: debug: Hello\ndebug: World"
         );
+    }
+
+    #[test]
+    fn only_file_locations_open() {
+        let mut pane = pane();
+        let builtin = Url::parse("builtin:/fluent/std-widgets.slint").unwrap();
+        pane.set_diagnostics(builtin, vec![diagnostic("style", None)]);
+        assert_eq!(messages(&pane), ["style", "broken", "odd", "Hello", "World"]);
+        assert_eq!(pane.source(0), None);
+        assert_eq!(pane.source(1), Some((url("a.slint"), lsp_types::Position::new(2, 4))));
+        assert_eq!(pane.source(3), Some((url("a.slint"), lsp_types::Position::new(6, 8))));
+        assert_eq!(pane.source(4), None);
+        assert_eq!(pane.source(5), None);
+        let can_open: Vec<_> = pane.rows.iter().map(|row| row.can_open).collect();
+        assert_eq!(can_open, [false, true, true, true, false]);
     }
 }
