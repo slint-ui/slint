@@ -869,6 +869,18 @@ impl WindowInner {
         children.iter().filter_map(Weak::upgrade).collect()
     }
 
+    /// Check if this window is a direct or indirect parent of `child_wa`
+    pub fn is_parent_of(&self, child_wa: &WindowAdapterRc) -> bool {
+        let mut children = self.children.borrow_mut();
+        children.retain(|c| c.strong_count() > 0);
+        for child in children.iter().filter_map(Weak::upgrade) {
+            if Rc::ptr_eq(&child, child_wa) || child.window().0.is_parent_of(child_wa) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// Associates this window with the specified component. Further event handling and rendering, etc. will be
     /// done with that component.
     pub fn set_component(&self, component: &ItemTreeRc) {

@@ -62,6 +62,8 @@ pub(crate) struct PlatformContext {
         RefCell<Option<Box<dyn FnMut(&Rc<dyn crate::platform::WindowAdapter>)>>>,
     pub(crate) window_event_hook: RefCell<Option<WindowEventHook>>,
 
+    pub(crate) application_modality: Option<alloc::rc::Weak<dyn WindowAdapter>>,
+
     contexts: RefCell<Vec<SlintContextWeak>>,
 }
 
@@ -89,6 +91,7 @@ impl PlatformContext {
             window_shown_hook: Default::default(),
             window_event_hook: Default::default(),
             contexts: Default::default(),
+            application_modality: None,
         })
     }
 

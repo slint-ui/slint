@@ -11,6 +11,7 @@ use crate::input::{BackendMouseEvent, InternalKeyEvent, KeyEventType, MouseEvent
 use crate::platform::WindowEventDispatchResult;
 use crate::window::{WindowAdapter, WindowInner};
 use alloc::boxed::Box;
+use alloc::rc::Rc;
 use alloc::string::String;
 
 pub use crate::data_transfer::DataTransfer;
@@ -673,10 +674,54 @@ impl Window {
         // Only clone the event when a hook is installed to avoid allocation on the hot path.
         // Events a backend delivers in the internal representation are reported as the public
         // event they correspond to, if there is one.
-        let hook_installed = self
+        let (hook_installed, application_modal_window) = self
             .0
             .try_context()
-            .is_some_and(|ctx| ctx.platform_context().window_event_hook.borrow().is_some());
+            .map(|ctx| {
+                let ctx = ctx.platform_context();
+                (
+                    ctx.window_event_hook.borrow().is_some(),
+                    ctx.application_modality.as_ref().and_then(|w| w.upgrade()),
+                )
+            })
+            .unwrap_or((false, None));
+
+        let skip = application_modal_window.as_ref().is_some_and(|aw| {
+            !(Rc::ptr_eq(&self.0.window_adapter(), aw)
+                || aw.window().0.is_parent_of(&self.0.window_adapter()))
+        });
+        if skip {
+            use crate::platform::{InternalEvent, WindowEvent};
+            match &event {
+                WindowEvent::CloseRequested => {
+                    return Ok(WindowEventDispatchResult::Rejected);
+                }
+                WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::Resized { .. }
+                | WindowEvent::WindowActiveChanged(..)
+                | WindowEvent::PointerExited => (),
+                WindowEvent::Internal(event) => match **event {
+                    InternalEvent::Mouse(BackendMouseEvent::Exit) => (),
+                    InternalEvent::Key(_)
+                    | InternalEvent::Touch { .. }
+                    | InternalEvent::Mouse(_) => {
+                        // Accept so it will not be propagated to something else
+                        return Ok(WindowEventDispatchResult::Accepted);
+                    }
+                },
+                WindowEvent::KeyPressRepeated { .. }
+                | WindowEvent::KeyPressed { .. }
+                | WindowEvent::KeyReleased { .. }
+                | WindowEvent::PointerMoved { .. }
+                | WindowEvent::PointerPressed { .. }
+                | WindowEvent::PointerReleased { .. }
+                | WindowEvent::PointerScrolled { .. } => {
+                    // Accept so it will not be propagated to something else
+                    return Ok(WindowEventDispatchResult::Accepted);
+                }
+            }
+        }
+
         let event_for_hook = hook_installed
             .then(|| match &event {
                 crate::platform::WindowEvent::Internal(event) => event.public_representation(),
