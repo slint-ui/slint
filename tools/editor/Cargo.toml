@@ -22,10 +22,6 @@ path = "lib.rs"
 name = "slint-editor"
 path = "main.rs"
 
-[[example]]
-name = "gallery"
-path = "ui/gallery/main.rs"
-
 [features]
 ## Discover preview targets on the local network.
 preview-remote = ["dep:mdns-sd"]
