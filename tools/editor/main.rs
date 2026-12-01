@@ -77,6 +77,8 @@ fn main() -> Result<()> {
     let headless = headless_requested();
     // Set up the Slint backend (installing the macOS unified-title-bar hook)
     select_backend(headless)?;
+    // Wayland compositors look up the window icon through the desktop file named after the app id.
+    slint::set_xdg_app_id("dev.slint.VisualEditor")?;
 
     let editor_ui = preview::ui::create_ui()?;
     editor_ui.on_quit_requested(|| {
@@ -229,9 +231,7 @@ fn select_backend(headless: bool) -> std::result::Result<(), slint::PlatformErro
     #[cfg(target_os = "macos")]
     let selector =
         selector.with_winit_window_attributes_hook(preview::macos_titlebar::apply_unified_titlebar);
-    selector.select()?;
-    // Wayland compositors look up the window icon through the desktop file named after the app id.
-    slint::set_xdg_app_id("dev.slint.VisualEditor")
+    selector.select()
 }
 
 fn start_editor_session(
