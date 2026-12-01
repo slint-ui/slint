@@ -208,22 +208,19 @@ impl Project {
 
 /// Helper struct, should be able to load older formats and convert it into the current
 /// [`VisualEditorSettings`].
-#[derive(serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-#[serde(deny_unknown_fields)]
+#[derive(Default, serde::Deserialize, serde::Serialize)]
+#[serde(default, rename_all = "snake_case")]
 struct VisualEditorSettingsSerde {
     version: u32,
-    #[serde(default)]
     personal_displays: Vec<ui::Display>,
-    #[serde(default)]
     recent_projects: Vec<Project>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     elements_pane_height: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     outline_pane_height: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     left_pane_width: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     inspector_pane_width: Option<i32>,
 }
 
@@ -322,6 +319,19 @@ mod tests {
         assert!(VisualEditorSettings::deserialize("not json").is_none());
         assert!(
             VisualEditorSettings::deserialize(r#"{"version":2,"recent_projects":[]}"#).is_none()
+        );
+    }
+
+    #[test]
+    // This is important if the user ever downgrades their visual editor
+    // We don't want to just nuke all settings.
+    // Let's try to load the settings that are available and ignore the others
+    fn settings_ignore_unkown_entries() {
+        assert_eq!(
+            VisualEditorSettings::deserialize(
+                r#"{"version": 1, "elements_pane_height": 5, "unknown": "Hello world!"}"#
+            ),
+            Some(VisualEditorSettings { elements_pane_height: Some(5), ..Default::default() })
         );
     }
 
