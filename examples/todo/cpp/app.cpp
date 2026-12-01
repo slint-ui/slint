@@ -36,15 +36,10 @@ AppState create_ui()
     });
 
     auto confirm_dialog = todo_ui::ConfirmDialog::create();
-    confirm_dialog->on_yes_clicked([demo = slint::ComponentWeakHandle(demo),
-                                    confirm_dialog = slint::ComponentWeakHandle(confirm_dialog)] {
+    confirm_dialog->on_yes_clicked([demo = slint::ComponentWeakHandle(demo)] {
         if (auto d = demo.lock()) {
             (*d)->window().hide();
         }
-        (*confirm_dialog.lock())->window().hide();
-    });
-    confirm_dialog->on_no_clicked([confirm_dialog = slint::ComponentWeakHandle(confirm_dialog)] {
-        (*confirm_dialog.lock())->window().hide();
     });
 
     demo->window().on_close_requested(

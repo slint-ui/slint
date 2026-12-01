@@ -3820,7 +3820,10 @@ fn build(l: &mut Loader) {
         /// A callback `<kind>_clicked` is automatically added for each `StandardButton` which doesn't have an explicit
         /// callback handler, so it can be handled from the native code: For example if there is a button of kind `cancel`,
         /// a `cancel_clicked` callback will be added.
-        /// Each of these automatically-generated callbacks is an alias for the `clicked` callback of the associated `StandardButton`.
+        /// The `clicked` callback of the associated `StandardButton` invokes it.
+        ///
+        /// Clicking a button with the `accept` or `reject` role, such as a `StandardButton` of kind `ok` or `cancel`,
+        /// hides the dialog after its callback ran.
         ///
         /// ## Properties
         ///
@@ -3841,8 +3844,8 @@ fn build(l: &mut Loader) {
         /// export component Example inherits Window {
         ///     confirm := Dialog {
         ///         Text { text: "Are you sure?"; }
-        ///         StandardButton { kind: yes; clicked => { confirm.hide(); } }
-        ///         StandardButton { kind: no; clicked => { confirm.hide(); } }
+        ///         StandardButton { kind: yes; clicked => { debug("deleting"); } }
+        ///         StandardButton { kind: no; }
         ///     }
         ///     Button {
         ///         text: "Delete";

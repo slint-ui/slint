@@ -17,7 +17,6 @@ component ConfirmDialog inherits Dialog {
         clicked => { root.answered(); }
     }
 
-    // Doesn't hide the dialog itself: rejecting the dialog hides it.
     StandardButton {
         kind: cancel;
         clicked => { root.canceled(); }
@@ -138,6 +137,15 @@ dialog.window().dispatch_event(WindowEvent::KeyReleased { text: slint::platform:
 assert_eq!(instance.get_cancels(), 2);
 assert!(!dialog.window().is_visible());
 drop(dialog);
+
+// Hiding the window hides its window-modal dialog
+instance.invoke_open_modal();
+let dialog = child_windows(instance.window())[0].clone();
+instance.hide().unwrap();
+assert!(!dialog.window().is_visible());
+assert!(child_windows(instance.window()).is_empty());
+drop(dialog);
+instance.show().unwrap();
 
 // Esc in the main window doesn't reject anything
 instance.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Escape.into() });

@@ -180,12 +180,64 @@ pub(super) fn check_dialog_not_shown_from_inside(
     });
 }
 
+/// Makes the button's `clicked` call the dialog's `forward_to` callback.
+/// With `hide`, it then hides the dialog, like `QDialog::accept()` and `QDialog::reject()`.
+fn connect_clicked(
+    dialog_element: &ElementRc,
+    button: &ElementRc,
+    forward_to: Option<SmolStr>,
+    hide: bool,
+) {
+    if forward_to.is_none() && !hide {
+        return;
+    }
+    let clicked = SmolStr::new_static("clicked");
+    if !matches!(
+        button.borrow().lookup_property(&clicked, PropertyLookupMode::ComponentLocal).property_type,
+        Type::Callback(_)
+    ) {
+        return;
+    }
+    let make_code = |old: Expression| {
+        let mut code = vec![];
+        if let Some(forward_to) = forward_to {
+            code.push(Expression::FunctionCall {
+                function: Callable::Callback(NamedReference::new(dialog_element, forward_to)),
+                arguments: vec![],
+                source_location: None,
+            });
+        } else if !matches!(old, Expression::Invalid) {
+            code.push(old);
+        }
+        if hide {
+            code.push(Expression::FunctionCall {
+                function: Callable::Builtin(BuiltinFunction::HideDialog),
+                arguments: vec![Expression::ElementReference(Rc::downgrade(dialog_element))],
+                source_location: None,
+            });
+        }
+        Expression::CodeBlock(code)
+    };
+    let mut button = button.borrow_mut();
+    if let Some(mut binding) = button.binding_mut(&clicked) {
+        let old = std::mem::take(&mut binding.expression);
+        binding.expression = make_code(old);
+    } else {
+        button.set_binding(clicked, make_code(Expression::Invalid).into());
+    }
+}
+
 /// Lay out the main widget of a `Dialog` and its buttons, in the platform's button order.
 pub fn lower_dialog_layout(
     dialog_element: &ElementRc,
     style_metrics: &Rc<Component>,
     diag: &mut BuildDiagnostics,
 ) {
+    const ACCEPT: &str = "accept";
+    const REJECT: &str = "reject";
+    const APPLY: &str = "apply";
+    const RESET: &str = "reset";
+    const HELP: &str = "help";
     let mut grid = GridLayout {
         elems: Default::default(),
         geometry: LayoutGeometry::new(dialog_element),
@@ -238,6 +290,10 @@ pub fn lower_dialog_layout(
         layout_info_type().into(),
     );
 
+    let is_root = Rc::ptr_eq(
+        dialog_element,
+        &dialog_element.borrow().enclosing_component.upgrade().unwrap().root_element,
+    );
     let mut main_widget = None;
     let mut reject_button = None;
     let mut button_roles = Vec::new();
@@ -245,6 +301,8 @@ pub fn lower_dialog_layout(
     let mut num_cached_items: usize = 0;
     let layout_children = std::mem::take(&mut dialog_element.borrow_mut().children);
     for layout_child in &layout_children {
+        // The dialog's `<kind>-clicked` callback that the button's `clicked` calls
+        let mut forward_clicked = None;
         let dialog_button_role_binding =
             layout_child.borrow_mut().take_binding("dialog-button-role");
         let is_button = if let Some(role_binding) = dialog_button_role_binding {
@@ -287,31 +345,17 @@ pub fn lower_dialog_layout(
                         debug_assert_eq!(en.name, "StandardButtonKind");
                         let kind = &en.values[val.value];
                         let role = match kind.as_str() {
-                            "ok" => "accept",
-                            "cancel" => "reject",
-                            "apply" => "apply",
-                            "close" => "reject",
-                            "reset" => "reset",
-                            "help" => "help",
-                            "yes" => "accept",
-                            "no" => "reject",
-                            "abort" => "reject",
-                            "retry" => "accept",
-                            "ignore" => "accept",
+                            "ok" | "yes" | "retry" | "ignore" => ACCEPT,
+                            "cancel" | "close" | "no" | "abort" => REJECT,
+                            "apply" => APPLY,
+                            "reset" => RESET,
+                            "help" => HELP,
                             _ => unreachable!(),
                         };
                         button_roles.push(role.into());
                         if !seen_buttons.insert(val.value) {
                             diag.push_error("Duplicated `kind`: There are two StandardButton in this Dialog with the same kind".into(), &*binding);
-                        } else if Rc::ptr_eq(
-                            dialog_element,
-                            &dialog_element
-                                .borrow()
-                                .enclosing_component
-                                .upgrade()
-                                .unwrap()
-                                .root_element,
-                        ) {
+                        } else if is_root {
                             let clicked_ty = layout_child
                                 .borrow()
                                 .lookup_property("clicked", PropertyLookupMode::ComponentLocal)
@@ -321,18 +365,16 @@ pub fn lower_dialog_layout(
                                     matches!(c.value_expression(), Expression::Invalid)
                                 })
                             {
+                                let name = format_smolstr!("{}-clicked", kind);
                                 dialog_element
                                     .borrow_mut()
                                     .property_declarations
-                                    .entry(format_smolstr!("{}-clicked", kind))
+                                    .entry(name.clone())
                                     .or_insert_with(|| PropertyDeclaration {
                                         property_type: clicked_ty,
                                         node: None,
                                         expose_in_public_api: true,
-                                        is_alias: Some(NamedReference::new(
-                                            layout_child,
-                                            SmolStr::new_static("clicked"),
-                                        )),
+                                        is_alias: None,
                                         visibility: PropertyVisibility::InOut,
                                         pure: None,
                                         shadowed_name: None,
@@ -342,6 +384,7 @@ pub fn lower_dialog_layout(
                                         deprecated: None,
                                         synthesized: false,
                                     });
+                                forward_clicked = Some(name);
                             }
                         }
                     } else {
@@ -358,9 +401,15 @@ pub fn lower_dialog_layout(
             false
         };
 
-        if is_button
-            && reject_button.is_none()
-            && button_roles.last().is_some_and(|r| r == "reject")
+        if is_button {
+            connect_clicked(
+                dialog_element,
+                layout_child,
+                forward_clicked,
+                is_root && button_roles.last().is_some_and(|r| r == ACCEPT || r == REJECT),
+            );
+        }
+        if is_button && reject_button.is_none() && button_roles.last().is_some_and(|r| r == REJECT)
         {
             reject_button = Some(layout_child.clone());
         }

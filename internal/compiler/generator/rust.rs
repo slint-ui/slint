@@ -619,7 +619,7 @@ fn generate_public_component(
     let dialog_handle_impl = (llr.top_level_type == llr::TopLevelComponentType::Dialog).then(|| {
         quote!(
             impl slint::DialogHandle for #public_component_id {
-                fn show_modal(&self, modality: slint::WindowModality) -> ::core::result::Result<(), slint::PlatformError> {
+                fn show_modal(&self, modality: slint::WindowModality<'_>) -> ::core::result::Result<(), slint::PlatformError> {
                     sp::WindowInner::from_pub(slint::ComponentHandle::window(self)).show_modal(modality)
                 }
             }

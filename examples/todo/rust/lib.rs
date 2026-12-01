@@ -57,14 +57,8 @@ fn init() -> Result<State, slint::PlatformError> {
     let confirm_dialog = ConfirmDialog::new().unwrap();
 
     let weak_window = main_window.as_weak();
-    let weak_confirm_dialog = confirm_dialog.as_weak();
     confirm_dialog.on_yes_clicked(move || {
         weak_window.unwrap().hide().unwrap();
-        weak_confirm_dialog.unwrap().hide().unwrap();
-    });
-    let weak_confirm_dialog = confirm_dialog.as_weak();
-    confirm_dialog.on_no_clicked(move || {
-        weak_confirm_dialog.unwrap().hide().unwrap();
     });
 
     main_window.window().on_close_requested({

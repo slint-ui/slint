@@ -2332,6 +2332,12 @@ impl WindowInner {
 
     /// De-registers the window with the windowing system.
     pub fn hide(&self) -> Result<(), PlatformError> {
+        self.visit_children(&mut |child| {
+            let child = WindowInner::from_pub(child.window());
+            if !child.kind.get().is_some_and(WindowKind::is_popup) {
+                let _ = child.hide();
+            }
+        });
         let result = self.window_adapter().set_visible(false);
         self.strong_component_ref.take();
         if !self.kind.get().is_some_and(WindowKind::is_popup) {
