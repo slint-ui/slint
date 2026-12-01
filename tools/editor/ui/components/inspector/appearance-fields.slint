@@ -1,12 +1,14 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Properties } from "../../../properties.slint";
+import { Properties } from "../../properties.slint";
 
-import { Style, Colors, Metrics, Typography, InspectorStyle } from "../../../style.slint";
+import { Style, Colors, Metrics, Typography, InspectorStyle } from "../../style.slint";
 
-import { InspectorBooleanPropertyRow, InspectorColorField, InspectorCornerEditor, InspectorSection } from "../index.slint";
-import { InspectorContext } from "context.slint";
+import { InspectorBooleanPropertyRow } from "boolean-property-row.slint";
+import { InspectorColorField } from "color-field.slint";
+import { InspectorCornerEditor } from "corner-editor.slint";
+import { InspectorContext } from "sections/context.slint";
 
 export component InspectorAppearanceFields inherits VerticalLayout {
     in property <InspectorStyle> style: Style.inspector-layout;
@@ -104,18 +106,5 @@ export component InspectorAppearanceFields inherits VerticalLayout {
         label: @tr("Clip");
         property-name: "clip";
         commit(requested) => { InspectorContext.commit-code(self.property-name, requested ? "true" : "false"); }
-    }
-}
-
-export component InspectorAppearanceSection inherits InspectorSection {
-    in property <InspectorStyle> style: Style.inspector-layout;
-    in property <length> pane-width;
-
-    title: @tr("APPEARANCE");
-    use-shared-title: true;
-
-    InspectorAppearanceFields {
-        style: root.style;
-        pane-width: root.pane-width;
     }
 }
