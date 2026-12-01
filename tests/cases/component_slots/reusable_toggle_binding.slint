@@ -1,8 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Button, CheckBox, Switch } from "../../../tools/editor/controls/src/basic.slint";
-import { ButtonBase } from "../../../tools/editor/controls/src/headless.slint";
+import { Button, Switch } from "../../../tools/headless/basic.slint";
+import { ButtonBase, CheckBoxBase } from "../../../tools/headless/headless.slint";
 import { ButtonInterface } from "std-widget-interfaces.slint";
 
 component ToggleButton inherits Button {
@@ -51,7 +51,7 @@ export component TestCase inherits Window {
         }
     }
 
-    CheckBox {
+    CheckBoxBase {
         x: 20px;
         y: 90px;
         width: 240px;

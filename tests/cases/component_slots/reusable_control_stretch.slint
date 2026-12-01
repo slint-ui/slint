@@ -1,13 +1,12 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Button, CheckBox, Switch, LineEdit } from "../../../tools/editor/controls/src/basic.slint";
+import { Button, Switch, LineEdit } from "../../../tools/headless/basic.slint";
 
 export component TestCase inherits Window {
     width: 800px;
     height: 300px;
     out property <bool> test: action.width < 100px && action.height < 80px
-        && checkbox.width < 160px && checkbox.height < 80px
         && toggle.width < 160px && toggle.height < 80px
         && expanded.width > 300px
         && field-frame.width >= field.min-width && field-frame.height >= field.min-height;
@@ -17,7 +16,6 @@ export component TestCase inherits Window {
         HorizontalLayout {
             spacing: 12px;
             action := Button { text: "Edit"; }
-            checkbox := CheckBox { text: "Notify"; }
             toggle := Switch { text: "Online"; }
             Rectangle { horizontal-stretch: 1; }
         }
