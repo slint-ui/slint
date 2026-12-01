@@ -51,13 +51,24 @@ component ToolbarButton inherits ButtonBase {
 component ConsoleRow inherits Rectangle {
     in property <DebuggerConsoleRow> data;
     in property <length> level-width;
+    callback clicked(toggle: bool, extend: bool);
 
     min-height: Style.tree.row.height;
-    background: touch.has-hover ? Style.tree.row.hover-background : transparent;
+    background: root.data.selected ? Style.tree.row.selected-background
+        : touch.has-hover ? Style.tree.row.hover-background
+        : transparent;
     accessible-role: list-item;
     accessible-label: "\{level.text} \{root.data.location} \{root.data.entry.message}";
+    accessible-item-selectable: true;
+    accessible-item-selected: root.data.selected;
 
-    touch := TouchArea { }
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.clicked(event.modifiers.control, event.modifiers.shift);
+            }
+        }
+    }
 
     HorizontalLayout {
         padding-left: Metrics.space-medium;
@@ -156,6 +167,12 @@ export component Console inherits VerticalLayout {
             toggled => { DebuggerConsoleApi.auto-clear-changed(); }
         }
 
+        ToolbarButton {
+            y: (parent.height - self.height) / 2;
+            text: @tr("Copy");
+            clicked => { DebuggerConsoleApi.copy-selection(); }
+        }
+
         InspectorIconButton {
             y: (parent.height - self.height) / 2;
             icon: Icons.trash;
@@ -170,7 +187,7 @@ export component Console inherits VerticalLayout {
         background: Colors.border;
     }
 
-    output := Rectangle {
+    rows := FocusScope {
         vertical-stretch: 1;
 
         property <length> level-width: max(error.preferred-width, warning.preferred-width,
@@ -180,6 +197,11 @@ export component Console inherits VerticalLayout {
         info := LevelLabel { level: DiagnosticLevel.Info; visible: false; }
         note := LevelLabel { level: DiagnosticLevel.Note; visible: false; }
         debug := LevelLabel { level: DiagnosticLevel.Debug; visible: false; }
+
+        KeyBinding {
+            keys: @keys(Control + C);
+            activated => { DebuggerConsoleApi.copy-selection(); }
+        }
 
         if DebuggerConsoleApi.rows.length == 0: Text {
             text: @tr("No output.");
@@ -208,9 +230,13 @@ export component Console inherits VerticalLayout {
                 self.follow-new-rows = self.content-y <= self.bottom + 1px;
             }
 
-            for row in DebuggerConsoleApi.rows: ConsoleRow {
+            for row[index] in DebuggerConsoleApi.rows: ConsoleRow {
                 data: row;
-                level-width: output.level-width;
+                level-width: rows.level-width;
+                clicked(toggle, extend) => {
+                    rows.focus();
+                    DebuggerConsoleApi.row-clicked(index, toggle, extend);
+                }
             }
         }
     }

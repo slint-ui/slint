@@ -25,6 +25,7 @@ pub struct ConsolePane {
     log: VecDeque<Rc<Entry>>,
     filter: Filter,
     rows: Rc<ConsoleRows>,
+    selection_anchor: Option<usize>,
     /// Locations are shown relative to this directory.
     project_root: fn() -> Option<PathBuf>,
 }
@@ -37,6 +38,7 @@ impl ConsolePane {
             log: VecDeque::new(),
             filter: Filter::default(),
             rows: Default::default(),
+            selection_anchor: None,
             project_root,
         }
     }
@@ -80,6 +82,7 @@ impl ConsolePane {
                 })
             })
             .collect();
+        self.selection_anchor = None;
         self.rows.set_diagnostics(self.filter.shown(&self.diagnostics).collect());
     }
 
@@ -87,7 +90,10 @@ impl ConsolePane {
         let dropped = self.console.push_debug_message(location, message);
         let shown_dropped =
             self.log.drain(..dropped).filter(|entry| self.filter.matches(entry)).count();
-        self.rows.drop_log_front(shown_dropped);
+        if shown_dropped > 0 {
+            self.selection_anchor = None;
+            self.rows.drop_log_front(shown_dropped);
+        }
         let Some(newest) = self.console.debug_messages().back() else { return };
         let entry = Rc::new(Entry::debug_message(
             newest.location.as_ref(),
@@ -95,7 +101,7 @@ impl ConsolePane {
             (self.project_root)().as_deref(),
         ));
         if self.filter.matches(&entry) {
-            self.rows.push_log(entry.clone());
+            self.rows.push_log(ShownRow::new(entry.clone()));
         }
         self.log.push_back(entry);
     }
@@ -112,10 +118,45 @@ impl ConsolePane {
     fn clear(&mut self) {
         self.console.clear_debug_messages();
         self.log.clear();
+        self.selection_anchor = None;
         self.rows.set_log(VecDeque::new());
     }
 
+    /// `toggle` adds or removes the row from the selection,
+    /// and `extend` selects the rows from the last clicked one.
+    /// With both, the range is added to the selection.
+    fn row_clicked(&mut self, row: usize, toggle: bool, extend: bool) {
+        if row >= self.rows.row_count() {
+            return;
+        }
+        match self.selection_anchor.filter(|_| extend) {
+            Some(anchor) => {
+                let range = anchor.min(row)..=anchor.max(row);
+                self.rows.select(|index, selected| (toggle && selected) || range.contains(&index));
+            }
+            None if toggle => {
+                self.rows.select(|index, selected| selected != (index == row));
+                self.selection_anchor = Some(row);
+            }
+            None => {
+                self.rows.select(|index, _| index == row);
+                self.selection_anchor = Some(row);
+            }
+        }
+    }
+
+    fn selection_text(&self) -> String {
+        let project_root = (self.project_root)();
+        self.rows
+            .iter()
+            .filter(|row| row.selected)
+            .map(|row| diagnostics::format_diagnostic(&row.entry, project_root.as_deref()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     fn update_rows(&mut self) {
+        self.selection_anchor = None;
         self.rows.set_diagnostics(self.filter.shown(&self.diagnostics).collect());
         self.rows.set_log(self.filter.shown(&self.log).collect());
     }
@@ -150,6 +191,22 @@ pub fn attach(pane: &Rc<RefCell<ConsolePane>>, ui: &DebuggerUi) {
     api.on_clear(move || {
         if let Some(pane) = weak_pane.upgrade() {
             pane.borrow_mut().clear();
+        }
+    });
+
+    let weak_pane = Rc::downgrade(pane);
+    api.on_row_clicked(move |row, toggle, extend| {
+        if let (Some(pane), Ok(row)) = (weak_pane.upgrade(), usize::try_from(row)) {
+            pane.borrow_mut().row_clicked(row, toggle, extend);
+        }
+    });
+
+    let weak_pane = Rc::downgrade(pane);
+    api.on_copy_selection(move || {
+        let Some(pane) = weak_pane.upgrade() else { return };
+        let text = pane.borrow().selection_text();
+        if !text.is_empty() {
+            diagnostics::set_clipboard_text(&text, "console output");
         }
     });
 }
@@ -263,34 +320,48 @@ impl Filter {
     fn shown<'a>(
         &'a self,
         entries: impl IntoIterator<Item = &'a Rc<Entry>, IntoIter: 'a>,
-    ) -> impl Iterator<Item = Rc<Entry>> + 'a {
-        entries.into_iter().filter(|entry| self.matches(entry)).cloned()
+    ) -> impl Iterator<Item = ShownRow> + 'a {
+        entries
+            .into_iter()
+            .filter(|entry| self.matches(entry))
+            .map(|entry| ShownRow::new(entry.clone()))
+    }
+}
+
+struct ShownRow {
+    entry: Rc<Entry>,
+    selected: bool,
+}
+
+impl ShownRow {
+    fn new(entry: Rc<Entry>) -> Self {
+        Self { entry, selected: false }
     }
 }
 
 /// The rows that pass the filter: the diagnostics, then the `debug()` output.
 #[derive(Default)]
 struct ConsoleRows {
-    diagnostics: RefCell<Vec<Rc<Entry>>>,
-    log: RefCell<VecDeque<Rc<Entry>>>,
+    diagnostics: RefCell<Vec<ShownRow>>,
+    log: RefCell<VecDeque<ShownRow>>,
     notify: ModelNotify,
 }
 
 impl ConsoleRows {
-    fn set_diagnostics(&self, rows: Vec<Rc<Entry>>) {
+    fn set_diagnostics(&self, rows: Vec<ShownRow>) {
         let old = self.diagnostics.replace(rows);
         self.notify.row_removed(0, old.len());
         self.notify.row_added(0, self.diagnostics.borrow().len());
     }
 
-    fn set_log(&self, rows: VecDeque<Rc<Entry>>) {
+    fn set_log(&self, rows: VecDeque<ShownRow>) {
         let start = self.diagnostics.borrow().len();
         let old = self.log.replace(rows);
         self.notify.row_removed(start, old.len());
         self.notify.row_added(start, self.log.borrow().len());
     }
 
-    fn push_log(&self, row: Rc<Entry>) {
+    fn push_log(&self, row: ShownRow) {
         self.log.borrow_mut().push_back(row);
         self.notify.row_added(self.row_count() - 1, 1);
     }
@@ -299,6 +370,26 @@ impl ConsoleRows {
         if count > 0 {
             self.log.borrow_mut().drain(..count);
             self.notify.row_removed(self.diagnostics.borrow().len(), count);
+        }
+    }
+
+    /// Selects each row for which `selected(index, currently_selected)` is true.
+    fn select(&self, selected: impl Fn(usize, bool) -> bool) {
+        let mut changed = Vec::new();
+        {
+            let mut diagnostics = self.diagnostics.borrow_mut();
+            let mut log = self.log.borrow_mut();
+            for (index, row) in diagnostics.iter_mut().chain(log.iter_mut()).enumerate() {
+                let new = selected(index, row.selected);
+                if row.selected != new {
+                    row.selected = new;
+                    changed.push(index);
+                }
+            }
+        }
+        // Views read the changed rows back while they're notified.
+        for index in changed {
+            self.notify.row_changed(index);
         }
     }
 }
@@ -313,13 +404,14 @@ impl Model for ConsoleRows {
     fn row_data(&self, row: usize) -> Option<Self::Data> {
         let diagnostics = self.diagnostics.borrow();
         let log = self.log.borrow();
-        let entry = match row.checked_sub(diagnostics.len()) {
+        let shown = match row.checked_sub(diagnostics.len()) {
             None => diagnostics.get(row),
             Some(row) => log.get(row),
         }?;
         Some(DebuggerConsoleRow {
-            entry: entry.diagnostic.clone(),
-            location: entry.location.clone(),
+            entry: shown.entry.diagnostic.clone(),
+            location: shown.entry.location.clone(),
+            selected: shown.selected,
         })
     }
 
@@ -391,6 +483,10 @@ mod tests {
 
     fn messages(pane: &ConsolePane) -> Vec<String> {
         pane.rows.iter().map(|row| row.entry.message.to_string()).collect()
+    }
+
+    fn selected(pane: &ConsolePane) -> Vec<usize> {
+        pane.rows.iter().enumerate().filter(|(_, row)| row.selected).map(|(i, _)| i).collect()
     }
 
     fn pane() -> ConsolePane {
@@ -530,5 +626,60 @@ mod tests {
         let messages = messages(&pane);
         assert_eq!(messages.len(), Console::MAX_DEBUG_MESSAGES / 2 - 1);
         assert_eq!(messages.first().map(String::as_str), Some("even 2"));
+    }
+
+    #[test]
+    fn clicks_select_toggle_and_extend() {
+        let mut pane = pane();
+        pane.row_clicked(1, false, false);
+        assert_eq!(selected(&pane), [1]);
+        pane.row_clicked(3, false, true);
+        assert_eq!(selected(&pane), [1, 2, 3]);
+        pane.row_clicked(2, true, false);
+        assert_eq!(selected(&pane), [1, 3]);
+        pane.row_clicked(0, false, true);
+        assert_eq!(selected(&pane), [0, 1, 2]);
+        pane.row_clicked(3, false, false);
+        assert_eq!(selected(&pane), [3]);
+        pane.row_clicked(4, false, false);
+        assert_eq!(selected(&pane), [3]);
+        pane.row_clicked(0, true, false);
+        pane.row_clicked(1, true, true);
+        assert_eq!(selected(&pane), [0, 1, 3]);
+    }
+
+    #[test]
+    fn shown_rows_survive_clicks_and_output() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = DebuggerUi::new().unwrap();
+        let pane = Rc::new(RefCell::new(pane()));
+        attach(&pane, &ui);
+        ui.show().unwrap();
+        let shown =
+            i_slint_backend_testing::ElementHandle::find_by_element_type_name(&ui, "ConsoleRow")
+                .count();
+        assert_eq!(shown, 4);
+
+        ui.global::<DebuggerConsoleApi>().invoke_row_clicked(1, false, false);
+        assert_eq!(selected(&pane.borrow()), [1]);
+
+        pane.borrow_mut().push_debug_message(None, "later".into());
+        pane.borrow_mut().set_diagnostics(url("a.slint"), Vec::new());
+        ui.global::<DebuggerConsoleApi>().invoke_clear();
+        pane.borrow_mut().reloaded();
+        assert!(messages(&pane.borrow()).is_empty());
+    }
+
+    #[test]
+    fn the_selection_is_copied_in_row_order() {
+        let mut pane = pane();
+        assert_eq!(pane.selection_text(), "");
+        pane.row_clicked(3, false, false);
+        pane.row_clicked(0, true, false);
+        pane.row_clicked(2, true, false);
+        assert_eq!(
+            pane.selection_text(),
+            "a.slint:3:5: error: broken\na.slint:7:9: debug: Hello\ndebug: World"
+        );
     }
 }
