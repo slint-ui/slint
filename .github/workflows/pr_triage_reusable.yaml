@@ -274,6 +274,10 @@ jobs:
             }
             tail.push('', '<sub>Claude also set the labels and requested the reviewers. Change them if they\'re wrong.</sub>');
 
+            if (result.merge_method === 'squash' || result.merge_method === 'rebase') {
+              tail.push('', `Auto-merge method: ${result.merge_method}`);
+            }
+
             // GitHub rejects the whole review when one comment points at a
             // line outside the diff. Those comments, and all of them when the
             // PR moved on since Claude read it, go into the body instead.
