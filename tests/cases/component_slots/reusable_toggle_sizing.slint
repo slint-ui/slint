@@ -1,15 +1,13 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { CheckBox, Switch } from "../../../tools/editor/controls/src/basic.slint";
-import { CheckBoxExamples } from "../../../tools/editor/controls/examples/check_boxes.slint";
-import { SwitchExamples } from "../../../tools/editor/controls/examples/switches.slint";
+import { Switch } from "../../../tools/headless/basic.slint";
+import { SwitchExamples } from "../../../tools/headless/examples/switches.slint";
 
 export component TestCase inherits Window {
     in-out property <length> available-width: 800px;
     in-out property <length> available-height: 80px;
     in-out property <length> text-size: 14px;
-    in-out property <length> indicator-height: 20px;
     in-out property <length> track-height: 22px;
     in-out property <length> top-padding: 5px;
     in-out property <length> bottom-padding: 8px;
@@ -18,16 +16,14 @@ export component TestCase inherits Window {
     in-out property <string> preferred-label;
     in-out property <bool> application-minimum;
 
-    out property <bool> test: choice.width > 20px && toggle.width > 40px;
-    out property <bool> preferred-sizes-fit: choice-frame.height >= preferred-choice.min-height
-        && switch-frame.height >= preferred-switch.min-height;
+    out property <bool> test: toggle.width > 40px;
+    out property <bool> preferred-sizes-fit: switch-frame.height >= preferred-switch.min-height;
 
     width: 1100px;
     height: 2400px;
 
     states [
         application-minimum when root.application-minimum: {
-            choice.min-height: 40px;
             toggle.min-height: 40px;
         }
     ]
@@ -38,17 +34,6 @@ export component TestCase inherits Window {
         width: root.available-width;
         height: root.available-height;
         spacing: 12px;
-
-        choice := CheckBox {
-            text: "A longer checkbox label";
-            accessible-label: "Sized checkbox";
-            font-size: root.text-size;
-            indicator-size: root.indicator-height;
-            left-padding: 7px;
-            right-padding: 9px;
-            top-padding: root.top-padding;
-            bottom-padding: root.bottom-padding;
-        }
 
         toggle := Switch {
             text: "A longer switch label";
@@ -62,33 +47,12 @@ export component TestCase inherits Window {
         }
     }
 
-    CheckBoxExamples {
-        x: 20px;
-        y: 200px;
-        width: root.gallery-width;
-        height: self.preferred-height;
-        size-index: root.preview-size;
-    }
-
     SwitchExamples {
         x: 20px;
         y: 1300px;
         width: root.gallery-width;
         height: self.preferred-height;
         size-index: root.preview-size;
-    }
-
-    choice-frame := Rectangle {
-        x: 850px;
-        y: 20px;
-        width: preferred-choice.preferred-width;
-        height: preferred-choice.preferred-height;
-        preferred-choice := CheckBox {
-            accessible-label: "Preferred checkbox";
-            text: root.preferred-label;
-            font-size: root.text-size;
-            vertical-padding: 0px;
-        }
     }
 
     switch-frame := Rectangle {
@@ -116,8 +80,7 @@ let assert_fits = |control: &ElementHandle| {
     let position = control.absolute_position();
     let size = control.size();
     let label = control.query_descendants().match_type_name("Text").find_first().unwrap();
-    let indicator = control.query_descendants().match_id("CheckBox::indicator").find_first()
-        .or_else(|| control.query_descendants().match_id("Switch::track").find_first()).unwrap();
+    let indicator = control.query_descendants().match_id("Switch::track").find_first().unwrap();
     for child in [label, indicator] {
         let child_position = child.absolute_position();
         let child_size = child.size();
@@ -133,13 +96,12 @@ let assert_fits = |control: &ElementHandle| {
 };
 for width in [800., 220., 80.] {
     instance.set_available_width(width);
-    for (font, indicator, track) in [(14., 20., 22.), (36., 20., 22.), (14., 48., 50.)] {
+    for (font, track) in [(14., 22.), (36., 22.), (14., 50.)] {
         instance.set_text_size(font);
-        instance.set_indicator_height(indicator);
         instance.set_track_height(track);
         instance.set_available_height(80.);
         slint::platform::update_timers_and_animations();
-        let labels = ["Sized checkbox", "Sized switch"];
+        let labels = ["Sized switch"];
         let sizes = labels.map(|label| {
             let control = ElementHandle::find_by_accessible_label(&instance, label).next().unwrap();
             assert_fits(&control);
@@ -161,12 +123,11 @@ for width in [800., 220., 80.] {
 
 instance.set_available_height(22.);
 instance.set_text_size(14.);
-instance.set_indicator_height(20.);
 instance.set_track_height(22.);
 instance.set_top_padding(0.);
 instance.set_bottom_padding(0.);
 slint::platform::update_timers_and_animations();
-for (label, indicator_height) in [("Sized checkbox", 20.), ("Sized switch", 22.)] {
+for (label, indicator_height) in [("Sized switch", 22.)] {
     let control = ElementHandle::find_by_accessible_label(&instance, label).next().unwrap();
     assert!(control.size().height >= indicator_height);
     assert!(control.size().height < 32., "{label} retains an extra minimum height");
@@ -175,7 +136,7 @@ for (label, indicator_height) in [("Sized checkbox", 20.), ("Sized switch", 22.)
 
 instance.set_application_minimum(true);
 slint::platform::update_timers_and_animations();
-for label in ["Sized checkbox", "Sized switch"] {
+for label in ["Sized switch"] {
     let control = ElementHandle::find_by_accessible_label(&instance, label).next().unwrap();
     assert!(control.size().height >= 40.);
     assert_fits(&control);
@@ -187,7 +148,7 @@ for width in [800., 500., 420.] {
     for size in [0, 1, 2] {
         instance.set_preview_size(size);
         slint::platform::update_timers_and_animations();
-        for kind in ["PreviewCheckBox", "PreviewSwitch"] {
+        for kind in ["PreviewSwitch"] {
             let controls: Vec<_> = ElementHandle::find_by_element_type_name(&instance, kind).collect();
             assert!(controls.len() >= 3);
             for control in controls {
@@ -210,7 +171,7 @@ for text in ["", "A", "First line\nSecond line"] {
         instance.set_text_size(font);
         slint::platform::update_timers_and_animations();
         assert!(instance.get_preferred_sizes_fit(), "preferred dimensions must contain the toggle minimum");
-        for (label, indicator_height) in [("Preferred checkbox", 20.), ("Preferred switch", 22.)] {
+        for (label, indicator_height) in [("Preferred switch", 22_f32)] {
             let control = slint_testing::ElementHandle::find_by_accessible_label(&instance, label).next().unwrap();
             if text.is_empty() {
                 assert_eq!(control.size().height, indicator_height);

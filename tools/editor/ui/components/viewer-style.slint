@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { Icons } from "../icons/index.slint";
-import { ButtonBase } from "../../controls/src/headless.slint";
 import { ViewerStyle, Style, Metrics } from "../style.slint";
 export { ViewerStyle }
 import { FloatingSurface } from "floating-surface.slint";
@@ -32,21 +31,6 @@ export component ViewerPopup inherits PopupWindow {
         width: Metrics.space-section; height: Metrics.space-regular;
         commands: "M 0 10 L 14 -4 L 28 10";
         fill: ViewerStyle.arrow; stroke: ViewerStyle.border; stroke-width: Metrics.border-width;
-    }
-}
-
-export component ViewerButton inherits ButtonBase {
-    slot body;
-    in property <bool> ghost;
-    height: Metrics.control-large;
-    background << Rectangle {
-        border-radius: Metrics.radius-medium;
-        border-width: !root.ghost || root.hovered || root.has-focus ? Metrics.border-width : 0px;
-        border-color: root.has-focus ? ViewerStyle.accent : ViewerStyle.field-border;
-        background: root.ghost ? transparent : root.hovered ? ViewerStyle.field-hover : ViewerStyle.field;
-    }
-    content << Rectangle {
-        body { }
     }
 }
 

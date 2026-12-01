@@ -34,7 +34,9 @@ def test_diagnostics_gallery_uses_preview_only_mock_data(
     state: str | None,
     description: str,
 ) -> None:
-    gallery = Path(__file__).resolve().parents[2] / "gallery" / "diagnostics.slint"
+    gallery = (
+        Path(__file__).resolve().parents[2] / "ui" / "gallery" / "diagnostics.slint"
+    )
     source = tmp_path / "Mock.slint"
     source.write_text(
         f'import {{ DiagnosticsGalleryWindow, DiagnosticMockScenario }} from "{gallery}";\n'
