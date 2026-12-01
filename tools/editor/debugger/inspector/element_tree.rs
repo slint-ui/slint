@@ -328,6 +328,18 @@ impl ElementTree {
         Changed { forgotten, to_fetch: self.restore(&children) }
     }
 
+    /// Forgets every element, and expands and selects them again when they reappear.
+    pub fn forget_elements(&self) {
+        let rows = 0..self.state.borrow().rows.len();
+        self.remove_rows(rows);
+        let mut state = self.state.borrow_mut();
+        *state = State {
+            expanded_paths: std::mem::take(&mut state.expanded_paths),
+            selected_path: state.selected_path.take(),
+            ..State::default()
+        };
+    }
+
     /// Forgets every element.
     pub fn clear(&self) {
         let rows = 0..self.state.borrow().rows.len();
