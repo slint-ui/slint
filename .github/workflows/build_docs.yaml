@@ -298,9 +298,10 @@ jobs:
                   path: |
                       docs/safety/dist-offline/
                       !docs/safety/dist-offline/*.zip
-            - name: Install Playwright browsers
+            - name: Install Playwright browsers on the host
+              if: inputs.container-image == ''
               working-directory: docs/astro
-              run: pnpm exec playwright install ${{ inputs.container-image == '' && '--with-deps' || '' }}
+              run: pnpm exec playwright install --with-deps
             - name: Run Playwright tests
               working-directory: docs/astro
               # Firefox requires HOME to belong to the user running the browser.
