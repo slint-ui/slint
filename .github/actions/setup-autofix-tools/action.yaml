@@ -11,4 +11,4 @@ runs:
       with:
         version: 2026.11.1
         log_level: debug
-        cache_save: ${{ github.ref == 'refs/heads/master' }}
+        cache_save: ${{ github.ref == 'refs/heads/nigel/scheduled-docs-mise-cache-probe' }}
