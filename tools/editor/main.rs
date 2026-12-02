@@ -659,8 +659,7 @@ async fn handle_preview_message(
             tracing::debug!("Ignoring message from preview: {message:?}");
         }
         SendWorkspaceEdit { label, edit } => {
-            let applied = handle_workspace_edit(session, label.as_deref(), edit).await;
-            preview::workspace_edit_finished(edit.clone(), applied);
+            handle_workspace_edit(session, label.as_deref(), edit).await;
         }
     }
 }
@@ -763,6 +762,81 @@ async fn handle_workspace_edit(
     session: &mut editor_preview::EditorSession,
     label: Option<&str>,
     edit: &lsp_types::WorkspaceEdit,
+) {
+    if let Some(lsp_types::DocumentChanges::Operations(operations)) = &edit.document_changes {
+        if let Err(error) = apply_file_operations(session, operations).await {
+            tracing::error!("Failed to apply workspace edit: {error}");
+        }
+    } else {
+        let applied = apply_text_edits(session, label, edit).await;
+        preview::workspace_edit_finished(edit.clone(), applied);
+    }
+}
+
+async fn apply_file_operations(
+    session: &mut editor_preview::EditorSession,
+    operations: &[lsp_types::DocumentChangeOperation],
+) -> std::result::Result<(), String> {
+    use lsp_types::{DocumentChangeOperation::Op, ResourceOp};
+
+    let root = session
+        .primary_preview()
+        .project_root()
+        .and_then(SourcePath::as_native_path)
+        .ok_or_else(|| tr::tr!("No project available"))?
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    let project_path = |uri: &Url| {
+        let path = uri.to_file_path().map_err(|_| tr::tr!("Expected a local file"))?;
+        if !path
+            .parent()
+            .and_then(|parent| parent.canonicalize().ok())
+            .is_some_and(|parent| parent.starts_with(&root))
+        {
+            return Err(tr::tr!("File is outside the project"));
+        }
+        Ok(path)
+    };
+    for operation in operations {
+        let Op(ResourceOp::Rename(rename)) = operation else {
+            return Err(format!("Unsupported workspace edit operation: {operation:?}"));
+        };
+        let source = &rename.old_uri;
+        let target = &rename.new_uri;
+        rename_file(&project_path(source)?, &project_path(target)?)?;
+        if source == target {
+            continue;
+        }
+        if let Some(mut component) = session.primary_preview().component().cloned()
+            && &component.url == source
+        {
+            component.url = target.clone();
+            open_preview(session, PRIMARY_PREVIEW_INDEX, component, Some(SourcePath::new(&root)))
+                .await;
+        }
+    }
+    Ok(())
+}
+
+fn rename_file(path: &Path, target: &Path) -> std::result::Result<(), String> {
+    if !std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file()) {
+        return Err(tr::tr!("Expected a regular file"));
+    }
+    if path == target {
+        return Ok(());
+    }
+    match std::fs::symlink_metadata(target) {
+        Ok(_) => return Err(tr::tr!("A file with that name already exists")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.to_string()),
+    }
+    std::fs::rename(path, target).map_err(|error| tr::tr!("Could not rename file: {}", error))
+}
+
+async fn apply_text_edits(
+    session: &mut editor_preview::EditorSession,
+    label: Option<&str>,
+    edit: &lsp_types::WorkspaceEdit,
 ) -> bool {
     let urls = editor_preview::editing::text_edit::EditIterator::new(edit)
         .map(|(document, _)| document.uri)
@@ -847,6 +921,43 @@ mod tests {
     use super::*;
     use i_slint_compiler::poll_ready;
     use std::collections::{HashMap, HashSet};
+
+    use std::fs;
+
+    #[test]
+    fn rename_file_does_not_replace_existing_file() {
+        let tree = tempfile::tempdir().unwrap();
+        let source = tree.path().join("source.slint");
+        let target = tree.path().join("target.slint");
+        fs::write(&target, "keep").unwrap();
+        fs::write(&source, "").unwrap();
+
+        assert_eq!(
+            rename_file(&source, &target).unwrap_err(),
+            "A file with that name already exists"
+        );
+        assert!(source.exists());
+        assert_eq!(fs::read_to_string(target).unwrap(), "keep");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rename_file_does_not_replace_dangling_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let tree = tempfile::tempdir().unwrap();
+        let source = tree.path().join("source.slint");
+        let target = tree.path().join("target.slint");
+        symlink("missing.slint", &target).unwrap();
+        fs::write(&source, "").unwrap();
+
+        assert_eq!(
+            rename_file(&source, &target).unwrap_err(),
+            "A file with that name already exists"
+        );
+        assert!(source.exists());
+        assert!(fs::symlink_metadata(target).unwrap().file_type().is_symlink());
+    }
 
     fn count_file_contents(messages: &[LspToPreviewMessage]) -> HashMap<Url, usize> {
         let mut counts = HashMap::new();
@@ -1205,7 +1316,7 @@ mod tests {
                     new_text: width.to_string(),
                 }],
             );
-            assert!(poll_ready(handle_workspace_edit(&mut session, None, &edit)));
+            assert!(poll_ready(apply_text_edits(&mut session, None, &edit)));
             assert!(session.document_cache.get_document(&url).is_none());
             assert_eq!(
                 std::fs::read_to_string(&path).unwrap(),
@@ -1218,7 +1329,7 @@ mod tests {
             None,
             vec![lsp_types::TextEdit { range: lsp_types::Range::default(), new_text: "{}".into() }],
         );
-        assert!(!poll_ready(handle_workspace_edit(&mut session, None, &edit)));
+        assert!(!poll_ready(apply_text_edits(&mut session, None, &edit)));
         assert!(!path.exists());
     }
 
@@ -1244,7 +1355,7 @@ mod tests {
             editor_preview::editing::create_text_document_edit(url, None, vec![edit.clone()]),
             editor_preview::editing::create_text_document_edit(missing, None, vec![edit]),
         ]);
-        assert!(!poll_ready(handle_workspace_edit(&mut session, Some("Resize"), &edit)));
+        assert!(!poll_ready(apply_text_edits(&mut session, Some("Resize"), &edit)));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
     }
 

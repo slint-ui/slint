@@ -111,6 +111,7 @@ def test_file_tree_renames_file_from_context_menu(
             lambda: target.is_file() and not source.exists(),
             message="renamed file exists and original is gone",
         ).to_equal(True)
+        expect(file_row(window, target)).to_be_selected()
         assert target.read_text() == expected
 
 
@@ -189,11 +190,11 @@ def test_file_tree_limits_rename_error_to_edited_row(
         row_height = file_row(window, source).size.height
 
         press_key(window, keys.Backspace)
-        press_keys(window, "Sibling")
+        press_keys(window, "bad/name")
         press_key(window, keys.Return)
 
-        expect(query(window, "A file with that name already exists")).to_be_visible()
-        message = element(window, "A file with that name already exists")
+        expect(query(window, "Enter a valid file name")).to_be_visible()
+        message = element(window, "Enter a valid file name")
         assert input.absolute_position.y == input_y
         assert file_row(window, source).size.height > row_height
         assert message.absolute_position.y >= input_y + input.size.height
