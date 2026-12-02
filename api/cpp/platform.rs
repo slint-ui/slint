@@ -718,6 +718,15 @@ mod software_renderer {
 
     #[cfg(feature = "experimental")]
     #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_prepared_textures_set_alloc(
+        prepared_textures: *mut c_void,
+        alloc: extern "C" fn(size: usize) -> *mut u8,
+    ) {
+        unsafe { (*(prepared_textures as *mut PreparedTextures)).set_alloc(alloc) }
+    }
+
+    #[cfg(feature = "experimental")]
+    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_prepared_textures_set_max_bytes(
         prepared_textures: *mut c_void,
         max_bytes: usize,

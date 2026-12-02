@@ -15,6 +15,9 @@ use i_slint_common::pre_rendered::unpremultiply;
 use i_slint_core::Color;
 use i_slint_core::graphics::SharedPixelBuffer;
 
+/// Returns `size` bytes that `free` releases.
+pub type Alloc = extern "C" fn(size: usize) -> *mut u8;
+
 /// Writes `color` into `pixel`, in the format that the function was picked for.
 type WritePixel = fn(&PremultipliedRgbaColor, &mut [u8]);
 
@@ -44,12 +47,13 @@ fn prepared_format(
     Some((format, write))
 }
 
-/// Prepares the image of `texture` as `format`, with `write`.
+/// Prepares the image of `texture` as `format`, with `write`, in memory from `alloc` if any.
 /// Returns `None` for textures that aren't embedded images, or that are tiled.
 fn prepare(
     texture: &DrawTextureArgs,
     format: TexturePixelFormat,
     write: WritePixel,
+    alloc: Option<Alloc>,
 ) -> Option<SharedBufferData> {
     let source = texture.data.as_static().filter(|_| texture.tiling.is_none())?;
     let (width, height) = (texture.dst_width, texture.dst_height);
@@ -69,8 +73,13 @@ fn prepare(
     let geometry = PhysicalRect::from_size(size);
     let (sampler, _) = Texture::from_target_texture(&sampled, &geometry)?;
     let bpp = format.bpp();
-    let mut buffer =
-        SharedPixelBuffer::<u8>::new_dma_reachable((width * bpp) as u32, height as u32);
+    let (line_bytes, lines) = ((width * bpp) as u32, height as u32);
+    let mut buffer = match alloc {
+        Some(alloc) => {
+            SharedPixelBuffer::<u8>::new_using(line_bytes, lines, |layout| alloc(layout.size()))
+        }
+        None => SharedPixelBuffer::new(line_bytes, lines),
+    };
     let mut row = vec![PremultipliedRgbaColor::default(); width];
     for (line, out) in buffer.make_mut_slice().chunks_exact_mut(width * bpp).enumerate() {
         row.fill(PremultipliedRgbaColor::default());
@@ -105,6 +114,7 @@ pub struct PreparedTextures {
     bytes: usize,
     max_bytes: usize,
     pixel_format: TexturePixelFormat,
+    alloc: Option<Alloc>,
     /// Counts the lookups, to tell which image was used last.
     clock: u64,
 }
@@ -116,6 +126,7 @@ impl Default for PreparedTextures {
             bytes: 0,
             max_bytes: 0,
             pixel_format: TexturePixelFormat::Rgba,
+            alloc: None,
             clock: 0,
         }
     }
@@ -150,6 +161,12 @@ impl PreparedTextures {
             self.textures.clear();
             self.bytes = 0;
         }
+    }
+
+    /// Sets where the next prepared images go, such as memory that a 2D accelerator can read.
+    /// Without it, they go to the global allocator.
+    pub fn set_alloc(&mut self, alloc: Alloc) {
+        self.alloc = Some(alloc);
     }
 
     /// Drops the image used longest ago, until `extra` more bytes fit.
@@ -196,7 +213,7 @@ impl PreparedTextures {
                 h = texture.dst_height
             )
             .entered();
-            let prepared = prepare(texture, format, write)?;
+            let prepared = prepare(texture, format, write, self.alloc)?;
             self.drop_until_fits(bytes);
             self.bytes += bytes;
             self.textures

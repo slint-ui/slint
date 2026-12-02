@@ -59,16 +59,16 @@ unsafe fn drop_inner<T>(inner: NonNull<SharedVectorInner<T>>) {
 
 /// Allocate the memory for the SharedVector with the given capacity. Return the inner with size and refcount set to 1
 fn alloc_with_capacity<T>(capacity: usize) -> NonNull<SharedVectorInner<T>> {
-    alloc_with_capacity_using(capacity, ::alloc::alloc::alloc)
+    alloc_with_capacity_using(capacity, |layout| unsafe { ::alloc::alloc::alloc(layout) })
 }
 
 /// Like `alloc_with_capacity`, with the block from `alloc`.
 /// The global allocator's `dealloc` must be able to free that block.
 fn alloc_with_capacity_using<T>(
     capacity: usize,
-    alloc: unsafe fn(core::alloc::Layout) -> *mut u8,
+    alloc: impl FnOnce(core::alloc::Layout) -> *mut u8,
 ) -> NonNull<SharedVectorInner<T>> {
-    let ptr = unsafe { alloc(compute_inner_layout::<T>(capacity)) };
+    let ptr = alloc(compute_inner_layout::<T>(capacity));
     assert!(!ptr.is_null(), "allocation of {capacity:?} bytes failed");
     unsafe {
         core::ptr::write(
@@ -209,7 +209,7 @@ impl<T: Clone> SharedVector<T> {
     pub(crate) fn from_elem_using(
         value: T,
         len: usize,
-        alloc: unsafe fn(core::alloc::Layout) -> *mut u8,
+        alloc: impl FnOnce(core::alloc::Layout) -> *mut u8,
     ) -> Self {
         let mut result = Self { inner: alloc_with_capacity_using::<T>(len, alloc) };
         result.extend(core::iter::repeat_n(value, len));
@@ -669,7 +669,7 @@ fn simple_test() {
 fn from_elem_using_test() {
     use core::sync::atomic::{AtomicUsize, Ordering};
     static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
-    unsafe fn counting_alloc(layout: core::alloc::Layout) -> *mut u8 {
+    fn counting_alloc(layout: core::alloc::Layout) -> *mut u8 {
         ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
         unsafe { alloc::alloc::alloc(layout) }
     }

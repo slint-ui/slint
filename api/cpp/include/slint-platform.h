@@ -655,6 +655,13 @@ public:
             cbindgen_private::slint_prepared_textures_set_pixel_format(inner, pixel_format);
         }
 
+        /// Sets where the next prepared images go, such as memory that a 2D accelerator can read.
+        /// \a alloc returns \a size bytes that `free` releases. Without it, they go to the heap.
+        void set_alloc(uint8_t *(*alloc)(uintptr_t size))
+        {
+            cbindgen_private::slint_prepared_textures_set_alloc(inner, alloc);
+        }
+
     private:
         friend class SoftwareRenderer;
         void *inner;
