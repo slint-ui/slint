@@ -388,7 +388,8 @@ void EspPlatform<PixelType>::run_event_loop()
     ] {
         SLINT_TRACE_REGISTER_CORE();
 #    ifdef SLINT_ESP_PPA
-        SoftwareRenderer::PreparedTextures prepared_textures(alloc_in_psram);
+        SoftwareRenderer::PreparedTextures prepared_textures(
+                std::in_place_type<slint::Bgra8Pixel>, 8 * 1024 * 1024, alloc_in_psram);
         if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
             ppa.emplace();
             if (!ppa->init()) {
@@ -411,7 +412,7 @@ void EspPlatform<PixelType>::run_event_loop()
                     if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
                         if (ppa) {
                             ppa->set_target(buffer, stride);
-                            return recorded->rasterize_into_buffer(&*ppa, prepared_textures);
+                            return recorded->rasterize_into_buffer(&*ppa, &prepared_textures);
                         }
                     }
 #    endif

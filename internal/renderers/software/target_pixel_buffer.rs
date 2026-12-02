@@ -88,15 +88,6 @@ pub struct DrawTextureArgs {
     pub tiling: Option<TilingInfo>,
 }
 
-impl TextureDataContainer {
-    pub(super) fn as_static(&self) -> Option<&TextureData<'static>> {
-        match self {
-            Self::Static(data) => Some(data),
-            _ => None,
-        }
-    }
-}
-
 impl DrawTextureArgs {
     /// Returns the source image data for this texture
     pub fn source(&self) -> TextureData<'_> {
@@ -144,6 +135,13 @@ impl DrawTextureArgs {
                         stride,
                         size,
                     ),
+                    #[cfg(feature = "image-pixel-format-bgra8")]
+                    SharedBufferData::SharedImage(SharedImageBuffer::BGRA8(b)) => TextureData::new(
+                        &b.as_bytes()[start * 4..end * 4],
+                        TexturePixelFormat::Bgra,
+                        stride * 4,
+                        size,
+                    ),
                     SharedBufferData::AlphaMap { data, .. } => TextureData::new(
                         &data.as_slice()[start..end],
                         TexturePixelFormat::AlphaMap,
@@ -155,12 +153,6 @@ impl DrawTextureArgs {
                         crate::scene::texture_pixels(&textures.data, texture, start..end),
                         texture.format,
                         stride * texture.format.bpp(),
-                        size,
-                    ),
-                    SharedBufferData::Pixels { buffer, format } => TextureData::new(
-                        &buffer.as_bytes()[start * format.bpp()..end * format.bpp()],
-                        *format,
-                        stride * format.bpp(),
                         size,
                     ),
                     SharedBufferData::SharedImage(_) => unreachable!(

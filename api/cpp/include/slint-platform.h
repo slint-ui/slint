@@ -8,6 +8,7 @@
 
 #include <cassert>
 #include <cstdint>
+#include <type_traits>
 #include <utility>
 #include <ranges>
 
@@ -633,30 +634,56 @@ public:
     class PreparedTextures
     {
     public:
-        PreparedTextures() : inner(cbindgen_private::slint_prepared_textures_new()) { }
-        /// Like the default constructor, with the prepared images in memory from \a alloc, such
-        /// as memory that a 2D accelerator can read. \a alloc returns \a size bytes that `free`
-        /// releases.
-        explicit PreparedTextures(uint8_t *(*alloc)(uintptr_t size))
-            : inner(cbindgen_private::slint_prepared_textures_new_from_alloc(alloc))
+        /// Creates a cache that prepares images as \a Pixel pixels.
+        /// The prepared images take at most \a max_bytes. When the next image doesn't fit, the
+        /// images used longest ago are dropped, and images larger than \a max_bytes aren't
+        /// prepared. With 0, no images are prepared.
+        ///
+        /// \a Pixel is Bgra8Pixel, which 2D accelerators such as the ESP32-P4's PPA read, and
+        /// needs `SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8=ON`.
+        template<typename Pixel>
+        PreparedTextures(std::in_place_type_t<Pixel>, std::size_t max_bytes)
         {
+#        if defined(SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8)
+            if constexpr (std::is_same_v<Pixel, Bgra8Pixel>) {
+                inner = cbindgen_private::slint_prepared_textures_new_bgra8(max_bytes);
+                return;
+            }
+#        endif
+            static_assert(std::is_same_v<Pixel, Bgra8Pixel> && is_bgra8_enabled,
+                          "Unsupported pixel type");
+        }
+        /// Like the constructor above, with the prepared images in memory from \a alloc, such as
+        /// memory that a 2D accelerator can read. \a alloc returns \a size bytes that `free`
+        /// releases.
+        template<typename Pixel>
+        PreparedTextures(std::in_place_type_t<Pixel>, std::size_t max_bytes,
+                         uint8_t *(*alloc)(uintptr_t size))
+        {
+#        if defined(SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8)
+            if constexpr (std::is_same_v<Pixel, Bgra8Pixel>) {
+                inner = cbindgen_private::slint_prepared_textures_new_from_alloc_bgra8(max_bytes,
+                                                                                       alloc);
+                return;
+            }
+#        endif
+            static_assert(std::is_same_v<Pixel, Bgra8Pixel> && is_bgra8_enabled,
+                          "Unsupported pixel type");
         }
         PreparedTextures(const PreparedTextures &) = delete;
         PreparedTextures &operator=(const PreparedTextures &) = delete;
         ~PreparedTextures() { cbindgen_private::slint_prepared_textures_drop(inner); }
 
-        /// Sets how many bytes the prepared images may take. The default is 0, which prepares
-        /// no images.
-        /// When the next image doesn't fit, the images used longest ago are dropped.
-        /// Images larger than this aren't prepared.
-        void set_max_bytes(std::size_t max_bytes)
-        {
-            cbindgen_private::slint_prepared_textures_set_max_bytes(inner, max_bytes);
-        }
-
     private:
         friend class SoftwareRenderer;
-        void *inner;
+
+#        if defined(SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8)
+        static constexpr bool is_bgra8_enabled = true;
+#        else
+        static constexpr bool is_bgra8_enabled = false;
+#        endif
+
+        void *inner = nullptr;
     };
 
     /// Abstract base class for a target pixel buffer where certain drawing operations can be
@@ -822,32 +849,32 @@ public:
 
 #    ifdef SLINT_FEATURE_EXPERIMENTAL
     /// Renders into the given TargetPixelBuffer.
-    /// Images prepared for the buffer go into \a prepared_textures.
+    /// Images prepared for the buffer go into \a prepared_textures, if it isn't null.
     ///
     /// **Note**: This class is still experimental - its API is subject to changes and not
     /// stabilized yet. To use the class, you must enable the `SLINT_FEATURE_EXPERIMENTAL=ON` CMake
     /// option.
     PhysicalRegion render(TargetPixelBuffer<Rgb8Pixel> *buffer,
-                          PreparedTextures &prepared_textures) const
+                          PreparedTextures *prepared_textures = nullptr) const
     {
         auto wrapper = buffer->wrap();
         auto r = cbindgen_private::slint_software_renderer_render_accel_rgb8(
-                inner, &wrapper, prepared_textures.inner);
+                inner, &wrapper, prepared_textures ? prepared_textures->inner : nullptr);
         return PhysicalRegion { r };
     }
 
     /// Renders into the given TargetPixelBuffer.
-    /// Images prepared for the buffer go into \a prepared_textures.
+    /// Images prepared for the buffer go into \a prepared_textures, if it isn't null.
     ///
     /// **Note**: This class is still experimental - its API is subject to changes and not
     /// stabilized yet. To use the class, you must enable the `SLINT_FEATURE_EXPERIMENTAL=ON` CMake
     /// option.
     PhysicalRegion render(TargetPixelBuffer<Rgb565Pixel> *buffer,
-                          PreparedTextures &prepared_textures) const
+                          PreparedTextures *prepared_textures = nullptr) const
     {
         auto wrapper = buffer->wrap();
         auto r = cbindgen_private::slint_software_renderer_render_accel_rgb565(
-                inner, &wrapper, prepared_textures.inner);
+                inner, &wrapper, prepared_textures ? prepared_textures->inner : nullptr);
         return PhysicalRegion { r };
     }
 
@@ -903,26 +930,28 @@ public:
         }
 
         /// Rasterizes the frame into \a buffer, like SoftwareRenderer::render() renders into a
-        /// TargetPixelBuffer. Images prepared for the buffer go into \a prepared_textures.
+        /// TargetPixelBuffer. Images prepared for the buffer go into \a prepared_textures, if it
+        /// isn't null.
         PhysicalRegion rasterize_into_buffer(TargetPixelBuffer<Rgb8Pixel> *buffer,
-                                             PreparedTextures &prepared_textures) const
+                                             PreparedTextures *prepared_textures = nullptr) const
         {
             auto wrapper = buffer->wrap();
             return PhysicalRegion {
                 cbindgen_private::slint_recorded_raster_commands_rasterize_accel_rgb8(
-                        inner, &wrapper, prepared_textures.inner)
+                        inner, &wrapper, prepared_textures ? prepared_textures->inner : nullptr)
             };
         }
 
         /// Rasterizes the frame into \a buffer, like SoftwareRenderer::render() renders into a
-        /// TargetPixelBuffer. Images prepared for the buffer go into \a prepared_textures.
+        /// TargetPixelBuffer. Images prepared for the buffer go into \a prepared_textures, if it
+        /// isn't null.
         PhysicalRegion rasterize_into_buffer(TargetPixelBuffer<Rgb565Pixel> *buffer,
-                                             PreparedTextures &prepared_textures) const
+                                             PreparedTextures *prepared_textures = nullptr) const
         {
             auto wrapper = buffer->wrap();
             return PhysicalRegion {
                 cbindgen_private::slint_recorded_raster_commands_rasterize_accel_rgb565(
-                        inner, &wrapper, prepared_textures.inner)
+                        inner, &wrapper, prepared_textures ? prepared_textures->inner : nullptr)
             };
         }
 

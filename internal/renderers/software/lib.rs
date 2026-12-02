@@ -548,7 +548,7 @@ impl SoftwareRenderer {
     fn render_buffer_impl(
         &self,
         buffer: &mut impl target_pixel_buffer::TargetPixelBuffer,
-        prepared_textures: &mut PreparedTextures,
+        prepared_textures: Option<&mut PreparedTextures>,
     ) -> PhysicalRegion {
         let pixels_per_line = buffer.line_slice(0).len();
         let num_lines = buffer.num_lines();
@@ -1929,7 +1929,7 @@ struct BufferRasterizer<'a, TargetPixelBuffer> {
     scale_factor: ScaleFactor,
     /// Reused by every command, so drawing doesn't allocate.
     clips: Vec<ShapeClip>,
-    prepared_textures: &'a mut PreparedTextures,
+    prepared_textures: Option<&'a mut PreparedTextures>,
 }
 
 impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
@@ -2155,7 +2155,8 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
             geometry.intersection(&clip.cast()).map_or_else(Default::default, |r| r.cast())
         }) && {
             let region = self.dirty_region.intersection(&clip);
-            let prepared = self.prepared_textures.get(texture);
+            let prepared =
+                self.prepared_textures.as_mut().and_then(|textures| textures.get(texture));
             #[cfg(feature = "tracing")]
             let _span =
                 tracing::info_span!("texture_hook", prepared = prepared.is_some() as u8).entered();
@@ -2288,17 +2289,17 @@ impl RecordedRasterCommands {
             self.pixels_per_line,
         );
         let mut buffer = TargetPixelSlice { data: buffer, pixel_stride: self.pixels_per_line };
-        self.rasterize_into_buffer(&mut buffer, &mut PreparedTextures::new())
+        self.rasterize_into_buffer(&mut buffer, None)
     }
 
     /// Rasterizes the frame into `buffer`, like [`SoftwareRenderer::render_into_buffer`] renders it.
-    /// Textures prepared for the buffer go into `prepared_textures`.
+    /// Textures prepared for the buffer go into `prepared_textures`, if any.
     /// Pass the same one with every frame, from the thread that rasterizes.
     #[cfg_attr(feature = "tracing", tracing::instrument(name = "render_recorded", skip_all))]
     pub fn rasterize_into_buffer(
         &self,
         buffer: &mut impl target_pixel_buffer::TargetPixelBuffer,
-        prepared_textures: &mut PreparedTextures,
+        prepared_textures: Option<&mut PreparedTextures>,
     ) -> PhysicalRegion {
         let mut rasterizer = BufferRasterizer {
             buffer,
@@ -4073,7 +4074,7 @@ fn render_region(
         dirty_region: PhysicalRegion { rectangles, count: region.len() },
         scale_factor,
         clips: Vec::new(),
-        prepared_textures: &mut PreparedTextures::new(),
+        prepared_textures: None,
     };
     draw(&mut raster_commands);
     data

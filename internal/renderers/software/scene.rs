@@ -544,11 +544,12 @@ pub enum SharedBufferData {
         textures: alloc::sync::Arc<StaticTextures<OwnedStorage>>,
         texture: StaticTexture,
     },
-    /// Pixels in `format`, with `format.bpp()` bytes in `buffer` for each.
-    Pixels {
-        buffer: i_slint_core::graphics::SharedPixelBuffer<u8>,
-        format: TexturePixelFormat,
-    },
+}
+
+impl From<SharedImageBuffer> for SharedBufferData {
+    fn from(image: SharedImageBuffer) -> Self {
+        Self::SharedImage(image)
+    }
 }
 
 impl SharedBufferData {
@@ -558,7 +559,6 @@ impl SharedBufferData {
             SharedBufferData::AlphaMap { width, .. } => *width as usize,
             #[cfg(feature = "owned-pre-rendered-resources")]
             SharedBufferData::Texture { texture, .. } => texture.rect.width() as usize,
-            SharedBufferData::Pixels { buffer, format } => buffer.width() as usize / format.bpp(),
         }
     }
     pub fn height(&self) -> usize {
@@ -569,7 +569,6 @@ impl SharedBufferData {
             }
             #[cfg(feature = "owned-pre-rendered-resources")]
             SharedBufferData::Texture { texture, .. } => texture.rect.height() as usize,
-            SharedBufferData::Pixels { buffer, .. } => buffer.height() as usize,
         }
     }
 }
@@ -629,6 +628,13 @@ impl SharedBufferCommand {
                 format: TexturePixelFormat::Gray8,
                 extra: self.extra,
             },
+            #[cfg(feature = "image-pixel-format-bgra8")]
+            SharedBufferData::SharedImage(SharedImageBuffer::BGRA8(b)) => Texture {
+                data: &b.as_bytes()[start * 4..end * 4],
+                pixel_stride: stride as u16,
+                format: TexturePixelFormat::Bgra,
+                extra: self.extra,
+            },
             SharedBufferData::AlphaMap { data, width, sdf } => Texture {
                 data: &data.as_slice()[start..end],
                 pixel_stride: *width,
@@ -644,12 +650,6 @@ impl SharedBufferCommand {
                 data: texture_pixels(&textures.data, texture, start..end),
                 pixel_stride: stride as u16,
                 format: texture.format,
-                extra: self.extra,
-            },
-            SharedBufferData::Pixels { buffer, format } => Texture {
-                data: &buffer.as_bytes()[start * format.bpp()..end * format.bpp()],
-                pixel_stride: stride as u16,
-                format: *format,
                 extra: self.extra,
             },
             SharedBufferData::SharedImage(_) => unreachable!(

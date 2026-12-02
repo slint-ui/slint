@@ -309,10 +309,7 @@ impl SoftwareRenderer {
     /// Returns the physical dirty region for this frame, excluding the extra_draw_region,
     /// in the window frame of reference. It is affected by the screen rotation.
     pub fn render(&self, buffer: &mut [impl TargetPixel], pixel_stride: usize) -> PhysicalRegion {
-        self.render_buffer_impl(
-            &mut TargetPixelSlice { data: buffer, pixel_stride },
-            &mut crate::prepared_textures::PreparedTextures::new(),
-        )
+        self.render_buffer_impl(&mut TargetPixelSlice { data: buffer, pixel_stride }, None)
     }
 
     /// Render the window to the given frame buffer.
@@ -328,13 +325,13 @@ impl SoftwareRenderer {
     /// Returns the physical dirty region for this frame, excluding the extra_draw_region,
     /// in the window frame of reference. It is affected by the screen rotation.
     ///
-    /// Images prepared for the buffer go into `prepared_textures`.
-    /// Pass the same one with every frame. A new one prepares no images.
+    /// Images prepared for the buffer go into `prepared_textures`, if any.
+    /// Pass the same one with every frame.
     #[cfg(feature = "experimental")]
     pub fn render_into_buffer(
         &self,
         buffer: &mut impl TargetPixelBuffer,
-        prepared_textures: &mut PreparedTextures,
+        prepared_textures: Option<&mut PreparedTextures>,
     ) -> PhysicalRegion {
         self.render_buffer_impl(buffer, prepared_textures)
     }

@@ -367,6 +367,8 @@ mod software_renderer {
         PhysicalRegion, RepaintBufferType, Rgb565Pixel, SoftwareRenderer,
     };
 
+    #[cfg(all(feature = "experimental", feature = "image-pixel-format-bgra8"))]
+    use i_slint_core::graphics::Bgra8Pixel;
     #[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
     use i_slint_renderer_software::RecordedRasterCommands;
     #[cfg(feature = "experimental")]
@@ -589,7 +591,7 @@ mod software_renderer {
     ) -> PhysicalRegion {
         let renderer = unsafe { &*(r as *const SoftwareRenderer) };
         renderer.render_into_buffer(buffer, unsafe {
-            &mut *(prepared_textures as *mut PreparedTextures)
+            (prepared_textures as *mut PreparedTextures).as_mut()
         })
     }
 
@@ -602,7 +604,7 @@ mod software_renderer {
     ) -> PhysicalRegion {
         let renderer = unsafe { &*(r as *const SoftwareRenderer) };
         renderer.render_into_buffer(buffer, unsafe {
-            &mut *(prepared_textures as *mut PreparedTextures)
+            (prepared_textures as *mut PreparedTextures).as_mut()
         })
     }
 
@@ -671,8 +673,10 @@ mod software_renderer {
         prepared_textures: *mut c_void,
     ) -> PhysicalRegion {
         unsafe {
-            (*(recorded as *const RecordedRasterCommands))
-                .rasterize_into_buffer(buffer, &mut *(prepared_textures as *mut PreparedTextures))
+            (*(recorded as *const RecordedRasterCommands)).rasterize_into_buffer(
+                buffer,
+                (prepared_textures as *mut PreparedTextures).as_mut(),
+            )
         }
     }
 
@@ -684,8 +688,10 @@ mod software_renderer {
         prepared_textures: *mut c_void,
     ) -> PhysicalRegion {
         unsafe {
-            (*(recorded as *const RecordedRasterCommands))
-                .rasterize_into_buffer(buffer, &mut *(prepared_textures as *mut PreparedTextures))
+            (*(recorded as *const RecordedRasterCommands)).rasterize_into_buffer(
+                buffer,
+                (prepared_textures as *mut PreparedTextures).as_mut(),
+            )
         }
     }
 
@@ -695,33 +701,26 @@ mod software_renderer {
         drop(unsafe { Box::from_raw(recorded as *mut RecordedRasterCommands) });
     }
 
-    #[cfg(feature = "experimental")]
+    #[cfg(all(feature = "experimental", feature = "image-pixel-format-bgra8"))]
     #[unsafe(no_mangle)]
-    pub extern "C" fn slint_prepared_textures_new() -> *mut c_void {
-        Box::into_raw(Box::new(PreparedTextures::new())) as _
+    pub extern "C" fn slint_prepared_textures_new_bgra8(max_bytes: usize) -> *mut c_void {
+        Box::into_raw(Box::new(PreparedTextures::new::<Bgra8Pixel>(max_bytes))) as _
     }
 
-    #[cfg(feature = "experimental")]
+    #[cfg(all(feature = "experimental", feature = "image-pixel-format-bgra8"))]
     #[unsafe(no_mangle)]
-    pub extern "C" fn slint_prepared_textures_new_from_alloc(
+    pub extern "C" fn slint_prepared_textures_new_from_alloc_bgra8(
+        max_bytes: usize,
         alloc: extern "C" fn(size: usize) -> *mut u8,
     ) -> *mut c_void {
-        Box::into_raw(Box::new(PreparedTextures::new_from_alloc(alloc))) as _
+        let textures = PreparedTextures::new_from_alloc::<Bgra8Pixel>(max_bytes, alloc);
+        Box::into_raw(Box::new(textures)) as _
     }
 
     #[cfg(feature = "experimental")]
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_prepared_textures_drop(prepared_textures: *mut c_void) {
         drop(unsafe { Box::from_raw(prepared_textures as *mut PreparedTextures) });
-    }
-
-    #[cfg(feature = "experimental")]
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn slint_prepared_textures_set_max_bytes(
-        prepared_textures: *mut c_void,
-        max_bytes: usize,
-    ) {
-        unsafe { (*(prepared_textures as *mut PreparedTextures)).set_max_bytes(max_bytes) }
     }
 
     struct LineByLineProcessor<TargetPixel> {

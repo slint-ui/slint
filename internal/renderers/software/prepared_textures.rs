@@ -1,82 +1,33 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-//! Copies of embedded images at their destination size, unrotated, in their own pixel format,
+//! Copies of images at their destination size, unrotated,
 //! for a [`TargetPixelBuffer`](super::target_pixel_buffer::TargetPixelBuffer) to draw.
 
-use super::scene::{SharedBufferData, TextureExtra};
-use super::target_pixel_buffer::{DrawTextureArgs, TextureDataContainer, TexturePixelFormat};
-use super::{Fixed, PhysicalRect, PhysicalSize, RenderingRotation};
+use super::draw_functions::draw_texture_line;
+use super::scene::SharedBufferData;
+use super::target_pixel::TargetPixel;
+use super::target_pixel_buffer::{DrawTextureArgs, TextureDataContainer};
+use super::{PhysicalLength, PhysicalRect, PhysicalSize, RenderingRotation, Texture};
 use alloc::collections::BTreeMap;
-use i_slint_core::graphics::SharedPixelBuffer;
+use i_slint_core::graphics::{SharedImageBuffer, SharedPixelBuffer};
 
 /// Returns `size` bytes that `free` releases.
 pub type Alloc = extern "C" fn(size: usize) -> *mut u8;
 
-/// Copies each texel of `texture` to the pixel where the software renderer draws it,
-/// in memory from `alloc`, or from the heap without one.
-/// Returns `None` for textures that aren't embedded images, that are tiled,
-/// or that are signed distance fields.
-fn prepare(texture: &DrawTextureArgs, alloc: Option<Alloc>) -> Option<SharedBufferData> {
-    let source = texture.data.as_static().filter(|_| texture.tiling.is_none())?;
-    let format = source.pixel_format;
-    if format == TexturePixelFormat::SignedDistanceField {
-        return None;
-    }
-    let (width, height) = (texture.dst_width, texture.dst_height);
-    let geometry = PhysicalRect::from_size(PhysicalSize::new(
-        i16::try_from(width).ok()?,
-        i16::try_from(height).ok()?,
-    ));
-    let at_origin = DrawTextureArgs {
-        data: TextureDataContainer::Static(source.clone()),
-        colorize: None,
-        alpha: u8::MAX,
-        dst_x: 0,
-        dst_y: 0,
-        dst_width: width,
-        dst_height: height,
-        rotation: texture.rotation,
-        tiling: None,
-    };
-    let (TextureExtra { dx, dy, off_x, off_y, rotation, .. }, _) =
-        TextureExtra::from_target_texture(&at_origin, &geometry)?;
-
-    // The texel that `draw_texture_line` samples for each pixel.
-    let (dx, dy) = (Fixed::<i32, 8>::from_fixed(dx), Fixed::<i32, 8>::from_fixed(dy));
-    let (off_x, off_y) = (Fixed::<i32, 8>::from_fixed(off_x), Fixed::<i32, 8>::from_fixed(off_y));
-    let (source_width, source_height) = (source.width as i32, source.height as i32);
-    let bpp = format.bpp();
-    let stride = source.byte_stride;
-
-    let (line_bytes, lines) = ((width * bpp) as u32, height as u32);
-    let mut buffer = match alloc {
-        Some(alloc) => {
-            SharedPixelBuffer::<u8>::new_using(line_bytes, lines, |layout| alloc(layout.size()))
-        }
-        None => SharedPixelBuffer::new(line_bytes, lines),
-    };
-    for (y, out) in buffer.make_mut_slice().chunks_exact_mut(width * bpp).enumerate() {
-        let y = if rotation.mirror_width() { height - 1 - y } else { y } as i32;
-        for (x, pixel) in out.chunks_exact_mut(bpp).enumerate() {
-            let x = if rotation.mirror_height() { width - 1 - x } else { x } as i32;
-            let (column, row) = if rotation.is_transpose() {
-                (
-                    (off_x + dx * y).truncate() % source_width,
-                    ((off_y + dy * x) % Fixed::from_integer(source_height)).truncate(),
-                )
-            } else {
-                (
-                    ((off_x + dx * x) % Fixed::from_integer(source_width)).truncate(),
-                    (off_y + dy * y).truncate() % source_height,
-                )
-            };
-            pixel.copy_from_slice(
-                &source.data[row as usize * stride + column as usize * bpp..][..bpp],
-            );
-        }
-    }
-    Some(SharedBufferData::Pixels { buffer, format })
+/// Images prepared for a [`TargetPixelBuffer`](super::target_pixel_buffer::TargetPixelBuffer),
+/// kept from frame to frame by the thread that rasterizes.
+pub struct PreparedTextures {
+    textures: BTreeMap<Key, Entry>,
+    bytes: usize,
+    max_bytes: usize,
+    /// Prepares an image as the pixel type that the cache was created for.
+    prepare: fn(&DrawTextureArgs, Option<Alloc>) -> Option<SharedImageBuffer>,
+    /// The size in bytes of that pixel type.
+    pixel_size: usize,
+    alloc: Option<Alloc>,
+    /// Counts the lookups, to tell which image was used last.
+    clock: u64,
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -87,43 +38,142 @@ struct Key {
     rotation: u16,
 }
 
-/// Images prepared for a [`TargetPixelBuffer`](super::target_pixel_buffer::TargetPixelBuffer),
-/// kept from frame to frame by the thread that rasterizes.
-#[derive(Default)]
-pub struct PreparedTextures {
-    textures: BTreeMap<Key, Entry>,
-    bytes: usize,
-    max_bytes: usize,
-    alloc: Option<Alloc>,
-    /// Counts the lookups, to tell which image was used last.
-    clock: u64,
-}
-
 struct Entry {
-    texture: SharedBufferData,
+    texture: SharedImageBuffer,
     bytes: usize,
     last_used: u64,
+    /// The pixels of the image that the copy was made from, when it's an image that was loaded at
+    /// run time. Keeping them alive keeps another image from taking their address.
+    _source: Option<SharedBufferData>,
 }
 
 #[cfg_attr(not(feature = "experimental"), allow(dead_code))]
 impl PreparedTextures {
-    /// Creates an empty cache that prepares no images, until [`Self::set_max_bytes`].
-    pub fn new() -> Self {
-        Self::default()
+    /// Creates an empty cache that prepares images as `P` pixels.
+    /// The prepared images take at most `max_bytes`.
+    /// When the next image doesn't fit, the cache drops the images used longest ago,
+    /// and images larger than `max_bytes` aren't prepared.
+    pub fn new<P>(max_bytes: usize) -> Self
+    where
+        P: TargetPixel + Clone + Default,
+        SharedImageBuffer: From<SharedPixelBuffer<P>>,
+    {
+        Self {
+            textures: BTreeMap::new(),
+            bytes: 0,
+            max_bytes,
+            prepare: Self::prepare::<P>,
+            pixel_size: size_of::<P>(),
+            alloc: None,
+            clock: 0,
+        }
     }
 
     /// Like [`Self::new`], with the prepared images in memory from `alloc`,
     /// such as memory that a 2D accelerator can read.
-    pub fn new_from_alloc(alloc: Alloc) -> Self {
-        Self { alloc: Some(alloc), ..Self::default() }
+    pub fn new_from_alloc<P>(max_bytes: usize, alloc: Alloc) -> Self
+    where
+        P: TargetPixel + Clone + Default,
+        SharedImageBuffer: From<SharedPixelBuffer<P>>,
+    {
+        Self { alloc: Some(alloc), ..Self::new::<P>(max_bytes) }
     }
 
-    /// Sets how many bytes the prepared images may take.
-    /// When the next image doesn't fit, the cache drops the images used longest ago.
-    /// Images larger than this aren't prepared, so 0 turns preparing off.
-    pub fn set_max_bytes(&mut self, max_bytes: usize) {
-        self.max_bytes = max_bytes;
-        self.drop_until_fits(0);
+    /// Returns the texture that draws the prepared image of `texture`, preparing it the first time.
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(
+            name = "get_prepared_texture",
+            skip_all,
+            fields(w = texture.dst_width, h = texture.dst_height)
+        )
+    )]
+    pub(crate) fn get(&mut self, texture: &DrawTextureArgs) -> Option<DrawTextureArgs> {
+        let source = texture.source();
+        let key = Key {
+            data: source.data.as_ptr() as usize,
+            source_size: (source.width, source.height),
+            dst_size: (texture.dst_width, texture.dst_height),
+            rotation: texture.rotation.angle() as u16,
+        };
+        self.clock += 1;
+        let prepared = if let Some(entry) = self.textures.get_mut(&key) {
+            entry.last_used = self.clock;
+            entry.texture.clone()
+        } else {
+            let bytes = texture.dst_width * texture.dst_height * self.pixel_size;
+            if bytes > self.max_bytes {
+                return None;
+            }
+            let prepared = (self.prepare)(texture, self.alloc)?;
+            self.drop_until_fits(bytes);
+            self.bytes += bytes;
+            let _source = if let TextureDataContainer::Shared { buffer, .. } = &texture.data {
+                Some(buffer.clone())
+            } else {
+                None
+            };
+            self.textures.insert(
+                key,
+                Entry { texture: prepared.clone(), bytes, last_used: self.clock, _source },
+            );
+            prepared
+        };
+        Some(DrawTextureArgs {
+            data: TextureDataContainer::Shared {
+                buffer: prepared.into(),
+                source_rect: PhysicalRect::from_size(PhysicalSize::new(
+                    texture.dst_width as _,
+                    texture.dst_height as _,
+                )),
+            },
+            colorize: texture.colorize,
+            alpha: texture.alpha,
+            dst_x: texture.dst_x,
+            dst_y: texture.dst_y,
+            dst_width: texture.dst_width,
+            dst_height: texture.dst_height,
+            rotation: RenderingRotation::NoRotation,
+            tiling: None,
+        })
+    }
+
+    /// Draws `texture` at its destination size, unrotated, into a buffer of `P` pixels,
+    /// in memory from `alloc`, or from the heap without one.
+    /// Returns `None` for textures that are tiled or colorized.
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(
+            name = "prepare_texture",
+            skip_all,
+            fields(w = texture.dst_width, h = texture.dst_height)
+        )
+    )]
+    fn prepare<P>(texture: &DrawTextureArgs, alloc: Option<Alloc>) -> Option<SharedImageBuffer>
+    where
+        P: TargetPixel + Clone + Default,
+        SharedImageBuffer: From<SharedPixelBuffer<P>>,
+    {
+        let (width, height) = (texture.dst_width, texture.dst_height);
+        (texture.tiling.is_none() && texture.colorize.is_none() && width > 0 && height > 0)
+            .then_some(())?;
+        let geometry = PhysicalRect::new(
+            euclid::point2(i16::try_from(texture.dst_x).ok()?, i16::try_from(texture.dst_y).ok()?),
+            PhysicalSize::new(i16::try_from(width).ok()?, i16::try_from(height).ok()?),
+        );
+        let (mut sampler, _) = Texture::from_target_texture(texture, &geometry)?;
+        // The alpha is applied when the copy is drawn.
+        sampler.extra.alpha = u8::MAX;
+        let (w, h) = (width as u32, height as u32);
+        let mut buffer = match alloc {
+            Some(alloc) => SharedPixelBuffer::<P>::new_using(w, h, |layout| alloc(layout.size())),
+            None => SharedPixelBuffer::new(w, h),
+        };
+        for (y, line) in buffer.make_mut_slice().chunks_exact_mut(width).enumerate() {
+            let line_y = PhysicalLength::new(geometry.origin.y + y as i16);
+            draw_texture_line(&geometry, line_y, &sampler, line, 0, 0);
+        }
+        Some(buffer.into())
     }
 
     /// Drops the image used longest ago, until `extra` more bytes fit.
@@ -142,81 +192,63 @@ impl PreparedTextures {
             }
         }
     }
-
-    /// Returns the texture that draws the prepared image of `texture`, preparing it the first time.
-    pub(crate) fn get(&mut self, texture: &DrawTextureArgs) -> Option<DrawTextureArgs> {
-        let source = texture.data.as_static()?;
-        let key = Key {
-            data: source.data.as_ptr() as usize,
-            source_size: (source.width, source.height),
-            dst_size: (texture.dst_width, texture.dst_height),
-            rotation: texture.rotation.angle() as u16,
-        };
-        self.clock += 1;
-        let prepared = if let Some(entry) = self.textures.get_mut(&key) {
-            entry.last_used = self.clock;
-            entry.texture.clone()
-        } else {
-            let bytes = texture.dst_width * texture.dst_height * source.pixel_format.bpp();
-            if bytes > self.max_bytes {
-                return None;
-            }
-            #[cfg(feature = "tracing")]
-            let _span = tracing::info_span!(
-                "prepare_texture",
-                w = texture.dst_width,
-                h = texture.dst_height
-            )
-            .entered();
-            let prepared = prepare(texture, self.alloc)?;
-            self.drop_until_fits(bytes);
-            self.bytes += bytes;
-            self.textures
-                .insert(key, Entry { texture: prepared.clone(), bytes, last_used: self.clock });
-            prepared
-        };
-        Some(DrawTextureArgs {
-            data: TextureDataContainer::Shared {
-                buffer: prepared,
-                source_rect: PhysicalRect::from_size(PhysicalSize::new(
-                    texture.dst_width as _,
-                    texture.dst_height as _,
-                )),
-            },
-            colorize: texture.colorize,
-            alpha: texture.alpha,
-            dst_x: texture.dst_x,
-            dst_y: texture.dst_y,
-            dst_width: texture.dst_width,
-            dst_height: texture.dst_height,
-            rotation: RenderingRotation::NoRotation,
-            tiling: None,
-        })
-    }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "experimental", feature = "image-pixel-format-bgra8"))]
 mod tests {
     use super::*;
-    use crate::PhysicalLength;
-    use crate::target_pixel_buffer::TextureData;
-    use i_slint_core::graphics::{IntSize, Rgb8Pixel};
+    use crate::target_pixel::PremultipliedRgbaColor;
+    use crate::target_pixel_buffer::{TextureData, TexturePixelFormat};
+    use i_slint_core::Color;
+    use i_slint_core::graphics::{Bgra8Pixel, IntSize};
 
-    /// A 5×3 RGB image whose texels all differ.
-    static SOURCE: [u8; 45] = {
-        let mut data = [0; 45];
+    /// A 5×3 BGRA image whose texels all differ, with every kind of alpha.
+    static SOURCE: [u8; 60] = {
+        const ALPHAS: [u8; 5] = [0, 1, 128, 254, 255];
+        let mut data = [0; 60];
         let mut i = 0;
-        while i < 45 {
-            data[i] = i as u8 * 5 + 1;
+        while i < 60 {
+            data[i] = if i % 4 == 3 { ALPHAS[(i / 4) % 5] } else { (i * 7 + 3) as u8 };
             i += 1;
         }
         data
     };
 
+    fn texture(rotation: RenderingRotation, width: usize, height: usize) -> DrawTextureArgs {
+        let source = TextureData::new(&SOURCE, TexturePixelFormat::Bgra, 20, IntSize::new(5, 3));
+        DrawTextureArgs {
+            data: TextureDataContainer::Static(source),
+            colorize: None,
+            alpha: u8::MAX,
+            dst_x: 0,
+            dst_y: 0,
+            dst_width: width,
+            dst_height: height,
+            rotation,
+            tiling: None,
+        }
+    }
+
+    /// At the size of the image, the prepared copy has the texels of the image, in straight alpha.
+    #[test]
+    fn keeps_straight_alpha() {
+        let Some(SharedImageBuffer::BGRA8(buffer)) = PreparedTextures::prepare::<Bgra8Pixel>(
+            &texture(RenderingRotation::NoRotation, 5, 3),
+            None,
+        ) else {
+            panic!("no prepared copy");
+        };
+        for (pixel, texel) in buffer.as_slice().iter().zip(SOURCE.as_chunks::<4>().0) {
+            let &[b, g, r, a] = texel;
+            // Fully transparent pixels are left unset.
+            let expected = if a == 0 { [0; 4] } else { [b, g, r, a] };
+            assert_eq!([pixel.b, pixel.g, pixel.r, pixel.a], expected);
+        }
+    }
+
     /// The prepared copy draws the same pixels as `draw_texture_line` does from the source.
     #[test]
     fn matches_draw_texture_line() {
-        let source = TextureData::new(&SOURCE, TexturePixelFormat::Rgb, 15, IntSize::new(5, 3));
         for rotation in [
             RenderingRotation::NoRotation,
             RenderingRotation::Rotate90,
@@ -224,27 +256,18 @@ mod tests {
             RenderingRotation::Rotate270,
         ] {
             for (width, height) in [(5, 3), (3, 5), (7, 4), (2, 2), (11, 9), (1, 1)] {
-                let texture = DrawTextureArgs {
-                    data: TextureDataContainer::Static(source.clone()),
-                    colorize: None,
-                    alpha: u8::MAX,
-                    dst_x: 0,
-                    dst_y: 0,
-                    dst_width: width,
-                    dst_height: height,
-                    rotation,
-                    tiling: None,
-                };
-                let Some(SharedBufferData::Pixels { buffer, .. }) = prepare(&texture, None) else {
+                let texture = texture(rotation, width, height);
+                let Some(SharedImageBuffer::BGRA8(buffer)) =
+                    PreparedTextures::prepare::<Bgra8Pixel>(&texture, None)
+                else {
                     panic!("no prepared copy");
                 };
                 let geometry =
                     PhysicalRect::from_size(PhysicalSize::new(width as i16, height as i16));
-                let (sampler, _) =
-                    crate::Texture::from_target_texture(&texture, &geometry).unwrap();
+                let (sampler, _) = Texture::from_target_texture(&texture, &geometry).unwrap();
                 for y in 0..height {
-                    let mut expected = alloc::vec![Rgb8Pixel::default(); width];
-                    crate::draw_functions::draw_texture_line(
+                    let mut expected = alloc::vec![PremultipliedRgbaColor::default(); width];
+                    draw_texture_line(
                         &geometry,
                         PhysicalLength::new(y as i16),
                         &sampler,
@@ -252,13 +275,32 @@ mod tests {
                         0,
                         0,
                     );
-                    let expected: alloc::vec::Vec<u8> =
-                        expected.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
-                    assert_eq!(
-                        &buffer.as_slice()[y * width * 3..][..width * 3],
-                        expected.as_slice(),
-                        "{rotation:?} {width}×{height}, line {y}"
-                    );
+                    for (x, (pixel, expected)) in
+                        buffer.as_slice()[y * width..][..width].iter().zip(&expected).enumerate()
+                    {
+                        let premultiplied = match pixel.a {
+                            0 => PremultipliedRgbaColor::default(),
+                            255 => PremultipliedRgbaColor {
+                                red: pixel.r,
+                                green: pixel.g,
+                                blue: pixel.b,
+                                alpha: 255,
+                            },
+                            a => PremultipliedRgbaColor::premultiply(Color::from_argb_u8(
+                                a, pixel.r, pixel.g, pixel.b,
+                            )),
+                        };
+                        assert_eq!(
+                            [
+                                premultiplied.red,
+                                premultiplied.green,
+                                premultiplied.blue,
+                                premultiplied.alpha
+                            ],
+                            [expected.red, expected.green, expected.blue, expected.alpha],
+                            "{rotation:?} {width}×{height}, pixel {x},{y}"
+                        );
+                    }
                 }
             }
         }
