@@ -4,7 +4,7 @@
 import { EditorCursors } from "../cursors/index.slint";
 import { CanvasView } from "canvas-view.slint";
 import { EditorGrid } from "editor-grid.slint";
-import { Style, Metrics, Motion, ArtboardStyle, CanvasSurfaceStyle } from "../style.slint";
+import { Style, Metrics, ArtboardStyle, CanvasSurfaceStyle } from "../style.slint";
 import { Api, DropMark, ElementKind, Hover } from "../api.slint";
 import { Diagnostics, PreviewAvailability } from "../diagnostics.slint";
 import { AppState, PreviewMetrics } from "index.slint";
@@ -32,22 +32,17 @@ export component EditorCanvas inherits TouchArea {
     in property <CanvasSurfaceStyle> style: Style.canvas-surface;
     in property <bool> shift-pressed;
     private property <Size> viewport-size: { width: root.width, height: root.height };
-    private property <Size> artboard-size: { width: canvas-chrome.width, height: canvas-chrome.height };
     private property <Point> canvas-origin: CanvasView.canvas-origin(root.viewport-size);
     private property <Point> preview-origin: {
         x: root.canvas-origin.x + root.artboard-style.padding * CanvasView.zoom,
         y: root.canvas-origin.y + root.artboard-style.padding * CanvasView.zoom,
     };
     private property <Size> preview-size: {
-        width: (root.artboard-size.width - 2 * root.artboard-style.padding) * CanvasView.zoom,
-        height: (root.artboard-size.height - 2 * root.artboard-style.padding) * CanvasView.zoom,
+        width: (PreviewMetrics.canvas-width - 2 * root.artboard-style.padding) * CanvasView.zoom,
+        height: (PreviewMetrics.canvas-height - 2 * root.artboard-style.padding) * CanvasView.zoom,
     };
-    init => {
-        CanvasView.viewport-size = root.viewport-size;
-        CanvasView.artboard-size = root.artboard-size;
-    }
+    init => { CanvasView.viewport-size = root.viewport-size; }
     changed viewport-size => { CanvasView.viewport-size = root.viewport-size; }
-    changed artboard-size => { CanvasView.artboard-size = root.artboard-size; }
     private property <bool> preview-editable: Diagnostics.preview-editable;
     changed preview-editable => {
         if !self.preview-editable { Hover.element = {}; }
@@ -82,7 +77,6 @@ export component EditorCanvas inherits TouchArea {
         y: root.canvas-origin.y;
         width: PreviewMetrics.canvas-width;
         height: PreviewMetrics.canvas-height;
-        animate width, height { duration: Motion.layout; easing: ease-out-quad; }
         border-radius: root.artboard-style.radius;
         border-width: Metrics.border-width;
         border-color: root.artboard-style.border;
