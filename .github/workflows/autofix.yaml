@@ -19,7 +19,7 @@ env:
 
 jobs:
     format_fix:
-        runs-on: blacksmith-4vcpu-ubuntu-2404
+        runs-on: blacksmith-8vcpu-ubuntu-2404
         timeout-minutes: 5
         permissions:
             contents: read
@@ -52,7 +52,7 @@ jobs:
               run: git status --short
 
     lint_typecheck:
-        runs-on: blacksmith-4vcpu-ubuntu-2404
+        runs-on: blacksmith-8vcpu-ubuntu-2404
         timeout-minutes: 5
         steps:
             - uses: useblacksmith/checkout@v1
