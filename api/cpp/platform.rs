@@ -709,6 +709,15 @@ mod software_renderer {
 
     #[cfg(feature = "experimental")]
     #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_prepared_textures_set_pixel_format(
+        prepared_textures: *mut c_void,
+        pixel_format: TexturePixelFormat,
+    ) {
+        unsafe { (*(prepared_textures as *mut PreparedTextures)).set_pixel_format(pixel_format) }
+    }
+
+    #[cfg(feature = "experimental")]
+    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_prepared_textures_set_max_bytes(
         prepared_textures: *mut c_void,
         max_bytes: usize,

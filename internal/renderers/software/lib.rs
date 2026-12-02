@@ -2160,7 +2160,7 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
             let _span =
                 tracing::info_span!("texture_hook", prepared = prepared.is_some() as u8).entered();
             match prepared {
-                Some(prepared) => self.buffer.draw_texture(&prepared.at(texture), &region),
+                Some(prepared) => self.buffer.draw_texture(&prepared, &region),
                 None => self.buffer.draw_texture(texture, &region),
             }
         } {
@@ -2403,9 +2403,6 @@ impl RasterCommandSink for ScanlineRasterCommands {
                             geometry,
                             buffer: SharedBufferCommand { buffer, source_rect, extra },
                         }
-                    }
-                    target_pixel_buffer::TextureDataContainer::Prepared(_) => {
-                        unreachable!("only rasterizing into a buffer prepares textures")
                     }
                 };
                 self.push(command, rounded_clips);

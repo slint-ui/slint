@@ -163,9 +163,13 @@ mod dma_alloc {
     }
 }
 
-#[cfg(any(target_os = "espidf", target_arch = "xtensa"))]
+#[cfg(not(any(target_os = "espidf", target_arch = "xtensa")))]
+mod dma_alloc {
+    pub(super) use ::alloc::alloc::alloc;
+}
+
 impl<Pixel: Clone + Default> SharedPixelBuffer<Pixel> {
-    /// Like [`Self::new`], in PSRAM, where the PPA can read it.
+    /// Like [`Self::new`], in memory that DMA can read: PSRAM on ESP-IDF, where the PPA reads it.
     ///
     /// Writing to the buffer while it is shared moves it to the global allocator.
     #[doc(hidden)]

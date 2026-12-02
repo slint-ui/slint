@@ -206,7 +206,6 @@ impl<T: Clone + PartialEq> SharedVector<T> {
 impl<T: Clone> SharedVector<T> {
     /// Creates a vector of `len` copies of `value`, in memory from `alloc`.
     /// Writing to it while it is shared, or growing it, moves it to the global allocator.
-    #[cfg_attr(not(any(target_os = "espidf", target_arch = "xtensa")), allow(dead_code))]
     pub(crate) fn from_elem_using(
         value: T,
         len: usize,

@@ -37,7 +37,6 @@ impl<'a> TextureData<'a> {
 pub(super) enum TextureDataContainer {
     Static(TextureData<'static>),
     Shared { buffer: super::scene::SharedBufferData, source_rect: PhysicalRect },
-    Prepared(super::prepared_textures::PreparedTexture),
 }
 
 #[derive(Debug, Clone)]
@@ -89,12 +88,20 @@ pub struct DrawTextureArgs {
     pub tiling: Option<TilingInfo>,
 }
 
+impl TextureDataContainer {
+    pub(super) fn as_static(&self) -> Option<&TextureData<'static>> {
+        match self {
+            Self::Static(data) => Some(data),
+            _ => None,
+        }
+    }
+}
+
 impl DrawTextureArgs {
     /// Returns the source image data for this texture
     pub fn source(&self) -> TextureData<'_> {
         match &self.data {
             TextureDataContainer::Static(data) => data.clone(),
-            TextureDataContainer::Prepared(prepared) => prepared.source(),
             TextureDataContainer::Shared { buffer, source_rect } => {
                 let stride = buffer.width();
                 let core::ops::Range { start, end } = compute_range_in_buffer(source_rect, stride);
@@ -150,6 +157,12 @@ impl DrawTextureArgs {
                         stride * texture.format.bpp(),
                         size,
                     ),
+                    SharedBufferData::Pixels { buffer, format } => TextureData::new(
+                        &buffer.as_bytes()[start * format.bpp()..end * format.bpp()],
+                        *format,
+                        stride * format.bpp(),
+                        size,
+                    ),
                     SharedBufferData::SharedImage(_) => unreachable!(
                         "pixel format without the matching image-pixel-format feature on i-slint-renderer-software"
                     ),
@@ -164,10 +177,6 @@ impl DrawTextureArgs {
                 PhysicalSize::new(data.width as _, data.height as _)
             }
             TextureDataContainer::Shared { source_rect, .. } => source_rect.size,
-            TextureDataContainer::Prepared(prepared) => {
-                let source = prepared.source();
-                PhysicalSize::new(source.width as _, source.height as _)
-            }
         }
     }
 }
