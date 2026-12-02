@@ -249,6 +249,7 @@ path = [
   "ai-plugins/mcp/.antigravity-plugin/*.json",
   "ai-plugins/mcp/.codex-plugin/*.json",
   "ai-plugins/mcp/.claude-plugin/*.json",
+  "ai-plugins/mcp/.plugin/*.json",
   "ai-plugins/.cursor-plugin/*.json",
   "ai-plugins/**/*.md",
 ]
