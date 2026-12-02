@@ -11,7 +11,7 @@ name: Deploy Previews for PRs
 on:
     workflow_run:
         workflows: ["autofix.ci"]
-        types: [completed]
+        types: [in_progress]
 
 permissions:
     contents: read
@@ -19,10 +19,45 @@ permissions:
     actions: read
 
 jobs:
+    wait-for-preview:
+        if: github.event.workflow_run.event == 'pull_request'
+        runs-on: ubuntu-26.04
+        timeout-minutes: 30
+        permissions:
+            actions: read
+        outputs:
+            ready: ${{ steps.wait.outputs.ready }}
+        steps:
+            # workflow_run events only report workflow state, so read the gate's job result.
+            - name: Wait for preview artifacts
+              id: wait
+              uses: actions/github-script@v9
+              with:
+                retries: 3
+                script: |
+                    const source = context.payload.workflow_run;
+                    const params = { ...context.repo, run_id: source.id };
+                    while (true) {
+                      const { data: run } = await github.rest.actions.getWorkflowRun(params);
+                      if (run.run_attempt !== source.run_attempt || run.conclusion === 'cancelled') {
+                        return;
+                      }
+                      const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+                        ...params,
+                        per_page: 100,
+                      });
+                      const gate = jobs.find(job => job.name === 'ci / Preview artifacts ready');
+                      if (gate?.status === 'completed' || run.status === 'completed') {
+                        // Branches without the gate still publish after successful CI.
+                        core.setOutput('ready', (gate?.conclusion ?? run.conclusion) === 'success');
+                        return;
+                      }
+                      await new Promise(resolve => setTimeout(resolve, 10_000));
+                    }
+
     deploy-preview:
-        if: >-
-            github.event.workflow_run.conclusion == 'success' &&
-            github.event.workflow_run.event == 'pull_request'
+        needs: wait-for-preview
+        if: needs.wait-for-preview.outputs.ready == 'true'
         runs-on: ubuntu-26.04
         steps:
             - name: Resolve PR number and head SHA
@@ -30,14 +65,13 @@ jobs:
               uses: actions/github-script@v9
               with:
                 script: |
-                    const prs = context.payload.workflow_run.pull_requests;
+                    const { pull_requests: prs, head_sha: headSha } = context.payload.workflow_run;
                     if (prs && prs.length > 0) {
                       core.setOutput('pr_number', prs[0].number);
-                      core.setOutput('head_sha', prs[0].head.sha);
+                      core.setOutput('head_sha', headSha);
                       return;
                     }
                     // Fork PRs may have an empty pull_requests array; search by head SHA.
-                    const headSha = context.payload.workflow_run.head_sha;
                     const { data: pulls } = await github.rest.pulls.list({
                       owner: context.repo.owner,
                       repo: context.repo.repo,

@@ -58,7 +58,6 @@ jobs:
       image: ghcr.io/slint-ui/slint/docs-ci@sha256:f29454bb847b5ac4ee5809afb86c76f14323d5f6dd965b66931b337f3872e775
       options: --ipc=host
     env:
-      CARGO_INCREMENTAL: false
       CARGO_PROFILE_DEV_DEBUG: 0
       MATERIAL_DOCS_BASE_PATH: ${{ github.event_name == 'pull_request' && '/material/' || '' }}
     defaults:
