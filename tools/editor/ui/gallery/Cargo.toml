@@ -1,0 +1,30 @@
+# Copyright © SixtyFPS GmbH <info@slint.dev>
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+[package]
+name = "slint-editor-gallery"
+description = "The Slint Visual Editor component gallery"
+authors.workspace = true
+edition.workspace = true
+homepage.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish = false
+
+[[bin]]
+name = "slint-editor-gallery"
+path = "main.rs"
+test = false
+bench = false
+
+[dependencies]
+i-slint-common = { workspace = true }
+i-slint-core = { workspace = true, features = ["std"] }
+itertools = { workspace = true }
+slint = { workspace = true, features = ["compat-1-2", "backend-winit", "renderer-skia", "unstable-winit-030"] }
+tr = { workspace = true }
+
+[build-dependencies]
+slint-build = { workspace = true }

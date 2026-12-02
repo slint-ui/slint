@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "slint-docs": {
+      "serverUrl": "https://docs.slint.dev/mcp"
+    },
+    "slint-preview": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/slint-preview/server.mjs", "--headless"]
+    }
+  }
+}

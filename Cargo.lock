@@ -7510,6 +7510,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "slint-editor-gallery"
+version = "1.20.0"
+dependencies = [
+ "i-slint-common",
+ "i-slint-core",
+ "itertools 0.15.0",
+ "slint",
+ "slint-build",
+ "tr",
+]
+
+[[package]]
 name = "slint-interpreter"
 version = "1.20.0"
 dependencies = [
