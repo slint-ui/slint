@@ -235,4 +235,8 @@ depends = [
 
 ["ci:autofix:lint"]
 description = "CI autofix job -- lint steps"
-depends = ["lint:legal:reuse", "lint:python", "lint:symlinks", "lint:ts:typecheck", "lint:ts:knip"]
+depends = ["ci:autofix:reuse", "lint:python", "lint:symlinks", "lint:ts:typecheck", "lint:ts:knip"]
+
+["ci:autofix:reuse"]
+# The isolated check can run while pnpm and Astro generate files in the main checkout.
+run = "SLINT_REUSE_CLEAN_WORKTREE=1 mise run --force lint:legal:reuse"
