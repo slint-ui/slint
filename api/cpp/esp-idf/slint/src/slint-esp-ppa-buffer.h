@@ -189,19 +189,19 @@ private:
     bool fill_clipped(int x0, int y0, int x1, int y1, slint::Color color,
                       const PhysicalRegion &clip)
     {
-        return for_each_clipped(
-                x0, y0, x1, y1, clip, [&](int left, int top, int right, int bottom) {
-                    ppa_fill_oper_config_t config = {};
-                    set_output(config.out, left, top, bottom);
-                    config.out.fill_cm = PPA_FILL_COLOR_MODE_RGB565;
-                    config.fill_block_w = right - left;
-                    config.fill_block_h = bottom - top;
-                    config.fill_argb_color.val = 0xff000000 | rgb888(color);
-                    config.mode = PPA_TRANS_MODE_BLOCKING;
-                    SLINT_TRACE_FIELD("px", (right - left) * (bottom - top));
-                    SLINT_TRACE_SPAN("ppa_fill");
-                    return ppa_do_fill(fill_client, &config) == ESP_OK;
-                });
+        return for_each_clipped(x0, y0, x1, y1, clip,
+                                [&](int left, int top, int right, int bottom) {
+                                    ppa_fill_oper_config_t config = {};
+                                    set_output(config.out, left, top, bottom);
+                                    config.out.fill_cm = PPA_FILL_COLOR_MODE_RGB565;
+                                    config.fill_block_w = right - left;
+                                    config.fill_block_h = bottom - top;
+                                    config.fill_argb_color.val = 0xff000000 | rgb888(color);
+                                    config.mode = PPA_TRANS_MODE_BLOCKING;
+                                    SLINT_TRACE_FIELD("px", (right - left) * (bottom - top));
+                                    SLINT_TRACE_SPAN("ppa_fill");
+                                    return ppa_do_fill(fill_client, &config) == ESP_OK;
+                                });
     }
 
     std::span<Pixel> pixels;
