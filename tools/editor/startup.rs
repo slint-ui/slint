@@ -1,9 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use i_slint_compiler::project_file::{self, SlintEdition};
 use slint::ComponentHandle;
 
 use crate::preview;
@@ -64,15 +66,13 @@ pub fn setup(
         let Some(root) = choose_new_project_path(window) else {
             return false;
         };
-        if let Err(error) = std::fs::create_dir_all(&root) {
-            tracing::warn!("Failed to create project directory {}: {error}", root.display());
-            return false;
-        }
-        let path = root.join(NEW_PROJECT_MAIN_FILE);
-        if let Err(error) = std::fs::write(&path, NEW_PROJECT_MAIN_FILE_CONTENTS) {
-            tracing::warn!("Failed to create project file {}: {error}", path.display());
-            return false;
-        }
+        let path = match create_project_files(&root) {
+            Ok(path) => path,
+            Err(error) => {
+                tracing::warn!("Failed to create project in {}: {error}", root.display());
+                return false;
+            }
+        };
         match Project::from_root(&root, &path, None) {
             Ok(project) => start_new_project(project),
             Err(error) => {
@@ -129,6 +129,39 @@ pub fn setup(
             preview::apply_visible_recent_projects(&editor_ui, &settings);
         }
     });
+}
+
+fn create_project_files(root: &Path) -> io::Result<PathBuf> {
+    std::fs::create_dir_all(root)?;
+    let main_path = root.join(NEW_PROJECT_MAIN_FILE);
+    if main_path.try_exists()? {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("{} already exists", main_path.display()),
+        ));
+    }
+
+    let manifest = serde_json::json!({
+        "edition": SlintEdition::current(),
+        "main": NEW_PROJECT_MAIN_FILE,
+    });
+    let manifest_path = root.join(project_file::FILE_NAME);
+    write_new_file(&manifest_path, &format!("{manifest:#}\n"))?;
+    if let Err(error) = write_new_file(&main_path, NEW_PROJECT_MAIN_FILE_CONTENTS) {
+        let _ = std::fs::remove_file(manifest_path);
+        return Err(error);
+    }
+    Ok(main_path)
+}
+
+fn write_new_file(path: &Path, contents: &str) -> io::Result<()> {
+    let mut file = std::fs::File::create_new(path)?;
+    if let Err(error) = file.write_all(contents.as_bytes()) {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(error);
+    }
+    Ok(())
 }
 
 fn show_startup_wizard(editor_ui: &EditorUi, settings: &VisualEditorSettings) {
@@ -229,6 +262,46 @@ mod tests {
             unique_new_project_path(directory.path()),
             directory.path().join("Slint UI Project 4")
         );
+    }
+
+    #[test]
+    fn create_project_in_empty_directory() {
+        let directory = tempfile::tempdir().unwrap();
+        assert_project_creation_succeeds(directory.path());
+    }
+
+    #[test]
+    fn create_project_preserves_unrelated_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let notes = directory.path().join("notes.txt");
+        fs::write(&notes, "original notes").unwrap();
+
+        assert_project_creation_succeeds(directory.path());
+
+        assert_eq!(fs::read_to_string(notes).unwrap(), "original notes");
+    }
+
+    fn assert_project_creation_succeeds(root: &Path) {
+        create_project_files(root).unwrap();
+        let (main, _) = project_file::resolve_input(root).unwrap();
+        assert_eq!(main, root.join(NEW_PROJECT_MAIN_FILE));
+        assert_eq!(fs::read_to_string(main).unwrap(), NEW_PROJECT_MAIN_FILE_CONTENTS);
+    }
+
+    #[test]
+    fn create_project_preserves_conflicting_file() {
+        for name in [project_file::FILE_NAME, NEW_PROJECT_MAIN_FILE] {
+            let directory = tempfile::tempdir().unwrap();
+            let root = directory.path();
+            let existing = root.join(name);
+            fs::write(&existing, "original").unwrap();
+
+            let error = create_project_files(root).expect_err(name);
+
+            assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+            assert_eq!(fs::read_to_string(existing).unwrap(), "original");
+            assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+        }
     }
 
     #[test]
