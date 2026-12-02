@@ -80,6 +80,10 @@ impl PreparedTextures {
     }
 
     /// Returns the texture that draws the prepared image of `texture`, preparing it the first time.
+    ///
+    /// Returns `None` when there's nothing to prepare, and the caller draws `texture` as it is:
+    /// it's unrotated and at its destination size already, whatever its pixel format is,
+    /// or it can't be prepared, or the cache is full.
     #[cfg_attr(
         feature = "tracing",
         tracing::instrument(
@@ -90,6 +94,12 @@ impl PreparedTextures {
     )]
     pub(crate) fn get(&mut self, texture: &DrawTextureArgs) -> Option<DrawTextureArgs> {
         let source = texture.source();
+        if texture.rotation == RenderingRotation::NoRotation
+            && (texture.dst_width, texture.dst_height)
+                == (source.width as usize, source.height as usize)
+        {
+            return None;
+        }
         let key = Key {
             data: source.data.as_ptr() as usize,
             source_size: (source.width, source.height),
@@ -226,6 +236,20 @@ mod tests {
             dst_height: height,
             rotation,
             tiling: None,
+        }
+    }
+
+    /// An unrotated image at its own size is drawn as it is, any other one gets a copy.
+    #[test]
+    fn prepares_only_what_the_buffer_cant_draw_as_it_is() {
+        let mut textures = PreparedTextures::new::<Bgra8Pixel>(1 << 20);
+        assert!(textures.get(&texture(RenderingRotation::NoRotation, 5, 3)).is_none());
+        for (rotation, width, height) in [
+            (RenderingRotation::NoRotation, 7, 4),
+            (RenderingRotation::Rotate90, 3, 5),
+            (RenderingRotation::Rotate180, 5, 3),
+        ] {
+            assert!(textures.get(&texture(rotation, width, height)).is_some());
         }
     }
 
