@@ -36,6 +36,38 @@ pub enum MotionPreference {
     Reduced,
 }
 
+#[derive(Clone)]
+pub enum Modality {
+    /// The window is modal so only the parent is disabled
+    Window(alloc::rc::Weak<dyn WindowAdapter>),
+    /// The application is modal, so all windows except this one is disabled
+    Application(alloc::rc::Weak<dyn WindowAdapter>),
+}
+
+impl Modality {
+    pub fn new_window(wa: alloc::rc::Weak<dyn WindowAdapter>) -> Self {
+        Self::Window(wa)
+    }
+
+    pub fn new_application(wa: alloc::rc::Weak<dyn WindowAdapter>) -> Self {
+        Self::Application(wa)
+    }
+
+    pub fn window_adapter(&self) -> &alloc::rc::Weak<dyn WindowAdapter> {
+        match self {
+            Modality::Window(wa) => wa,
+            Modality::Application(wa) => wa,
+        }
+    }
+
+    pub fn strong_count(&self) -> usize {
+        match self {
+            Modality::Window(wa) => wa.strong_count(),
+            Modality::Application(wa) => wa.strong_count(),
+        }
+    }
+}
+
 /// The part of a `SlintContext` that every context created with
 /// [`SlintContext::new_sharing_platform`] has in common:
 /// the platform, and what the windowing system reports for the whole process.
@@ -63,7 +95,7 @@ pub(crate) struct PlatformContext {
     pub(crate) window_event_hook: RefCell<Option<WindowEventHook>>,
 
     /// Windows shown with `WindowModality::Application`, in the order they were shown.
-    application_modal_windows: RefCell<Vec<alloc::rc::Weak<dyn WindowAdapter>>>,
+    modal_windows: RefCell<Vec<Modality>>,
     /// The window that received the last pointer or touch event, until the pointer leaves it.
     pointer_window: RefCell<Option<alloc::rc::Weak<dyn WindowAdapter>>>,
 
@@ -94,25 +126,28 @@ impl PlatformContext {
             window_shown_hook: Default::default(),
             window_event_hook: Default::default(),
             contexts: Default::default(),
-            application_modal_windows: Default::default(),
+            modal_windows: Default::default(),
             pointer_window: Default::default(),
         })
     }
 
-    pub(crate) fn push_application_modal_window(&self, window: &Rc<dyn WindowAdapter>) {
-        self.application_modal_windows.borrow_mut().push(Rc::downgrade(window));
+    pub(crate) fn push_modal_window(&self, modal: Modality) {
+        self.modal_windows.borrow_mut().push(modal);
     }
 
-    pub(crate) fn remove_application_modal_window(&self, window: &Rc<dyn WindowAdapter>) {
+    pub(crate) fn remove_modal_window(&self, window: &Rc<dyn WindowAdapter>) {
         let window = Rc::downgrade(window);
-        self.application_modal_windows
-            .borrow_mut()
-            .retain(|w| w.strong_count() > 0 && !alloc::rc::Weak::ptr_eq(w, &window));
+        self.modal_windows.borrow_mut().retain(|w| {
+            w.strong_count() > 0 && !alloc::rc::Weak::ptr_eq(&w.window_adapter(), &window)
+        });
     }
 
     /// The most recently shown application-modal window that still exists.
-    pub(crate) fn topmost_application_modal_window(&self) -> Option<Rc<dyn WindowAdapter>> {
-        self.application_modal_windows.borrow().iter().rev().find_map(|w| w.upgrade())
+    pub(crate) fn topmost_modal_window(&self) -> Option<Modality> {
+        self.modal_windows.borrow().iter().rev().find_map(|w| {
+            w.window_adapter().upgrade()?;
+            Some(w.clone())
+        })
     }
 
     pub(crate) fn pointer_window(&self) -> Option<Rc<dyn WindowAdapter>> {

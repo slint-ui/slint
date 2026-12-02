@@ -678,7 +678,7 @@ impl Window {
             .try_context()
             .is_some_and(|ctx| ctx.platform_context().window_event_hook.borrow().is_some());
 
-        if self.0.is_blocked_by_application_modal_window() {
+        if self.0.is_blocked_by_modal_window() {
             use crate::platform::{InternalEvent, WindowEvent};
             match &event {
                 WindowEvent::CloseRequested => {

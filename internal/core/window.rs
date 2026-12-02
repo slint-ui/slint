@@ -9,6 +9,7 @@ use crate::api::{
     CloseRequestResponse, LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize,
     PlatformError, Window, WindowPosition, WindowSize,
 };
+use crate::context::Modality;
 use crate::cursor::{MouseCursorHandling, MouseCursorInner};
 use crate::input::{
     BackendDragEvent, ClickState, DragData, FocusEvent, FocusReason, InternalKeyEvent,
@@ -881,15 +882,25 @@ impl WindowInner {
 
     /// Returns whether an application-modal window that isn't this window or one of its ancestors
     /// is shown, so this window must not receive input.
-    pub fn is_blocked_by_application_modal_window(&self) -> bool {
-        let Some(modal) = self
-            .try_context()
-            .and_then(|ctx| ctx.platform_context().topmost_application_modal_window())
+    pub fn is_blocked_by_modal_window(&self) -> bool {
+        let Some(modal) =
+            self.try_context().and_then(|ctx| ctx.platform_context().topmost_modal_window())
         else {
             return false;
         };
         let this = self.window_adapter();
-        !(Rc::ptr_eq(&this, &modal) || modal.window().0.is_parent_of(&this))
+        match modal {
+            crate::context::Modality::Application(modal) => {
+                let Some(modal) = modal.upgrade() else { return false };
+                // All windows except the application modal window and its children are blocked
+                !(Rc::ptr_eq(&this, &modal) || modal.window().0.is_parent_of(&this))
+            }
+            crate::context::Modality::Window(modal) => {
+                // Only the recursive parents of the modal are blocked
+                let Some(modal) = modal.upgrade() else { return false };
+                return self.is_parent_of(&modal);
+            }
+        }
     }
 
     /// Associates this window with the specified component. Further event handling and rendering, etc. will be
@@ -2317,18 +2328,26 @@ impl WindowInner {
         }
         let adapter = self.window_adapter();
         let internal = adapter.internal(crate::InternalToken).ok_or(PlatformError::Unsupported)?;
-        let application_modal = matches!(modality, crate::api::WindowModality::Application);
         if let crate::api::WindowModality::Window(parent) = &modality {
             self.set_parent(Some(&WindowInner::from_pub(parent).window_adapter()));
         }
-        let result = self.show_with(|| internal.show_modal(modality));
+        let result = self.show_with(|| internal.show_modal(modality.clone()));
         if result.is_err() {
             self.set_parent(None);
-        } else if application_modal {
+        } else {
+            let modality = match modality {
+                crate::api::WindowModality::Application => {
+                    Modality::new_application(Rc::downgrade(&adapter))
+                }
+                crate::api::WindowModality::Window(_) => {
+                    Modality::new_window(Rc::downgrade(&adapter))
+                }
+            };
+
             let platform_context = self.context().platform_context();
-            platform_context.push_application_modal_window(&adapter);
+            platform_context.push_modal_window(modality);
             if let Some(pointer_window) = platform_context.pointer_window()
-                && pointer_window.window().0.is_blocked_by_application_modal_window()
+                && pointer_window.window().0.is_blocked_by_modal_window()
             {
                 pointer_window.window().dispatch_event(crate::platform::WindowEvent::PointerExited);
             }
@@ -2394,7 +2413,7 @@ impl WindowInner {
         }
         let result = self.window_adapter().set_visible(false);
         if let Some(ctx) = self.try_context() {
-            ctx.platform_context().remove_application_modal_window(&self.window_adapter());
+            ctx.platform_context().remove_modal_window(&self.window_adapter());
         }
         self.strong_component_ref.take();
         if !self.kind.get().is_some_and(WindowKind::is_popup) {

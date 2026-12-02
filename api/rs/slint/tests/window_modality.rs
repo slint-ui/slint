@@ -169,9 +169,8 @@ fn nested_application_modal_dialogs_block_the_one_below() {
     let second = ConfirmDialog::new().unwrap();
     second.show_modal(WindowModality::Application).unwrap();
 
-    let blocked = |window: &slint::Window| {
-        WindowInner::from_pub(window).is_blocked_by_application_modal_window()
-    };
+    let blocked =
+        |window: &slint::Window| WindowInner::from_pub(window).is_blocked_by_modal_window();
     assert!(blocked(main.window()));
     assert!(blocked(first.window()));
     assert!(!blocked(second.window()));
