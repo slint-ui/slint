@@ -391,7 +391,7 @@ test("rejects unknown tools, resources, and methods", async () => {
     assert.equal((await request("nope")).error.code, -32601);
 });
 
-test("the Claude and Codex manifests start this server", () => {
+test("the Claude, Codex, and Antigravity manifests start this server", () => {
     const claude = readManifest(".claude-plugin/plugin.json").mcpServers[
         "slint-preview"
     ];
@@ -406,6 +406,15 @@ test("the Claude and Codex manifests start this server", () => {
     ];
     assert.equal(codex.cwd, ".");
     assert.ok(existsSync(new URL(codex.args[0], pluginRoot)));
+
+    const antigravity =
+        readManifest("mcp_config.json").mcpServers["slint-preview"];
+    assert.equal(antigravity.command, "node");
+    assert.deepEqual(antigravity.args, [
+        "${PLUGIN_ROOT}/slint-preview/server.mjs",
+        "--headless",
+    ]);
+    assert.ok(existsSync(new URL("slint-preview/server.mjs", pluginRoot)));
 });
 
 // Starts a preview and returns its ID, which the view reads from the result.
