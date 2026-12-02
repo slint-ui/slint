@@ -89,48 +89,37 @@ jobs:
             RUSTFLAGS: -D warnings
             SLINT_EMIT_DEBUG_INFO: '1'
             CARGO_PROFILE_DEV_OPT_LEVEL: '1'
-            SAVE_EDITOR_DISKS: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.full }}
-            # Twice the 2,834 MiB used by a clean Linux editor test build.
-            EDITOR_TARGET_LIMIT_MIB: 5668
+            SAVE_EDITOR_DISK: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.full }}
+            # Twice the 3,458 MiB used by a clean Linux editor test build and its Cargo downloads.
+            EDITOR_DISK_LIMIT_MIB: 6916
         steps:
             - uses: actions/checkout@v7
             - uses: ./.github/actions/install-linux-dependencies
               with:
                   extra-packages: weston
             - uses: ./.github/actions/install-skia-dependencies
-            - name: Mount editor build artifacts
+            - name: Mount editor builds and Cargo downloads
               if: runner.os == 'Linux'
               uses: useblacksmith/stickydisk@v1
               with:
                   path: target
-                  key: visual-editor-linux-target-v1
-                  commit: ${{ env.SAVE_EDITOR_DISKS }}
-            - name: Mount Cargo registry
-              if: runner.os == 'Linux'
-              uses: useblacksmith/stickydisk@v1
-              with:
-                  path: ~/.cargo/registry
-                  key: visual-editor-linux-registry-v1
-                  commit: ${{ env.SAVE_EDITOR_DISKS }}
-            - name: Mount Cargo Git dependencies
-              if: runner.os == 'Linux'
-              uses: useblacksmith/stickydisk@v1
-              with:
-                  path: ~/.cargo/git
-                  key: visual-editor-linux-git-v1
-                  commit: ${{ env.SAVE_EDITOR_DISKS }}
+                  key: visual-editor-linux-cargo-v1
+                  commit: ${{ env.SAVE_EDITOR_DISK }}
             - uses: ./.github/actions/setup-rust
               with:
                   key: x-visual-editor-v1-rust
                   cache: ${{ runner.os != 'Linux' }}
-            - name: Check editor target size before building
-              if: runner.os == 'Linux' && env.SAVE_EDITOR_DISKS == 'true'
+            - name: Store Cargo downloads on the editor disk
+              if: runner.os == 'Linux'
+              run: echo "CARGO_HOME=$GITHUB_WORKSPACE/target/cargo-home" >> "$GITHUB_ENV"
+            - name: Check editor disk size before building
+              if: runner.os == 'Linux' && env.SAVE_EDITOR_DISK == 'true'
               id: editor-target
               shell: bash
               run: |
                   size_mib=$(du -sm target | cut -f1)
-                  echo "Editor target uses $size_mib MiB (limit $EDITOR_TARGET_LIMIT_MIB MiB)"
-                  if (( size_mib >= EDITOR_TARGET_LIMIT_MIB )); then
+                  echo "Editor disk uses $size_mib MiB (limit $EDITOR_DISK_LIMIT_MIB MiB)"
+                  if (( size_mib >= EDITOR_DISK_LIMIT_MIB )); then
                       find target -mindepth 1 -delete
                   fi
                   if [[ ! -d target/debug ]]; then
@@ -179,8 +168,8 @@ jobs:
               shell: bash
               run: |
                   size_mib=$(du -sm target | cut -f1)
-                  if (( size_mib >= EDITOR_TARGET_LIMIT_MIB )); then
-                      echo "::error::Clean editor target uses $size_mib MiB (limit $EDITOR_TARGET_LIMIT_MIB MiB). Reduce its size or raise EDITOR_TARGET_LIMIT_MIB."
+                  if (( size_mib >= EDITOR_DISK_LIMIT_MIB )); then
+                      echo "::error::Clean editor disk uses $size_mib MiB (limit $EDITOR_DISK_LIMIT_MIB MiB). Reduce its size or raise EDITOR_DISK_LIMIT_MIB."
                       exit 1
                   fi
 
