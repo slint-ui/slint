@@ -402,7 +402,7 @@ export component EditorUi inherits Window {
                     return accept;
                 }
                 if event.text == Key.Escape && CanvasView.panning {
-                    canvas-pan.cancel();
+                    CanvasView.cancel-pan();
                     return accept;
                 }
                 if event.text == Key.Shift || event.text == Key.ShiftR {
@@ -755,13 +755,13 @@ export component EditorUi inherits Window {
                 }
                 InspectorFillPicker { }
             }
-            canvas-pan := CanvasPanArea {
+            CanvasPanArea {
                 x: canvas-viewport.absolute-position.x - editor.absolute-position.x;
                 y: canvas-viewport.absolute-position.y - editor.absolute-position.y;
                 width: canvas-viewport.width;
                 height: canvas-viewport.height;
                 component-visible: Api.editor-surface-mode == EditorSurfaceMode.component;
-                started => { editor.focus(); }
+                pan-started => { editor.focus(); }
             }
         }
 
