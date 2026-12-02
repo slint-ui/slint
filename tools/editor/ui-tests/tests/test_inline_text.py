@@ -140,20 +140,30 @@ def edited_source(source_file: Path, text: str) -> bytes:
     )
 
 
-@pytest.mark.parametrize("commit_key", [keys.Return, keys.Escape])
+@pytest.mark.parametrize(
+    ("binding", "commit_key"),
+    [
+        ('"Fixture text"', keys.Return),
+        ('"Fixture text"', keys.Escape),
+        ('@tr("Forecast" => "Fixture text")', keys.Return),
+    ],
+)
 def test_inline_text_key_commit(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
+    binding: str,
     commit_key: str,
 ) -> None:
     source_file = fixture_project / "Main.slint"
+    source = source_file.read_text().replace('"Fixture text"', binding)
+    source_file.write_text(source)
     snapshot = SourceSnapshot.capture(fixture_project)
-    expected = edited_source(source_file, "Edited")
+    expected = source.replace("Fixture text", "Edited").encode()
 
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
         window = first_window(editor)
-        begin_inline_edit(window)
+        assert begin_inline_edit(window).accessible_value == "Fixture text"
         press_keys(window, "Edited")
         press_key(window, commit_key)
         snapshot.wait_for_applied(expected)
