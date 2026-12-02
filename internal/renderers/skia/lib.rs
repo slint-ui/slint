@@ -20,7 +20,7 @@ use i_slint_core::graphics::RequestedGraphicsAPI;
 use i_slint_core::graphics::euclid::{self, Vector2D};
 use i_slint_core::graphics::rendering_metrics_collector::RenderingMetricsCollector;
 use i_slint_core::graphics::{BorderRadius, SharedPixelBuffer};
-use i_slint_core::item_rendering::{ItemCache, ItemRenderer};
+use i_slint_core::item_rendering::{CachedLayer, ItemCache, ItemRenderer};
 use i_slint_core::item_tree::ItemTreeWeak;
 use i_slint_core::lengths::{LogicalPoint, LogicalRect, PhysicalPx, ScaleFactor};
 use i_slint_core::partial_renderer::{DirtyRegion, PartialRenderingState};
@@ -435,7 +435,7 @@ pub struct SkiaRenderer {
     rendering_notifier: RefCell<Option<Box<dyn RenderingNotifier>>>,
     has_rendering_notifier: Cell<bool>,
     image_cache: ItemCache<Option<skia_safe::Image>>,
-    layer_cache: ItemCache<Option<(PhysicalPoint, skia_safe::Image)>>,
+    layer_cache: ItemCache<CachedLayer<skia_safe::Image>>,
     path_cache: ItemCache<Option<(Vector2D<f32, PhysicalPx>, skia_safe::Path)>>,
     box_shadow_cache: itemrenderer::SkiaBoxShadowCache,
     text_layout_cache: sharedparley::TextLayoutCache,
