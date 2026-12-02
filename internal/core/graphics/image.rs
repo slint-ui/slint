@@ -208,6 +208,21 @@ pub type Rgb8Pixel = rgb::RGB8;
 /// Convenience alias for a pixel with four color channels (red, green, blue and alpha), each
 /// encoded as u8.
 pub type Rgba8Pixel = rgb::RGBA8;
+/// A pixel with four color channels in the order blue, green, red and alpha, each encoded as u8.
+/// The alpha channel isn't multiplied to the other channels.
+#[cfg(feature = "image-pixel-format-bgra8")]
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Bgra8Pixel {
+    /// blue value (between 0 and 255)
+    pub b: u8,
+    /// green value (between 0 and 255)
+    pub g: u8,
+    /// red value (between 0 and 255)
+    pub r: u8,
+    /// alpha value (between 0 and 255)
+    pub a: u8,
+}
 /// A grayscale pixel: a single luminance channel encoded as u8,
 /// between 0 (black) and 255 (white).
 #[repr(transparent)]
@@ -353,6 +368,13 @@ pub enum SharedImageBuffer {
     /// This variant is only available with the `image-pixel-format-gray8` feature.
     #[cfg(feature = "image-pixel-format-gray8")]
     Gray8(SharedPixelBuffer<Gray8Pixel>),
+    /// This variant holds the data for an image where each pixel has four color channels (blue, green,
+    /// red and alpha) and each channel is encoded as unsigned byte.
+    /// The alpha channel isn't multiplied to the other channels.
+    ///
+    /// This variant is only available with the `image-pixel-format-bgra8` feature.
+    #[cfg(feature = "image-pixel-format-bgra8")]
+    BGRA8(SharedPixelBuffer<Bgra8Pixel>),
 }
 
 impl SharedImageBuffer {
@@ -379,6 +401,8 @@ impl SharedImageBuffer {
             Self::RGB565(buffer) => buffer.size(),
             #[cfg(feature = "image-pixel-format-gray8")]
             Self::Gray8(buffer) => buffer.size(),
+            #[cfg(feature = "image-pixel-format-bgra8")]
+            Self::BGRA8(buffer) => buffer.size(),
         }
     }
 }
@@ -402,6 +426,10 @@ impl PartialEq for SharedImageBuffer {
             #[cfg(feature = "image-pixel-format-gray8")]
             Self::Gray8(lhs_buffer) => {
                 matches!(other, Self::Gray8(rhs_buffer) if lhs_buffer.data.as_ptr().eq(&rhs_buffer.data.as_ptr()))
+            }
+            #[cfg(feature = "image-pixel-format-bgra8")]
+            Self::BGRA8(lhs_buffer) => {
+                matches!(other, Self::BGRA8(rhs_buffer) if lhs_buffer.data.as_ptr().eq(&rhs_buffer.data.as_ptr()))
             }
         }
     }
@@ -1111,6 +1139,8 @@ impl Image {
             // Dropping the alpha channel would change what the image looks like, so these
             // are not converted. The opaque formats below are.
             SharedImageBuffer::RGBA8(_) | SharedImageBuffer::RGBA8Premultiplied(_) => None,
+            #[cfg(feature = "image-pixel-format-bgra8")]
+            SharedImageBuffer::BGRA8(_) => None,
             #[cfg(feature = "image-pixel-format-rgb565")]
             SharedImageBuffer::RGB565(buffer) => Some(map_pixels(buffer)),
             #[cfg(feature = "image-pixel-format-gray8")]
@@ -1141,6 +1171,16 @@ impl Image {
                 height: buffer.height,
                 data: buffer.data.into_iter().map(|p| unpremultiply(p.into()).into()).collect(),
             },
+            #[cfg(feature = "image-pixel-format-bgra8")]
+            SharedImageBuffer::BGRA8(buffer) => SharedPixelBuffer::<Rgba8Pixel> {
+                width: buffer.width,
+                height: buffer.height,
+                data: buffer
+                    .data
+                    .into_iter()
+                    .map(|p| Rgba8Pixel::new(p.r, p.g, p.b, p.a))
+                    .collect(),
+            },
             #[cfg(feature = "image-pixel-format-rgb565")]
             SharedImageBuffer::RGB565(buffer) => map_pixels(buffer),
             #[cfg(feature = "image-pixel-format-gray8")]
@@ -1165,6 +1205,16 @@ impl Image {
                 data: buffer.data.into_iter().map(|p| premultiply(p.into()).into()).collect(),
             },
             SharedImageBuffer::RGBA8Premultiplied(buffer) => buffer,
+            #[cfg(feature = "image-pixel-format-bgra8")]
+            SharedImageBuffer::BGRA8(buffer) => SharedPixelBuffer::<Rgba8Pixel> {
+                width: buffer.width,
+                height: buffer.height,
+                data: buffer
+                    .data
+                    .into_iter()
+                    .map(|p| premultiply([p.r, p.g, p.b, p.a]).into())
+                    .collect(),
+            },
             #[cfg(feature = "image-pixel-format-rgb565")]
             SharedImageBuffer::RGB565(buffer) => map_pixels(buffer),
             #[cfg(feature = "image-pixel-format-gray8")]

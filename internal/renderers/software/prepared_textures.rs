@@ -5,6 +5,7 @@
 //! for a [`TargetPixelBuffer`](super::target_pixel_buffer::TargetPixelBuffer) to draw.
 
 use super::draw_functions;
+use super::fonts::GlyphAlphaMap;
 use super::scene::SharedBufferData;
 use super::target_pixel::PremultipliedRgbaColor;
 use super::target_pixel_buffer::{DrawTextureArgs, TextureDataContainer, TexturePixelFormat};
@@ -13,46 +14,49 @@ use alloc::collections::BTreeMap;
 use alloc::vec;
 use i_slint_common::pre_rendered::unpremultiply;
 use i_slint_core::Color;
-use i_slint_core::graphics::SharedPixelBuffer;
+use i_slint_core::graphics::{SharedImageBuffer, SharedPixelBuffer};
 
 /// Returns `size` bytes that `free` releases.
 pub type Alloc = extern "C" fn(size: usize) -> *mut u8;
 
-/// Writes `color` into `pixel`, in the format that the function was picked for.
-type WritePixel = fn(&PremultipliedRgbaColor, &mut [u8]);
-
-/// Returns the format that `texture` is prepared in, and how to write its pixels,
-/// or `None` for a `pixel_format` that can't be prepared.
-fn prepared_format(
-    texture: &DrawTextureArgs,
-    pixel_format: TexturePixelFormat,
-) -> Option<(TexturePixelFormat, WritePixel)> {
-    fn rgba(c: &PremultipliedRgbaColor) -> [u8; 4] {
-        [c.red, c.green, c.blue, c.alpha]
+/// Returns the pixels that `sampler` draws in `geometry`, each converted by `convert`,
+/// in memory from `alloc`, or from the heap without one.
+fn render<P: Clone + Default>(
+    sampler: &Texture<'_>,
+    geometry: &PhysicalRect,
+    alloc: Option<Alloc>,
+    convert: impl Fn(&PremultipliedRgbaColor) -> P,
+) -> SharedPixelBuffer<P> {
+    let (width, height) = (geometry.width() as u32, geometry.height() as u32);
+    let mut buffer = match alloc {
+        Some(alloc) => SharedPixelBuffer::new_using(width, height, |layout| alloc(layout.size())),
+        None => SharedPixelBuffer::new(width, height),
+    };
+    let mut row = vec![PremultipliedRgbaColor::default(); width as usize];
+    for (line, out) in buffer.make_mut_slice().chunks_exact_mut(width as usize).enumerate() {
+        row.fill(PremultipliedRgbaColor::default());
+        draw_functions::draw_texture_line(
+            geometry,
+            PhysicalLength::new(line as i16),
+            sampler,
+            &mut row,
+            0,
+            0,
+        );
+        for (pixel, color) in out.iter_mut().zip(&row) {
+            *pixel = convert(color);
+        }
     }
-    let format = match texture.colorize {
-        Some(_) => TexturePixelFormat::AlphaMap,
-        None => pixel_format,
-    };
-    let write: WritePixel = match format {
-        TexturePixelFormat::AlphaMap => |c, pixel| pixel[0] = c.alpha,
-        TexturePixelFormat::RgbaPremultiplied => |c, pixel| pixel.copy_from_slice(&rgba(c)),
-        TexturePixelFormat::Rgba => |c, pixel| pixel.copy_from_slice(&unpremultiply(rgba(c))),
-        TexturePixelFormat::Bgra => |c, pixel| {
-            let [r, g, b, a] = unpremultiply(rgba(c));
-            pixel.copy_from_slice(&[b, g, r, a]);
-        },
-        _ => return None,
-    };
-    Some((format, write))
+    buffer
 }
 
-/// Prepares the image of `texture` as `format`, with `write`, in memory from `alloc` if any.
-/// Returns `None` for textures that aren't embedded images, or that are tiled.
+/// Prepares the image of `texture` in `pixel_format`, or as an alpha map when it's colorized,
+/// in memory from `alloc`.
+/// Returns `None` for textures that aren't embedded images, that are tiled,
+/// or for a `pixel_format` that can't be prepared.
 fn prepare(
     texture: &DrawTextureArgs,
-    format: TexturePixelFormat,
-    write: WritePixel,
+    pixel_format: TexturePixelFormat,
     alloc: Option<Alloc>,
 ) -> Option<SharedBufferData> {
     let source = texture.data.as_static().filter(|_| texture.tiling.is_none())?;
@@ -72,30 +76,35 @@ fn prepare(
     };
     let geometry = PhysicalRect::from_size(size);
     let (sampler, _) = Texture::from_target_texture(&sampled, &geometry)?;
-    let bpp = format.bpp();
-    let (line_bytes, lines) = ((width * bpp) as u32, height as u32);
-    let mut buffer = match alloc {
-        Some(alloc) => {
-            SharedPixelBuffer::<u8>::new_using(line_bytes, lines, |layout| alloc(layout.size()))
+    let rgba = |c: &PremultipliedRgbaColor| [c.red, c.green, c.blue, c.alpha];
+    let image = match (texture.colorize, pixel_format) {
+        (Some(_), _) => {
+            return Some(SharedBufferData::AlphaMap {
+                data: GlyphAlphaMap::Prepared(render(&sampler, &geometry, alloc, |c| c.alpha)),
+                width: size.width as u16,
+                sdf: false,
+            });
         }
-        None => SharedPixelBuffer::new(line_bytes, lines),
+        (None, TexturePixelFormat::RgbaPremultiplied) => {
+            SharedImageBuffer::RGBA8Premultiplied(render(&sampler, &geometry, alloc, |c| {
+                rgba(c).into()
+            }))
+        }
+        (None, TexturePixelFormat::Rgba) => {
+            SharedImageBuffer::RGBA8(render(&sampler, &geometry, alloc, |c| {
+                unpremultiply(rgba(c)).into()
+            }))
+        }
+        #[cfg(feature = "image-pixel-format-bgra8")]
+        (None, TexturePixelFormat::Bgra) => {
+            SharedImageBuffer::BGRA8(render(&sampler, &geometry, alloc, |c| {
+                let [r, g, b, a] = unpremultiply(rgba(c));
+                i_slint_core::graphics::Bgra8Pixel { b, g, r, a }
+            }))
+        }
+        _ => return None,
     };
-    let mut row = vec![PremultipliedRgbaColor::default(); width];
-    for (line, out) in buffer.make_mut_slice().chunks_exact_mut(width * bpp).enumerate() {
-        row.fill(PremultipliedRgbaColor::default());
-        draw_functions::draw_texture_line(
-            &geometry,
-            PhysicalLength::new(line as i16),
-            &sampler,
-            &mut row,
-            0,
-            0,
-        );
-        for (pixel, color) in out.chunks_exact_mut(bpp).zip(&row) {
-            write(color, pixel);
-        }
-    }
-    Some(SharedBufferData::Pixels { buffer, format })
+    Some(SharedBufferData::SharedImage(image))
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -153,7 +162,8 @@ impl PreparedTextures {
         self.drop_until_fits(0);
     }
 
-    /// Sets the format of the prepared images: `Rgba` (the default), `RgbaPremultiplied`, or `Bgra`.
+    /// Sets the format of the prepared images: `Rgba` (the default), `RgbaPremultiplied`,
+    /// or `Bgra` with the `image-pixel-format-bgra8` feature.
     /// Colorized images are prepared as alpha maps, and other formats prepare no images.
     pub fn set_pixel_format(&mut self, pixel_format: TexturePixelFormat) {
         if self.pixel_format != pixel_format {
@@ -201,8 +211,7 @@ impl PreparedTextures {
             entry.last_used = self.clock;
             entry.texture.clone()
         } else {
-            let (format, write) = prepared_format(texture, self.pixel_format)?;
-            let bytes = texture.dst_width * texture.dst_height * format.bpp();
+            let bytes = texture.dst_width * texture.dst_height * if key.colorized { 1 } else { 4 };
             if bytes > self.max_bytes {
                 return None;
             }
@@ -213,7 +222,7 @@ impl PreparedTextures {
                 h = texture.dst_height
             )
             .entered();
-            let prepared = prepare(texture, format, write, self.alloc)?;
+            let prepared = prepare(texture, self.pixel_format, self.alloc)?;
             self.drop_until_fits(bytes);
             self.bytes += bytes;
             self.textures
