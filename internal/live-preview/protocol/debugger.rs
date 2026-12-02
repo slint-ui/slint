@@ -39,9 +39,15 @@ pub enum PreviewToDebuggerNotification {
     /// `success` says whether it produced a component to show.
     Reloaded { success: bool },
     /// The user selected an element in inspect mode.
-    /// `handle` is the `index` and `generation` of its `Handle` from `slint_systest.proto`.
     /// `source` is the file and offset of its definition, when known.
-    InspectSelected { handle: (u64, u64), source: Option<(lsp_types::Url, u32)> },
+    InspectSelected { handle: SystemTestHandle, source: Option<(lsp_types::Url, u32)> },
+}
+
+/// A `Handle` from `slint_systest.proto`, which identifies an element or a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Deserialize, serde::Serialize)]
+pub struct SystemTestHandle {
+    pub index: u64,
+    pub generation: u64,
 }
 
 /// A protobuf-encoded message from `slint_systest.proto`.

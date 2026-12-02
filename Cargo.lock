@@ -3462,6 +3462,7 @@ dependencies = [
  "resvg",
  "serde",
  "skrifa 0.49.0",
+ "strum",
 ]
 
 [[package]]
@@ -7510,6 +7511,18 @@ dependencies = [
  "windows-core",
  "windows-future",
  "zbus",
+]
+
+[[package]]
+name = "slint-editor-gallery"
+version = "1.20.0"
+dependencies = [
+ "i-slint-common",
+ "i-slint-core",
+ "itertools 0.15.0",
+ "slint",
+ "slint-build",
+ "tr",
 ]
 
 [[package]]
