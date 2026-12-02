@@ -16,7 +16,6 @@ struct Target {
     text: SharedString,
     color: slint::Brush,
     scale: f32,
-    grow_width: bool,
 }
 
 pub(super) fn setup(editor: &ui::EditorUi) {
@@ -75,7 +74,7 @@ pub(super) fn reseed_mask() {
 fn target() -> Option<Target> {
     let selection = selected_element()?;
     let instance = component_instance()?;
-    let (source_node, text) = source_target(&selection)?;
+    let (_, text) = source_target(&selection)?;
     let item = instance.component_item(
         &selection.location,
         selection.instance_index,
@@ -115,15 +114,7 @@ fn target() -> Option<Target> {
     if !available {
         return None;
     }
-    let api = PREVIEW_STATE.with_borrow(|state| state.api.upgrade())?;
-    let grow_width = !source_node.with_element_node(|element| {
-        element.children().any(|child| {
-            child.kind() == i_slint_compiler::parser::SyntaxKind::Binding
-                && child.child_text(i_slint_compiler::parser::SyntaxKind::Identifier).as_deref()
-                    == Some("width")
-        })
-    }) && api.get_selection().is_resizable;
-    Some(Target { selection, text, color, scale: scale_y, grow_width })
+    Some(Target { selection, text, color, scale: scale_y })
 }
 
 pub(super) fn notify_finished(accepted: bool) {
@@ -250,7 +241,6 @@ pub(super) fn refresh() {
         let global = editor.global::<ui::InlineTextEdit>();
         global.set_can_edit(target.is_some());
         global.set_scale(target.as_ref().map(|target| target.scale).unwrap_or(1.0));
-        global.set_grow_width(target.as_ref().is_some_and(|target| target.grow_width));
         global.set_active(active);
         global.set_commit_pending(pending);
     }
@@ -716,6 +706,5 @@ export component Win inherits Window {
         assert!(!global.get_commit_pending());
         assert!(!global.get_can_edit());
         assert_eq!(global.get_scale(), 1.0);
-        assert!(!global.get_grow_width());
     }
 }
