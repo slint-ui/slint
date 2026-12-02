@@ -85,6 +85,14 @@ export global InspectorContext {
         return Api.selection.highlight-index >= 0 && InspectorContext.element-information.id == "root";
     }
 
+    public pure function is-menu-item-selection() -> bool {
+        return Api.selection.highlight-index >= 0 && InspectorContext.element-information.type-name == "MenuItem";
+    }
+
+    public pure function has-shortcut-selection() -> bool {
+        return InspectorContext.is-menu-item-selection() && Properties.has-property("shortcut");
+    }
+
     public pure function is-button-selection() -> bool {
         return InspectorContext.has-backend-rect() && InspectorContext.element-information.type-name == "Button";
     }
