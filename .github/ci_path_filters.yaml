@@ -149,9 +149,7 @@ material_components:
  - 'ui-libraries/material/**'
  - 'docs/common/**'
  - 'docs/slint-doc-generator/**'
- - 'package.json'
- - 'pnpm-workspace.yaml'
- - '.npmrc'
+ - *js_config
 
 api_cpp:
  - 'api/cpp/**'
