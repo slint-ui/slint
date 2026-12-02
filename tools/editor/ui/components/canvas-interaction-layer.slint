@@ -611,7 +611,7 @@ export component CanvasInteractionLayer inherits TouchArea {
             width: InlineTextEdit.grow-width
                 ? max(root.text-edit-size.width * CanvasView.zoom, input.preferred-width + input.text-cursor-width)
                 : root.text-edit-size.width * CanvasView.zoom;
-            height: root.text-edit-size.height * CanvasView.zoom;
+            height: max(root.text-edit-size.height * CanvasView.zoom, input.preferred-height);
             init => {
                 input.focus();
                 if input.has-focus {
@@ -623,7 +623,7 @@ export component CanvasInteractionLayer inherits TouchArea {
             }
 
             capture-key-pressed(event) => {
-                if event.text == Key.Escape {
+                if event.text == Key.Escape || (event.text == Key.Return && !event.modifiers.shift) {
                     root.commit-text-edit();
                     return accept;
                 }
@@ -633,6 +633,7 @@ export component CanvasInteractionLayer inherits TouchArea {
             input := TextInput {
                 width: parent.width;
                 height: parent.height;
+                single-line: false;
                 text <=> root.text-edit-value;
                 color: root.text-edit-color;
                 selection-background-color: Style.field.appearance.selection;
@@ -666,7 +667,6 @@ export component CanvasInteractionLayer inherits TouchArea {
                 }
                 accessible-label: @tr("Inline text editor");
 
-                accepted => { root.commit-text-edit(); }
                 changed has-focus => {
                     if self.has-focus {
                         root.text-edit-had-focus = true;

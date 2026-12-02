@@ -51,9 +51,6 @@ fn source_target(selection: &ElementSelection) -> Option<(ElementRcNode, SharedS
     let node = selection.as_element_node()?;
     let literal = source_text_literal(&node)?;
     let text = i_slint_compiler::literals::unescape_string(literal.text())?;
-    if text.contains('\n') || text.contains('\r') {
-        return None;
-    }
     Some((node, text.as_str().into()))
 }
 
