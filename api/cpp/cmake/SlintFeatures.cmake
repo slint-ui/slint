@@ -52,8 +52,6 @@ define_cargo_feature(image-pixel-format-rgb565 "Enable storing an image's pixels
 
 define_cargo_feature(image-pixel-format-gray8 "Enable storing an image's pixels as a single 8 bit grayscale channel. Also embeds an image whose pixels are all gray in that format" OFF)
 
-define_cargo_feature(image-pixel-format-bgra8 "Enable storing an image's pixels as blue, green, red and alpha, which 2D accelerators such as the ESP32-P4's PPA read" OFF)
-
 # Compat options (must be declared after the STD feature, but before the options they replace)
 function(define_compat_option deprecated replacement)
     cmake_dependent_option("SLINT_FEATURE_${deprecated}" "Compat option equivalent to SLINT_FEATURE_${replacement}" OFF "NOT SLINT_FEATURE_FREESTANDING" OFF)

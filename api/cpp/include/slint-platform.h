@@ -654,14 +654,6 @@ public:
             cbindgen_private::slint_prepared_textures_set_max_bytes(inner, max_bytes);
         }
 
-        /// Sets the format of the prepared images: `Rgba` (the default), `RgbaPremultiplied`, or
-        /// `Bgra` with `SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8`. Other formats prepare no images,
-        /// and colorized images are never prepared.
-        void set_pixel_format(cbindgen_private::TexturePixelFormat pixel_format)
-        {
-            cbindgen_private::slint_prepared_textures_set_pixel_format(inner, pixel_format);
-        }
-
     private:
         friend class SoftwareRenderer;
         void *inner;
