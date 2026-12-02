@@ -3,10 +3,10 @@
   "name": "slint",
   "displayName": "Slint",
   "version": "1.20.0",
-  "description": "Write, debug, and live-preview Slint GUIs for desktop, embedded, and mobile apps",
+  "description": "Write, debug, and preview Slint GUIs for desktop, embedded, and mobile apps",
   "logo": "./icon.svg",
   "suggestedPrompts": [
-    "Preview a Slint window with a button and a slider.",
+    "Render a Slint window with a button and a slider.",
     "Check my .slint files for errors and show how they render.",
     "Add a dark mode to my Slint UI."
   ],
@@ -17,6 +17,6 @@
   "homepage": "https://slint.dev",
   "repository": "https://github.com/slint-ui/slint",
   "license": "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0",
-  "keywords": ["slint", "gui", "ui", "hmi", "declarative", "rust", "cpp", "javascript", "python", "embedded", "mcu", "esp32", "stm32", "desktop", "mobile", "android", "ios", "live-preview"],
+  "keywords": ["slint", "gui", "ui", "hmi", "declarative", "rust", "cpp", "javascript", "python", "embedded", "mcu", "esp32", "stm32", "desktop", "mobile", "android", "ios"],
   "skills": "./codex-skills/"
 }

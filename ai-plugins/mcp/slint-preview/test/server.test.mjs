@@ -414,14 +414,7 @@ test("the Claude, Codex, and Antigravity manifests start this server", () => {
         "${PLUGIN_ROOT}/slint-preview/server.mjs",
         "--headless",
     ]);
-    assert.ok(
-        existsSync(
-            new URL(
-                antigravity.args[0].replace("${PLUGIN_ROOT}/", ""),
-                pluginRoot,
-            ),
-        ),
-    );
+    assert.ok(existsSync(new URL("slint-preview/server.mjs", pluginRoot)));
 });
 
 // Starts a preview and returns its ID, which the view reads from the result.
