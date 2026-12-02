@@ -16,7 +16,7 @@ seconds=${3:-15}
 # Waits up to 2 minutes for adb to answer, since an emulator under load drops the connection for a while.
 reconnect() {
     for _ in $(seq 1 24); do
-        adb wait-for-device shell true 2> /dev/null && return
+        adb shell true 2> /dev/null && return
         sleep 5
     done
     echo "adb doesn't reach the device"

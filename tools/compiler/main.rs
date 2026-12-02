@@ -493,8 +493,18 @@ fn main() -> std::io::Result<()> {
         }
         // A variable font is stored once per weight, so dedupe here.
         let embedded = doc.embedded_file_resources.borrow();
-        let resources: std::collections::BTreeSet<&std::path::Path> =
+        #[allow(unused_mut)]
+        let mut resources: std::collections::BTreeSet<&std::path::Path> =
             embedded.iter().filter_map(|er| er.path.as_ref()?.as_native_path()).collect();
+        // The unit holds the fonts of every imported document.
+        #[cfg(feature = "csharp")]
+        if args.csharp_unit.is_some() {
+            resources.extend(
+                loader.all_documents().flat_map(|d| {
+                    d.custom_fonts.iter().filter_map(|(font, _)| font.as_native_path())
+                }),
+            );
+        }
         for resource in resources {
             write!(cursor, " {}", resource.display())?;
         }

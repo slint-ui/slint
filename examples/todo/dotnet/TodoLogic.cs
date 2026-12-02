@@ -35,18 +35,14 @@ internal static class TodoLogic
             }
         });
 
+        var filtered = todos.Filter(todo => !window.HideDoneItems || !todo.Checked);
+        var shown = filtered.Sort((a, b) => window.IsSortByName
+                ? string.Compare(a.Title, b.Title, StringComparison.CurrentCultureIgnoreCase)
+                : 0);
         window.OnApplySortingAndFiltering(() =>
         {
-            Model<TodoItem> shown = todos;
-            if (window.HideDoneItems)
-            {
-                shown = shown.Filter(todo => !todo.Checked);
-            }
-            if (window.IsSortByName)
-            {
-                shown = shown.Sort((a, b) => string.Compare(a.Title, b.Title, StringComparison.CurrentCultureIgnoreCase));
-            }
-            window.TodoModel = shown;
+            filtered.Reset();
+            window.TodoModel = window.HideDoneItems || window.IsSortByName ? shown : todos;
         });
 
         window.TodoModel = todos;
