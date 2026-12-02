@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 use super::*;
+use i_slint_compiler::parser::{SyntaxKind, SyntaxToken};
 
 pub(super) struct Session {
     pub(super) target: ElementSelection,
@@ -24,22 +25,20 @@ pub(super) fn setup(editor: &ui::EditorUi) {
     global.on_commit(commit);
 }
 
-fn source_text(node: &ElementRcNode) -> Option<SharedString> {
+fn source_text_literal(node: &ElementRcNode) -> Option<SyntaxToken> {
     node.with_element_node(|element| {
         if element.QualifiedName()?.text().to_string().trim() != "Text" {
             return None;
         }
-        let binding = element.children().find(|child| {
-            child.kind() == i_slint_compiler::parser::SyntaxKind::Binding
-                && child.child_text(i_slint_compiler::parser::SyntaxKind::Identifier).as_deref()
-                    == Some("text")
+        let binding = element.Binding().find(|binding| {
+            binding.child_text(SyntaxKind::Identifier).as_deref() == Some("text")
         })?;
-        let expression = binding
-            .child_node(i_slint_compiler::parser::SyntaxKind::BindingExpression)?
-            .child_node(i_slint_compiler::parser::SyntaxKind::Expression)?;
-        let literal = expression.child_text(i_slint_compiler::parser::SyntaxKind::StringLiteral)?;
-        i_slint_compiler::literals::unescape_string(&literal)
-            .map(|text| SharedString::from(text.as_str()))
+        let expression = binding.BindingExpression().Expression()?;
+        if let Some(translation) = expression.AtTr() {
+            translation.child_token(SyntaxKind::StringLiteral)
+        } else {
+            expression.child_token(SyntaxKind::StringLiteral)
+        }
     })
 }
 
@@ -50,11 +49,12 @@ fn masked_properties(selection: &ElementSelection) -> [ElementProperty; 2] {
 
 fn source_target(selection: &ElementSelection) -> Option<(ElementRcNode, SharedString)> {
     let node = selection.as_element_node()?;
-    let text = source_text(&node)?;
+    let literal = source_text_literal(&node)?;
+    let text = i_slint_compiler::literals::unescape_string(literal.text())?;
     if text.contains('\n') || text.contains('\r') {
         return None;
     }
-    Some((node, text))
+    Some((node, text.as_str().into()))
 }
 
 pub(super) fn reseed_mask() {
@@ -332,27 +332,27 @@ fn commit(text: SharedString) -> bool {
     if !current_source {
         return false;
     }
-    if document_cache
+    let Some(literal) = document_cache
         .element_at_offset(&url, selection.location.offset)
         .as_ref()
-        .and_then(source_text)
-        == Some(text.clone())
+        .and_then(source_text_literal)
+    else {
+        return false;
+    };
+    if i_slint_compiler::literals::unescape_string(literal.text()).as_deref() == Some(text.as_str())
     {
         finish(true, None);
         return true;
     }
     let version = document_cache.document_version(&url);
-    let code = ui::convert_simple_string(text.clone()).to_string();
-    let Some(edit) = properties::update_element_properties(
-        &document_cache,
-        i_slint_editor_preview::editing::VersionedPosition::new(
-            VersionedUrl::new(url, version),
-            selection.location.offset,
-        ),
-        vec![i_slint_editor_preview::editing::PropertyChange::new("text", code)],
-    ) else {
-        return false;
-    };
+    let edit = i_slint_editor_preview::editing::create_workspace_edit(
+        url,
+        version,
+        vec![lsp_types::TextEdit::new(
+            util::token_to_lsp_range(&literal, document_cache.format),
+            ui::convert_simple_string(text.clone()).to_string(),
+        )],
+    );
     PREVIEW_STATE.with_borrow_mut(|state| {
         if let Some(session) = state.text_edit_session.as_mut() {
             session.pending_edit = Some((edit.clone(), text));
