@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 import slint_testing
+from ui_assertions import expect
 from ui_driver import (
     element,
     elements,
@@ -15,6 +16,7 @@ from ui_driver import (
     first_window,
     launch_editor,
     open_recent_project,
+    query,
     screenshot,
     seed_recent_project,
     wait_for_recent_project,
@@ -50,19 +52,27 @@ def test_startup_page_shows_project_actions_without_editor_panes(
         assert open_existing.accessible_enabled
 
 
-def test_editor_loads_its_own_project(
+# Smoke test for opening a project that imports a library through its manifest.
+def test_open_project_with_manifest_library(
     editor_binary: Path,
     editor_environment: dict[str, str],
+    fixture_project: Path,
 ) -> None:
-    project_root = Path(__file__).resolve().parents[2]
-    with launch_editor(editor_binary, editor_environment, project_root) as editor:
+    manifest = fixture_project / "slint-project.json"
+    project_config = json.loads(manifest.read_text())
+    project_config["main"] = "LibraryPreview.slint"
+    project_config["library-paths"] = {"widgets": "components/Nested.slint"}
+    manifest.write_text(json.dumps(project_config))
+    (fixture_project / "LibraryPreview.slint").write_text(
+        'import { NestedCard } from "@widgets";\n'
+        "export component LibraryPreview inherits Window { NestedCard {} }\n"
+    )
+
+    with launch_editor(editor_binary, editor_environment, fixture_project) as editor:
         window = first_window(editor)
-        canvas = element(
-            window, "Editor canvas", role=slint_testing.AccessibleRole.Main
-        )
-        element(
-            canvas, "Project and elements", role=slint_testing.AccessibleRole.Navigation
-        )
+        expect(
+            query(window, "Imported component", role=slint_testing.AccessibleRole.Text)
+        ).to_be_visible()
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Requires macOS Metal renderer")
