@@ -38,7 +38,7 @@ export component X inherits Rectangle {
     property<brush> g19: @linear-gradient(in srgb 40deg, red, blue);
     property<brush> g20: @linear-gradient(in hsl 40deg, red, blue);
     property<brush> g21: @linear-gradient(in bogus 40deg, red, blue);
-//                                           >   <error{'bogus' is not a valid color space, expected 'srgb', 'oklch', 'oklab', or 'hsl'}
+//                                           >   <error{'bogus' is not a valid color space, expected one of 'srgb', 'oklch', 'oklab', 'hsl'}
     property<brush> g22: @linear-gradient(in oklch, red, blue);
     property<brush> g23: @linear-gradient(in, 40deg, red, blue);
 //                                        ><error{Expected a color space after 'in'}

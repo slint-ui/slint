@@ -1015,6 +1015,23 @@ pub fn line_for_angle(angle: f32, size: Size2D<f32>) -> (Point2D<f32>, Point2D<f
     if s > 0. { (a, b) } else { (b, a) }
 }
 
+/// Clones the gradient with more stops, so that every stop of the other one has a counterpart.
+///
+/// Returns the clone, the other gradient's stops, and the factor that takes the stops from
+/// `lhs` to `rhs`.
+fn clone_longer_gradient<'a>(
+    lhs: &'a SharedVector<GradientStop>,
+    rhs: &'a SharedVector<GradientStop>,
+    header: usize,
+    t: f32,
+) -> (SharedVector<GradientStop>, &'a [GradientStop], f32) {
+    if lhs.len() < rhs.len() {
+        (rhs.clone(), lhs.get(header..).unwrap_or_default(), 1. - t)
+    } else {
+        (lhs.clone(), rhs.get(header..).unwrap_or_default(), t)
+    }
+}
+
 impl InterpolatedPropertyValue for Brush {
     fn interpolate(&self, target_value: &Self, t: f32) -> Self {
         match (self, target_value) {
@@ -1032,17 +1049,14 @@ impl InterpolatedPropertyValue for Brush {
                 Self::interpolate(b, a, 1. - t)
             }
             (Brush::LinearGradient(lhs), Brush::LinearGradient(rhs)) => {
-                // The stops interpolate from the gradient with more stops, so it may be swapped.
-                // The header always goes from lhs to rhs.
-                let (long, short, stops_t) =
-                    if lhs.0.len() < rhs.0.len() { (rhs, lhs, 1. - t) } else { (lhs, rhs, t) };
-                let mut new_grad = long.clone();
-                let s = new_grad.0.make_mut_slice();
+                let (mut new_grad, short_stops, stops_t) =
+                    clone_longer_gradient(&lhs.0, &rhs.0, LinearGradientBrush::HEADER, t);
+                let s = new_grad.make_mut_slice();
                 s[0].position = lhs.angle().interpolate(&rhs.angle(), t);
                 s[LinearGradientBrush::COLOR_SPACE].position =
                     encode_color_space(if t >= 1.0 { rhs } else { lhs }.color_space());
                 let mut iter = s.iter_mut().skip(LinearGradientBrush::HEADER);
-                for s2 in short.stops() {
+                for s2 in short_stops {
                     let s1 = iter.next().unwrap();
                     s1.color = s1.color.interpolate(&s2.color, stops_t);
                     s1.position = s1.position.interpolate(&s2.position, stops_t);
@@ -1050,7 +1064,7 @@ impl InterpolatedPropertyValue for Brush {
                 for x in iter {
                     x.position = x.position.interpolate(&1.0, stops_t);
                 }
-                Brush::LinearGradient(new_grad)
+                Brush::LinearGradient(LinearGradientBrush(new_grad))
             }
             (Brush::SolidColor(col), Brush::RadialGradient(grad)) => {
                 let mut new_grad = grad.clone();
@@ -1063,13 +1077,10 @@ impl InterpolatedPropertyValue for Brush {
                 Self::interpolate(b, a, 1. - t)
             }
             (Brush::RadialGradient(lhs), Brush::RadialGradient(rhs)) => {
-                // The stops interpolate from the gradient with more stops, so it may be swapped.
-                // The header always goes from lhs to rhs.
-                let (long, short, stops_t) =
-                    if lhs.0.len() < rhs.0.len() { (rhs, lhs, 1. - t) } else { (lhs, rhs, t) };
-                let mut new_grad = long.clone();
+                let (mut new_grad, short_stops, stops_t) =
+                    clone_longer_gradient(&lhs.0, &rhs.0, RadialGradientBrush::HEADER, t);
                 {
-                    let s = new_grad.0.make_mut_slice();
+                    let s = new_grad.make_mut_slice();
                     let snap = |l: f32, r: f32| if t >= 1.0 { r } else { l };
                     // Center: interpolate when both sides are explicit. When one side is the
                     // default (NaN), lhs wins for t < 1 and snaps to rhs at t == 1.
@@ -1104,7 +1115,7 @@ impl InterpolatedPropertyValue for Brush {
                     );
                     let mut iter = s.iter_mut().skip(RadialGradientBrush::HEADER);
                     let mut last_color = Color::default();
-                    for s2 in short.stops() {
+                    for s2 in short_stops {
                         let s1 = iter.next().unwrap();
                         last_color = s2.color;
                         s1.color = s1.color.interpolate(&s2.color, stops_t);
@@ -1115,7 +1126,7 @@ impl InterpolatedPropertyValue for Brush {
                         x.color = x.color.interpolate(&last_color, stops_t);
                     }
                 }
-                Brush::RadialGradient(new_grad)
+                Brush::RadialGradient(RadialGradientBrush(new_grad))
             }
             (Brush::SolidColor(col), Brush::ConicGradient(grad)) => {
                 let mut new_grad = grad.clone();
@@ -1128,12 +1139,9 @@ impl InterpolatedPropertyValue for Brush {
                 Self::interpolate(b, a, 1. - t)
             }
             (Brush::ConicGradient(lhs), Brush::ConicGradient(rhs)) => {
-                // The stops interpolate from the gradient with more stops, so it may be swapped.
-                // The header always goes from lhs to rhs.
-                let (long, short, stops_t) =
-                    if lhs.0.len() < rhs.0.len() { (rhs, lhs, 1. - t) } else { (lhs, rhs, t) };
-                let mut new_grad = long.clone();
-                let s = new_grad.0.make_mut_slice();
+                let (mut new_grad, short_stops, stops_t) =
+                    clone_longer_gradient(&lhs.0, &rhs.0, ConicGradientBrush::HEADER, t);
+                let s = new_grad.make_mut_slice();
                 let snap = |l: f32, r: f32| if t >= 1.0 { r } else { l };
                 s[0].position = lhs.angle().interpolate(&rhs.angle(), t);
                 // Center: interpolate when both sides are explicit. When one side is the
@@ -1150,7 +1158,7 @@ impl InterpolatedPropertyValue for Brush {
                     encode_color_space(rhs.color_space()),
                 );
                 let mut iter = s.iter_mut().skip(ConicGradientBrush::HEADER);
-                for s2 in short.stops() {
+                for s2 in short_stops {
                     let s1 = iter.next().unwrap();
                     s1.color = s1.color.interpolate(&s2.color, stops_t);
                     s1.position = s1.position.interpolate(&s2.position, stops_t);
@@ -1158,7 +1166,7 @@ impl InterpolatedPropertyValue for Brush {
                 for x in iter {
                     x.position = x.position.interpolate(&1.0, stops_t);
                 }
-                Brush::ConicGradient(new_grad)
+                Brush::ConicGradient(ConicGradientBrush(new_grad))
             }
             (a @ Brush::LinearGradient(_), b @ Brush::RadialGradient(_))
             | (a @ Brush::RadialGradient(_), b @ Brush::LinearGradient(_))

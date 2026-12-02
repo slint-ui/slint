@@ -32,6 +32,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 use std::str::FromStr;
 use std::sync::Arc;
+use strum::IntoEnumIterator;
 use unicode_segmentation::UnicodeSegmentation;
 
 mod remove_noop;
@@ -1031,9 +1032,13 @@ impl Expression {
             color_space = match GradientColorSpace::from_str(space_text) {
                 Ok(space) => space,
                 Err(()) => {
+                    let expected = GradientColorSpace::iter()
+                        .map(|space| format!("'{space}'"))
+                        .collect::<Vec<_>>();
                     ctx.diag.push_error(
                         format!(
-                            "'{space_text}' is not a valid color space, expected 'srgb', 'oklch', 'oklab', or 'hsl'"
+                            "'{space_text}' is not a valid color space, expected one of {}",
+                            expected.join(", ")
                         ),
                         &space_token,
                     );

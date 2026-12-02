@@ -29,9 +29,6 @@ inline float encode_gradient_color_space(GradientColorSpace colorSpace)
 /// \private
 /// LinearGradientBrush represents a gradient for a brush that is a linear sequence of color stops,
 /// that are aligned at a specific angle.
-///
-/// Internally the first two fake GradientStop entries encode the angle (index 0) and the
-/// color space (index 1). Real color stops begin at index 2.
 class LinearGradientBrush
 {
 public:

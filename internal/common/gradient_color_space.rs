@@ -5,7 +5,7 @@
 ///
 /// `Display` and `FromStr` use the CSS name, as in a gradient's `in <space>` clause.
 #[repr(u8)]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, strum::EnumIter)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum GradientColorSpace {
     /// Interpolate in sRGB, the default.

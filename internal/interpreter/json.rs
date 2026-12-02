@@ -142,9 +142,12 @@ pub fn value_from_json(t: &langtype::Type, v: &serde_json::Value) -> Result<Valu
                     if let Some(linear) = input.strip_prefix("@linear-gradient(") {
                         let mut split = linear.split(',').map(|p| p.trim());
 
-                        let (color_space, angle_part) =
-                            split_color_space(split.next().unwrap_or_default())?;
-                        let angle = {
+                        let header = split.next().unwrap_or_default();
+                        let (color_space, angle_part) = split_color_space(header)?;
+                        // CSS defaults the angle to "to bottom" when only `in <space>` is given.
+                        let angle = if angle_part.is_empty() && !header.is_empty() {
+                            180.
+                        } else {
                             angle_part
                                 .strip_suffix("deg")
                                 .ok_or_else(|| {
@@ -154,8 +157,8 @@ pub fn value_from_json(t: &langtype::Type, v: &serde_json::Value) -> Result<Valu
                                 .and_then(|no| {
                                     no.parse::<f32>()
                                         .map_err(|_| "Failed to parse angle value".into())
-                                })
-                        }?;
+                                })?
+                        };
 
                         Ok((i_slint_core::graphics::LinearGradientBrush::new(
                             angle,
@@ -786,6 +789,13 @@ fn test_color_space_position_in_json() {
         assert_eq!(g.color_space(), i_slint_core::graphics::GradientColorSpace::Oklch);
         assert_eq!(g.angle(), 42.0);
     }
+    let Ok(Value::Brush(Brush::LinearGradient(g))) =
+        parse("@linear-gradient(in oklch, #ff0000 0%, #0000ff 100%)")
+    else {
+        panic!("Failed to parse a linear gradient without an angle");
+    };
+    assert_eq!(g.color_space(), i_slint_core::graphics::GradientColorSpace::Oklch);
+    assert_eq!(g.angle(), 180.0);
     let Ok(Value::Brush(Brush::RadialGradient(g))) =
         parse("@radial-gradient(circle at 5px 5px in hsl, #ff0000 0%, #0000ff 100%)")
     else {
