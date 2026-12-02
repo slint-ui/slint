@@ -400,13 +400,31 @@ fn file_edit_pending() -> bool {
     PREVIEW_STATE.with_borrow(undo_redo::edit_pending)
 }
 
-fn invalidate_file_history() {
+fn send_file_edit(operation: lsp_types::ResourceOp) -> Result<(), String> {
     PREVIEW_STATE.with_borrow_mut(|state| {
+        if undo_redo::edit_pending(state) {
+            return Err(tr::tr!("Wait for the pending edit to finish"));
+        }
+        let edit = lsp_types::WorkspaceEdit {
+            document_changes: Some(lsp_types::DocumentChanges::Operations(vec![
+                lsp_types::DocumentChangeOperation::Op(operation),
+            ])),
+            ..Default::default()
+        };
+        state
+            .to_lsp
+            .borrow()
+            .as_ref()
+            .ok_or_else(|| tr::tr!("No editor available"))?
+            .send(&PreviewToLspMessage::SendWorkspaceEdit { label: None, edit })
+            .map_err(|error| error.to_string())?;
         state.undo_redo_stack.clear();
         state.pending_history.clear();
         undo_redo::set_undo_redo_enabled(state);
-    });
+        Ok(())
+    })
 }
+
 thread_local! {pub static PREVIEW_STATE: std::cell::RefCell<PreviewState> = Default::default();}
 
 fn invalidate_contents(url: &lsp_types::Url) {
@@ -435,6 +453,7 @@ fn invalidate_contents(url: &lsp_types::Url) {
 }
 
 fn delete_document(url: &lsp_types::Url) {
+    ui::file_tree::refresh_parent(url);
     let (current, url_is_used) = PREVIEW_STATE.with_borrow_mut(|preview_state| {
         preview_state.source_code.remove(url);
         (
