@@ -16,6 +16,7 @@
 #if SOC_MIPI_DSI_SUPPORTED && ESP_IDF_VERSION_MAJOR >= 5
 #    include "esp_lcd_mipi_dsi.h"
 #endif
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 
 static const char *TAG = "slint_platform";
@@ -124,6 +125,16 @@ std::chrono::milliseconds EspPlatform<PixelType>::duration_since_start()
     auto ticks = xTaskGetTickCount();
     return std::chrono::milliseconds(pdTICKS_TO_MS(ticks));
 }
+
+#ifdef SLINT_ESP_PPA
+// Puts the prepared images in PSRAM, where the PPA's DMA can read them.
+// The renderer frees the block with `free`, which accepts memory from heap_caps_aligned_alloc.
+static uint8_t *alloc_in_psram(uintptr_t size)
+{
+    void *memory = heap_caps_aligned_alloc(64, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return static_cast<uint8_t *>(memory ? memory : malloc(size));
+}
+#endif
 
 #if SOC_LCD_RGB_SUPPORTED && ESP_IDF_VERSION_MAJOR >= 5
 static SemaphoreHandle_t sem_vsync_end;
@@ -377,6 +388,8 @@ void EspPlatform<PixelType>::run_event_loop()
     ] {
         SLINT_TRACE_REGISTER_CORE();
 #    ifdef SLINT_ESP_PPA
+        SoftwareRenderer::PreparedTextures prepared_textures(
+                std::in_place_type<slint::Bgra8Pixel>, 8 * 1024 * 1024, alloc_in_psram);
         if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
             ppa.emplace();
             if (!ppa->init()) {
@@ -392,14 +405,14 @@ void EspPlatform<PixelType>::run_event_loop()
                 render_and_present([&recorded
 #    ifdef SLINT_ESP_PPA
                                     ,
-                                    stride, &ppa
+                                    stride, &ppa, &prepared_textures
 #    endif
                 ](std::span<PixelType> buffer) {
 #    ifdef SLINT_ESP_PPA
                     if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
                         if (ppa) {
                             ppa->set_target(buffer, stride);
-                            return recorded->rasterize_into_buffer(&*ppa);
+                            return recorded->rasterize_into_buffer(&*ppa, &prepared_textures);
                         }
                     }
 #    endif
