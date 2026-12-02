@@ -58,6 +58,33 @@ def test_recompilation_preserves_inspector_focus_after_file_tree_navigation(
         expect(query(window, "Rename Main.slint")).to_be_hidden()
 
 
+def test_file_tree_creates_and_deletes_file(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source = fixture_project / "Main.slint"
+    created = fixture_project / "NewComponent.slint"
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, source.read_bytes())
+        window = first_window(editor)
+        element(
+            window, "New Slint file", role=slint_testing.AccessibleRole.Button
+        ).invoke_accessible_default_action()
+        file_row(window, created).single_click(slint_testing.PointerEventButton.Right)
+        assert created.is_file()
+
+        element(window, "Delete…").single_click(slint_testing.PointerEventButton.Left)
+        element(
+            window, "Delete", role=slint_testing.AccessibleRole.Button
+        ).invoke_accessible_default_action()
+
+        expect(
+            query(window, str(created), role=slint_testing.AccessibleRole.ListItem)
+        ).to_be_hidden()
+        assert not created.exists()
+
+
 def test_file_tree_renames_file_inline(
     editor_binary: Path,
     editor_environment: dict[str, str],
