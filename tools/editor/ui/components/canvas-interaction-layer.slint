@@ -606,12 +606,19 @@ export component CanvasInteractionLayer inherits TouchArea {
         }
 
         if root.text-editing: FocusScope {
-            x: root.text-edit-position.x * CanvasView.zoom;
-            y: root.text-edit-position.y * CanvasView.zoom;
-            width: InlineTextEdit.grow-width
-                ? max(root.text-edit-size.width * CanvasView.zoom, input.preferred-width + input.text-cursor-width)
-                : root.text-edit-size.width * CanvasView.zoom;
-            height: max(root.text-edit-size.height * CanvasView.zoom, input.preferred-height);
+            private property <length> element-width: root.text-edit-size.width * CanvasView.zoom;
+            private property <length> element-height: root.text-edit-size.height * CanvasView.zoom;
+            pure function sizes-to-content(property-name: string) -> bool {
+                return Api.selection.is-resizable && Properties.source-property-value-data(property-name, {}).code == "";
+            }
+            width: max(element-width, input.preferred-width + input.text-cursor-width);
+            height: max(element-height, input.preferred-height);
+            x: root.text-edit-position.x * CanvasView.zoom + (element-width - self.width) * (
+                self.sizes-to-content("width") ? 0 : input.horizontal-alignment == center ? 0.5 :
+                input.horizontal-alignment == right || input.horizontal-alignment == end ? 1 : 0);
+            y: root.text-edit-position.y * CanvasView.zoom + (element-height - self.height) * (
+                self.sizes-to-content("height") ? 0 : input.vertical-alignment == center ? 0.5 :
+                input.vertical-alignment == bottom ? 1 : 0);
             init => {
                 input.focus();
                 if input.has-focus {
