@@ -3,13 +3,12 @@
 
 import { Style, Colors, Metrics, Typography, InspectorStyle } from "../style.slint";
 import { Api } from "../api.slint";
-import { CanvasPresetsSection } from "inspector/canvas-presets.slint";
 import { Diagnostics } from "../diagnostics.slint";
 import { EdgeDivider, HorizontalResizeDivider } from "index.slint";
 import { OutlinePane } from "outline-pane.slint";
 import {
-    InspectorAppearanceFields, InspectorBooleanPropertyRow, InspectorCodeField, InspectorEditableField,
-    InspectorEnumOptions, InspectorEnumSection, InspectorPropertyRow, InspectorSection,
+    InspectorAppearanceFields, InspectorBooleanPropertyRow, InspectorCodeField,
+    InspectorEnumOptions, InspectorEnumSection, InspectorNumericPropertyRow, InspectorSection,
 } from "inspector/index.slint";
 import {
     InspectorBorderSection, InspectorContext,
@@ -85,8 +84,6 @@ export component InspectorPane inherits Rectangle {
                 width: parent.width;
                 alignment: start;
 
-                if Api.selection.highlight-index < 0: CanvasPresetsSection { }
-
                 if InspectorContext.has-backend-rect(): InspectorGeometrySection { }
 
                 if InspectorContext.is-title-selection(): InspectorTitleSection { history-key(event) => { return root.history-key(event); } }
@@ -116,20 +113,11 @@ export component InspectorPane inherits Rectangle {
                 if InspectorContext.has-current-index-selection(): InspectorSection {
                     title: @tr("InspectorCurrentIndexSection" => "Selection");
 
-                    InspectorPropertyRow {
+                    InspectorNumericPropertyRow {
                         label: @tr("InspectorCurrentIndexSection" => "Current Index");
-
-                        InspectorEditableField {
-                            private property <string> edited-property: "current-index";
-                            accessible-name: @tr("InspectorCurrentIndexSection" => "Current index");
-                            value: InspectorContext.property-number-label(self.edited-property, "-1");
-                            commit-key: InspectorContext.field-key(self.edited-property);
-                            accepted(text) => {
-                                return text.is-float()
-                                    ? InspectorContext.commit-number(self.edited-property, text.to-float(), "")
-                                    : InspectorContext.commit-code(self.edited-property, text);
-                            }
-                        }
+                        accessible-name: @tr("InspectorCurrentIndexSection" => "Current index");
+                        property-name: "current-index";
+                        fallback: "-1";
                     }
                 }
 
@@ -230,7 +218,7 @@ export component InspectorPane inherits Rectangle {
                     options: InspectorEnumOptions.text-overflow-options;
                 }
 
-                if InspectorContext.has-opacity-selection(): InspectorEffectsSection {
+                if InspectorContext.has-opacity-selection() && !InspectorContext.is-root-selection(): InspectorEffectsSection {
                     field-width: root.field-width;
                 }
             }

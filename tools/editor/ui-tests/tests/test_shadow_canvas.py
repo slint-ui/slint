@@ -63,8 +63,8 @@ def shadow_family(request):
 
 
 @pytest.fixture
-def shadow_scene(tmp_path, shadow_family):
-    source = tmp_path / "Main.slint"
+def shadow_scene(canvas_scene_directory, shadow_family):
+    source = canvas_scene_directory / "Main.slint"
     source.write_bytes(
         (Path(__file__).parents[1] / "fixtures" / "shadow-template.slint")
         .read_bytes()

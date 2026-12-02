@@ -10,6 +10,8 @@ from source_snapshot import SourceSnapshot
 from ui_assertions import expect
 from ui_driver import element, elements, first_window, launch_editor, query, screenshot
 
+pytestmark = pytest.mark.usefixtures("canvas_scene_directory")
+
 
 @pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
 @pytest.mark.parametrize(

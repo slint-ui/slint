@@ -9,10 +9,12 @@ export component InspectorIconButton inherits Rectangle {
     in property <string> kind;
     in property <image> icon;
     in property <string> label: root.kind;
+    in property <bool> enabled: true;
     in property <bool> selected: false;
     in property <bool> focus-on-click: true;
     callback clicked;
-    private property <PaintStyle> paint: root.selected ? root.style.appearance.pressed
+    private property <PaintStyle> paint: !root.enabled ? root.style.appearance.disabled
+        : root.selected ? root.style.appearance.pressed
         : touch.has-hover || button-focus.has-focus ? root.style.appearance.hover : root.style.appearance.normal;
 
     width: root.style.height;
@@ -23,12 +25,14 @@ export component InspectorIconButton inherits Rectangle {
     border-color: button-focus.has-focus ? root.style.appearance.focus-border : root.paint.border;
     accessible-role: button;
     accessible-label: root.label;
+    accessible-enabled: root.enabled;
     accessible-checked: root.selected;
     accessible-action-default => {
-        root.clicked();
+        if root.enabled { root.clicked(); }
     }
 
     button-focus := FocusScope {
+        enabled: root.enabled;
         key-pressed(event) => {
             if event.text == Key.Return || event.text == Key.Space {
                 root.clicked();
@@ -62,6 +66,7 @@ export component InspectorIconButton inherits Rectangle {
     }
 
     touch := TouchArea {
+        enabled: root.enabled;
         clicked => {
             if root.focus-on-click {
                 button-focus.focus();

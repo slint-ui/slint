@@ -50,11 +50,13 @@ def rectangle(
 
 @pytest.fixture
 def snapping_scene(
-    editor_binary: Path, editor_environment: dict[str, str], tmp_path: Path
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    canvas_scene_directory: Path,
 ):
     @contextmanager
     def open_scene(targets: str, moving: str | None = None, selected: bool = True):
-        source = tmp_path / "Snapping.slint"
+        source = canvas_scene_directory / "Snapping.slint"
         source.write_text(
             "export component Snapping inherits Window {\n"
             "    width: 900px; height: 700px; background: white;\n"

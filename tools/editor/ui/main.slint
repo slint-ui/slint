@@ -9,6 +9,7 @@ import "./assets/Inter-VariableFont.ttf";
 
 import { Api, CoordinateSpace, EditorSurfaceMode, ElementKind, Hover, InlineTextEdit, InlineTextEditStart } from "api.slint";
 import { Project } from "project.slint";
+export { Displays, Display, DisplayId } from "display.slint";
 import { Snapping } from "snapping.slint";
 import { Diagnostics } from "diagnostics.slint";
 export { Diagnostics, Diagnostic, DiagnosticLevel, FileDiagnosticSummary, PreviewAvailability } from "diagnostics.slint";
@@ -24,7 +25,7 @@ import { EditorCanvas } from "components/editor-canvas.slint";
 import { ElementVisuals } from "components/element-presentation.slint";
 import { GradientOverlay } from "components/gradient-overlay.slint";
 import { ShadowOverlay } from "components/shadow-overlay.slint";
-import { ImageAssetEditor } from "components/image-asset-editor.slint";
+import { ImageAssetEditor } from "views/image-editor/image-asset-editor.slint";
 import { InspectorPane } from "components/inspector-pane.slint";
 import { FillSession, FillSessionRequest, FillSessionTarget, InspectorFillPicker, ShadowSession, ShadowGesture, ShadowValues, InspectorShadowPicker } from "components/inspector/index.slint";
 import { LeftPane } from "components/left-pane.slint";

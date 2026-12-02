@@ -29,6 +29,7 @@ export component Button inherits ButtonBase {
         padding-right: root.text == "" ? 0px : Metrics.space-regular;
         spacing: Metrics.space-regular;
         alignment: center;
+        cross-axis-alignment: center;
 
         if root.icon.width > 0 && root.icon.height > 0: Image {
             width: root.icon-size;

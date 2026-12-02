@@ -39,8 +39,9 @@ Set `prepare_preview: true` when the session supports MCP Apps and you want to s
 3. After a successful check, call `publish_preview` with the returned `previewId` if you prepared a preview.
    Run another check if the preparation has expired or was already used.
 
-Use the PNG from `check_slint` for the visual review and to share the render.
-In Codex code mode, forward the tool's image and text blocks so the screenshot and diagnostics are visible.
+Use the live preview as the visual result when it is available.
+Share a screenshot only if the user requests one or the live preview is unavailable.
+Use the PNG from `check_slint` for the initial frame.
 When the user annotates an inline preview, use the attached screenshot and any source location to identify the element.
 
 Use the running app or its tests to verify host-language callbacks, models, and application state.
