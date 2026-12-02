@@ -140,20 +140,13 @@ slint_preview_view:
  - *ci_config
 
 material_components:
- - '.github/workflows/material.yaml'
- - '.github/workflows/material_gallery.yaml'
- - '.github/workflows/material_wasm_gallery.yaml'
- - '.github/actions/apt-get-retry.sh'
- - '.github/actions/install-linux-dependencies/**'
- - '.github/actions/network-retries.sh'
- - '.github/actions/setup-rust/**'
+ - '.github/workflows/material{,_gallery,_wasm_gallery}.yaml'
  - 'ui-libraries/material/**'
  - 'docs/common/**'
- - 'docs/slint-doc-generator/**'
- - 'Cargo.toml'
- - 'Cargo.lock'
- - '.cargo/**'
- - *js_config
+ - 'docs/slint-doc-generator/{Cargo.toml,src/**}'
+ - 'package.json'
+ - 'pnpm-workspace.yaml'
+ - 'pnpm-lock.yaml'
 
 api_cpp:
  - 'api/cpp/**'

@@ -77,3 +77,29 @@ jobs:
               echo "No changes on $branch since last CI ($head_sha), skipping"
             fi
           done
+
+      - name: Find the last successful Material staging run
+        if: github.ref == 'refs/heads/master' && (inputs.branch == '' || inputs.branch == 'master')
+        id: material-baseline
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/material.yaml/runs?branch=master&event=workflow_dispatch&status=success&per_page=100" \
+            --paginate --jq '.workflow_runs[] | select(.display_title == "Material staging") | .head_sha' | sed -n '1p')
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        if: steps.material-baseline.outcome == 'success' && steps.material-baseline.outputs.sha != '' && steps.material-baseline.outputs.sha != github.sha
+      - uses: dorny/paths-filter@v4
+        if: steps.material-baseline.outcome == 'success' && steps.material-baseline.outputs.sha != '' && steps.material-baseline.outputs.sha != github.sha
+        id: material-filter
+        with:
+          base: ${{ steps.material-baseline.outputs.sha }}
+          ref: ${{ github.sha }}
+          filters: .github/ci_path_filters.yaml
+          predicate-quantifier: some-with-excludes
+      - name: Trigger Material staging
+        if: steps.material-baseline.outcome == 'success' && (steps.material-baseline.outputs.sha == '' || steps.material-filter.outputs.material_components == 'true')
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: gh workflow run material.yaml --repo "$GITHUB_REPOSITORY" --ref master -f deploy_production=false

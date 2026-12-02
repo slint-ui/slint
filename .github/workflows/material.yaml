@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 name: Material - Build, test and publish
+run-name: ${{ inputs.deploy_production && 'Material production' || 'Material staging' }}
 
 on:
   workflow_dispatch:
@@ -12,19 +13,6 @@ on:
         default: false
         required: false
   workflow_call:
-    inputs:
-      deploy_staging:
-        type: boolean
-        default: false
-    secrets:
-      CLOUDFLARE_API_TOKEN:
-        required: false
-      CLOUDFLARE_API_TOKEN_2:
-        required: false
-      CLOUDFLARE_ACCOUNT_ID:
-        required: false
-      CLOUDFLARE_ACCOUNT_ID_2:
-        required: false
 
 permissions:
   contents: read
@@ -120,7 +108,6 @@ jobs:
         with:
           name: material-docs
           path: ui-libraries/material/docs/dist/
-          include-hidden-files: true
           if-no-files-found: error
 
   package:
@@ -162,14 +149,11 @@ jobs:
         with:
           name: ${{ github.event_name == 'pull_request' && 'preview-material' || 'material-site' }}
           path: ui-libraries/material/docs/dist/
-          include-hidden-files: true
           if-no-files-found: error
 
   deploy:
     name: Upload Material site to Cloudflare
-    if: >-
-      github.ref == 'refs/heads/master' &&
-      (inputs.deploy_staging || github.event.inputs.deploy_production != '')
+    if: github.ref == 'refs/heads/master' && github.event.inputs.deploy_production != ''
     needs: package
     runs-on: ubuntu-latest
     permissions:
@@ -189,6 +173,12 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          version: 11.26.0
+      - name: Allow Wrangler dependency builds
+        working-directory: ui-libraries/material/docs
+        run: pnpm config set --location=project --json allowBuilds '{"esbuild":true,"workerd":true}'
       - name: Deploy to materialui (Pages)
         if: github.event.inputs.deploy_production == 'true'
         uses: cloudflare/wrangler-action@v4
@@ -197,7 +187,7 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy dist --project-name=materialui --branch=master
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
-          packageManager: npm
+          packageManager: pnpm
           workingDirectory: ui-libraries/material/docs
 
       - name: Deploy to material-staging (Workers production)
@@ -208,5 +198,5 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_2 }}
           command: deploy
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
-          packageManager: npm
+          packageManager: pnpm
           workingDirectory: ui-libraries/material/docs
