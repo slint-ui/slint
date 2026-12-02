@@ -2604,12 +2604,16 @@ impl TouchState {
 
                     let current_scale =
                         if initial_distance > 0.0 { dist / initial_distance } else { 1.0 };
+                    // Fingers on one point have neither a scale nor an angle, so the gesture keeps the last ones,
+                    // and continues from them once the fingers separate.
+                    let coincide = current_scale <= 0.0;
                     // ScaleRotateGestureHandler multiplies its scale by `1 + delta`, as for a trackpad's magnification.
-                    let scale_delta = current_scale / last_scale - 1.0;
+                    let scale_delta = if coincide { 0.0 } else { current_scale / last_scale - 1.0 };
 
                     // `.signed()` wraps to [-pi, pi] so crossing the ±180°
                     // atan2 boundary doesn't produce a full-revolution jump.
-                    let rotation_delta = (angle - last_angle).signed().to_degrees();
+                    let rotation_delta =
+                        if coincide { 0.0 } else { (angle - last_angle).signed().to_degrees() };
 
                     // Update the mutable state for next frame.
                     if let GestureRecognitionState::Pinching {
@@ -2617,6 +2621,7 @@ impl TouchState {
                         last_angle: ref mut la,
                         ..
                     } = self.gesture_state
+                        && !coincide
                     {
                         *ls = current_scale;
                         *la = angle;
@@ -3021,6 +3026,25 @@ mod touch_tests {
         } else {
             panic!("expected PinchMoved");
         }
+    }
+
+    #[test]
+    fn pinch_continues_after_the_fingers_meet() {
+        let mut state = TouchState::default();
+        state.process(1, pt(0.0, 0.0), TouchPhase::Started, None, Default::default());
+        state.process(2, pt(100.0, 0.0), TouchPhase::Started, None, Default::default());
+        // Pinching, from a distance of 120.
+        state.process(2, pt(120.0, 0.0), TouchPhase::Moved, None, Default::default());
+
+        // The fingers meet: no change, instead of a scale of 0 that a ratio can't leave.
+        let evs = state.process(2, pt(0.0, 0.0), TouchPhase::Moved, None, Default::default());
+        assert_eq!(classify(&evs), vec![Ev::PinchMoved(0.0), Ev::RotationMoved(0.0)]);
+        let evs = state.process(2, pt(0.0, 0.0), TouchPhase::Moved, None, Default::default());
+        assert_eq!(classify(&evs), vec![Ev::PinchMoved(0.0), Ev::RotationMoved(0.0)]);
+
+        // Apart again at 240: twice the distance of the last scale before they met, 1.0.
+        let evs = state.process(2, pt(240.0, 0.0), TouchPhase::Moved, None, Default::default());
+        assert_eq!(classify(&evs), vec![Ev::PinchMoved(1.0), Ev::RotationMoved(0.0)]);
     }
 
     #[test]
