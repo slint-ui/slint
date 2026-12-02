@@ -657,13 +657,13 @@ mod software_renderer {
         }
     }
 
-    #[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
+    #[cfg(feature = "experimental")]
     #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn slint_recorded_raster_commands_drop(recorded: *mut c_void) {
-        drop(unsafe { Box::from_raw(recorded as *mut RecordedRasterCommands) });
+    pub extern "C" fn slint_texture_pixel_format_bpp(format: TexturePixelFormat) -> usize {
+        format.bpp()
     }
 
-    #[cfg(feature = "experimental")]
+    #[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_recorded_raster_commands_rasterize_accel_rgb8(
         recorded: *const c_void,
@@ -676,7 +676,7 @@ mod software_renderer {
         }
     }
 
-    #[cfg(feature = "experimental")]
+    #[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_recorded_raster_commands_rasterize_accel_rgb565(
         recorded: *const c_void,
@@ -687,6 +687,12 @@ mod software_renderer {
             (*(recorded as *const RecordedRasterCommands))
                 .rasterize_into_buffer(buffer, &mut *(prepared_textures as *mut PreparedTextures))
         }
+    }
+
+    #[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_recorded_raster_commands_drop(recorded: *mut c_void) {
+        drop(unsafe { Box::from_raw(recorded as *mut RecordedRasterCommands) });
     }
 
     #[cfg(feature = "experimental")]

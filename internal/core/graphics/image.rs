@@ -417,6 +417,7 @@ impl PartialEq for SharedImageBuffer {
 }
 
 pub use i_slint_common::pre_rendered::{StaticTexture, TexturePixelFormat};
+use i_slint_common::pre_rendered::{premultiply, unpremultiply};
 
 /// cbindgen:ignore
 pub type StaticTextures<S = StaticStorage> = i_slint_common::pre_rendered::StaticTextures<S>;
@@ -451,6 +452,9 @@ fn textures_to_buffer(size: IntSize, data: &[u8], textures: &[StaticTexture]) ->
                     let pm = |c: u8| (c as u16 * p[3] as u16 / 255) as u8;
                     Rgba8Pixel::new(pm(p[0]), pm(p[1]), pm(p[2]), p[3])
                 }),
+                TexturePixelFormat::Bgra => {
+                    fill(slice, source, |&[b, g, r, a]: &[u8; 4]| premultiply([r, g, b, a]).into())
+                }
                 TexturePixelFormat::AlphaMap => {
                     let [a, r, g, b] = t.color.to_be_bytes().map(u32::from);
                     fill(slice, source, |p: &[u8; 1]| {
@@ -533,7 +537,6 @@ impl ImageCacheKey {
             ImageInner::Svg(parsed_svg) => parsed_svg.cache_key().clone(),
             #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
             ImageInner::HTMLImage(htmlimage) => Self::URL(htmlimage.source().into()),
-            ImageInner::BackendStorage(x) => vtable::VRc::borrow(x).cache_key(),
             ImageInner::BorrowedOpenGLTexture(..) => return None,
             ImageInner::NineSlice(nine) => vtable::VRc::borrow(nine).cache_key(),
             #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
@@ -582,6 +585,29 @@ pub enum WGPUTexture {
     WGPU30Texture(wgpu_30::Texture),
 }
 
+cfg_select! {
+    all(
+        any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"),
+        not(all(target_arch = "wasm32", not(target_os = "emscripten")))
+    ) => {
+        const _: () = {
+            const fn assert_send_sync<T: Send + Sync>() {}
+            #[cfg(feature = "unstable-wgpu-29")]
+            assert_send_sync::<wgpu_29::Texture>();
+            #[cfg(feature = "unstable-wgpu-30")]
+            assert_send_sync::<wgpu_30::Texture>();
+        };
+        // SAFETY: A `wgpu::Texture` is `Send` and `Sync` outside the web, as asserted above.
+        // Implementing them here keeps the compiler from proving it through wgpu's internals,
+        // which exceeds the default recursion limit in every crate that needs `Image: Send`.
+        #[allow(unsafe_code)]
+        unsafe impl Send for WGPUTexture {}
+        #[allow(unsafe_code)]
+        unsafe impl Sync for WGPUTexture {}
+    }
+    _ => {}
+}
+
 #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
 impl OpaqueImage for WGPUTexture {
     fn size(&self) -> IntSize {
@@ -622,7 +648,6 @@ pub enum ImageInner {
     Svg(vtable::VRc<OpaqueImageVTable, svg::ParsedSVG>) = 2,
     #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
     HTMLImage(vtable::VRc<OpaqueImageVTable, htmlimage::HTMLImage>) = 4,
-    BackendStorage(vtable::VRc<OpaqueImageVTable>) = 5,
     BorrowedOpenGLTexture(BorrowedOpenGLTexture) = 6,
     NineSlice(vtable::VRc<OpaqueImageVTable, NineSliceImage>) = 7,
     #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
@@ -749,7 +774,6 @@ impl ImageInner {
             ImageInner::Svg(svg) => svg.size(),
             #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
             ImageInner::HTMLImage(htmlimage) => htmlimage.size().unwrap_or_default(),
-            ImageInner::BackendStorage(x) => vtable::VRc::borrow(x).size(),
             ImageInner::BorrowedOpenGLTexture(BorrowedOpenGLTexture { size, .. }) => *size,
             ImageInner::NineSlice(nine) => nine.0.size(),
             #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
@@ -881,7 +905,7 @@ fn rgba_image_to_premultiplied(image: image::RgbaImage) -> SharedPixelBuffer<Rgb
         data: image
             .as_pixels()
             .iter()
-            .map(|pixel| Image::rgba_to_premultiplied_rgba(*pixel))
+            .map(|&pixel: &Rgba8Pixel| premultiply(pixel.into()).into())
             .collect(),
     }
 }
@@ -901,7 +925,6 @@ impl PartialEq for ImageInner {
             (Self::OwnedTextures(l0), Self::OwnedTextures(r0)) => alloc::sync::Arc::ptr_eq(l0, r0),
             #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
             (Self::HTMLImage(l0), Self::HTMLImage(r0)) => vtable::VRc::ptr_eq(l0, r0),
-            (Self::BackendStorage(l0), Self::BackendStorage(r0)) => vtable::VRc::ptr_eq(l0, r0),
             (Self::BorrowedOpenGLTexture(l0), Self::BorrowedOpenGLTexture(r0)) => l0 == r0,
             (Self::NineSlice(l), Self::NineSlice(r)) => l.0 == r.0 && l.1 == r.1,
             (Self::AnimatedImage(l), Self::AnimatedImage(r)) => **l == **r,
@@ -1009,26 +1032,6 @@ impl std::error::Error for LoadImageError {}
 ///
 /// let image = Image::from_rgba8_premultiplied(pixel_buffer);
 /// ```
-///
-/// ### Sending Image to a thread
-///
-/// `Image` is not [`Send`], because it uses internal cache that are local to the Slint thread.
-/// If you want to create image data in a thread and send that to slint, construct the
-/// [`SharedPixelBuffer`] in a thread, and send that to Slint's UI thread.
-///
-/// ```rust,no_run
-/// # use i_slint_core::graphics::{SharedPixelBuffer, Image, Rgba8Pixel};
-/// std::thread::spawn(move || {
-///     let mut pixel_buffer = SharedPixelBuffer::<Rgba8Pixel>::new(640, 480);
-///     // ... fill the pixel_buffer with data as shown in the previous example ...
-///     slint::invoke_from_event_loop(move || {
-///         // this will run in the Slint's UI thread
-///         let image = Image::from_rgba8_premultiplied(pixel_buffer);
-///         // ... use the image, eg:
-///         // my_ui_handle.upgrade().unwrap().set_image(image);
-///     });
-/// });
-/// ```
 #[repr(transparent)]
 #[derive(Default, Clone, Debug, PartialEq, derive_more::From)]
 pub struct Image(pub(crate) ImageInner);
@@ -1047,10 +1050,8 @@ impl Image {
     ///
     /// This function always fails on the web, where there is no file system.
     pub fn load_from_path(path: &std::path::Path) -> Result<Self, LoadImageError> {
-        self::cache::IMAGE_CACHE.with(|global_cache| {
-            let path: SharedString = path.to_str().ok_or(LoadImageError(()))?.into();
-            global_cache.borrow_mut().load_image_from_path(&path).ok_or(LoadImageError(()))
-        })
+        let path: SharedString = path.to_str().ok_or(LoadImageError(()))?.into();
+        self::cache::load_image_from_path(&path).ok_or(LoadImageError(()))
     }
 
     /// Creates a new Image from the specified shared pixel buffer, where each pixel has three color
@@ -1147,7 +1148,7 @@ impl Image {
             SharedImageBuffer::RGBA8Premultiplied(buffer) => SharedPixelBuffer::<Rgba8Pixel> {
                 width: buffer.width,
                 height: buffer.height,
-                data: buffer.data.into_iter().map(Image::premultiplied_rgba_to_rgba).collect(),
+                data: buffer.data.into_iter().map(|p| unpremultiply(p.into()).into()).collect(),
             },
             #[cfg(feature = "image-pixel-format-rgb565")]
             SharedImageBuffer::RGB565(buffer) => map_pixels(buffer),
@@ -1170,7 +1171,7 @@ impl Image {
             SharedImageBuffer::RGBA8(buffer) => SharedPixelBuffer::<Rgba8Pixel> {
                 width: buffer.width,
                 height: buffer.height,
-                data: buffer.data.into_iter().map(Image::rgba_to_premultiplied_rgba).collect(),
+                data: buffer.data.into_iter().map(|p| premultiply(p.into()).into()).collect(),
             },
             SharedImageBuffer::RGBA8Premultiplied(buffer) => buffer,
             #[cfg(feature = "image-pixel-format-rgb565")]
@@ -1178,37 +1179,6 @@ impl Image {
             #[cfg(feature = "image-pixel-format-gray8")]
             SharedImageBuffer::Gray8(buffer) => map_pixels(buffer),
         })
-    }
-
-    /// Returns the pixel converted from premultiplied RGBA to RGBA.
-    fn premultiplied_rgba_to_rgba(pixel: Rgba8Pixel) -> Rgba8Pixel {
-        if pixel.a == 0 {
-            Rgba8Pixel::new(0, 0, 0, 0)
-        } else {
-            let af = pixel.a as u32;
-            let round = (af / 2) as u32;
-            Rgba8Pixel {
-                r: ((pixel.r as u32 * 255 + round) / af).min(255) as u8,
-                g: ((pixel.g as u32 * 255 + round) / af).min(255) as u8,
-                b: ((pixel.b as u32 * 255 + round) / af).min(255) as u8,
-                a: pixel.a,
-            }
-        }
-    }
-
-    /// Returns the pixel converted from RGBA to premultiplied RGBA.
-    fn rgba_to_premultiplied_rgba(pixel: Rgba8Pixel) -> Rgba8Pixel {
-        if pixel.a == 255 {
-            pixel
-        } else {
-            let af = pixel.a as u32;
-            Rgba8Pixel {
-                r: (((pixel.r as u32 * af + 128) * 257) >> 16) as u8,
-                g: (((pixel.g as u32 * af + 128) * 257) >> 16) as u8,
-                b: (((pixel.b as u32 * af + 128) * 257) >> 16) as u8,
-                a: pixel.a,
-            }
-        }
     }
 
     /// Returns the [WGPU](http://wgpu.rs) 29.x texture that this image wraps; returns None if the image does not
@@ -1404,12 +1374,7 @@ pub fn load_image_from_data_uri(
         not(feature = "image-decoders")
     ))]
     {
-        self::cache::IMAGE_CACHE.with(|global_cache| {
-            global_cache
-                .borrow_mut()
-                .load_image_from_data_uri(uri, bytes, format)
-                .ok_or(LoadImageError(()))
-        })
+        self::cache::load_image_from_data_uri(uri, bytes, format).ok_or(LoadImageError(()))
     }
     // Native decoding is synchronous; don't fill the cache with one-shot images.
     #[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten", feature = "image-decoders"))]
@@ -1538,9 +1503,7 @@ impl BorrowedOpenGLTextureBuilder {
 /// This is called by the interpreter and the generated code.
 #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std"))]
 pub fn load_as_html_image(url: &str) -> Result<Image, LoadImageError> {
-    self::cache::IMAGE_CACHE.with(|global_cache| {
-        global_cache.borrow_mut().load_as_html_image(url).ok_or(LoadImageError(()))
-    })
+    self::cache::load_as_html_image(url).ok_or(LoadImageError(()))
 }
 
 /// Load an image from an image embedded in the binary.
@@ -1550,9 +1513,7 @@ pub fn load_as_html_image(url: &str) -> Result<Image, LoadImageError> {
     all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std")
 ))]
 pub fn load_image_from_embedded_data(data: Slice<'static, u8>, format: Slice<'_, u8>) -> Image {
-    self::cache::IMAGE_CACHE.with(|global_cache| {
-        global_cache.borrow_mut().load_image_from_embedded_data(data, format).unwrap_or_default()
-    })
+    self::cache::load_image_from_embedded_data(data, format).unwrap_or_default()
 }
 
 #[test]
@@ -2300,48 +2261,6 @@ mod tests {
         assert_eq!(magnified_render_size(size(1000, 500), 4.), size(2048, 1024));
         // ...but never shrinks an image that's already larger.
         assert_eq!(magnified_render_size(size(3000, 100), 4.), size(3000, 100));
-    }
-
-    #[test]
-    fn test_premultiplied_to_rgb_zero_alpha() {
-        let pixel = Rgba8Pixel::new(5, 10, 15, 0);
-        let converted = Image::premultiplied_rgba_to_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(0, 0, 0, 0));
-    }
-
-    #[test]
-    fn test_premultiplied_to_rgb_full_alpha() {
-        let pixel = Rgba8Pixel::new(5, 10, 15, 255);
-        let converted = Image::premultiplied_rgba_to_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(5, 10, 15, 255));
-    }
-
-    #[test]
-    fn test_premultiplied_to_rgb() {
-        let pixel = Rgba8Pixel::new(5, 10, 15, 128);
-        let converted = Image::premultiplied_rgba_to_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(10, 20, 30, 128));
-    }
-
-    #[test]
-    fn test_rgb_to_premultiplied_zero_alpha() {
-        let pixel = Rgba8Pixel::new(10, 20, 30, 0);
-        let converted = Image::rgba_to_premultiplied_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(0, 0, 0, 0));
-    }
-
-    #[test]
-    fn test_rgb_to_premultiplied_full_alpha() {
-        let pixel = Rgba8Pixel::new(10, 20, 30, 255);
-        let converted = Image::rgba_to_premultiplied_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(10, 20, 30, 255));
-    }
-
-    #[test]
-    fn test_rgb_to_premultiplied() {
-        let pixel = Rgba8Pixel::new(10, 20, 30, 128);
-        let converted = Image::rgba_to_premultiplied_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(5, 10, 15, 128));
     }
 
     #[cfg(feature = "image-pixel-format-rgb565")]

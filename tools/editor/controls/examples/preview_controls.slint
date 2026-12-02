@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Button, CheckBox, Switch, Slider, ComboBox, LineEdit } from "../src/basic.slint";
+import { Button, Switch, Slider, ComboBox, LineEdit } from "../src/basic.slint";
 
 export component PreviewButton inherits Button {
     in property <int> size-index: 1;
@@ -12,19 +12,6 @@ export component PreviewButton inherits Button {
     font-size: [12px, 14px, 16px][root.index];
     icon-size: [16px, 20px, 24px][root.index];
     spacing: [4px, 6px, 8px][root.index];
-}
-
-export component PreviewCheckBox inherits CheckBox {
-    in property <int> size-index: 1;
-    private property <int> index: clamp(root.size-index, 0, 2);
-    min-height: [24px, 32px, 40px][root.index];
-    indicator-size: [16px, 20px, 24px][root.index];
-    checkmark-padding: [2px, 3px, 4px][root.index];
-    checkmark-width: [1.5px, 2px, 2.5px][root.index];
-    horizontal-padding: [4px, 6px, 8px][root.index];
-    vertical-padding: [4px, 6px, 8px][root.index];
-    font-size: [12px, 14px, 16px][root.index];
-    spacing: root.text == "" ? 0px : [4px, 6px, 8px][root.index];
 }
 
 export component PreviewSwitch inherits Switch {

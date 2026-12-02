@@ -108,6 +108,11 @@ struct SlintPlatformConfiguration
     /// stabilized yet. To use it, build Slint from source by setting the CMake variable
     /// `SLINT_ESP_EXPERIMENTAL` to `ON`, or the environment variable of the same name to `1`.
     /// It only exists on chips with two cores.
+    ///
+    /// On the ESP32-P4, set the CMake variable `SLINT_ESP_PPA` to `ON`, or the environment
+    /// variable of the same name to `1`, so that this task draws opaque solid fills,
+    /// and the embedded images drawn at their own size and unrotated, with the PPA.
+    /// The PPA reads images in flash only with `CONFIG_SPIRAM_XIP_FROM_PSRAM`.
     bool rasterize_in_separate_task = false;
     /// The stack size in bytes of the task that rasterizes, if `rasterize_in_separate_task` is set.
     uint32_t raster_task_stack_size = 8192;

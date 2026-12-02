@@ -5,13 +5,12 @@ import { Properties } from "../../../properties.slint";
 
 import { Style, Colors, Metrics, Typography, InspectorStyle } from "../../../style.slint";
 
-import { InspectorColorField, InspectorCornerEditor, InspectorPropertyRow, InspectorSection, InspectorSwitch } from "../index.slint";
+import { InspectorBooleanPropertyRow, InspectorColorField, InspectorCornerEditor, InspectorSection } from "../index.slint";
 import { InspectorContext } from "context.slint";
 
 export component InspectorAppearanceFields inherits VerticalLayout {
     in property <InspectorStyle> style: Style.inspector-layout;
     in property <length> pane-width;
-    private property <bool> clip-value: Properties.editor-property-value-data("clip").value-bool;
 
     spacing: Metrics.space-small;
 
@@ -101,22 +100,10 @@ export component InspectorAppearanceFields inherits VerticalLayout {
         }
     }
 
-    if InspectorContext.is-rectangle-selection(): InspectorPropertyRow {
-        private property <bool> value: root.clip-value;
-        changed value => { clip-toggle.checked = self.value; }
-
+    if InspectorContext.is-rectangle-selection(): InspectorBooleanPropertyRow {
         label: @tr("Clip");
-
-        clip-toggle := InspectorSwitch {
-            accessible-label: @tr("Clip");
-            checked: root.clip-value;
-            toggled => {
-                self.focus();
-                let requested = self.checked;
-                self.checked = root.clip-value;
-                InspectorContext.commit-code("clip", requested ? "true" : "false");
-            }
-        }
+        property-name: "clip";
+        commit(requested) => { InspectorContext.commit-code(self.property-name, requested ? "true" : "false"); }
     }
 }
 

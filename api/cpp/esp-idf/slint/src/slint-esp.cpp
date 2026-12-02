@@ -23,6 +23,11 @@ static const char *TAG = "slint_platform";
 
 #include "slint-esp-trace.h"
 
+#ifdef SLINT_ESP_PPA
+#    include <type_traits>
+#    include "slint-esp-ppa-buffer.h"
+#endif
+
 using RepaintBufferType = slint::platform::SoftwareRenderer::RepaintBufferType;
 
 class EspWindowAdapter : public slint::platform::WindowAdapter
@@ -302,6 +307,11 @@ void EspPlatform<PixelType>::run_event_loop()
 {
     esp_lcd_panel_disp_on_off(panel_handle, true);
 
+#ifdef SLINT_ESP_PPA
+    // Registered and used only by the thread that rasterizes.
+    std::optional<PpaFrameBuffer> ppa;
+#endif
+
     TickType_t max_ticks_to_wait = portMAX_DELAY;
 
     if (touch_handle) {
@@ -368,13 +378,41 @@ void EspPlatform<PixelType>::run_event_loop()
     SemaphoreHandle_t frame_recorded = xSemaphoreCreateBinary();
     SemaphoreHandle_t frame_presented = xSemaphoreCreateBinary();
     xSemaphoreGive(frame_presented);
-    auto raster_task = [this, &recorded, frame_recorded, frame_presented] {
+    auto raster_task = [this, &recorded, frame_recorded, frame_presented
+#    ifdef SLINT_ESP_PPA
+                        ,
+                        stride, &ppa
+#    endif
+    ] {
         SLINT_TRACE_REGISTER_CORE();
+#    ifdef SLINT_ESP_PPA
+        SoftwareRenderer::PreparedTextures prepared_textures;
+        if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
+            ppa.emplace();
+            if (!ppa->init()) {
+                ESP_LOGW(TAG, "The PPA is unavailable, rasterizing without it");
+                ppa.reset();
+            }
+        }
+#    endif
         while (true) {
             xSemaphoreTake(frame_recorded, portMAX_DELAY);
             {
                 SLINT_TRACE_SPAN("redraw");
-                render_and_present([&recorded](std::span<PixelType> buffer) {
+                render_and_present([&recorded
+#    ifdef SLINT_ESP_PPA
+                                    ,
+                                    stride, &ppa, &prepared_textures
+#    endif
+                ](std::span<PixelType> buffer) {
+#    ifdef SLINT_ESP_PPA
+                    if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
+                        if (ppa) {
+                            ppa->set_target(buffer, stride);
+                            return recorded->rasterize_into_buffer(&*ppa, prepared_textures);
+                        }
+                    }
+#    endif
                     return recorded->rasterize(buffer);
                 });
             }

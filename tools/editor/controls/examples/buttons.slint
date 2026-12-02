@@ -7,7 +7,7 @@ import {
     ButtonStyles,
     BasicTheme,
     ComboBox,
-    CheckBox,
+    Switch,
 } from "../src/basic.slint";
 import { ButtonBase } from "../src/headless.slint";
 import { PreviewButton } from "preview_controls.slint";
@@ -139,7 +139,7 @@ export component ButtonExamples inherits Rectangle {
                     width: 160px;
                 }
 
-                CheckBox {
+                Switch {
                     text: "Disabled";
                     accessible-label: "Disable preview controls";
                     checked <=> root.button-disabled;
