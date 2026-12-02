@@ -540,10 +540,36 @@ def test_failed_text_drop_does_not_trigger_later_inline_edit(
         assert not elements(window.root_element, "Inline text editor")
 
 
+def test_multiline_inline_text_edit(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / "Main.slint"
+    source = edited_source(source_file, r"First\nSecond")
+    source_file.write_bytes(source)
+    snapshot = SourceSnapshot.capture(fixture_project)
+
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        double_click_at(window, center(hover_fixture_element(window, "Text")))
+        field = element(
+            window, "Inline text editor", role=slint_testing.AccessibleRole.TextInput
+        )
+        assert field.accessible_value == "First\nSecond"
+
+        press_key(window, keys.RightArrow)
+        press_shortcut(window, keys.Shift, keys.Return)
+        press_keys(window, "Third")
+        assert field.accessible_value == "First\nSecond\nThird"
+        press_key(window, keys.Return)
+        snapshot.wait_for_applied(source.replace(b"Second", rb"Second\nThird"))
+        assert not elements(window, "Inline text editor")
+
+
 @pytest.mark.parametrize(
     "text_declaration",
     [
-        b'        text: "Fixture\\ntext";',
         b'        text: "Fixture text";\n        wrap: word-wrap;',
         b'        text: "Fixture text";\n        transform-scale-x: 200%;',
     ],
