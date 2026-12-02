@@ -7,6 +7,16 @@
 
 set -e
 
+if [[ ${SLINT_REUSE_CLEAN_WORKTREE:-} == 1 ]]; then
+  workspace=$PWD
+  scratch=$(mktemp -d)
+  worktree=$scratch/worktree
+  trap 'git -C "$workspace" worktree remove --force "$worktree"; rm -rf -- "$scratch"' EXIT
+  git worktree add --quiet --detach "$worktree" HEAD
+  cd "$worktree"
+  export CARGO_TARGET_DIR="$scratch/target"
+fi
+
 if test -d "target" ; then
   if test -n "$CI" ; then
     echo "ERROR: Directory is not clean in CI run, NOT running reuse"
