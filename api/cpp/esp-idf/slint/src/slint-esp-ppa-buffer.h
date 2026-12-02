@@ -92,7 +92,6 @@ public:
         if (alpha_map != (texture.colorize.alpha() != 0) || texture.rotation != 0
             || texture.has_tiling || texture.dst_width != texture.width
             || texture.dst_height != texture.height
-            || texture.dst_width * texture.dst_height < min_ppa_blend_pixels
             || !(esp_ptr_dma_capable(texture.image_data)
                  || esp_ptr_dma_ext_capable(texture.image_data))) {
             return false;
@@ -139,11 +138,6 @@ public:
     }
 
 private:
-    // Below these sizes, setting up a PPA operation costs more than the CPU's own drawing:
-    // about 44 µs per operation, against the CPU's 39 px/µs fill and 4.7 px/µs blend into PSRAM.
-    static constexpr int min_ppa_fill_pixels = 2048;
-    static constexpr std::size_t min_ppa_blend_pixels = 1024;
-
     static bool is_solid(const slint::Brush &brush) { return brush == slint::Brush(brush.color()); }
     static bool is_opaque_color(const slint::Brush &brush)
     {
@@ -195,15 +189,8 @@ private:
     bool fill_clipped(int x0, int y0, int x1, int y1, slint::Color color,
                       const PhysicalRegion &clip)
     {
-        const Pixel pixel(slint::Rgb8Pixel { color.red(), color.green(), color.blue() });
         return for_each_clipped(
                 x0, y0, x1, y1, clip, [&](int left, int top, int right, int bottom) {
-                    if ((right - left) * (bottom - top) < min_ppa_fill_pixels) {
-                        for (int y = top; y < bottom; ++y) {
-                            std::fill_n(&pixels[y * width + left], right - left, pixel);
-                        }
-                        return true;
-                    }
                     ppa_fill_oper_config_t config = {};
                     set_output(config.out, left, top, bottom);
                     config.out.fill_cm = PPA_FILL_COLOR_MODE_RGB565;
