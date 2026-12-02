@@ -25,6 +25,7 @@ fn is_complex(expression: Option<syntax_nodes::Expression>, ty: &langtype::Type)
             SyntaxKind::Expression
             | SyntaxKind::QualifiedName
             | SyntaxKind::AtGradient
+            | SyntaxKind::ColorInterpolation
             | SyntaxKind::AtTr
             | SyntaxKind::TrContext
             | SyntaxKind::TrPlural => {}
@@ -1043,6 +1044,17 @@ export component Test { in property <Foobar> test1; }"#,
         assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
         assert_eq!(result.kind, ui::PropertyValueKind::Brush);
         assert!(matches!(result.brush_kind, ui::BrushKind::Linear));
+
+        for header in ["90deg in oklch", "in oklch 90deg", "in oklch"] {
+            let result = property_conversion_test(
+                &format!(
+                    "export component Test {{ in property <brush> test1: @linear-gradient({header}, #f00 0%, #00f 100%); }}"
+                ),
+                1,
+            );
+            assert_eq!(result.kind, ui::PropertyValueKind::Brush, "{header}");
+            assert!(matches!(result.brush_kind, ui::BrushKind::Linear), "{header}");
+        }
 
         let result = property_conversion_test(
             r#"export component Test { in property <brush> test1: @radial-gradient(circle, #f00 0%, #0f0 50%, #00f 100%); }"#,

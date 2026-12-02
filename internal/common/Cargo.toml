@@ -42,6 +42,7 @@ resvg = { workspace = true, optional = true }
 pulldown-cmark = { version = "0.13.0", optional = true, default-features = false }
 htmlparser = { version = "0.2.1", optional = true }
 derive_more = { workspace = true, optional = true, features = ["error", "display"] }
+strum = { workspace = true }
 icu_decimal = { version = "2", optional = true, features = ["compiled_data"] }
 icu_locale_core = { version = "2", optional = true }
 icu_provider = { version = "2", optional = true }
