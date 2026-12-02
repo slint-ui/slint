@@ -144,6 +144,12 @@ impl PreparedTextures {
         Self::default()
     }
 
+    /// Like [`Self::new`], with the prepared images in memory from `alloc`,
+    /// such as memory that a 2D accelerator can read.
+    pub fn new_from_alloc(alloc: Alloc) -> Self {
+        Self { alloc: Some(alloc), ..Self::default() }
+    }
+
     /// Sets how many bytes the prepared images may take.
     /// When the next image doesn't fit, the cache drops the images used longest ago.
     /// Images larger than this aren't prepared, so 0 turns preparing off.
@@ -161,12 +167,6 @@ impl PreparedTextures {
             self.textures.clear();
             self.bytes = 0;
         }
-    }
-
-    /// Sets where the next prepared images go, such as memory that a 2D accelerator can read.
-    /// Without it, they go to the global allocator.
-    pub fn set_alloc(&mut self, alloc: Alloc) {
-        self.alloc = Some(alloc);
     }
 
     /// Drops the image used longest ago, until `extra` more bytes fit.

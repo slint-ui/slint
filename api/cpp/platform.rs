@@ -703,6 +703,14 @@ mod software_renderer {
 
     #[cfg(feature = "experimental")]
     #[unsafe(no_mangle)]
+    pub extern "C" fn slint_prepared_textures_new_from_alloc(
+        alloc: extern "C" fn(size: usize) -> *mut u8,
+    ) -> *mut c_void {
+        Box::into_raw(Box::new(PreparedTextures::new_from_alloc(alloc))) as _
+    }
+
+    #[cfg(feature = "experimental")]
+    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_prepared_textures_drop(prepared_textures: *mut c_void) {
         drop(unsafe { Box::from_raw(prepared_textures as *mut PreparedTextures) });
     }
@@ -714,15 +722,6 @@ mod software_renderer {
         pixel_format: TexturePixelFormat,
     ) {
         unsafe { (*(prepared_textures as *mut PreparedTextures)).set_pixel_format(pixel_format) }
-    }
-
-    #[cfg(feature = "experimental")]
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn slint_prepared_textures_set_alloc(
-        prepared_textures: *mut c_void,
-        alloc: extern "C" fn(size: usize) -> *mut u8,
-    ) {
-        unsafe { (*(prepared_textures as *mut PreparedTextures)).set_alloc(alloc) }
     }
 
     #[cfg(feature = "experimental")]

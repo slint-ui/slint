@@ -634,6 +634,13 @@ public:
     {
     public:
         PreparedTextures() : inner(cbindgen_private::slint_prepared_textures_new()) { }
+        /// Like the default constructor, with the prepared images in memory from \a alloc, such
+        /// as memory that a 2D accelerator can read. \a alloc returns \a size bytes that `free`
+        /// releases.
+        explicit PreparedTextures(uint8_t *(*alloc)(uintptr_t size))
+            : inner(cbindgen_private::slint_prepared_textures_new_from_alloc(alloc))
+        {
+        }
         PreparedTextures(const PreparedTextures &) = delete;
         PreparedTextures &operator=(const PreparedTextures &) = delete;
         ~PreparedTextures() { cbindgen_private::slint_prepared_textures_drop(inner); }
@@ -648,18 +655,11 @@ public:
         }
 
         /// Sets the format of the prepared images: `Rgba` (the default), `RgbaPremultiplied`, or
-        /// `Bgra`. Colorized images are prepared as alpha maps, and other formats prepare no
-        /// images.
+        /// `Bgra` with `SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8`. Other formats prepare no images,
+        /// and colorized images are never prepared.
         void set_pixel_format(cbindgen_private::TexturePixelFormat pixel_format)
         {
             cbindgen_private::slint_prepared_textures_set_pixel_format(inner, pixel_format);
-        }
-
-        /// Sets where the next prepared images go, such as memory that a 2D accelerator can read.
-        /// \a alloc returns \a size bytes that `free` releases. Without it, they go to the heap.
-        void set_alloc(uint8_t *(*alloc)(uintptr_t size))
-        {
-            cbindgen_private::slint_prepared_textures_set_alloc(inner, alloc);
         }
 
     private:
