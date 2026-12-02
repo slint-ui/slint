@@ -477,7 +477,7 @@ pub mod cpp_ast {
 
 use crate::CompilerConfiguration;
 use crate::builtin_functions::BuiltinFunction;
-use crate::expression_types::{EasingCurve, MinMaxOp, Orientation};
+use crate::expression_types::{EasingCurve, GradientColorSpace, MinMaxOp, Orientation};
 use crate::langtype::{BuiltinStruct, Enumeration, EnumerationValue, StructName, Type};
 use crate::llr::{
     self, CROSS_WIDTH_LOCAL, EvaluationContext as llr_EvaluationContext, EvaluationScope,
@@ -2652,24 +2652,28 @@ fn generate_sub_component_body(
     }
 
     for twb in &component.two_way_bindings {
-        let p1 = access_local_member(&twb.prop1, &ctx);
+        let p1 = access_member(&twb.prop1, &ctx);
+        let p2 = access_member(&twb.prop2, &ctx);
         if let Some(info) = twb.resolve_model(&ctx) {
-            init.push(generate_model_two_way_binding(&ctx, &info, &p1, &twb.field_access));
+            init.push(generate_model_two_way_binding(&ctx, &info, &p1.unwrap(), &twb.field_access));
         } else if twb.field_access.is_empty() {
-            let ty = ctx.relative_property_ty(&twb.prop1, 0).cpp_type().unwrap();
+            let ty = ctx.property_ty(&twb.prop1).cpp_type().unwrap();
             init.push(
-                access_member(&twb.prop2, &ctx).then(|p2| {
-                    format!("::slint::private_api::Property<{ty}>::link_two_way(&{p1}, &{p2})",)
+                p1.then_named("p1", |p1| {
+                    p2.then(|p2| {
+                        format!("::slint::private_api::Property<{ty}>::link_two_way(&{p1}, &{p2})")
+                    })
                 }) + ";",
             );
         } else {
+            let p1 = p1.unwrap();
             let prop2_ty = ctx.property_ty(&twb.prop2);
             let cpp_ty = prop2_ty.cpp_type().unwrap();
             let (access, _) = lower_field_access_chain("x".into(), prop2_ty, &twb.field_access);
             init.push(
-                access_member(&twb.prop2, &ctx).then(|p2|
+                p2.then(|p2| {
                     format!("::slint::private_api::Property<{cpp_ty}>::link_two_way_with_map(&{p2}, &{p1}, [](const auto &x){{ return {access}; }}, [](auto &x, const auto &v){{ {access} = v; }})")
-                ) + ";",
+                }) + ";",
             );
         }
     }
@@ -2685,7 +2689,7 @@ fn generate_sub_component_body(
         handle_property_init(prop, expression, &mut properties_init_code, &ctx)
     }
     for prop in &component.const_properties {
-        let p = access_local_member(prop, &ctx);
+        let p = access_member(&prop.clone().into(), &ctx).unwrap();
         properties_init_code.push(format!("{p}.set_constant();"));
     }
 
@@ -4239,10 +4243,6 @@ fn access_member(reference: &llr::MemberReference, ctx: &EvaluationContext) -> M
     }
 }
 
-fn access_local_member(reference: &llr::LocalMemberReference, ctx: &EvaluationContext) -> String {
-    access_member(&reference.clone().into(), ctx).unwrap()
-}
-
 /// Returns the C++ field name for the change-tracker property of a callback.
 fn callback_tracker_name(callback_name: &str) -> SmolStr {
     format_smolstr!("callback_tracker_{}", callback_name.replace('-', "_"))
@@ -4477,6 +4477,15 @@ fn is_number_model(model: &llr::Expression, ctx: &EvaluationContext) -> bool {
         }
         llr::Expression::Condition { true_expr, .. } => is_number_model(true_expr, ctx),
         _ => false,
+    }
+}
+
+fn gradient_color_space_encoding(color_space: GradientColorSpace) -> &'static str {
+    match color_space {
+        GradientColorSpace::Srgb => "::slint::private_api::GradientColorSpace::Srgb",
+        GradientColorSpace::Oklch => "::slint::private_api::GradientColorSpace::Oklch",
+        GradientColorSpace::Oklab => "::slint::private_api::GradientColorSpace::Oklab",
+        GradientColorSpace::Hsl => "::slint::private_api::GradientColorSpace::Hsl",
     }
 }
 
@@ -4922,21 +4931,23 @@ fn compile_expression(expr: &llr::Expression, ctx: &EvaluationContext) -> String
         Expression::EasingCurve(e) => {
             format!("::slint::cbindgen_private::EasingCurve::Tag::{e:?}")
         }
-        Expression::LinearGradient { angle, stops } => (|| {
+        Expression::LinearGradient { angle, color_space, stops } => (|| {
             let angle = compile_expression(angle, ctx);
+            let color_space = gradient_color_space_encoding(*color_space);
             let mut stops_it = stops.iter().map(|(color, stop)| {
                 let color = compile_expression(color, ctx);
                 let position = compile_expression(stop, ctx);
                 format!("::slint::private_api::GradientStop{{ {color}, float({position}), }}")
             });
             format!(
-                "[&] {{ const ::slint::private_api::GradientStop stops[] = {{ {} }}; return ::slint::Brush(::slint::private_api::LinearGradientBrush({}, stops, {})); }}()",
+                "[&] {{ const ::slint::private_api::GradientStop stops[] = {{ {} }}; return ::slint::Brush(::slint::private_api::LinearGradientBrush({}, {color_space}, stops, {})); }}()",
                 stops_it.join(", "),
                 angle,
                 stops.len()
             )
         })(),
-        Expression::RadialGradient { center, shape, stops } => (|| {
+        Expression::RadialGradient { center, shape, color_space, stops } => (|| {
+            let color_space = gradient_color_space_encoding(*color_space);
             let mut stops_it = stops.iter().map(|(color, stop)| {
                 let color = compile_expression(color, ctx);
                 let position = compile_expression(stop, ctx);
@@ -4971,13 +4982,14 @@ fn compile_expression(expr: &llr::Expression, ctx: &EvaluationContext) -> String
                 ),
             };
             format!(
-                "[&] {{ const ::slint::private_api::GradientStop stops[] = {{ {} }}; {radii_setup} return ::slint::Brush(::slint::private_api::RadialGradientBrush(stops, {}, {cx}, {cy}, {radii})); }}()",
+                "[&] {{ const ::slint::private_api::GradientStop stops[] = {{ {} }}; {radii_setup} return ::slint::Brush(::slint::private_api::RadialGradientBrush({color_space}, stops, {}, {cx}, {cy}, {radii})); }}()",
                 stops_it.join(", "),
                 stops.len(),
             )
         })(),
-        Expression::ConicGradient { from_angle, center, stops } => (|| {
+        Expression::ConicGradient { from_angle, center, color_space, stops } => (|| {
             let from_angle = compile_expression(from_angle, ctx);
+            let color_space = gradient_color_space_encoding(*color_space);
             let mut stops_it = stops.iter().map(|(color, stop)| {
                 let color = compile_expression(color, ctx);
                 let position = compile_expression(stop, ctx);
@@ -4987,12 +4999,12 @@ fn compile_expression(expr: &llr::Expression, ctx: &EvaluationContext) -> String
                 let cx = compile_expression(cx, ctx);
                 let cy = compile_expression(cy, ctx);
                 format!(
-                    "return ::slint::Brush(::slint::private_api::ConicGradientBrush(float({from_angle}), stops, {stops_count}, float({cx}), float({cy})));",
+                    "return ::slint::Brush(::slint::private_api::ConicGradientBrush(float({from_angle}), {color_space}, stops, {stops_count}, float({cx}), float({cy})));",
                     stops_count = stops.len()
                 )
             } else {
                 format!(
-                    "return ::slint::Brush(::slint::private_api::ConicGradientBrush(float({from_angle}), stops, {}));",
+                    "return ::slint::Brush(::slint::private_api::ConicGradientBrush(float({from_angle}), {color_space}, stops, {}));",
                     stops.len()
                 )
             };

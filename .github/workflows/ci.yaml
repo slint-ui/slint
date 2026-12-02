@@ -39,7 +39,7 @@ jobs:
         strategy:
             matrix:
                 include:
-                    - os: blacksmith-4vcpu-windows-2025
+                    - os: blacksmith-16vcpu-windows-2025
                       name: "Windows 2025 1.95"
                       rust_version: "1.95"
                       # Blacksmith's Windows VMs have no WGPU adapter, not even WARP.
@@ -89,15 +89,42 @@ jobs:
             RUSTFLAGS: -D warnings
             SLINT_EMIT_DEBUG_INFO: '1'
             CARGO_PROFILE_DEV_OPT_LEVEL: '1'
+            SAVE_EDITOR_DISK: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.full }}
+            # Twice the 3,458 MiB used by a clean Linux editor test build and its Cargo downloads.
+            EDITOR_DISK_LIMIT_MIB: 6916
         steps:
             - uses: actions/checkout@v7
             - uses: ./.github/actions/install-linux-dependencies
               with:
                   extra-packages: weston
             - uses: ./.github/actions/install-skia-dependencies
+            - name: Mount editor builds and Cargo downloads
+              if: runner.os == 'Linux'
+              uses: useblacksmith/stickydisk@v1
+              with:
+                  path: target
+                  key: visual-editor-linux-cargo-v1
+                  commit: ${{ env.SAVE_EDITOR_DISK }}
             - uses: ./.github/actions/setup-rust
               with:
                   key: x-visual-editor-v1-rust
+                  cache: ${{ runner.os != 'Linux' }}
+            - name: Store Cargo downloads on the editor disk
+              if: runner.os == 'Linux'
+              run: echo "CARGO_HOME=$GITHUB_WORKSPACE/target/cargo-home" >> "$GITHUB_ENV"
+            - name: Check editor disk size before building
+              if: runner.os == 'Linux' && env.SAVE_EDITOR_DISK == 'true'
+              id: editor-target
+              shell: bash
+              run: |
+                  size_mib=$(du -sm target | cut -f1)
+                  echo "Editor disk uses $size_mib MiB (limit $EDITOR_DISK_LIMIT_MIB MiB)"
+                  if (( size_mib >= EDITOR_DISK_LIMIT_MIB )); then
+                      find target -mindepth 1 -delete
+                  fi
+                  if [[ ! -d target/debug ]]; then
+                      echo "clean=true" >> "$GITHUB_OUTPUT"
+                  fi
             - name: Test the visual editor
               run: cargo test --locked -p slint-editor --all-features --features slint/mcp --timings
             - uses: actions/setup-python@v7
@@ -106,16 +133,17 @@ jobs:
                   python-version: '3.11'
             - uses: astral-sh/setup-uv@v7
               if: matrix.run_ui_tests
-            - name: Get a testing.slint.dev token
+            - name: Get a testing-staging.slint.dev token
               if: matrix.run_ui_tests
               uses: slint-ui/ui-testing-auth@v1
               with:
                   account-url: https://account-staging.slint.dev
+                  audience: https://testing-staging.slint.dev
             - name: Install UI test dependencies
               if: matrix.run_ui_tests
               working-directory: tools/editor/ui-tests
               env:
-                  UV_INDEX: slint-private=https://testing.slint.dev/simple/
+                  UV_INDEX: slint-private=https://testing-staging.slint.dev/simple/
               run: uv sync --locked
             # ty needs slint-testing installed, so this also needs the private package.
             - name: Check visual editor UI tests
@@ -134,6 +162,16 @@ jobs:
                   # cargo test builds the binary for the integration tests in tools/editor/tests.
                   SLINT_EDITOR_BINARY: ${{ github.workspace }}/target/debug/slint-editor
               run: ./run-tests.sh --basetemp="${{ runner.temp }}/visual-editor-ui-tests"
+
+            - name: Check clean editor build fits the sticky disk budget
+              if: steps.editor-target.outputs.clean == 'true'
+              shell: bash
+              run: |
+                  size_mib=$(du -sm target | cut -f1)
+                  if (( size_mib >= EDITOR_DISK_LIMIT_MIB )); then
+                      echo "::error::Clean editor disk uses $size_mib MiB (limit $EDITOR_DISK_LIMIT_MIB MiB). Reduce its size or raise EDITOR_DISK_LIMIT_MIB."
+                      exit 1
+                  fi
 
             - name: Upload UI test failure diagnostics
               if: failure() && matrix.run_ui_tests
@@ -233,7 +271,7 @@ jobs:
 
     cpp_test_driver_32bit:
         if: ${{ inputs.full || contains(fromJSON(inputs.changes), 'internal') || contains(fromJSON(inputs.changes), 'widgets') || contains(fromJSON(inputs.changes), 'api_cpp') || contains(fromJSON(inputs.changes), 'tests') }}
-        runs-on: blacksmith-4vcpu-ubuntu-2404
+        runs-on: blacksmith-16vcpu-ubuntu-2404
         env:
             SLINT_NO_QT: 1
             RUSTFLAGS: -D warnings
@@ -273,7 +311,7 @@ jobs:
             matrix:
                 include: ${{ fromJSON((inputs.full || contains(fromJSON(inputs.changes), 'api_cpp'))
                     && '[{"os":"blacksmith-4vcpu-windows-2025","rust_version":"nightly"},{"os":"blacksmith-6vcpu-macos-15","rust_version":"1.95"},{"os":"blacksmith-4vcpu-ubuntu-2204","rust_version":"stable"}]'
-                    || '[{"os":"blacksmith-4vcpu-windows-2025","rust_version":"nightly"}]') }}
+                    || '[{"os":"blacksmith-16vcpu-windows-2025","rust_version":"nightly"}]') }}
         runs-on: ${{ matrix.os }}
         steps:
             - uses: actions/checkout@v7
@@ -331,7 +369,8 @@ jobs:
               shell: bash
               run: |
                   cmake -S . -B "${{ runner.workspace }}/cppbuild" -DSLINT_BUILD_TESTING=ON -DSLINT_BUILD_EXAMPLES=ON -DCMAKE_BUILD_TYPE=Debug -DSLINT_FEATURE_RENDERER_SKIA=ON -DSLINT_FEATURE_BACKEND_QT=ON -DSLINT_FEATURE_EXPERIMENTAL=ON -DSLINT_FEATURE_TESTING=ON -DSLINT_FEATURE_IMAGE_PIXEL_FORMAT_RGB565=ON -DSLINT_FEATURE_IMAGE_PIXEL_FORMAT_GRAY8=ON
-                  cmake --build "${{ runner.workspace }}/cppbuild" --config Debug
+                  build_jobs=$(python -c 'import os; print(os.process_cpu_count() or 1, end="")')
+                  cmake --build "${{ runner.workspace }}/cppbuild" --config Debug --parallel "$build_jobs"
             # CMake skips the example without an error when it doesn't find VTK.
             - name: Check that the VTK example was built
               if: runner.os == 'macOS' && inputs.full
@@ -561,12 +600,11 @@ jobs:
                   cargo test --locked -p slint-sc
 
     docs:
-        if: ${{ !inputs.full && (contains(fromJSON(inputs.changes), 'docs_build') || contains(fromJSON(inputs.changes), 'slint_sc')) }}
+        if: ${{ inputs.full || contains(fromJSON(inputs.changes), 'docs_build') || contains(fromJSON(inputs.changes), 'slint_sc') }}
         uses: ./.github/workflows/build_docs.yaml
         with:
-          release: false
           slint-sc-coverage: ${{ inputs.full || contains(fromJSON(inputs.changes), 'slint_sc') || contains(fromJSON(inputs.changes), 'safety_docs') }}
-          node-python-docs: ${{ contains(fromJSON(inputs.changes), 'node_python_docs') }}
+          node-python-docs: ${{ inputs.full || contains(fromJSON(inputs.changes), 'node_python_docs') }}
           os: blacksmith-4vcpu-ubuntu-2404
 
     slintpad:
@@ -1016,7 +1054,7 @@ jobs:
                   CFLAGS: -msse2
                   CXXFLAGS: -msse2
               # The excluded crates need a dedicated toolchain or don't cross-compile here.
-              run: cargo xwin build --target i686-pc-windows-msvc --locked --workspace --exclude slint-node --exclude slint-cpp --exclude slint-python --exclude slint-sc --exclude slint-doc-generator --exclude i-slint-renderer-skia --exclude slint-editor
+              run: cargo xwin build --target i686-pc-windows-msvc --locked --workspace --exclude slint-node --exclude slint-cpp --exclude slint-python --exclude slint-sc --exclude slint-doc-generator --exclude i-slint-renderer-skia --exclude slint-editor --exclude slint-editor-gallery
 
     # `backend-linuxkms` is the bare backend and `compat-1-2` restores its pre-1.18
     # meaning of libseat + libinput. Getting that implication wrong still compiles,

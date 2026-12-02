@@ -17,9 +17,7 @@ fn collect_files(directory: &Path, files: &mut Vec<PathBuf>) {
 fn editor_files() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
-    for directory in ["ui", "controls", "gallery"] {
-        collect_files(&root.join(directory), &mut files);
-    }
+    collect_files(&root.join("ui"), &mut files);
     files.sort();
     files
 }

@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { Icons } from "../icons/index.slint";
-import { ButtonBase } from "../../controls/src/headless.slint";
+import { ButtonBase } from "../../../headless/headless.slint";
 import { Style, Metrics, Typography, Motion } from "../style.slint";
 import { Preview } from "../preview.slint";
 import { Springboard, ConnectionState, PreviewEndpointKind } from "@springboard";
 import { EditorScrollView } from "editor-scroll-view.slint";
-import { ViewerStyle, ViewerPopup, ViewerButton, ViewerIcon, Chevron, Checkmark } from "viewer-style.slint";
+import { Button } from "index.slint";
+import { ViewerStyle, ViewerPopup, ViewerIcon, Chevron, Checkmark } from "viewer-style.slint";
 import { FloatingSurface } from "floating-surface.slint";
 import { DeviceManager } from "device-manager.slint";
 import { ErrorNotice } from "error-notice.slint";
@@ -121,13 +122,14 @@ export component ViewerControls inherits Rectangle {
             height: self.preferred-height;
             padding: Metrics.space-medium;
             spacing: Metrics.space-regular;
-            selector := ViewerButton {
+            selector := Button {
+                height: Metrics.control-large;
                 text: @tr("Choose viewer");
                 accessible-role: combobox;
                 accessible-value: Preview.endpoint-name;
                 accessible-expanded: viewers.is-open;
                 clicked => { viewers.show(); }
-                body << HorizontalLayout {
+                content << HorizontalLayout {
                     padding-left: Metrics.space-medium;
                     padding-right: Metrics.space-medium;
                     spacing: Metrics.space-medium;
@@ -211,12 +213,12 @@ export component ViewerControls inherits Rectangle {
                     }
                 }
             }
-            device-manager := ViewerButton {
+            device-manager := Button {
                 height: Metrics.control-medium;
                 ghost: true;
                 text: @tr("Manage devices...");
                 clicked => { popup.close(); manager.show(); }
-                body << HorizontalLayout {
+                content << HorizontalLayout {
                     padding-left: Metrics.space-medium;
                     padding-right: Metrics.space-medium;
                     Text {

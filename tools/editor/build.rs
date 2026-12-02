@@ -7,8 +7,7 @@ fn main() {
     // Some tests use the ElementHandle API, which requires debug info
     slint_build::compile_with_config(".", CompilerConfiguration::new().with_debug_info(true))
         .unwrap();
-    // TODO: Find a way to configure the gallery's slint! macro from the project file.
-    // slint-build configures only its own compilation.
+    // The slint! fixture in tests/inspector_input.rs imports experimental widgets.
     println!(
         "cargo:rustc-env=SLINT_ENABLE_EXPERIMENTAL_FEATURES=interfaces,shadowable,closures,named-slots,custom-mouse-cursor,component-container"
     );
