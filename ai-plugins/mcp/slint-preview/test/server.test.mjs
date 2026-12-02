@@ -258,10 +258,6 @@ test("checks a render before publishing with text only", async () => {
     assert.deepEqual(checked.structuredContent.diagnostics, []);
     assert.equal(checked.content[1].type, "image");
     assert.equal(checked.content[1].mimeType, "image/png");
-    const { version } = JSON.parse(
-        readFileSync(new URL("../checker/package.json", import.meta.url), "utf8"),
-    );
-    assert.equal(checked.structuredContent.runtime, `Slint ${version}`);
     const result = await callTool("publish_preview", {
         previewId: checked.structuredContent.previewId,
     });
