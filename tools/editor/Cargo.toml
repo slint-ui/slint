@@ -53,7 +53,7 @@ nucleo-matcher = "0.3.1"
 pathdiff = "0.2.3"
 serde = { workspace = true }
 serde_json = { workspace = true }
-slint = { workspace = true, features = ["compat-1-2", "backend-winit", "renderer-skia", "unstable-winit-030", "raw-window-handle-06"] }
+slint = { workspace = true, features = ["compat-1-2", "serde", "backend-winit", "renderer-skia", "unstable-winit-030", "raw-window-handle-06"] }
 slint-interpreter = { workspace = true, features = ["compat-1-2", "internal", "internal-highlight", "internal-json", "image-default-formats"] }
 smol_str = { workspace = true }
 tokio = { version = "1.50.0", features = ["macros", "net", "rt", "sync", "time"] }

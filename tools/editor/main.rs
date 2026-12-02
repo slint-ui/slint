@@ -1370,7 +1370,7 @@ mod tests {
         let missing_root = old_project.path().join("missing");
         let project = Project {
             root: missing_root.clone(),
-            selected_canvas_preset: 0,
+            selected_display_id: Default::default(),
             preview: PreviewComponent {
                 url: Url::from_file_path(missing_root.join("main.slint")).unwrap(),
                 component: Some("Missing".into()),

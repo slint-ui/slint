@@ -75,7 +75,10 @@ The standalone [Slint skill](../ai-plugins/skills/slint/SKILL.md) lives at `ai-p
 Codex and Claude Code use the same marketplace entry, which installs `ai-plugins/mcp/`.
 Their manifests load `codex-skills/` and `claude-skills/`, respectively.
 Keep the project discovery and documentation lookup instructions aligned across both skills.
-Cursor and Antigravity have their manifests at the `ai-plugins` root.
+Antigravity installs `ai-plugins/mcp/` from its GitHub URL, with the manifest in `.antigravity-plugin/` and the MCP servers in `mcp_config.json`.
+It shares `codex-skills/` with Codex.
+Antigravity starts the preview server with `--headless`, because its MCP App views can't compile WebAssembly ([ext-apps#605](https://github.com/modelcontextprotocol/ext-apps/issues/605)).
+Cursor has its manifest at the `ai-plugins` root, next to an Antigravity manifest for installs from the repository root.
 
 `mcp/slint-preview` contains the MCP App that shows `.slint` source as a live preview in the conversation.
 The "Publish AI plugins" workflow packages the plugin with `scripts/prepare_ai_plugins.sh` and pushes it to one of two mirrors.

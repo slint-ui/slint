@@ -102,7 +102,10 @@ SPDX-FileCopyrightText = "Grida <https://github.com/gridaco/grida>"
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
-path = ["tools/editor/ui-tests/fixtures/editor-project/assets/checker.svg"]
+path = [
+  "tools/editor/ui-tests/fixtures/editor-project/assets/checker.svg",
+  "tools/editor/ui-tests/fixtures/editor-project/slint-project.json",
+]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
 SPDX-License-Identifier = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0"
@@ -242,6 +245,8 @@ path = [
 
   "ai-plugins/*.json",
   "ai-plugins/.claude-plugin/*.json",
+  "ai-plugins/mcp/*.json",
+  "ai-plugins/mcp/.antigravity-plugin/*.json",
   "ai-plugins/mcp/.codex-plugin/*.json",
   "ai-plugins/mcp/.claude-plugin/*.json",
   "ai-plugins/.cursor-plugin/*.json",
