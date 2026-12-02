@@ -303,6 +303,46 @@ def test_canvas_scroll_and_space_pan(
         original.assert_unchanged()
 
 
+def test_middle_drag_and_hand_tool_pan_without_editing(
+    editor_binary, editor_environment, fixture_project
+):
+    source = fixture_project / "Main.slint"
+    original = SourceSnapshot.capture(fixture_project)
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, source.read_bytes())
+        window = first_window(editor)
+        select_outline_row(window, "root-rectangle")
+        center_canvas_selection(window)
+        frame = element(window, "Selected Rectangle")
+        handle = element(window, "Rectangle move handle")
+        left = slint_testing.PointerEventButton.Left
+        middle = slint_testing.PointerEventButton.Middle
+
+        def pan(button: slint_testing.PointerEventButton) -> None:
+            before = frame.absolute_position
+            start = center(handle)
+            end = slint_testing.LogicalPosition(x=start.x + 30, y=start.y - 20)
+            window.drag_and_drop(start, end, button)
+            assert frame.absolute_position.x == pytest.approx(before.x + 30)
+            assert frame.absolute_position.y == pytest.approx(before.y - 20)
+
+        pan(middle)
+        press_key(window, "h")
+        pan(left)
+        window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.Space))
+        window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Space))
+        pan(left)
+        press_key(window, "v")
+        canvas = element(window, "Editor canvas")
+        blank = slint_testing.LogicalPosition(
+            x=canvas.absolute_position.x + 10, y=canvas.absolute_position.y + 10
+        )
+        window.dispatch_event(slint_testing.PointerPressEvent(blank, left))
+        window.dispatch_event(slint_testing.PointerReleaseEvent(blank, left))
+        expect(query(window, "Selected Rectangle")).to_be_hidden()
+        original.assert_unchanged()
+
+
 @pytest.mark.parametrize("axis", ["vertical", "horizontal"])
 def test_shift_wheel_zooms_around_pointer(
     editor_binary, editor_environment, fixture_project, axis
@@ -343,7 +383,7 @@ def test_shift_wheel_zooms_around_pointer(
         original.assert_unchanged()
 
 
-def test_zoom_during_inline_edit_preserves_text(
+def test_navigation_during_inline_edit_preserves_text(
     editor_binary, editor_environment, fixture_project
 ):
     source = fixture_project / "Main.slint"
@@ -358,6 +398,11 @@ def test_zoom_during_inline_edit_preserves_text(
         )
         text = element(window, "Inline text editor")
         press_keys(window, "Hello ")
+        start = center(text)
+        end = slint_testing.LogicalPosition(x=start.x + 24, y=start.y + 16)
+        window.drag_and_drop(start, end, slint_testing.PointerEventButton.Middle)
+        assert center(text).x == pytest.approx(end.x)
+        assert center(text).y == pytest.approx(end.y)
         press_shortcut(window, keys.Control, "=")
         expect(text).to_have_geometry(width=pytest.approx(225))
         press_keys(window, "world")

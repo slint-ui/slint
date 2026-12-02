@@ -3,35 +3,41 @@
 
 import { CanvasView } from "canvas-view.slint";
 
-export component CanvasPanArea inherits TouchArea {
+export component CanvasPanArea inherits FilteredTouchArea {
     in property <bool> component-visible;
     callback started();
-    enabled: root.component-visible && CanvasView.navigation-enabled
-        && (CanvasView.space-pressed || CanvasView.panning);
+    enabled: root.component-visible && CanvasView.navigation-enabled;
     mouse-cursor: CanvasView.panning ? grabbing : grab;
     accessible-role: AccessibleRole.region;
     accessible-label: @tr("Canvas pan area");
     private property <Point> start-pan;
+    private property <Point> start-pointer;
+
+    ignore-pointer-button(button) => {
+        return button != PointerEventButton.middle
+            && !(button == PointerEventButton.left && CanvasView.hand-tool-active);
+    }
 
     public function cancel() {
         if CanvasView.panning { CanvasView.pan = root.start-pan; }
         CanvasView.panning = false;
         CanvasView.space-pressed = false;
     }
-    changed pressed => {
-        if root.pressed {
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.down {
             root.start-pan = CanvasView.pan;
+            root.start-pointer = { x: root.mouse-x, y: root.mouse-y };
             CanvasView.panning = true;
             root.started();
-        } else {
+        } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
             CanvasView.panning = false;
         }
     }
     moved => {
-        if root.pressed && CanvasView.panning {
+        if CanvasView.panning {
             CanvasView.pan = {
-                x: root.start-pan.x + root.mouse-x - root.pressed-x,
-                y: root.start-pan.y + root.mouse-y - root.pressed-y,
+                x: root.start-pan.x + root.mouse-x - root.start-pointer.x,
+                y: root.start-pan.y + root.mouse-y - root.start-pointer.y,
             };
         }
     }

@@ -51,10 +51,10 @@ pub struct TouchArea {
     pub moved: Callback<VoidArg>,
     pub pointer_event: Callback<PointerEventArg>,
     pub scroll_event: Callback<PointerScrollEventArg, EventResult>,
+    pub ignore_pointer_button: Callback<(PointerEventButton,), bool>,
     /// FIXME: remove this
     pub cached_rendering_data: CachedRenderingData,
-    /// true when we are currently grabbing the mouse
-    grabbed: Cell<bool>,
+    grabbed_button: Cell<Option<PointerEventButton>>,
 }
 
 impl Item for TouchArea {
@@ -81,7 +81,7 @@ impl Item for TouchArea {
     ) -> InputEventFilterResult {
         if !self.enabled() {
             self.has_hover.set(false);
-            if self.grabbed.replace(false) {
+            if self.grabbed_button.take().is_some() {
                 self.pressed.set(false);
                 Self::FIELD_OFFSETS.pointer_event().apply_pin(self).call(&(PointerEvent {
                     button: PointerEventButton::Other,
@@ -95,6 +95,16 @@ impl Item for TouchArea {
         if matches!(event, MouseEvent::DragMove { .. } | MouseEvent::Drop { .. }) {
             // Someone else has the grab, don't handle hover
             return InputEventFilterResult::ForwardAndIgnore;
+        }
+        if self.grabbed_button.get().is_none() {
+            let button = match event {
+                MouseEvent::Pressed { button, .. } | MouseEvent::Released { button, .. } => *button,
+                // Idle hover and scroll belong to the area that handles the primary button.
+                _ => PointerEventButton::Left,
+            };
+            if self.ignore_pointer_button.call(&(button,)) {
+                return InputEventFilterResult::ForwardAndIgnore;
+            }
         }
         if let Some(pos) = event.position() {
             Self::FIELD_OFFSETS.mouse_x().apply_pin(self).set(pos.x_length());
@@ -121,9 +131,15 @@ impl Item for TouchArea {
         if !self.enabled() {
             return InputEventResult::EventIgnored;
         }
+        if let MouseEvent::Pressed { button, .. } | MouseEvent::Released { button, .. } = event
+            && self.grabbed_button.get().is_some_and(|grabbed| grabbed != *button)
+            && self.ignore_pointer_button.has_handler()
+        {
+            return InputEventResult::GrabMouse;
+        }
         match event {
             MouseEvent::Pressed { position, button, touch_finger_id, .. } => {
-                self.grabbed.set(true);
+                self.grabbed_button.set(Some(*button));
                 if *button == PointerEventButton::Left {
                     Self::FIELD_OFFSETS.pressed_x().apply_pin(self).set(position.x_length());
                     Self::FIELD_OFFSETS.pressed_y().apply_pin(self).set(position.y_length());
@@ -145,7 +161,7 @@ impl Item for TouchArea {
             }
             MouseEvent::Exit => {
                 Self::FIELD_OFFSETS.pressed().apply_pin(self).set(false);
-                if self.grabbed.replace(false) {
+                if self.grabbed_button.take().is_some() {
                     Self::FIELD_OFFSETS.pointer_event().apply_pin(self).call(&(PointerEvent {
                         button: PointerEventButton::Other,
                         kind: PointerEventKind::Cancel,
@@ -169,7 +185,7 @@ impl Item for TouchArea {
                     }
                 }
 
-                self.grabbed.set(false);
+                self.grabbed_button.set(None);
                 if *button == PointerEventButton::Left {
                     Self::FIELD_OFFSETS.pressed().apply_pin(self).set(false);
                 }
@@ -189,7 +205,7 @@ impl Item for TouchArea {
                     modifiers: window_adapter.window().0.context().modifiers().get().into(),
                     touch_finger_id: *touch_finger_id,
                 },));
-                if self.grabbed.get() {
+                if self.grabbed_button.get().is_some() {
                     Self::FIELD_OFFSETS.moved().apply_pin(self).call(&());
                     InputEventResult::GrabMouse
                 } else {
@@ -201,7 +217,7 @@ impl Item for TouchArea {
                 let r = Self::FIELD_OFFSETS.scroll_event().apply_pin(self).call(&(
                     PointerScrollEvent { delta_x: *delta_x, delta_y: *delta_y, modifiers },
                 ));
-                if self.grabbed.get() {
+                if self.grabbed_button.get().is_some() {
                     InputEventResult::GrabMouse
                 } else {
                     match r {

@@ -306,6 +306,8 @@ export component EditorUi inherits Window {
                 if !self.window-active {
                     self.shift-pressed = false;
                     Snapping.disabled = false;
+                    CanvasView.space-pressed = false;
+                    CanvasView.panning = false;
                 }
             }
             private property <int> fill-focus-generation: FillSession.focus-generation;
@@ -452,6 +454,18 @@ export component EditorUi inherits Window {
                     return accept;
                 }
                 reject
+            }
+
+            KeyBinding {
+                keys: @keys(H);
+                enabled: root.canvas-zoom-enabled;
+                activated => { CanvasView.hand-tool-selected = true; }
+            }
+
+            KeyBinding {
+                keys: @keys(V);
+                enabled: root.canvas-zoom-enabled && CanvasView.hand-tool-selected;
+                activated => { CanvasView.hand-tool-selected = false; }
             }
 
             KeyBinding {
@@ -743,7 +757,7 @@ export component EditorUi inherits Window {
                 width: canvas-viewport.width;
                 height: canvas-viewport.height;
                 component-visible: Api.editor-surface-mode == EditorSurfaceMode.component;
-                started => { editor.focus(); }
+                started => { if !InlineTextEdit.active { editor.focus(); } }
             }
         }
 

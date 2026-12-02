@@ -56,6 +56,8 @@ export global CanvasView {
     in-out property <bool> manipulating;
     in-out property <bool> panning;
     in-out property <bool> space-pressed;
+    in-out property <bool> hand-tool-selected;
+    out property <bool> hand-tool-active: self.hand-tool-selected || self.space-pressed;
     in-out property <SelectionRectangle> selection;
     // Position of the selected element while arrow keys move it, until `selection` catches up.
     in-out property <bool> nudging;

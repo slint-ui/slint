@@ -52,6 +52,7 @@
 //! `builtin_struct(Name)`, `experimental_feature(Feature)` for an element that needs that feature,
 //! `sc` for an element of the Slint SC subset and `skip_inherited` to
 //! leave the docs of the native items out of the element's.
+//! `exclude_member("name")` leaves an inherited native member out of the element.
 //! `constant_layout_info(stretch)` gives the element the default layout info with that stretch,
 //! whatever item it lowers to.
 //! Member modifiers `@shadowable`, `@deprecated` (aliases only) and `@pure` keep their Slint
@@ -172,6 +173,12 @@ macro_rules! visibility {
 macro_rules! flag {
     ($e:ident sc) => { $e.element.slint_sc = true };
     ($e:ident skip_inherited) => { $e.element.docs.truncate(1) };
+    ($e:ident exclude_member($member:literal)) => {{
+        $e.element.properties.remove($member);
+        $e.element.docs.retain(|entry| {
+            !matches!(entry, ElementDocEntry::Member(name) if name == $member)
+        });
+    }};
     ($e:ident expands_to_parent_geometry) => { $e.element.default_size_binding = DefaultSizeBinding::ExpandsToParentGeometry };
     ($e:ident implicit_size) => { $e.element.default_size_binding = DefaultSizeBinding::ImplicitSize };
     ($e:ident builtin_struct($s:ident)) => { $e.class.builtin_struct = Some(BuiltinStruct::$s) };
@@ -1431,6 +1438,7 @@ fn build(l: &mut Loader) {
         /// forwarded to the parent element.
         /// <EventResult />
         callback scroll-event(event: PointerScrollEvent) -> EventResult;
+        callback ignore-pointer-button(button: PointerEventButton) -> bool;
     } }
 
     element! {
@@ -1469,7 +1477,13 @@ fn build(l: &mut Loader) {
         /// </NotInSC>
         /// \group:gestures
         @sc @expands_to_parent_geometry @constant_layout_info(1.)
+        @exclude_member("ignore-pointer-button")
         TouchArea: TouchArea
+    }
+
+    element! {
+        @is_internal @expands_to_parent_geometry @constant_layout_info(1.)
+        FilteredTouchArea: TouchArea
     }
 
     item! { KeyBinding {
