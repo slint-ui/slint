@@ -107,6 +107,12 @@ public:
 
     void show() const { slint_windowrc_show(&inner); }
     void hide() const { slint_windowrc_hide(&inner); }
+    /// Without `application_modal`, the window is modal to `parent`, which must be set.
+    bool show_modal(const WindowAdapterRc *parent, bool application_modal) const
+    {
+        return slint_windowrc_show_modal(&inner, parent ? &parent->inner : nullptr,
+                                         application_modal);
+    }
     bool is_visible() const { return slint_windowrc_is_visible(&inner); }
 
     float scale_factor() const { return slint_windowrc_get_scale_factor(&inner); }
@@ -431,7 +437,7 @@ public:
     bool show_modal(const Window &other)
     {
         private_api::assert_main_thread();
-        return cbindgen_private::slint_windowrc_show_modal(&inner.handle(), &other.inner.handle());
+        return inner.show_modal(&other.inner, false);
     }
 
     /// \overload
@@ -439,7 +445,7 @@ public:
     bool show_modal()
     {
         private_api::assert_main_thread();
-        return cbindgen_private::slint_windowrc_show_modal(&inner.handle(), nullptr);
+        return inner.show_modal(nullptr, true);
     }
 
     /// This function allows registering a callback that's invoked during the different phases of

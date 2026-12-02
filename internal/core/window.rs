@@ -3815,12 +3815,16 @@ pub mod ffi {
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_windowrc_show_modal(
         handle: *const WindowAdapterRcOpaque,
-        other: *const WindowAdapterRcOpaque,
+        parent: *const WindowAdapterRcOpaque,
+        application_modal: bool,
     ) -> bool {
         let window_adapter = unsafe { &*(handle as *const Rc<dyn WindowAdapter>) };
-        let parent = unsafe { (other as *const Rc<dyn WindowAdapter>).as_ref() };
-        let modality =
-            parent.map_or(WindowModality::Application, |x| WindowModality::Window(x.window()));
+        let parent =
+            unsafe { (parent as *const Rc<dyn WindowAdapter>).as_ref() }.map(|p| p.window());
+        let modality = match parent {
+            Some(parent) if !application_modal => WindowModality::Window(parent),
+            _ => WindowModality::Application(parent),
+        };
         WindowInner::from_pub(window_adapter.window()).show_modal(modality).is_ok()
     }
 }

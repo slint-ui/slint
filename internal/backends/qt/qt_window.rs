@@ -3146,10 +3146,16 @@ impl WindowAdapterInternal for QtWindow {
     fn show_modal(&self, modality: WindowModality) -> Result<(), PlatformError> {
         let widget_ptr = self.widget_ptr();
         match modality {
-            WindowModality::Application => {
-                cpp!(unsafe [widget_ptr as "QWidget*"] {
+            WindowModality::Application(parent) => {
+                let parent_widget_ptr = match parent {
+                    Some(parent) => crate::QtWidgetAccessor::qt_widget_ptr(parent)
+                        .ok_or(PlatformError::Unsupported)?
+                        .as_ptr(),
+                    None => std::ptr::null_mut(),
+                };
+                cpp!(unsafe [widget_ptr as "QWidget*", parent_widget_ptr as "QWidget*"] {
                     widget_ptr->setWindowModality(Qt::ApplicationModal);
-                    widget_ptr->setParent(nullptr);
+                    widget_ptr->setParent(parent_widget_ptr);
                     widget_ptr->setWindowFlag(Qt::Dialog);
                 });
             }

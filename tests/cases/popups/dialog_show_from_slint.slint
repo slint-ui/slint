@@ -152,4 +152,37 @@ instance.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform
 assert_eq!(instance.get_cancels(), 2);
 assert!(instance.window().is_visible());
 ```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+handle->show();
+assert_eq(instance.get_dialog_inits(), 0);
+
+instance.invoke_open_modal();
+assert_eq(instance.get_dialog_inits(), 1);
+// Showing it again while it's shown does nothing
+instance.invoke_open_modal();
+assert_eq(instance.get_dialog_inits(), 1);
+
+// A new instance is created when showing it again after hide()
+instance.invoke_close();
+instance.invoke_open_modal();
+assert_eq(instance.get_dialog_inits(), 2);
+instance.invoke_close();
+
+instance.set_modality(slint::cbindgen_private::DialogModality::ApplicationModal);
+instance.invoke_open_modal();
+assert_eq(instance.get_dialog_inits(), 3);
+instance.invoke_close();
+
+instance.invoke_open();
+assert_eq(instance.get_dialog_inits(), 4);
+instance.invoke_open();
+assert_eq(instance.get_dialog_inits(), 4);
+instance.invoke_close();
+instance.invoke_open();
+assert_eq(instance.get_dialog_inits(), 5);
+instance.invoke_close();
+```
 */

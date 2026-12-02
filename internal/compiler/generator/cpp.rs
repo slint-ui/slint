@@ -2640,20 +2640,23 @@ fn generate_sub_component_body(
         ));
     }
 
-    for (i, _) in component
-        .sub_windows
-        .iter()
-        .enumerate()
-        .filter(|(_, p)| matches!(p.kind, llr::SubWindowKind::Popup { .. }))
-    {
-        target_struct.members.push((
-            field_access,
-            Declaration::Var(Var {
-                ty: ident("mutable uint32_t"),
-                name: format_smolstr!("popup_id_{}", i),
-                ..Default::default()
-            }),
-        ));
+    // A popup is tracked by its id in the window, a dialog by its instance.
+    for (i, sub_window) in component.sub_windows.iter().enumerate() {
+        let (ty, name) = match sub_window.kind {
+            llr::SubWindowKind::Popup { .. } => {
+                (SmolStr::new_static("mutable uint32_t"), format_smolstr!("popup_id_{i}"))
+            }
+            llr::SubWindowKind::Dialog => (
+                format_smolstr!(
+                    "mutable ::slint::ComponentWeakHandle<{}>",
+                    ident(&root.sub_components[sub_window.item_tree.root].name)
+                ),
+                format_smolstr!("dialog_{i}"),
+            ),
+        };
+        target_struct
+            .members
+            .push((field_access, Declaration::Var(Var { ty, name, ..Default::default() })));
     }
 
     for twb in &component.two_way_bindings {
@@ -4128,6 +4131,30 @@ fn follow_sub_component_path<'a>(
     (compo_path, sub_component)
 }
 
+/// Calls `f` with a pointer to the sub-component that declares a Dialog, and that sub-component.
+fn dialog_owner_access(
+    owner_ref: &llr::MemberReference,
+    ctx: &EvaluationContext,
+    f: impl FnOnce(&str, &llr::SubComponent) -> String,
+) -> String {
+    let llr::MemberReference::Relative { parent_level, local_reference } = owner_ref else {
+        unreachable!()
+    };
+    let (compo_path, owner_sc) = follow_sub_component_path(
+        ctx.compilation_unit,
+        ctx.parent_sub_component_idx(*parent_level).unwrap(),
+        &local_reference.sub_component_path,
+    );
+    parent_access_path(*parent_level).then(|component_access| {
+        let compo = if compo_path.is_empty() {
+            format!("&*({component_access})")
+        } else {
+            format!("&({component_access}->{})", compo_path.trim_end_matches('.'))
+        };
+        f(&compo, owner_sc)
+    })
+}
+
 fn access_window_field(ctx: &EvaluationContext) -> String {
     format!("{}->window().window_handle()", ctx.generator_state.global_access)
 }
@@ -5559,11 +5586,60 @@ fn compile_builtin_function_call(
                 panic!("internal error: invalid args to ShowPopupWindow {arguments:?}")
             }
         })(),
-        BuiltinFunction::ShowDialog
-        | BuiltinFunction::ShowDialogModal
-        | BuiltinFunction::HideDialog => {
-            // TODO: Showing a Dialog declared within another component isn't implemented in C++ yet
-            format!("void() /* {function:?} isn't supported in C++ */")
+        BuiltinFunction::ShowDialog | BuiltinFunction::ShowDialogModal => {
+            let (dialog_index, modality, owner_ref) = match arguments {
+                [llr::Expression::NumberLiteral(i), llr::Expression::PropertyReference(o)] => {
+                    (*i as usize, None, o)
+                }
+                [llr::Expression::NumberLiteral(i), m, llr::Expression::PropertyReference(o)] => {
+                    (*i as usize, Some(m), o)
+                }
+                _ => panic!("internal error: invalid args to {function:?} {arguments:?}"),
+            };
+            let (modality, show) = match modality {
+                Some(modality) => (
+                    format!("auto modality = {};", compile_expression(modality, ctx)),
+                    // Not every backend supports modal windows: still show the dialog then.
+                    "auto &parent_window = compo->globals->window().window_handle(); \
+                     bool application_modal = modality == ::slint::cbindgen_private::DialogModality::ApplicationModal; \
+                     if (!dialog_window.show_modal(&parent_window, application_modal)) { dialog_window.show(); }",
+                ),
+                None => (String::new(), "dialog_window.show();"),
+            };
+            dialog_owner_access(owner_ref, ctx, |compo, owner_sc| {
+                let dialog = &owner_sc.sub_windows[dialog_index];
+                let dialog_id = ident(&ctx.compilation_unit.sub_components[dialog.item_tree.root].name);
+                format!(
+                    "[&] {{ \
+                        auto compo = {compo}; \
+                        {modality} \
+                        if (auto dialog = compo->dialog_{dialog_index}.lock(); dialog && (*dialog)->globals->window().is_visible()) return; \
+                        auto dialog = {dialog_id}::create(compo, std::make_shared<{SHARED_GLOBAL_CLASS}>(*compo->globals, ::slint::private_api::WindowAdapterRc())); \
+                        compo->dialog_{dialog_index} = dialog; \
+                        auto &dialog_window = dialog->globals->window().window_handle(); \
+                        dialog_window.set_component(dialog->self_weak); \
+                        dialog->user_init(); \
+                        {show} \
+                    }}()"
+                )
+            })
+        }
+        BuiltinFunction::HideDialog => {
+            let [llr::Expression::NumberLiteral(dialog_index), llr::Expression::PropertyReference(owner_ref)] =
+                arguments
+            else {
+                panic!("internal error: invalid args to HideDialog {arguments:?}")
+            };
+            dialog_owner_access(owner_ref, ctx, |compo, _| {
+                format!(
+                    "[&] {{ \
+                        auto compo = {compo}; \
+                        auto dialog = compo->dialog_{dialog_index}.lock(); \
+                        compo->dialog_{dialog_index} = {{}}; \
+                        if (dialog) (*dialog)->globals->window().hide(); \
+                    }}()"
+                )
+            })
         }
         BuiltinFunction::ClosePopupWindow => (|| {
             if let [llr::Expression::NumberLiteral(popup_index), llr::Expression::PropertyReference(parent_ref)] = arguments {

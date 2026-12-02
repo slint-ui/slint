@@ -467,7 +467,7 @@ pub(crate) fn show_popup_menu(ctx: &mut EvalContext, arguments: &[Expression]) -
 /// Build a popup / menu `Instance` owned by `owner`, sharing the root
 /// instance's global storage (or fresh storage when the owner is already
 /// detached from a root).
-fn new_popup_for(
+pub(crate) fn new_popup_for(
     owner: &Pin<Rc<SubComponentInstance>>,
     item_tree: &i_slint_compiler::llr::ItemTree,
 ) -> VRc<ItemTreeVTable, Instance> {
