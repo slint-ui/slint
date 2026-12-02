@@ -179,6 +179,11 @@ pub(crate) struct SlintContextInner {
     pub(crate) log_message_handler: RefCell<Option<crate::debug_log::LogMessageHandler>>,
     #[cfg(feature = "shared-parley")]
     pub(crate) font_context: core::cell::RefCell<crate::textlayout::sharedparley::FontContext>,
+    /// Read whenever the font context is accessed, and marked dirty when fonts or fallbacks
+    /// change, so that text shaped and measured with the previous fonts is redone.
+    #[cfg(feature = "shared-parley")]
+    #[pin]
+    fonts_dirty: Property<()>,
     #[cfg(feature = "shared-swash")]
     pub(crate) swash_scale_context: core::cell::RefCell<swash::scale::ScaleContext>,
 
@@ -243,6 +248,8 @@ impl SlintContext {
             platform_context,
 
             translations_dirty: Property::new_named(0, "SlintContext::translations"),
+            #[cfg(feature = "shared-parley")]
+            fonts_dirty: Property::new_named((), "SlintContext::fonts"),
             translations_bundle: Default::default(),
             #[cfg(feature = "tr")]
             external_translator: Default::default(),
@@ -308,12 +315,24 @@ impl SlintContext {
         Ok(adapter)
     }
 
-    /// Return a reference to the font context
+    /// Return a reference to the font context.
+    ///
+    /// This registers a dependency on the registered fonts, so that the current binding or
+    /// cache entry is invalidated by [`Self::mark_fonts_dirty`].
     #[cfg(feature = "shared-parley")]
     pub fn font_context(
         &self,
     ) -> &core::cell::RefCell<crate::textlayout::sharedparley::FontContext> {
+        self.0.as_ref().project_ref().fonts_dirty.get();
         &self.0.font_context
+    }
+
+    /// Call after fonts or fallbacks were changed in the font collection, so that all text
+    /// is shaped, measured, and rendered again with the new fonts.
+    #[cfg(feature = "shared-parley")]
+    pub fn mark_fonts_dirty(&self) {
+        self.0.font_context.borrow_mut().forget_resolved_fonts();
+        self.0.as_ref().project_ref().fonts_dirty.mark_dirty();
     }
 
     /// Return a reference to the swash scale context
