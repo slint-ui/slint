@@ -104,6 +104,11 @@ impl FontContext {
     /// Forgets the memoized fonts, so that fonts registered through a clone of the shared
     /// collection, which the collection doesn't report, are seen from the next frame on.
     pub fn begin_frame(&mut self) {
+        self.forget_resolved_fonts();
+    }
+
+    /// Forgets the memoized fonts, see [`Self::query_font`].
+    pub fn forget_resolved_fonts(&mut self) {
         self.resolved_fonts.clear();
     }
 
@@ -180,7 +185,6 @@ fn with_text_layout<R>(
     f: impl FnOnce(&Layout) -> R,
 ) -> Option<R> {
     let ctx = crate::window::WindowInner::from_pub(window).try_context()?;
-    let font_context = ctx.font_context();
 
     let text_wrap = layout_builder.text_wrap;
     let scale_factor = layout_builder.scale_factor;
@@ -191,8 +195,11 @@ fn with_text_layout<R>(
         layout_builder.line_height_factor,
         text.measures_width_only(),
         window,
-        &|| shape_paragraphs(text, item_rc, text_wrap, scale_factor, font_context),
+        // Get the font context inside the closure, so that the cache entry depends on the
+        // registered fonts (see `SlintContext::font_context`).
+        &|| shape_paragraphs(text, item_rc, text_wrap, scale_factor, ctx.font_context()),
     );
+    let font_context = ctx.font_context();
 
     let line_breaking = guard.take_line_breaking();
     let layout = layout(
