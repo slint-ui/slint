@@ -369,7 +369,7 @@ jobs:
               shell: bash
               run: |
                   cmake -S . -B "${{ runner.workspace }}/cppbuild" -DSLINT_BUILD_TESTING=ON -DSLINT_BUILD_EXAMPLES=ON -DCMAKE_BUILD_TYPE=Debug -DSLINT_FEATURE_RENDERER_SKIA=ON -DSLINT_FEATURE_BACKEND_QT=ON -DSLINT_FEATURE_EXPERIMENTAL=ON -DSLINT_FEATURE_TESTING=ON -DSLINT_FEATURE_IMAGE_PIXEL_FORMAT_RGB565=ON -DSLINT_FEATURE_IMAGE_PIXEL_FORMAT_GRAY8=ON
-                  cmake --build "${{ runner.workspace }}/cppbuild" --config Debug ${{ matrix.os == 'blacksmith-16vcpu-windows-2025' && '--parallel 8' || '' }}
+                  cmake --build "${{ runner.workspace }}/cppbuild" --config Debug ${{ matrix.os == 'blacksmith-16vcpu-windows-2025' && '--parallel 16' || '' }}
             # CMake skips the example without an error when it doesn't find VTK.
             - name: Check that the VTK example was built
               if: runner.os == 'macOS' && inputs.full
