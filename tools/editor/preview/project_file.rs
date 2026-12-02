@@ -1,24 +1,21 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-use super::ui;
+use super::{
+    displays,
+    ui::{self, Display},
+};
 use i_slint_compiler::diagnostics::SourceFile;
 use i_slint_editor_preview::{ByteFormat, util};
 use jsonc_parser::{ParseOptions, ast, common::Ranged};
 use serde::{Deserialize, Serialize};
-use slint::{ComponentHandle, Model};
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-pub(super) struct CanvasPreset {
-    pub width: i32,
-    pub height: i32,
-}
+use slint::ComponentHandle;
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 struct VisualEditorSettings {
-    #[serde(default)]
-    canvas_presets: Vec<CanvasPreset>,
+    #[serde(default, rename = "canvas-presets")]
+    displays: Vec<Display>,
 }
 
 fn parse(source: &str) -> Result<ast::Value<'_>, String> {
@@ -70,49 +67,65 @@ fn child_property<'tree, 'source>(
     value.map(|value| property(object(value, parent)?, name)).transpose().map(Option::flatten)
 }
 
-fn validate_presets(presets: &[CanvasPreset]) -> Result<(), String> {
-    if presets.iter().any(|preset| preset.width <= 0 || preset.height <= 0) {
-        return Err("Canvas width and height must be positive integers".into());
+fn validate_displays(displays: &[Display]) -> Result<(), String> {
+    if displays.iter().any(|display| display.width <= 0 || display.height <= 0) {
+        return Err("Display width and height must be positive integers".into());
     }
     Ok(())
 }
 
-pub(super) fn read_canvas_presets(source: &str) -> Result<Vec<CanvasPreset>, String> {
+pub(super) fn read_displays(source: &str) -> Result<Vec<Display>, String> {
     let root = parse(source)?;
-    let presets = property(object(&root, "Project file")?, "metadata")
+    let displays = property(object(&root, "Project file")?, "metadata")
         .and_then(|metadata| child_property(metadata, "metadata", "visual-editor"))
         .and_then(|settings| child_property(settings, "visual-editor", "canvas-presets"))?;
-    let Some(presets) = presets else { return Ok(Vec::new()) };
-    let presets = presets.as_array().ok_or("'canvas-presets' must be an array")?;
-    let presets = presets
+    let Some(displays) = displays else { return Ok(Vec::new()) };
+    let displays = displays.as_array().ok_or("'canvas-presets' must be an array")?;
+    let displays = displays
         .elements
         .iter()
-        .map(|preset| {
-            let preset = object(preset, "Canvas preset")?;
+        .map(|display| {
+            let display = object(display, "Display")?;
             let dimension = |name| {
-                property(preset, name)?
+                property(display, name)?
                     .and_then(ast::Value::as_number_lit)
                     .and_then(|number| number.value.parse::<i32>().ok())
-                    .ok_or_else(|| format!("Canvas '{name}' must be a positive integer"))
+                    .ok_or_else(|| format!("Display '{name}' must be a positive integer"))
             };
-            Ok(CanvasPreset { width: dimension("width")?, height: dimension("height")? })
+            let width = dimension("width")?;
+            let height = dimension("height")?;
+            let name = match property(display, "name")? {
+                Some(value) => value
+                    .as_string_lit()
+                    .ok_or("Display name must be a string")?
+                    .value
+                    .as_ref()
+                    .into(),
+                None => slint::format!("{width} × {height}"),
+            };
+            let rotatable = match property(display, "rotatable")? {
+                Some(value) => {
+                    value.as_boolean_lit().ok_or("Display rotatable must be a boolean")?.value
+                }
+                None => false,
+            };
+            Ok(Display { width, height, name, rotatable })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    validate_presets(&presets)?;
-    Ok(presets)
+    validate_displays(&displays)?;
+    Ok(displays)
 }
 
-pub(super) fn update_canvas_presets_edit(
+pub(super) fn update_displays_edit(
     source_file: &SourceFile,
     version: Option<i32>,
-    presets: &[CanvasPreset],
+    displays: &[Display],
     format: ByteFormat,
 ) -> Result<lsp_types::WorkspaceEdit, String> {
-    validate_presets(presets)?;
+    validate_displays(displays)?;
     let source = source_file.source().ok_or("Project file has no contents")?;
-    let settings =
-        serde_json::to_string(&VisualEditorSettings { canvas_presets: presets.to_vec() })
-            .map_err(|error| error.to_string())?;
+    let settings = serde_json::to_string(&VisualEditorSettings { displays: displays.to_vec() })
+        .map_err(|error| error.to_string())?;
     let root = parse(source)?;
     let root = object(&root, "Project file")?;
     let newline = if source.contains("\r\n") { "\r\n" } else { "\n" };
@@ -225,118 +238,17 @@ fn insert_property(
     (start..insertion, replacement)
 }
 
-pub(super) fn setup(editor: &ui::EditorUi) {
-    let project = editor.global::<ui::Project>();
-    project.on_update_canvas_preset(|index, width, height| {
-        let proposal = (|| {
-            let mut presets = current_presets()?;
-            let preset = usize::try_from(index)
-                .ok()
-                .and_then(|index| presets.get_mut(index))
-                .ok_or("Canvas preset no longer exists")?;
-            *preset = CanvasPreset {
-                width: width
-                    .trim()
-                    .parse()
-                    .map_err(|_| "Canvas width must be a positive integer")?,
-                height: height
-                    .trim()
-                    .parse()
-                    .map_err(|_| "Canvas height must be a positive integer")?,
-            };
-            Ok(presets)
-        })();
-        submit_proposal(proposal)
-    });
-    project.on_add_canvas_preset(|| {
-        submit_proposal(current_presets().map(|mut presets| {
-            presets.push(CanvasPreset { width: 390, height: 720 });
-            presets
-        }))
-    });
-    project.on_delete_canvas_preset(|index| {
-        let proposal = current_presets().and_then(|mut presets| {
-            let index = usize::try_from(index)
-                .ok()
-                .filter(|index| *index < presets.len())
-                .ok_or("Canvas preset no longer exists")?;
-            if presets.len() == 1 {
-                return Err("The last canvas preset cannot be deleted".into());
-            }
-            presets.remove(index);
-            Ok(presets)
-        });
-        submit_proposal(proposal)
-    });
-    project.on_select_canvas_preset(select);
-}
-
-fn presets_from_model(
-    presets: slint::ModelRc<ui::CanvasPreset>,
-) -> Result<Vec<CanvasPreset>, String> {
-    presets
-        .iter()
-        .map(|preset| {
-            if [preset.width, preset.height].into_iter().any(|dimension| {
-                !dimension.is_finite()
-                    || dimension <= 0.
-                    || dimension.fract() != 0.
-                    || f64::from(dimension) > f64::from(i32::MAX)
-            }) {
-                return Err("Canvas width and height must be positive integers".into());
-            }
-            Ok(CanvasPreset { width: preset.width as i32, height: preset.height as i32 })
-        })
-        .collect()
-}
-
-fn current_presets() -> Result<Vec<CanvasPreset>, String> {
-    super::PREVIEW_STATE.with_borrow(|state| {
-        let editor = state.editor_ui.as_ref().ok_or("No project is open")?;
-        presets_from_model(editor.global::<ui::Project>().get_canvas_presets())
-    })
-}
-
-fn submit_proposal(proposal: Result<Vec<CanvasPreset>, String>) -> bool {
-    let result = proposal.and_then(|presets| update(&presets));
-    if let Err(error) = &result {
-        super::PREVIEW_STATE.with_borrow(|state| {
-            if let Some(editor) = &state.editor_ui {
-                editor.global::<ui::Project>().set_canvas_presets_error(error.into());
-            }
-        });
-    }
-    result.is_ok()
-}
-
-fn default_presets() -> Vec<CanvasPreset> {
-    vec![CanvasPreset { width: 390, height: 720 }]
-}
-
 fn project_url(state: &super::PreviewState) -> Option<lsp_types::Url> {
     state.current_project_root.as_ref()?.join(i_slint_compiler::project_file::FILE_NAME).ok()
 }
 
 pub(super) fn reset() {
-    super::PREVIEW_STATE.with_borrow(|state| {
-        let Some(editor) = &state.editor_ui else { return };
-        let project = editor.global::<ui::Project>();
-        project.set_canvas_presets(preset_model(default_presets()));
-        project.set_project_file_state(ui::ProjectFileState::Missing);
-        project.set_canvas_presets_error(Default::default());
-    });
-    reload_settings();
-}
-
-pub(super) fn reload_settings() {
-    let url = super::PREVIEW_STATE.with_borrow(|state| {
-        let editor = state.editor_ui.as_ref()?;
-        let root = state.current_project_root.as_ref()?.to_file_path().ok()?;
-        editor
-            .global::<ui::Project>()
-            .set_selected_canvas_preset(state.settings.selected_canvas_preset(&root));
-        project_url(state)
-    });
+    displays::restore_selection();
+    let snapshot = super::PREVIEW_STATE
+        .with_borrow(|state| Some((state.editor_ui.as_ref()?.clone_strong(), project_url(state))));
+    let Some((editor, url)) = snapshot else { return };
+    editor.global::<ui::Project>().set_project_file_state(ui::ProjectFileState::Missing);
+    displays::publish(&editor.global::<ui::Displays>(), false, Vec::new());
     if let Some(url) = url {
         refresh(&url);
     }
@@ -354,125 +266,61 @@ pub(super) fn refresh(url: &lsp_types::Url) {
     });
     let Some((editor, source)) = snapshot else { return };
     let project = editor.global::<ui::Project>();
-    let Some(source) = source else {
-        project.set_project_file_state(ui::ProjectFileState::Missing);
-        project.set_canvas_presets_error(Default::default());
-        return;
-    };
-    if let Err(error) = i_slint_compiler::project_file::ProjectFile::parse(
-        i_slint_compiler::source_path::SourcePath::from_url(url),
-        source.as_bytes().to_vec(),
-    ) {
-        project.set_project_file_state(ui::ProjectFileState::Invalid);
-        project.set_canvas_presets_error(error.to_string().into());
-        return;
-    }
-    project.set_project_file_state(ui::ProjectFileState::Available);
-    match read_canvas_presets(&source) {
-        Ok(presets) => {
-            project.set_canvas_presets_error(Default::default());
-            publish_presets(&project, presets);
+    let (file_state, displays) = match source {
+        None => (ui::ProjectFileState::Missing, Vec::new()),
+        Some(source) => {
+            let parsed = i_slint_compiler::project_file::ProjectFile::parse(
+                i_slint_compiler::source_path::SourcePath::from_url(url),
+                source.as_bytes().to_vec(),
+            )
+            .map_err(|error| error.to_string())
+            .and_then(|_| read_displays(&source));
+            match parsed {
+                Ok(displays) => (ui::ProjectFileState::Available, displays),
+                Err(error) => {
+                    tracing::warn!("Cannot load project displays: {error}");
+                    (ui::ProjectFileState::Invalid, Vec::new())
+                }
+            }
         }
-        Err(error) => {
-            project.set_canvas_presets_error(error.into());
-            publish_presets(&project, default_presets());
-        }
-    }
-}
-
-fn preset_model(presets: Vec<CanvasPreset>) -> slint::ModelRc<ui::CanvasPreset> {
-    std::rc::Rc::new(slint::VecModel::from(
-        presets
-            .into_iter()
-            .map(|preset| ui::CanvasPreset {
-                width: preset.width as f32,
-                height: preset.height as f32,
-            })
-            .collect::<Vec<_>>(),
-    ))
-    .into()
-}
-
-fn publish_presets(project: &ui::Project<'_>, presets: Vec<CanvasPreset>) {
-    let presets = if presets.is_empty() { default_presets() } else { presets };
-    let model = preset_model(presets);
-    if !project.get_canvas_presets().iter().eq(model.iter()) {
-        project.set_canvas_presets(model);
-    }
-    select(project.get_selected_canvas_preset());
-}
-
-fn select(index: i32) {
-    let update = super::PREVIEW_STATE.with_borrow_mut(|state| {
-        let editor = state.editor_ui.as_ref()?;
-        let project = editor.global::<ui::Project>();
-        let last_index = project.get_canvas_presets().row_count().saturating_sub(1) as i32;
-        let index = index.clamp(0, last_index);
-        project.set_selected_canvas_preset(index);
-        let root = state.current_project_root.as_ref()?.to_file_path().ok()?;
-        state.settings.set_selected_canvas_preset(&root, index).then(|| state.settings.serialize())
-    });
-    if let Some(contents) = update {
-        super::send_settings_update(contents);
-    }
-}
-
-fn update(presets: &[CanvasPreset]) -> Result<(), String> {
-    validate_presets(presets)?;
-    let snapshot = super::PREVIEW_STATE.with_borrow(|state| {
-        let editor = state.editor_ui.as_ref()?.clone_strong();
-        let url = project_url(state)?;
-        Some((
-            editor,
-            url.clone(),
-            state.source_code.get(&url).map(|source| (source.version, source.code.clone())),
-        ))
-    });
-    let (editor, url, source) = snapshot.ok_or("No project is open")?;
-    let project = editor.global::<ui::Project>();
-    if project.get_project_file_state() == ui::ProjectFileState::Invalid {
-        return Err("Repair the project file before saving canvas presets".into());
-    }
-    let Some((version, source)) = source else {
-        publish_presets(&project, presets.to_vec());
-        project.set_canvas_presets_error(Default::default());
-        return Ok(());
     };
+    project.set_project_file_state(file_state);
+    displays::publish(&editor.global::<ui::Displays>(), false, displays);
+}
+
+pub(super) fn update(displays: &[Display]) -> Result<(), String> {
+    let (url, version, source) = super::PREVIEW_STATE
+        .with_borrow(|state| {
+            let editor = state.editor_ui.as_ref()?;
+            if editor.global::<ui::Project>().get_project_file_state()
+                != ui::ProjectFileState::Available
+            {
+                return None;
+            }
+            let url = project_url(state)?;
+            let source = state.source_code.get(&url)?;
+            Some((url, source.version, source.code.clone()))
+        })
+        .ok_or("No editable project file")?;
     let source_file = std::sync::Arc::new(i_slint_compiler::diagnostics::SourceFileInner::new(
         i_slint_compiler::source_path::SourcePath::from_url(&url),
         source,
     ));
     let format = super::document_cache()
         .map_or(i_slint_editor_preview::ByteFormat::Utf8, |cache| cache.format);
-    let edit = update_canvas_presets_edit(&source_file, version, presets, format)?;
-    if !super::send_workspace_edit("Update canvas presets".into(), edit, true) {
-        return Err("Could not submit canvas preset changes".into());
+    let edit = update_displays_edit(&source_file, version, displays, format)?;
+    if !super::send_workspace_edit("Update displays".into(), edit, true) {
+        return Err("Could not submit display changes".into());
     }
-    project.set_canvas_presets_error(Default::default());
     Ok(())
-}
-
-pub(super) fn workspace_edit_finished(edit: &lsp_types::WorkspaceEdit, applied: bool) {
-    if applied {
-        return;
-    }
-    super::PREVIEW_STATE.with_borrow(|state| {
-        let Some(url) = project_url(state) else { return };
-        if i_slint_editor_preview::editing::text_edit::EditIterator::new(edit)
-            .any(|(document, _)| document.uri == url)
-            && let Some(editor) = &state.editor_ui
-        {
-            editor
-                .global::<ui::Project>()
-                .set_canvas_presets_error("Could not save canvas presets".into());
-        }
-    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use i_slint_compiler::diagnostics::SourceFileInner;
+    use slint::Model;
+    use ui::DisplayId;
 
     fn project_editor(root: &std::path::Path) -> ui::EditorUi {
         let editor = crate::preview::tests::availability_test_editor();
@@ -484,113 +332,92 @@ mod tests {
         crate::preview::PREVIEW_STATE.with_borrow_mut(|state| {
             state.current_project_root = Some(lsp_types::Url::from_directory_path(root).unwrap())
         });
-        setup(&editor);
+        displays::setup(&editor);
+        displays::load_settings();
         reset();
         editor
     }
 
+    fn display(width: i32, height: i32) -> Display {
+        Display { name: slint::format!("{width} × {height}"), width, height, rotatable: false }
+    }
+
+    fn project_id(index: i32) -> DisplayId {
+        DisplayId { personal: false, index }
+    }
+
+    fn publish_file(root: &std::path::Path, contents: String) {
+        let url = lsp_types::Url::from_file_path(root.join("slint-project.json")).unwrap();
+        crate::preview::set_contents(
+            &i_slint_live_preview::protocol::VersionedUrl::new(url, None),
+            contents,
+        );
+    }
+
     fn contents(widths: &[i32]) -> String {
-        format!(
-            "{{\"edition\":\"1.20\",\"metadata\":{{\"visual-editor\":{}}}}}",
-            serde_json::to_string(&VisualEditorSettings {
-                canvas_presets: widths
-                    .iter()
-                    .map(|width| CanvasPreset { width: *width, height: 1080 })
-                    .collect()
-            })
-            .unwrap()
-        )
+        let displays: Vec<_> = widths.iter().map(|width| display(*width, 1080)).collect();
+        serde_json::json!({"edition":"1.20","metadata":{"visual-editor":{"canvas-presets":displays}}}).to_string()
     }
 
     #[test]
-    fn canvas_presets_follow_received_contents_and_missing_files_use_memory() {
+    fn project_displays_follow_received_contents_and_require_a_manifest() {
         let directory = tempfile::tempdir().unwrap();
-        let editor = project_editor(directory.path());
+        let root = directory.path();
+        let editor = project_editor(root);
         let project = editor.global::<ui::Project>();
-        let path = directory.path().join("slint-project.json");
-        let url = lsp_types::Url::from_file_path(&path).unwrap();
+        let displays = editor.global::<ui::Displays>();
+        let path = root.join("slint-project.json");
         assert_eq!(project.get_project_file_state(), ui::ProjectFileState::Missing);
-        assert!(submit_proposal(Ok(vec![CanvasPreset { width: 640, height: 480 }])));
-        assert_eq!(project.get_canvas_presets().row_data(0).unwrap().width, 640.);
+        assert!(!displays.invoke_add_project_display(display(640, 480)));
         assert!(!path.exists());
-        crate::preview::set_contents(
-            &i_slint_live_preview::protocol::VersionedUrl::new(url.clone(), Some(1)),
-            contents(&[720, 1920]),
-        );
+        publish_file(root, contents(&[720, 1920]));
         assert_eq!(project.get_project_file_state(), ui::ProjectFileState::Available);
-        let proposed = vec![CanvasPreset { width: 800, height: 600 }];
-        assert!(submit_proposal(Ok(proposed.clone())));
-        assert!(!submit_proposal(Ok(proposed)));
-        assert_eq!(project.get_canvas_presets().row_data(0).unwrap().width, 720.);
-        crate::preview::set_contents(
-            &i_slint_live_preview::protocol::VersionedUrl::new(url.clone(), Some(0)),
-            contents(&[1440]),
-        );
-        assert_eq!(project.get_canvas_presets().row_data(0).unwrap().width, 1440.);
-        for invalid in ["{", r#"{"unknown":true}"#, r#"{"main":42}"#] {
-            crate::preview::set_contents(
-                &i_slint_live_preview::protocol::VersionedUrl::new(url.clone(), None),
-                invalid.into(),
-            );
+        assert!(displays.invoke_add_project_display(display(800, 600)));
+        assert!(!displays.invoke_add_project_display(display(800, 600)));
+        assert_eq!(displays.get_project_displays().row_count(), 2);
+        for invalid in
+            ["{", r#"{"unknown":true}"#, r#"{"main":42}"#, r#"{"metadata":{"visual-editor":null}}"#]
+        {
+            publish_file(root, invalid.into());
             assert_eq!(project.get_project_file_state(), ui::ProjectFileState::Invalid);
-            assert_eq!(project.get_canvas_presets().row_data(0).unwrap().width, 1440.);
-            assert!(!submit_proposal(Ok(default_presets())));
+            assert!(!displays.invoke_add_project_display(display(640, 480)));
         }
-        crate::preview::PREVIEW_STATE.with_borrow_mut(|state| state.workspace_edit_sent = false);
-        crate::preview::set_contents(
-            &i_slint_live_preview::protocol::VersionedUrl::new(url.clone(), None),
-            r#"{"edition":"1.20","metadata":{"visual-editor":null}}"#.into(),
-        );
-        assert_eq!(project.get_project_file_state(), ui::ProjectFileState::Available);
-        assert!(!project.get_canvas_presets_error().is_empty());
-        assert!(submit_proposal(Ok(default_presets())));
-        crate::preview::set_contents(
-            &i_slint_live_preview::protocol::VersionedUrl::new(url.clone(), None),
-            contents(&[500]),
-        );
-        assert!(project.get_canvas_presets_error().is_empty());
-        crate::preview::delete_document(&url);
+        publish_file(root, contents(&[500]));
+        assert_eq!(displays.get_project_displays().row_data(0).unwrap().width, 500);
+        crate::preview::delete_document(&lsp_types::Url::from_file_path(&path).unwrap());
         assert_eq!(project.get_project_file_state(), ui::ProjectFileState::Missing);
-        assert_eq!(project.get_canvas_presets().row_data(0).unwrap().width, 500.);
-        assert!(submit_proposal(Ok(default_presets())));
+        assert_eq!(displays.get_project_displays().row_count(), 0);
         assert!(!path.exists());
-        assert!(!submit_proposal(Ok(vec![CanvasPreset { width: 0, height: 1 }])));
-        let other = tempfile::tempdir().unwrap();
-        crate::preview::reset_project_state(Some(
-            lsp_types::Url::from_directory_path(other.path()).unwrap(),
-        ));
-        assert_eq!(project.get_project_file_state(), ui::ProjectFileState::Missing);
-        assert_eq!(project.get_canvas_presets().row_data(0).unwrap().width, 390.);
     }
 
     #[test]
-    fn preset_selection_survives_reopen_and_clamps_after_contents_arrive() {
+    fn display_selection_survives_reopen_and_falls_back_after_contents_arrive() {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().canonicalize().unwrap();
         let editor = project_editor(&root);
-        let project = editor.global::<ui::Project>();
+        let displays = editor.global::<ui::Displays>();
         let path = root.join("main.slint");
         std::fs::write(&path, "export component Main {}").unwrap();
         crate::preview::PREVIEW_STATE.with_borrow_mut(|state| {
             let mut recent =
                 crate::preview::settings::Project::from_root(&root, &path, Some("Main".into()))
                     .unwrap();
-            recent.selected_canvas_preset = 1;
+            recent.selected_display_id = project_id(1);
             state.settings.add_recent_project(recent);
         });
-        reload_settings();
-        assert_eq!(project.get_selected_canvas_preset(), 1);
-        let url = lsp_types::Url::from_file_path(root.join("slint-project.json")).unwrap();
-        crate::preview::set_contents(
-            &i_slint_live_preview::protocol::VersionedUrl::new(url.clone(), None),
-            contents(&[720, 1920]),
+        displays::load_settings();
+        assert!(displays.get_selected_display_id().personal);
+        publish_file(&root, contents(&[720, 1920]));
+        assert_eq!(displays.get_selected_display_id(), project_id(1));
+        assert_eq!(displays.get_selected_display().width, 1920);
+        publish_file(&root, "{".into());
+        assert!(displays.get_selected_display_id().personal);
+        assert!(
+            displays
+                .invoke_update_display(DisplayId { personal: true, index: 0 }, display(800, 600))
         );
-        assert_eq!(project.get_selected_canvas_preset(), 1);
-        assert_eq!(project.get_canvas_size().width, 1920.);
-        for (requested, expected) in [(-5, 0), (99, 1)] {
-            project.invoke_select_canvas_preset(requested);
-            assert_eq!(project.get_selected_canvas_preset(), expected);
-        }
+        publish_file(&root, contents(&[720, 1920]));
+        assert_eq!(displays.get_selected_display_id(), project_id(1));
         let serialized =
             crate::preview::PREVIEW_STATE.with_borrow(|state| state.settings.serialize());
         crate::preview::reset_project_state(Some(
@@ -600,156 +427,137 @@ mod tests {
             crate::preview::settings::SETTINGS_FILE.into(),
             serialized,
         );
-        assert_eq!(project.get_selected_canvas_preset(), 1);
-        crate::preview::set_contents(
-            &i_slint_live_preview::protocol::VersionedUrl::new(url.clone(), None),
-            contents(&[720, 1920]),
-        );
-        assert_eq!(project.get_selected_canvas_preset(), 1);
-        crate::preview::set_contents(
-            &i_slint_live_preview::protocol::VersionedUrl::new(url, None),
-            contents(&[720]),
-        );
-        assert_eq!(project.get_selected_canvas_preset(), 0);
+        publish_file(&root, contents(&[720, 1920]));
+        assert_eq!(displays.get_selected_display_id(), project_id(1));
+        publish_file(&root, contents(&[720]));
+        assert_eq!(displays.get_selected_display_id(), project_id(0));
+        let personal = DisplayId { personal: true, index: 1 };
+        displays.invoke_select_display(personal);
+        publish_file(&root, contents(&[]));
+        assert_eq!(displays.get_selected_display_id(), personal);
         assert_eq!(
             crate::preview::PREVIEW_STATE
-                .with_borrow(|state| state.settings.selected_canvas_preset(&root)),
-            0
+                .with_borrow(|state| state.settings.selected_display_id(&root)),
+            personal
         );
     }
 
     #[test]
-    fn preset_model_changes_only_with_values_or_project_reset() {
+    fn display_model_changes_only_with_values_or_project_reset() {
         let directory = tempfile::tempdir().unwrap();
         let editor = project_editor(directory.path());
-        let project = editor.global::<ui::Project>();
-        let url =
-            lsp_types::Url::from_file_path(directory.path().join("slint-project.json")).unwrap();
-        crate::preview::set_contents(
-            &i_slint_live_preview::protocol::VersionedUrl::new(url.clone(), None),
-            contents(&[720, 1920]),
-        );
-        let original = project.get_canvas_presets();
-        crate::preview::set_contents(
-            &i_slint_live_preview::protocol::VersionedUrl::new(url.clone(), None),
-            format!("{}\n// comment", contents(&[720, 1920])),
-        );
-        assert_eq!(project.get_canvas_presets(), original);
-        crate::preview::set_contents(
-            &i_slint_live_preview::protocol::VersionedUrl::new(url, None),
-            contents(&[720, 1280]),
-        );
-        assert_ne!(project.get_canvas_presets(), original);
-        publish_presets(&project, default_presets());
-        let defaults = project.get_canvas_presets();
+        let displays = editor.global::<ui::Displays>();
+        let personal = displays.get_personal_displays();
+        publish_file(directory.path(), contents(&[720, 1920]));
+        let original = displays.get_project_displays();
+        publish_file(directory.path(), format!("{}\n// comment", contents(&[720, 1920])));
+        assert_eq!(displays.get_project_displays(), original);
+        publish_file(directory.path(), contents(&[720, 1280]));
+        assert_ne!(displays.get_project_displays(), original);
         let other = tempfile::tempdir().unwrap();
         crate::preview::reset_project_state(Some(
             lsp_types::Url::from_directory_path(other.path()).unwrap(),
         ));
-        assert_ne!(project.get_canvas_presets(), defaults);
-        assert_eq!(project.get_canvas_presets().row_data(0).unwrap().width, 390.);
+        assert_eq!(displays.get_project_displays().row_count(), 0);
+        assert_eq!(displays.get_personal_displays(), personal);
     }
 
     #[test]
-    fn out_of_bounds_canvas_presets_use_struct_defaults() {
+    fn out_of_bounds_display_selection_uses_the_first_available_row() {
         let directory = tempfile::tempdir().unwrap();
         let editor = project_editor(directory.path());
-        let project = editor.global::<ui::Project>();
-        project.set_canvas_presets(preset_model(vec![CanvasPreset { width: 720, height: 1280 }]));
-        for index in [-1, 1, 99] {
-            project.set_selected_canvas_preset(index);
-            assert_eq!(
-                (project.get_canvas_size().width, project.get_canvas_size().height),
-                (390., 720.)
-            );
+        let displays = editor.global::<ui::Displays>();
+        for index in [-1, 99] {
+            displays.invoke_select_display(project_id(index));
+            assert_eq!(displays.get_selected_display().name, "Desktop");
         }
-        project.set_canvas_presets(Default::default());
-        assert_eq!(
-            (project.get_canvas_size().width, project.get_canvas_size().height),
-            (390., 720.)
-        );
-        project.invoke_select_canvas_preset(99);
-        assert_eq!(project.get_selected_canvas_preset(), 0);
+        publish_file(directory.path(), contents(&[720]));
+        displays.invoke_select_display(project_id(99));
+        assert_eq!(displays.get_selected_display().width, 720);
+        publish_file(directory.path(), contents(&[]));
+        let first_personal = DisplayId { personal: true, index: 0 };
+        while displays.get_personal_displays().row_count() > 1 {
+            assert!(displays.invoke_delete_display(first_personal));
+        }
+        assert!(!displays.invoke_delete_display(first_personal));
+        assert_eq!(displays.get_selected_display_id(), first_personal);
+        assert_eq!(displays.get_selected_display().name, "Tablet");
+        let settings = crate::preview::session_settings().unwrap();
+        let reopened =
+            crate::preview::settings::VisualEditorSettings::deserialize(&settings.serialize())
+                .unwrap();
+        assert_eq!(reopened.personal_displays, [displays.get_selected_display()]);
     }
 
     #[test]
-    fn identical_preset_update_does_not_block_a_subsequent_edit() {
+    fn identical_display_update_does_not_block_a_subsequent_edit() {
         let directory = tempfile::tempdir().unwrap();
         project_editor(directory.path());
-        let url =
-            lsp_types::Url::from_file_path(directory.path().join("slint-project.json")).unwrap();
-        crate::preview::set_contents(
-            &i_slint_live_preview::protocol::VersionedUrl::new(url, None),
-            contents(&[390]),
+        let displays = vec![display(390, 1080)];
+        let json =
+            serde_json::to_string(&VisualEditorSettings { displays: displays.clone() }).unwrap();
+        publish_file(
+            directory.path(),
+            format!(r#"{{"edition":"1.20","metadata":{{"visual-editor":{json}}}}}"#),
         );
-        assert!(submit_proposal(Ok(vec![CanvasPreset { width: 390, height: 1080 }])));
+        assert!(update(&displays).is_ok());
         assert!(!crate::preview::PREVIEW_STATE.with_borrow(|state| state.workspace_edit_sent));
-        assert!(submit_proposal(Ok(default_presets())));
+        assert!(update(&[]).is_ok());
         assert!(crate::preview::PREVIEW_STATE.with_borrow(|state| state.workspace_edit_sent));
     }
 
     #[test]
-    fn deleting_presets_rejects_stale_indices_and_keeps_one_preset() {
+    fn deleting_displays_shifts_selection_and_allows_an_empty_project() {
         let directory = tempfile::tempdir().unwrap();
         let editor = project_editor(directory.path());
-        let project = editor.global::<ui::Project>();
-        assert!(project.invoke_add_canvas_preset());
-        for index in [-1, 2] {
-            assert!(!project.invoke_delete_canvas_preset(index));
-            assert_eq!(project.get_canvas_presets().row_count(), 2);
+        let displays = editor.global::<ui::Displays>();
+        publish_file(directory.path(), contents(&[390, 720]));
+        displays.invoke_select_display(project_id(1));
+        for stale in [-1, 2] {
+            assert!(!displays.invoke_delete_display(project_id(stale)));
         }
-        assert!(project.invoke_delete_canvas_preset(0));
-        assert_eq!(project.get_canvas_presets().row_count(), 1);
-        assert!(!project.invoke_delete_canvas_preset(0));
-        assert_eq!(project.get_canvas_presets().row_count(), 1);
-        assert!(!directory.path().join("slint-project.json").exists());
+        assert!(displays.invoke_delete_display(project_id(0)));
+        publish_file(directory.path(), contents(&[720]));
+        assert_eq!(displays.get_selected_display_id(), project_id(0));
+        assert_eq!(displays.get_selected_display().width, 720);
+        crate::preview::PREVIEW_STATE.with_borrow_mut(|state| state.workspace_edit_sent = false);
+        assert!(displays.invoke_delete_display(project_id(0)));
+        publish_file(directory.path(), contents(&[]));
+        assert!(displays.get_selected_display_id().personal);
     }
 
     #[test]
-    fn fractional_ui_lengths_are_rejected() {
-        for width in [1.5, f32::NAN, f32::INFINITY, 2147483648.] {
-            let model = std::rc::Rc::new(slint::VecModel::from(vec![ui::CanvasPreset {
-                width,
-                height: 720.,
-            }]))
-            .into();
-            assert!(presets_from_model(model).is_err());
+    fn invalid_display_dimensions_are_rejected() {
+        let directory = tempfile::tempdir().unwrap();
+        let editor = project_editor(directory.path());
+        let displays = editor.global::<ui::Displays>();
+        for (width, height) in [(0, 1), (-1, 1), (1, 0)] {
+            assert!(!displays.invoke_add_personal_display(display(width, height)));
         }
+        assert!(
+            !displays.invoke_add_personal_display(Display { name: "".into(), ..display(1, 1) })
+        );
+        assert_eq!(displays.get_personal_displays().row_count(), 3);
     }
 
     #[test]
     fn row_and_add_callbacks_submit_fresh_proposals() {
         let directory = tempfile::tempdir().unwrap();
         let editor = project_editor(directory.path());
-        let project = editor.global::<ui::Project>();
-        let original = project.get_canvas_presets();
-        assert!(project.invoke_update_canvas_preset(0, "480".into(), "320".into()));
-        assert_eq!(original.row_data(0).unwrap().width, 390.);
-        assert_eq!(project.get_canvas_presets().row_data(0).unwrap().width, 480.);
-        let url =
-            lsp_types::Url::from_file_path(directory.path().join("slint-project.json")).unwrap();
-        crate::preview::set_contents(
-            &i_slint_live_preview::protocol::VersionedUrl::new(url.clone(), None),
-            contents(&[720]),
-        );
-        let published = project.get_canvas_presets();
-        assert!(project.invoke_update_canvas_preset(0, "800".into(), "600".into()));
-        assert_eq!(published.row_data(0).unwrap().width, 720.);
-        assert_eq!(project.get_canvas_presets().row_data(0).unwrap().width, 720.);
+        let displays = editor.global::<ui::Displays>();
+        publish_file(directory.path(), contents(&[720]));
+        let published = displays.get_project_displays();
+        assert!(displays.invoke_update_display(project_id(0), display(800, 600)));
+        assert_eq!(published.row_data(0).unwrap().width, 720);
+        assert_eq!(displays.get_project_displays(), published);
         crate::preview::PREVIEW_STATE.with_borrow_mut(|state| state.workspace_edit_sent = false);
-        assert!(project.invoke_add_canvas_preset());
+        assert!(displays.invoke_add_project_display(display(320, 240)));
         assert_eq!(published.row_count(), 1);
-        assert_eq!(project.get_canvas_presets().row_count(), 1);
-        for (index, width, height) in
-            [(0, "0", "1"), (0, "1.5", "1"), (0, "2147483648", "1"), (5, "1", "1")]
-        {
-            assert!(!project.invoke_update_canvas_preset(index, width.into(), height.into()));
-            assert_eq!(project.get_canvas_presets().row_data(0).unwrap().width, 720.);
-        }
+        assert!(!displays.invoke_update_display(project_id(5), display(640, 480)));
     }
 
-    fn presets() -> Vec<CanvasPreset> {
-        vec![CanvasPreset { width: 720, height: 1280 }, CanvasPreset { width: 1920, height: 1080 }]
+    fn displays() -> Vec<Display> {
+        vec![display(720, 1280), display(1920, 1080)]
     }
 
     #[test]
@@ -757,7 +565,7 @@ mod tests {
         // cspell:ignore metad deditor
 
         let settings =
-            r#"{"canvas-presets":[{"width":720,"height":1280},{"width":1920,"height":1080}]}"#;
+            serde_json::to_string(&VisualEditorSettings { displays: displays() }).unwrap();
         let fixtures = [
             (
                 r#"{
@@ -872,7 +680,7 @@ mod tests {
         for (source, expected) in fixtures {
             for crlf in [false, true] {
                 let mut source = source.to_owned();
-                let mut expected = expected.replace("SETTINGS", settings);
+                let mut expected = expected.replace("SETTINGS", &settings);
                 if crlf {
                     source = source.replace('\n', "\r\n");
                     expected = expected.replace('\n', "\r\n");
@@ -887,8 +695,7 @@ mod tests {
                         source.clone(),
                     ));
                     let edit =
-                        update_canvas_presets_edit(&source_file, Some(7), &presets(), format)
-                            .unwrap();
+                        update_displays_edit(&source_file, Some(7), &displays(), format).unwrap();
                     let Some(lsp_types::DocumentChanges::Edits(documents)) = edit.document_changes
                     else {
                         panic!("Expected document edits");
@@ -906,7 +713,7 @@ mod tests {
                     }
                     let result = editor.finalize().unwrap().0;
                     assert_eq!(result, expected);
-                    assert_eq!(read_canvas_presets(&result).unwrap(), presets());
+                    assert_eq!(read_displays(&result).unwrap(), displays());
                 }
             }
         }
@@ -914,8 +721,11 @@ mod tests {
 
     #[test]
     fn absent_settings_and_invalid_settings() {
+        let legacy =
+            r#"{"metadata":{"visual-editor":{"canvas-presets":[{"width":800,"height":480}]}}}"#;
+        assert_eq!(read_displays(legacy).unwrap(), [display(800, 480)]);
         for source in ["{}", r#"{"metadata":{}}"#, r#"{"metadata":{"visual-editor":{}}}"#] {
-            assert!(read_canvas_presets(source).unwrap().is_empty());
+            assert!(read_displays(source).unwrap().is_empty());
         }
         for source in [
             "",
@@ -939,7 +749,7 @@ mod tests {
             r#"{"metadata":{"visual-editor":{"canvas-presets":[{"width":2147483648,"height":2}]}}}"#,
             r#"{"metadata":{"visual-editor":{"canvas-presets":[{"height":2}]}}}"#,
         ] {
-            assert!(read_canvas_presets(source).is_err(), "{source}");
+            assert!(read_displays(source).is_err(), "{source}");
         }
     }
 
@@ -962,20 +772,16 @@ mod tests {
                 source.into(),
             ));
             assert!(
-                update_canvas_presets_edit(&source_file, None, &presets(), ByteFormat::Utf8)
-                    .is_err()
+                update_displays_edit(&source_file, None, &displays(), ByteFormat::Utf8).is_err()
             );
         }
         let source_file = std::sync::Arc::new(SourceFileInner::new(
             i_slint_editor_preview::test::test_file_name("slint-project.json"),
             "{}".into(),
         ));
-        for preset in
-            [CanvasPreset { width: -1, height: 10 }, CanvasPreset { width: 10, height: 0 }]
-        {
+        for display in [display(-1, 10), display(10, 0)] {
             assert!(
-                update_canvas_presets_edit(&source_file, None, &[preset], ByteFormat::Utf8)
-                    .is_err()
+                update_displays_edit(&source_file, None, &[display], ByteFormat::Utf8).is_err()
             );
         }
     }

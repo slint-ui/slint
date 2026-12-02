@@ -30,6 +30,8 @@ from ui_driver import (
     select_outline_row,
 )
 
+pytestmark = pytest.mark.usefixtures("canvas_scene_directory")
+
 
 @pytest.mark.parametrize("kind", ["linear", "radial", "conic"])
 @pytest.mark.parametrize(

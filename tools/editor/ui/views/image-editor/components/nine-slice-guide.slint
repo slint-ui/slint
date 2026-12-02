@@ -1,0 +1,68 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Metrics, NineSliceStyle } from "../../../style.slint";
+
+export enum NineSliceEdge { left, right, top, bottom }
+
+export component NineSliceGuide inherits Rectangle {
+    in property <NineSliceStyle> style;
+    in property <NineSliceEdge> edge;
+    in property <length> inset;
+    in property <string> label;
+    callback moved(NineSliceEdge, length);
+
+    private property <bool> vertical: root.edge == NineSliceEdge.left || root.edge == NineSliceEdge.right;
+    private property <bool> far-edge: root.edge == NineSliceEdge.right || root.edge == NineSliceEdge.bottom;
+    private property <length> extent: root.vertical ? root.width : root.height;
+    private property <length> position: root.far-edge ? root.extent - root.inset : root.inset;
+
+    x: 0px;
+    y: 0px;
+
+    Rectangle {
+        x: root.vertical ? root.position - self.width / 2 : 0px;
+        y: root.vertical ? 0px : root.position - self.height / 2;
+        width: root.vertical ? root.style.line-width : parent.width;
+        height: root.vertical ? parent.height : root.style.line-width;
+        border-radius: root.style.line-width / 2;
+        background: root.style.color;
+    }
+
+    Rectangle {
+        x: root.vertical ? root.position - self.width / 2 : parent.width + root.style.label-gap;
+        y: root.vertical ? parent.height + root.style.label-gap : root.position - self.height / 2;
+        width: root.style.label-size;
+        height: root.style.label-size;
+        border-radius: root.style.label-size / 2;
+        background: root.style.color;
+        border-width: Metrics.focus-width;
+        border-color: root.style.label-border;
+        drop-shadow-blur: root.style.label-shadow.blur;
+        drop-shadow-offset-y: root.style.label-shadow.offset-y;
+        drop-shadow-color: root.style.label-shadow.color;
+
+        Text {
+            text: root.label;
+            color: root.style.label-foreground;
+            font-size: root.style.text.size;
+            font-weight: root.style.text.weight;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    TouchArea {
+        x: root.vertical ? root.position - self.width / 2 : (parent.width - self.width) / 2;
+        y: root.vertical ? (parent.height - self.height) / 2 : root.position - self.height / 2;
+        width: root.vertical ? root.style.hit-size : parent.width + root.style.hit-extension;
+        height: root.vertical ? parent.height + root.style.hit-extension : root.style.hit-size;
+        mouse-cursor: root.vertical ? ew-resize : ns-resize;
+        moved => {
+            if self.pressed {
+                let position = root.vertical ? self.x + self.mouse-x : self.y + self.mouse-y;
+                root.moved(root.edge, root.far-edge ? root.extent - position : position);
+            }
+        }
+    }
+}

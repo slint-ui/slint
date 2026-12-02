@@ -12,7 +12,7 @@ import { InspectorColorField } from "color-field.slint";
 import { Diagnostics } from "../../diagnostics.slint";
 import { InspectorEffectSlider } from "effect-slider.slint";
 import { InputSurface } from "../input-surface.slint";
-import { InspectorSwitch } from "switch.slint";
+import { Switch } from "../index.slint";
 
 export component InspectorShadowControl inherits Rectangle {
     in property <bool> inner;
@@ -78,7 +78,9 @@ export component InspectorShadowControl inherits Rectangle {
                 }
             }
         }
-        toggle := InspectorSwitch {
+        toggle := Switch {
+            enabled: Diagnostics.preview-editable;
+            dimmed: Diagnostics.preview-status-visible;
             accessible-label: root.inner ? @tr("Enable inner shadow") : @tr("Enable drop shadow");
             checked: root.effect-enabled;
             toggled => {

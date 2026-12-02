@@ -1,11 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Button, CheckBox, Switch, Slider, ComboBox, LineEdit } from "../../../tools/editor/controls/src/basic.slint";
+import { Button, Switch, Slider, ComboBox, LineEdit } from "../../../tools/headless/basic.slint";
 import {
     ButtonBase, CheckBoxBase, SwitchBase, SliderBase, ComboBoxBase, LineEditBase,
     LinearSliderSurface, ComboBoxPopupBase,
-} from "../../../tools/editor/controls/src/headless.slint";
+} from "../../../tools/headless/headless.slint";
 import {
     Button as StandardButton, CheckBox as StandardCheckBox, Switch as StandardSwitch,
     Slider as StandardSlider, ComboBox as StandardComboBox, LineEdit as StandardLineEdit,
@@ -100,7 +100,6 @@ export component TestCase inherits Window {
     basic-button := ButtonHost { control << Button { } }
     standard-button := ButtonHost { control << StandardButton { } }
     headless-checkbox := CheckBoxHost { control << CheckBoxBase { } }
-    basic-checkbox := CheckBoxHost { control << CheckBox { } }
     standard-checkbox := CheckBoxHost { control << StandardCheckBox { } }
     headless-switch := SwitchHost { control << SwitchBase { } }
     basic-switch := SwitchHost { control << Switch { } }
@@ -135,7 +134,7 @@ export component TestCase inherits Window {
     }
 
     out property <bool> test: headless-button.test && basic-button.test && standard-button.test
-        && headless-checkbox.test && basic-checkbox.test && standard-checkbox.test
+        && headless-checkbox.test && standard-checkbox.test
         && headless-switch.test && basic-switch.test && standard-switch.test
         && headless-slider.test && basic-slider.test && standard-slider.test
         && headless-combo.test && basic-combo.test && standard-combo.test
@@ -144,7 +143,7 @@ export component TestCase inherits Window {
 
     out property <[bool]> results: [
         headless-button.test, basic-button.test, standard-button.test,
-        headless-checkbox.test, basic-checkbox.test, standard-checkbox.test,
+        headless-checkbox.test, standard-checkbox.test,
         headless-switch.test, basic-switch.test, standard-switch.test,
         headless-slider.test, basic-slider.test, standard-slider.test,
         headless-combo.test, basic-combo.test, standard-combo.test,
