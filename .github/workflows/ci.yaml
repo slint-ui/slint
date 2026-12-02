@@ -562,9 +562,7 @@ jobs:
                   cargo test --locked -p slint-sc
 
     docs:
-        if: >-
-            (inputs.full && github.ref == 'refs/heads/master') ||
-            (!inputs.full && (contains(fromJSON(inputs.changes), 'docs_build') || contains(fromJSON(inputs.changes), 'slint_sc')))
+        if: ${{ inputs.full || contains(fromJSON(inputs.changes), 'docs_build') || contains(fromJSON(inputs.changes), 'slint_sc') }}
         uses: ./.github/workflows/build_docs.yaml
         with:
           slint-sc-coverage: ${{ inputs.full || contains(fromJSON(inputs.changes), 'slint_sc') || contains(fromJSON(inputs.changes), 'safety_docs') }}
