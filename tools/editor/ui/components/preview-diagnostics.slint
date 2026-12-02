@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { Icons, DiagnosticBadge } from "../icons/index.slint";
-import { SoftButton } from "device-action.slint";
+import { Button } from "index.slint";
 import { DiagnosticList } from "diagnostic-list.slint";
 import { Api } from "../api.slint";
 import { Diagnostics, PreviewAvailability } from "../diagnostics.slint";
@@ -80,18 +80,18 @@ export component PreviewDiagnostics inherits Rectangle {
                 if !root.empty: HorizontalLayout {
                     spacing: Metrics.space-regular;
                     cross-axis-alignment: center;
-                    if Diagnostics.can-undo-change && Api.undo-enabled: SoftButton {
+                    if Diagnostics.can-undo-change && Api.undo-enabled: Button {
                         max-width: self.preferred-width;
-                        label: @tr("Undo change");
+                        text: @tr("Undo change");
                         primary: true;
-                        activated => { Api.undo(); }
+                        clicked => { Api.undo(); }
                     }
                     Rectangle { horizontal-stretch: 1; }
-                    SoftButton {
+                    Button {
                         max-width: self.preferred-width;
-                        label: @tr("Advanced…");
-                        accessible-name: @tr("Toggle advanced error details");
-                        activated => { root.advanced-open = !root.advanced-open; }
+                        text: @tr("Advanced…");
+                        accessible-label: @tr("Toggle advanced error details");
+                        clicked => { root.advanced-open = !root.advanced-open; }
                     }
                 }
                 if !root.empty && root.advanced-open: Rectangle {
@@ -114,16 +114,16 @@ export component PreviewDiagnostics inherits Rectangle {
                         }
                         FlexboxLayout {
                             spacing: Metrics.space-regular;
-                            SoftButton {
+                            Button {
                                 max-width: self.preferred-width;
-                                label: @tr("Copy diagnostics");
-                                accessible-name: @tr("Copy preview diagnostics");
-                                activated => { Diagnostics.copy-to-clipboard(); }
+                                text: @tr("Copy diagnostics");
+                                accessible-label: @tr("Copy preview diagnostics");
+                                clicked => { Diagnostics.copy-to-clipboard(); }
                             }
-                            if Diagnostics.can-open-in-editor: SoftButton {
+                            if Diagnostics.can-open-in-editor: Button {
                                 max-width: self.preferred-width;
-                                label: @tr("Open in editor");
-                                activated => { Diagnostics.open-in-editor(); }
+                                text: @tr("Open in editor");
+                                clicked => { Diagnostics.open-in-editor(); }
                             }
                         }
                     }
@@ -157,17 +157,17 @@ export component PreviewDiagnostics inherits Rectangle {
                     font-size: Typography.body.size;
                     wrap: word-wrap;
                 }
-                SoftButton {
+                Button {
                     max-width: self.preferred-width;
-                    label: root.warnings-open ? @tr("Hide") : @tr("Details");
-                    accessible-name: @tr("Toggle preview warning details");
-                    activated => { root.warnings-open = !root.warnings-open; }
+                    text: root.warnings-open ? @tr("Hide") : @tr("Details");
+                    accessible-label: @tr("Toggle preview warning details");
+                    clicked => { root.warnings-open = !root.warnings-open; }
                 }
-                SoftButton {
+                Button {
                     max-width: self.preferred-width;
-                    label: @tr("Copy");
-                    accessible-name: @tr("Copy preview diagnostics");
-                    activated => { Diagnostics.copy-to-clipboard(); }
+                    text: @tr("Copy");
+                    accessible-label: @tr("Copy preview diagnostics");
+                    clicked => { Diagnostics.copy-to-clipboard(); }
                 }
             }
             if root.warnings-open: DiagnosticList {

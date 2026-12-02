@@ -5,8 +5,12 @@ import { Icons } from "../icons/index.slint";
 import { Style, PaintStyle, Metrics, Colors, Typography, Motion, FieldStyle, SidebarToggleStyle, PaletteRowStyle } from "../style.slint";
 import { EditorInput } from "editor-input.slint";
 import { ElementVisuals } from "element-presentation.slint";
-import { Project } from "../project.slint";
+import { Displays } from "../display.slint";
 import { Api, CanvasCorner, ElementKind } from "../api.slint";
+
+export { Button } from "button.slint";
+export { Dial } from "dial.slint";
+export { Switch } from "switch.slint";
 
 export global EditorAngles {
     public pure function rounded(value: angle) -> float {
@@ -19,8 +23,15 @@ export global EditorAngles {
 }
 
 export global PreviewMetrics {
-    out property <length> canvas-width: Project.canvas-size.width + 2 * Style.artboard.padding;
-    out property <length> canvas-height: Project.canvas-size.height + 2 * Style.artboard.padding;
+    in-out property <Size> display-form-size;
+    private property <bool> rotated: Displays.selected-display.rotatable
+        && Displays.landscape != (Displays.selected-display.width > Displays.selected-display.height);
+    private property <Size> display-size: self.display-form-size.width > 0px ? self.display-form-size : {
+        width: (self.rotated ? Displays.selected-display.height : Displays.selected-display.width) * 1px,
+        height: (self.rotated ? Displays.selected-display.width : Displays.selected-display.height) * 1px,
+    };
+    out property <length> canvas-width: self.display-size.width + 2 * Style.artboard.padding;
+    out property <length> canvas-height: self.display-size.height + 2 * Style.artboard.padding;
 }
 
 export global EditorWindow {
