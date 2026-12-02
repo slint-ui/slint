@@ -1053,3 +1053,39 @@ fn cursor_movement_reuses_the_cached_layout() {
         assert_ne!(before, ui.get_offset(), "{what} should have moved the cursor");
     }
 }
+
+/// Fonts and fallbacks registered through `shared_collection()` must reach text that was
+/// already shaped, for example a CJK font that's downloaded after the UI is shown.
+#[cfg(feature = "unstable-fontique-013")]
+#[test]
+fn shared_collection_change_invalidates_cache() {
+    let window = setup();
+
+    slint::slint! {
+        #[edition = "1.20"]
+        export component TestComponent inherits Window {
+            Text {
+                text: "Hello World";
+            }
+        }
+    }
+
+    let ui = TestComponent::new().unwrap();
+    ui.show().unwrap();
+
+    window.draw_if_needed(|renderer| {
+        render_and_get_miss_count(renderer);
+    });
+    assert!(!window.draw_if_needed(|_| {}), "Nothing changed, so nothing should be redrawn");
+
+    drop(slint::fontique_013::shared_collection());
+
+    let mut miss_count = 0u64;
+    assert!(
+        window.draw_if_needed(|renderer| {
+            miss_count = render_and_get_miss_count(renderer);
+        }),
+        "Changing the font collection should request a redraw"
+    );
+    assert!(miss_count > 0, "Expected cache miss after the font collection changed");
+}

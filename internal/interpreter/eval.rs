@@ -2395,6 +2395,7 @@ fn call_builtin_function(
                     let blob =
                         i_slint_core::textlayout::sharedparley::fontique::Blob::new(data.clone());
                     _root.globals.context.font_context().borrow_mut().register_fonts(blob);
+                    _root.globals.context.mark_fonts_dirty();
                     return Value::Void;
                 }
                 // The browser has no file system to read the font from,
