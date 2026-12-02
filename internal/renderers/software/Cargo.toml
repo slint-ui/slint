@@ -20,6 +20,7 @@ path = "lib.rs"
 [features]
 image-pixel-format-gray8 = ["i-slint-core/image-pixel-format-gray8"]
 image-pixel-format-rgb565 = ["i-slint-core/image-pixel-format-rgb565"]
+image-pixel-format-bgra8 = ["i-slint-core/image-pixel-format-bgra8"]
 # Pre-rendered images and bitmap fonts built at run time, as the interpreter does.
 # Without it, only the ones that generated code keeps in statics are drawn.
 owned-pre-rendered-resources = ["i-slint-core/owned-pre-rendered-resources"]
@@ -47,6 +48,7 @@ std = [
 libm = ["zeno?/libm", "num-traits/libm", "euclid/libm", "i-slint-core/libm", "swash?/libm"]
 
 experimental = []
+tracing = ["dep:tracing", "i-slint-core/tracing"]
 # Exposes additional APIS that aren't public but required for integration testing.
 testing = ["i-slint-core/testing"]
 default = ["std"]
@@ -63,6 +65,7 @@ skrifa = { workspace = true, optional = true }
 swash = { workspace = true, optional = true, features = ["scale", "render"] }
 zeno = { version = "0.3.3", optional = true, default-features = false, features = ["eval"] }
 lyon_path = { workspace = true, optional = true }
+tracing = { version = "0.1", default-features = false, features = ["attributes"], optional = true }
 fearless_simd = { version = "1.2", default-features = false, features = ["libm"] }
 
 [lints.rust]

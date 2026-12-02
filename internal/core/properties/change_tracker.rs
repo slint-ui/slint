@@ -24,6 +24,7 @@ impl Default for ChangeHandlerQueue {
 impl ChangeHandlerQueue {
     /// Run one round of the queued change handlers.
     /// Returns `true` if any handler was executed.
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     pub(crate) fn run_once(&self) -> bool {
         let list = self.0.as_ref();
         if list.is_empty() {
@@ -156,10 +157,10 @@ impl ChangeTracker {
                 let _self_raw = _self;
                 let _self = _self as *const BindingHolder<ChangeTrackerInner<T, EF, NF, Data>>;
                 let inner = core::ptr::addr_of!((*_self).binding).as_ref().unwrap();
-                *(*core::ptr::addr_of!((*_self).dep_nodes)).get() = Default::default();
+                let pool = super::BindingHolder::take_dep_nodes(_self_raw);
                 assert!(!inner.evaluating.get());
                 inner.evaluating.set(true);
-                let new_value = super::current_binding_storage::set(Some(_self_raw), || {
+                let new_value = super::current_binding_storage::set(Some(_self_raw), pool, || {
                     (inner.eval_fn)(&inner.data)
                 });
                 {
@@ -238,9 +239,11 @@ impl ChangeTracker {
         }
         let value = unsafe {
             let inner = core::ptr::addr_of!((*raw).binding).as_ref().unwrap();
-            super::current_binding_storage::set(Some(raw as *const BindingHolder), || {
-                (inner.eval_fn)(&inner.data)
-            })
+            super::current_binding_storage::set(
+                Some(raw as *const BindingHolder),
+                Default::default(),
+                || (inner.eval_fn)(&inner.data),
+            )
         };
         unsafe {
             *core::ptr::addr_of_mut!((*raw).binding).as_mut().unwrap().value.get_mut() = value

@@ -63,6 +63,23 @@ struct Gray8Pixel
     friend bool operator==(const Gray8Pixel &, const Gray8Pixel &) = default;
 };
 
+/// A pixel with four color channels in the order blue, green, red and alpha, each encoded as 8
+/// bits. The alpha channel isn't multiplied to the other channels.
+struct Bgra8Pixel
+{
+    /// blue value (between 0 and 255)
+    uint8_t b;
+    /// green value (between 0 and 255)
+    uint8_t g;
+    /// red value (between 0 and 255)
+    uint8_t r;
+    /// alpha value (between 0 and 255)
+    uint8_t a;
+
+    /// \private
+    friend bool operator==(const Bgra8Pixel &, const Bgra8Pixel &) = default;
+};
+
 namespace private_api {
 class LinearGradientBrush;
 class RadialGradientBrush;

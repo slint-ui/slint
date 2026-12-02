@@ -150,6 +150,29 @@ impl<Pixel: Clone + Default> SharedPixelBuffer<Pixel> {
     }
 }
 
+impl<Pixel: Clone + Default> SharedPixelBuffer<Pixel> {
+    /// Like [`Self::new`], in memory from `alloc`.
+    /// The global allocator's `dealloc` must be able to free that memory.
+    ///
+    /// Writing to the buffer while it is shared moves it to the global allocator.
+    #[doc(hidden)]
+    pub fn new_using(
+        width: u32,
+        height: u32,
+        alloc: impl FnOnce(core::alloc::Layout) -> *mut u8,
+    ) -> Self {
+        Self {
+            width,
+            height,
+            data: SharedVector::from_elem_using(
+                Pixel::default(),
+                width as usize * height as usize,
+                alloc,
+            ),
+        }
+    }
+}
+
 impl<Pixel: Clone> SharedPixelBuffer<Pixel> {
     /// Creates a new SharedPixelBuffer by cloning and converting pixels from an existing
     /// slice. This function is useful when another crate was used to allocate an image
@@ -185,6 +208,21 @@ pub type Rgb8Pixel = rgb::RGB8;
 /// Convenience alias for a pixel with four color channels (red, green, blue and alpha), each
 /// encoded as u8.
 pub type Rgba8Pixel = rgb::RGBA8;
+/// A pixel with four color channels in the order blue, green, red and alpha, each encoded as u8.
+/// The alpha channel isn't multiplied to the other channels.
+#[cfg(feature = "image-pixel-format-bgra8")]
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Bgra8Pixel {
+    /// blue value (between 0 and 255)
+    pub b: u8,
+    /// green value (between 0 and 255)
+    pub g: u8,
+    /// red value (between 0 and 255)
+    pub r: u8,
+    /// alpha value (between 0 and 255)
+    pub a: u8,
+}
 /// A grayscale pixel: a single luminance channel encoded as u8,
 /// between 0 (black) and 255 (white).
 #[repr(transparent)]
@@ -330,6 +368,13 @@ pub enum SharedImageBuffer {
     /// This variant is only available with the `image-pixel-format-gray8` feature.
     #[cfg(feature = "image-pixel-format-gray8")]
     Gray8(SharedPixelBuffer<Gray8Pixel>),
+    /// This variant holds the data for an image where each pixel has four color channels (blue, green,
+    /// red and alpha) and each channel is encoded as unsigned byte.
+    /// The alpha channel isn't multiplied to the other channels.
+    ///
+    /// This variant is only available with the `image-pixel-format-bgra8` feature.
+    #[cfg(feature = "image-pixel-format-bgra8")]
+    BGRA8(SharedPixelBuffer<Bgra8Pixel>),
 }
 
 impl SharedImageBuffer {
@@ -356,7 +401,16 @@ impl SharedImageBuffer {
             Self::RGB565(buffer) => buffer.size(),
             #[cfg(feature = "image-pixel-format-gray8")]
             Self::Gray8(buffer) => buffer.size(),
+            #[cfg(feature = "image-pixel-format-bgra8")]
+            Self::BGRA8(buffer) => buffer.size(),
         }
+    }
+}
+
+#[cfg(feature = "image-pixel-format-bgra8")]
+impl From<SharedPixelBuffer<Bgra8Pixel>> for SharedImageBuffer {
+    fn from(buffer: SharedPixelBuffer<Bgra8Pixel>) -> Self {
+        Self::BGRA8(buffer)
     }
 }
 
@@ -380,11 +434,16 @@ impl PartialEq for SharedImageBuffer {
             Self::Gray8(lhs_buffer) => {
                 matches!(other, Self::Gray8(rhs_buffer) if lhs_buffer.data.as_ptr().eq(&rhs_buffer.data.as_ptr()))
             }
+            #[cfg(feature = "image-pixel-format-bgra8")]
+            Self::BGRA8(lhs_buffer) => {
+                matches!(other, Self::BGRA8(rhs_buffer) if lhs_buffer.data.as_ptr().eq(&rhs_buffer.data.as_ptr()))
+            }
         }
     }
 }
 
 pub use i_slint_common::pre_rendered::{StaticTexture, TexturePixelFormat};
+use i_slint_common::pre_rendered::{premultiply, unpremultiply};
 
 /// cbindgen:ignore
 pub type StaticTextures<S = StaticStorage> = i_slint_common::pre_rendered::StaticTextures<S>;
@@ -419,6 +478,9 @@ fn textures_to_buffer(size: IntSize, data: &[u8], textures: &[StaticTexture]) ->
                     let pm = |c: u8| (c as u16 * p[3] as u16 / 255) as u8;
                     Rgba8Pixel::new(pm(p[0]), pm(p[1]), pm(p[2]), p[3])
                 }),
+                TexturePixelFormat::Bgra => {
+                    fill(slice, source, |&[b, g, r, a]: &[u8; 4]| premultiply([r, g, b, a]).into())
+                }
                 TexturePixelFormat::AlphaMap => {
                     let [a, r, g, b] = t.color.to_be_bytes().map(u32::from);
                     fill(slice, source, |p: &[u8; 1]| {
@@ -869,7 +931,7 @@ fn rgba_image_to_premultiplied(image: image::RgbaImage) -> SharedPixelBuffer<Rgb
         data: image
             .as_pixels()
             .iter()
-            .map(|pixel| Image::rgba_to_premultiplied_rgba(*pixel))
+            .map(|&pixel: &Rgba8Pixel| premultiply(pixel.into()).into())
             .collect(),
     }
 }
@@ -1084,6 +1146,8 @@ impl Image {
             // Dropping the alpha channel would change what the image looks like, so these
             // are not converted. The opaque formats below are.
             SharedImageBuffer::RGBA8(_) | SharedImageBuffer::RGBA8Premultiplied(_) => None,
+            #[cfg(feature = "image-pixel-format-bgra8")]
+            SharedImageBuffer::BGRA8(_) => None,
             #[cfg(feature = "image-pixel-format-rgb565")]
             SharedImageBuffer::RGB565(buffer) => Some(map_pixels(buffer)),
             #[cfg(feature = "image-pixel-format-gray8")]
@@ -1112,7 +1176,17 @@ impl Image {
             SharedImageBuffer::RGBA8Premultiplied(buffer) => SharedPixelBuffer::<Rgba8Pixel> {
                 width: buffer.width,
                 height: buffer.height,
-                data: buffer.data.into_iter().map(Image::premultiplied_rgba_to_rgba).collect(),
+                data: buffer.data.into_iter().map(|p| unpremultiply(p.into()).into()).collect(),
+            },
+            #[cfg(feature = "image-pixel-format-bgra8")]
+            SharedImageBuffer::BGRA8(buffer) => SharedPixelBuffer::<Rgba8Pixel> {
+                width: buffer.width,
+                height: buffer.height,
+                data: buffer
+                    .data
+                    .into_iter()
+                    .map(|p| Rgba8Pixel::new(p.r, p.g, p.b, p.a))
+                    .collect(),
             },
             #[cfg(feature = "image-pixel-format-rgb565")]
             SharedImageBuffer::RGB565(buffer) => map_pixels(buffer),
@@ -1135,45 +1209,24 @@ impl Image {
             SharedImageBuffer::RGBA8(buffer) => SharedPixelBuffer::<Rgba8Pixel> {
                 width: buffer.width,
                 height: buffer.height,
-                data: buffer.data.into_iter().map(Image::rgba_to_premultiplied_rgba).collect(),
+                data: buffer.data.into_iter().map(|p| premultiply(p.into()).into()).collect(),
             },
             SharedImageBuffer::RGBA8Premultiplied(buffer) => buffer,
+            #[cfg(feature = "image-pixel-format-bgra8")]
+            SharedImageBuffer::BGRA8(buffer) => SharedPixelBuffer::<Rgba8Pixel> {
+                width: buffer.width,
+                height: buffer.height,
+                data: buffer
+                    .data
+                    .into_iter()
+                    .map(|p| premultiply([p.r, p.g, p.b, p.a]).into())
+                    .collect(),
+            },
             #[cfg(feature = "image-pixel-format-rgb565")]
             SharedImageBuffer::RGB565(buffer) => map_pixels(buffer),
             #[cfg(feature = "image-pixel-format-gray8")]
             SharedImageBuffer::Gray8(buffer) => map_pixels(buffer),
         })
-    }
-
-    /// Returns the pixel converted from premultiplied RGBA to RGBA.
-    fn premultiplied_rgba_to_rgba(pixel: Rgba8Pixel) -> Rgba8Pixel {
-        if pixel.a == 0 {
-            Rgba8Pixel::new(0, 0, 0, 0)
-        } else {
-            let af = pixel.a as u32;
-            let round = (af / 2) as u32;
-            Rgba8Pixel {
-                r: ((pixel.r as u32 * 255 + round) / af).min(255) as u8,
-                g: ((pixel.g as u32 * 255 + round) / af).min(255) as u8,
-                b: ((pixel.b as u32 * 255 + round) / af).min(255) as u8,
-                a: pixel.a,
-            }
-        }
-    }
-
-    /// Returns the pixel converted from RGBA to premultiplied RGBA.
-    fn rgba_to_premultiplied_rgba(pixel: Rgba8Pixel) -> Rgba8Pixel {
-        if pixel.a == 255 {
-            pixel
-        } else {
-            let af = pixel.a as u32;
-            Rgba8Pixel {
-                r: (((pixel.r as u32 * af + 128) * 257) >> 16) as u8,
-                g: (((pixel.g as u32 * af + 128) * 257) >> 16) as u8,
-                b: (((pixel.b as u32 * af + 128) * 257) >> 16) as u8,
-                a: pixel.a,
-            }
-        }
     }
 
     /// Returns the [WGPU](http://wgpu.rs) 29.x texture that this image wraps; returns None if the image does not
@@ -2256,48 +2309,6 @@ mod tests {
         assert_eq!(magnified_render_size(size(1000, 500), 4.), size(2048, 1024));
         // ...but never shrinks an image that's already larger.
         assert_eq!(magnified_render_size(size(3000, 100), 4.), size(3000, 100));
-    }
-
-    #[test]
-    fn test_premultiplied_to_rgb_zero_alpha() {
-        let pixel = Rgba8Pixel::new(5, 10, 15, 0);
-        let converted = Image::premultiplied_rgba_to_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(0, 0, 0, 0));
-    }
-
-    #[test]
-    fn test_premultiplied_to_rgb_full_alpha() {
-        let pixel = Rgba8Pixel::new(5, 10, 15, 255);
-        let converted = Image::premultiplied_rgba_to_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(5, 10, 15, 255));
-    }
-
-    #[test]
-    fn test_premultiplied_to_rgb() {
-        let pixel = Rgba8Pixel::new(5, 10, 15, 128);
-        let converted = Image::premultiplied_rgba_to_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(10, 20, 30, 128));
-    }
-
-    #[test]
-    fn test_rgb_to_premultiplied_zero_alpha() {
-        let pixel = Rgba8Pixel::new(10, 20, 30, 0);
-        let converted = Image::rgba_to_premultiplied_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(0, 0, 0, 0));
-    }
-
-    #[test]
-    fn test_rgb_to_premultiplied_full_alpha() {
-        let pixel = Rgba8Pixel::new(10, 20, 30, 255);
-        let converted = Image::rgba_to_premultiplied_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(10, 20, 30, 255));
-    }
-
-    #[test]
-    fn test_rgb_to_premultiplied() {
-        let pixel = Rgba8Pixel::new(10, 20, 30, 128);
-        let converted = Image::rgba_to_premultiplied_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(5, 10, 15, 128));
     }
 
     #[cfg(feature = "image-pixel-format-rgb565")]

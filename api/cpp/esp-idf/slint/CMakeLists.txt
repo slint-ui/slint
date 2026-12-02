@@ -1,10 +1,30 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+# cSpell: ignore jtag
+
+set(slint_priv_requires)
+if (IDF_TARGET STREQUAL "esp32p4")
+    # Only the ESP32-P4 has a PPA, and ESP-IDF has a PPA driver since 5.3.
+    # ESP-IDF collects the requirements before the project's variables are set, so they can't
+    # depend on SLINT_ESP_PPA.
+    list(APPEND slint_priv_requires "esp_driver_ppa" "esp_mm")
+endif()
+set(slint_esp_ppa OFF)
+if (SLINT_ESP_PPA OR "$ENV{SLINT_ESP_PPA}" STREQUAL "1")
+    if (IDF_TARGET STREQUAL "esp32p4")
+        set(slint_esp_ppa ON)
+    else()
+        message(WARNING "SLINT_ESP_PPA is ignored: only the ESP32-P4 has a PPA")
+    endif()
+endif()
+
 idf_component_register(
-    SRCS "src/slint-esp.cpp"
+    SRCS "src/slint-esp.cpp" "src/slint-esp-trace.cpp"
     INCLUDE_DIRS "include"
-    REQUIRES "esp_lcd" "esp_lcd_touch")
+    REQUIRES "esp_lcd" "esp_lcd_touch" "esp_timer"
+    # The tracing capture is sent through this driver, see src/slint-esp-trace.cpp.
+    PRIV_REQUIRES ${slint_priv_requires} "esp_driver_usb_serial_jtag")
 
 list(PREPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 
@@ -24,9 +44,24 @@ endif()
 
 set(SLINT_FEATURE_FREESTANDING ON)
 set(SLINT_FEATURE_RENDERER_SOFTWARE ON)
-if (SLINT_ESP_EXPERIMENTAL OR "$ENV{SLINT_ESP_EXPERIMENTAL}" STREQUAL "1")
+if (SLINT_ESP_EXPERIMENTAL OR "$ENV{SLINT_ESP_EXPERIMENTAL}" STREQUAL "1" OR slint_esp_ppa)
     # The software renderer API for recording frames is still experimental.
     set(SLINT_FEATURE_EXPERIMENTAL ON)
+endif()
+if (slint_esp_ppa)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE SLINT_ESP_PPA=1)
+    # The prepared copies of the Bgra images are BGRA8 shared images.
+    set(SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8 ON)
+    if (NOT CONFIG_SPIRAM_RODATA)
+        message(WARNING "The PPA can't read the embedded images in flash: "
+            "set CONFIG_SPIRAM_XIP_FROM_PSRAM so that they're copied to PSRAM")
+    endif()
+endif()
+# The PPA blends images with transparency only in this order, see slint_target_sources().
+set(SLINT_BGRA_TEXTURES ${slint_esp_ppa} CACHE INTERNAL "")
+if ("$ENV{SLINT_ESP_TRACING}" STREQUAL "1")
+    set(SLINT_INTERNAL_TRACING ON)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE SLINT_ESP_TRACING=1)
 endif()
 set(SLINT_LIBRARY_CARGO_FLAGS "-Zbuild-std=core,alloc")
 set(DEFAULT_SLINT_EMBED_RESOURCES "embed-for-software-renderer" CACHE STRING "")
@@ -39,8 +74,8 @@ if (SLINT_ESP_LOCAL_EXAMPLE)
 else()
     list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
     # SLINT_NIGHTLY is set when generating nightly snapshot's CMakeLists.txt.
-    # The precompiled release lacks the experimental API, so build from source for that.
-    if (NOT SLINT_NIGHTLY AND NOT SLINT_FEATURE_EXPERIMENTAL)
+    # The precompiled release lacks the experimental API and tracing, so build from source for them.
+    if (NOT SLINT_NIGHTLY AND NOT SLINT_FEATURE_EXPERIMENTAL AND NOT SLINT_INTERNAL_TRACING)
         find_package(Slint)
     endif()
 
