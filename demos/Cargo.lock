@@ -2365,6 +2365,7 @@ dependencies = [
  "pulldown-cmark",
  "resvg",
  "skrifa 0.49.0",
+ "strum",
 ]
 
 [[package]]

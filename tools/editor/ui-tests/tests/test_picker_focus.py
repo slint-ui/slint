@@ -22,6 +22,8 @@ from ui_driver import (
     select_outline_row,
 )
 
+pytestmark = pytest.mark.usefixtures("canvas_scene_directory")
+
 
 def color_difference(
     image: Image.Image, position: tuple[int, int], expected: tuple[int, ...]

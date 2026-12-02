@@ -128,7 +128,6 @@ export struct ButtonAppearance {
 }
 
 export struct ButtonStyle {
-    width: length,
     height: length,
     padding-inline: length,
     gap: length,
@@ -149,7 +148,6 @@ export struct DialogStyle {
     footer-background: color,
     footer-border: color,
     error: ErrorNoticeStyle,
-    close-button: ButtonStyle,
 }
 
 export struct UpdateStatusStyle {
@@ -211,7 +209,6 @@ export struct ImageDetailsStyle {
     heading: TextStyle,
     field: ImageFieldStyle,
     syntax: ImageSyntaxStyle,
-    copy: ButtonStyle,
 }
 
 export struct ImagePreviewStyle {
@@ -476,7 +473,7 @@ export struct EffectSliderStyle {
     foreground: color,
 }
 
-export struct RotationDialStyle {
+export struct DialStyle {
     size: length,
     inset: length,
     face-size: length,
@@ -505,7 +502,7 @@ export struct InspectorSliderStyle {
     track-shadow: ShadowStyle,
     zero: color,
     hover-border: color,
-    dial: RotationDialStyle,
+    dial: DialStyle,
     height: length,
     min-width: length,
 }
@@ -747,7 +744,7 @@ struct OverlayTheme {
 
 struct InspectorTheme {
     divider: color,
-    rotation-dial: RotationDialStyle,
+    dial: DialStyle,
 }
 
 struct PickerTheme {
@@ -766,11 +763,8 @@ struct NavigationTheme {
 }
 
 struct ButtonsTheme {
-    primary-button: ButtonAppearance,
-    compact-button: ButtonAppearance,
     welcome-button: ButtonAppearance,
     inspector-icon-button: ButtonAppearance,
-    copy-action: ButtonAppearance,
 }
 
 struct FieldsTheme {
@@ -965,7 +959,7 @@ export global LightTheme {
     out property <color> divider: #4e688512;
 
 
-    out property <RotationDialStyle> rotation-dial: {
+    out property <DialStyle> dial: {
         ring: @linear-gradient(145deg, #dce4ec, #ffffff),
         face: @radial-gradient(circle at 10px 7px, #ffffff, #f1f4f8 65%, #e2e8ef),
         ring-border: #cbd0d8,
@@ -1013,24 +1007,6 @@ export global LightTheme {
         selected-foreground: LightTheme.colors.focus,
     };
 
-    out property <ButtonAppearance> primary-button: {
-        normal: { background: #0969da, foreground: LightTheme.colors.on-accent, border: #0969da },
-        hover: { background: #0860ca, foreground: LightTheme.colors.on-accent, border: #0860ca },
-        pressed: { background: #0756b5, foreground: LightTheme.colors.on-accent, border: #0756b5 },
-        disabled: { background: LightTheme.colors.subtle, foreground: LightTheme.colors.muted, border: LightTheme.colors.border },
-        focus-border: LightTheme.colors.focus,
-        icon-color: LightTheme.colors.muted,
-    };
-
-    out property <ButtonAppearance> compact-button: {
-        normal: { background: transparent, foreground: LightTheme.colors.muted, border: LightTheme.colors.border },
-        hover: { background: LightTheme.colors.subtle, foreground: LightTheme.colors.muted, border: LightTheme.colors.border },
-        pressed: { background: LightTheme.colors.subtle, foreground: LightTheme.colors.muted, border: LightTheme.colors.border },
-        disabled: { background: transparent, foreground: LightTheme.colors.muted, border: LightTheme.colors.border },
-        focus-border: LightTheme.colors.focus,
-        icon-color: LightTheme.colors.muted,
-    };
-
     out property <ButtonAppearance> welcome-button: {
         normal: { background: #eeeeef, foreground: LightTheme.welcome-shell.foreground, border: LightTheme.colors.border },
         hover: { background: #e2e3e5, foreground: LightTheme.welcome-shell.foreground, border: LightTheme.colors.border },
@@ -1074,15 +1050,6 @@ export global LightTheme {
         normal: { background: LightTheme.colors.surface, foreground: LightTheme.colors.foreground, border: LightTheme.colors.border },
         hover: { background: LightTheme.colors.subtle, foreground: LightTheme.colors.foreground, border: LightTheme.colors.border },
         selected: { background: LightTheme.colors.selection, foreground: LightTheme.colors.focus, border: LightTheme.colors.focus },
-    };
-
-    out property <ButtonAppearance> copy-action: {
-        normal: { background: LightTheme.inspector-field.normal.background, foreground: LightTheme.colors.foreground, border: LightTheme.divider },
-        hover: { background: LightTheme.inspector-field.hover.background, foreground: LightTheme.colors.foreground, border: LightTheme.divider },
-        pressed: { background: LightTheme.inspector-field.hover.background, foreground: LightTheme.colors.foreground, border: LightTheme.divider },
-        disabled: { background: LightTheme.colors.subtle, foreground: LightTheme.colors.muted, border: LightTheme.colors.border },
-        focus-border: LightTheme.colors.focus,
-        icon-color: LightTheme.colors.muted,
     };
 
     out property <CornerModeStyle> corner-mode: {
@@ -1243,7 +1210,7 @@ export global DarkTheme {
     out property <color> divider: #ffffff09;
 
 
-    out property <RotationDialStyle> rotation-dial: {
+    out property <DialStyle> dial: {
         ring: @linear-gradient(145deg, root.neutral-900, root.neutral-600),
         face: @radial-gradient(circle at 10px 7px, root.neutral-700, root.neutral-750 65%, root.neutral-800),
         ring-border: root.neutral-700,
@@ -1291,24 +1258,6 @@ export global DarkTheme {
         selected-foreground: DarkTheme.colors.focus,
     };
 
-    out property <ButtonAppearance> primary-button: {
-        normal: { background: #196bd6, foreground: DarkTheme.colors.on-accent, border: #196bd6 },
-        hover: { background: #2073dd, foreground: DarkTheme.colors.on-accent, border: #2073dd },
-        pressed: { background: #135bb9, foreground: DarkTheme.colors.on-accent, border: #135bb9 },
-        disabled: { background: DarkTheme.colors.subtle, foreground: DarkTheme.colors.muted, border: DarkTheme.colors.border },
-        focus-border: DarkTheme.colors.focus,
-        icon-color: DarkTheme.colors.muted,
-    };
-
-    out property <ButtonAppearance> compact-button: {
-        normal: { background: transparent, foreground: DarkTheme.colors.muted, border: DarkTheme.colors.border },
-        hover: { background: DarkTheme.colors.subtle, foreground: DarkTheme.colors.muted, border: DarkTheme.colors.border },
-        pressed: { background: DarkTheme.colors.subtle, foreground: DarkTheme.colors.muted, border: DarkTheme.colors.border },
-        disabled: { background: transparent, foreground: DarkTheme.colors.muted, border: DarkTheme.colors.border },
-        focus-border: DarkTheme.colors.focus,
-        icon-color: DarkTheme.colors.muted,
-    };
-
     out property <ButtonAppearance> welcome-button: {
         normal: { background: #424347, foreground: DarkTheme.welcome-shell.foreground, border: DarkTheme.colors.border },
         hover: { background: #4d4f54, foreground: DarkTheme.welcome-shell.foreground, border: DarkTheme.colors.border },
@@ -1352,15 +1301,6 @@ export global DarkTheme {
         normal: { background: DarkTheme.colors.surface, foreground: DarkTheme.colors.foreground, border: DarkTheme.colors.border },
         hover: { background: DarkTheme.colors.subtle, foreground: DarkTheme.colors.foreground, border: DarkTheme.colors.border },
         selected: { background: DarkTheme.colors.selection, foreground: DarkTheme.colors.focus, border: DarkTheme.colors.focus },
-    };
-
-    out property <ButtonAppearance> copy-action: {
-        normal: { background: DarkTheme.inspector-field.normal.background, foreground: DarkTheme.colors.foreground, border: DarkTheme.divider },
-        hover: { background: DarkTheme.inspector-field.hover.background, foreground: DarkTheme.colors.foreground, border: DarkTheme.divider },
-        pressed: { background: DarkTheme.inspector-field.hover.background, foreground: DarkTheme.colors.foreground, border: DarkTheme.divider },
-        disabled: { background: DarkTheme.colors.subtle, foreground: DarkTheme.colors.muted, border: DarkTheme.colors.border },
-        focus-border: DarkTheme.colors.focus,
-        icon-color: DarkTheme.colors.muted,
     };
 
     out property <CornerModeStyle> corner-mode: {
@@ -1444,10 +1384,10 @@ export global Theme {
 
     out property <InspectorTheme> inspector: root.current == ThemeKind.dark ? {
         divider: DarkTheme.divider,
-        rotation-dial: DarkTheme.rotation-dial,
+        dial: DarkTheme.dial,
     } : {
         divider: LightTheme.divider,
-        rotation-dial: LightTheme.rotation-dial,
+        dial: LightTheme.dial,
     };
 
     out property <PickerTheme> picker: root.current == ThemeKind.dark ? {
@@ -1477,17 +1417,11 @@ export global Theme {
     };
 
     out property <ButtonsTheme> buttons: root.current == ThemeKind.dark ? {
-        primary-button: DarkTheme.primary-button,
-        compact-button: DarkTheme.compact-button,
         welcome-button: DarkTheme.welcome-button,
         inspector-icon-button: DarkTheme.inspector-icon-button,
-        copy-action: DarkTheme.copy-action,
     } : {
-        primary-button: LightTheme.primary-button,
-        compact-button: LightTheme.compact-button,
         welcome-button: LightTheme.welcome-button,
         inspector-icon-button: LightTheme.inspector-icon-button,
-        copy-action: LightTheme.copy-action,
     };
 
     out property <FieldsTheme> fields: root.current == ThemeKind.dark ? {
@@ -1600,7 +1534,6 @@ export global Style {
 
     out property <DialogStyle> dialog: {
         error: root.error-notice,
-        close-button: root.primary-button,
         border: Theme.shell.dialog.border,
         background: Theme.shell.dialog.background,
         footer-background: Theme.shell.dialog.footer-background,
@@ -1643,7 +1576,6 @@ export global Style {
         heading: { size: Typography.control.size, weight: FontWeight.extra-bold },
         field: root.image-field,
         syntax: root.image-syntax,
-        copy: root.copy-button,
     };
 
     out property <ImageFieldStyle> image-field: {
@@ -1790,21 +1722,21 @@ export global Style {
         },
         zero: Colors.muted.with-alpha(0.55),
         hover-border: Colors.muted,
-        dial: root.rotation-dial,
+        dial: root.dial,
     };
 
-    out property <RotationDialStyle> rotation-dial: {
+    out property <DialStyle> dial: {
         size: Metrics.control-medium,
         inset: Metrics.space-tight,
         face-size: Metrics.control-medium - 2 * Metrics.space-tight,
         dot: @linear-gradient(180deg, #0879b7, #38b9fa),
         shadow: { color: #00000025, blur: 2px, offset-y: 1px },
-        ring: Theme.inspector.rotation-dial.ring,
-        face: Theme.inspector.rotation-dial.face,
-        ring-border: Theme.inspector.rotation-dial.ring-border,
-        face-border: Theme.inspector.rotation-dial.face-border,
-        dot-border: Theme.inspector.rotation-dial.dot-border,
-        focus-border: Theme.inspector.rotation-dial.focus-border,
+        ring: Theme.inspector.dial.ring,
+        face: Theme.inspector.dial.face,
+        ring-border: Theme.inspector.dial.ring-border,
+        face-border: Theme.inspector.dial.face-border,
+        dot-border: Theme.inspector.dial.dot-border,
+        focus-border: Theme.inspector.dial.focus-border,
     };
 
     out property <ComboMenuStyle> combo-menu: {
@@ -1879,28 +1811,6 @@ export global Style {
         selected: Theme.navigation.palette-row.selected,
         foreground: Theme.navigation.palette-row.foreground,
         selected-foreground: Theme.navigation.palette-row.selected-foreground,
-    };
-
-    out property <ButtonStyle> primary-button: {
-        height: Metrics.control-medium,
-        padding-inline: Metrics.space-regular,
-        gap: Metrics.space-regular,
-        radius: Metrics.radius-medium,
-        border-width: Metrics.border-width,
-        text: Typography.strong-body,
-        disabled-opacity: Metrics.disabled-opacity,
-        appearance: Theme.buttons.primary-button,
-    };
-
-    out property <ButtonStyle> compact-button: {
-        height: Metrics.control-small,
-        padding-inline: Metrics.space-regular,
-        gap: Metrics.space-regular,
-        radius: Metrics.radius-medium,
-        border-width: Metrics.border-width,
-        text: Typography.control,
-        disabled-opacity: Metrics.disabled-opacity,
-        appearance: Theme.buttons.compact-button,
     };
 
     out property <ButtonStyle> welcome-button: {
@@ -2020,18 +1930,6 @@ export global Style {
         image: root.image-canvas,
     };
 
-    out property <ButtonStyle> copy-button: {
-        width: 54px,
-        height: Metrics.control-compact,
-        padding-inline: Metrics.space-regular,
-        gap: Metrics.space-regular,
-        radius: Metrics.radius-small,
-        border-width: Metrics.border-width,
-        text: { size: Typography.control.size, weight: FontWeight.extra-bold },
-        disabled-opacity: Metrics.disabled-opacity,
-        appearance: Theme.buttons.copy-action,
-    };
-
     out property <CornerModeStyle> corner-mode: {
         width: root.field.height,
         height: root.field.height,
@@ -2077,7 +1975,7 @@ export global ViewerStyle {
     out property <color> ink: Colors.foreground;
     out property <color> muted: Colors.muted;
     out property <color> accent: Colors.accent;
-    out property <color> border: root.dark ? Theme.surfaces.raised-border : LightTheme.rotation-dial.ring-border;
+    out property <color> border: root.dark ? Theme.surfaces.raised-border : LightTheme.dial.ring-border;
     out property <brush> pill-rim: root.dark ? Theme.surfaces.recessed-border : @linear-gradient(180deg, #cdd5df, #e7ebf0 45%, #dde3ea);
     out property <brush> pill-face: root.dark ? Theme.surfaces.recessed : @linear-gradient(180deg, #e9edf2, #f0f3f6 30%, #f5f7f9);
     out property <color> pill-hover: Theme.surfaces.hover;
@@ -2087,7 +1985,6 @@ export global ViewerStyle {
     out property <brush> popup: Style.floating-surface.background;
     out property <color> arrow: Theme.surfaces.floating-top;
     out property <brush> field: Theme.surfaces.raised;
-    out property <brush> field-hover: Theme.surfaces.raised-hover;
     out property <color> field-border: Theme.surfaces.raised-border;
     out property <color> action-text: root.dark ? Colors.muted : #556278;
     out property <brush> menu: Style.floating-surface.background;
@@ -2095,10 +1992,10 @@ export global ViewerStyle {
     out property <color> selected-hover: Theme.surfaces.selected-hover;
     out property <color> unavailable: Colors.muted.with-alpha(0.8);
     out property <color> warning: Colors.warning;
-    out property <brush> dial-ring: Style.rotation-dial.ring;
-    out property <brush> dial-face: Style.rotation-dial.face;
+    out property <brush> dial-ring: Style.dial.ring;
+    out property <brush> dial-face: Style.dial.face;
     out property <brush> dial-hover: Theme.surfaces.raised-hover;
-    out property <color> dial-border: Style.rotation-dial.face-border;
+    out property <color> dial-border: Style.dial.face-border;
     out property <color> title-border: Colors.border;
     out property <color> device-row: root.dark ? #ffffff03 : #ffffff65;
     out property <color> error: Colors.danger;
