@@ -292,19 +292,8 @@ internal static unsafe class ValueConverter
     /// <summary>Calls <paramref name="use"/> with the value of <paramref name="handle"/>, which stays valid until it returns.</summary>
     public static T WithHandle<T>(SafeHandle handle, Func<nint, T> use)
     {
-        var added = false;
-        try
-        {
-            handle.DangerousAddRef(ref added);
-            return use(handle.DangerousGetHandle());
-        }
-        finally
-        {
-            if (added)
-            {
-                handle.DangerousRelease();
-            }
-        }
+        using var lease = new HandleLease(handle);
+        return use(handle.DangerousGetHandle());
     }
 
     private const int KindEnum = 8;
@@ -654,6 +643,31 @@ internal static unsafe class ValueConverter
                     NativeMethods.slint_dotnet_value_free(v);
                 }
             }
+        }
+    }
+}
+
+/// <summary>
+/// Keeps a <see cref="SafeHandle"/> valid until it's disposed, and throws <see cref="ObjectDisposedException"/> for a disposed one.
+/// Take it before allocating what a native call takes over, so a disposed handle can't leak that.
+/// </summary>
+internal ref struct HandleLease
+{
+    private readonly SafeHandle _handle;
+    private bool _added;
+
+    public HandleLease(SafeHandle handle)
+    {
+        _handle = handle;
+        handle.DangerousAddRef(ref _added);
+    }
+
+    public void Dispose()
+    {
+        if (_added)
+        {
+            _handle.DangerousRelease();
+            _added = false;
         }
     }
 }

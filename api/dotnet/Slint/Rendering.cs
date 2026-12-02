@@ -52,14 +52,19 @@ public readonly unsafe ref struct GraphicsApi
         _api = api;
     }
 
+    private nint Api => _api != 0
+        ? _api
+        : throw new InvalidOperationException("A GraphicsApi is only valid as the argument of a RenderingNotifier call");
+
     /// <summary>The kind of graphics API.</summary>
-    public GraphicsApiKind Kind => (GraphicsApiKind)NativeMethods.slint_dotnet_graphics_api_kind(_api);
+    /// <exception cref="InvalidOperationException">This isn't the argument of a <see cref="RenderingNotifier"/> call.</exception>
+    public GraphicsApiKind Kind => (GraphicsApiKind)NativeMethods.slint_dotnet_graphics_api_kind(Api);
 
     /// <summary>
     /// The address of the OpenGL function <paramref name="name"/>, such as <c>glDrawArrays</c>, or 0 if there's none.
     /// The address stays valid with the window's context, so load the functions once, in <see cref="RenderingState.RenderingSetup"/>.
     /// </summary>
-    /// <exception cref="InvalidOperationException">Slint doesn't render with OpenGL.</exception>
+    /// <exception cref="InvalidOperationException">Slint doesn't render with OpenGL, or this isn't the argument of a <see cref="RenderingNotifier"/> call.</exception>
     public nint GetProcAddress(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -68,7 +73,7 @@ public readonly unsafe ref struct GraphicsApi
             throw new InvalidOperationException($"Slint renders with {Kind}, not OpenGL; require it with BackendSelector.RequireOpenGL");
         }
         using var str = new PinnedUtf8(name);
-        var address = NativeMethods.slint_dotnet_graphics_api_get_proc_address(_api, str.Str);
+        var address = NativeMethods.slint_dotnet_graphics_api_get_proc_address(Api, str.Str);
         if (address == 0 && NativeError.TakeMessage() is { } message)
         {
             throw new SlintException(message);

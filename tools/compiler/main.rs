@@ -431,6 +431,8 @@ fn main() -> std::io::Result<()> {
         config.unit = false;
     }
     #[cfg(feature = "csharp")]
+    let csharp = matches!(&format, generator::OutputFormat::CSharp(_));
+    #[cfg(feature = "csharp")]
     let unit_config = args
         .csharp_unit
         .is_some()
@@ -496,9 +498,9 @@ fn main() -> std::io::Result<()> {
         #[allow(unused_mut)]
         let mut resources: std::collections::BTreeSet<&std::path::Path> =
             embedded.iter().filter_map(|er| er.path.as_ref()?.as_native_path()).collect();
-        // The unit holds the fonts of every imported document.
+        // The unit, and the source that SlintEmbedFiles embeds, need the fonts of every imported document.
         #[cfg(feature = "csharp")]
-        if args.csharp_unit.is_some() {
+        if csharp {
             resources.extend(
                 loader.all_documents().flat_map(|d| {
                     d.custom_fonts.iter().filter_map(|(font, _)| font.as_native_path())

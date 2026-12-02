@@ -52,6 +52,36 @@ public sealed class LifetimeTests
     });
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference SetCallbacksAfterDispose(ComponentInstance app, Timer timer)
+    {
+        var calls = new List<int>();
+        Action<object?[]> handler = _ => calls.Add(1);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => app.SetCallback("clicked", handler));
+        Assert.ThrowsExactly<ObjectDisposedException>(() => app.WatchProperty("names", () => calls.Add(2)));
+        Assert.ThrowsExactly<ObjectDisposedException>(() => timer.Start(TimerMode.SingleShot, TimeSpan.Zero, () => calls.Add(3)));
+        return new WeakReference(calls);
+    }
+
+    [TestMethod]
+    public void DisposedObjectsKeepNoHandlers() => SlintThread.Run(() =>
+    {
+        var app = ModelTests.Create(Source);
+        var timer = new Timer();
+        app.Dispose();
+        timer.Dispose();
+        var calls = SetCallbacksAfterDispose(app, timer);
+        Collect();
+        Assert.IsFalse(calls.IsAlive);
+    });
+
+    [TestMethod]
+    public void ADefaultGraphicsApiThrows()
+    {
+        Assert.ThrowsExactly<InvalidOperationException>(() => default(GraphicsApi).Kind);
+        Assert.ThrowsExactly<InvalidOperationException>(() => default(GraphicsApi).GetProcAddress("glDrawArrays"));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference CreateAndForget() => CreateWithCallback().Item2;
 
     [TestMethod]

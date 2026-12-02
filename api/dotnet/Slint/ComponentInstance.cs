@@ -125,6 +125,7 @@ public sealed unsafe class ComponentInstance : IDisposable
     public void SetCallback(string name, Func<object?[], object?> handler)
     {
         using var nameStr = new PinnedUtf8(name);
+        using var lease = new HandleLease(_handle);
         // The native side owns the handle from here, also on failure.
         var userData = GCHandle.ToIntPtr(GCHandle.Alloc(handler));
         NativeError.Check(NativeMethods.slint_dotnet_component_instance_set_callback(
@@ -144,6 +145,7 @@ public sealed unsafe class ComponentInstance : IDisposable
     {
         using var globalStr = new PinnedUtf8(global);
         using var nameStr = new PinnedUtf8(name);
+        using var lease = new HandleLease(_handle);
         var userData = GCHandle.ToIntPtr(GCHandle.Alloc(handler));
         NativeError.Check(NativeMethods.slint_dotnet_component_instance_set_global_callback(
             _handle, globalStr.Str, nameStr.Str, &CallbackTrampoline.Invoke, userData, &CallbackTrampoline.Release));
@@ -172,6 +174,7 @@ public sealed unsafe class ComponentInstance : IDisposable
         ArgumentNullException.ThrowIfNull(changed);
         using var globalStr = new PinnedUtf8(global);
         using var nameStr = new PinnedUtf8(name);
+        using var lease = new HandleLease(_handle);
         var tracker = NativeMethods.slint_dotnet_property_tracker_new(
             _handle, globalStr.Str, nameStr.Str, &ActionTrampoline.Invoke, ActionTrampoline.Alloc(changed), &ActionTrampoline.Release);
         NativeError.Check(tracker);

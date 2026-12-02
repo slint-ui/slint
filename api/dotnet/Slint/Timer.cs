@@ -31,7 +31,9 @@ public sealed unsafe class Timer : IDisposable
     }
 
     /// <summary>Starts the timer, replacing the action and interval of a running one.</summary>
-    public void Start(TimerMode mode, TimeSpan interval, Action action) =>
+    public void Start(TimerMode mode, TimeSpan interval, Action action)
+    {
+        using var lease = new HandleLease(_handle);
         NativeError.Check(NativeMethods.slint_dotnet_timer_start(
             _handle,
             mode == TimerMode.Repeated,
@@ -39,6 +41,7 @@ public sealed unsafe class Timer : IDisposable
             &ActionTrampoline.Invoke,
             ActionTrampoline.Alloc(action),
             &ActionTrampoline.Release));
+    }
 
     /// <summary>Calls <paramref name="action"/> once after <paramref name="interval"/>, without a timer object.</summary>
     public static void SingleShot(TimeSpan interval, Action action) =>

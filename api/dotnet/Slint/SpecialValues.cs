@@ -155,6 +155,7 @@ public sealed class DataTransfer : NativeValue
         set
         {
             ArgumentNullException.ThrowIfNull(value);
+            using var lease = new HandleLease(Handle);
             NativeError.Check(NativeMethods.slint_dotnet_data_transfer_set_user_data(
                 Handle, GCHandle.ToIntPtr(GCHandle.Alloc(value)), &ActionTrampoline.Release));
         }
