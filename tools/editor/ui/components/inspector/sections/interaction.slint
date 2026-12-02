@@ -3,125 +3,41 @@
 
 import { Properties } from "../../../properties.slint";
 
-import { InspectorPropertyRow, InspectorSection, InspectorSwitch } from "../index.slint";
+import { InspectorBooleanPropertyRow, InspectorSection } from "../index.slint";
 import { InspectorContext } from "context.slint";
 
 export component InspectorInteractionSection inherits InspectorSection {
-    private property <bool> value: Properties.editor-property-value-data("enabled").value-bool;
-    private property <bool> read-only: Properties.editor-property-value-data("read-only").value-bool;
-
-    private property <bool> checkable: InspectorContext.is-checkable();
-    private property <bool> mouse-drag-pan: Properties.editor-property-value-data("mouse-drag-pan-enabled").value-bool;
-    private property <bool> focus-on-click: Properties.editor-property-value-data("focus-on-click").value-bool;
-    private property <bool> focus-on-tab-navigation: Properties.editor-property-value-data("focus-on-tab-navigation").value-bool;
+    private property <bool> enabled: Properties.editor-property-value-data("enabled").value-bool;
 
     title: @tr("Interaction");
 
-    if InspectorContext.has-enabled-selection(): InspectorPropertyRow {
-        private property <bool> value: root.value;
-        changed value => { toggle.checked = self.value; }
-
+    if InspectorContext.has-enabled-selection(): InspectorBooleanPropertyRow {
         label: @tr("Enabled");
-
-        toggle := InspectorSwitch {
-            accessible-label: @tr("Enabled");
-            checked: root.value;
-            toggled => {
-                self.focus();
-                let requested = self.checked;
-                self.checked = root.value;
-                InspectorContext.commit-boolean("enabled", requested);
-            }
-        }
+        property-name: "enabled";
     }
 
-    if InspectorContext.is-read-only-selection(): InspectorPropertyRow {
-        private property <bool> value: root.read-only;
-        changed value => { read-only-toggle.checked = self.value; }
-
+    if InspectorContext.is-read-only-selection(): InspectorBooleanPropertyRow {
         label: @tr("Read-only");
-
-        read-only-toggle := InspectorSwitch {
-            accessible-label: @tr("Read-only");
-            checked: root.read-only;
-            toggled => {
-                self.focus();
-                let requested = self.checked;
-                self.checked = root.read-only;
-                InspectorContext.commit-boolean("read-only", requested);
-            }
-        }
+        property-name: "read-only";
     }
 
-    if InspectorContext.is-button-selection(): InspectorPropertyRow {
-        private property <bool> value: root.checkable;
-        changed value => { checkable-toggle.checked = self.value; }
-
+    if InspectorContext.is-button-selection(): InspectorBooleanPropertyRow {
         label: @tr("Checkable");
-
-        checkable-toggle := InspectorSwitch {
-            accessible-label: @tr("Checkable");
-            checked: root.checkable;
-            toggled => {
-                self.focus();
-                let requested = self.checked;
-                self.checked = root.checkable;
-                InspectorContext.commit-boolean("checkable", requested);
-            }
-        }
+        property-name: "checkable";
     }
 
-    if InspectorContext.has-mouse-drag-pan-selection(): InspectorPropertyRow {
-        private property <bool> value: root.mouse-drag-pan;
-        changed value => { mouse-drag-pan-toggle.checked = self.value; }
-
+    if InspectorContext.has-mouse-drag-pan-selection(): InspectorBooleanPropertyRow {
         label: @tr("Mouse Drag Pan");
-
-        mouse-drag-pan-toggle := InspectorSwitch {
-            accessible-label: @tr("Mouse Drag Pan");
-            checked: root.mouse-drag-pan;
-            toggled => {
-                self.focus();
-                let requested = self.checked;
-                self.checked = root.mouse-drag-pan;
-                InspectorContext.commit-boolean("mouse-drag-pan-enabled", requested);
-            }
-        }
+        property-name: "mouse-drag-pan-enabled";
     }
 
-    if root.value && InspectorContext.has-focus-on-click-selection(): InspectorPropertyRow {
-        private property <bool> value: root.focus-on-click;
-        changed value => { focus-on-click-toggle.checked = self.value; }
-
+    if root.enabled && InspectorContext.has-focus-on-click-selection(): InspectorBooleanPropertyRow {
         label: @tr("Focus on Click");
-
-        focus-on-click-toggle := InspectorSwitch {
-            accessible-label: @tr("Focus on Click");
-            checked: root.focus-on-click;
-            toggled => {
-                self.focus();
-                let requested = self.checked;
-                self.checked = root.focus-on-click;
-                InspectorContext.commit-boolean("focus-on-click", requested);
-            }
-        }
+        property-name: "focus-on-click";
     }
 
-    if root.value && InspectorContext.has-focus-on-tab-navigation-selection(): InspectorPropertyRow {
-        private property <bool> value: root.focus-on-tab-navigation;
-        changed value => { focus-on-tab-navigation-toggle.checked = self.value; }
-
+    if root.enabled && InspectorContext.has-focus-on-tab-navigation-selection(): InspectorBooleanPropertyRow {
         label: @tr("Focus on Tab Navigation");
-
-        focus-on-tab-navigation-toggle := InspectorSwitch {
-            accessible-label: @tr("Focus on Tab Navigation");
-            checked: root.focus-on-tab-navigation;
-            toggled => {
-                self.focus();
-                let requested = self.checked;
-                self.checked = root.focus-on-tab-navigation;
-                InspectorContext.commit-boolean("focus-on-tab-navigation", requested);
-            }
-        }
+        property-name: "focus-on-tab-navigation";
     }
 }

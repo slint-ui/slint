@@ -216,7 +216,9 @@ fn select_backend(headless: bool) -> std::result::Result<(), slint::PlatformErro
     #[cfg(target_os = "macos")]
     let selector =
         selector.with_winit_window_attributes_hook(preview::macos_titlebar::apply_unified_titlebar);
-    selector.select()
+    selector.select()?;
+    // Wayland compositors look up the window icon through the desktop file named after the app id.
+    slint::set_xdg_app_id("dev.slint.VisualEditor")
 }
 
 fn start_editor_session(
@@ -628,7 +630,8 @@ async fn handle_preview_message(
         | PairingAccepted
         | PairingRejected { .. }
         | Exited
-        | Debugger { .. } => {
+        | Debugger { .. }
+        | DebuggerNotification(_) => {
             tracing::debug!("Ignoring message from preview: {message:?}");
         }
         SendWorkspaceEdit { label, edit } => {
@@ -1367,7 +1370,7 @@ mod tests {
         let missing_root = old_project.path().join("missing");
         let project = Project {
             root: missing_root.clone(),
-            selected_canvas_preset: 0,
+            selected_display_id: Default::default(),
             preview: PreviewComponent {
                 url: Url::from_file_path(missing_root.join("main.slint")).unwrap(),
                 component: Some("Missing".into()),

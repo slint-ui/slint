@@ -61,9 +61,9 @@ component ColorSlider inherits Rectangle {
         width: root.thumb-size.width;
         height: root.thumb-size.height;
         border-radius: min(self.width, self.height) / 2;
-        background: root.vertical ? transparent : Style.rotation-dial.ring;
+        background: root.vertical ? transparent : Style.dial.ring;
         border-width: root.vertical ? Metrics.focus-width : Metrics.border-width;
-        border-color: root.vertical ? root.style.thumb-border : Style.rotation-dial.ring-border;
+        border-color: root.vertical ? root.style.thumb-border : Style.dial.ring-border;
         drop-shadow-color: root.thumb-shadow;
         drop-shadow-blur: root.style.shadow.blur;
         if !root.vertical: Rectangle {
@@ -71,11 +71,11 @@ component ColorSlider inherits Rectangle {
             width: parent.width - 2 * Metrics.border-width;
             height: parent.height - 2 * Metrics.border-width;
             border-radius: parent.border-radius - Metrics.border-width;
-            background: Style.rotation-dial.face;
+            background: Style.dial.face;
             Rectangle {
                 width: Metrics.space-small; height: Metrics.space-small;
                 border-radius: Metrics.space-tight;
-                background: Style.rotation-dial.dot;
+                background: Style.dial.dot;
             }
         }
     }

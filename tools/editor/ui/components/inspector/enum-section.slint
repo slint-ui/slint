@@ -1,0 +1,35 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Properties } from "../../properties.slint";
+import { Style } from "../../style.slint";
+import { InspectorComboBox } from "combo-box.slint";
+import { InspectorComboOption } from "control-data.slint";
+import { InspectorEnumOptions } from "enum-options.slint";
+import { InspectorSection } from "section.slint";
+import { InspectorContext } from "sections/context.slint";
+
+export component InspectorEnumSection inherits InspectorSection {
+    in property <string> property-name;
+    in property <string> fallback;
+    in property <[InspectorComboOption]> options;
+    in property <string> accessible-name: root.title;
+
+    VerticalLayout {
+        padding-left: Style.inspector-layout.padding;
+
+        InspectorComboBox {
+            commit-key: InspectorContext.inspector-key;
+            accessible-name: root.accessible-name;
+            selected-index: InspectorEnumOptions.option-index(root.property-name, root.fallback, root.options);
+            value: root.options[self.selected-index >= 0
+                ? self.selected-index
+                : Properties.combo-option-index(root.fallback, root.options)].label;
+            options: root.options;
+            wide: true;
+            accepted(value) => {
+                return value != "" && InspectorContext.commit-enum(root.property-name, value);
+            }
+        }
+    }
+}

@@ -1,8 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { CheckBox } from "../../../tools/editor/controls/src/basic.slint";
-import { CheckBoxBase } from "../../../tools/editor/controls/src/headless.slint";
+import { CheckBoxBase } from "../../../tools/headless/headless.slint";
 import { CheckBoxInterface } from "std-widget-interfaces.slint";
 
 component CheckBoxHost {
@@ -43,9 +42,9 @@ export component TestCase inherits Window {
     public function focus-basic() { basic.focus(); }
     public function focus-other() { other.focus(); }
     public function activate-basic() { basic.activate(); }
-    public function activate-contracts() { headless-choice.activate(); styled-choice.activate(); }
+    public function activate-contracts() { headless-choice.activate(); }
 
-    basic := CheckBox {
+    basic := CustomCheckBox {
         x: 20px;
         y: 20px;
         width: 180px;
@@ -57,7 +56,7 @@ export component TestCase inherits Window {
         }
     }
 
-    disabled := CheckBox {
+    disabled := CustomCheckBox {
         x: 20px;
         y: 80px;
         width: 180px;
@@ -93,17 +92,6 @@ export component TestCase inherits Window {
             width: 100%;
             height: 100%;
             text: "Headless contract";
-        }
-        toggled => { root.contract-toggles += 1; }
-    }
-
-    styled-host := CheckBoxHost {
-        x: 220px;
-        y: 80px;
-        width: 180px;
-        height: 40px;
-        choice << styled-choice := CheckBox {
-            text: "Styled contract";
         }
         toggled => { root.contract-toggles += 1; }
     }
@@ -224,11 +212,9 @@ assert_eq!(disabled.accessible_checked(), Some(true));
 click(&find("Custom checkbox"));
 assert_eq!(instance.get_custom_toggles(), 1);
 click(&find("Headless contract"));
-click(&find("Styled contract"));
-assert_eq!(instance.get_contract_toggles(), 2);
+assert_eq!(instance.get_contract_toggles(), 1);
 instance.invoke_activate_contracts();
-assert_eq!(instance.get_contract_toggles(), 4);
+assert_eq!(instance.get_contract_toggles(), 2);
 assert_eq!(find("Headless contract").accessible_checked(), Some(false));
-assert_eq!(find("Styled contract").accessible_checked(), Some(false));
 ```
 */
