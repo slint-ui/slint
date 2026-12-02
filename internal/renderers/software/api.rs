@@ -12,7 +12,8 @@ pub use crate::target_pixel::{
 };
 #[cfg(feature = "experimental")]
 pub use crate::target_pixel_buffer::{
-    DrawRectangleArgs, DrawTextureArgs, TargetPixelBuffer, TexturePixelFormat,
+    DrawPathArgs, DrawRectangleArgs, DrawTextureArgs, PathElement, PathElementKind,
+    TargetPixelBuffer, TexturePixelFormat,
 };
 pub use i_slint_core::partial_renderer::RepaintBufferType;
 
