@@ -77,6 +77,17 @@ pub fn setup(
         }
     });
 
+    project.on_delete_file(|path| {
+        if let Ok(uri) = Url::from_file_path(path.as_str())
+            && let Err(error) =
+                super::super::send_file_edit(lsp_types::ResourceOp::Delete(lsp_types::DeleteFile {
+                    uri,
+                    options: None,
+                }))
+        {
+            tracing::warn!("Failed to send file deletion: {error}");
+        }
+    });
     let controller_for_rename = controller.clone();
     api.on_file_tree_rename(move |path, name| {
         let path = Path::new(path.as_str());
