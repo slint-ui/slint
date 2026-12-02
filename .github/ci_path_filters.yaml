@@ -141,10 +141,17 @@ slint_preview_view:
 
 material_components:
  - '.github/workflows/material.yaml'
+ - '.github/workflows/material_gallery.yaml'
+ - '.github/workflows/material_wasm_gallery.yaml'
+ - '.github/actions/install-linux-dependencies/**'
+ - '.github/actions/apt-get-retry.sh'
+ - '.github/actions/network-retries.sh'
  - 'ui-libraries/material/**'
  - 'docs/common/**'
- - *js_config
- - *ci_config
+ - 'docs/slint-doc-generator/**'
+ - 'package.json'
+ - 'pnpm-workspace.yaml'
+ - '.npmrc'
 
 api_cpp:
  - 'api/cpp/**'
