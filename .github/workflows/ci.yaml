@@ -562,7 +562,6 @@ jobs:
                   cargo test --locked -p slint-sc
 
     docs:
-        # Full CI on master seeds the same Rust caches as the PR docs jobs.
         if: >-
             (inputs.full && github.ref == 'refs/heads/master') ||
             (!inputs.full && (contains(fromJSON(inputs.changes), 'docs_build') || contains(fromJSON(inputs.changes), 'slint_sc')))
