@@ -451,7 +451,9 @@ impl raw_window_handle_06::HasDisplayHandle for WindowHandle {
 pub enum WindowModality<'a> {
     /// The window is modal to the application.
     /// The user will be unable to interact with the application while the window is open.
-    Application,
+    /// The optional window  can be used to specify the parent otherwise it might happen
+    /// that the window appears behind the parent
+    Application(Option<&'a Window>),
     /// The window is modal to the specified parent window.
     /// The user will be unable to interact with the parent window while the window is open.
     Window(&'a Window),

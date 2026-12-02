@@ -5069,7 +5069,7 @@ fn compile_builtin_function_call(
                     let modality = compile_expression(modality, ctx);
                     quote! {
                         let modality = match #modality {
-                            sp::DialogModality::ApplicationModal => slint::WindowModality::Application,
+                            sp::DialogModality::ApplicationModal => slint::WindowModality::Application(Some(parent_window_adapter.window())),
                             _ => slint::WindowModality::Window(parent_window_adapter.window()),
                         };
                         // Not every backend supports modal windows: still show the dialog then.

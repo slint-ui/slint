@@ -2,19 +2,21 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 use crate::Property;
-use crate::api::PlatformError;
+use crate::api::{PlatformError, WindowModality};
 use crate::graphics::Color;
 use crate::input::InternalKeyboardModifierState;
 use crate::item_tree::{ItemRc, ItemTreeRc};
 use crate::items::ColorScheme;
 use crate::lengths::LogicalLength;
 use crate::platform::{EventLoopProxy, Platform, WindowAdapter, WindowEvent};
+use crate::window::WindowAdapterRc;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::cell::Cell;
 use core::cell::RefCell;
 use pin_weak::rc::PinWeak;
+use std::println;
 
 /// Type alias for the closure type installed via [`set_window_event_hook`].
 /// Exposed so callers (notably tests) can save and restore a previously-installed hook.
@@ -36,7 +38,7 @@ pub enum MotionPreference {
     Reduced,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub enum Modality {
     /// The window is modal so only the parent is disabled
     Window(alloc::rc::Weak<dyn WindowAdapter>),
@@ -45,14 +47,6 @@ pub enum Modality {
 }
 
 impl Modality {
-    pub fn new_window(wa: alloc::rc::Weak<dyn WindowAdapter>) -> Self {
-        Self::Window(wa)
-    }
-
-    pub fn new_application(wa: alloc::rc::Weak<dyn WindowAdapter>) -> Self {
-        Self::Application(wa)
-    }
-
     pub fn window_adapter(&self) -> &alloc::rc::Weak<dyn WindowAdapter> {
         match self {
             Modality::Window(wa) => wa,
@@ -64,6 +58,13 @@ impl Modality {
         match self {
             Modality::Window(wa) => wa.strong_count(),
             Modality::Application(wa) => wa.strong_count(),
+        }
+    }
+
+    pub fn from(modality: WindowModality, adapter: &WindowAdapterRc) -> Self {
+        match modality {
+            WindowModality::Window(_) => Self::Window(Rc::downgrade(adapter)),
+            WindowModality::Application(_) => Self::Application(Rc::downgrade(adapter)),
         }
     }
 }
@@ -132,13 +133,19 @@ impl PlatformContext {
     }
 
     pub(crate) fn push_modal_window(&self, modal: Modality) {
+        println!("Push modal window: {modal:?}");
         self.modal_windows.borrow_mut().push(modal);
     }
 
     pub(crate) fn remove_modal_window(&self, window: &Rc<dyn WindowAdapter>) {
         let window = Rc::downgrade(window);
         self.modal_windows.borrow_mut().retain(|w| {
-            w.strong_count() > 0 && !alloc::rc::Weak::ptr_eq(&w.window_adapter(), &window)
+            let res =
+                w.strong_count() > 0 && !alloc::rc::Weak::ptr_eq(&w.window_adapter(), &window);
+            if !res {
+                println!("Remove modal window: {w:?}");
+            }
+            res
         });
     }
 
