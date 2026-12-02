@@ -3,7 +3,7 @@
 
 import { Icons } from "../icons/index.slint";
 import { Style, Metrics, Typography, Colors, Theme, DialogStyle } from "../style.slint";
-import { Button } from "../../controls/src/basic.slint";
+import { Button } from "index.slint";
 import { ErrorNotice } from "error-notice.slint";
 import { FloatingSurface } from "floating-surface.slint";
 
@@ -85,36 +85,6 @@ export component NewFileErrorPopup inherits PopupWindow {
 
                     Button {
                         text: @tr("Close");
-                        height: Style.compact-button.height;
-                        horizontal-padding: Style.compact-button.padding-inline;
-                        vertical-padding: 0px;
-                        border-radius: Style.compact-button.radius;
-                        border-width: Style.compact-button.border-width;
-                        font-size: Style.compact-button.text.size;
-                        font-weight: Style.compact-button.text.weight;
-                        style: {
-                            rest: {
-                                background-color: Style.compact-button.appearance.normal.background,
-                                foreground-color: Style.compact-button.appearance.normal.foreground,
-                                border-color: Style.compact-button.appearance.normal.border,
-                            },
-                            hover: {
-                                background-color: Style.compact-button.appearance.hover.background,
-                                foreground-color: Style.compact-button.appearance.hover.foreground,
-                                border-color: Style.compact-button.appearance.hover.border,
-                            },
-                            pressed: {
-                                background-color: Style.compact-button.appearance.pressed.background,
-                                foreground-color: Style.compact-button.appearance.pressed.foreground,
-                                border-color: Style.compact-button.appearance.pressed.border,
-                            },
-                            disabled: {
-                                background-color: Style.compact-button.appearance.disabled.background,
-                                foreground-color: Style.compact-button.appearance.disabled.foreground,
-                                border-color: Style.compact-button.appearance.disabled.border,
-                            },
-                            focus-color: Style.compact-button.appearance.focus-border,
-                        };
                         clicked => {
                             root.close();
                             root.dismissed();
