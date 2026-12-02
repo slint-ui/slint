@@ -41,6 +41,7 @@ use std::path::Path;
 use std::pin::Pin;
 use std::rc::Rc;
 
+mod displays;
 mod drop_location;
 mod element_catalog;
 mod element_selection;
@@ -112,7 +113,8 @@ pub fn initialize(
     editor_ui.on_inspector_pane_reset(reset_pane(PaneSize::InspectorWidth));
     editor_ui.on_elements_pane_reset(reset_pane(PaneSize::ElementsHeight));
     editor_ui.on_outline_pane_reset(reset_pane(PaneSize::OutlineHeight));
-    project_file::setup(editor_ui);
+    displays::setup(editor_ui);
+    displays::load_settings();
 
     to_lsp
         .send_telemetry(&mut [(
@@ -336,6 +338,8 @@ pub struct PreviewState {
     /// The most recent settings synced with the editor, used to suppress
     /// redundant updates when the UI re-reports settings we just applied.
     settings: VisualEditorSettings,
+    /// Keep the requested row while the picker shows a fallback until project contents arrive.
+    requested_display: ui::DisplayId,
     current_previewed_component: Option<PreviewComponent>,
     current_project_root: Option<Url>,
     project_generation: u64,
@@ -569,7 +573,7 @@ pub fn set_user_settings(name: String, contents: String) {
             }
             preview_state.settings = settings;
         });
-        project_file::reload_settings();
+        displays::load_settings();
     }
 }
 
@@ -644,16 +648,10 @@ fn record_current_project() {
     }
     let Some(component_name) = component.component else { return };
     let Ok(url) = Url::from_file_path(path) else { return };
-    let selected_canvas_preset = PREVIEW_STATE.with_borrow(|state| {
-        state
-            .editor_ui
-            .as_ref()
-            .map_or(0, |editor| editor.global::<ui::Project>().get_selected_canvas_preset())
-    });
     let project = Project {
         root,
         preview: PreviewComponent { url, component: Some(component_name) },
-        selected_canvas_preset,
+        selected_display_id: PREVIEW_STATE.with_borrow(|state| state.requested_display),
     };
     let update = PREVIEW_STATE.with_borrow_mut(|preview_state| {
         if !preview_state.settings.add_recent_project(project) {
@@ -2036,7 +2034,6 @@ enum CompilationResult {
 
 pub(super) fn workspace_edit_finished(edit: lsp_types::WorkspaceEdit, applied: bool) {
     let _ = slint::invoke_from_event_loop(move || {
-        project_file::workspace_edit_finished(&edit, applied);
         if !inline_text_edit::workspace_edit_finished(&edit, applied) && !applied {
             PREVIEW_STATE.with_borrow_mut(|state| state.workspace_edit_sent = false);
         }
@@ -2705,7 +2702,9 @@ fn set_preview_factory(
     callback: Box<dyn Fn(ComponentInstance)>,
     behavior: LoadBehavior,
 ) {
-    i_slint_core::window::WindowInner::from_pub(editor_ui.window()).close_all_popups();
+    if behavior != LoadBehavior::Reload || !editor_ui.global::<ui::Displays>().get_picker_open() {
+        i_slint_core::window::WindowInner::from_pub(editor_ui.window()).close_all_popups();
+    }
 
     let _ = i_slint_core::window::WindowInner::from_pub(editor_ui.window())
         .context()
@@ -3935,15 +3934,15 @@ mod tests {
         let source_file = PREVIEW_STATE.with_borrow(|state| {
             workspace_edit_source_file(&document_cache, &state.source_code, &url).unwrap()
         });
-        let edit = project_file::update_canvas_presets_edit(
+        let edit = project_file::update_displays_edit(
             &source_file,
             Some(1),
-            &[project_file::CanvasPreset { width: 720, height: 1280 }],
+            &[ui::Display { width: 720, height: 1280, name: "Tablet".into(), rotatable: true }],
             document_cache.format,
         )
         .unwrap();
-        assert!(send_workspace_edit("Canvas presets".into(), edit.clone(), true));
-        assert!(!send_workspace_edit("Successive presets".into(), edit.clone(), true));
+        assert!(send_workspace_edit("Displays".into(), edit.clone(), true));
+        assert!(!send_workspace_edit("Successive displays".into(), edit.clone(), true));
         let result =
             text_edit::apply_workspace_edit_with_source(&edit, document_cache.format, |_| {
                 Some(source_file.clone())
