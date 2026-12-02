@@ -18,7 +18,6 @@ path = "main.rs"
 name = "test-driver-dotnet"
 
 [dependencies]
-spin_on = { workspace = true }
 
 [dev-dependencies]
 test_driver_lib = { path = "../driverlib" }

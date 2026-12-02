@@ -95,7 +95,7 @@ fn generate(
         config.default_translation_context = i_slint_compiler::DefaultTranslationContext::None;
     }
     let unit_config = config.clone();
-    let (doc, diag, loader) = spin_on::spin_on(compile_source(
+    let (doc, diag, loader) = i_slint_compiler::poll_ready(compile_source(
         &source_path::SourcePath::new(path),
         source.clone(),
         BuildDiagnostics::default(),
@@ -104,7 +104,7 @@ fn generate(
     if diag.has_errors() {
         return Err(diag.to_string_vec().join("\n"));
     }
-    let (unit_diag, unit) = spin_on::spin_on(csharp::unit::compile(
+    let (unit_diag, unit) = i_slint_compiler::poll_ready(csharp::unit::compile(
         &source_path::SourcePath::new(path),
         source.clone(),
         unit_config,

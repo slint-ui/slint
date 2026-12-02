@@ -467,7 +467,7 @@ fn main() -> std::io::Result<()> {
         let bytes = match (unit_config, main_file) {
             (Some(config), Some((path, source))) => {
                 let (unit_diag, bytes) =
-                    spin_on::spin_on(generator::csharp::unit::compile(&path, source, config));
+                    i_slint_compiler::poll_ready(generator::csharp::unit::compile(&path, source, config));
                 if unit_diag.has_errors() {
                     unit_diag.print_styled_if_terminal();
                     std::process::exit(-1);

@@ -162,8 +162,12 @@ pub unsafe extern "C" fn slint_dotnet_property_tracker_new(
                 None => i.get_property(&name),
             })
             .map_err(|e| e.to_string())?;
+        // The .NET components only use the context of the Slint thread.
+        let context = i_slint_core::SlintContext::current()
+            .ok_or_else(|| String::from("Slint isn't initialized on this thread"))?;
         let tracker = ChangeTracker::default();
         tracker.init(
+            context.change_handler_queue(),
             (tracked, global, name),
             |(tracked, global, name)| tracked.read(global.as_deref(), name),
             move |_, _| action.call(),

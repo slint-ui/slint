@@ -189,7 +189,7 @@ pub unsafe extern "C" fn slint_dotnet_compiler_build_from_path(
 ) -> *mut CompilationResult {
     guard(std::ptr::null_mut(), || {
         let path = unsafe { path.as_str() }?;
-        Ok(into_raw(spin_on::spin_on(compiler.build_from_path(path)).into()))
+        Ok(into_raw(i_slint_compiler::poll_ready(compiler.build_from_path(path)).into()))
     })
 }
 
@@ -202,7 +202,8 @@ pub unsafe extern "C" fn slint_dotnet_compiler_build_from_source(
     guard(std::ptr::null_mut(), || {
         let (source, path) = unsafe { (source.as_str()?, path.as_str()?) };
         Ok(into_raw(
-            spin_on::spin_on(compiler.build_from_source(source.into(), path.into())).into(),
+            i_slint_compiler::poll_ready(compiler.build_from_source(source.into(), path.into()))
+                .into(),
         ))
     })
 }
