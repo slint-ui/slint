@@ -198,6 +198,7 @@ test("serves the view with the interpreter of the plugin's release on the releas
             "icon.svg",
             "slint-preview/server.mjs",
             "slint-preview/checker.mjs",
+            "slint-preview/system-color-scheme.mjs",
             "slint-preview/view.html.in",
             "slint-preview/assets",
         ]) {

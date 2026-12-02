@@ -8,11 +8,15 @@ import { Diagnostics } from "../diagnostics.slint";
 import { EdgeDivider, HorizontalResizeDivider } from "index.slint";
 import { OutlinePane } from "outline-pane.slint";
 import {
-    InspectorAppearanceSection, InspectorBorderSection, InspectorCheckedSection, InspectorColorizeIconSection, InspectorContext, InspectorCurrentIndexSection,
-    InspectorEffectsSection, InspectorGeometrySection, InspectorImageSection, InspectorInputTypeSection, InspectorInteractionSection,
-    InspectorLayoutAlignmentSection, InspectorLayoutSection, InspectorMouseCursorSection,
-    InspectorOrientationSection, InspectorPlaceholderSection, InspectorPrimarySection, InspectorProgressSection, InspectorRangeSection, InspectorScrollBarPolicySection,
-    InspectorStandardButtonKindSection, InspectorTextAlignmentSection, InspectorTextContentSection, InspectorTextOverflowSection, InspectorTextWrapSection, InspectorTitleSection,
+    InspectorAppearanceFields, InspectorBooleanPropertyRow, InspectorCodeField,
+    InspectorEnumOptions, InspectorEnumSection, InspectorNumericPropertyRow, InspectorSection,
+} from "inspector/index.slint";
+import {
+    InspectorBorderSection, InspectorContext,
+    InspectorEffectsSection, InspectorGeometrySection, InspectorImageSection, InspectorInteractionSection,
+    InspectorLayoutAlignmentSection, InspectorLayoutSection,
+    InspectorProgressSection, InspectorRangeSection, InspectorScrollBarPolicySection,
+    InspectorTextAlignmentSection, InspectorTextContentSection, InspectorTextWrapSection, InspectorTitleSection,
     InspectorTypographySection,
 } from "inspector/sections/index.slint";
 import { EditorScrollView } from "editor-scroll-view.slint";
@@ -89,25 +93,77 @@ export component InspectorPane inherits Rectangle {
 
                 if InspectorContext.has-text-property-selection(): InspectorTextContentSection { history-key(event) => { return root.history-key(event); } }
 
-                if ((InspectorContext.is-root-selection() && !InspectorContext.is-title-selection()) || InspectorContext.is-rectangle-selection()): InspectorAppearanceSection {
-                    pane-width: root.width;
+                if ((InspectorContext.is-root-selection() && !InspectorContext.is-title-selection()) || InspectorContext.is-rectangle-selection()): InspectorSection {
+                    title: @tr("InspectorAppearanceSection" => "APPEARANCE");
+                    use-shared-title: true;
+
+                    InspectorAppearanceFields {
+                        pane-width: root.width;
+                    }
                 }
 
                 if InspectorContext.is-interaction-selection(): InspectorInteractionSection { }
 
-                if InspectorContext.is-checked-selection(): InspectorCheckedSection { }
+                if InspectorContext.is-checked-selection(): InspectorSection {
+                    title: @tr("InspectorCheckedSection" => "State");
 
-                if InspectorContext.has-current-index-selection(): InspectorCurrentIndexSection { }
+                    InspectorBooleanPropertyRow {
+                        label: @tr("InspectorCheckedSection" => "Checked");
+                        property-name: "checked";
+                    }
+                }
 
-                if InspectorContext.is-touch-area-selection(): InspectorMouseCursorSection { }
+                if InspectorContext.has-current-index-selection(): InspectorSection {
+                    title: @tr("InspectorCurrentIndexSection" => "Selection");
 
-                if InspectorContext.is-primary-selection(): InspectorPrimarySection { }
+                    InspectorNumericPropertyRow {
+                        label: @tr("InspectorCurrentIndexSection" => "Current Index");
+                        accessible-name: @tr("InspectorCurrentIndexSection" => "Current index");
+                        property-name: "current-index";
+                        fallback: "-1";
+                    }
+                }
 
-                if InspectorContext.is-button-selection(): InspectorColorizeIconSection { }
+                if InspectorContext.is-touch-area-selection(): InspectorEnumSection {
+                    title: @tr("InspectorMouseCursorSection" => "Mouse Cursor");
+                    property-name: "mouse-cursor";
+                    fallback: "default";
+                    options: InspectorEnumOptions.mouse-cursor-options;
+                }
 
-                if InspectorContext.is-lineedit-selection(): InspectorInputTypeSection { }
+                if InspectorContext.is-primary-selection(): InspectorSection {
+                    title: @tr("InspectorPrimarySection" => "Emphasis");
 
-                if InspectorContext.is-standard-button-selection(): InspectorStandardButtonKindSection { }
+                    InspectorBooleanPropertyRow {
+                        label: @tr("InspectorPrimarySection" => "Primary");
+                        property-name: "primary";
+                    }
+                }
+
+                if InspectorContext.is-button-selection(): InspectorSection {
+                    title: @tr("InspectorColorizeIconSection" => "Icon");
+
+                    InspectorBooleanPropertyRow {
+                        label: @tr("InspectorColorizeIconSection" => "Colorize Icon");
+                        property-name: "colorize-icon";
+                        commit(requested) => { InspectorContext.commit-code(self.property-name, requested ? "true" : "false"); }
+                    }
+                }
+
+                if InspectorContext.is-lineedit-selection(): InspectorEnumSection {
+                    title: @tr("InspectorInputTypeSection" => "Input Type");
+                    property-name: "input-type";
+                    fallback: "text";
+                    options: InspectorEnumOptions.input-type-options;
+                }
+
+                if InspectorContext.is-standard-button-selection(): InspectorEnumSection {
+                    title: @tr("InspectorStandardButtonKindSection" => "Kind");
+                    accessible-name: @tr("InspectorStandardButtonKindSection" => "Button Kind");
+                    property-name: "kind";
+                    fallback: "ok";
+                    options: InspectorEnumOptions.standard-button-kind-options;
+                }
 
                 if InspectorContext.is-layout-selection(): InspectorLayoutSection { }
 
@@ -117,7 +173,12 @@ export component InspectorPane inherits Rectangle {
 
                 if InspectorContext.is-progress-selection(): InspectorProgressSection { }
 
-                if InspectorContext.has-orientation-selection(): InspectorOrientationSection { }
+                if InspectorContext.has-orientation-selection(): InspectorEnumSection {
+                    title: @tr("InspectorOrientationSection" => "Orientation");
+                    property-name: "orientation";
+                    fallback: InspectorContext.element-information.type-name == "RadioGroup" ? "vertical" : "horizontal";
+                    options: InspectorEnumOptions.orientation-options;
+                }
 
                 if InspectorContext.has-scrollbar-policy-selection(): InspectorScrollBarPolicySection { }
 
@@ -129,7 +190,22 @@ export component InspectorPane inherits Rectangle {
                     field-width: root.field-width;
                 }
 
-                if InspectorContext.has-placeholder-selection(): InspectorPlaceholderSection { }
+                if InspectorContext.has-placeholder-selection(): placeholder-section := InspectorSection {
+                    title: @tr("InspectorPlaceholderSection" => "Placeholder");
+
+                    HorizontalLayout {
+                        padding-left: Style.inspector-layout.padding;
+                        padding-right: Style.inspector-layout.padding;
+
+                        InspectorCodeField {
+                            accessible-name: @tr("InspectorPlaceholderSection" => "Placeholder text");
+                            prefix: placeholder-section.title;
+                            property-name: "placeholder-text";
+                            fallback: "\"\"";
+                            commit-key: InspectorContext.field-key(self.property-name);
+                        }
+                    }
+                }
 
                 if InspectorContext.has-typography-selection(): InspectorTypographySection {
                     field-width: root.field-width;
@@ -138,9 +214,14 @@ export component InspectorPane inherits Rectangle {
                     show-vertical: !InspectorContext.has-only-horizontal-alignment();
                 }
                 if InspectorContext.is-text-selection() || InspectorContext.is-styled-text-selection(): InspectorTextWrapSection { }
-                if InspectorContext.is-text-selection(): InspectorTextOverflowSection { }
+                if InspectorContext.is-text-selection(): InspectorEnumSection {
+                    title: @tr("InspectorTextOverflowSection" => "Text Overflow");
+                    property-name: "overflow";
+                    fallback: "clip";
+                    options: InspectorEnumOptions.text-overflow-options;
+                }
 
-                if InspectorContext.has-opacity-selection(): InspectorEffectsSection {
+                if InspectorContext.has-opacity-selection() && !InspectorContext.is-root-selection(): InspectorEffectsSection {
                     field-width: root.field-width;
                 }
             }
