@@ -1,7 +1,10 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+# cspell:ignore zenity
+
 import json
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -50,6 +53,31 @@ def test_startup_page_shows_project_actions_without_editor_panes(
             window, "Open Existing Project...", role=slint_testing.AccessibleRole.Button
         )
         assert open_existing.accessible_enabled
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Uses the Linux file dialog")
+def test_create_new_project_writes_manifest(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "New Project"
+    # Without a session bus, the native file chooser falls back to zenity.
+    editor_environment["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={tmp_path}/no-bus"
+    chooser = tmp_path / "zenity"
+    chooser.write_text(f"#!/bin/sh\necho {shlex.quote(str(project))}\n")
+    chooser.chmod(0o755)
+    editor_environment["PATH"] = f"{tmp_path}:{editor_environment['PATH']}"
+
+    with launch_editor(editor_binary, editor_environment) as editor:
+        window = first_window(editor)
+        element(
+            window, "Create New Project...", role=slint_testing.AccessibleRole.Button
+        ).invoke_accessible_default_action()
+        file_row(window, project / "main.slint")
+        manifest = json.loads((project / "slint-project.json").read_text())
+        assert manifest.keys() == {"edition", "main"}
+        assert manifest["main"] == "main.slint"
 
 
 # Smoke test for opening a project that imports a library through its manifest.
