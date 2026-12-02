@@ -15,6 +15,7 @@ from ui_driver import (
     first_window,
     launch_editor,
     open_recent_project,
+    query,
     screenshot,
     seed_recent_project,
     wait_for_recent_project,
@@ -57,11 +58,14 @@ def test_editor_loads_its_own_project(
     project_root = Path(__file__).resolve().parents[2]
     with launch_editor(editor_binary, editor_environment, project_root) as editor:
         window = first_window(editor)
-        canvas = element(
-            window, "Editor canvas", role=slint_testing.AccessibleRole.Main
-        )
-        element(
-            canvas, "Project and elements", role=slint_testing.AccessibleRole.Navigation
+        # The preview contains another editor canvas with the same accessible label.
+        (
+            query(window, "Editor canvas", role=slint_testing.AccessibleRole.Main)
+            .match_descendants()
+            .match_accessible_role(slint_testing.AccessibleRole.Navigation)
+            .match_accessible_label("Project and elements")
+            .tracking()
+            .find_one()
         )
 
 
