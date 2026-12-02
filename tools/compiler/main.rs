@@ -466,8 +466,9 @@ fn main() -> std::io::Result<()> {
     if let Some(unit_file) = &args.csharp_unit {
         let bytes = match (unit_config, main_file) {
             (Some(config), Some((path, source))) => {
-                let (unit_diag, bytes) =
-                    i_slint_compiler::poll_ready(generator::csharp::unit::compile(&path, source, config));
+                let (unit_diag, bytes) = i_slint_compiler::poll_ready(
+                    generator::csharp::unit::compile(&path, source, config),
+                );
                 if unit_diag.has_errors() {
                     unit_diag.print_styled_if_terminal();
                     std::process::exit(-1);
