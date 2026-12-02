@@ -85,9 +85,6 @@ pub enum GlyphAlphaMap {
     Shared { font: SharedPtr<BitmapFont<OwnedStorage>>, glyph_set: u16, glyph: u16 },
     /// A glyph rendered at run time, from a vector font
     Rendered(SharedPtr<[u8]>),
-    /// A colorized image, prepared at run time for a `TargetPixelBuffer`
-    #[from(skip)]
-    Prepared(i_slint_core::graphics::SharedPixelBuffer<u8>),
 }
 
 impl GlyphAlphaMap {
@@ -99,7 +96,6 @@ impl GlyphAlphaMap {
                 &font.glyphs[*glyph_set as usize].glyph_data[*glyph as usize].data
             }
             Self::Rendered(data) => data,
-            Self::Prepared(buffer) => buffer.as_slice(),
         }
     }
 }

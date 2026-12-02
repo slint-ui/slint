@@ -5,7 +5,6 @@
 //! for a [`TargetPixelBuffer`](super::target_pixel_buffer::TargetPixelBuffer) to draw.
 
 use super::draw_functions;
-use super::fonts::GlyphAlphaMap;
 use super::scene::SharedBufferData;
 use super::target_pixel::PremultipliedRgbaColor;
 use super::target_pixel_buffer::{DrawTextureArgs, TextureDataContainer, TexturePixelFormat};
@@ -13,7 +12,6 @@ use super::{PhysicalLength, PhysicalRect, PhysicalSize, RenderingRotation, Textu
 use alloc::collections::BTreeMap;
 use alloc::vec;
 use i_slint_common::pre_rendered::unpremultiply;
-use i_slint_core::Color;
 use i_slint_core::graphics::{SharedImageBuffer, SharedPixelBuffer};
 
 /// Returns `size` bytes that `free` releases.
@@ -50,22 +48,23 @@ fn render<P: Clone + Default>(
     buffer
 }
 
-/// Prepares the image of `texture` in `pixel_format`, or as an alpha map when it's colorized,
-/// in memory from `alloc`.
-/// Returns `None` for textures that aren't embedded images, that are tiled,
+/// Prepares the image of `texture` in `pixel_format`, in memory from `alloc`.
+/// Returns `None` for textures that aren't embedded images, that are tiled or colorized,
 /// or for a `pixel_format` that can't be prepared.
 fn prepare(
     texture: &DrawTextureArgs,
     pixel_format: TexturePixelFormat,
     alloc: Option<Alloc>,
-) -> Option<SharedBufferData> {
-    let source = texture.data.as_static().filter(|_| texture.tiling.is_none())?;
+) -> Option<SharedImageBuffer> {
+    let source = texture
+        .data
+        .as_static()
+        .filter(|_| texture.tiling.is_none() && texture.colorize.is_none())?;
     let (width, height) = (texture.dst_width, texture.dst_height);
     let size = PhysicalSize::new(i16::try_from(width).ok()?, i16::try_from(height).ok()?);
     let sampled = DrawTextureArgs {
         data: TextureDataContainer::Static(source.clone()),
-        // Sampled as coverage, so that the colorize color stays in the texture.
-        colorize: texture.colorize.map(|_| Color::from_rgb_u8(255, 255, 255)),
+        colorize: None,
         alpha: u8::MAX,
         dst_x: 0,
         dst_y: 0,
@@ -77,34 +76,26 @@ fn prepare(
     let geometry = PhysicalRect::from_size(size);
     let (sampler, _) = Texture::from_target_texture(&sampled, &geometry)?;
     let rgba = |c: &PremultipliedRgbaColor| [c.red, c.green, c.blue, c.alpha];
-    let image = match (texture.colorize, pixel_format) {
-        (Some(_), _) => {
-            return Some(SharedBufferData::AlphaMap {
-                data: GlyphAlphaMap::Prepared(render(&sampler, &geometry, alloc, |c| c.alpha)),
-                width: size.width as u16,
-                sdf: false,
-            });
-        }
-        (None, TexturePixelFormat::RgbaPremultiplied) => {
+    Some(match pixel_format {
+        TexturePixelFormat::RgbaPremultiplied => {
             SharedImageBuffer::RGBA8Premultiplied(render(&sampler, &geometry, alloc, |c| {
                 rgba(c).into()
             }))
         }
-        (None, TexturePixelFormat::Rgba) => {
+        TexturePixelFormat::Rgba => {
             SharedImageBuffer::RGBA8(render(&sampler, &geometry, alloc, |c| {
                 unpremultiply(rgba(c)).into()
             }))
         }
         #[cfg(feature = "image-pixel-format-bgra8")]
-        (None, TexturePixelFormat::Bgra) => {
+        TexturePixelFormat::Bgra => {
             SharedImageBuffer::BGRA8(render(&sampler, &geometry, alloc, |c| {
                 let [r, g, b, a] = unpremultiply(rgba(c));
                 i_slint_core::graphics::Bgra8Pixel { b, g, r, a }
             }))
         }
         _ => return None,
-    };
-    Some(SharedBufferData::SharedImage(image))
+    })
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -113,7 +104,6 @@ struct Key {
     source_size: (u32, u32),
     dst_size: (usize, usize),
     rotation: u16,
-    colorized: bool,
 }
 
 /// Images prepared for a [`TargetPixelBuffer`](super::target_pixel_buffer::TargetPixelBuffer),
@@ -142,7 +132,7 @@ impl Default for PreparedTextures {
 }
 
 struct Entry {
-    texture: SharedBufferData,
+    texture: SharedImageBuffer,
     bytes: usize,
     last_used: u64,
 }
@@ -164,7 +154,7 @@ impl PreparedTextures {
 
     /// Sets the format of the prepared images: `Rgba` (the default), `RgbaPremultiplied`,
     /// or `Bgra` with the `image-pixel-format-bgra8` feature.
-    /// Colorized images are prepared as alpha maps, and other formats prepare no images.
+    /// Other formats prepare no images, and colorized images are never prepared.
     pub fn set_pixel_format(&mut self, pixel_format: TexturePixelFormat) {
         if self.pixel_format != pixel_format {
             self.pixel_format = pixel_format;
@@ -204,14 +194,13 @@ impl PreparedTextures {
             source_size: (source.width, source.height),
             dst_size: (texture.dst_width, texture.dst_height),
             rotation: texture.rotation.angle() as u16,
-            colorized: texture.colorize.is_some(),
         };
         self.clock += 1;
         let prepared = if let Some(entry) = self.textures.get_mut(&key) {
             entry.last_used = self.clock;
             entry.texture.clone()
         } else {
-            let bytes = texture.dst_width * texture.dst_height * if key.colorized { 1 } else { 4 };
+            let bytes = texture.dst_width * texture.dst_height * 4;
             if bytes > self.max_bytes {
                 return None;
             }
@@ -231,7 +220,7 @@ impl PreparedTextures {
         };
         Some(DrawTextureArgs {
             data: TextureDataContainer::Shared {
-                buffer: prepared,
+                buffer: SharedBufferData::SharedImage(prepared),
                 source_rect: PhysicalRect::from_size(PhysicalSize::new(
                     texture.dst_width as _,
                     texture.dst_height as _,
