@@ -249,7 +249,7 @@ jobs:
                 reviewers.set(reviewer, [...(reviewers.get(reviewer) ?? []), name]);
               }
             }
-            if (reviewers.size > 0) {
+            if (reviewers.size > 0 && !pr.requested_reviewers.length && !pr.requested_teams.length) {
               await github.rest.pulls.requestReviewers({ ...context.repo, pull_number: issue_number, reviewers: [...reviewers.keys()] });
             }
 
@@ -273,7 +273,7 @@ jobs:
               tail.push('', '<details><summary>Nitpicks</summary>', '', ...nitpicks, '', '</details>');
             }
             tail.push('', `Auto-merge method: ${result.merge_method}`);
-            tail.push('', '<sub>Claude also set the labels and requested the reviewers. Change them if they\'re wrong.</sub>');
+            tail.push('', '<sub>Claude also set the labels. Change them if they\'re wrong.</sub>');
 
             // GitHub rejects the whole review when one comment points at a
             // line outside the diff. Those comments, and all of them when the
