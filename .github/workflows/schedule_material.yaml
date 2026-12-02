@@ -1,0 +1,52 @@
+# Copyright © SixtyFPS GmbH <info@slint.dev>
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+name: Scheduled Material staging
+
+on:
+  schedule:
+    - cron: '18 4,11,18 * * *'
+
+concurrency:
+  group: scheduled-material-staging
+
+jobs:
+  changes:
+    if: github.repository == 'slint-ui/slint'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      material: ${{ steps.previous.outputs.sha == '' || steps.filter.outputs.material_components == 'true' }}
+    steps:
+      - name: Find the last successful scheduled run
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/schedule_material.yaml/runs?branch=master&event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        if: steps.previous.outputs.sha != '' && steps.previous.outputs.sha != github.sha
+      - uses: dorny/paths-filter@v4
+        if: steps.previous.outputs.sha != '' && steps.previous.outputs.sha != github.sha
+        id: filter
+        with:
+          base: ${{ steps.previous.outputs.sha }}
+          ref: ${{ github.sha }}
+          filters: .github/ci_path_filters.yaml
+          predicate-quantifier: some-with-excludes
+
+  material:
+    needs: changes
+    if: needs.changes.outputs.material == 'true'
+    permissions:
+      contents: read
+      deployments: write
+    uses: ./.github/workflows/material.yaml
+    with:
+      deploy_staging: true
+    secrets:
+      CLOUDFLARE_API_TOKEN_2: ${{ secrets.CLOUDFLARE_API_TOKEN_2 }}
+      CLOUDFLARE_ACCOUNT_ID_2: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_2 }}

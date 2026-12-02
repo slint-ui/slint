@@ -12,7 +12,10 @@ on:
         default: false
         required: false
   workflow_call:
-
+    inputs:
+      deploy_staging:
+        type: boolean
+        default: false
     secrets:
       CLOUDFLARE_API_TOKEN:
         required: false
@@ -39,7 +42,7 @@ jobs:
           CARGO_PROFILE_RELEASE_OPT_LEVEL: s
           CARGO_INCREMENTAL: false
           CARGO_PROFILE_DEV_DEBUG: 0
-      runs-on: ubuntu-latest
+      runs-on: blacksmith-4vcpu-ubuntu-2404
       defaults:
         run:
           working-directory: ui-libraries/material
@@ -60,51 +63,50 @@ jobs:
           - name: Build & run tests
             run: cargo test -p material-gallery
 
-  deploy:
-    runs-on: ubuntu-latest
-    needs: [material_wasm_demo, material_apk_demo, material_tests]
-    permissions:
-      contents: read
-      deployments: write
-    name: Deploy to Cloudflare Pages
-
+  material_docs:
+    name: Build and test Material docs
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    container:
+      image: ghcr.io/slint-ui/slint/docs-ci@sha256:f29454bb847b5ac4ee5809afb86c76f14323d5f6dd965b66931b337f3872e775
+      options: --ipc=host
+    env:
+      CARGO_INCREMENTAL: false
+      CARGO_PROFILE_DEV_DEBUG: 0
+      MATERIAL_DOCS_BASE_PATH: ${{ github.event_name == 'pull_request' && '/material/' || '' }}
     defaults:
       run:
         working-directory: ui-libraries/material/docs
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      - name: Install Linux dependencies
-        run: |
-          bash "$GITHUB_WORKSPACE/.github/actions/apt-get-retry.sh" update
-          bash "$GITHUB_WORKSPACE/.github/actions/apt-get-retry.sh" install libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev zip unzip
         shell: bash
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          save_if: ${{ github.ref == 'refs/heads/master' }}
       - uses: pnpm/action-setup@v6.1.1
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           package-manager-cache: false
       - name: Take screenshots
-        # slint-doc-generator lives in the repository root workspace, not the
-        # material workspace, so point cargo at the root manifest.
-        run: cargo run --manifest-path ../../Cargo.toml -p slint-doc-generator -- screenshots -Lmaterial=$PWD/src/slint-project.json docs
+        # slint-doc-generator lives in the repository root workspace.
+        run: cargo run --locked --manifest-path ../../Cargo.toml -p slint-doc-generator -- screenshots "-Lmaterial=$PWD/src/slint-project.json" docs
         working-directory: ui-libraries/material
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Check Playwright image version
+        run: |
+          version=$(node -p 'require("@playwright/test/package.json").version')
+          if [ "$version" != "$SLINT_DOCS_CI_PLAYWRIGHT_VERSION" ]; then
+            echo "::error::Material uses Playwright $version but the docs CI image has $SLINT_DOCS_CI_PLAYWRIGHT_VERSION. Update the image digest."
+            exit 1
+          fi
       - name: Build
-        env:
-          MATERIAL_DOCS_BASE_PATH: ${{ github.event_name == 'pull_request' && '/material/' || '' }}
         run: pnpm build
-      - name: Install Playwright
-        working-directory: ui-libraries/material/docs
-        run: pnpm exec playwright install --with-deps
       - name: Run Playwright tests
-        working-directory: ui-libraries/material/docs
-        env:
-          MATERIAL_DOCS_BASE_PATH: ${{ github.event_name == 'pull_request' && '/material/' || '' }}
-        run: pnpm exec playwright test
+        run: |
+          HOME="$(getent passwd "$(id -u)" | cut -d: -f6)" pnpm exec playwright test
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v7
@@ -113,6 +115,26 @@ jobs:
           path: ui-libraries/material/docs/playwright-report/
           if-no-files-found: ignore
           retention-days: 30
+      - name: Upload tested docs
+        uses: actions/upload-artifact@v7
+        with:
+          name: material-docs
+          path: ui-libraries/material/docs/dist/
+          include-hidden-files: true
+          if-no-files-found: error
+
+  package:
+    name: Assemble Material site
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    needs: [material_docs, material_wasm_demo, material_apk_demo, material_tests]
+    steps:
+      - uses: useblacksmith/checkout@v1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: material-docs
+          path: ui-libraries/material/docs/dist
       - uses: actions/download-artifact@v8
         with:
           name: material_wasm_gallery
@@ -135,31 +157,56 @@ jobs:
               "https://material.slint.dev/zip/material-${version}.zip"
           done < release/released-versions.txt
           scripts/package-release.sh "$MATERIAL_ZIP_VERSION" docs/dist/zip
+      - name: Upload Material site
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ github.event_name == 'pull_request' && 'preview-material' || 'material-site' }}
+          path: ui-libraries/material/docs/dist/
+          include-hidden-files: true
+          if-no-files-found: error
+
+  deploy:
+    name: Upload Material site to Cloudflare
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (inputs.deploy_staging || github.event.inputs.deploy_production != '')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: ui-libraries/material/docs/wrangler.toml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: material-site
+          path: ui-libraries/material/docs/dist
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
       - name: Deploy to materialui (Pages)
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_production == 'true' && github.ref == 'refs/heads/master'
+        if: github.event.inputs.deploy_production == 'true'
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy dist --project-name=materialui --branch=master
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
-          packageManager: pnpm
+          packageManager: npm
           workingDirectory: ui-libraries/material/docs
 
       - name: Deploy to material-staging (Workers production)
-        if: (github.event_name != 'workflow_dispatch' || github.event.inputs.deploy_production != 'true') && github.ref == 'refs/heads/master'
+        if: github.event.inputs.deploy_production != 'true'
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN_2 }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_2 }}
           command: deploy
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
-          packageManager: pnpm
+          packageManager: npm
           workingDirectory: ui-libraries/material/docs
-
-      - name: Upload preview artifact
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v7
-        with:
-          name: preview-material
-          path: ui-libraries/material/docs/dist/

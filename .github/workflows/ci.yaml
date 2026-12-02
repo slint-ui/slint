@@ -905,16 +905,11 @@ jobs:
                   path: tools/figma-inspector/zip/figma-plugin.zip
 
     material-components:
-      if: ${{ inputs.full || contains(fromJSON(inputs.changes), 'material_components') }}
+      if: ${{ contains(fromJSON(inputs.changes), 'material_components') }}
       permissions:
         contents: read
         deployments: write
       uses: ./.github/workflows/material.yaml
-      secrets:
-        CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        CLOUDFLARE_API_TOKEN_2: ${{ secrets.CLOUDFLARE_API_TOKEN_2 }}
-        CLOUDFLARE_ACCOUNT_ID_2: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_2 }}
 
 
     servo_example:
