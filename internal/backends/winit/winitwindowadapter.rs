@@ -2490,11 +2490,11 @@ impl WindowAdapterInternal for WinitWindowAdapter {
                         return Err(PlatformError::Unsupported);
                     }
                     WinitWindowOrNone::None(attributes) => {
-                        let handle = WindowInner::from_pub(window)
-                            .window_adapter()
-                            .window_handle_06()
-                            .map_err(|_| PlatformError::Unsupported)?
-                            .as_raw();
+                        let handle = raw_window_handle::HasWindowHandle::window_handle(
+                            &window.window_handle(),
+                        )
+                        .map_err(|_| PlatformError::Unsupported)?
+                        .as_raw();
                         *attributes.borrow_mut() = unsafe {
                             // Safety: handle is a valid window handle
                             attributes.borrow().clone().with_parent_window(Some(handle))
