@@ -135,8 +135,9 @@ public sealed class DataTransfer : NativeValue
             var image = Checked(NativeMethods.slint_dotnet_data_transfer_image(Handle));
             return image == 0 ? null : new Image(new ValueHandle(image));
         }
-        set => NativeError.Check(NativeMethods.slint_dotnet_data_transfer_set_image(
-            Handle, value is null ? 0 : value.Handle.DangerousGetHandle()));
+        set => NativeError.Check(value is null
+            ? NativeMethods.slint_dotnet_data_transfer_set_image(Handle, 0)
+            : ValueConverter.WithHandle(value.Handle, image => NativeMethods.slint_dotnet_data_transfer_set_image(Handle, image)));
     }
 
     /// <summary>

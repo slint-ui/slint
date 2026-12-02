@@ -26,7 +26,7 @@ public sealed class InteropTests
     {
         Assert.IsTrue(NativeLibrary.TryLoad(NativeMethods.Library, typeof(NativeMethods).Assembly, null, out var library));
         var declarations = typeof(NativeMethods)
-            .GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
             .Where(m => m.GetCustomAttribute<LibraryImportAttribute>() != null)
             .Select(m => m.GetCustomAttribute<LibraryImportAttribute>()!.EntryPoint ?? m.Name)
             .ToList();

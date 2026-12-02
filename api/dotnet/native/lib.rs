@@ -163,12 +163,17 @@ fn check_thread() -> Result<(), String> {
     Ok(())
 }
 
-/// Claims the current thread if no thread is the Slint thread yet,
+/// Claims the current thread if no thread is the Slint thread yet and `may_claim` allows it,
 /// for the exports that are callable from any thread.
-fn claim_if_unclaimed() {
+/// A thread-pool thread mustn't claim, or the thread that then creates the components couldn't use Slint.
+fn claim_if_unclaimed(may_claim: bool) -> Result<(), String> {
     if SLINT_THREAD.get().is_none() {
+        if !may_claim {
+            return Err("Slint isn't in use yet: create a component or run the event loop on the Slint thread first".into());
+        }
         let _ = check_thread();
     }
+    Ok(())
 }
 
 /// Runs `f` on the Slint thread, turning an error or a panic into the thread's last error and `on_error`.
@@ -261,10 +266,13 @@ pub extern "C" fn slint_dotnet_run_event_loop() -> bool {
     guard_bool(|| slint_interpreter::run_event_loop().map_err(|e| e.to_string()))
 }
 
-/// Callable from any thread.
+/// Callable from any thread; one that `may_claim` becomes the Slint thread if there's none yet.
 #[unsafe(no_mangle)]
-pub extern "C" fn slint_dotnet_quit_event_loop() -> bool {
-    claim_if_unclaimed();
+pub extern "C" fn slint_dotnet_quit_event_loop(may_claim: bool) -> bool {
+    if let Err(e) = claim_if_unclaimed(may_claim) {
+        LAST_ERROR.with(|l| *l.borrow_mut() = Some(e));
+        return false;
+    }
     match slint_interpreter::quit_event_loop() {
         Ok(()) => true,
         Err(e) => {
@@ -274,13 +282,18 @@ pub extern "C" fn slint_dotnet_quit_event_loop() -> bool {
     }
 }
 
-/// Callable from any thread. `callback` runs once on the Slint thread with `user_data`.
+/// Callable from any thread; one that `may_claim` becomes the Slint thread if there's none yet.
+/// `callback` runs once on the Slint thread with `user_data`.
 #[unsafe(no_mangle)]
 pub extern "C" fn slint_dotnet_invoke_from_event_loop(
     callback: unsafe extern "C" fn(*mut c_void),
     user_data: *mut c_void,
+    may_claim: bool,
 ) -> bool {
-    claim_if_unclaimed();
+    if let Err(e) = claim_if_unclaimed(may_claim) {
+        LAST_ERROR.with(|l| *l.borrow_mut() = Some(e));
+        return false;
+    }
     let user_data = SendPtr(user_data);
     match slint_interpreter::invoke_from_event_loop(move || {
         let user_data = user_data;

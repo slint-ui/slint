@@ -24,7 +24,7 @@ internal static class NativeError
         s_pendingCallbackException ??= ExceptionDispatchInfo.Capture(exception);
         if (EventLoop.IsRunning)
         {
-            NativeMethods.slint_dotnet_quit_event_loop();
+            NativeMethods.slint_dotnet_quit_event_loop(mayClaim: true);
         }
     }
 
@@ -36,6 +36,20 @@ internal static class NativeError
     }
 
     public static string? TakeMessage() => NativeMethods.slint_dotnet_last_error().Take();
+
+    /// <summary>
+    /// For a call that returns the value it also returns on failure, such as <c>false</c>:
+    /// throws the failure, such as of a call from the wrong thread, and otherwise returns <paramref name="value"/>.
+    /// </summary>
+    public static T CheckSentinel<T>(T value, T sentinel)
+    {
+        ThrowPending();
+        if (EqualityComparer<T>.Default.Equals(value, sentinel) && TakeMessage() is { } message)
+        {
+            throw new SlintException(message);
+        }
+        return value;
+    }
 
     public static void Check(bool ok)
     {
@@ -49,6 +63,10 @@ internal static class NativeError
     /// <summary>Throws if <paramref name="handle"/> is invalid because of an error, and returns whether it's valid.</summary>
     public static bool Check(NativeHandle handle)
     {
+        if (s_pendingCallbackException != null)
+        {
+            handle.Dispose();
+        }
         ThrowPending();
         if (!handle.IsInvalid)
         {
@@ -65,6 +83,11 @@ internal static class NativeError
     /// <summary>Throws if <paramref name="value"/> is null, and returns it.</summary>
     public static nint CheckValue(nint value)
     {
+        // Rust can return a value although a callback threw, which then has no caller to free it.
+        if (s_pendingCallbackException != null && value != 0)
+        {
+            NativeMethods.slint_dotnet_value_free(value);
+        }
         ThrowPending();
         if (value == 0)
         {

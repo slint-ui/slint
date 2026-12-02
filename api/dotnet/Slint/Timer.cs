@@ -55,20 +55,12 @@ public sealed unsafe class Timer : IDisposable
     public void Restart() => NativeError.Check(NativeMethods.slint_dotnet_timer_restart(_handle));
 
     /// <summary>Whether the timer is started and hasn't fired yet, or repeats.</summary>
-    public bool IsRunning
-    {
-        get
-        {
-            var running = NativeMethods.slint_dotnet_timer_running(_handle);
-            NativeError.ThrowPending();
-            return running;
-        }
-    }
+    public bool IsRunning => NativeError.CheckSentinel(NativeMethods.slint_dotnet_timer_running(_handle), false);
 
     /// <summary>The interval of a started timer; setting it on a stopped timer has no effect.</summary>
     public TimeSpan Interval
     {
-        get => TimeSpan.FromMilliseconds(NativeMethods.slint_dotnet_timer_interval_ms(_handle));
+        get => TimeSpan.FromMilliseconds(NativeError.CheckSentinel(NativeMethods.slint_dotnet_timer_interval_ms(_handle), 0UL));
         set => NativeError.Check(NativeMethods.slint_dotnet_timer_set_interval(_handle, ToMilliseconds(value)));
     }
 

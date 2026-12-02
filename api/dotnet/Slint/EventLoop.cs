@@ -36,12 +36,29 @@ public static unsafe class EventLoop
     public static void Run(Func<Task> main)
     {
         Task? task = null;
+        var running = true;
         InvokeFromEventLoop(() =>
         {
             task = main();
-            task.ContinueWith(_ => Quit(), TaskContinuationOptions.ExecuteSynchronously);
+            // On the Slint thread, where `running` changes: a main that outlives this run mustn't quit a later one.
+            task.ContinueWith(
+                _ => InvokeFromEventLoop(() =>
+                {
+                    if (running)
+                    {
+                        Quit();
+                    }
+                }),
+                TaskContinuationOptions.ExecuteSynchronously);
         });
-        Run();
+        try
+        {
+            Run();
+        }
+        finally
+        {
+            running = false;
+        }
         if (task is { IsCompleted: true })
         {
             task.GetAwaiter().GetResult();
@@ -83,18 +100,22 @@ public static unsafe class EventLoop
     }
 
     /// <summary>Stops the event loop; callable from any thread.</summary>
-    public static void Quit() => NativeError.Check(NativeMethods.slint_dotnet_quit_event_loop());
+    /// <exception cref="SlintException">On a thread-pool thread, before any other thread used Slint.</exception>
+    public static void Quit() => NativeError.Check(NativeMethods.slint_dotnet_quit_event_loop(MayClaimSlintThread));
 
     /// <summary>Runs <paramref name="action"/> on the Slint thread while the event loop runs; callable from any thread.</summary>
+    /// <exception cref="SlintException">On a thread-pool thread, before any other thread used Slint.</exception>
     public static void InvokeFromEventLoop(Action action)
     {
         var userData = GCHandle.ToIntPtr(GCHandle.Alloc(action));
-        if (!NativeMethods.slint_dotnet_invoke_from_event_loop(&InvokeTrampoline, userData))
+        if (!NativeMethods.slint_dotnet_invoke_from_event_loop(&InvokeTrampoline, userData, MayClaimSlintThread))
         {
             GCHandle.FromIntPtr(userData).Free();
             throw new SlintException(NativeError.TakeMessage() ?? "invoke_from_event_loop failed");
         }
     }
+
+    private static bool MayClaimSlintThread => !Thread.CurrentThread.IsThreadPoolThread;
 
     /// <summary>The optional capabilities compiled into the native library, such as <c>backend-testing</c>.</summary>
     public static IReadOnlyList<string> BuildFeatures =>

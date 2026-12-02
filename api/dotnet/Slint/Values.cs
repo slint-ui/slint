@@ -285,6 +285,28 @@ public sealed class OpaqueValue : IDisposable
 /// <summary>Converts between .NET objects and native <c>Value</c>s.</summary>
 internal static unsafe class ValueConverter
 {
+    /// <summary>A copy of the value of <paramref name="handle"/>; throws <see cref="ObjectDisposedException"/> once it's disposed.</summary>
+    public static nint Clone(SafeHandle handle) =>
+        WithHandle(handle, value => NativeError.CheckValue(NativeMethods.slint_dotnet_value_clone(value)));
+
+    /// <summary>Calls <paramref name="use"/> with the value of <paramref name="handle"/>, which stays valid until it returns.</summary>
+    public static T WithHandle<T>(SafeHandle handle, Func<nint, T> use)
+    {
+        var added = false;
+        try
+        {
+            handle.DangerousAddRef(ref added);
+            return use(handle.DangerousGetHandle());
+        }
+        finally
+        {
+            if (added)
+            {
+                handle.DangerousRelease();
+            }
+        }
+    }
+
     private const int KindEnum = 8;
     private const int KindKeys = 9;
     private const int KindStyledText = 10;
@@ -315,17 +337,17 @@ internal static unsafe class ValueConverter
             case TimeSpan duration:
                 return NativeError.CheckValue(NativeMethods.slint_dotnet_value_new_number(duration.TotalMilliseconds));
             case NativeValue native:
-                return NativeError.CheckValue(NativeMethods.slint_dotnet_value_clone(native.Handle.DangerousGetHandle()));
+                return Clone(native.Handle);
             case Brush brush:
-                return NativeError.CheckValue(NativeMethods.slint_dotnet_value_clone(brush.Handle.DangerousGetHandle()));
+                return Clone(brush.Handle);
             case LogicalPosition position:
                 return StructToNative([new("x", position.X), new("y", position.Y)]);
             case LogicalSize size:
                 return StructToNative([new("width", size.Width), new("height", size.Height)]);
             case Image image:
-                return NativeError.CheckValue(NativeMethods.slint_dotnet_value_clone(image.Handle.DangerousGetHandle()));
+                return Clone(image.Handle);
             case OpaqueValue o:
-                return NativeError.CheckValue(NativeMethods.slint_dotnet_value_clone(o.Handle.DangerousGetHandle()));
+                return Clone(o.Handle);
             case INativeModel model:
                 return model.ToNativeValue();
             case not System.Collections.IEnumerable when Generated.Conversion.TryToSlint(value, out var converted):

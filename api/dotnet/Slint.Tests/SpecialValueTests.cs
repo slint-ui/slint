@@ -108,6 +108,13 @@ public sealed class SpecialValueTests
         CollectionAssert.AreEqual(new byte[] { 50, 100, 200, 51 }, premultiplied.ToRgba8());
         Assert.ThrowsExactly<SlintException>(() => Image.FromPremultipliedRgba8(2, 2, rgba));
 
+        // A disposed image no longer reaches Slint.
+        var disposed = Image.FromRgb8(1, 1, [10, 20, 30]);
+        disposed.Dispose();
+        using var data = new DataTransfer();
+        Assert.ThrowsExactly<ObjectDisposedException>(() => data.Image = disposed);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => ValueConverter.ToNative(disposed));
+
         using var fromRgb = Image.FromRgb8(1, 1, [10, 20, 30]);
         CollectionAssert.AreEqual(new byte[] { 10, 20, 30, 255 }, fromRgb.ToRgba8());
 

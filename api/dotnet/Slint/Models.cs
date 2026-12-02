@@ -421,6 +421,5 @@ internal sealed class NativeModel(ValueHandle value) : Model<object?>
         }
     }
 
-    private protected override nint ToNativeValue() =>
-        NativeError.CheckValue(NativeMethods.slint_dotnet_value_clone(value.DangerousGetHandle()));
+    private protected override nint ToNativeValue() => ValueConverter.Clone(value);
 }

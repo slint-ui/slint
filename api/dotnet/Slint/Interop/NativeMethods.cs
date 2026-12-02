@@ -48,18 +48,20 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(Library)]
     [return: MarshalAs(UnmanagedType.U1)]
-    public static partial bool slint_dotnet_quit_event_loop();
+    public static partial bool slint_dotnet_quit_event_loop([MarshalAs(UnmanagedType.U1)] bool mayClaim);
 
     public static bool slint_dotnet_invoke_from_event_loop(
         delegate* unmanaged<nint, void> callback,
-        nint userData)
-        => slint_dotnet_invoke_from_event_loop_raw((nint)callback, userData);
+        nint userData,
+        bool mayClaim)
+        => slint_dotnet_invoke_from_event_loop_raw((nint)callback, userData, mayClaim);
 
     [LibraryImport(Library, EntryPoint = "slint_dotnet_invoke_from_event_loop")]
     [return: MarshalAs(UnmanagedType.U1)]
     private static partial bool slint_dotnet_invoke_from_event_loop_raw(
         nint callback,
-        nint userData);
+        nint userData,
+        [MarshalAs(UnmanagedType.U1)] bool mayClaim);
 
     [LibraryImport(Library)]
     [return: MarshalAs(UnmanagedType.U1)]

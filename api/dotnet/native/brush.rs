@@ -82,5 +82,5 @@ pub unsafe extern "C" fn slint_dotnet_brush_derive(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn slint_dotnet_value_equals(a: &Value, b: &Value) -> bool {
-    a == b
+    guard(false, || Ok(a == b))
 }

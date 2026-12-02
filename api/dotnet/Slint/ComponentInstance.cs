@@ -27,7 +27,7 @@ public sealed unsafe class ComponentInstance : IDisposable
 
     /// <summary>The window of the component.</summary>
     /// <exception cref="InvalidOperationException">The component inherits <c>SystemTrayIcon</c>, which has no window.</exception>
-    public Window Window => field ??= NativeMethods.slint_dotnet_component_instance_is_window(_handle)
+    public Window Window => field ??= NativeError.CheckSentinel(NativeMethods.slint_dotnet_component_instance_is_window(_handle), false)
         ? new Window(_handle)
         : throw new InvalidOperationException("The component inherits SystemTrayIcon, which has no window.");
 

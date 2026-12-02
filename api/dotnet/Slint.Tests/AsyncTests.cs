@@ -36,6 +36,30 @@ public sealed class AsyncTests
     });
 
     [TestMethod]
+    public void AMainThatOutlivesItsRunDoesntQuitALaterRun() => SlintThread.Run(() =>
+    {
+        var finish = new TaskCompletionSource();
+        EventLoop.Run(async () =>
+        {
+            EventLoop.Quit();
+            await finish.Task;
+        });
+        // Main completes in the next run.
+        finish.SetResult();
+        var ticks = 0;
+        using var timer = new Timer();
+        timer.Start(TimerMode.Repeated, TimeSpan.FromMilliseconds(10), () =>
+        {
+            if (++ticks == 3)
+            {
+                EventLoop.Quit();
+            }
+        });
+        EventLoop.Run();
+        Assert.AreEqual(3, ticks);
+    });
+
+    [TestMethod]
     public void AsyncCallbacksUpdateProperties() => SlintThread.Run(() =>
     {
         using var app = ModelTests.Create("""
@@ -46,13 +70,14 @@ public sealed class AsyncTests
             }
             """);
         var loaded = new TaskCompletionSource();
+        // The load completes only after the test saw "loading".
+        var data = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         app.SetCallback("load", args =>
         {
             async Task LoadAsync()
             {
                 app.SetProperty("status", "loading");
-                var data = await Task.Run(() => "done");
-                app.SetProperty("status", data);
+                app.SetProperty("status", await data.Task);
                 loaded.SetResult();
             }
             _ = LoadAsync();
@@ -62,6 +87,7 @@ public sealed class AsyncTests
         {
             app.Invoke("start");
             Assert.AreEqual("loading", app.GetProperty("status"));
+            _ = Task.Run(() => data.SetResult("done"));
             await loaded.Task;
         });
         Assert.AreEqual("done", app.GetProperty("status"));
