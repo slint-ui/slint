@@ -62,22 +62,54 @@ def test_create_new_project_writes_manifest(
     tmp_path: Path,
 ) -> None:
     project = tmp_path / "New Project"
+    project.mkdir()
+    main = project / "main.slint"
     # Without a session bus, the native file chooser falls back to zenity.
     editor_environment["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={tmp_path}/no-bus"
     chooser = tmp_path / "zenity"
-    chooser.write_text(f"#!/bin/sh\necho {shlex.quote(str(project))}\n")
+    choose_project = f"#!/bin/sh\necho {shlex.quote(str(project))}\n"
+    chooser.write_text(choose_project)
     chooser.chmod(0o755)
     editor_environment["PATH"] = f"{tmp_path}:{editor_environment['PATH']}"
 
     with launch_editor(editor_binary, editor_environment) as editor:
         window = first_window(editor)
-        element(
+        create = element(
             window, "Create New Project...", role=slint_testing.AccessibleRole.Button
-        ).invoke_accessible_default_action()
-        file_row(window, project / "main.slint")
+        )
+        for name, next_action in [
+            ("main.slint", "Create New Project..."),
+            ("slint-project.json", "Open Existing Project..."),
+        ]:
+            conflict = project / name
+            conflict.write_text("existing project")
+            chooser.write_text(choose_project)
+            create.invoke_accessible_default_action()
+            message = (
+                f"“{project.name}” already contains {name}. "
+                "Choose a different folder to create your project."
+            )
+            expect(query(window, message)).to_be_visible()
+            cancel_startup_action(window, chooser, next_action)
+            expect(query(window, message)).to_be_hidden()
+            conflict.unlink()
+
+        chooser.write_text(choose_project)
+        create.invoke_accessible_default_action()
+        file_row(window, main)
         manifest = json.loads((project / "slint-project.json").read_text())
         assert manifest.keys() == {"edition", "main"}
         assert manifest["main"] == "main.slint"
+
+
+def cancel_startup_action(
+    window: slint_testing.Window, chooser: Path, action: str
+) -> None:
+    chooser.write_text("#!/bin/sh\nexit 1\n")
+    element(
+        window, action, role=slint_testing.AccessibleRole.Button
+    ).invoke_accessible_default_action()
+    expect(query(window, "Couldn’t create project")).to_be_hidden()
 
 
 # Smoke test for opening a project that imports a library through its manifest.

@@ -46,8 +46,8 @@ pub fn setup(
     let editor_ui_weak = editor_ui.as_weak();
     let start_existing_project = start_project.clone();
     project.on_open_existing_project(move || {
-        let window = editor_ui_weak.upgrade().map(|editor_ui| editor_ui.window().window_handle());
-        let Some(path) = choose_project_file(window) else {
+        let Some(editor_ui) = begin_startup_action(&editor_ui_weak) else { return false };
+        let Some(path) = choose_project_file(Some(editor_ui.window().window_handle())) else {
             return false;
         };
         match Project::from_selected_file(path, None) {
@@ -62,28 +62,30 @@ pub fn setup(
     let editor_ui_weak = editor_ui.as_weak();
     let start_new_project = start_project.clone();
     project.on_create_new_project(move || {
-        let window = editor_ui_weak.upgrade().map(|editor_ui| editor_ui.window().window_handle());
-        let Some(root) = choose_new_project_path(window) else {
+        let Some(editor_ui) = begin_startup_action(&editor_ui_weak) else { return false };
+        let Some(root) = choose_new_project_path(Some(editor_ui.window().window_handle())) else {
             return false;
         };
-        let path = match create_project_files(&root) {
-            Ok(path) => path,
-            Err(error) => {
-                tracing::warn!("Failed to create project in {}: {error}", root.display());
-                return false;
+        let result = create_project_files(&root)
+            .map_err(Into::into)
+            .and_then(|path| Project::from_root(&root, &path, None));
+        let error = match result {
+            Ok(project) => {
+                if start_new_project(project) {
+                    return true;
+                }
+                tr::tr!("The editor could not open the new project.")
             }
+            Err(error) => error.to_string(),
         };
-        match Project::from_root(&root, &path, None) {
-            Ok(project) => start_new_project(project),
-            Err(error) => {
-                tracing::warn!("Failed to open new project: {error}");
-                false
-            }
-        }
+        tracing::warn!("Failed to create project in {}: {error}", root.display());
+        editor_ui.global::<ProjectGlobal>().set_creation_error(error.into());
+        false
     });
 
     let editor_ui_weak = editor_ui.as_weak();
     project.on_open_recent_project(move |recent_project| {
+        let Some(editor_ui) = begin_startup_action(&editor_ui_weak) else { return false };
         let root = PathBuf::from(recent_project.root_path.as_str());
         let path = PathBuf::from(recent_project.path.as_str());
         let component =
@@ -92,10 +94,8 @@ pub fn setup(
             Ok(project) => start_project(project),
             Err(error) => {
                 tracing::warn!("Failed to open recent project: {error}");
-                if let Some(editor_ui) = editor_ui_weak.upgrade() {
-                    let settings = preview::session_settings().unwrap_or_else(load_settings);
-                    preview::apply_visible_recent_projects(&editor_ui, &settings);
-                }
+                let settings = preview::session_settings().unwrap_or_else(load_settings);
+                preview::apply_visible_recent_projects(&editor_ui, &settings);
                 false
             }
         }
@@ -112,6 +112,7 @@ pub fn setup(
 
     let editor_ui_weak = editor_ui.as_weak();
     project.on_clear_recent_projects(move || {
+        let Some(editor_ui) = begin_startup_action(&editor_ui_weak) else { return };
         if preview::clear_recent_projects() {
             return;
         }
@@ -125,20 +126,35 @@ pub fn setup(
         {
             tracing::warn!("Failed to save visual editor settings: {error}");
         }
-        if let Some(editor_ui) = editor_ui_weak.upgrade() {
-            preview::apply_visible_recent_projects(&editor_ui, &settings);
-        }
+        preview::apply_visible_recent_projects(&editor_ui, &settings);
     });
+}
+
+fn begin_startup_action(editor_ui: &slint::Weak<EditorUi>) -> Option<EditorUi> {
+    let editor_ui = editor_ui.upgrade()?;
+    editor_ui.global::<ProjectGlobal>().set_creation_error(Default::default());
+    Some(editor_ui)
+}
+
+fn project_file_conflict(path: &Path) -> io::Error {
+    let parent = path.parent().unwrap_or(path);
+    let folder = parent.file_name().unwrap_or(parent.as_os_str()).to_string_lossy();
+    let file = path.file_name().unwrap_or_default().to_string_lossy();
+    io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        tr::tr!(
+            "“{}” already contains {}. Choose a different folder to create your project.",
+            folder,
+            file
+        ),
+    )
 }
 
 fn create_project_files(root: &Path) -> io::Result<PathBuf> {
     std::fs::create_dir_all(root)?;
     let main_path = root.join(NEW_PROJECT_MAIN_FILE);
     if main_path.try_exists()? {
-        return Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            format!("{} already exists", main_path.display()),
-        ));
+        return Err(project_file_conflict(&main_path));
     }
 
     let manifest = serde_json::json!({
@@ -155,7 +171,13 @@ fn create_project_files(root: &Path) -> io::Result<PathBuf> {
 }
 
 fn write_new_file(path: &Path, contents: &str) -> io::Result<()> {
-    let mut file = std::fs::File::create_new(path)?;
+    let mut file = std::fs::File::create_new(path).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists {
+            project_file_conflict(path)
+        } else {
+            error
+        }
+    })?;
     if let Err(error) = file.write_all(contents.as_bytes()) {
         drop(file);
         let _ = std::fs::remove_file(path);
@@ -168,6 +190,7 @@ fn show_startup_wizard(editor_ui: &EditorUi, settings: &VisualEditorSettings) {
     editor_ui.global::<Api>().set_startup_wizard_visible(true);
 
     let project = editor_ui.global::<ProjectGlobal>();
+    project.set_creation_error(Default::default());
     project.set_file_tree(Default::default());
     project.set_selected_project_file(Default::default());
     preview::apply_visible_recent_projects(editor_ui, settings);
