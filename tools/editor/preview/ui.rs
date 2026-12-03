@@ -473,8 +473,6 @@ fn is_equal_element(c: &ElementInformation, n: &ElementInformation) -> bool {
         && c.offset == n.offset
 }
 
-pub type PropertyGroupModel = ModelRc<PropertyGroup>;
-
 fn update_grouped_properties(
     cvg: &VecModel<PropertyInformation>,
     nvg: &VecModel<PropertyInformation>,
@@ -1494,17 +1492,19 @@ fn set_json_preview_data(
     }
 }
 
-fn update_properties(
-    current_model: PropertyGroupModel,
-    next_model: PropertyGroupModel,
-) -> PropertyGroupModel {
-    if current_model.row_count() != next_model.row_count() {
-        return next_model;
+fn try_update_properties(
+    current_model: &search_model::SearchModel<PropertyGroup>,
+    next_model: &search_model::SearchModel<PropertyGroup>,
+) -> bool {
+    let current_groups = || i_slint_core::model::ModelIterator::new(current_model.source_model());
+    if current_groups()
+        .map(|group| group.group_name)
+        .ne(next_model.iter().map(|group| group.group_name))
+    {
+        return false;
     }
 
-    for (c, n) in std::iter::zip(current_model.iter(), next_model.iter()) {
-        debug_assert_eq!(c.group_name, n.group_name);
-
+    for (c, n) in current_groups().zip(next_model.iter()) {
         fn extract_inner_model(m: &PropertyGroup) -> &VecModel<PropertyInformation> {
             m.properties
                 .as_any()
@@ -1522,7 +1522,7 @@ fn update_properties(
         update_grouped_properties(cvg, nvg);
     }
 
-    current_model
+    true
 }
 
 pub fn ui_set_properties(
@@ -1543,13 +1543,12 @@ pub fn ui_set_properties(
 
     let current_model = properties_api.get_properties();
 
-    let element = api.get_current_element();
-    if !is_equal_element(&element, &next_element) {
-        let old_search_text = current_model
-            .as_any()
-            .downcast_ref::<search_model::SearchModel<PropertyGroup>>()
-            .map(|x| x.search_text())
-            .filter(|x| !x.is_empty());
+    let current_model =
+        current_model.as_any().downcast_ref::<search_model::SearchModel<PropertyGroup>>();
+    if !is_equal_element(&api.get_current_element(), &next_element)
+        || !current_model.is_some_and(|model| try_update_properties(model, &next_model))
+    {
+        let old_search_text = current_model.map(|x| x.search_text()).filter(|x| !x.is_empty());
         if let Some(search_text) = old_search_text {
             next_model.set_search_text(search_text.clone());
         }
@@ -1558,8 +1557,6 @@ pub fn ui_set_properties(
         properties_api.on_properties_search(move |search_text| {
             next_model.set_search_text(search_text);
         });
-    } else {
-        update_properties(current_model, next_model.into());
     }
     api.set_current_element(next_element);
 
@@ -3855,6 +3852,46 @@ mod tests {
         editor.window().dispatch_event(WindowEvent::KeyReleased { text: "z".into() });
         editor.window().dispatch_event(WindowEvent::KeyReleased { text: Key::Control.into() });
         assert_eq!(undo_count.get(), 1);
+    }
+
+    #[test]
+    fn fill_kind_switch_keeps_the_color_space() {
+        i_slint_backend_testing::init_no_event_loop();
+        let editor = super::EditorUi::new().unwrap();
+        super::brushes::setup(&editor.global::<super::Properties>());
+        let pending = connect_fill_editor(
+            &editor,
+            super::FillData {
+                kind: super::BrushKind::Linear,
+                color_space: "oklch".into(),
+                stops: std::rc::Rc::new(VecModel::from(vec![
+                    super::GradientStop {
+                        position: 0.,
+                        color: slint::Color::from_rgb_u8(255, 0, 0),
+                    },
+                    super::GradientStop {
+                        position: 1.,
+                        color: slint::Color::from_rgb_u8(0, 0, 255),
+                    },
+                ]))
+                .into(),
+                ..Default::default()
+            },
+        );
+        let session = editor.global::<super::FillSession>();
+        session.invoke_begin(super::FillSessionRequest {
+            target: super::FillSessionTarget {
+                property_name: "background".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        for kind in [super::BrushKind::Radial, super::BrushKind::Conic, super::BrushKind::Linear] {
+            assert!(session.invoke_select_kind(kind));
+            let fill = pending.as_ref().get().unwrap();
+            assert_eq!(fill.kind, kind);
+            assert_eq!(fill.color_space, "oklch", "{kind:?}");
+        }
     }
 
     #[test]
