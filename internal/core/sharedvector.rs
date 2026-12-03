@@ -42,6 +42,7 @@ fn data_ptr<T>(inner: NonNull<SharedVectorInner<T>>) -> *mut T {
 
 /// # Safety
 /// Caller must ensure refcount is 0 and no other references to `inner` exist.
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "shared_vector_free", skip_all))]
 unsafe fn drop_inner<T>(inner: NonNull<SharedVectorInner<T>>) {
     unsafe {
         debug_assert_eq!((*inner.as_ptr()).header.refcount.load(atomic::Ordering::Relaxed), 0);

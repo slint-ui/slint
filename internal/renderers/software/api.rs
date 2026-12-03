@@ -120,16 +120,19 @@ impl PhysicalRegion {
         (0..self.count).map(|x| self.rectangles[x])
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "api::bounding_rect", skip_all))]
     pub(crate) fn bounding_rect(&self) -> PhysicalRect {
         self.iter_box().reduce(|a, b| a.union(&b)).map(|r| r.to_rect()).unwrap_or_default()
     }
 
     /// Returns the size of the bounding box of this region.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "api::bounding_box_size", skip_all))]
     pub fn bounding_box_size(&self) -> i_slint_core::api::PhysicalSize {
         let bb = self.bounding_rect();
         i_slint_core::api::PhysicalSize { width: bb.width() as _, height: bb.height() as _ }
     }
     /// Returns the origin of the bounding box of this region.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "api::bounding_box_origin", skip_all))]
     pub fn bounding_box_origin(&self) -> i_slint_core::api::PhysicalPosition {
         let bb = self.bounding_rect();
         i_slint_core::api::PhysicalPosition { x: bb.origin.x as _, y: bb.origin.y as _ }
@@ -146,6 +149,8 @@ impl PhysicalRegion {
         let mut begin_line = 0;
         let mut end_line = 0;
         core::iter::from_fn(move || {
+            #[cfg(feature = "tracing")]
+            let _span = tracing::info_span!("region_iter_next").entered();
             loop {
                 match line_ranges.pop() {
                     Some(r) => {
@@ -208,6 +213,7 @@ pub struct SoftwareRenderer {
 }
 
 impl Default for SoftwareRenderer {
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "api::default", skip_all))]
     fn default() -> Self {
         Self {
             partial_rendering_state: Default::default(),
@@ -226,6 +232,7 @@ impl Default for SoftwareRenderer {
 #[cfg(feature = "testing")]
 impl SoftwareRenderer {
     /// Returns a reference to the text layout cache for testing purposes.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "api::text_layout_cache", skip_all))]
     pub fn text_layout_cache(&self) -> &sharedparley::TextLayoutCache {
         &self.text_layout_cache
     }
@@ -233,6 +240,7 @@ impl SoftwareRenderer {
 
 impl SoftwareRenderer {
     /// Create a new Renderer
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "api::new", skip_all))]
     pub fn new() -> Self {
         Default::default()
     }
@@ -240,6 +248,7 @@ impl SoftwareRenderer {
     /// Create a new SoftwareRenderer.
     ///
     /// The `repaint_buffer_type` parameter specify what kind of buffer are passed to [`Self::render`]
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "api::new_with_repaint_buffer_type", skip_all))]
     pub fn new_with_repaint_buffer_type(repaint_buffer_type: RepaintBufferType) -> Self {
         let self_ = Self::default();
         self_.repaint_buffer_type.set(repaint_buffer_type);
@@ -249,6 +258,7 @@ impl SoftwareRenderer {
     /// Change the what kind of buffer is being passed to [`Self::render`]
     ///
     /// This may clear the internal caches
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "api::set_repaint_buffer_type", skip_all))]
     pub fn set_repaint_buffer_type(&self, repaint_buffer_type: RepaintBufferType) {
         if self.repaint_buffer_type.replace(repaint_buffer_type) != repaint_buffer_type {
             self.partial_rendering_state.clear_cache();
@@ -256,6 +266,7 @@ impl SoftwareRenderer {
     }
 
     /// Returns the kind of buffer that must be passed to  [`Self::render`]
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "api::repaint_buffer_type", skip_all))]
     pub fn repaint_buffer_type(&self) -> RepaintBufferType {
         self.repaint_buffer_type.get()
     }
@@ -272,6 +283,7 @@ impl SoftwareRenderer {
     /// Its width must be a multiple of `horizontal`, and its height a multiple of `vertical`.
     /// The default of one pixel on each axis leaves dirty regions unaligned.
     /// Values of zero are treated as one.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "api::set_dirty_region_alignment", skip_all))]
     pub fn set_dirty_region_alignment(&self, horizontal: u16, vertical: u16) {
         self.dirty_region_alignment
             .set(DirtyRegionAlignment { horizontal: horizontal.max(1), vertical: vertical.max(1) });
@@ -283,11 +295,13 @@ impl SoftwareRenderer {
     ///
     /// **Note:** This only affects rendering. Input events must still be given to
     /// Slint in logical (un-rotated) coordinates.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "api::set_rendering_rotation", skip_all))]
     pub fn set_rendering_rotation(&self, rotation: RenderingRotation) {
         self.rotation.set(rotation)
     }
 
     /// Return the current rotation. See [`Self::set_rendering_rotation()`]
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "api::rendering_rotation", skip_all))]
     pub fn rendering_rotation(&self) -> RenderingRotation {
         self.rotation.get()
     }
@@ -306,6 +320,7 @@ impl SoftwareRenderer {
     ///
     /// Returns the physical dirty region for this frame, excluding the extra_draw_region,
     /// in the window frame of reference. It is affected by the screen rotation.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "api::render", skip_all))]
     pub fn render(&self, buffer: &mut [impl TargetPixel], pixel_stride: usize) -> PhysicalRegion {
         self.render_buffer_impl(&mut TargetPixelSlice { data: buffer, pixel_stride })
     }
@@ -323,6 +338,7 @@ impl SoftwareRenderer {
     /// Returns the physical dirty region for this frame, excluding the extra_draw_region,
     /// in the window frame of reference. It is affected by the screen rotation.
     #[cfg(feature = "experimental")]
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "api::render_into_buffer", skip_all))]
     pub fn render_into_buffer(&self, buffer: &mut impl TargetPixelBuffer) -> PhysicalRegion {
         self.render_buffer_impl(buffer)
     }
@@ -381,6 +397,7 @@ impl SoftwareRenderer {
     /// renderer.render_by_line(FrameBuffer{ frame_buffer: the_frame_buffer, stride: display_width });
     /// # }
     /// ```
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "api::render_by_line", skip_all))]
     pub fn render_by_line(&self, line_buffer: impl LineBufferProvider) -> PhysicalRegion {
         let Some(window) = self.maybe_window_adapter.borrow().as_ref().and_then(|w| w.upgrade())
         else {

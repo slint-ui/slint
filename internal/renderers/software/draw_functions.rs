@@ -34,6 +34,7 @@ use num_traits::Float;
         fields(px = line_buffer.len(), fmt = texture.format as u8, alpha = texture.extra.alpha)
     )
 )]
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "draw_functions::draw_texture_line", skip_all))]
 pub(super) fn draw_texture_line(
     span: &PhysicalRect,
     line: PhysicalLength,
@@ -237,6 +238,7 @@ pub(super) fn draw_texture_line(
         }
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn has_contiguous_path(format: TexturePixelFormat) -> bool {
         match format {
             TexturePixelFormat::Rgb => true,
@@ -251,6 +253,7 @@ pub(super) fn draw_texture_line(
         }
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "draw_functions::draw_contiguous_pixels", skip_all))]
     fn draw_contiguous_pixels(
         line_buffer: &mut [impl TargetPixel],
         format: TexturePixelFormat,
@@ -735,6 +738,7 @@ pub(super) trait LineCommand<T: TargetPixel> {
 macro_rules! impl_line_command {
     ($ty:ty, |$cmd:ident, $rect:ident, $line:ident, $buffer:ident, $left:ident, $right:ident| $body:expr) => {
         impl<T: TargetPixel> LineCommand<T> for $ty {
+            #[cfg_attr(feature = "tracing", tracing::instrument(name = "draw_functions::draw_line", skip_all))]
             fn draw_line(
                 &self,
                 $rect: &PhysicalRect,
@@ -746,6 +750,7 @@ macro_rules! impl_line_command {
                 let $cmd = self;
                 $body
             }
+            #[cfg_attr(feature = "tracing", tracing::instrument(name = "draw_functions::draw_scratch_line", skip_all))]
             fn draw_scratch_line(
                 &self,
                 $rect: &PhysicalRect,
@@ -841,20 +846,24 @@ impl ClipSpan {
         })
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn right(&self) -> Side {
         Side::Right(self.shape_width)
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn buffer_index(&self, x: u32) -> usize {
         (x.saturating_sub(self.left_offset) as usize).min(self.len)
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn outer(&self) -> core::ops::Range<usize> {
         let left = self.left_edge.pixels(Side::Left);
         let right = self.right_edge.pixels(self.right());
         self.buffer_index(left.start)..self.buffer_index(right.end)
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn inner(&self) -> core::ops::Range<usize> {
         if self.binary {
             // `draw_rounded_rectangle_line` anti-aliases the border's inner edge over this same
@@ -958,6 +967,7 @@ impl<'a> LineClip<'a> {
     }
 
     /// The spans of the clips that have a corner on this line; the others don't clip it.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "draw_functions::compute_spans", skip_all))]
     fn compute_spans(&self) -> impl Iterator<Item = ClipSpan> + 'a {
         let (rect, line, len) = (self.rect, self.line, self.len);
         let (extra_left_clip, extra_right_clip) = (self.extra_left_clip, self.extra_right_clip);
@@ -968,6 +978,7 @@ impl<'a> LineClip<'a> {
 
     /// Calls `f` with each chunk of the pixels between `outer` and `inner`, and their coverage.
     /// Clips combine by their minimum, which is exact for coincident and concentric edges.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "draw_functions::for_each_edge_chunk", skip_all))]
     pub fn for_each_edge_chunk(&self, mut f: impl FnMut(core::ops::Range<usize>, &[u8])) {
         let mut coverage = [0u8; EDGE_CHUNK];
         for edge in [self.outer.start..self.inner.start, self.inner.end..self.outer.end] {
@@ -993,6 +1004,7 @@ impl<'a> LineClip<'a> {
 
 /// Draw one line of a command, clipped to its clip run with anti-aliased corners.
 #[inline]
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "draw_functions::draw_clipped_line", skip_all))]
 pub(super) fn draw_clipped_line<T: TargetPixel>(
     rect: &PhysicalRect,
     line: PhysicalLength,
@@ -1009,6 +1021,7 @@ pub(super) fn draw_clipped_line<T: TargetPixel>(
     }
 }
 
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "draw_functions::draw_line_with_clips", skip_all))]
 fn draw_line_with_clips<T: TargetPixel>(
     rect: &PhysicalRect,
     line: PhysicalLength,
@@ -1050,6 +1063,7 @@ fn draw_line_with_clips<T: TargetPixel>(
 
 #[cfg(feature = "path")]
 impl super::AnyGradientCommand {
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     pub(super) fn as_command<T: TargetPixel>(&self) -> &dyn LineCommand<T> {
         match self {
             Self::Linear(g) => g,
@@ -1061,6 +1075,7 @@ impl super::AnyGradientCommand {
 
 impl super::LinearGradientCommand {
     /// Whether [`draw_linear_gradient`] overwrites every pixel of every line.
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     pub(super) fn covers_line(&self) -> bool {
         self.stops.iter().all(|s| s.color.alpha == 255)
     }
@@ -1068,6 +1083,7 @@ impl super::LinearGradientCommand {
 
 /// The Q15 channels at `position`, which is between `stop` and the next stop.
 #[inline]
+#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
 fn linear_gradient_channels(
     stop: &super::LinearGradientStop,
     position: LinearGradientPosition,
@@ -1080,6 +1096,7 @@ fn linear_gradient_channels(
 }
 
 #[inline(always)]
+#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
 fn color_from_q15([r, g, b, a]: [u32; 4]) -> PremultipliedRgbaColor {
     PremultipliedRgbaColor {
         red: (r >> 15) as u8,
@@ -1092,6 +1109,7 @@ fn color_from_q15([r, g, b, a]: [u32; 4]) -> PremultipliedRgbaColor {
 // The per-pixel loops of `draw_linear_gradient` aren't inlined into it: with its setup around
 // them, Cortex-M0 runs out of registers and spills their state on every pixel.
 #[inline(never)]
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "draw_functions::draw_linear_fill", skip_all))]
 fn draw_linear_fill(
     pixels: &mut [impl TargetPixel],
     color: PremultipliedRgbaColor,
@@ -1105,6 +1123,7 @@ fn draw_linear_fill(
 ///
 /// Not inlined, see `draw_linear_fill`.
 #[inline(never)]
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "draw_functions::draw_linear_ramp", skip_all))]
 fn draw_linear_ramp(
     pixels: &mut [impl TargetPixel],
     stop: &super::LinearGradientStop,
@@ -1140,6 +1159,7 @@ fn draw_linear_ramp(
 
 /// Whether a pixel at `position` is past a stop at `stop_position`,
 /// going right on a line whose position changes by `dx` per pixel.
+#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
 fn crossed(
     position: LinearGradientPosition,
     stop_position: LinearGradientPosition,
@@ -1148,6 +1168,7 @@ fn crossed(
     if dx.0 > 0 { position >= stop_position } else { position < stop_position }
 }
 
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "draw_functions::draw_linear_gradient", skip_all))]
 fn draw_linear_gradient(
     rect: &PhysicalRect,
     line: PhysicalLength,
@@ -1243,6 +1264,7 @@ fn draw_linear_gradient(
 }
 
 /// Blends the color at `position`, which is clamped to [0, 1].
+#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
 fn blend_stops(
     stops: &i_slint_core::SharedVector<PremultipliedGradientStop>,
     pixel: &mut impl TargetPixel,
@@ -1280,6 +1302,7 @@ fn blend_stops(
 ///
 /// Converts through the bits, since a float conversion and each float compare are library calls
 /// without an FPU.
+#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
 fn fixed_position(position: f32) -> GradientPosition {
     let bits = position.to_bits();
     // position.min(0)
@@ -1298,6 +1321,7 @@ fn fixed_position(position: f32) -> GradientPosition {
 }
 
 /// Draw a radial gradient on a line
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "draw_functions::draw_radial_gradient", skip_all))]
 fn draw_radial_gradient(
     rect: &PhysicalRect,
     line: PhysicalLength,
@@ -1336,6 +1360,7 @@ fn draw_radial_gradient(
 }
 
 /// Draw a conic gradient on a line
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "draw_functions::draw_conic_gradient", skip_all))]
 fn draw_conic_gradient(
     rect: &PhysicalRect,
     line: PhysicalLength,
@@ -1387,6 +1412,7 @@ fn draw_conic_gradient(
 /// `atan2(y, x)` in turns, between -0.5 and 0.5, accurate to 6.1e-4 rad.
 ///
 /// Comparisons are done with bits as floating point ops are slow without an FPU.
+#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
 fn atan2_turns(y: f32, x: f32) -> f32 {
     // A minimax fit of atan(t) for t in [0, 1], divided by 2π.
     const C1: f32 = 0.9953579 / core::f32::consts::TAU;
@@ -1430,10 +1456,12 @@ impl GradientNoise {
         Self((x as u32).wrapping_mul(Self::X).wrapping_add((y as u32).wrapping_mul(Self::Y)))
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn skip(self, n: usize) -> Self {
         Self(self.0.wrapping_add(Self::X.wrapping_mul(n as u32)))
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn next(&mut self) -> u8 {
         let noise = (((self.0 >> 16) * Self::SCALE) >> 18) as u8;
         self.0 = self.0.wrapping_add(Self::X);
@@ -1545,6 +1573,7 @@ fn rgb565_dither_stays_premultiplied() {
 }
 
 #[cfg(test)]
+#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
 fn linear_gradient<const N: usize>(
     stops: [(PremultipliedRgbaColor, f32); N],
     position: LinearGradientPosition,
@@ -1696,6 +1725,7 @@ fn linear_gradient_stop_before_previous_moves_to_it() {
 
 #[test]
 fn blend_coverage_matches_blend() {
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn check<T: TargetPixel, K: PartialEq + core::fmt::Debug>(dest: T, key: impl Fn(T) -> K) {
         for c in (0..=255u8).step_by(3) {
             let color = Color::from_rgb_u8(c, c.wrapping_mul(7), 255 - c);
@@ -1779,6 +1809,7 @@ fn unscaled_texture_line_wraps_into_next_tile() {
     // A 4×1 source drawn at 1:1 from x = 1.5 into 7 pixels samples these source pixels.
     const SAMPLED: [usize; 7] = [1, 2, 3, 0, 1, 2, 3];
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw(format: TexturePixelFormat, data: &[u8]) -> [Rgb8Pixel; 7] {
         let texture = Texture {
             data,

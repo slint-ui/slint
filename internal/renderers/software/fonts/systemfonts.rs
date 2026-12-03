@@ -23,6 +23,7 @@ i_slint_core::thread_local! {
     static SWASH_FONTS: RefCell<HashMap<(HashedBlob, u32), CachedFontInfo>> = Default::default();
 }
 
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "systemfonts::get_swash_font_info", skip_all))]
 pub fn get_swash_font_info(blob: &fontique::Blob<u8>, index: u32) -> (swash::CacheKey, u32) {
     SWASH_FONTS.with(|font_cache| {
         let mut cache = font_cache.borrow_mut();
@@ -35,10 +36,12 @@ pub fn get_swash_font_info(blob: &fontique::Blob<u8>, index: u32) -> (swash::Cac
     })
 }
 
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "systemfonts::get_swash_font_info_for_query_font", skip_all))]
 fn get_swash_font_info_for_query_font(font: &fontique::QueryFont) -> (swash::CacheKey, u32) {
     get_swash_font_info(&font.blob, font.index)
 }
 
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "systemfonts::match_font", skip_all))]
 pub fn match_font(
     request: &super::FontRequest,
     scale_factor: super::ScaleFactor,
@@ -60,6 +63,7 @@ pub fn match_font(
     }
 }
 
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "systemfonts::fallbackfont", skip_all))]
 pub fn fallbackfont(
     font_request: &super::FontRequest,
     scale_factor: ScaleFactor,
@@ -74,6 +78,7 @@ pub fn fallbackfont(
 }
 
 #[cfg(not(target_family = "wasm"))]
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "systemfonts::register_font_from_path", skip_all))]
 pub fn register_font_from_path(
     font_context: &mut FontContext,
     path: &std::path::Path,

@@ -723,7 +723,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
     /// Adds everything that each backdrop blur reading from `region` reads,
     /// because a blur changes as a whole when anything beneath it changes,
     /// and it must read the same freshly drawn pixels as in a full redraw.
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "expand_to_backdrop_blurs", skip_all))]
     fn expand_to_backdrop_blurs(&self, mut region: DirtyRegion) -> DirtyRegion {
         let mut blurs = self.backdrop_blurs.clone();
         while let Some(index) = blurs.iter().position(|sampled| region.draw_intersects(*sampled)) {

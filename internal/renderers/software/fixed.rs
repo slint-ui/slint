@@ -75,6 +75,7 @@ impl<
     }
 
     #[inline(always)]
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     pub(crate) fn from_f32(value: f32) -> Option<Self>
     where
         T: num_traits::FromPrimitive,
@@ -108,6 +109,7 @@ impl<T: core::ops::AddAssign, const SHIFT: usize> core::ops::AddAssign for Fixed
 
 impl<T: core::ops::SubAssign, const SHIFT: usize> core::ops::SubAssign for Fixed<T, SHIFT> {
     #[inline(always)]
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn sub_assign(&mut self, rhs: Self) {
         self.0.sub_assign(rhs.0)
     }
