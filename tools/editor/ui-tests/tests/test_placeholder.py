@@ -26,19 +26,26 @@ PLACEHOLDER_SOURCE = "PlaceholderCases.slint"
         (
             "hinted-line-edit",
             "LineEdit",
-            '"Name"',
+            "Name",
             b'        placeholder-text: "Name";\n',
             b'        placeholder-text: "Hint";\n',
         ),
         (
+            "translated-line-edit",
+            "LineEdit",
+            "Search",
+            b'        placeholder-text: @tr("Search");\n',
+            b'        placeholder-text: @tr("Hint");\n',
+        ),
+        (
             "plain-text-edit",
             "TextEdit",
-            '""',
+            "",
             b"        height: 120px;\n",
             b'        height: 120px;\n        placeholder-text: "Hint";\n',
         ),
     ],
-    ids=("line-edit", "text-edit"),
+    ids=("line-edit", "translated-line-edit", "text-edit"),
 )
 def test_placeholder_writes_exact_source(
     editor_binary: Path,
@@ -64,11 +71,11 @@ def test_placeholder_writes_exact_source(
             window, "Placeholder text", current, slint_testing.AccessibleRole.TextInput
         )
         edit_field(
-            window, "Placeholder text", '"Hint"', slint_testing.AccessibleRole.TextInput
+            window, "Placeholder text", "Hint", slint_testing.AccessibleRole.TextInput
         )
         snapshot.wait_for_applied(expected, relative_path=PLACEHOLDER_SOURCE)
         wait_for_field(
-            window, "Placeholder text", '"Hint"', slint_testing.AccessibleRole.TextInput
+            window, "Placeholder text", "Hint", slint_testing.AccessibleRole.TextInput
         )
         press_shortcut(window, keys.Control, "z")
         snapshot.wait_for_applied(baseline, relative_path=PLACEHOLDER_SOURCE)
