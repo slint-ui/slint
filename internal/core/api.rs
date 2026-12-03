@@ -12,6 +12,8 @@ use crate::platform::WindowEventDispatchResult;
 use crate::window::{WindowAdapter, WindowInner};
 use alloc::boxed::Box;
 use alloc::string::String;
+#[cfg(not(feature = "std"))]
+use num_traits::Float;
 
 pub use crate::data_transfer::DataTransfer;
 #[cfg(target_has_atomic = "ptr")]
@@ -751,7 +753,14 @@ impl Window {
             }
             crate::platform::WindowEvent::Resized { size } => {
                 self.0.set_window_item_geometry(size.to_euclid());
-                self.0.window_adapter().renderer().resize(size.to_physical(self.scale_factor()))?;
+                // Round, as truncation leaves a platform's physical size, divided by a fractional
+                // scale factor, one pixel short (#15336).
+                let scale_factor = self.scale_factor();
+                let physical_size = PhysicalSize::new(
+                    (size.width * scale_factor).round() as u32,
+                    (size.height * scale_factor).round() as u32,
+                );
+                self.0.window_adapter().renderer().resize(physical_size)?;
                 if let Some(item_rc) = self.0.focus_item.borrow().upgrade() {
                     item_rc.try_scroll_into_visible(crate::items::ScrollBehavior::Instant);
                 }

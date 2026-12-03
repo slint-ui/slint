@@ -1821,6 +1821,7 @@ mod tests {
     #[derive(Default)]
     struct Renderer {
         supports_transformations: bool,
+        resized_to: std::cell::Cell<Option<crate::api::PhysicalSize>>,
     }
 
     struct WindowAdapter {
@@ -1836,7 +1837,7 @@ mod tests {
         fn new_with_transformations(supports_transformations: bool) -> Rc<Self> {
             Rc::<Self>::new_cyclic(|w| Self {
                 window: Window::new(w.clone()),
-                renderer: Renderer { supports_transformations },
+                renderer: Renderer { supports_transformations, ..Default::default() },
             })
         }
     }
@@ -3481,6 +3482,21 @@ mod tests {
         );
     }
 
+    #[test]
+    fn resize_with_fractional_scale_factor() {
+        let window_adapter = WindowAdapter::new();
+        let window = &window_adapter.window;
+        // Xft.dpi 136 on X11
+        let scale_factor = 136. / 96.;
+        window.dispatch_event(crate::platform::WindowEvent::ScaleFactorChanged { scale_factor });
+        // Truncating 2001 / scale_factor * scale_factor gives 2000.
+        let physical_size = crate::api::PhysicalSize::new(2001, 1544);
+        window.dispatch_event(crate::platform::WindowEvent::Resized {
+            size: physical_size.to_logical(scale_factor),
+        });
+        assert_eq!(window_adapter.renderer.resized_to.get(), Some(physical_size));
+    }
+
     impl crate::renderer::RendererSealed for Renderer {
         fn char_size(
             &self,
@@ -3528,7 +3544,8 @@ mod tests {
             unimplemented!("Not required in this test");
         }
 
-        fn resize(&self, _size: crate::api::PhysicalSize) -> Result<(), crate::api::PlatformError> {
+        fn resize(&self, size: crate::api::PhysicalSize) -> Result<(), crate::api::PlatformError> {
+            self.resized_to.set(Some(size));
             Ok(())
         }
 
