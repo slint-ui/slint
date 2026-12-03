@@ -4,6 +4,7 @@
 #pragma once
 
 #include "slint-platform.h"
+#include "esp_heap_caps.h"
 #include "esp_lcd_touch.h"
 #include "sdkconfig.h"
 #include "soc/soc_caps.h"
@@ -121,7 +122,8 @@ struct SlintPlatformConfiguration
     /// The memory in bytes for the copies of images that the PPA draws, such as scaled
     /// and rotated ones. When the next copy doesn't fit, the least recently used ones are dropped.
     /// With `0`, no image is copied.
-    uint32_t prepared_textures_max_bytes = 8 * 1024 * 1024;
+    /// It defaults to 30% of the free PSRAM when the configuration is created.
+    uint32_t prepared_textures_max_bytes = heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 10 * 3;
 #endif
 };
 
