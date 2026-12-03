@@ -96,8 +96,7 @@ public:
                  || esp_ptr_dma_ext_capable(texture.image_data))) {
             return false;
         }
-        const unsigned alpha =
-                alpha_map ? texture.alpha * texture.colorize.alpha() / 255 : texture.alpha;
+        const unsigned alpha = texture.alpha;
         // The blocks are set for each clip rectangle below, the rest stays zero.
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
