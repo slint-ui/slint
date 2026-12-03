@@ -279,21 +279,48 @@ def test_dropped_text_grows_editable_bounds_at_canvas_zoom(
             element(window, "Artboard"), "Text", role=slint_testing.AccessibleRole.Text
         )
         original = element_frame(live_text)
+        bounds = element(window, "Edited Text bounds")
+        scale = percent / 100
+        # Text rounds its preferred size before canvas zoom; the input rounds after scaling its font.
+        placeholder_width = original[2] * scale
+        placeholder_height = pytest.approx(original[3] * scale, abs=1)
+        expect(bounds).to_have_geometry(
+            width=pytest.approx(placeholder_width, abs=1), height=placeholder_height
+        )
+
         initial_width = inline_editor.size.width
         draft = "MMMMMMMMMMMM"
         press_keys(window, draft)
         wait_until(
             lambda: True if inline_editor.size.width > initial_width * 3 else None
         )
+        wide = bounds.size
+        assert wide.width > placeholder_width
+        assert wide.height == placeholder_height
+
+        press_shortcut(window, keys.Shift, keys.Return)
+        press_keys(window, "M")
+        two_lines = bounds.size
+        assert two_lines.width == wide.width
+        assert two_lines.height > wide.height
+
+        press_shortcut(window, keys.Control, "a")
+        press_keys(window, "Text")
+        expect(bounds).to_have_geometry(
+            width=pytest.approx(placeholder_width, abs=1), height=placeholder_height
+        )
+        press_shortcut(window, keys.Shift, keys.Return)
+        press_keys(window, draft)
+        expect(bounds).to_have_geometry(width=two_lines.width, height=two_lines.height)
         press_key(window, keys.Home)
         click_draft_end(window, inline_editor)
         press_keys(window, "!")
-        assert inline_editor.accessible_value == draft + "!"
-        outline = element_frame(element(window, "Edited Text bounds"))
+        assert inline_editor.accessible_value == f"Text\n{draft}!"
+        outline = element_frame(bounds)
         assert element_frame(live_text) == original
         press_key(window, keys.Return)
         snapshot.wait_for_applied(
-            dropped.replace(b'text: "Text";', f'text: "{draft}!";'.encode(), 1),
+            dropped.replace(b'text: "Text";', rf'text: "Text\n{draft}!";'.encode(), 1),
             source_file.name,
         )
         assert element_frame(element(window, "Selected Text")) == pytest.approx(
@@ -406,6 +433,9 @@ def test_fixed_width_text_draft_survives_reload(
         window = first_window(editor)
         inline_editor = begin_inline_edit(window)
         original = element_frame(fixture_element(window, "Text"))
+        bounds = element(window, "Edited Text bounds")
+        expected_width = 320 if text_width == "50%" else 180
+        expect(bounds).to_have_geometry(width=expected_width, height=48)
         last_line = "M" * 20
         press_keys(window, "First")
         press_shortcut(window, keys.Shift, keys.Return)
@@ -422,7 +452,8 @@ def test_fixed_width_text_draft_survives_reload(
             original[1] + anchor * original[3], abs=1
         )
         assert element_frame(fixture_element(window, "Text")) == original
-        assert element_frame(element(window, "Edited Text bounds")) == original
+        expect(bounds).to_have_geometry(width=expected_width, height=48)
+        assert element_frame(bounds) == original
         press_shortcut(window, keys.Shift, keys.LeftArrow)
         before_reload = inline_editor_image(window)
         assert before_reload.tobytes().count(b"\xe6\x00\xb3") >= 16
