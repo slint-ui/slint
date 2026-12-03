@@ -1,0 +1,88 @@
+// Copyright © Klarälvdalens Datakonsult AB, a KDAB Group company, info@kdab.com, author Robin Cramer <robin.cramer@kdab.com>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { ListView } from "std-widgets.slint";
+import { Style, Metrics, Typography, Colors } from "../style.slint";
+import { Icons } from "../icons/index.slint";
+import { DebuggerApi, DebuggerElementRow } from "api.slint";
+
+component Placeholder inherits Text {
+    color: Colors.muted;
+    font-size: Typography.body.size;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+    wrap: word-wrap;
+}
+
+component ElementRow inherits Rectangle {
+    in property <DebuggerElementRow> element;
+    callback clicked();
+
+    height: Style.tree.row.height;
+    border-radius: Style.tree.row.radius;
+    background: root.element.selected ? Style.tree.row.selected-background
+        : touch.has-hover ? Style.tree.row.hover-background
+        : transparent;
+    accessible-role: list-item;
+    accessible-label: root.element.id != "" ? "\{root.element.type-name} \{root.element.id}" : root.element.type-name;
+    accessible-item-selected: root.element.selected;
+    accessible-expandable: root.element.has-children;
+    accessible-expanded: root.element.expanded;
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: Style.tree.row.padding-inline + root.element.depth * Style.tree.row.toggle-width;
+        padding-right: Style.tree.row.padding-inline;
+        spacing: Style.tree.row.gap;
+
+        Rectangle {
+            width: Metrics.icon-small;
+
+            Image {
+                visible: root.element.has-children;
+                width: Metrics.icon-small;
+                height: Metrics.icon-small;
+                source: root.element.expanded ? Icons.chevron-down : Icons.chevron-right;
+                colorize: Style.tree.row.muted;
+            }
+        }
+
+        Text {
+            text: root.element.type-name;
+            color: Style.tree.row.foreground;
+            font-size: Style.tree.row.font-size;
+            vertical-alignment: center;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.element.id;
+            color: Style.tree.row.muted;
+            font-size: Style.tree.row.font-size;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export component Inspector inherits HorizontalLayout {
+    Rectangle {
+        background: Style.panel-background;
+
+        if DebuggerApi.elements.length == 0: Placeholder {
+            x: Metrics.space-large;
+            width: parent.width - 2 * Metrics.space-large;
+            text: DebuggerApi.tree-status;
+        }
+
+        ListView {
+            for row[index] in DebuggerApi.elements: ElementRow {
+                element: row;
+                clicked => { DebuggerApi.element-clicked(index); }
+            }
+        }
+    }
+}
