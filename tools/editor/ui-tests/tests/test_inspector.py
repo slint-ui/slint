@@ -1843,8 +1843,53 @@ def test_invalid_text_content_does_not_change_source(
         element(window, "Inspector text", role=slint_testing.AccessibleRole.Text)
 
 
+def test_button_text_is_single_line_without_expand_button(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / INSPECTOR_SOURCE
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        select_element(window, "Button")
+        role = slint_testing.AccessibleRole.TextInput
+        wait_for_field(window, "Text content", "Inspector button", role)
+        assert not elements(
+            window, "Edit text", role=slint_testing.AccessibleRole.Button
+        )
+
+
 @pytest.mark.parametrize(
-    "tail", ["many words " * 35, "abcdefgh" * 45], ids=["words", "long-word"]
+    ("row", "text", "expandable"),
+    [
+        ("single-line-input", "Single line", False),
+        ("multi-line-input", "Multi line", True),
+    ],
+    ids=("single-line", "multi-line"),
+)
+def test_text_input_expand_button_follows_single_line(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+    row: str,
+    text: str,
+    expandable: bool,
+) -> None:
+    source_file = fixture_project / "TextInputCases.slint"
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        select_outline_row(window, row)
+        element(window, "Selected TextInput", role=slint_testing.AccessibleRole.Region)
+        role = slint_testing.AccessibleRole.TextInput
+        wait_for_field(window, "Text content", text, role)
+        expand_buttons = elements(
+            window, "Edit text", role=slint_testing.AccessibleRole.Button
+        )
+        assert bool(expand_buttons) == expandable
+
+
+@pytest.mark.parametrize(
+    "tail",["many words " * 35, "abcdefgh" * 45], ids=["words", "long-word"]
 )
 @pytest.mark.parametrize("outcome", ["commit", "escape"])
 def test_inline_text_wraps_without_growing_and_previews_live(

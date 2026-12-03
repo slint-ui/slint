@@ -146,6 +146,14 @@ export global InspectorContext {
             && Properties.has-property("title");
     }
 
+    public pure function is-multiline-text-selection() -> bool {
+        return InspectorContext.has-backend-rect()
+            && (InspectorContext.element-information.type-name == "Text"
+                || InspectorContext.element-information.type-name == "TextEdit"
+                || (InspectorContext.element-information.type-name == "TextInput"
+                    && !Properties.editor-property-value-data("single-line").value-bool));
+    }
+
     public pure function is-lineedit-selection() -> bool {
         return InspectorContext.has-backend-rect() && InspectorContext.element-information.type-name == "LineEdit";
     }
