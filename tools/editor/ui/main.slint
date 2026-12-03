@@ -32,13 +32,13 @@ import { LeftPane } from "components/left-pane.slint";
 import { NewFileErrorPopup } from "components/new-file-error-popup.slint";
 import { EditorTopBar } from "components/top-bar.slint";
 import { ShellTitleBar } from "components/title-bar.slint";
-import { DebuggerUi } from "debugger/debugger-window.slint";
+import { DebuggerUi, DebuggerApi, DebuggerElementRow } from "debugger/debugger-window.slint";
 import { UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "components/update-status.slint";
 
 export {
     Api, Properties, CanvasView, EditorCursors, EditorWindow, Style, ElementVisuals, FillSession, FillSessionRequest,
     FillSessionTarget, ShadowSession, ShadowGesture, ShadowValues, Hover, InlineTextEdit, InlineTextEditStart, Preview, Project, Snapping, Springboard,
-    Metrics, DebuggerUi
+    Metrics, DebuggerUi, DebuggerApi, DebuggerElementRow
 }
 
 export component EditorUi inherits Window {

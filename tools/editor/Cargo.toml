@@ -29,7 +29,7 @@ preview-remote = ["dep:mdns-sd"]
 system-testing = ["slint/system-testing"]
 ## Open the Slint Debugger window from the Window menu or with --debugger,
 ## and answer its system-testing requests in the preview.
-debugger = ["i-slint-live-preview/system-testing"]
+debugger = ["i-slint-live-preview/system-testing", "dep:i-slint-backend-testing", "dep:prost"]
 
 [dependencies]
 i-slint-backend-selector = { workspace = true }
@@ -38,6 +38,7 @@ i-slint-compiler = { workspace = true, features = ["display-diagnostics"] }
 i-slint-core = { workspace = true, features = ["std"] }
 i-slint-editor-preview = { workspace = true, features = ["preview-engine", "preview-builtin", "preview-process", "springboard"] }
 i-slint-live-preview = { workspace = true, features = ["protocol", "file-watcher"] }
+i-slint-backend-testing = { workspace = true, features = ["system-testing"], optional = true }
 
 by_address = { workspace = true }
 cfg-if = "1"
@@ -51,6 +52,7 @@ jsonc-parser = "0.34.0"
 lsp-types = { workspace = true }
 nucleo-matcher = "0.3.1"
 pathdiff = "0.2.3"
+prost = { version = "0.14", optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 slint = { workspace = true, features = ["compat-1-2", "serde", "backend-winit", "renderer-skia", "unstable-winit-030", "raw-window-handle-06"] }

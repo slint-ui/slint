@@ -1,0 +1,19 @@
+// Copyright © Klarälvdalens Datakonsult AB, a KDAB Group company, info@kdab.com, author Robin Cramer <robin.cramer@kdab.com>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+/// A visible row of the element tree, flattened in display order.
+export struct DebuggerElementRow {
+    type-name: string,
+    id: string,
+    depth: int,
+    has-children: bool,
+    expanded: bool,
+    selected: bool,
+}
+
+export global DebuggerApi {
+    in property <[DebuggerElementRow]> elements;
+    /// Shown instead of the tree when there are no elements.
+    in property <string> tree-status;
+    callback element-clicked(row: int);
+}
