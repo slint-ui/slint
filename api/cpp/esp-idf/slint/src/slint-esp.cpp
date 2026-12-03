@@ -316,7 +316,6 @@ void EspPlatform<PixelType>::run_event_loop()
     esp_lcd_panel_disp_on_off(panel_handle, true);
 
 #ifdef SLINT_ESP_PPA
-    // Registered and used only by the thread that rasterizes.
     std::optional<PpaFrameBuffer> ppa;
 #endif
 
@@ -382,15 +381,13 @@ void EspPlatform<PixelType>::run_event_loop()
     SoftwareRenderer::PreparedTextures prepared_textures(
             std::in_place_type<PpaFrameBuffer::PreparedPixel>, prepared_textures_max_bytes,
             alloc_in_psram);
-    auto init_ppa = [&ppa] {
-        if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
-            ppa.emplace();
-            if (!ppa->init()) {
-                ESP_LOGW(TAG, "The PPA is unavailable, rasterizing without it");
-                ppa.reset();
-            }
+    if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
+        ppa.emplace();
+        if (!ppa->init()) {
+            ESP_LOGW(TAG, "The PPA is unavailable, rasterizing without it");
+            ppa.reset();
         }
-    };
+    }
 #endif
 
 #ifdef SLINT_ESP_RASTERIZE_IN_SEPARATE_TASK
@@ -404,13 +401,10 @@ void EspPlatform<PixelType>::run_event_loop()
     auto raster_task = [this, &recorded, frame_recorded, frame_presented
 #    ifdef SLINT_ESP_PPA
                         ,
-                        stride, &ppa, &prepared_textures, &init_ppa
+                        stride, &ppa, &prepared_textures
 #    endif
     ] {
         SLINT_TRACE_REGISTER_CORE();
-#    ifdef SLINT_ESP_PPA
-        init_ppa();
-#    endif
         while (true) {
             xSemaphoreTake(frame_recorded, portMAX_DELAY);
             {
@@ -447,14 +441,6 @@ void EspPlatform<PixelType>::run_event_loop()
     if (rasterize_in_separate_task && buffer1 && buffer2 && !pipeline) {
         ESP_LOGW(TAG,
                  "Creating the raster task failed, so frames are rasterized in the event loop");
-    }
-#endif
-#ifdef SLINT_ESP_PPA
-#    ifdef SLINT_ESP_RASTERIZE_IN_SEPARATE_TASK
-    if (!pipeline)
-#    endif
-    {
-        init_ppa();
     }
 #endif
 
