@@ -2276,11 +2276,21 @@ impl RecordedRasterCommands {
     }
 
     /// Rasterizes the frame into `buffer`, like [`SoftwareRenderer::render_into_buffer`] renders it.
+    ///
+    /// The buffer has the `pixels_per_line` and `num_lines` that
+    /// [`SoftwareRenderer::record_frame`] recorded the frame for.
     #[cfg_attr(feature = "tracing", tracing::instrument(name = "render_recorded", skip_all))]
     pub fn rasterize_into_buffer(
         &self,
         buffer: &mut impl target_pixel_buffer::TargetPixelBuffer,
     ) -> PhysicalRegion {
+        assert!(
+            buffer.num_lines() >= self.num_lines
+                && (self.num_lines == 0 || buffer.line_slice(0).len() >= self.pixels_per_line),
+            "buffer is too small for the {} lines of {} pixels that the frame was recorded for",
+            self.num_lines,
+            self.pixels_per_line,
+        );
         let mut rasterizer = BufferRasterizer {
             buffer,
             dirty_range_cache: Vec::new(),
