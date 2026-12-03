@@ -28,6 +28,7 @@ use i_slint_core::lengths::{LogicalBorderRadius, LogicalLength, LogicalRect, Sca
 /// before the panel rotation.
 ///
 /// `color` is the shadow color with the opacity applied, and `clip` is in rotated coordinates.
+#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
 pub(super) fn process_drop_shadow(
     raster_commands: &mut dyn RasterCommandSink,
     options: &BoxShadowOptions,
@@ -212,12 +213,14 @@ impl Gaussian {
     }
 
     /// The distance beyond which [`Self::cdf`] saturates.
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn cutoff(self) -> Fixed<i32, 8> {
         self.sigma * GAUSSIAN_CUTOFF
     }
 
     /// The CDF `Φ(d / σ)` in Q15.
     #[inline]
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn cdf(self, d: Fixed<i32, 8>) -> u32 {
         let cutoff = self.cutoff();
         if d >= cutoff {
@@ -241,6 +244,7 @@ const HALF_PIXEL: Fixed<i32, 8> = Fixed(128);
 
 /// The index of the first pixel whose center is at or after `v`.
 #[inline]
+#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
 fn first_pixel_at(v: Fixed<i32, 8>) -> i32 {
     ((v - HALF_PIXEL).0 + 255).div_euclid(256)
 }
@@ -287,6 +291,7 @@ struct ShadowShape {
 
 impl ShadowShape {
     /// Where the top corner curves end and the bottom ones start.
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn curve_bounds(&self) -> (Fixed<i32, 8>, Fixed<i32, 8>) {
         let radius = &self.radius;
         let top_curve_end = (self.top + radius.top_left.max(radius.top_right)).min(self.bottom);
@@ -296,6 +301,7 @@ impl ShadowShape {
     }
 
     /// Whether any of the `height` rows can be drawn from a [`StraightRowProfile`].
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn has_straight_rows(&self, sigma: Fixed<i32, 8>, height: i32) -> bool {
         let cutoff = Gaussian::new(sigma).cutoff();
         let (top_curve_end, bottom_curve_start) = self.curve_bounds();
@@ -336,6 +342,7 @@ impl BoxShadowCommand {
     /// A shadow of standard deviation `sigma` for `shapes`, each a rectangle, its corner radii,
     /// and its weight in `[-1, 1]`.
     /// The shapes are relative to the origin of the geometry of `size` they're drawn in.
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     pub(super) fn new(
         size: PhysicalSize,
         shapes: &[(euclid::Rect<f32, PhysicalPx>, BorderRadius<f32, PhysicalPx>, f32)],
@@ -393,6 +400,7 @@ impl BoxShadowCommand {
         command
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn shapes(&self) -> &[ShadowShape] {
         &self.shapes[..self.shape_count as usize]
     }
@@ -400,6 +408,7 @@ impl BoxShadowCommand {
 
 /// `color` scaled by a Q16 `coverage`, or `None` when it rounds to transparent.
 #[inline(always)]
+#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
 fn scale_color(color: PremultipliedRgbaColor, coverage: u32) -> Option<PremultipliedRgbaColor> {
     // Q16, so that full coverage keeps the color and 255 · 2^16 fits in u32.
     let scale = |c: u8| ((c as u32 * coverage + (1 << 15)) >> 16) as u8;
@@ -417,6 +426,7 @@ fn scale_color(color: PremultipliedRgbaColor, coverage: u32) -> Option<Premultip
 /// with `weight` its vertical Gaussian weight in Q15.
 // Kept out of line, to leave `draw_box_shadow_line` within LLVM's inlining budget.
 #[inline(never)]
+#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
 fn draw_straight_box_shadow_line(
     profile: &StraightRowProfile,
     weight: u32,
@@ -464,6 +474,7 @@ struct Band {
 /// How far a corner of radius `r` indents the shape's edge at `distance` from the corner's
 /// horizontal side.
 #[inline(always)]
+#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
 fn corner_inset(r: Fixed<i32, 8>, distance: Fixed<i32, 8>) -> Fixed<i32, 8> {
     let dy = r - distance;
     if dy <= Fixed(0) {
@@ -480,6 +491,7 @@ fn corner_inset(r: Fixed<i32, 8>, distance: Fixed<i32, 8>) -> Fixed<i32, 8> {
 
 /// Fills `bands` with the bands of `shape` on the line whose center is `y_center`,
 /// and returns their count.
+#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
 fn shape_bands(
     shape: &ShadowShape,
     gaussian: Gaussian,
@@ -652,6 +664,7 @@ pub(super) fn draw_box_shadow_line(
     // Forced inline, and a loop rather than `Iterator::sum`:
     // LLVM outlines either on thumbv6m, which costs a call per pixel.
     #[inline(always)]
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn band_coverage(bands: &[Band], gaussian: Gaussian, x: i32) -> i32 {
         let x_center = Fixed::from_integer(x) + HALF_PIXEL;
         let mut coverage = 0;
@@ -741,6 +754,7 @@ fn gaussian_tail_matches_reference_values() {
 
 #[cfg(test)]
 impl BoxShadowCommand {
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn single(
         shape: ShadowShape,
         sigma: Fixed<i32, 8>,
@@ -940,6 +954,7 @@ fn box_shadow_has_straight_rows_matches_a_row_scan() {
 
 /// `options` with the opaque source of a plain `Rectangle` of its size and radius.
 #[cfg(test)]
+#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
 fn with_opaque_source(options: BoxShadowOptions) -> BoxShadowOptions {
     let size = euclid::size2(options.width.get(), options.height.get());
     let rect = euclid::Rect::from_size(size);
@@ -1090,6 +1105,7 @@ fn drop_shadow_partial_render_is_identical() {
 
 /// Renders the drop shadow of `options` at `origin` on a `screen_size` buffer.
 #[cfg(test)]
+#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
 fn render_drop_shadow(
     screen_size: PhysicalSize,
     options: &BoxShadowOptions,

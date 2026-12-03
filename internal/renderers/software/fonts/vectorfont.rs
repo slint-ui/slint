@@ -41,11 +41,13 @@ pub struct StrokeWidth(NonZeroU16);
 impl StrokeWidth {
     /// Rounds `physical_width` to the nearest step. Zero, negative, and `NaN` widths become
     /// the smallest step.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::from_physical", skip_all))]
     pub fn from_physical(physical_width: f32) -> Self {
         let steps = (physical_width * STROKE_WIDTH_STEPS_PER_PIXEL).round() as u16;
         Self(NonZeroU16::new(steps).unwrap_or(NonZeroU16::MIN))
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::to_physical", skip_all))]
     fn to_physical(self) -> f32 {
         self.0.get() as f32 / STROKE_WIDTH_STEPS_PER_PIXEL
     }
@@ -78,6 +80,7 @@ struct GlyphCacheKey {
 struct RenderableGlyphWeightScale;
 
 impl clru::WeightScale<GlyphCacheKey, RenderableVectorGlyph> for RenderableGlyphWeightScale {
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::weight", skip_all))]
     fn weight(&self, _: &GlyphCacheKey, value: &RenderableVectorGlyph) -> usize {
         value.byte_size()
     }
@@ -120,6 +123,7 @@ pub struct VectorFont {
     synthesis: fontique::Synthesis,
 }
 
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::hash_coords", skip_all))]
 fn hash_coords(coords: &[i16]) -> u64 {
     use core::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -128,6 +132,7 @@ fn hash_coords(coords: &[i16]) -> u64 {
 }
 
 impl VectorFont {
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::swash_font_ref", skip_all))]
     fn swash_font_ref(&self) -> swash::FontRef<'_> {
         swash::FontRef {
             data: self.font_blob.data(),
@@ -136,6 +141,7 @@ impl VectorFont {
         }
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::new", skip_all))]
     pub fn new(
         font: fontique::QueryFont,
         swash_key: swash::CacheKey,
@@ -145,6 +151,7 @@ impl VectorFont {
         Self::new_from_blob_and_index(font.blob, font.index, swash_key, swash_offset, pixel_size)
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::new_from_blob_and_index", skip_all))]
     pub fn new_from_blob_and_index(
         font_blob: fontique::Blob<u8>,
         font_index: u32,
@@ -162,6 +169,7 @@ impl VectorFont {
         )
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::new_from_blob_and_index_with_coords", skip_all))]
     pub fn new_from_blob_and_index_with_coords(
         font_blob: fontique::Blob<u8>,
         font_index: u32,
@@ -209,6 +217,7 @@ impl VectorFont {
     /// see [`render_vector_glyph`](Self::render_vector_glyph)) to use when rasterizing glyphs.
     /// Only meaningful for a font instance used to render (as opposed to shape) text, since
     /// synthesis changes the glyph outline, not its advance width.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::with_synthesis", skip_all))]
     pub fn with_synthesis(mut self, synthesis: fontique::Synthesis) -> Self {
         self.synthesis = synthesis;
         self
@@ -218,6 +227,7 @@ impl VectorFont {
     /// color (an emoji's layers or bitmap) comes back as [`VectorGlyphPixels::Color`], its layers
     /// that use the text's color drawn in `color`; otherwise, and for a stroke, it's the
     /// outline's coverage.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::render_vector_glyph", skip_all))]
     pub fn render_vector_glyph(
         &self,
         glyph_id: u16,
@@ -356,6 +366,7 @@ impl VectorFont {
 impl TextShaper for VectorFont {
     type LengthPrimitive = i32;
     type Length = TextLength;
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::shape_text", skip_all))]
     fn shape_text<GlyphStorage: core::iter::Extend<Glyph<TextLength>>>(
         &self,
         text: &str,
@@ -383,6 +394,7 @@ impl TextShaper for VectorFont {
         }));
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::glyph_for_char", skip_all))]
     fn glyph_for_char(&self, ch: char) -> Option<Glyph<TextLength>> {
         let font_ref = self.swash_font_ref();
         let charmap = font_ref.charmap();
@@ -399,28 +411,34 @@ impl TextShaper for VectorFont {
 }
 
 impl i_slint_core::textlayout::FontMetrics<TextLength> for VectorFont {
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::ascent", skip_all))]
     fn ascent(&self) -> TextLength {
         self.ascender
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::height", skip_all))]
     fn height(&self) -> TextLength {
         self.height
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::descent", skip_all))]
     fn descent(&self) -> TextLength {
         self.descender
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::x_height", skip_all))]
     fn x_height(&self) -> TextLength {
         self.x_height
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::cap_height", skip_all))]
     fn cap_height(&self) -> TextLength {
         self.cap_height
     }
 }
 
 impl super::GlyphRenderer for VectorFont {
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::render_glyph", skip_all))]
     fn render_glyph(
         &self,
         glyph_id: core::num::NonZeroU16,
@@ -441,6 +459,7 @@ impl super::GlyphRenderer for VectorFont {
         })
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "vectorfont::scale_delta", skip_all))]
     fn scale_delta(&self) -> super::Fixed<u16, 8> {
         super::Fixed::from_integer(1)
     }

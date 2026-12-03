@@ -405,6 +405,7 @@ mod software_renderer {
     }
     #[cfg(feature = "experimental")]
     impl From<&i_slint_renderer_software::DrawTextureArgs> for DrawTextureArgs {
+        #[cfg_attr(feature = "tracing", tracing::instrument(name = "cpp_texture_args", skip_all))]
         fn from(from: &i_slint_renderer_software::DrawTextureArgs) -> Self {
             let source = from.source();
             Self {
@@ -505,6 +506,7 @@ mod software_renderer {
     {
         type TargetPixel = TargetPixel;
 
+        #[cfg_attr(feature = "tracing", tracing::instrument(name = "cpp_buffer_line_slice", skip_all))]
         fn line_slice(&mut self, line_number: usize) -> &mut [Self::TargetPixel] {
             unsafe {
                 let mut data = core::ptr::null_mut();
@@ -519,6 +521,7 @@ mod software_renderer {
         }
 
         /// Fill the background of the buffer with the given brush.
+        #[cfg_attr(feature = "tracing", tracing::instrument(name = "cpp_buffer_fill_background", skip_all))]
         fn fill_background(
             &mut self,
             brush: &i_slint_core::Brush,
@@ -528,6 +531,7 @@ mod software_renderer {
         }
 
         /// Draw a rectangle specified by the DrawRectangleArgs. That rectangle must be clipped to the given region
+        #[cfg_attr(feature = "tracing", tracing::instrument(name = "cpp_buffer_draw_rectangle", skip_all))]
         fn draw_rectangle(
             &mut self,
             args: &i_slint_renderer_software::DrawRectangleArgs,
@@ -537,6 +541,7 @@ mod software_renderer {
             unsafe { (self.draw_rectangle)(self.user_data, &args, clip) }
         }
 
+        #[cfg_attr(feature = "tracing", tracing::instrument(name = "cpp_buffer_draw_texture", skip_all))]
         fn draw_texture(
             &mut self,
             texture: &i_slint_renderer_software::DrawTextureArgs,

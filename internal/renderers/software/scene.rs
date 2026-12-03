@@ -234,6 +234,7 @@ impl ScanlineScene {
         self.update_items_valid_until_line();
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "scene::update_items_valid_until_line", skip_all))]
     fn update_items_valid_until_line(&mut self) {
         let next_start = self.items.get(self.future_items_index).map(|i| i.pos.y_length());
         let next_end = self.items[..self.current_items_index]
@@ -245,6 +246,7 @@ impl ScanlineScene {
     }
 
     // return true if lines were skipped
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "scene::recompute_ranges", skip_all))]
     fn recompute_ranges(&mut self) -> bool {
         let validity = super::region_line_ranges(
             &self.dirty_region,
@@ -270,6 +272,7 @@ impl ScanlineScene {
     }
 
     /// Whether drawing `item` overwrites every pixel it spans on the current line.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "scene::covers_line", skip_all))]
     pub fn covers_line(&self, item: &ScanlineItem) -> bool {
         if item.clip_len != 0 {
             return false;
@@ -346,12 +349,14 @@ pub struct ScanlineItem {
 }
 
 impl ScanlineItem {
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "scene::clips", skip_all))]
     pub fn clips<'a>(&self, vectors: &'a ScanlineVectors) -> &'a [ShapeClip] {
         &vectors.clips[self.clip_start as usize..][..self.clip_len as usize]
     }
 }
 
 /// Orders by `y` (top to bottom), then by `z` (front to back).
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "scene::scanline_item_key", skip_all))]
 fn scanline_item_key(item: &ScanlineItem) -> u32 {
     // Flipping the sign bit maps i16 order onto u16 order.
     let y = (item.pos.y as u16) ^ 0x8000;
@@ -359,6 +364,7 @@ fn scanline_item_key(item: &ScanlineItem) -> u32 {
 }
 
 /// Orders by `z` (front to back).
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "scene::z_desc_key", skip_all))]
 fn z_desc_key(item: &ScanlineItem) -> u32 {
     !item.z as u32
 }
@@ -366,6 +372,7 @@ fn z_desc_key(item: &ScanlineItem) -> u32 {
 /// Takes the key as a function pointer, so all sorts share one `sort_unstable` instantiation,
 /// which costs several KB of code.
 #[inline(never)]
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "scene::sort_items", skip_all))]
 fn sort_items(items: &mut [ScanlineItem], key: fn(&ScanlineItem) -> u32) {
     items.sort_unstable_by_key(key);
 }
@@ -434,6 +441,7 @@ impl<'a> Texture<'a> {
         }
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "texture_from_target_texture", skip_all))]
     pub fn from_target_texture(
         texture: &'a super::target_pixel_buffer::DrawTextureArgs,
         clip: &PhysicalRect,
@@ -469,6 +477,7 @@ pub struct TextureExtra {
 }
 
 impl TextureExtra {
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "texture_from_target_texture_b", skip_all))]
     pub fn from_target_texture(
         texture: &super::target_pixel_buffer::DrawTextureArgs,
         clip: &PhysicalRect,
@@ -568,6 +577,7 @@ impl SharedBufferData {
 }
 
 /// The pixels in `range` of `texture`, out of the `data` of its textures.
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "texture_pixels", skip_all))]
 pub fn texture_pixels<'a>(
     data: &'a [u8],
     texture: &StaticTexture,
@@ -585,6 +595,7 @@ pub struct SharedBufferCommand {
 }
 
 impl SharedBufferCommand {
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "shared_buffer_as_texture", skip_all))]
     pub fn as_texture(&self) -> Texture<'_> {
         let stride = self.buffer.width();
         let core::ops::Range { start, end } = compute_range_in_buffer(&self.source_rect, stride);
@@ -647,6 +658,7 @@ impl SharedBufferCommand {
 }
 
 /// Given a rectangle of coordinate in a buffer and a stride, compute the range, in pixel
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "scene::compute_range_in_buffer", skip_all))]
 pub fn compute_range_in_buffer(
     source_rect: &PhysicalRect,
     pixel_stride: usize,
@@ -682,6 +694,7 @@ pub struct ShapeClip {
 impl ShapeClip {
     /// Whether a command of `size` reaches into one of the shape's rounded corners.
     /// Outside of them, the clip has no effect.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "scene::touches_corner", skip_all))]
     pub fn touches_corner(&self, size: PhysicalSize) -> bool {
         let s = &self.shape;
         let left = s.left_clip.get() as i32;
@@ -753,6 +766,7 @@ impl LinearGradientStop {
     /// Keeps the distance between two positions within an i32.
     const MAX_POSITION: f32 = 63.;
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "scene::collect", skip_all))]
     pub fn collect(
         stops: impl Iterator<Item = (PremultipliedRgbaColor, f32)>,
         dx: LinearGradientPosition,
@@ -776,11 +790,13 @@ impl LinearGradientStop {
         stops
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "scene::channels", skip_all))]
     pub fn channels(&self) -> [u8; 4] {
         let c = self.color;
         [c.red, c.green, c.blue, c.alpha]
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "scene::link", skip_all))]
     fn link(&mut self, next: &Self, dx: LinearGradientPosition) {
         let distance = next.position - self.position;
         if distance.0 <= 0 {
@@ -816,6 +832,7 @@ pub struct PremultipliedGradientStop {
 }
 
 impl PremultipliedGradientStop {
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "scene::collect", skip_all))]
     pub fn collect(
         stops: impl Iterator<Item = (PremultipliedRgbaColor, f32)>,
     ) -> i_slint_core::SharedVector<Self> {
@@ -847,6 +864,7 @@ impl PremultipliedGradientStop {
 
     /// The interpolation factor towards the next stop at `position`,
     /// which is between this stop and the next.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "scene::factor", skip_all))]
     pub fn factor(&self, position: GradientPosition) -> GradientFactor {
         let offset = (position - self.position).0 as u32;
         let half = 1 << (GradientPosition::SHIFT - 1);

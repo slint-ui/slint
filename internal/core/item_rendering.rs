@@ -253,7 +253,11 @@ pub fn render_item_children(
     let mut actual_visitor =
         |component: &ItemTreeRc, index: u32, item: Pin<ItemRef>| -> VisitChildrenResult {
             renderer.save_state();
+            #[cfg(feature = "tracing")]
+            let phase = tracing::info_span!("ric_item_rc_new").entered();
             let item_rc = ItemRc::new(component.clone(), index);
+            #[cfg(feature = "tracing")]
+            drop(phase);
 
             let (do_draw, item_origin, item_size) = {
                 #[cfg(feature = "tracing")]
