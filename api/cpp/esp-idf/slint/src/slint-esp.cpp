@@ -67,6 +67,9 @@ struct EspPlatform : public slint::platform::Platform
         rasterize_in_separate_task = config.rasterize_in_separate_task;
         raster_task_stack_size = config.raster_task_stack_size;
 #endif
+#ifdef SLINT_ESP_PPA
+        prepared_textures_max_bytes = config.prepared_textures_max_bytes;
+#endif
     }
 
     std::unique_ptr<slint::platform::WindowAdapter> create_window_adapter() override;
@@ -93,6 +96,9 @@ private:
 #ifdef SLINT_ESP_RASTERIZE_IN_SEPARATE_TASK
     bool rasterize_in_separate_task = false;
     uint32_t raster_task_stack_size = 8192;
+#endif
+#ifdef SLINT_ESP_PPA
+    uint32_t prepared_textures_max_bytes;
 #endif
     class EspWindowAdapter *m_window = nullptr;
 
@@ -372,6 +378,21 @@ void EspPlatform<PixelType>::run_event_loop()
     using slint::platform::SoftwareRenderer;
     const auto stride = physical_size().width;
 
+#ifdef SLINT_ESP_PPA
+    SoftwareRenderer::PreparedTextures prepared_textures(
+            std::in_place_type<PpaFrameBuffer::PreparedPixel>, prepared_textures_max_bytes,
+            alloc_in_psram);
+    auto init_ppa = [&ppa] {
+        if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
+            ppa.emplace();
+            if (!ppa->init()) {
+                ESP_LOGW(TAG, "The PPA is unavailable, rasterizing without it");
+                ppa.reset();
+            }
+        }
+    };
+#endif
+
 #ifdef SLINT_ESP_RASTERIZE_IN_SEPARATE_TASK
     // A separate task rasterizes and presents each recorded frame, while the event loop
     // records the next one.
@@ -383,20 +404,12 @@ void EspPlatform<PixelType>::run_event_loop()
     auto raster_task = [this, &recorded, frame_recorded, frame_presented
 #    ifdef SLINT_ESP_PPA
                         ,
-                        stride, &ppa
+                        stride, &ppa, &prepared_textures, &init_ppa
 #    endif
     ] {
         SLINT_TRACE_REGISTER_CORE();
 #    ifdef SLINT_ESP_PPA
-        SoftwareRenderer::PreparedTextures prepared_textures(
-                std::in_place_type<slint::Bgra8Pixel>, 8 * 1024 * 1024, alloc_in_psram);
-        if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
-            ppa.emplace();
-            if (!ppa->init()) {
-                ESP_LOGW(TAG, "The PPA is unavailable, rasterizing without it");
-                ppa.reset();
-            }
-        }
+        init_ppa();
 #    endif
         while (true) {
             xSemaphoreTake(frame_recorded, portMAX_DELAY);
@@ -434,6 +447,14 @@ void EspPlatform<PixelType>::run_event_loop()
     if (rasterize_in_separate_task && buffer1 && buffer2 && !pipeline) {
         ESP_LOGW(TAG,
                  "Creating the raster task failed, so frames are rasterized in the event loop");
+    }
+#endif
+#ifdef SLINT_ESP_PPA
+#    ifdef SLINT_ESP_RASTERIZE_IN_SEPARATE_TASK
+    if (!pipeline)
+#    endif
+    {
+        init_ppa();
     }
 #endif
 
@@ -521,6 +542,14 @@ void EspPlatform<PixelType>::run_event_loop()
                 if (buffer1) {
                     SLINT_TRACE_SPAN("redraw");
                     waited_for_refresh = render_and_present([&](std::span<PixelType> buffer) {
+#ifdef SLINT_ESP_PPA
+                        if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
+                            if (ppa) {
+                                ppa->set_target(buffer, stride);
+                                return m_window->m_renderer.render(&*ppa, &prepared_textures);
+                            }
+                        }
+#endif
                         return m_window->m_renderer.render(buffer, stride);
                     });
                 } else {

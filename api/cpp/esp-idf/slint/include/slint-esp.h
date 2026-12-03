@@ -117,6 +117,12 @@ struct SlintPlatformConfiguration
     /// The stack size in bytes of the task that rasterizes, if `rasterize_in_separate_task` is set.
     uint32_t raster_task_stack_size = 8192;
 #endif
+#ifdef SLINT_ESP_PPA
+    /// The memory in bytes for the copies of images that the PPA draws, such as scaled
+    /// and rotated ones. When the next copy doesn't fit, the least recently used ones are dropped.
+    /// With `0`, no image is copied.
+    uint32_t prepared_textures_max_bytes = 8 * 1024 * 1024;
+#endif
 };
 
 template<typename... Args>
