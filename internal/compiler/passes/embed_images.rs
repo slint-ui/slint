@@ -729,3 +729,32 @@ fn embed_data_uri(
 
     ImageReference::EmbeddedData { resource_id, extension }
 }
+
+#[cfg(all(test, feature = "renderer-software"))]
+mod tests {
+    use super::*;
+
+    fn convert(source_format: SourceFormat, pixel: [u8; 4], format: TexturePixelFormat) -> Vec<u8> {
+        let image = image::RgbaImage::from_raw(1, 1, pixel.to_vec()).unwrap();
+        convert_image(image, source_format, format, IntRect::new((0, 0).into(), (1, 1).into()))
+    }
+
+    #[test]
+    fn rgba_to_bgra_swaps_red_and_blue() {
+        assert_eq!(
+            convert(SourceFormat::Rgba, [10, 20, 30, 128], TexturePixelFormat::Bgra),
+            [30, 20, 10, 128]
+        );
+    }
+
+    #[test]
+    fn premultiplied_to_bgra_is_straight_alpha() {
+        let premultiplied = [16, 32, 64, 128];
+        let [r, g, b, a] = unpremultiply(premultiplied);
+        assert!(r > premultiplied[0] && g > premultiplied[1] && b > premultiplied[2]);
+        assert_eq!(
+            convert(SourceFormat::RgbaPremultiplied, premultiplied, TexturePixelFormat::Bgra),
+            [b, g, r, a]
+        );
+    }
+}

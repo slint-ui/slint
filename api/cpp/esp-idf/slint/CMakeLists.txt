@@ -56,7 +56,7 @@ if (slint_esp_ppa)
     target_compile_definitions(${COMPONENT_LIB} PUBLIC SLINT_ESP_PPA=1)
     # The prepared copies of the Bgra images are BGRA8 shared images.
     set(SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8 ON)
-    if (NOT CONFIG_SPIRAM_RODATA)
+    if (NOT CONFIG_SPIRAM_XIP_FROM_PSRAM)
         message(WARNING "The PPA can't read the embedded images in flash: "
             "set CONFIG_SPIRAM_XIP_FROM_PSRAM so that they're copied to PSRAM")
     endif()
