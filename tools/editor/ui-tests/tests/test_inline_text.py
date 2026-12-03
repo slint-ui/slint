@@ -311,8 +311,8 @@ def check_content_sized_outline(
     # Text rounds its preferred size before canvas zoom; the input rounds after scaling its font.
     placeholder_width = width * scale
     placeholder = {
-        'width': pytest.approx(placeholder_width, abs=1),
-        'height': pytest.approx(height * scale, abs=1),
+        "width": pytest.approx(placeholder_width, abs=1),
+        "height": pytest.approx(height * scale, abs=1),
     }
     expect(bounds).to_have_geometry(placeholder)
 
