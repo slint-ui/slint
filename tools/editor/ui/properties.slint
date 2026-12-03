@@ -212,6 +212,10 @@ export global Properties {
             && Properties.test-code-binding(element.source-uri, element.source-version, element.offset, name, value)
             && Properties.set-code-binding(element.source-uri, element.source-version, element.offset, name, value);
     }
+    public function remove-code-binding(element: ElementInformation, name: string) -> bool {
+        return element.source-uri != ""
+            && Properties.set-code-binding(element.source-uri, element.source-version, element.offset, name, "");
+    }
 
     // Text
     pure callback string-is-single-line(value: string) -> bool;

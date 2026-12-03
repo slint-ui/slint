@@ -16,6 +16,7 @@ export component InspectorCodeField inherits Rectangle {
     in property <string> commit-key: "";
     in property <string> property-name: "";
     in property <string> fallback: "";
+    in property <bool> fallback-removes-binding: false;
     callback accepted(string) -> bool;
 
     horizontal-stretch: 1;
@@ -34,6 +35,10 @@ export component InspectorCodeField inherits Rectangle {
         }
         accepted(text) => {
             if root.property-name != "" {
+                if root.fallback-removes-binding && text == root.fallback {
+                    Properties.inspector-cancel();
+                    return Properties.remove-code-binding(Api.current-element, root.property-name);
+                }
                 if Properties.inspector-preview-code(root.property-name, PropertyEditKind.string, text) {
                     if Properties.inspector-commit() { return true; }
                     Properties.inspector-cancel();

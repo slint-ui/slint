@@ -204,6 +204,23 @@ export component InspectorPane inherits Rectangle {
                     }
                 }
 
+                if InspectorContext.has-shortcut-selection(): shortcut-section := InspectorSection {
+                    title: @tr("InspectorShortcutSection" => "Shortcut");
+
+                    HorizontalLayout {
+                        padding-left: Style.inspector-layout.padding;
+                        padding-right: Style.inspector-layout.padding;
+
+                        InspectorCodeField {
+                            accessible-name: shortcut-section.title;
+                            property-name: "shortcut";
+                            fallback: "@keys()";
+                            fallback-removes-binding: true;
+                            commit-key: InspectorContext.field-key(self.property-name);
+                        }
+                    }
+                }
+
                 if InspectorContext.has-typography-selection(): InspectorTypographySection {
                     field-width: root.field-width;
                 }
