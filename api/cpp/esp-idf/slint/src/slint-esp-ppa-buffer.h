@@ -31,8 +31,15 @@ public:
         ppa_client_config_t fill_config = {}, blend_config = {};
         fill_config.oper_type = PPA_OPERATION_FILL;
         blend_config.oper_type = PPA_OPERATION_BLEND;
-        return ppa_register_client(&fill_config, &fill_client) == ESP_OK
-                && ppa_register_client(&blend_config, &blend_client) == ESP_OK;
+        if (ppa_register_client(&fill_config, &fill_client) != ESP_OK) {
+            return false;
+        }
+        if (ppa_register_client(&blend_config, &blend_client) != ESP_OK) {
+            ppa_unregister_client(fill_client);
+            fill_client = nullptr;
+            return false;
+        }
+        return true;
     }
 
     void set_target(std::span<Pixel> target, std::size_t target_width)
