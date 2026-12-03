@@ -44,11 +44,15 @@ endif()
 
 set(SLINT_FEATURE_FREESTANDING ON)
 set(SLINT_FEATURE_RENDERER_SOFTWARE ON)
-if (SLINT_ESP_EXPERIMENTAL OR "$ENV{SLINT_ESP_EXPERIMENTAL}" STREQUAL "1" OR slint_esp_ppa)
+if (SLINT_ESP_EXPERIMENTAL OR "$ENV{SLINT_ESP_EXPERIMENTAL}" STREQUAL "1")
     # The software renderer API for recording frames is still experimental.
     set(SLINT_FEATURE_EXPERIMENTAL ON)
 endif()
 if (slint_esp_ppa)
+    if (NOT SLINT_FEATURE_EXPERIMENTAL)
+        message(FATAL_ERROR "SLINT_ESP_PPA uses the experimental software renderer API: "
+            "set SLINT_ESP_EXPERIMENTAL to ON as well")
+    endif()
     target_compile_definitions(${COMPONENT_LIB} PRIVATE SLINT_ESP_PPA=1)
     # The prepared copies of the Bgra images are BGRA8 shared images.
     set(SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8 ON)
