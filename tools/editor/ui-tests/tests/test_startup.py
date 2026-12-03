@@ -56,7 +56,7 @@ def test_startup_page_shows_project_actions_without_editor_panes(
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Uses the Linux file dialog")
-def test_create_new_project_writes_manifest(
+def test_create_new_project_reports_conflicts_then_writes_manifest(
     editor_binary: Path,
     editor_environment: dict[str, str],
     tmp_path: Path,
@@ -89,7 +89,10 @@ def test_create_new_project_writes_manifest(
                 f"“{project.name}” already contains {name}. "
                 "Choose a different folder to create your project."
             )
+            expect(query(window, "Couldn’t create project")).to_be_visible()
             expect(query(window, message)).to_be_visible()
+            assert list(project.iterdir()) == [conflict]
+            assert conflict.read_text() == "existing project"
             cancel_startup_action(window, chooser, next_action)
             expect(query(window, message)).to_be_hidden()
             conflict.unlink()

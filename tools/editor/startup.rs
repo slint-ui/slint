@@ -312,22 +312,6 @@ mod tests {
     }
 
     #[test]
-    fn create_project_preserves_conflicting_file() {
-        for name in [project_file::FILE_NAME, NEW_PROJECT_MAIN_FILE] {
-            let directory = tempfile::tempdir().unwrap();
-            let root = directory.path();
-            let existing = root.join(name);
-            fs::write(&existing, "original").unwrap();
-
-            let error = create_project_files(root).expect_err(name);
-
-            assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
-            assert_eq!(fs::read_to_string(existing).unwrap(), "original");
-            assert_eq!(fs::read_dir(root).unwrap().count(), 1);
-        }
-    }
-
-    #[test]
     fn new_project_main_file_is_a_window_component() {
         assert!(NEW_PROJECT_MAIN_FILE_CONTENTS.contains("export component MainWindow"));
         assert!(NEW_PROJECT_MAIN_FILE_CONTENTS.contains("inherits Window"));
