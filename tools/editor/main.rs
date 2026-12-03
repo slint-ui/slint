@@ -66,7 +66,7 @@ fn main() -> Result<()> {
 
     let headless = headless_requested();
     // Set up the Slint backend (installing the macOS unified-title-bar hook)
-    select_backend(headless)?;
+    init_native_platform(headless)?;
 
     let editor_ui = preview::ui::create_ui()?;
     editor_ui.on_quit_requested(|| {
@@ -204,7 +204,7 @@ fn headless_requested() -> bool {
     })
 }
 
-fn select_backend(headless: bool) -> std::result::Result<(), slint::PlatformError> {
+fn init_native_platform(headless: bool) -> std::result::Result<(), slint::PlatformError> {
     if headless {
         return i_slint_backend_selector::with_platform(|_| Ok(()));
     }
