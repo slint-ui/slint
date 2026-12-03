@@ -141,6 +141,10 @@ export global InspectorContext {
                 || InspectorContext.element-information.type-name == "TextEdit");
     }
 
+    public pure function is-menubar-selection() -> bool {
+        return Api.selection.highlight-index >= 0 && InspectorContext.element-information.type-name == "MenuBar";
+    }
+
     public pure function is-title-selection() -> bool {
         return Api.selection.highlight-index >= 0
             && Properties.has-property("title");
