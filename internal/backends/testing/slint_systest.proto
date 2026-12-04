@@ -314,6 +314,14 @@ message RequestElementsAtPosition {
     LogicalPosition position = 2;
 }
 
+// Returns the elements that RequestGetElementChildren lists element_handle under,
+// from a window root down to its parent.
+// Empty for a window root.
+// Fails for an element under no window root.
+message RequestGetElementAncestors {
+    Handle element_handle = 1;
+}
+
 message RequestQueryElementDescendants {
     Handle element_handle = 1;
     repeated ElementQueryInstruction query_stack = 2;
@@ -359,6 +367,7 @@ message RequestToAUT {
         RequestSubscribeElementProperties request_subscribe_element_properties = 19;
         RequestUnsubscribe request_unsubscribe = 20;
         RequestElementsAtPosition request_elements_at_position = 21;
+        RequestGetElementAncestors request_get_element_ancestors = 22;
     }
 }
 
