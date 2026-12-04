@@ -128,6 +128,7 @@ pub struct FemtoVGRenderer<B: GraphicsBackend> {
     layer_cache: itemrenderer::LayerCache<B::Renderer>,
     texture_cache: RefCell<images::TextureCache<B::Renderer>>,
     svg_cache: i_slint_core::graphics::cache::SvgCache,
+    svg_budget: RefCell<i_slint_core::graphics::cache::UnusedBudget>,
     image_cache_clock: i_slint_core::graphics::cache::WindowClock,
     box_shadow_cache: itemrenderer::FemtovgBoxShadowCache<B::Renderer>,
     text_layout_cache: sharedparley::TextLayoutCache,
@@ -148,6 +149,7 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
             layer_cache: Default::default(),
             texture_cache: Default::default(),
             svg_cache: Default::default(),
+            svg_budget: Default::default(),
             image_cache_clock: Default::default(),
             box_shadow_cache: Default::default(),
             text_layout_cache: Default::default(),
@@ -323,7 +325,11 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
                 // Delete any images and layer images (and their FBOs) before making the context not current anymore, to
                 // avoid GPU memory leaks.
                 self.texture_cache.borrow_mut().drain(window_size);
-                self.svg_cache.trim_after_drawing(window_size, &self.image_cache_clock);
+                self.svg_cache.trim_after_drawing(
+                    &mut self.svg_budget.borrow_mut(),
+                    window_size,
+                    &self.image_cache_clock,
+                );
                 drop(item_renderer);
                 Ok(())
             })
@@ -486,6 +492,7 @@ impl<B: GraphicsBackend> FemtoVGRendererExt for FemtoVGRenderer<B> {
             layer_cache: Default::default(),
             texture_cache: Default::default(),
             svg_cache: Default::default(),
+            svg_budget: Default::default(),
             image_cache_clock: Default::default(),
             box_shadow_cache: Default::default(),
             text_layout_cache: Default::default(),

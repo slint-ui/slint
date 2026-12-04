@@ -19,6 +19,7 @@ use super::ImageCacheKey;
 use super::SharedImageBuffer;
 use crate::api::PhysicalSize;
 use alloc::rc::Rc;
+use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::hash::Hash;
 use std::collections::HashMap;
@@ -85,7 +86,7 @@ impl UnusedBudget {
     /// in the budget, or `None` if they all fit.
     pub fn cutoff(&self, unused: impl Iterator<Item = (u64, usize)>) -> Option<u64> {
         let budget = self.get()?;
-        let mut unused: alloc::vec::Vec<_> = unused.collect();
+        let mut unused: Vec<_> = unused.collect();
         let mut remaining: usize = unused.iter().map(|(_, weight)| weight).sum();
         if remaining <= budget {
             return None;
@@ -117,10 +118,17 @@ struct Entry<V> {
     last_use: u64,
 }
 
+impl<V> Entry<V> {
+    /// Returns whether nothing holds the entry and it wasn't used after `kept_since`.
+    fn is_unused(&self, kept_since: u64) -> bool {
+        self.data.as_ref().is_none_or(|data| Rc::strong_count(data) == 1)
+            && self.last_use <= kept_since
+    }
+}
+
 struct Entries<K, V> {
     entries: HashMap<K, Entry<V>>,
     total_weight: usize,
-    budget: UnusedBudget,
 }
 
 impl<K: Hash + Eq, V> Entries<K, V> {
@@ -130,28 +138,38 @@ impl<K: Hash + Eq, V> Entries<K, V> {
             self.total_weight -= old.weight;
         }
     }
+}
 
-    /// Drops the least recently used entries that nothing holds and that weren't used after
-    /// `kept_since`, beyond the budget.
-    fn trim(&mut self, kept_since: u64) {
-        if self.budget.fits(self.total_weight) {
-            return;
-        }
-        let is_unused = |entry: &Entry<V>| {
-            entry.data.as_ref().is_none_or(|data| Rc::strong_count(data) == 1)
-                && entry.last_use <= kept_since
-        };
-        let unused =
-            self.entries.values().filter(|entry| is_unused(entry)).map(|e| (e.last_use, e.weight));
-        let Some(cutoff) = self.budget.cutoff(unused) else { return };
-        let total_weight = &mut self.total_weight;
-        self.entries.retain(|_, entry| {
-            let dropped = is_unused(entry) && entry.last_use <= cutoff;
-            if dropped {
-                *total_weight -= entry.weight;
-            }
-            !dropped
-        });
+/// The entries of a cache, whatever their type, for [`trim`] to drop some of them.
+trait Trim {
+    fn total_weight(&self) -> usize;
+    /// Adds to `unused` the `(last_use, weight)` of the entries that nothing holds
+    /// and that weren't used after `kept_since`.
+    fn unused(&self, kept_since: u64, unused: &mut Vec<(u64, usize)>);
+    /// Drops those of these entries that were last used at or before `cutoff`.
+    fn drop_unused(&self, kept_since: u64, cutoff: u64);
+}
+
+/// Drops the least recently used entries of `caches` that nothing holds,
+/// beyond the `budget` that they share.
+fn trim(
+    caches: &[&dyn Trim],
+    budget: &mut UnusedBudget,
+    window_size: PhysicalSize,
+    clock: &WindowClock,
+) {
+    let kept_since = clock.0.replace(tick());
+    budget.window_drawn(window_size);
+    if budget.fits(caches.iter().map(|cache| cache.total_weight()).sum()) {
+        return;
+    }
+    let mut unused = Vec::new();
+    for cache in caches {
+        cache.unused(kept_since, &mut unused);
+    }
+    let Some(cutoff) = budget.cutoff(unused.into_iter()) else { return };
+    for cache in caches {
+        cache.drop_unused(kept_since, cutoff);
     }
 }
 
@@ -164,13 +182,30 @@ pub struct ImageCache<K, V>(RefCell<Entries<K, V>>);
 
 impl<K, V> Default for ImageCache<K, V> {
     fn default() -> Self {
-        Self::with_budget(UnusedBudget::default())
+        Self(RefCell::new(Entries { entries: HashMap::new(), total_weight: 0 }))
     }
 }
 
-impl<K, V> ImageCache<K, V> {
-    fn with_budget(budget: UnusedBudget) -> Self {
-        Self(RefCell::new(Entries { entries: HashMap::new(), total_weight: 0, budget }))
+impl<K: Hash + Eq, V> Trim for ImageCache<K, V> {
+    fn total_weight(&self) -> usize {
+        self.0.borrow().total_weight
+    }
+
+    fn unused(&self, kept_since: u64, unused: &mut Vec<(u64, usize)>) {
+        let entries = self.0.borrow();
+        let unused_entries = entries.entries.values().filter(|entry| entry.is_unused(kept_since));
+        unused.extend(unused_entries.map(|entry| (entry.last_use, entry.weight)));
+    }
+
+    fn drop_unused(&self, kept_since: u64, cutoff: u64) {
+        let Entries { entries, total_weight } = &mut *self.0.borrow_mut();
+        entries.retain(|_, entry| {
+            let dropped = entry.is_unused(kept_since) && entry.last_use <= cutoff;
+            if dropped {
+                *total_weight -= entry.weight;
+            }
+            !dropped
+        });
     }
 }
 
@@ -214,19 +249,18 @@ impl<K: Hash + Eq, V> ImageCache<K, V> {
         }
     }
 
-    /// Drops the least recently used entries that nothing holds, beyond the budget.
+    /// Drops the least recently used entries that nothing holds, beyond `budget`.
     /// It runs after a window of `window_size` is drawn, since that's when renderers release
     /// images. The largest window sets the budget.
     /// What was used since the window's previous drawing is kept,
     /// since the window may draw it again without holding it.
-    pub fn trim_after_drawing(&self, window_size: PhysicalSize, clock: &WindowClock) {
-        self.trim(window_size, clock.0.replace(tick()));
-    }
-
-    fn trim(&self, window_size: PhysicalSize, kept_since: u64) {
-        let mut entries = self.0.borrow_mut();
-        entries.budget.window_drawn(window_size);
-        entries.trim(kept_since);
+    pub fn trim_after_drawing(
+        &self,
+        budget: &mut UnusedBudget,
+        window_size: PhysicalSize,
+        clock: &WindowClock,
+    ) {
+        trim(&[self], budget, window_size, clock);
     }
 }
 
@@ -301,28 +335,35 @@ impl SvgCache {
         }
     }
 
-    /// Drops the documents that nothing holds beyond the budget,
+    /// Drops the documents that nothing holds beyond `budget`,
     /// see [`ImageCache::trim_after_drawing`].
-    pub fn trim_after_drawing(&self, window_size: PhysicalSize, clock: &WindowClock) {
-        self.trim(window_size, clock.0.replace(tick()));
-    }
-
-    fn trim(&self, _window_size: PhysicalSize, _kept_since: u64) {
+    pub fn trim_after_drawing(
+        &self,
+        _budget: &mut UnusedBudget,
+        _window_size: PhysicalSize,
+        _clock: &WindowClock,
+    ) {
         #[cfg(feature = "svg")]
-        self.0.trim(_window_size, _kept_since);
+        self.0.trim_after_drawing(_budget, _window_size, _clock);
     }
 }
 
 /// What a kind of renderer draws images from, shared by its windows:
 /// the images as it draws them, of type `V`, and the SVG documents that it rasterizes.
+/// They share one budget.
 pub struct RendererImageCache<K, V> {
     images: ImageCache<K, V>,
     svg_cache: SvgCache,
+    budget: RefCell<UnusedBudget>,
 }
 
 impl<K, V> Default for RendererImageCache<K, V> {
     fn default() -> Self {
-        Self { images: Default::default(), svg_cache: Default::default() }
+        Self {
+            images: Default::default(),
+            svg_cache: Default::default(),
+            budget: Default::default(),
+        }
     }
 }
 
@@ -340,14 +381,21 @@ impl<K: Hash + Eq, V> RendererImageCache<K, V> {
 
     /// Drops what nothing holds beyond the budget, see [`ImageCache::trim_after_drawing`].
     pub fn trim_after_drawing(&self, window_size: PhysicalSize, clock: &WindowClock) {
-        let kept_since = clock.0.replace(tick());
-        self.images.trim(window_size, kept_since);
-        self.svg_cache.trim(window_size, kept_since);
+        trim(
+            &[
+                &self.images,
+                #[cfg(feature = "svg")]
+                &self.svg_cache.0,
+            ],
+            &mut self.budget.borrow_mut(),
+            window_size,
+            clock,
+        );
     }
 }
 
 /// What loading makes from images, kept by a [`SlintContext`](crate::SlintContext) for the
-/// components that it runs.
+/// components that it runs, within one budget.
 #[derive(Default)]
 pub(crate) struct LoadedImages {
     /// The image at each source, so that loading it again doesn't read it again.
@@ -362,21 +410,28 @@ pub(crate) struct LoadedImages {
     /// The images that the browser loads.
     #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
     pub(super) html_images: ImageCache<ImageCacheKey, super::HTMLImage>,
+    budget: RefCell<UnusedBudget>,
 }
 
 impl LoadedImages {
     /// See [`ImageCache::trim_after_drawing`].
-    pub(crate) fn trim_after_drawing(&self, _window_size: PhysicalSize, clock: &WindowClock) {
-        let _kept_since = clock.0.replace(tick());
-        #[cfg(feature = "image-decoders")]
-        self.images.trim(_window_size, _kept_since);
-        #[cfg(all(
-            feature = "image-decoders",
-            any(not(target_arch = "wasm32"), target_os = "emscripten")
-        ))]
-        self.animations.trim(_window_size, _kept_since);
-        #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-        self.html_images.trim(_window_size, _kept_since);
+    pub(crate) fn trim_after_drawing(&self, window_size: PhysicalSize, clock: &WindowClock) {
+        trim(
+            &[
+                #[cfg(feature = "image-decoders")]
+                &self.images,
+                #[cfg(all(
+                    feature = "image-decoders",
+                    any(not(target_arch = "wasm32"), target_os = "emscripten")
+                ))]
+                &self.animations,
+                #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+                &self.html_images,
+            ],
+            &mut self.budget.borrow_mut(),
+            window_size,
+            clock,
+        );
     }
 }
 
@@ -397,8 +452,8 @@ pub fn buffer_weight(buffer: &SharedImageBuffer) -> usize {
 mod tests {
     use super::*;
 
-    fn cache(size: Option<usize>) -> ImageCache<usize, u32> {
-        ImageCache::with_budget(UnusedBudget::with_size(size))
+    fn cache(size: Option<usize>) -> (ImageCache<usize, u32>, UnusedBudget) {
+        (ImageCache::default(), UnusedBudget::with_size(size))
     }
 
     fn is_cached(cache: &ImageCache<usize, u32>, key: usize) -> bool {
@@ -414,7 +469,7 @@ mod tests {
 
     #[test]
     fn shares_and_evicts_unused_beyond_budget() {
-        let cache = cache(None);
+        let (cache, mut budget) = cache(None);
         let clock = WindowClock::default();
         let third = BUDGET / 3 + 1;
         let first = cache.get_or_create(1, || Some((1, third))).unwrap();
@@ -424,50 +479,50 @@ mod tests {
         cache.get_or_create(3, || Some((3, third))).unwrap();
         // Nothing is evicted before a window is drawn, nor what was used since the last drawing.
         assert!(is_cached(&cache, 1) && is_cached(&cache, 2) && is_cached(&cache, 3));
-        cache.trim_after_drawing(window(), &clock);
+        cache.trim_after_drawing(&mut budget, window(), &clock);
         assert!(is_cached(&cache, 1) && is_cached(&cache, 2) && is_cached(&cache, 3));
-        cache.trim_after_drawing(window(), &clock);
+        cache.trim_after_drawing(&mut budget, window(), &clock);
         // The least recently used of the three unused images is gone.
         assert!(is_cached(&cache, 1) && !is_cached(&cache, 2) && is_cached(&cache, 3));
         // An image in use doesn't count, even beyond the budget.
         let huge = cache.get_or_create(4, || Some((4, BUDGET * 2))).unwrap();
         assert!(is_cached(&cache, 1) && is_cached(&cache, 3) && is_cached(&cache, 4));
         drop(huge);
-        cache.trim_after_drawing(window(), &clock);
-        cache.trim_after_drawing(window(), &clock);
+        cache.trim_after_drawing(&mut budget, window(), &clock);
+        cache.trim_after_drawing(&mut budget, window(), &clock);
         assert!(!is_cached(&cache, 4));
     }
 
     #[test]
     fn what_each_frame_uses_is_kept() {
-        let cache = cache(Some(0));
+        let (cache, mut budget) = cache(Some(0));
         let clock = WindowClock::default();
         cache.get_or_create(0, || Some((0, 1))).unwrap();
-        cache.trim_after_drawing(window(), &clock);
+        cache.trim_after_drawing(&mut budget, window(), &clock);
         assert!(is_cached(&cache, 0));
         cache.get_or_create(0, || None).unwrap();
-        cache.trim_after_drawing(window(), &clock);
+        cache.trim_after_drawing(&mut budget, window(), &clock);
         assert!(is_cached(&cache, 0));
         // A frame that doesn't use it lets it go.
-        cache.trim_after_drawing(window(), &clock);
+        cache.trim_after_drawing(&mut budget, window(), &clock);
         assert!(!is_cached(&cache, 0));
     }
 
     #[test]
     fn drawing_another_window_keeps_what_a_window_draws() {
-        let cache = cache(Some(0));
+        let (cache, mut budget) = cache(Some(0));
         let (first, second) = (WindowClock::default(), WindowClock::default());
         cache.get_or_create(7, || Some((7, 1))).unwrap();
-        cache.trim_after_drawing(window(), &first);
-        cache.trim_after_drawing(window(), &second);
+        cache.trim_after_drawing(&mut budget, window(), &first);
+        cache.trim_after_drawing(&mut budget, window(), &second);
         assert!(is_cached(&cache, 7));
-        cache.trim_after_drawing(window(), &first);
+        cache.trim_after_drawing(&mut budget, window(), &first);
         assert!(!is_cached(&cache, 7));
     }
 
     #[test]
     fn failures_are_cached() {
-        let cache = cache(None);
+        let cache = ImageCache::<usize, u32>::default();
         assert!(cache.get_or_create(5, || None).is_none());
         assert!(cache.get_or_create(5, || unreachable!()).is_none());
     }
@@ -476,7 +531,7 @@ mod tests {
     #[test]
     #[cfg_attr(miri, ignore)]
     fn held_svg_document_is_kept() {
-        let cache = SvgCache(ImageCache::with_budget(UnusedBudget::with_size(Some(0))));
+        let (cache, mut budget) = (SvgCache::default(), UnusedBudget::with_size(Some(0)));
         let svg = r#"<svg width="3" height="2" xmlns="http://www.w3.org/2000/svg"/>"#;
         let image = crate::graphics::Image::load_from_svg_data(svg.as_bytes()).unwrap();
         let crate::graphics::ImageInner::Encoded(encoded) = &image.0 else { unreachable!() };
@@ -485,7 +540,7 @@ mod tests {
         let document = cache.get(encoded).unwrap();
         drop(document);
         for _ in 0..3 {
-            cache.trim_after_drawing(window(), &clock);
+            cache.trim_after_drawing(&mut budget, window(), &clock);
         }
         // A size change rasterizes from the same document.
         let large = euclid::Size2D::new(30, 20);
@@ -496,9 +551,33 @@ mod tests {
         assert!(Rc::ptr_eq(held._document.as_ref().unwrap(), &cache.get(encoded).unwrap()));
         drop(held);
         for _ in 0..2 {
-            cache.trim_after_drawing(window(), &clock);
+            cache.trim_after_drawing(&mut budget, window(), &clock);
         }
         assert!(cache.0.0.borrow().entries.is_empty());
+    }
+
+    #[cfg(feature = "svg")]
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn images_and_svg_documents_share_a_budget() {
+        let svg = r#"<svg width="3" height="2" xmlns="http://www.w3.org/2000/svg"/>"#;
+        let image = crate::graphics::Image::load_from_svg_data(svg.as_bytes()).unwrap();
+        let crate::graphics::ImageInner::Encoded(encoded) = &image.0 else { unreachable!() };
+        let weight = encoded.parse_svg().unwrap().weight_in_bytes();
+        // The budget has room for the document or for the image, not for both.
+        let cache = RendererImageCache::<usize, u32> {
+            budget: RefCell::new(UnusedBudget::with_size(Some(weight))),
+            ..Default::default()
+        };
+        let clock = WindowClock::default();
+        cache.svg_cache().get(encoded).unwrap();
+        cache.image(1, || Some((1, weight))).unwrap();
+        for _ in 0..2 {
+            cache.trim_after_drawing(window(), &clock);
+        }
+        // The document was used before the image.
+        assert!(cache.svg_cache.0.0.borrow().entries.is_empty());
+        assert!(is_cached(&cache.images, 1));
     }
 
     #[cfg(feature = "image-decoders")]
