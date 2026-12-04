@@ -24,6 +24,7 @@ use i_slint_core::lengths::{
 use i_slint_core::textlayout::sharedparley::{self, GlyphRenderer, fontique, parley};
 use i_slint_core::{Brush, Color, ImageInner, SharedString};
 
+use super::imagecache::{ImageCache, ItemImage};
 use super::{PhysicalLength, PhysicalPoint, PhysicalRect, PhysicalSize};
 
 /// anyrender's `push_layer` always clips; there is no "no clip", so layers
@@ -52,7 +53,8 @@ pub struct AnyrenderItemRenderer<'a, S: PaintScene> {
     window: &'a i_slint_core::api::Window,
     scale_factor: ScaleFactor,
     scene: &'a mut S,
-    item_image_cache: &'a ItemCache<Option<crate::SharedImageData>>,
+    item_image_cache: &'a ItemCache<Option<ItemImage>>,
+    image_cache: &'a ImageCache,
     text_layout_cache: &'a sharedparley::TextLayoutCache,
     texture_importer: Option<&'a dyn crate::TextureImporter>,
     state_stack: Vec<RenderState>,
@@ -65,7 +67,8 @@ impl<'a, S: PaintScene> AnyrenderItemRenderer<'a, S> {
         width: u32,
         height: u32,
         window: &'a i_slint_core::api::Window,
-        item_image_cache: &'a ItemCache<Option<crate::SharedImageData>>,
+        item_image_cache: &'a ItemCache<Option<ItemImage>>,
+        shared_context: &'a crate::AnyrenderSharedContext,
         text_layout_cache: &'a sharedparley::TextLayoutCache,
     ) -> Self {
         Self::new_with_initial_transform(
@@ -74,6 +77,7 @@ impl<'a, S: PaintScene> AnyrenderItemRenderer<'a, S> {
             height,
             window,
             item_image_cache,
+            shared_context,
             text_layout_cache,
             kurbo::Affine::IDENTITY,
         )
@@ -87,7 +91,8 @@ impl<'a, S: PaintScene> AnyrenderItemRenderer<'a, S> {
         width: u32,
         height: u32,
         window: &'a i_slint_core::api::Window,
-        item_image_cache: &'a ItemCache<Option<crate::SharedImageData>>,
+        item_image_cache: &'a ItemCache<Option<ItemImage>>,
+        shared_context: &'a crate::AnyrenderSharedContext,
         text_layout_cache: &'a sharedparley::TextLayoutCache,
         initial_transform: kurbo::Affine,
     ) -> Self {
@@ -97,6 +102,7 @@ impl<'a, S: PaintScene> AnyrenderItemRenderer<'a, S> {
             scale_factor,
             scene,
             item_image_cache,
+            image_cache: shared_context.image_cache(),
             text_layout_cache,
             texture_importer: None,
             state_stack: vec![],
@@ -242,6 +248,7 @@ impl<'a, S: PaintScene> ItemRenderer for AnyrenderItemRenderer<'a, S> {
                     self.scale_factor,
                     transform_scale,
                     self.texture_importer,
+                    self.image_cache,
                     context,
                 )
             },
@@ -249,7 +256,7 @@ impl<'a, S: PaintScene> ItemRenderer for AnyrenderItemRenderer<'a, S> {
             |cached| {
                 cached.as_ref().is_some_and(|cached| {
                     i_slint_core::graphics::svg_needs_rasterizing_again(
-                        IntSize::new(cached.width, cached.height),
+                        IntSize::new(cached.data.width, cached.data.height),
                         &image.source(context),
                         resolve_image_fit(),
                         image.target_size(),
@@ -260,7 +267,7 @@ impl<'a, S: PaintScene> ItemRenderer for AnyrenderItemRenderer<'a, S> {
                 })
             },
         );
-        let Some(image_data) = image_data else {
+        let Some(ItemImage { data: image_data, .. }) = image_data else {
             return;
         };
         let image_fit = resolve_image_fit();
@@ -364,7 +371,7 @@ impl<'a, S: PaintScene> ItemRenderer for AnyrenderItemRenderer<'a, S> {
                     Some(tile)
                 } else {
                     crate::imagecache::converted(
-                        context,
+                        self.image_cache,
                         ImageCacheKey::new(image_inner),
                         crate::imagecache::ImageVariant::Tile {
                             source_width: image_data.width,
@@ -671,9 +678,9 @@ impl<'a, S: PaintScene> ItemRenderer for AnyrenderItemRenderer<'a, S> {
                     height,
                 }));
             });
-            image_data
+            image_data.map(Into::into)
         });
-        let Some(image_data) = image_data else { return };
+        let Some(ItemImage { data: image_data, .. }) = image_data else { return };
         let image_brush = peniko::ImageBrush::new((*image_data).clone());
         self.scene.fill(
             peniko::Fill::default(),
@@ -696,13 +703,14 @@ impl<'a, S: PaintScene> ItemRenderer for AnyrenderItemRenderer<'a, S> {
     }
 
     fn draw_image_direct(&mut self, image: i_slint_core::graphics::Image) {
-        let Some(image_data) = load_image(
+        let Some(ItemImage { data: image_data, .. }) = load_image(
             image.clone(),
             &|| LogicalSize::from_untyped(image.size().cast()),
             ImageFit::Fill,
             self.scale_factor,
             1.,
             self.texture_importer,
+            self.image_cache,
             self.window().context(),
         ) else {
             return;
@@ -1180,20 +1188,19 @@ fn load_image(
     scale_factor: ScaleFactor,
     transform_scale: f32,
     texture_importer: Option<&dyn crate::TextureImporter>,
+    cache: &ImageCache,
     context: &i_slint_core::SlintContext,
-) -> Option<crate::SharedImageData> {
+) -> Option<ItemImage> {
     use crate::imagecache::ImageVariant;
 
     let image_inner: &ImageInner = (&image).into();
     match image_inner {
         ImageInner::None => None,
         ImageInner::EmbeddedImage(buffer) => {
-            image_buffer_to_peniko_image(buffer).map(std::rc::Rc::new)
+            image_buffer_to_peniko_image(buffer).map(|image| std::rc::Rc::new(image).into())
         }
-        ImageInner::Encoded(encoded)
-            if encoded.kind() == i_slint_core::graphics::EncodedImageKind::Svg =>
-        {
-            let svg = encoded.svg(Some(context))?;
+        ImageInner::Encoded(encoded) if image_inner.is_svg() => {
+            let svg = cache.svg_cache().get(encoded)?;
             // Query target_width/height here again to ensure that changes will invalidate the item rendering cache.
             let render_size = i_slint_core::graphics::transformed_scalable_render_size(
                 svg.size(),
@@ -1203,8 +1210,8 @@ fn load_image(
                 Default::default(),
                 transform_scale,
             )?;
-            crate::imagecache::converted(
-                context,
+            let rasterized = crate::imagecache::converted(
+                cache,
                 ImageCacheKey::new(image_inner),
                 ImageVariant::Sized { width: render_size.width, height: render_size.height },
                 || {
@@ -1226,17 +1233,19 @@ fn load_image(
                         height,
                     })
                 },
-            )
+            )?;
+            Some(ItemImage::rasterized(rasterized, svg))
         }
         ImageInner::StaticTextures(_) | ImageInner::Encoded(_) => crate::imagecache::converted(
-            context,
+            cache,
             ImageCacheKey::new(image_inner),
             ImageVariant::Full,
             || {
                 let buffer = image_inner.render_to_premultiplied_buffer(None, context)?;
                 image_buffer_to_peniko_image(&buffer)
             },
-        ),
+        )
+        .map(Into::into),
         ImageInner::NineSlice(n) => load_image(
             n.image(),
             target_size_fn,
@@ -1244,6 +1253,7 @@ fn load_image(
             scale_factor,
             transform_scale,
             texture_importer,
+            cache,
             context,
         ),
         // The interpreter's owned textures convert to pixels. The other remaining variants
@@ -1252,7 +1262,8 @@ fn load_image(
         _ => match image_inner.render_to_buffer(None, Some(context)) {
             Some(buffer) => image_buffer_to_peniko_image(&buffer).map(std::rc::Rc::new),
             None => texture_importer?.import_texture(&image, None),
-        },
+        }
+        .map(Into::into),
     }
 }
 

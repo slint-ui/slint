@@ -31,7 +31,8 @@ impl WinitVelloRenderer {
             return Err(PlatformError::from("WGPU: No GPU adapters found"));
         }
         Ok(Box::new(Self {
-            renderer: VelloRenderer::new_vello(),
+            renderer: VelloRenderer::new_vello()
+                .with_shared_context(&shared_backend_data.vello_context),
             requested_graphics_api: shared_backend_data.requested_graphics_api.clone(),
         }))
     }
