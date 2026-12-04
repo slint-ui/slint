@@ -48,7 +48,7 @@ use std::ptr::NonNull;
 use std::rc::{Rc, Weak};
 
 use crate::key_generated::{self, Qt_WindowType_Popup, Qt_WindowType_ToolTip};
-use i_slint_core::api::WindowModality;
+use i_slint_core::api::DialogModality;
 use i_slint_core::renderer::Renderer;
 
 cpp! {{
@@ -3143,10 +3143,10 @@ impl WindowAdapterInternal for QtWindow {
         Ok(())
     }
 
-    fn show_modal(&self, modality: WindowModality) -> Result<(), PlatformError> {
+    fn show_modal(&self, modality: DialogModality) -> Result<(), PlatformError> {
         let widget_ptr = self.widget_ptr();
         match modality {
-            WindowModality::Application(parent) => {
+            DialogModality::ApplicationModal(parent) => {
                 let parent_widget_ptr = match parent {
                     Some(parent) => crate::QtWidgetAccessor::qt_widget_ptr(parent)
                         .ok_or(PlatformError::Unsupported)?
@@ -3159,7 +3159,7 @@ impl WindowAdapterInternal for QtWindow {
                     widget_ptr->setWindowFlag(Qt::Dialog);
                 });
             }
-            WindowModality::Window(parent) => {
+            DialogModality::WindowModal(parent) => {
                 let parent_widget_ptr = crate::QtWidgetAccessor::qt_widget_ptr(parent)
                     .ok_or(PlatformError::Unsupported)?;
                 cpp!(unsafe [widget_ptr as "QWidget*", parent_widget_ptr as "QWidget*"] {

@@ -8,7 +8,6 @@ use crate::eval::{EvalContext, component_context, eval_expression, try_walk_to};
 use crate::instance::SubComponentInstance;
 use crate::prelude::*;
 use i_slint_compiler::llr::{Expression, MemberReference};
-use i_slint_core::api::WindowModality;
 use i_slint_core::items::DialogModality;
 use i_slint_core::window::WindowInner;
 
@@ -58,10 +57,9 @@ pub(crate) fn show_dialog(ctx: &mut EvalContext, arguments: &[Expression]) -> Va
     let dialog_window = WindowInner::from_pub(dialog_window_adapter.window());
     let parent = parent_window_adapter.window();
     let _ = match modality {
-        Some(DialogModality::ApplicationModal) => {
-            dialog_window.show_modal(WindowModality::Application(Some(parent)))
-        }
-        Some(_) => dialog_window.show_modal(WindowModality::Window(parent)),
+        Some(DialogModality::ApplicationModal) => dialog_window
+            .show_modal(i_slint_core::api::DialogModality::ApplicationModal(Some(parent))),
+        Some(_) => dialog_window.show_modal(i_slint_core::api::DialogModality::WindowModal(parent)),
         None => dialog_window.show(),
     };
     Value::Void

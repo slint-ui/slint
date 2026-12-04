@@ -60,7 +60,7 @@ instance.show().unwrap();
 
 let dialog = TestDialog::new().unwrap();
 slint_testing::access_testing_window(dialog.window(), |w| w.use_native_popup(true));
-dialog.show_modal(slint::WindowModality::Window(instance.window())).unwrap();
+dialog.show_modal(slint::DialogModality::WindowModal(instance.window())).unwrap();
 
 // A click in the dialog, outside the popup, closes it.
 dialog.invoke_open_popup();
@@ -101,7 +101,7 @@ let instance = TestCase::new().unwrap();
 instance.show().unwrap();
 
 let dialog = TestDialog::new().unwrap();
-dialog.show_modal(slint::WindowModality::Window(instance.window())).unwrap();
+dialog.show_modal(slint::DialogModality::WindowModal(instance.window())).unwrap();
 
 // A click in the dialog, outside the popup, closes it.
 dialog.invoke_open_popup();

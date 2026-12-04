@@ -453,9 +453,9 @@ impl TestingWindow {
 impl WindowAdapterInternal for TestingWindow {
     fn show_modal(
         &self,
-        modality: i_slint_core::api::WindowModality,
+        modality: i_slint_core::api::DialogModality,
     ) -> Result<(), i_slint_core::platform::PlatformError> {
-        if !matches!(modality, i_slint_core::api::WindowModality::Window(_)) {
+        if !matches!(modality, i_slint_core::api::DialogModality::WindowModal(_)) {
             return Err(i_slint_core::platform::PlatformError::Unsupported);
         }
         self.modal.set(true);

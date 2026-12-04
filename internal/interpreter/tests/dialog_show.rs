@@ -17,6 +17,10 @@ fn is_modal(window: &i_slint_core::api::Window) -> bool {
     i_slint_backend_testing::access_testing_window(window, |w| w.is_modal())
 }
 
+fn is_blocked(window: &i_slint_core::api::Window) -> bool {
+    i_slint_core::window::WindowInner::from_pub(window).is_blocked_by_modal_window()
+}
+
 fn click(window: &i_slint_core::api::Window, x: f32, y: f32) {
     let position = LogicalPosition::new(x, y);
     let button = PointerEventButton::Left;
@@ -78,7 +82,7 @@ fn dialog_show_from_slint() {
     assert!(!dialog.window().is_visible());
     drop(dialog);
 
-    // application-modal: the testing backend doesn't support it, but the window is still the parent
+    // application-modal: the testing backend doesn't support it, so Slint blocks the input itself
     instance
         .set_property(
             "modality",
@@ -89,8 +93,11 @@ fn dialog_show_from_slint() {
     assert_eq!(int(&instance, "dialog-inits"), 3.);
     let dialog = child_windows(instance.window())[0].clone();
     assert!(dialog.window().is_visible());
+    assert!(is_blocked(instance.window()));
+    assert!(!is_blocked(dialog.window()));
     invoke(&instance, "close");
     assert!(!dialog.window().is_visible());
+    assert!(!is_blocked(instance.window()));
     drop(dialog);
     instance
         .set_property(

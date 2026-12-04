@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 use crate::Property;
-use crate::api::{PlatformError, WindowModality};
+use crate::api::{DialogModality, PlatformError};
 use crate::graphics::Color;
 use crate::input::InternalKeyboardModifierState;
 use crate::item_tree::{ItemRc, ItemTreeRc};
@@ -40,23 +40,23 @@ pub enum MotionPreference {
 #[derive(Clone, Debug)]
 pub enum Modality {
     /// The window is modal so only the parent is disabled
-    Window(alloc::rc::Weak<dyn WindowAdapter>),
+    WindowModal(alloc::rc::Weak<dyn WindowAdapter>),
     /// The application is modal, so all windows except this one is disabled
-    Application(alloc::rc::Weak<dyn WindowAdapter>),
+    ApplicationModal(alloc::rc::Weak<dyn WindowAdapter>),
 }
 
 impl Modality {
     pub fn window_adapter(&self) -> &alloc::rc::Weak<dyn WindowAdapter> {
         match self {
-            Modality::Window(wa) => wa,
-            Modality::Application(wa) => wa,
+            Modality::WindowModal(wa) => wa,
+            Modality::ApplicationModal(wa) => wa,
         }
     }
 
-    pub fn from(modality: WindowModality, adapter: &WindowAdapterRc) -> Self {
+    pub fn from(modality: DialogModality, adapter: &WindowAdapterRc) -> Self {
         match modality {
-            WindowModality::Window(_) => Self::Window(Rc::downgrade(adapter)),
-            WindowModality::Application(_) => Self::Application(Rc::downgrade(adapter)),
+            DialogModality::WindowModal(_) => Self::WindowModal(Rc::downgrade(adapter)),
+            DialogModality::ApplicationModal(_) => Self::ApplicationModal(Rc::downgrade(adapter)),
         }
     }
 }

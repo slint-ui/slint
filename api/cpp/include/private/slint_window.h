@@ -432,8 +432,11 @@ public:
     /// the `show_modal()` overload taking no arguments shows the window as a modal window for the
     /// application.
     ///
-    /// This function returns false if the platform doesn't support modal windows, or if the window
-    /// is already shown.
+    /// If the platform doesn't support modal windows, Slint shows the window as a normal window
+    /// and blocks input to the other windows itself.
+    /// The windowing system then doesn't keep the window above its parent.
+    ///
+    /// This function returns false if the window is already shown.
     bool show_modal(const Window &other)
     {
         private_api::assert_main_thread();

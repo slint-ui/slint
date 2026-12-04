@@ -448,14 +448,14 @@ impl raw_window_handle_06::HasDisplayHandle for WindowHandle {
 #[derive(Clone)]
 #[non_exhaustive]
 /// Argument to [`DialogHandle::show_modal`].
-pub enum WindowModality<'a> {
+pub enum DialogModality<'a> {
+    /// The window is modal to the specified parent window.
+    /// The user will be unable to interact with the parent window while the window is open.
+    WindowModal(&'a Window),
     /// The window is modal to the application.
     /// The user will be unable to interact with the application while the window is open.
     /// Pass a parent window to keep the modal window above it.
-    Application(Option<&'a Window>),
-    /// The window is modal to the specified parent window.
-    /// The user will be unable to interact with the parent window while the window is open.
-    Window(&'a Window),
+    ApplicationModal(Option<&'a Window>),
 }
 
 /// This type represents a window towards the windowing system, that's used to render the
@@ -1225,9 +1225,10 @@ pub trait DialogHandle: ComponentHandle {
     ///
     /// If the platform doesn't support modal windows, Slint shows the dialog as a normal window
     /// and blocks input to the other windows itself.
+    /// The windowing system then doesn't keep the dialog above its parent.
     ///
     /// Returns [`PlatformError::Unsupported`] if the dialog is already shown.
-    fn show_modal(&self, modality: WindowModality) -> Result<(), PlatformError>;
+    fn show_modal(&self, modality: DialogModality) -> Result<(), PlatformError>;
 }
 
 mod weak_handle {

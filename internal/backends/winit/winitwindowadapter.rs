@@ -2480,12 +2480,12 @@ impl WindowAdapterInternal for WinitWindowAdapter {
 
     fn show_modal(
         &self,
-        modality: i_slint_core::api::WindowModality<'_>,
+        modality: i_slint_core::api::DialogModality<'_>,
     ) -> Result<(), PlatformError> {
         // Winit has no modal windows: Slint blocks the input to the other windows.
         let parent = match modality {
-            i_slint_core::api::WindowModality::Application(parent) => parent,
-            i_slint_core::api::WindowModality::Window(parent) => Some(parent),
+            i_slint_core::api::DialogModality::ApplicationModal(parent) => parent,
+            i_slint_core::api::DialogModality::WindowModal(parent) => Some(parent),
             _ => return Err(PlatformError::Unsupported),
         };
         #[cfg(feature = "raw-window-handle-06")]

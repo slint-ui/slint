@@ -356,7 +356,7 @@ pub trait WindowAdapterInternal: core::any::Any {
     /// Note that [`WindowAdapter::set_visible()`] is not called but this function should also make the window visible.
     /// Return [`PlatformError::Unsupported`] if the windowing system can't show modal windows:
     /// Slint then shows the window with [`WindowAdapter::set_visible()`] and blocks input to the other windows itself.
-    fn show_modal(&self, _: crate::api::WindowModality<'_>) -> Result<(), PlatformError> {
+    fn show_modal(&self, _: crate::api::DialogModality<'_>) -> Result<(), PlatformError> {
         Err(PlatformError::Unsupported)
     }
 }
@@ -901,14 +901,14 @@ impl WindowInner {
         let modal_windows = ctx.platform_context().modal_windows();
         let this = self.window_adapter();
         let blocked_by_window_modal = modal_windows.iter().any(|modal| match modal {
-            Modality::Window(modal) => {
+            Modality::WindowModal(modal) => {
                 modal.upgrade().is_some_and(|modal| self.is_parent_of(&modal))
             }
-            Modality::Application(_) => false,
+            Modality::ApplicationModal(_) => false,
         });
         let topmost_application_modal = modal_windows.iter().rev().find_map(|modal| match modal {
-            Modality::Application(modal) => modal.upgrade(),
-            Modality::Window(_) => None,
+            Modality::ApplicationModal(modal) => modal.upgrade(),
+            Modality::WindowModal(_) => None,
         });
         blocked_by_window_modal
             || topmost_application_modal.is_some_and(|modal| {
@@ -2334,7 +2334,7 @@ impl WindowInner {
     }
 
     /// Shows the window as a modal window, see [`crate::api::DialogHandle::show_modal`].
-    pub fn show_modal(&self, modality: crate::api::WindowModality) -> Result<(), PlatformError> {
+    pub fn show_modal(&self, modality: crate::api::DialogModality) -> Result<(), PlatformError> {
         // Platforms decide modality when the window is mapped.
         if self.is_visible() {
             return Err(PlatformError::Unsupported);
@@ -2351,8 +2351,8 @@ impl WindowInner {
             result => result?,
         }
 
-        if let crate::api::WindowModality::Application(Some(parent))
-        | crate::api::WindowModality::Window(parent) = &modality
+        if let crate::api::DialogModality::ApplicationModal(Some(parent))
+        | crate::api::DialogModality::WindowModal(parent) = &modality
         {
             self.set_parent(Some(&WindowInner::from_pub(parent).window_adapter()));
         }
@@ -3169,7 +3169,7 @@ pub mod ffi {
     #[cfg(feature = "std")]
     use crate::SharedVector;
     use crate::api::{
-        RenderingNotifier, RenderingState, SetRenderingNotifierError, WindowModality,
+        DialogModality, RenderingNotifier, RenderingState, SetRenderingNotifierError,
     };
     use crate::graphics::IntSize;
     #[cfg(feature = "std")]
@@ -3830,8 +3830,8 @@ pub mod ffi {
         let parent =
             unsafe { (parent as *const Rc<dyn WindowAdapter>).as_ref() }.map(|p| p.window());
         let modality = match parent {
-            Some(parent) if !application_modal => WindowModality::Window(parent),
-            _ => WindowModality::Application(parent),
+            Some(parent) if !application_modal => DialogModality::WindowModal(parent),
+            _ => DialogModality::ApplicationModal(parent),
         };
         WindowInner::from_pub(window_adapter.window()).show_modal(modality).is_ok()
     }

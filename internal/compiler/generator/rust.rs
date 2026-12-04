@@ -619,7 +619,7 @@ fn generate_public_component(
     let dialog_handle_impl = (llr.top_level_type == llr::TopLevelComponentType::Dialog).then(|| {
         quote!(
             impl slint::DialogHandle for #public_component_id {
-                fn show_modal(&self, modality: slint::WindowModality<'_>) -> ::core::result::Result<(), slint::PlatformError> {
+                fn show_modal(&self, modality: slint::DialogModality<'_>) -> ::core::result::Result<(), slint::PlatformError> {
                     sp::WindowInner::from_pub(slint::ComponentHandle::window(self)).show_modal(modality)
                 }
             }
@@ -5069,8 +5069,8 @@ fn compile_builtin_function_call(
                     let modality = compile_expression(modality, ctx);
                     quote! {
                         let modality = match #modality {
-                            sp::DialogModality::ApplicationModal => slint::WindowModality::Application(Some(parent_window_adapter.window())),
-                            _ => slint::WindowModality::Window(parent_window_adapter.window()),
+                            sp::DialogModality::ApplicationModal => slint::DialogModality::ApplicationModal(Some(parent_window_adapter.window())),
+                            _ => slint::DialogModality::WindowModal(parent_window_adapter.window()),
                         };
                         let _ = dialog_window.show_modal(modality);
                     }

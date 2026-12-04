@@ -9,7 +9,7 @@ use i_slint_core::window::{WindowAdapter, WindowAdapterInternal, WindowInner};
 use slint::PhysicalSize;
 use slint::platform::software_renderer::SoftwareRenderer;
 use slint::platform::{WindowEvent, WindowEventDispatchResult};
-use slint::{DialogHandle, PlatformError, WindowModality};
+use slint::{DialogHandle, DialogModality, PlatformError};
 use std::rc::Rc;
 
 slint::slint! {
@@ -63,7 +63,7 @@ impl WindowAdapter for ModalWindow {
 }
 
 impl WindowAdapterInternal for ModalWindow {
-    fn show_modal(&self, _: WindowModality<'_>) -> Result<(), PlatformError> {
+    fn show_modal(&self, _: DialogModality<'_>) -> Result<(), PlatformError> {
         Ok(())
     }
 }
@@ -82,7 +82,7 @@ fn a_backend_without_modality_still_blocks_the_other_windows() {
     let main = MainWindow::new().unwrap();
     main.show().unwrap();
     let dialog = ConfirmDialog::new().unwrap();
-    dialog.show_modal(WindowModality::Application(None)).unwrap();
+    dialog.show_modal(DialogModality::ApplicationModal(None)).unwrap();
     assert!(dialog.window().is_visible());
     click(main.window());
     assert_eq!(main.get_clicks(), 0);
@@ -94,13 +94,13 @@ fn a_window_that_is_already_shown_cannot_become_modal() {
 
     let dialog = ConfirmDialog::new().unwrap();
     // The backend takes modality, so this one succeeds.
-    assert!(dialog.show_modal(WindowModality::Application(None)).is_ok());
+    assert!(dialog.show_modal(DialogModality::ApplicationModal(None)).is_ok());
 
     let shown = ConfirmDialog::new().unwrap();
     shown.show().unwrap();
     assert!(shown.window().is_visible());
     assert!(matches!(
-        shown.show_modal(WindowModality::Application(None)),
+        shown.show_modal(DialogModality::ApplicationModal(None)),
         Err(PlatformError::Unsupported)
     ));
     shown.hide().unwrap();
@@ -112,7 +112,7 @@ fn a_window_modal_dialog_has_the_window_as_parent() {
 
     let parent = ConfirmDialog::new().unwrap();
     let dialog = ConfirmDialog::new().unwrap();
-    dialog.show_modal(WindowModality::Window(parent.window())).unwrap();
+    dialog.show_modal(DialogModality::WindowModal(parent.window())).unwrap();
     let parent_adapter = WindowInner::from_pub(parent.window()).window_adapter();
     assert!(
         WindowInner::from_pub(dialog.window())
@@ -142,7 +142,7 @@ fn an_application_modal_dialog_blocks_input_to_other_windows() {
     assert!(main.get_pressed());
 
     let dialog = ConfirmDialog::new().unwrap();
-    dialog.show_modal(WindowModality::Application(None)).unwrap();
+    dialog.show_modal(DialogModality::ApplicationModal(None)).unwrap();
     assert!(!main.get_pressed(), "showing the dialog ends the press in the blocked window");
 
     click(main.window());
@@ -165,9 +165,9 @@ fn nested_application_modal_dialogs_block_the_one_below() {
     let main = MainWindow::new().unwrap();
     main.show().unwrap();
     let first = ConfirmDialog::new().unwrap();
-    first.show_modal(WindowModality::Application(None)).unwrap();
+    first.show_modal(DialogModality::ApplicationModal(None)).unwrap();
     let second = ConfirmDialog::new().unwrap();
-    second.show_modal(WindowModality::Application(None)).unwrap();
+    second.show_modal(DialogModality::ApplicationModal(None)).unwrap();
 
     assert!(blocked(main.window()));
     assert!(blocked(first.window()));
@@ -191,9 +191,9 @@ fn a_window_modal_dialog_above_an_application_modal_one_keeps_the_application_bl
     let main = MainWindow::new().unwrap();
     main.show().unwrap();
     let application_modal = ConfirmDialog::new().unwrap();
-    application_modal.show_modal(WindowModality::Application(None)).unwrap();
+    application_modal.show_modal(DialogModality::ApplicationModal(None)).unwrap();
     let window_modal = ConfirmDialog::new().unwrap();
-    window_modal.show_modal(WindowModality::Window(application_modal.window())).unwrap();
+    window_modal.show_modal(DialogModality::WindowModal(application_modal.window())).unwrap();
 
     assert!(blocked(main.window()));
     assert!(blocked(application_modal.window()));
@@ -209,12 +209,12 @@ fn each_window_modal_dialog_blocks_its_own_parent() {
     let second_main = MainWindow::new().unwrap();
     second_main.show().unwrap();
     let first = ConfirmDialog::new().unwrap();
-    first.show_modal(WindowModality::Window(first_main.window())).unwrap();
+    first.show_modal(DialogModality::WindowModal(first_main.window())).unwrap();
     assert!(blocked(first_main.window()));
     assert!(!blocked(second_main.window()));
 
     let second = ConfirmDialog::new().unwrap();
-    second.show_modal(WindowModality::Window(second_main.window())).unwrap();
+    second.show_modal(DialogModality::WindowModal(second_main.window())).unwrap();
     assert!(blocked(first_main.window()));
     assert!(blocked(second_main.window()));
 
