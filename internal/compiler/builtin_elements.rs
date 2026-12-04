@@ -54,6 +54,7 @@
 //! leave the docs of the native items out of the element's.
 //! `constant_layout_info(stretch)` gives the element the default layout info with that stretch,
 //! whatever item it lowers to.
+//! `without(member)` hides a member of the native item from the element.
 //! Member modifiers `@shadowable`, `@deprecated` (aliases only) and `@pure` keep their Slint
 //! meaning; `@constexpr` marks a property whose value is known at compile time, `@fake` one
 //! that exists only at compile time and `@sc` one of the Slint SC subset.
@@ -175,6 +176,7 @@ macro_rules! flag {
     ($e:ident expands_to_parent_geometry) => { $e.element.default_size_binding = DefaultSizeBinding::ExpandsToParentGeometry };
     ($e:ident implicit_size) => { $e.element.default_size_binding = DefaultSizeBinding::ImplicitSize };
     ($e:ident builtin_struct($s:ident)) => { $e.class.builtin_struct = Some(BuiltinStruct::$s) };
+    ($e:ident without($member:ident)) => { $e.element.properties.remove(stringify!($member)) };
     ($e:ident constant_layout_info($stretch:literal)) => { $e.element.constant_layout_info_stretch = Some($stretch) };
     ($e:ident experimental_feature($f:ident)) => { $e.element.experimental_feature = Some(crate::ExperimentalFeature::$f) };
     ($e:ident $flag:ident) => { $e.element.$flag = true };
@@ -2296,9 +2298,6 @@ fn build(l: &mut Loader) {
         /// The window title that is shown in the title bar.
         /// \default the name of the running program
         in property <string> title { BuiltinFunction.DefaultWindowTitle }
-        /// Invoked when the user closes a `Dialog`'s window or presses Esc, like rejecting a `QDialog`.
-        /// The window is hidden afterwards.
-        /// By default, a `Dialog` clicks its button with the `reject` role, such as a `StandardButton` of kind `cancel`.
         @shadowable callback rejected;
         /// Some devices, such as mobile phones, allow programs to overlap the system UI. A few examples for this are the notch on iPhones, the window buttons on macOS on windows that extend their content over the titlebar and the system bar on Android. This property exposes the amount of space at the edges of the window that can be drawn to but where no interactive elements should be placed. On most devices, this is 0 for all sides.
         out property <Edges> safe-area-insets;
@@ -2330,7 +2329,7 @@ fn build(l: &mut Loader) {
         /// Use the <Link type="MenuBar" /> element to declare a menu bar for the window.
         /// </NotInSC>
         /// \group:window
-        @sc @constant_layout_info(0.)
+        @sc @constant_layout_info(0.) @without(rejected)
         Window: WindowItem {
             children: MenuBar;
         }
@@ -3832,6 +3831,14 @@ fn build(l: &mut Loader) {
         /// ## Functions
         ///
         /// Same as <Link type="Window"/>.
+        ///
+        /// ## Callbacks
+        ///
+        /// ### rejected()
+        ///
+        /// Invoked when the user closes the dialog's window or presses Esc, like rejecting a `QDialog`.
+        /// The window is hidden afterwards.
+        /// By default, it clicks the button with the `reject` role, such as a `StandardButton` of kind `cancel`.
         ///
         /// ## Showing a Dialog from Slint
         ///
