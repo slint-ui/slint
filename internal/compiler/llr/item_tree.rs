@@ -513,6 +513,10 @@ pub struct TreeNode {
     pub item_index: either::Either<ItemInstanceIdx, u32>,
     pub children: Vec<TreeNode>,
     pub is_accessible: bool,
+    /// True when neither this item nor any item below it handles pointer events (mouse, touch,
+    /// wheel, drag and drop, gestures), so that pointer dispatch skips the subtree without
+    /// computing its geometry. False is always safe.
+    pub skip_pointer_dispatch: bool,
     /// If set, this node's children have dynamic z-ordering.
     /// Each entry corresponds to a child (by index) and gives its z value.
     /// The code generator will evaluate these on every children visit and sort the

@@ -137,6 +137,11 @@ pub struct NativeClass {
     /// Type override if class_name is not equal to the name to be used in the
     /// target language API.
     pub builtin_struct: Option<BuiltinStruct>,
+    /// True when the runtime item ignores every pointer event and forwards it to its children,
+    /// so pointer dispatch may skip a subtree of such items. Declared per item with
+    /// `@ignores_pointer_events` in `item!` and not inherited: a derived item has to declare it
+    /// again. A test in the interpreter checks the runtime items against it.
+    pub ignores_pointer_events: bool,
 }
 
 impl NativeClass {

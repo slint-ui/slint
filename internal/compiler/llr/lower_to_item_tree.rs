@@ -1682,7 +1682,12 @@ fn make_tree(
     sub_component_path: &[SubComponentInstanceIdx],
 ) -> TreeNode {
     let e = element.borrow();
-    let children = e.children.iter().map(|c| make_tree(state, c, component, sub_component_path));
+    let children = e
+        .children
+        .iter()
+        .map(|c| make_tree(state, c, component, sub_component_path))
+        .collect::<Vec<_>>();
+    let children_skip_pointer_dispatch = children.iter().all(|c| c.skip_pointer_dispatch);
     let repeater_count = component.mapping.repeater_count;
 
     let zero = || ZSource::Expression(super::Expression::NumberLiteral(0.).into());
@@ -1767,17 +1772,23 @@ fn make_tree(
                 tree_node.z_sort_order_property = Some(merged);
             }
             tree_node.is_accessible |= !e.accessibility_props.0.is_empty();
+            tree_node.skip_pointer_dispatch &= children_skip_pointer_dispatch;
             tree_node
         }
         LoweredElement::NativeItem { item_index } => TreeNode {
             is_accessible: !e.accessibility_props.0.is_empty(),
+            skip_pointer_dispatch: children_skip_pointer_dispatch
+                && component.sub_component.items[*item_index].ty.ignores_pointer_events,
             sub_component_path: sub_component_path.into(),
             item_index: itertools::Either::Left(*item_index),
-            children: children.collect(),
+            children,
             z_sort_order_property,
         },
+        // The instances are item trees of their own with their own nodes; the placeholder
+        // stays in the pointer dispatch.
         LoweredElement::Repeated { repeated_index } => TreeNode {
             is_accessible: false,
+            skip_pointer_dispatch: false,
             sub_component_path: sub_component_path.into(),
             item_index: itertools::Either::Right(usize::from(*repeated_index) as u32),
             children: Vec::new(),
@@ -1785,6 +1796,7 @@ fn make_tree(
         },
         LoweredElement::ComponentPlaceholder { repeated_index } => TreeNode {
             is_accessible: false,
+            skip_pointer_dispatch: false,
             sub_component_path: sub_component_path.into(),
             item_index: itertools::Either::Right(*repeated_index + repeater_count),
             children: Vec::new(),
