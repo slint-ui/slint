@@ -5247,6 +5247,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "test-driver-dotnet"
+version = "1.20.0"
+dependencies = [
+ "i-slint-compiler",
+ "test_driver_lib",
+]
+
+[[package]]
 name = "test-driver-interpreter"
 version = "1.20.0"
 dependencies = [
