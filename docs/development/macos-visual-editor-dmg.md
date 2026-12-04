@@ -11,12 +11,11 @@ It runs on manual dispatch and as a reusable workflow.
 It holds the Apple signing secrets in every step, so it must not run on pull requests:
 same-repo pull requests receive the repository secrets.
 
-`.github/workflows/visual_editor_nightly.yaml` calls it once a night and
-publishes the result.
-Dispatching it by hand with the `beta` channel publishes to the beta channel instead.
-It's a separate workflow rather than a job in
-`nightly_snapshot.yaml` because the editor publishes to its own host on its own
-schedule.
+`.github/workflows/visual_editor_nightly.yaml` calls it once a night and publishes the result.
+Dispatching it by hand with the `beta` channel publishes to the beta channel instead,
+from `master`, a `release/*` branch, or a `pre-release/*` branch.
+It's a separate workflow rather than a job in `nightly_snapshot.yaml`,
+because the editor publishes to its own host on its own schedule.
 
 The workflow uses `macos-26-arm64` because GitHub documents it as an arm64
 macOS hosted runner:

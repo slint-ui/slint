@@ -7,7 +7,8 @@
 # distributes it, so nothing of it is self-hosted.
 #
 # A manual run can publish to the beta channel instead, for macOS and Linux
-# only.
+# only. Betas come from master or a (pre-)release branch, because every beta
+# install updates to the newest beta build, whichever ref it was made from.
 name: Visual Editor nightly
 run-name: Visual Editor ${{ inputs.channel || 'nightly' }}
 
@@ -29,7 +30,7 @@ on:
         # freely. A Store submission consumes the version it carries for good,
         # so it is opt-in for anyone dispatching this by hand. The bundle is
         # built either way, so a manual run still says whether it packages.
-        description: "Submit the Windows build to the preview listing as well as packaging it (nightly channel only)"
+        description: "Submit the Windows build to the preview listing as well as packaging it (ignored for beta, which skips Windows)"
         required: false
         default: false
         type: boolean
@@ -39,23 +40,26 @@ permissions:
 
 env:
   # Scheduled runs have no inputs.
-  CHANNEL: ${{ inputs.channel || 'nightly' }}
-
-# Two runs publishing to one channel at once could leave the appcast or the
-# OSTree summary naming the other run's build.
-concurrency:
-  group: visual-editor-${{ inputs.channel || 'nightly' }}
+  SLINT_EDITOR_CHANNEL: ${{ inputs.channel || 'nightly' }}
 
 jobs:
   build-macos:
-    if: github.repository == 'slint-ui/slint'
+    if: >-
+      github.repository == 'slint-ui/slint' && (inputs.channel != 'beta' ||
+      github.ref == 'refs/heads/master' ||
+      startsWith(github.ref, 'refs/heads/release/') ||
+      startsWith(github.ref, 'refs/heads/pre-release/'))
     uses: ./.github/workflows/visual_editor_macos_dmg.yaml
     with:
       channel: ${{ inputs.channel || 'nightly' }}
     secrets: inherit
 
   build-linux:
-    if: github.repository == 'slint-ui/slint'
+    if: >-
+      github.repository == 'slint-ui/slint' && (inputs.channel != 'beta' ||
+      github.ref == 'refs/heads/master' ||
+      startsWith(github.ref, 'refs/heads/release/') ||
+      startsWith(github.ref, 'refs/heads/pre-release/'))
     uses: ./.github/workflows/visual_editor_linux_flatpak.yaml
     with:
       channel: ${{ inputs.channel || 'nightly' }}
@@ -73,9 +77,14 @@ jobs:
       publish: ${{ github.event_name == 'schedule' || inputs.submit-windows }}
     secrets: inherit
 
+  # Two runs publishing to one channel at once could leave the appcast naming
+  # the other run's build. Only publishing is serialized, so a queued run never
+  # cancels another run's builds or its Windows submission.
   publish-macos:
     needs: build-macos
     runs-on: ubuntu-latest
+    concurrency:
+      group: visual-editor-publish-macos-${{ inputs.channel || 'nightly' }}
     env:
       # R2 writes are per object, so this only ever touches the keys below.
       # Anything else in the bucket, other channels included, is untouched.
@@ -97,7 +106,7 @@ jobs:
       - name: Publish DMG
         run: |
           dmg="$(ls dist/*.dmg)"
-          npx --yes wrangler@4 r2 object put "$R2_BUCKET/$CHANNEL/builds/$(basename "$dmg")" \
+          npx --yes wrangler@4 r2 object put "$R2_BUCKET/$SLINT_EDITOR_CHANNEL/builds/$(basename "$dmg")" \
               --remote \
               --file="$dmg" \
               --content-type "application/x-apple-diskimage" \
@@ -112,7 +121,7 @@ jobs:
       - name: Publish fixed-key DMG
         run: |
           dmg="$(ls dist/*.dmg)"
-          npx --yes wrangler@4 r2 object put "$R2_BUCKET/$CHANNEL/SlintVisualEditor.dmg" \
+          npx --yes wrangler@4 r2 object put "$R2_BUCKET/$SLINT_EDITOR_CHANNEL/SlintVisualEditor.dmg" \
               --remote \
               --file="$dmg" \
               --content-type "application/x-apple-diskimage" \
@@ -123,7 +132,7 @@ jobs:
       # its content changes with every build. It must not be cached.
       - name: Publish appcast
         run: |
-          npx --yes wrangler@4 r2 object put "$R2_BUCKET/$CHANNEL/appcast.xml" \
+          npx --yes wrangler@4 r2 object put "$R2_BUCKET/$SLINT_EDITOR_CHANNEL/appcast.xml" \
               --remote \
               --file=dist/appcast.xml \
               --content-type "application/xml" \
@@ -139,8 +148,9 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: fedora:41
+    concurrency:
+      group: visual-editor-publish-linux-${{ inputs.channel || 'nightly' }}
     env:
-      SLINT_EDITOR_CHANNEL: ${{ inputs.channel || 'nightly' }}
       R2_BUCKET: visual-editor-updates
       EDITOR_FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.EDITOR_FLATPAK_GPG_PRIVATE_KEY }}
       # The same token the macOS job hands to wrangler. R2 derives S3
