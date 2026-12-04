@@ -41,6 +41,23 @@ fn ensure_all_tracked_trees_instantiated() {
     }
 }
 
+/// The item trees shown in a testing window of their own that have a parent item,
+/// such as a `Dialog` declared within another component, each with that parent item.
+pub(crate) fn item_trees_with_parent_in_own_window()
+-> Vec<(i_slint_core::items::ItemRc, i_slint_core::item_tree::ItemTreeRc)> {
+    let live: Vec<Rc<TestingWindow>> =
+        ALL_TESTING_WINDOWS.with(|list| list.borrow().iter().filter_map(|w| w.upgrade()).collect());
+    live.iter()
+        .filter(|w| w.window.is_visible())
+        .filter_map(|w| {
+            let item_tree = WindowInner::from_pub(&w.window).try_component()?;
+            let mut parent = i_slint_core::item_tree::ItemWeak::default();
+            vtable::VRc::borrow_pin(&item_tree).as_ref().parent_node(&mut parent);
+            Some((parent.upgrade()?, item_tree))
+        })
+        .collect()
+}
+
 /// Advance the mocked time by the given number of milliseconds, updating
 /// animations, firing timers, running change handlers, and instantiating
 /// pending repeaters and conditionals on every live testing window.
