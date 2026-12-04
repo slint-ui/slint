@@ -106,6 +106,7 @@ async fn load_from_network(opt: &Opt) -> Result<figmatypes::File, Box<dyn std::e
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // reqwest's rustls is compiled without any crypto provider (see Cargo.toml);
     // register ring as the process-wide provider before the first Client is built.
+    #[allow(deprecated)]
     rustls::crypto::ring::default_provider()
         .install_default()
         .expect("failed to install the rustls crypto provider");

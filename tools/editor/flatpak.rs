@@ -452,6 +452,7 @@ fn remote_commit(instance: &Instance) -> Option<String> {
 /// reqwest panics when it builds a client without a rustls crypto provider.
 fn client() -> Option<reqwest::blocking::Client> {
     // Fails when a provider is already installed, which is just as good.
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::blocking::Client::builder().timeout(CHECK_TIMEOUT).build().ok()
 }
