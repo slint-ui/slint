@@ -587,7 +587,7 @@ pub struct SubComponent {
     pub items: TiVec<ItemInstanceIdx, Item>,
     pub repeated: TiVec<RepeatedElementIdx, RepeatedElement>,
     pub component_containers: Vec<ComponentContainerElement>,
-    pub popup_windows: Vec<PopupWindow>,
+    pub sub_windows: Vec<SubWindow>,
     /// The MenuItem trees. The index is stored in a Expression::NumberLiteral in the arguments of BuiltinFunction::ShowPopupMenu and BuiltinFunction::SetupMenuBar
     pub menu_item_trees: Vec<ItemTree>,
     pub timers: TiVec<TimerIdx, Timer>,
@@ -692,10 +692,16 @@ pub struct SubComponent {
 
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct PopupWindow {
+pub struct SubWindow {
     pub item_tree: ItemTree,
-    pub position: MutExpression,
-    pub is_tooltip: bool,
+    pub kind: SubWindowKind,
+}
+
+#[derive(Debug, Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum SubWindowKind {
+    Popup { position: MutExpression, is_tooltip: bool },
+    Dialog,
 }
 
 #[derive(Debug, Clone)]
@@ -797,6 +803,7 @@ pub struct ItemTree {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum TopLevelComponentType {
     Window,
+    Dialog,
     SystemTrayIcon,
 }
 
@@ -880,8 +887,12 @@ const _: () = {
 
 impl CompilationUnit {
     pub fn needs_window_adapter(&self) -> bool {
-        self.public_components.iter().any(|p| p.top_level_type == TopLevelComponentType::Window)
-            || self.popup_menu.is_some()
+        self.public_components.iter().any(|p| {
+            matches!(
+                p.top_level_type,
+                TopLevelComponentType::Window | TopLevelComponentType::Dialog
+            )
+        }) || self.popup_menu.is_some()
     }
 
     pub fn for_each_sub_components<'a>(
@@ -905,10 +916,10 @@ impl CompilationUnit {
                     Some(&ParentScope::new(&ctx, Some(idx))),
                 );
             }
-            for popup in &sc.popup_windows {
+            for sub_window in &sc.sub_windows {
                 visit_component(
                     root,
-                    popup.item_tree.root,
+                    sub_window.item_tree.root,
                     visitor,
                     Some(&ParentScope::new(&ctx, None)),
                 );
@@ -1044,7 +1055,7 @@ impl CompilationUnit {
             for r in &sc.repeated {
                 trees[r.sub_tree.root] = Some(&r.sub_tree.tree);
             }
-            for p in &sc.popup_windows {
+            for p in &sc.sub_windows {
                 trees[p.item_tree.root] = Some(&p.item_tree.tree);
             }
         }

@@ -31,6 +31,7 @@ use std::path::{Path, PathBuf};
 pub use i_slint_compiler::diagnostics::{Diagnostic, DiagnosticLevel};
 
 pub use i_slint_backend_selector::api::*;
+pub use i_slint_core::api::DialogModality;
 pub use i_slint_core::api::*;
 
 /// Argument of [`Compiler::set_default_translation_context()`]
@@ -1716,7 +1717,11 @@ impl ComponentDefinition {
     #[doc(hidden)]
     #[cfg(feature = "internal")]
     pub fn is_window(&self) -> bool {
-        self.inner.top_level_type() == i_slint_compiler::llr::TopLevelComponentType::Window
+        matches!(
+            self.inner.top_level_type(),
+            i_slint_compiler::llr::TopLevelComponentType::Window
+                | i_slint_compiler::llr::TopLevelComponentType::Dialog
+        )
     }
 }
 
@@ -2109,6 +2114,20 @@ impl ComponentHandle for ComponentInstance {
         Self: Sized,
     {
         unreachable!()
+    }
+}
+
+/// Returns [`PlatformError::Other`] from `show_modal()` if the component doesn't inherit `Dialog`.
+impl DialogHandle for ComponentInstance {
+    fn show_modal(&self, modality: DialogModality) -> Result<(), PlatformError> {
+        if self.inner.top_level_type() != i_slint_compiler::llr::TopLevelComponentType::Dialog {
+            return Err(PlatformError::Other(
+                "show_modal() needs a component that inherits Dialog".into(),
+            ));
+        }
+        let adapter = self.inner.window_adapter_ref()?;
+        self.inner.0.attach_to_window();
+        i_slint_core::window::WindowInner::from_pub(adapter.window()).show_modal(modality)
     }
 }
 

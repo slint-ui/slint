@@ -131,7 +131,7 @@ fn static_ancestor(
                 .repeated
                 .iter()
                 .map(|r| r.sub_tree.root)
-                .chain(sc.popup_windows.iter().map(|p| p.item_tree.root))
+                .chain(sc.sub_windows.iter().map(|p| p.item_tree.root))
                 .chain(sc.menu_item_trees.iter().map(|t| t.root));
             roots.any(|root| root == current).then_some(idx)
         })?;
@@ -2548,6 +2548,10 @@ fn call_builtin_function(
             ))
         })(),
         BuiltinFunction::ShowPopupWindow => crate::popup::show_popup_window(ctx, arguments),
+        BuiltinFunction::ShowDialog | BuiltinFunction::ShowDialogModal => {
+            crate::dialog::show_dialog(ctx, arguments)
+        }
+        BuiltinFunction::HideDialog => crate::dialog::hide_dialog(ctx, arguments),
         BuiltinFunction::ClosePopupWindow => crate::popup::close_popup_window(ctx, arguments),
         BuiltinFunction::SetFocusItem => (|| {
             if let Some(Expression::PropertyReference(mr)) = arguments.first()

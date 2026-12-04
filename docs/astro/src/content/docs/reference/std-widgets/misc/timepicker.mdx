@@ -5,8 +5,11 @@ description: TimePickerPopup api.
 
 import SlintProperty from '@slint/common-files/src/components/SlintProperty.astro';
 import CodeSnippetMD from '@slint/common-files/src/components/CodeSnippetMD.astro';
+import Link from '@slint/common-files/src/components/Link.astro';
 
-Use the timer picker to select the time, in either 24-hour or 12-hour mode (AM/PM).
+Use the time picker to select the time, in either 24-hour or 12-hour mode (AM/PM).
+It's a <Link type="Dialog"/>: call `show()` or `show-modal(modality)` to open it in its own window.
+Clicking the ok or cancel button invokes the matching callback and closes the window.
 
 <CodeSnippetMD imagePath="/src/assets/generated/std-widgets-timepicker.png"  imageWidth="200" imageHeight="200"  imageAlt='std-widgets timepicker example'>
 ```slint
@@ -19,22 +22,13 @@ export component Example inherits Window {
         text: @tr("Open TimePicker");
 
         clicked => {
-            time-picker.show();
+            time-picker.show-modal(DialogModality.window-modal);
         }
     }
 
     time-picker := TimePickerPopup {
-        x: (root.width - self.width) / 2;
-        y: (root.height - self.height ) / 2;
-        width: 360px;
-        height: 524px;
-        canceled => {
-            time-picker.close();
-        }
-
         accepted(time) => {
-            debug(time);
-            time-picker.close();
+            debug("Selected time: ", time);
         }
     }
 }
@@ -69,24 +63,23 @@ TimePickerPopup {
 ## Callbacks
 
 ### canceled()
-The cancel button was clicked.
+Invoked when the cancel button is clicked, before the picker closes.
 
 ```slint {2-4}
 time-picker := TimePickerPopup {
     canceled() => {
-        time-picker.close();
+        debug("No time selected");
     }
 }
 ```
 
 ### accepted(Time)
-The ok button was clicked.
+Invoked when the ok button is clicked, before the picker closes.
 
-```slint {2-5}
+```slint {2-4}
 time-picker := TimePickerPopup {
     accepted(time) => {
         debug("Selected time: ", time);
-        time-picker.close();
     }
 }
 ```

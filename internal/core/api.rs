@@ -445,6 +445,19 @@ impl raw_window_handle_06::HasDisplayHandle for WindowHandle {
     }
 }
 
+#[derive(Clone)]
+#[non_exhaustive]
+/// Argument to [`DialogHandle::show_modal`].
+pub enum DialogModality<'a> {
+    /// The window is modal to the specified parent window.
+    /// The user will be unable to interact with the parent window while the window is open.
+    WindowModal(&'a Window),
+    /// The window is modal to the application.
+    /// The user will be unable to interact with the application while the window is open.
+    /// Pass a parent window to keep the modal window above it.
+    ApplicationModal(Option<&'a Window>),
+}
+
 /// This type represents a window towards the windowing system, that's used to render the
 /// scene of a component. It provides API to control windowing system specific aspects such
 /// as the position on the screen.
@@ -665,6 +678,79 @@ impl Window {
             .0
             .try_context()
             .is_some_and(|ctx| ctx.platform_context().window_event_hook.borrow().is_some());
+
+        if self.0.is_blocked_by_modal_window() {
+            use crate::platform::{InternalEvent, WindowEvent};
+            match &event {
+                WindowEvent::CloseRequested => {
+                    return Ok(WindowEventDispatchResult::Rejected);
+                }
+                WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::Resized { .. }
+                | WindowEvent::WindowActiveChanged(..)
+                | WindowEvent::PointerExited => (),
+                WindowEvent::Internal(event) => match **event {
+                    InternalEvent::Mouse(BackendMouseEvent::Exit) => (),
+                    InternalEvent::Mouse(BackendMouseEvent::Pressed { .. })
+                    | InternalEvent::Touch { phase: TouchPhase::Started, .. } => {
+                        self.0.close_popups_on_blocked_press();
+                        return Ok(WindowEventDispatchResult::Accepted);
+                    }
+                    InternalEvent::Key(_)
+                    | InternalEvent::Touch { .. }
+                    | InternalEvent::Mouse(_) => {
+                        // Accept so it will not be propagated to something else
+                        return Ok(WindowEventDispatchResult::Accepted);
+                    }
+                },
+                WindowEvent::PointerPressed { .. } => {
+                    self.0.close_popups_on_blocked_press();
+                    return Ok(WindowEventDispatchResult::Accepted);
+                }
+                WindowEvent::KeyPressRepeated { .. }
+                | WindowEvent::KeyPressed { .. }
+                | WindowEvent::KeyReleased { .. }
+                | WindowEvent::PointerMoved { .. }
+                | WindowEvent::PointerReleased { .. }
+                | WindowEvent::PointerScrolled { .. } => {
+                    // Accept so it will not be propagated to something else
+                    return Ok(WindowEventDispatchResult::Accepted);
+                }
+            }
+        }
+
+        if let Some(ctx) = self.0.try_context() {
+            use crate::platform::{InternalEvent, WindowEvent};
+            let platform_context = ctx.platform_context();
+            match &event {
+                WindowEvent::PointerExited => {
+                    platform_context.clear_pointer_window(&self.0.window_adapter())
+                }
+                WindowEvent::PointerPressed { .. }
+                | WindowEvent::PointerReleased { .. }
+                | WindowEvent::PointerMoved { .. }
+                | WindowEvent::PointerScrolled { .. } => {
+                    platform_context.set_pointer_window(&self.0.window_adapter())
+                }
+                WindowEvent::Internal(event) => match **event {
+                    InternalEvent::Mouse(BackendMouseEvent::Exit) => {
+                        platform_context.clear_pointer_window(&self.0.window_adapter())
+                    }
+                    InternalEvent::Mouse(_) | InternalEvent::Touch { .. } => {
+                        platform_context.set_pointer_window(&self.0.window_adapter())
+                    }
+                    InternalEvent::Key(_) => {}
+                },
+                WindowEvent::KeyPressed { .. }
+                | WindowEvent::KeyPressRepeated { .. }
+                | WindowEvent::KeyReleased { .. }
+                | WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::Resized { .. }
+                | WindowEvent::CloseRequested
+                | WindowEvent::WindowActiveChanged(_) => {}
+            }
+        }
+
         let event_for_hook = hook_installed
             .then(|| match &event {
                 crate::platform::WindowEvent::Internal(event) => event.public_representation(),
@@ -1124,6 +1210,25 @@ pub trait ComponentHandle: StrongHandle {
     fn global<'a, T: Global<'a, Self>>(&'a self) -> T
     where
         Self: Sized;
+}
+
+/// This trait describes the API of a component that inherits `Dialog`.
+///
+/// This trait is implemented by the [generated component](index.html#generated-components)
+/// when the component inherits `Dialog`.
+pub trait DialogHandle: ComponentHandle {
+    /// Shows the dialog as a modal window.
+    ///
+    /// A modal window blocks the user from interacting with the application,
+    /// or with the parent window, until the user closes it.
+    /// It doesn't need a taskbar entry, since it's shown on top of the other windows of the application.
+    ///
+    /// If the platform doesn't support modal windows, Slint shows the dialog as a normal window
+    /// and blocks input to the other windows itself.
+    /// The windowing system then doesn't keep the dialog above its parent.
+    ///
+    /// Returns [`PlatformError::Unsupported`] if the dialog is already shown.
+    fn show_modal(&self, modality: DialogModality) -> Result<(), PlatformError>;
 }
 
 mod weak_handle {

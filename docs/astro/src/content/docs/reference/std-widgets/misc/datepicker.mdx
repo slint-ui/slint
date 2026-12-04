@@ -5,8 +5,11 @@ description: DatePickerPopup api.
 
 import SlintProperty from '@slint/common-files/src/components/SlintProperty.astro';
 import CodeSnippetMD from '@slint/common-files/src/components/CodeSnippetMD.astro';
+import Link from '@slint/common-files/src/components/Link.astro';
 
 Use a date picker to let the user select a date.
+It's a <Link type="Dialog"/>: call `show()` or `show-modal(modality)` to open it in its own window.
+Clicking the ok or cancel button invokes the matching callback and closes the window.
 
 ```slint playground
 import { DatePickerPopup, Button } from "std-widgets.slint";
@@ -18,20 +21,13 @@ export component Example inherits Window {
         text: @tr("Open Date Picker");
 
         clicked => {
-            date-picker.show();
+            date-picker.show-modal(DialogModality.window-modal);
         }
     }
 
     date-picker := DatePickerPopup {
-        x: (root.width - self.width) / 2;
-        y: (root.height - self.height ) / 2;
-        close-policy: PopupClosePolicy.no-auto-close;
-
         accepted(date) => {
-            date-picker.close();
-        }
-        canceled => {
-            date-picker.close();
+            debug("Selected date: ", date);
         }
     }
 }
@@ -59,24 +55,23 @@ DatePickerPopup {
 ## Callbacks
 
 ### canceled()
-Invoked when the cancel button is clicked.
+Invoked when the cancel button is clicked, before the picker closes.
 
 ```slint {2-4}
 date-picker := DatePickerPopup {
     canceled() => {
-        date-picker.close();
+        debug("No date selected");
     }
 }
 ```
 
 ### accepted(Date)
-Invoked when the ok button is clicked.
+Invoked when the ok button is clicked, before the picker closes.
 
-```slint {2-5}
+```slint {2-4}
 date-picker := DatePickerPopup {
     accepted(date) => {
         debug("Selected date: ", date);
-        date-picker.close();
     }
 }
 ```

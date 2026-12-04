@@ -1,0 +1,21 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// `rejected` is a builtin callback of Dialog only, so a Window can declare its own.
+
+export component MyWindow inherits Window {
+    callback rejected;
+    rejected => { }
+}
+
+export component MyDialog inherits Dialog {
+    callback rejected;
+//           >      <warning{'rejected' shadows the builtin callback of the same name}
+    Text { text: "x"; }
+}
+
+export component RejectingDialog inherits Dialog {
+    out property <int> count;
+    rejected => { count += 1; }
+    Text { text: "x"; }
+}

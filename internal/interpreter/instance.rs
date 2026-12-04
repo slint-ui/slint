@@ -179,11 +179,13 @@ pub struct SubComponentInstance {
     pub change_trackers: Vec<ChangeTracker>,
     /// One runtime `Timer` per `SubComponent::timers` entry.
     pub timers: Vec<i_slint_core::timers::Timer>,
-    /// One entry per `SubComponent::popup_windows`. Stores the currently
+    /// One entry per `SubComponent::sub_windows`. Stores the currently
     /// open popup's id (handed out by `WindowInner::show_popup`) so a
     /// later `popup.close()` in the same sub-component can resolve which
     /// popup to tear down.
     pub popup_ids: Vec<Cell<Option<core::num::NonZeroU32>>>,
+    /// One entry per `SubComponent::sub_windows`: the window of the shown Dialog.
+    pub dialog_windows: Vec<RefCell<Option<Weak<dyn i_slint_core::window::WindowAdapter>>>>,
     /// Set on the root sub-component of a repeated `Instance`. Points back to
     /// the parent sub-component holding the `Repeater` this instance belongs to.
     /// Used by `ModelDataAssignment` to write back into the model.
@@ -933,7 +935,10 @@ fn build_sub_component_instance(
                 .take(sc.change_callbacks.len())
                 .collect(),
             timers: core::iter::repeat_with(Default::default).take(sc.timers.len()).collect(),
-            popup_ids: vec![Cell::new(None); sc.popup_windows.len()],
+            popup_ids: vec![Cell::new(None); sc.sub_windows.len()],
+            dialog_windows: core::iter::repeat_with(Default::default)
+                .take(sc.sub_windows.len())
+                .collect(),
             repeated_in: OnceCell::new(),
             menubar: RefCell::new(None),
         }

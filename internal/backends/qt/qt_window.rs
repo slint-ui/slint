@@ -48,6 +48,7 @@ use std::ptr::NonNull;
 use std::rc::{Rc, Weak};
 
 use crate::key_generated::{self, Qt_WindowType_Popup, Qt_WindowType_ToolTip};
+use i_slint_core::api::DialogModality;
 use i_slint_core::renderer::Renderer;
 
 cpp! {{
@@ -136,6 +137,16 @@ cpp! {{
             setAttribute(Qt::WA_NoSystemBackground, false);
             setAcceptDrops(true);
             grabGesture(Qt::PinchGesture);
+        }
+
+        ~SlintWidget() {
+            // De-parent the children SlintWidget because they are owned by Slint and shouldn't be destroyed by Qt.
+            for (auto child : children()) {
+                if (auto widget = dynamic_cast<SlintWidget *>(child)) {
+                    widget->hide();
+                    child->setParent(nullptr);
+                }
+            }
         }
 
         void paintEvent(QPaintEvent *) override {
@@ -2609,6 +2620,22 @@ impl WindowAdapter for QtWindow {
                         widget_ptr->resize(size.boundedTo(widget_ptr->screen()->availableSize()));
                     }
                 }
+                // Center a dialog over its parent, like QDialog::adjustPosition does,
+                // unless it was moved explicitly.
+                if (auto parent = widget_ptr->parentWidget();
+                        parent && widget_ptr->windowType() == Qt::Dialog
+                        && !widget_ptr->testAttribute(Qt::WA_Moved)) {
+                    QRect geometry(QPoint(), widget_ptr->size());
+                    geometry.moveCenter(parent->window()->geometry().center());
+                    if (auto screen = parent->window()->screen()) {
+                        QRect available = screen->availableGeometry();
+                        geometry.moveLeft(std::max(available.left(), std::min(geometry.left(), available.right() - geometry.width())));
+                        geometry.moveTop(std::max(available.top(), std::min(geometry.top(), available.bottom() - geometry.height())));
+                    }
+                    widget_ptr->move(geometry.topLeft());
+                    // Center it again on the next show, if the user doesn't move it meanwhile.
+                    widget_ptr->setAttribute(Qt::WA_Moved, false);
+                }
                 widget_ptr->show();
             }};
             let qt_platform_name = cpp! {unsafe [] -> qttypes::QString as "QString" {
@@ -2626,6 +2653,11 @@ impl WindowAdapter for QtWindow {
                 bool wasVisible = widget_ptr->isVisible();
 
                 widget_ptr->hide();
+                bool wasModal = widget_ptr->windowModality() != Qt::NonModal;
+                if (wasModal) {
+                    widget_ptr->setParent(nullptr);
+                    widget_ptr->setWindowModality(Qt::NonModal);
+                }
                 if (wasVisible) {
                     // Since we don't call close(), try to compute whether this was the last window and that
                     // we must end the application
@@ -3109,6 +3141,36 @@ impl WindowAdapterInternal for QtWindow {
             widget_ptr->activateWindow();
         }};
         Ok(())
+    }
+
+    fn show_modal(&self, modality: DialogModality) -> Result<(), PlatformError> {
+        let widget_ptr = self.widget_ptr();
+        match modality {
+            DialogModality::ApplicationModal(parent) => {
+                let parent_widget_ptr = match parent {
+                    Some(parent) => crate::QtWidgetAccessor::qt_widget_ptr(parent)
+                        .ok_or(PlatformError::Unsupported)?
+                        .as_ptr(),
+                    None => std::ptr::null_mut(),
+                };
+                cpp!(unsafe [widget_ptr as "QWidget*", parent_widget_ptr as "QWidget*"] {
+                    widget_ptr->setWindowModality(Qt::ApplicationModal);
+                    widget_ptr->setParent(parent_widget_ptr);
+                    widget_ptr->setWindowFlag(Qt::Dialog);
+                });
+            }
+            DialogModality::WindowModal(parent) => {
+                let parent_widget_ptr = crate::QtWidgetAccessor::qt_widget_ptr(parent)
+                    .ok_or(PlatformError::Unsupported)?;
+                cpp!(unsafe [widget_ptr as "QWidget*", parent_widget_ptr as "QWidget*"] {
+                    widget_ptr->setWindowModality(Qt::WindowModal);
+                    widget_ptr->setParent(parent_widget_ptr);
+                    widget_ptr->setWindowFlag(Qt::Dialog);
+                });
+            }
+            _ => return Err(PlatformError::Unsupported),
+        }
+        self.set_visible(true)
     }
 }
 

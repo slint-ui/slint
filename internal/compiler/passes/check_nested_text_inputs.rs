@@ -65,14 +65,14 @@ struct Check<'a> {
 impl Check<'_> {
     fn visit_component(&mut self, component: &Rc<Component>) {
         self.visit_item(&component.root_element, None);
-        self.visit_popups(component);
+        self.visit_sub_windows(component);
     }
 
-    /// A popup is a tree of its own:
-    /// its items nest under the popup, not under the element that declares it.
-    fn visit_popups(&mut self, component: &Component) {
-        for popup in component.popup_windows.borrow().iter() {
-            self.visit_component(&popup.component);
+    /// A sub-window is a tree of its own:
+    /// its items nest under the sub-window, not under the element that declares it.
+    fn visit_sub_windows(&mut self, component: &Component) {
+        for sub_window in component.sub_windows.borrow().iter() {
+            self.visit_component(&sub_window.component);
         }
     }
 
@@ -101,7 +101,7 @@ impl Check<'_> {
             if !self.visited_bases.insert((Rc::as_ptr(&base), enclosing.is_some())) {
                 break;
             }
-            self.visit_popups(&base);
+            self.visit_sub_windows(&base);
             level = Some(base.root_element.clone());
         }
     }
