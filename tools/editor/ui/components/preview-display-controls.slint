@@ -6,9 +6,8 @@ import { Displays } from "../display.slint";
 import { Metrics } from "../style.slint";
 import { Api } from "../api.slint";
 import { InputSurface } from "input-surface.slint";
-import { SegmentedControl } from "segmented-control.slint";
 import { DisplayManager } from "display-manager.slint";
-import { PreviewMetrics } from "index.slint";
+import { PreviewMetrics, SegmentedControl } from "index.slint";
 import { ButtonBase } from "../../../headless/headless.slint";
 
 export component PreviewDisplayControls inherits HorizontalLayout {
@@ -88,8 +87,7 @@ export component PreviewDisplayControls inherits HorizontalLayout {
         accessible-label: @tr("Preview orientation");
         first-icon: Icons.smartphone;
         first-label: @tr("Portrait");
-        second-icon: Icons.smartphone;
-        second-icon-rotation: 90deg;
+        second-icon: Icons.smartphone-landscape;
         second-label: @tr("Landscape");
         tooltip: Displays.selected-display.rotatable ? "" : @tr("Not supported for {}", Displays.selected-display.name);
         selected-index: !Displays.selected-display.rotatable ? -1 : Displays.landscape ? 1 : 0;
