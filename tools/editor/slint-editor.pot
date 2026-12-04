@@ -1,0 +1,2753 @@
+# Copyright © SixtyFPS GmbH <info@slint.dev>
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"POT-Creation-Date: 2026-12-01 15:03+0000\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#: ui/components/inspector/image-source-field.slint:21
+msgctxt "InspectorImageSourceField"
+msgid "Choose image file"
+msgstr ""
+
+#: ui/components/inspector/image-source-field.slint:30
+msgctxt "InspectorImageSourceField"
+msgid "Image source"
+msgstr ""
+
+#: ui/components/inspector/sections/range.slint:10
+msgctxt "InspectorRangeSection"
+msgid "Range"
+msgstr ""
+
+#: ui/components/inspector/sections/range.slint:15
+msgctxt "InspectorRangeSection"
+msgid "Value"
+msgstr ""
+
+#: ui/components/inspector/sections/range.slint:18
+msgctxt "InspectorRangeSection"
+msgid "Range value"
+msgstr ""
+
+#: ui/components/inspector/sections/range.slint:28
+msgctxt "InspectorRangeSection"
+msgid "Minimum"
+msgstr ""
+
+#: ui/components/inspector/sections/range.slint:31
+msgctxt "InspectorRangeSection"
+msgid "Range minimum"
+msgstr ""
+
+#: ui/components/inspector/sections/range.slint:41
+msgctxt "InspectorRangeSection"
+msgid "Maximum"
+msgstr ""
+
+#: ui/components/inspector/sections/range.slint:44
+msgctxt "InspectorRangeSection"
+msgid "Range maximum"
+msgstr ""
+
+#: ui/components/inspector/sections/range.slint:54
+msgctxt "InspectorRangeSection"
+msgid "Step"
+msgstr ""
+
+#: ui/components/inspector/sections/range.slint:57
+msgctxt "InspectorRangeSection"
+msgid "Range step"
+msgstr ""
+
+#: ui/components/inspector/sections/border.slint:15
+msgctxt "InspectorBorderSection"
+msgid "Border"
+msgstr ""
+
+#: ui/components/inspector/sections/border.slint:18
+msgctxt "InspectorBorderSection"
+msgid "Width"
+msgstr ""
+
+#: ui/components/inspector/sections/border.slint:21
+msgctxt "InspectorBorderSection"
+msgid "Border width"
+msgstr ""
+
+#: ui/components/inspector/sections/border.slint:41
+msgctxt "InspectorBorderSection"
+msgid "Color"
+msgstr ""
+
+#: ui/components/inspector/sections/border.slint:48
+msgctxt "InspectorBorderSection"
+msgid "Border color"
+msgstr ""
+
+#: ui/components/inspector/sections/scrollbar-policy.slint:11
+msgctxt "InspectorScrollBarPolicySection"
+msgid "Scroll Bars"
+msgstr ""
+
+#: ui/components/inspector/sections/scrollbar-policy.slint:19
+msgctxt "InspectorScrollBarPolicySection"
+msgid "Horizontal"
+msgstr ""
+
+#: ui/components/inspector/sections/scrollbar-policy.slint:26
+msgctxt "InspectorScrollBarPolicySection"
+msgid "Horizontal Scroll Bar Policy"
+msgstr ""
+
+#: ui/components/inspector/sections/scrollbar-policy.slint:40
+msgctxt "InspectorScrollBarPolicySection"
+msgid "Vertical"
+msgstr ""
+
+#: ui/components/inspector/sections/scrollbar-policy.slint:47
+msgctxt "InspectorScrollBarPolicySection"
+msgid "Vertical Scroll Bar Policy"
+msgstr ""
+
+#: ui/components/inspector/sections/text-alignment.slint:18
+msgctxt "InspectorTextAlignmentSection"
+msgid "Alignment"
+msgstr ""
+
+#: ui/components/inspector/sections/text-alignment.slint:42
+msgctxt "InspectorTextAlignmentSection"
+msgid "Horizontal"
+msgstr ""
+
+#: ui/components/inspector/sections/text-alignment.slint:59
+msgctxt "InspectorTextAlignmentSection"
+msgid "Horizontal Alignment"
+msgstr ""
+
+#: ui/components/inspector/sections/text-alignment.slint:63
+msgctxt "InspectorTextAlignmentSection"
+msgid "Right-click for Start and End alignment"
+msgstr ""
+
+#: ui/components/inspector/sections/text-alignment.slint:78
+msgctxt "InspectorTextAlignmentSection"
+msgid "Vertical"
+msgstr ""
+
+#: ui/components/inspector/sections/text-alignment.slint:84
+msgctxt "InspectorTextAlignmentSection"
+msgid "Vertical Alignment"
+msgstr ""
+
+#: ui/components/inspector/sections/layout.slint:14
+msgctxt "InspectorLayoutSection"
+msgid "Layout"
+msgstr ""
+
+#: ui/components/inspector/sections/layout.slint:17
+msgctxt "InspectorLayoutSection"
+msgid "Padding"
+msgstr ""
+
+#: ui/components/inspector/sections/layout.slint:17
+msgctxt "InspectorLayoutSection"
+msgid "Spacing"
+msgstr ""
+
+#: ui/components/inspector/sections/layout.slint:25
+msgctxt "InspectorLayoutSection"
+msgid "Layout padding"
+msgstr ""
+
+#: ui/components/inspector/sections/layout.slint:25
+msgctxt "InspectorLayoutSection"
+msgid "Layout spacing"
+msgstr ""
+
+#: ui/components/inspector/sections/layout-alignment.slint:12
+msgctxt "InspectorLayoutAlignmentSection"
+msgid "Alignment"
+msgstr ""
+
+#: ui/components/inspector/sections/layout-alignment.slint:20
+msgctxt "InspectorLayoutAlignmentSection"
+msgid "Direction"
+msgstr ""
+
+#: ui/components/inspector/sections/layout-alignment.slint:27
+msgctxt "InspectorLayoutAlignmentSection"
+msgid "Flex Direction"
+msgstr ""
+
+#: ui/components/inspector/sections/layout-alignment.slint:41
+msgctxt "InspectorLayoutAlignmentSection"
+msgid "Main axis"
+msgstr ""
+
+#: ui/components/inspector/sections/layout-alignment.slint:48
+msgctxt "InspectorLayoutAlignmentSection"
+msgid "Layout Alignment"
+msgstr ""
+
+#: ui/components/inspector/sections/layout-alignment.slint:62
+msgctxt "InspectorLayoutAlignmentSection"
+msgid "Lines"
+msgstr ""
+
+#: ui/components/inspector/sections/layout-alignment.slint:69
+msgctxt "InspectorLayoutAlignmentSection"
+msgid "Cross Axis Line Alignment"
+msgstr ""
+
+#: ui/components/inspector/sections/image.slint:28
+msgctxt "InspectorImageSection"
+msgid "Image"
+msgstr ""
+
+#: ui/components/inspector/sections/image.slint:39
+msgctxt "InspectorImageSection"
+msgid "Source"
+msgstr ""
+
+#: ui/components/inspector/sections/image.slint:56
+#: ui/components/inspector/sections/image.slint:56
+msgctxt "InspectorImageSection"
+msgid "Image fit"
+msgstr ""
+
+#: ui/components/inspector/sections/image.slint:88
+msgctxt "InspectorImageSection"
+msgid "Image fit preview"
+msgstr ""
+
+#: ui/components/inspector/sections/image.slint:101
+msgctxt "InspectorImageSection"
+msgid "Image fit example"
+msgstr ""
+
+#: ui/components/inspector/sections/image.slint:123
+#: ui/components/inspector/sections/image.slint:123
+msgctxt "InspectorImageSection"
+msgid "Image rendering"
+msgstr ""
+
+#: ui/components/inspector/sections/image.slint:155
+msgctxt "InspectorImageSection"
+msgid "Alignment"
+msgstr ""
+
+#: ui/components/inspector/sections/image.slint:160
+msgctxt "InspectorImageSection"
+msgid "Custom"
+msgstr ""
+
+#: ui/components/inspector/sections/image.slint:182
+#: ui/components/inspector/sections/image.slint:182
+msgctxt "InspectorImageSection"
+msgid "Horizontal tiling"
+msgstr ""
+
+#: ui/components/inspector/sections/image.slint:215
+#: ui/components/inspector/sections/image.slint:215
+msgctxt "InspectorImageSection"
+msgid "Vertical tiling"
+msgstr ""
+
+#: ui/components/inspector/sections/text-wrap.slint:19
+#: ui/components/inspector/sections/text-wrap.slint:19
+msgctxt "InspectorTextWrapSection"
+msgid "Text Wrap"
+msgstr ""
+
+#: ui/components/inspector/sections/text-wrap.slint:19
+msgctxt "InspectorTextWrapSection"
+msgid "Lines"
+msgstr ""
+
+#: ui/components/inspector/sections/text-wrap.slint:39
+msgctxt "InspectorTextWrapSection"
+msgid "Max Lines"
+msgstr ""
+
+#: ui/components/inspector/sections/text-wrap.slint:42
+msgctxt "InspectorTextWrapSection"
+msgid "Max lines"
+msgstr ""
+
+#: ui/components/inspector/sections/effects.slint:19
+msgctxt "InspectorEffectsSection"
+msgid "Effects"
+msgstr ""
+
+#: ui/components/inspector/sections/effects.slint:28
+#: ui/components/inspector/sections/effects.slint:28
+msgctxt "InspectorEffectsSection"
+msgid "Opacity"
+msgstr ""
+
+#: ui/components/inspector/sections/effects.slint:53
+msgctxt "InspectorEffectsSection"
+msgid "Backdrop blur"
+msgstr ""
+
+#: ui/components/inspector/sections/effects.slint:62
+msgctxt "InspectorEffectsSection"
+msgid "Enable backdrop blur"
+msgstr ""
+
+#: ui/components/inspector/sections/effects.slint:76
+msgctxt "InspectorEffectsSection"
+msgid "Backdrop blur amount"
+msgstr ""
+
+#: ui/components/inspector/sections/effects.slint:77
+msgctxt "InspectorEffectsSection"
+msgid "Blur"
+msgstr ""
+
+#: ui/components/inspector/sections/geometry.slint:16
+msgctxt "InspectorGeometrySection"
+msgid "Geometry"
+msgstr ""
+
+#: ui/components/inspector/sections/geometry.slint:18
+msgctxt "InspectorGeometrySection"
+msgid "Position"
+msgstr ""
+
+#: ui/components/inspector/sections/geometry.slint:21
+msgctxt "InspectorGeometrySection"
+msgid "Position X"
+msgstr ""
+
+#: ui/components/inspector/sections/geometry.slint:32
+msgctxt "InspectorGeometrySection"
+msgid "Position Y"
+msgstr ""
+
+#: ui/components/inspector/sections/geometry.slint:43
+msgctxt "InspectorGeometrySection"
+msgid "Size"
+msgstr ""
+
+#: ui/components/inspector/sections/geometry.slint:46
+msgctxt "InspectorGeometrySection"
+msgid "Width"
+msgstr ""
+
+#: ui/components/inspector/sections/geometry.slint:57
+msgctxt "InspectorGeometrySection"
+msgid "Height"
+msgstr ""
+
+#: ui/components/inspector/sections/geometry.slint:68
+#: ui/components/inspector/sections/geometry.slint:68
+msgctxt "InspectorGeometrySection"
+msgid "Rotation"
+msgstr ""
+
+#: ui/components/inspector/sections/geometry.slint:71
+msgctxt "InspectorGeometrySection"
+msgid "Rotation dial"
+msgstr ""
+
+#: ui/components/inspector/sections/geometry.slint:91
+msgctxt "InspectorGeometrySection"
+msgid "Order"
+msgstr ""
+
+#: ui/components/inspector/sections/geometry.slint:94
+msgctxt "InspectorGeometrySection"
+msgid "Z order"
+msgstr ""
+
+#: ui/components/inspector/sections/interaction.slint:8
+msgctxt "InspectorInteractionSection"
+msgid "Interaction"
+msgstr ""
+
+#: ui/components/inspector/sections/interaction.slint:11
+msgctxt "InspectorInteractionSection"
+msgid "Enabled"
+msgstr ""
+
+#: ui/components/inspector/sections/interaction.slint:16
+msgctxt "InspectorInteractionSection"
+msgid "Read-only"
+msgstr ""
+
+#: ui/components/inspector/sections/interaction.slint:21
+msgctxt "InspectorInteractionSection"
+msgid "Checkable"
+msgstr ""
+
+#: ui/components/inspector/sections/interaction.slint:26
+msgctxt "InspectorInteractionSection"
+msgid "Mouse Drag Pan"
+msgstr ""
+
+#: ui/components/inspector/sections/progress.slint:8
+#: ui/components/inspector/sections/progress.slint:8
+msgctxt "InspectorProgressSection"
+msgid "Progress"
+msgstr ""
+
+#: ui/components/inspector/sections/progress.slint:11
+msgctxt "InspectorProgressSection"
+msgid "Indeterminate"
+msgstr ""
+
+#: ui/components/inspector/sections/progress.slint:19
+msgctxt "InspectorProgressSection"
+msgid "Progress value"
+msgstr ""
+
+#: ui/components/inspector/sections/text-content.slint:17
+#: ui/components/inspector/sections/text-content.slint:17
+msgctxt "InspectorTextContentSection"
+msgid "Text"
+msgstr ""
+
+#: ui/components/inspector/sections/text-content.slint:26
+#: ui/components/inspector/sections/text-content.slint:26
+msgctxt "InspectorTextContentSection"
+msgid "Text content"
+msgstr ""
+
+#: ui/components/inspector/sections/title.slint:15
+#: ui/components/inspector/sections/title.slint:15
+msgctxt "InspectorTitleSection"
+msgid "Title"
+msgstr ""
+
+#: ui/components/inspector/sections/title.slint:26
+msgctxt "InspectorTitleSection"
+msgid "Clear title"
+msgstr ""
+
+#: ui/components/inspector/sections/typography.slint:18
+msgctxt "InspectorTypographySection"
+msgid "Typography"
+msgstr ""
+
+#: ui/components/inspector/sections/typography.slint:25
+msgctxt "InspectorTypographySection"
+msgid "Font family"
+msgstr ""
+
+#: ui/components/inspector/sections/typography.slint:26
+msgctxt "InspectorTypographySection"
+msgid "Default font"
+msgstr ""
+
+#: ui/components/inspector/sections/typography.slint:46
+msgctxt "InspectorTypographySection"
+msgid "Weight"
+msgstr ""
+
+#: ui/components/inspector/sections/typography.slint:51
+msgctxt "InspectorTypographySection"
+msgid "Font weight"
+msgstr ""
+
+#: ui/components/inspector/sections/typography.slint:64
+msgctxt "InspectorTypographySection"
+msgid "Size"
+msgstr ""
+
+#: ui/components/inspector/sections/typography.slint:68
+msgctxt "InspectorTypographySection"
+msgid "Font size"
+msgstr ""
+
+#: ui/components/inspector/sections/typography.slint:86
+msgctxt "InspectorTypographySection"
+msgid "Italic"
+msgstr ""
+
+#: ui/components/inspector/corner-editor.slint:31
+msgctxt "InspectorCornerEditor"
+msgid "Corner Radius"
+msgstr ""
+
+#: ui/components/inspector/corner-editor.slint:55
+msgctxt "InspectorCornerEditor"
+msgid "All corner radii slider"
+msgstr ""
+
+#: ui/components/inspector/corner-editor.slint:66
+msgctxt "InspectorCornerEditor"
+msgid "All corner radii"
+msgstr ""
+
+#: ui/components/inspector/corner-editor.slint:86
+msgctxt "InspectorCornerEditor"
+msgid "Top left corner radius"
+msgstr ""
+
+#: ui/components/inspector/corner-editor.slint:86
+msgctxt "InspectorCornerEditor"
+msgid "Top right corner radius"
+msgstr ""
+
+#: ui/components/inspector/corner-editor.slint:86
+msgctxt "InspectorCornerEditor"
+msgid "Bottom left corner radius"
+msgstr ""
+
+#: ui/components/inspector/corner-editor.slint:86
+msgctxt "InspectorCornerEditor"
+msgid "Bottom right corner radius"
+msgstr ""
+
+#: ui/components/inspector/effect-slider.slint:49
+msgctxt "InspectorEffectSlider"
+msgid "{} value"
+msgstr ""
+
+#: ui/components/inspector/image-alignment.slint:66
+msgctxt "InspectorImageAlignment"
+msgid "Top left"
+msgstr ""
+
+#: ui/components/inspector/image-alignment.slint:66
+msgctxt "InspectorImageAlignment"
+msgid "Top center"
+msgstr ""
+
+#: ui/components/inspector/image-alignment.slint:66
+msgctxt "InspectorImageAlignment"
+msgid "Top right"
+msgstr ""
+
+#: ui/components/inspector/image-alignment.slint:69
+msgctxt "InspectorImageAlignment"
+msgid "Middle left"
+msgstr ""
+
+#: ui/components/inspector/image-alignment.slint:69
+msgctxt "InspectorImageAlignment"
+msgid "Center"
+msgstr ""
+
+#: ui/components/inspector/image-alignment.slint:69
+msgctxt "InspectorImageAlignment"
+msgid "Middle right"
+msgstr ""
+
+#: ui/components/inspector/image-alignment.slint:71
+msgctxt "InspectorImageAlignment"
+msgid "Bottom left"
+msgstr ""
+
+#: ui/components/inspector/image-alignment.slint:71
+msgctxt "InspectorImageAlignment"
+msgid "Bottom center"
+msgstr ""
+
+#: ui/components/inspector/image-alignment.slint:71
+msgctxt "InspectorImageAlignment"
+msgid "Bottom right"
+msgstr ""
+
+#: ui/components/inspector/image-alignment.slint:76
+msgctxt "InspectorImageAlignment"
+msgid "Align image center"
+msgstr ""
+
+#: ui/components/inspector/image-alignment.slint:78
+msgctxt "InspectorImageAlignment"
+msgid "top"
+msgstr ""
+
+#: ui/components/inspector/image-alignment.slint:78
+msgctxt "InspectorImageAlignment"
+msgid "middle"
+msgstr ""
+
+#: ui/components/inspector/image-alignment.slint:78
+msgctxt "InspectorImageAlignment"
+msgid "bottom"
+msgstr ""
+
+#: ui/components/inspector/image-alignment.slint:79
+msgctxt "InspectorImageAlignment"
+msgid "left"
+msgstr ""
+
+#: ui/components/inspector/image-alignment.slint:79
+msgctxt "InspectorImageAlignment"
+msgid "center"
+msgstr ""
+
+#: ui/components/inspector/image-alignment.slint:79
+msgctxt "InspectorImageAlignment"
+msgid "right"
+msgstr ""
+
+#: ui/components/inspector/image-alignment.slint:80
+msgctxt "InspectorImageAlignment"
+msgid "Align image {} {}"
+msgstr ""
+
+#: ui/components/inspector/shadow-session.slint:86
+msgctxt "ShadowSession"
+msgid "Inner shadow"
+msgstr ""
+
+#: ui/components/inspector/shadow-session.slint:86
+msgctxt "ShadowSession"
+msgid "Drop shadow"
+msgstr ""
+
+#: ui/components/inspector/fill-picker.slint:50
+msgctxt "InspectorFillPicker"
+msgid "Fill"
+msgstr ""
+
+#: ui/components/inspector/fill-picker.slint:72
+msgctxt "InspectorFillPicker"
+msgid "This expression cannot be edited as a fill."
+msgstr ""
+
+#: ui/components/inspector/fill-picker.slint:123
+msgctxt "InspectorFillPicker"
+msgid "Stop color"
+msgstr ""
+
+#: ui/components/inspector/gradient-geometry.slint:29
+msgctxt "InspectorGradientGeometry"
+msgid "Gradient type"
+msgstr ""
+
+#: ui/components/inspector/gradient-geometry.slint:30
+#: ui/components/inspector/gradient-geometry.slint:30
+msgctxt "InspectorGradientGeometry"
+msgid "Linear"
+msgstr ""
+
+#: ui/components/inspector/gradient-geometry.slint:30
+#: ui/components/inspector/gradient-geometry.slint:30
+msgctxt "InspectorGradientGeometry"
+msgid "Radial"
+msgstr ""
+
+#: ui/components/inspector/gradient-geometry.slint:30
+#: ui/components/inspector/gradient-geometry.slint:30
+msgctxt "InspectorGradientGeometry"
+msgid "Conic"
+msgstr ""
+
+#: ui/components/inspector/gradient-geometry.slint:44
+msgctxt "InspectorGradientGeometry"
+msgid "Center"
+msgstr ""
+
+#: ui/components/inspector/gradient-geometry.slint:47
+msgctxt "InspectorGradientGeometry"
+msgid "Gradient center"
+msgstr ""
+
+#: ui/components/inspector/gradient-geometry.slint:48
+#: ui/components/inspector/gradient-geometry.slint:48
+#: ui/components/inspector/gradient-geometry.slint:48
+#: ui/components/inspector/gradient-geometry.slint:48
+msgctxt "InspectorGradientGeometry"
+msgid "Custom"
+msgstr ""
+
+#: ui/components/inspector/gradient-geometry.slint:48
+#: ui/components/inspector/gradient-geometry.slint:48
+#: ui/components/inspector/gradient-geometry.slint:48
+#: ui/components/inspector/gradient-geometry.slint:48
+msgctxt "InspectorGradientGeometry"
+msgid "Automatic"
+msgstr ""
+
+#: ui/components/inspector/gradient-geometry.slint:60
+msgctxt "InspectorGradientGeometry"
+msgid "Gradient center X"
+msgstr ""
+
+#: ui/components/inspector/gradient-geometry.slint:73
+msgctxt "InspectorGradientGeometry"
+msgid "Gradient center Y"
+msgstr ""
+
+#: ui/components/inspector/gradient-geometry.slint:88
+msgctxt "InspectorGradientGeometry"
+msgid "Radii"
+msgstr ""
+
+#: ui/components/inspector/gradient-geometry.slint:91
+msgctxt "InspectorGradientGeometry"
+msgid "Gradient radius mode"
+msgstr ""
+
+#: ui/components/inspector/gradient-geometry.slint:104
+msgctxt "InspectorGradientGeometry"
+msgid "Gradient radius X"
+msgstr ""
+
+#: ui/components/inspector/gradient-geometry.slint:121
+msgctxt "InspectorGradientGeometry"
+msgid "Gradient radius Y"
+msgstr ""
+
+#: ui/components/inspector/recent-fills.slint:21
+msgctxt "InspectorRecentFills"
+msgid "Recent fills"
+msgstr ""
+
+#: ui/components/inspector/recent-fills.slint:26
+msgctxt "InspectorRecentFills"
+msgid "None yet"
+msgstr ""
+
+#: ui/components/inspector/recent-fills.slint:54
+msgctxt "InspectorRecentFills"
+msgid "Recent fill {}"
+msgstr ""
+
+#: ui/components/inspector/canvas-presets.slint:10
+msgctxt "CanvasPresetsSection"
+msgid "Canvas presets"
+msgstr ""
+
+#: ui/components/inspector/canvas-presets.slint:18
+msgctxt "CanvasPresetsSection"
+msgid "Project file: slint-project.json"
+msgstr ""
+
+#: ui/components/inspector/canvas-presets.slint:19
+msgctxt "CanvasPresetsSection"
+msgid "No project file. Settings are not saved."
+msgstr ""
+
+#: ui/components/inspector/canvas-presets.slint:20
+msgctxt "CanvasPresetsSection"
+msgid "Project file is invalid."
+msgstr ""
+
+#: ui/components/inspector/canvas-presets.slint:25
+msgctxt "CanvasPresetsSection"
+msgid "Canvas settings status"
+msgstr ""
+
+#: ui/components/inspector/canvas-presets.slint:32
+msgctxt "CanvasPresetsSection"
+msgid "Canvas preset {}"
+msgstr ""
+
+#: ui/components/inspector/canvas-presets.slint:44
+msgctxt "CanvasPresetsSection"
+msgid "Canvas preset {} width"
+msgstr ""
+
+#: ui/components/inspector/canvas-presets.slint:52
+msgctxt "CanvasPresetsSection"
+msgid "Canvas preset {} height"
+msgstr ""
+
+#: ui/components/inspector/canvas-presets.slint:58
+msgctxt "CanvasPresetsSection"
+msgid "Delete canvas preset {}"
+msgstr ""
+
+#: ui/components/inspector/canvas-presets.slint:73
+msgctxt "CanvasPresetsSection"
+msgid "Add preset"
+msgstr ""
+
+#: ui/components/inspector/canvas-presets.slint:84
+msgctxt "CanvasPresetsSection"
+msgid "Canvas settings error"
+msgstr ""
+
+#: ui/components/inspector/color-field.slint:151
+msgctxt "InspectorColorField"
+msgid "{} color picker"
+msgstr ""
+
+#: ui/components/inspector/color-value-field.slint:20
+msgctxt "InspectorColorValueField"
+msgid "{} color picker"
+msgstr ""
+
+#: ui/components/inspector/color-value-field.slint:91
+msgctxt "InspectorColorValueField"
+msgid "{} opacity"
+msgstr ""
+
+#: ui/components/inspector/gradient-stops.slint:79
+msgctxt "InspectorGradientStops"
+msgid "Gradient stop {}"
+msgstr ""
+
+#: ui/components/inspector/gradient-stops.slint:132
+msgctxt "InspectorGradientStops"
+msgid "Stops"
+msgstr ""
+
+#: ui/components/inspector/gradient-stops.slint:135
+#: ui/components/inspector/gradient-stops.slint:135
+msgctxt "InspectorGradientStops"
+msgid "Add gradient stop"
+msgstr ""
+
+#: ui/components/inspector/gradient-stops.slint:142
+msgctxt "InspectorGradientStops"
+msgid "Position"
+msgstr ""
+
+#: ui/components/inspector/gradient-stops.slint:143
+msgctxt "InspectorGradientStops"
+msgid "Color"
+msgstr ""
+
+#: ui/components/inspector/gradient-stops.slint:144
+msgctxt "InspectorGradientStops"
+msgid "Opacity"
+msgstr ""
+
+#: ui/components/inspector/gradient-stops.slint:171
+msgctxt "InspectorGradientStops"
+msgid "Stop {} position"
+msgstr ""
+
+#: ui/components/inspector/gradient-stops.slint:187
+msgctxt "InspectorGradientStops"
+msgid "Stop {} color"
+msgstr ""
+
+#: ui/components/inspector/gradient-stops.slint:188
+msgctxt "InspectorGradientStops"
+msgid "Edit stop {} color"
+msgstr ""
+
+#: ui/components/inspector/gradient-stops.slint:200
+#: ui/components/inspector/gradient-stops.slint:200
+msgctxt "InspectorGradientStops"
+msgid "Remove stop {}"
+msgstr ""
+
+#: ui/components/inspector/info-icon.slint:9
+msgctxt "InspectorInfoIcon"
+msgid "More information"
+msgstr ""
+
+#: ui/components/inspector/picker-panel.slint:87
+msgctxt "InspectorPickerPanel"
+msgid "Move {} picker"
+msgstr ""
+
+#: ui/components/inspector/picker-panel.slint:110
+#: ui/components/inspector/picker-panel.slint:110
+msgctxt "InspectorPickerPanel"
+msgid "Gradient"
+msgstr ""
+
+#: ui/components/inspector/picker-panel.slint:110
+#: ui/components/inspector/picker-panel.slint:110
+msgctxt "InspectorPickerPanel"
+msgid "Solid"
+msgstr ""
+
+#: ui/components/inspector/picker-panel.slint:123
+msgctxt "InspectorPickerPanel"
+msgid "Close {}"
+msgstr ""
+
+#: ui/components/inspector/segment.slint:13
+msgctxt "InspectorSegment"
+msgid "{} option {}"
+msgstr ""
+
+#: ui/components/inspector/string-field.slint:20
+msgctxt "InspectorStringField"
+msgid "Clear text"
+msgstr ""
+
+#: ui/components/inspector/string-field.slint:114
+msgctxt "InspectorStringField"
+msgid "Translatable"
+msgstr ""
+
+#: ui/components/inspector/string-field.slint:120
+msgctxt "InspectorStringField"
+msgid "Stop translating with '@tr()'"
+msgstr ""
+
+#: ui/components/inspector/string-field.slint:121
+msgctxt "InspectorStringField"
+msgid "Translate with '@tr()'"
+msgstr ""
+
+#: ui/components/inspector/string-field.slint:127
+#: ui/components/inspector/string-field.slint:127
+msgctxt "InspectorStringField"
+msgid "Edit text"
+msgstr ""
+
+#: ui/components/inspector/string-field.slint:135
+msgctxt "InspectorStringField"
+msgid "Expand text editor"
+msgstr ""
+
+#: ui/components/inspector/string-field.slint:176
+msgctxt "InspectorStringField"
+msgid "Expanded text"
+msgstr ""
+
+#: ui/components/inspector/string-field.slint:184
+msgctxt "InspectorStringField"
+msgid "Cancel"
+msgstr ""
+
+#: ui/components/inspector/string-field.slint:188
+msgctxt "InspectorStringField"
+msgid "Apply"
+msgstr ""
+
+#: ui/components/inspector/value-field.slint:119
+msgctxt "InspectorValueField"
+msgid "{} scrubber"
+msgstr ""
+
+#: ui/components/inspector/alignment-group.slint:79
+msgctxt "InspectorAlignmentGroup"
+msgid "Align top"
+msgstr ""
+
+#: ui/components/inspector/alignment-group.slint:79
+msgctxt "InspectorAlignmentGroup"
+msgid "Align middle"
+msgstr ""
+
+#: ui/components/inspector/alignment-group.slint:79
+msgctxt "InspectorAlignmentGroup"
+msgid "Align bottom"
+msgstr ""
+
+#: ui/components/inspector/alignment-group.slint:80
+msgctxt "InspectorAlignmentGroup"
+msgid "Align left"
+msgstr ""
+
+#: ui/components/inspector/alignment-group.slint:80
+msgctxt "InspectorAlignmentGroup"
+msgid "Align center"
+msgstr ""
+
+#: ui/components/inspector/alignment-group.slint:80
+msgctxt "InspectorAlignmentGroup"
+msgid "Align right"
+msgstr ""
+
+#: ui/components/inspector/appearance-fields.slint:40
+msgctxt "InspectorAppearanceFields"
+msgid "Color"
+msgstr ""
+
+#: ui/components/inspector/appearance-fields.slint:40
+msgctxt "InspectorAppearanceFields"
+msgid "Fill"
+msgstr ""
+
+#: ui/components/inspector/appearance-fields.slint:47
+msgctxt "InspectorAppearanceFields"
+msgid "Root background"
+msgstr ""
+
+#: ui/components/inspector/appearance-fields.slint:59
+msgctxt "InspectorAppearanceFields"
+msgid "Rectangle background"
+msgstr ""
+
+#: ui/components/inspector/appearance-fields.slint:73
+msgctxt "InspectorAppearanceFields"
+msgid "Text color"
+msgstr ""
+
+#: ui/components/inspector/appearance-fields.slint:106
+msgctxt "InspectorAppearanceFields"
+msgid "Clip"
+msgstr ""
+
+#: ui/components/inspector/color-controls.slint:203
+msgctxt "InspectorColorControls"
+msgid "Hue"
+msgstr ""
+
+#: ui/components/inspector/color-controls.slint:224
+msgctxt "InspectorColorControls"
+msgid "Opacity"
+msgstr ""
+
+#: ui/components/inspector/color-controls.slint:225
+msgctxt "InspectorColorControls"
+msgid "{} %"
+msgstr ""
+
+#: ui/components/inspector/color-controls.slint:232
+msgctxt "InspectorColorControls"
+msgid "Color opacity"
+msgstr ""
+
+#: ui/components/inspector/color-controls.slint:264
+msgctxt "InspectorColorControls"
+msgid "Hex color"
+msgstr ""
+
+#: ui/components/inspector/corner-mode-selector.slint:16
+msgctxt "CornerModeSegment"
+msgid "Separate corners"
+msgstr ""
+
+#: ui/components/inspector/corner-mode-selector.slint:16
+msgctxt "CornerModeSegment"
+msgid "All corners"
+msgstr ""
+
+#: ui/components/inspector/corner-mode-selector.slint:75
+msgctxt "InspectorCornerModeSelector"
+msgid "Corner radius mode"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:27
+msgctxt "InspectorEnumOptions"
+msgid "Thin"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:28
+msgctxt "InspectorEnumOptions"
+msgid "Extra Light"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:29
+msgctxt "InspectorEnumOptions"
+msgid "Light"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:30
+#: ui/components/inspector/enum-options.slint:30
+msgctxt "InspectorEnumOptions"
+msgid "Normal"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:31
+msgctxt "InspectorEnumOptions"
+msgid "Medium"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:32
+msgctxt "InspectorEnumOptions"
+msgid "Semi Bold"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:33
+msgctxt "InspectorEnumOptions"
+msgid "Bold"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:34
+msgctxt "InspectorEnumOptions"
+msgid "Extra Bold"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:35
+msgctxt "InspectorEnumOptions"
+msgid "Black"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:38
+#: ui/components/inspector/enum-options.slint:38
+msgctxt "InspectorEnumOptions"
+msgid "Start"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:39
+#: ui/components/inspector/enum-options.slint:39
+msgctxt "InspectorEnumOptions"
+msgid "End"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:40
+#: ui/components/inspector/enum-options.slint:40
+msgctxt "InspectorEnumOptions"
+msgid "Left"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:41
+#: ui/components/inspector/enum-options.slint:41
+#: ui/components/inspector/enum-options.slint:41
+#: ui/components/inspector/enum-options.slint:41
+#: ui/components/inspector/enum-options.slint:41
+msgctxt "InspectorEnumOptions"
+msgid "Center"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:42
+#: ui/components/inspector/enum-options.slint:42
+msgctxt "InspectorEnumOptions"
+msgid "Right"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:45
+#: ui/components/inspector/enum-options.slint:45
+msgctxt "InspectorEnumOptions"
+msgid "Top"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:47
+#: ui/components/inspector/enum-options.slint:47
+msgctxt "InspectorEnumOptions"
+msgid "Bottom"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:60
+msgctxt "InspectorEnumOptions"
+msgid "No wrap"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:61
+msgctxt "InspectorEnumOptions"
+msgid "Word wrap"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:62
+msgctxt "InspectorEnumOptions"
+msgid "Character wrap"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:65
+msgctxt "InspectorEnumOptions"
+msgid "Clip"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:66
+msgctxt "InspectorEnumOptions"
+msgid "Elide"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:69
+msgctxt "InspectorEnumOptions"
+msgid "Horizontal"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:70
+msgctxt "InspectorEnumOptions"
+msgid "Vertical"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:73
+msgctxt "InspectorEnumOptions"
+msgid "As needed"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:74
+msgctxt "InspectorEnumOptions"
+msgid "Always on"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:75
+msgctxt "InspectorEnumOptions"
+msgid "Always off"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:78
+msgctxt "InspectorEnumOptions"
+msgid "Stretch"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:82
+msgctxt "InspectorEnumOptions"
+msgid "Space between"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:83
+msgctxt "InspectorEnumOptions"
+msgid "Space around"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:84
+msgctxt "InspectorEnumOptions"
+msgid "Space evenly"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:87
+msgctxt "InspectorEnumOptions"
+msgid "Row"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:88
+msgctxt "InspectorEnumOptions"
+msgid "Row reverse"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:89
+msgctxt "InspectorEnumOptions"
+msgid "Column"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:90
+msgctxt "InspectorEnumOptions"
+msgid "Column reverse"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:93
+#: ui/components/inspector/enum-options.slint:93
+msgctxt "InspectorEnumOptions"
+msgid "Text"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:94
+msgctxt "InspectorEnumOptions"
+msgid "Password"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:95
+msgctxt "InspectorEnumOptions"
+msgid "Number"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:96
+msgctxt "InspectorEnumOptions"
+msgid "Decimal"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:97
+msgctxt "InspectorEnumOptions"
+msgid "Search"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:100
+msgctxt "InspectorEnumOptions"
+msgid "Default"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:101
+msgctxt "InspectorEnumOptions"
+msgid "None"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:102
+#: ui/components/inspector/enum-options.slint:102
+msgctxt "InspectorEnumOptions"
+msgid "Help"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:103
+msgctxt "InspectorEnumOptions"
+msgid "Pointer"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:104
+msgctxt "InspectorEnumOptions"
+msgid "Progress"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:105
+msgctxt "InspectorEnumOptions"
+msgid "Wait"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:106
+msgctxt "InspectorEnumOptions"
+msgid "Crosshair"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:108
+msgctxt "InspectorEnumOptions"
+msgid "Alias"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:109
+msgctxt "InspectorEnumOptions"
+msgid "Copy"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:110
+msgctxt "InspectorEnumOptions"
+msgid "Move"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:111
+msgctxt "InspectorEnumOptions"
+msgid "No drop"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:112
+msgctxt "InspectorEnumOptions"
+msgid "Not allowed"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:113
+msgctxt "InspectorEnumOptions"
+msgid "Grab"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:114
+msgctxt "InspectorEnumOptions"
+msgid "Grabbing"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:115
+msgctxt "InspectorEnumOptions"
+msgid "Column resize"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:116
+msgctxt "InspectorEnumOptions"
+msgid "Row resize"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:117
+msgctxt "InspectorEnumOptions"
+msgid "North resize"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:118
+msgctxt "InspectorEnumOptions"
+msgid "East resize"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:119
+msgctxt "InspectorEnumOptions"
+msgid "South resize"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:120
+msgctxt "InspectorEnumOptions"
+msgid "West resize"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:121
+msgctxt "InspectorEnumOptions"
+msgid "North-east resize"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:122
+msgctxt "InspectorEnumOptions"
+msgid "North-west resize"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:123
+msgctxt "InspectorEnumOptions"
+msgid "South-east resize"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:124
+msgctxt "InspectorEnumOptions"
+msgid "South-west resize"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:125
+msgctxt "InspectorEnumOptions"
+msgid "East-west resize"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:126
+msgctxt "InspectorEnumOptions"
+msgid "North-south resize"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:127
+msgctxt "InspectorEnumOptions"
+msgid "North-east-south-west resize"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:128
+msgctxt "InspectorEnumOptions"
+msgid "North-west-south-east resize"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:131
+msgctxt "InspectorEnumOptions"
+msgid "OK"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:132
+msgctxt "InspectorEnumOptions"
+msgid "Cancel"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:133
+msgctxt "InspectorEnumOptions"
+msgid "Apply"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:134
+msgctxt "InspectorEnumOptions"
+msgid "Close"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:135
+msgctxt "InspectorEnumOptions"
+msgid "Reset"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:137
+msgctxt "InspectorEnumOptions"
+msgid "Yes"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:138
+msgctxt "InspectorEnumOptions"
+msgid "No"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:139
+msgctxt "InspectorEnumOptions"
+msgid "Abort"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:140
+msgctxt "InspectorEnumOptions"
+msgid "Retry"
+msgstr ""
+
+#: ui/components/inspector/enum-options.slint:141
+msgctxt "InspectorEnumOptions"
+msgid "Ignore"
+msgstr ""
+
+#: ui/components/inspector/shadow-picker.slint:84
+msgctxt "InspectorShadowControl"
+msgid "Enable inner shadow"
+msgstr ""
+
+#: ui/components/inspector/shadow-picker.slint:84
+msgctxt "InspectorShadowControl"
+msgid "Enable drop shadow"
+msgstr ""
+
+#: ui/components/inspector/shadow-picker.slint:138
+msgctxt "InspectorShadowPicker"
+msgid "Color"
+msgstr ""
+
+#: ui/components/inspector/shadow-picker.slint:143
+msgctxt "InspectorShadowPicker"
+msgid "Shadow color"
+msgstr ""
+
+#: ui/components/inspector/shadow-picker.slint:159
+msgctxt "InspectorShadowPicker"
+msgid "Shadow blur"
+msgstr ""
+
+#: ui/components/inspector/shadow-picker.slint:160
+msgctxt "InspectorShadowPicker"
+msgid "Blur"
+msgstr ""
+
+#: ui/components/inspector/spin-field.slint:94
+msgctxt "InspectorSpinField"
+msgid "Increase {}"
+msgstr ""
+
+#: ui/components/inspector/spin-field.slint:99
+msgctxt "InspectorSpinField"
+msgid "Decrease {}"
+msgstr ""
+
+#: ui/components/canvas-pan-area.slint:13
+msgctxt "CanvasPanArea"
+msgid "Canvas pan area"
+msgstr ""
+
+#: ui/components/drag-preview.slint:46
+msgctxt "PaletteTextDragPreview"
+msgid "Text"
+msgstr ""
+
+#: ui/components/drag-preview.slint:132
+msgctxt "DragPreview"
+msgid "Outline drag preview"
+msgstr ""
+
+#: ui/components/drag-preview.slint:132
+msgctxt "DragPreview"
+msgid "{} drag preview"
+msgstr ""
+
+#: ui/components/gradient-overlay.slint:447
+msgctxt "GradientOverlay"
+msgid "Gradient axis"
+msgstr ""
+
+#: ui/components/gradient-overlay.slint:466
+msgctxt "GradientOverlay"
+msgid "Gradient center handle"
+msgstr ""
+
+#: ui/components/gradient-overlay.slint:466
+msgctxt "GradientOverlay"
+msgid "Gradient rotation handle"
+msgstr ""
+
+#: ui/components/gradient-overlay.slint:466
+msgctxt "GradientOverlay"
+msgid "Gradient radius X and rectangle rotation handle"
+msgstr ""
+
+#: ui/components/gradient-overlay.slint:466
+msgctxt "GradientOverlay"
+msgid "Gradient start"
+msgstr ""
+
+#: ui/components/gradient-overlay.slint:466
+msgctxt "GradientOverlay"
+msgid "Gradient end"
+msgstr ""
+
+#: ui/components/gradient-overlay.slint:490
+msgctxt "GradientOverlay"
+msgid "Gradient stop {}"
+msgstr ""
+
+#: ui/components/gradient-overlay.slint:512
+msgctxt "GradientOverlay"
+msgid "Position"
+msgstr ""
+
+#: ui/components/gradient-overlay.slint:512
+msgctxt "GradientOverlay"
+msgid "Angle"
+msgstr ""
+
+#: ui/components/gradient-overlay.slint:516
+msgctxt "GradientOverlay"
+msgid "Gradient stop position"
+msgstr ""
+
+#: ui/components/gradient-overlay.slint:516
+msgctxt "GradientOverlay"
+msgid "Gradient angle"
+msgstr ""
+
+#: ui/components/gradient-overlay.slint:538
+msgctxt "GradientOverlay"
+msgid "Gradient radius Y handle"
+msgstr ""
+
+#: ui/components/shadow-overlay.slint:180
+msgctxt "ShadowOverlay"
+msgid "Shadow offset handle"
+msgstr ""
+
+#: ui/components/shadow-overlay.slint:180
+msgctxt "ShadowOverlay"
+msgid "Shadow blur handle"
+msgstr ""
+
+#: ui/components/shadow-overlay.slint:180
+msgctxt "ShadowOverlay"
+msgid "Shadow spread handle"
+msgstr ""
+
+#: ui/components/shadow-overlay.slint:193
+msgctxt "ShadowOverlay"
+msgid "Blur {} px"
+msgstr ""
+
+#: ui/components/shadow-overlay.slint:194
+msgctxt "ShadowOverlay"
+msgid "Spread {} px"
+msgstr ""
+
+#: ui/components/shadow-overlay.slint:207
+msgctxt "ShadowOverlay"
+msgid "Angle"
+msgstr ""
+
+#: ui/components/shadow-overlay.slint:209
+msgctxt "ShadowOverlay"
+msgid "Distance {} px"
+msgstr ""
+
+#: ui/components/shadow-overlay.slint:210
+msgctxt "ShadowOverlay"
+msgid "Shadow angle and distance"
+msgstr ""
+
+#: ui/components/diagnostic-list.slint:46
+msgctxt "DiagnosticList"
+msgid "{n} more warning. Copy diagnostics to see all messages."
+msgid_plural "{n} more warnings. Copy diagnostics to see all messages."
+msgstr[0] ""
+msgstr[1] ""
+
+#: ui/components/diagnostic-list.slint:47
+msgctxt "DiagnosticList"
+msgid "{n} more error. Copy diagnostics to see all messages."
+msgid_plural "{n} more errors. Copy diagnostics to see all messages."
+msgstr[0] ""
+msgstr[1] ""
+
+#: ui/components/border-radius-frame.slint:175
+msgctxt "BorderRadiusFrame"
+msgid "{} radius {}"
+msgstr ""
+
+#: ui/components/canvas-interaction-layer.slint:107
+msgctxt "SelectedCanvasFrame"
+msgid "Selected {}"
+msgstr ""
+
+#: ui/components/canvas-interaction-layer.slint:197
+msgctxt "SelectedCanvasFrame"
+msgid "Radius"
+msgstr ""
+
+#: ui/components/canvas-interaction-layer.slint:199
+msgctxt "SelectedCanvasFrame"
+msgid "Radius value"
+msgstr ""
+
+#: ui/components/canvas-interaction-layer.slint:207
+msgctxt "SelectedCanvasFrame"
+msgid "Rotation"
+msgstr ""
+
+#: ui/components/canvas-interaction-layer.slint:210
+msgctxt "SelectedCanvasFrame"
+msgid "Rotation angle"
+msgstr ""
+
+#: ui/components/canvas-interaction-layer.slint:253
+msgctxt "HoverCanvasFrame"
+msgid "Hovered {}"
+msgstr ""
+
+#: ui/components/canvas-interaction-layer.slint:667
+msgctxt "CanvasInteractionLayer"
+msgid "Inline text editor"
+msgstr ""
+
+#: ui/components/editor-canvas.slint:24
+msgctxt "CanvasChrome"
+msgid "Artboard"
+msgstr ""
+
+#: ui/components/editor-canvas.slint:52
+msgctxt "EditorCanvas"
+msgid "Editor canvas"
+msgstr ""
+
+#: ui/components/editor-canvas.slint:156
+msgctxt "EditorCanvas"
+msgid "Canvas drop marker"
+msgstr ""
+
+#: ui/components/file-tree-view.slint:107
+msgctxt "FileTreeRow"
+msgid "Reveal in Finder"
+msgstr ""
+
+#: ui/components/file-tree-view.slint:110
+msgctxt "FileTreeRow"
+msgid "Reveal in File Explorer"
+msgstr ""
+
+#: ui/components/file-tree-view.slint:112
+msgctxt "FileTreeRow"
+msgid "Open Containing Folder"
+msgstr ""
+
+#: ui/components/file-tree-view.slint:226
+msgctxt "FileTreeRow"
+msgid "Rename {}"
+msgstr ""
+
+#: ui/components/file-tree-view.slint:262
+msgctxt "FileTreeRow"
+msgid "Rename"
+msgstr ""
+
+#: ui/components/file-tree-view.slint:270
+msgctxt "FileTreeRow"
+msgid "Copy Path"
+msgstr ""
+
+#: ui/components/file-tree-view.slint:275
+msgctxt "FileTreeRow"
+msgid "Open Slint File"
+msgstr ""
+
+#: ui/components/file-tree-view.slint:319
+msgctxt "FileTreeView"
+msgid "Files"
+msgstr ""
+
+#: ui/components/move-resize-frame.slint:17
+msgctxt "MoveResizeFrame"
+msgid "Selection"
+msgstr ""
+
+#: ui/components/move-resize-frame.slint:71
+msgctxt "MoveResizeFrame"
+msgid "top-left"
+msgstr ""
+
+#: ui/components/move-resize-frame.slint:74
+msgctxt "MoveResizeFrame"
+msgid "top-right"
+msgstr ""
+
+#: ui/components/move-resize-frame.slint:77
+msgctxt "MoveResizeFrame"
+msgid "bottom-right"
+msgstr ""
+
+#: ui/components/move-resize-frame.slint:79
+msgctxt "MoveResizeFrame"
+msgid "bottom-left"
+msgstr ""
+
+#: ui/components/move-resize-frame.slint:95
+msgctxt "MoveResizeFrame"
+msgid "top"
+msgstr ""
+
+#: ui/components/move-resize-frame.slint:96
+msgctxt "MoveResizeFrame"
+msgid "right"
+msgstr ""
+
+#: ui/components/move-resize-frame.slint:97
+msgctxt "MoveResizeFrame"
+msgid "bottom"
+msgstr ""
+
+#: ui/components/move-resize-frame.slint:98
+msgctxt "MoveResizeFrame"
+msgid "left"
+msgstr ""
+
+#: ui/components/move-resize-frame.slint:308
+msgctxt "MoveResizeFrame"
+msgid "{} move handle"
+msgstr ""
+
+#: ui/components/move-resize-frame.slint:409
+msgctxt "MoveResizeFrame"
+msgid "{} rotate {}"
+msgstr ""
+
+#: ui/components/move-resize-frame.slint:485
+#: ui/components/move-resize-frame.slint:485
+msgctxt "MoveResizeFrame"
+msgid "{} resize {}"
+msgstr ""
+
+#: ui/components/device-manager.slint:88
+msgctxt "SavedDevicesPage"
+msgid "Your saved viewers"
+msgstr ""
+
+#: ui/components/device-manager.slint:117
+msgctxt "SavedDevicesPage"
+msgid "This computer"
+msgstr ""
+
+#: ui/components/device-manager.slint:117
+msgctxt "SavedDevicesPage"
+msgid "Pseudo-terminal"
+msgstr ""
+
+#: ui/components/device-manager.slint:117
+msgctxt "SavedDevicesPage"
+msgid "Available · {}"
+msgstr ""
+
+#: ui/components/device-manager.slint:128
+msgctxt "SavedDevicesPage"
+msgid "Built-in"
+msgstr ""
+
+#: ui/components/device-manager.slint:135
+msgctxt "SavedDevicesPage"
+msgid "Remove {}"
+msgstr ""
+
+#: ui/components/device-manager.slint:165
+msgctxt "SavedDevicesPage"
+msgid "Pair a device"
+msgstr ""
+
+#: ui/components/device-manager.slint:176
+msgctxt "SavedDevicesPage"
+msgid "Confirm"
+msgstr ""
+
+#: ui/components/device-manager.slint:190
+msgctxt "NearbyDevicesPage"
+msgid ""
+"Open Slint Preview on your phone or tablet on the same Wi-Fi,\nor connect a "
+"microcontroller flashed with it over USB."
+msgstr ""
+
+#: ui/components/device-manager.slint:206
+msgctxt "NearbyDevicesPage"
+msgid "Looking for viewers"
+msgstr ""
+
+#: ui/components/device-manager.slint:231
+msgctxt "NearbyDevicesPage"
+msgid "Incompatible viewer version"
+msgstr ""
+
+#: ui/components/device-manager.slint:231
+msgctxt "NearbyDevicesPage"
+msgid "Saved viewer"
+msgstr ""
+
+#: ui/components/device-manager.slint:247
+msgctxt "NearbyDevicesPage"
+msgid "Update Slint Preview on this device."
+msgstr ""
+
+#: ui/components/device-manager.slint:254
+msgctxt "NearbyDevicesPage"
+msgid "Saved"
+msgstr ""
+
+#: ui/components/device-manager.slint:254
+msgctxt "NearbyDevicesPage"
+msgid "Pair"
+msgstr ""
+
+#: ui/components/device-manager.slint:272
+msgctxt "NearbyDevicesPage"
+msgid "Add pseudo-terminal path..."
+msgstr ""
+
+#: ui/components/device-manager.slint:276
+msgctxt "NearbyDevicesPage"
+msgid "Enter IP address..."
+msgstr ""
+
+#: ui/components/device-manager.slint:289
+msgctxt "PseudoTerminalPage"
+msgid ""
+"Enter the pseudo-terminal that the mcu-viewer simulator\nshows in its window."
+msgstr ""
+
+#: ui/components/device-manager.slint:300
+msgctxt "PseudoTerminalPage"
+msgid "Connect"
+msgstr ""
+
+#: ui/components/device-manager.slint:319
+msgctxt "ManualAddressPage"
+msgid "Enter an address and port"
+msgstr ""
+
+#: ui/components/device-manager.slint:320
+msgctxt "ManualAddressPage"
+msgid "Use the address shown on your device."
+msgstr ""
+
+#: ui/components/device-manager.slint:325
+msgctxt "ManualAddressPage"
+msgid "Enter the address shown in Slint Preview\non your device."
+msgstr ""
+
+#: ui/components/device-manager.slint:333
+msgctxt "ManualAddressPage"
+msgid "IP address"
+msgstr ""
+
+#: ui/components/device-manager.slint:334
+msgctxt "ManualAddressPage"
+msgid "Port"
+msgstr ""
+
+#: ui/components/device-manager.slint:363
+msgctxt "ManualAddressPage"
+msgid "Connect"
+msgstr ""
+
+#: ui/components/device-manager.slint:377
+msgctxt "ManualAddressPage"
+msgid "Looking for Slint Preview…"
+msgstr ""
+
+#: ui/components/device-manager.slint:378
+msgctxt "ManualAddressPage"
+msgid "Checking the viewer at this address."
+msgstr ""
+
+#: ui/components/device-manager.slint:379
+msgctxt "ManualAddressPage"
+msgid "Searching…"
+msgstr ""
+
+#: ui/components/device-manager.slint:382
+msgctxt "ManualAddressPage"
+msgid "Couldn’t connect to this address"
+msgstr ""
+
+#: ui/components/device-manager.slint:383
+msgctxt "ManualAddressPage"
+msgid ""
+"Check the IP address and port, and make sure\nSlint Preview is open on your "
+"device."
+msgstr ""
+
+#: ui/components/device-manager.slint:384
+msgctxt "ManualAddressPage"
+msgid "Search again"
+msgstr ""
+
+#: ui/components/device-manager.slint:388
+msgctxt "ManualAddressPage"
+msgid "Incompatible Slint version"
+msgstr ""
+
+#: ui/components/device-manager.slint:389
+msgctxt "ManualAddressPage"
+msgid "Update Slint Preview on this device."
+msgstr ""
+
+#: ui/components/device-manager.slint:392
+msgctxt "ManualAddressPage"
+msgid "Slint Preview found"
+msgstr ""
+
+#: ui/components/device-manager.slint:393
+msgctxt "ManualAddressPage"
+msgid "Connect to pair with this device."
+msgstr ""
+
+#: ui/components/device-manager.slint:436
+msgctxt "PairingPage"
+msgid "This viewer does not encrypt its connection."
+msgstr ""
+
+#: ui/components/device-manager.slint:436
+msgctxt "PairingPage"
+msgid "Connecting to your viewer…"
+msgstr ""
+
+#: ui/components/device-manager.slint:436
+msgctxt "PairingPage"
+msgid "Couldn’t connect to this device."
+msgstr ""
+
+#: ui/components/device-manager.slint:436
+msgctxt "PairingPage"
+msgid "Enter the code shown on your device."
+msgstr ""
+
+#: ui/components/device-manager.slint:443
+msgctxt "PairingPage"
+msgid "{}-digit pairing code"
+msgstr ""
+
+#: ui/components/device-manager.slint:452
+msgctxt "PairingPage"
+msgid "Connect unencrypted"
+msgstr ""
+
+#: ui/components/device-manager.slint:452
+msgctxt "PairingPage"
+msgid "Pair device"
+msgstr ""
+
+#: ui/components/device-manager.slint:462
+msgctxt "PairingPage"
+msgid "A restart may require a new pairing code."
+msgstr ""
+
+#: ui/components/device-manager.slint:490
+msgctxt "DeviceManager"
+msgid "{} connected"
+msgstr ""
+
+#: ui/components/device-manager.slint:520
+msgctxt "DeviceManager"
+msgid "Back"
+msgstr ""
+
+#: ui/components/device-manager.slint:534
+msgctxt "DeviceManager"
+msgid "Devices"
+msgstr ""
+
+#: ui/components/device-manager.slint:535
+msgctxt "DeviceManager"
+msgid "Pair a device"
+msgstr ""
+
+#: ui/components/device-manager.slint:536
+msgctxt "DeviceManager"
+msgid "Enter IP address"
+msgstr ""
+
+#: ui/components/device-manager.slint:537
+msgctxt "DeviceManager"
+msgid "Add pseudo-terminal path"
+msgstr ""
+
+#: ui/components/device-manager.slint:537
+msgctxt "DeviceManager"
+msgid "Pair device"
+msgstr ""
+
+#: ui/components/device-manager.slint:545
+msgctxt "DeviceManager"
+msgid "Close device manager"
+msgstr ""
+
+#: ui/components/editor-input.slint:24
+msgctxt "EditorInput"
+msgid "Clear text"
+msgstr ""
+
+#: ui/components/editor-tree-view.slint:66
+msgctxt "EditorTreeRow"
+msgid "Add Tab"
+msgstr ""
+
+#: ui/components/editor-tree-view.slint:67
+msgctxt "EditorTreeRow"
+msgid "Add Radio Button"
+msgstr ""
+
+#: ui/components/editor-tree-view.slint:72
+msgctxt "EditorTreeRow"
+msgid "Remove Tab"
+msgstr ""
+
+#: ui/components/editor-tree-view.slint:73
+msgctxt "EditorTreeRow"
+msgid "Remove Radio Button"
+msgstr ""
+
+#: ui/components/editor-tree-view.slint:83
+msgctxt "EditorTreeRow"
+msgid "Hierarchy level {}"
+msgstr ""
+
+#: ui/components/editor-tree-view.slint:403
+msgctxt "EditorTreeRow"
+msgid "Element id"
+msgstr ""
+
+#: ui/components/editor-tree-view.slint:517
+msgctxt "EditorTreeRow"
+msgid "Outline insertion preview"
+msgstr ""
+
+#: ui/components/element-palette-tabs.slint:68
+msgctxt "ElementPaletteTabs"
+msgid "Element sources"
+msgstr ""
+
+#: ui/components/element-palette-tabs.slint:98
+msgctxt "ElementPaletteTabs"
+msgid "Primitives"
+msgstr ""
+
+#: ui/components/element-palette-tabs.slint:104
+msgctxt "ElementPaletteTabs"
+msgid "Libraries"
+msgstr ""
+
+#: ui/components/element-palette-tabs.slint:110
+msgctxt "ElementPaletteTabs"
+msgid "Project"
+msgstr ""
+
+#: ui/components/element-palette.slint:60
+msgctxt "ElementsUnavailableNotice"
+msgid "Unavailable for images"
+msgstr ""
+
+#: ui/components/element-palette.slint:64
+msgctxt "ElementsUnavailableNotice"
+msgid "Open a component to drag elements."
+msgstr ""
+
+#: ui/components/element-palette.slint:142
+msgctxt "ElementPaletteRows"
+msgid "Element library"
+msgstr ""
+
+#: ui/components/element-palette.slint:172
+msgctxt "ElementPaletteRows"
+msgid "No project components"
+msgstr ""
+
+#: ui/components/element-palette.slint:172
+msgctxt "ElementPaletteRows"
+msgid "No Results"
+msgstr ""
+
+#: ui/components/element-palette.slint:192
+msgctxt "ElementPalette"
+msgid "Search primitives…"
+msgstr ""
+
+#: ui/components/element-palette.slint:192
+msgctxt "ElementPalette"
+msgid "Search libraries…"
+msgstr ""
+
+#: ui/components/element-palette.slint:192
+msgctxt "ElementPalette"
+msgid "Search project…"
+msgstr ""
+
+#: ui/components/element-palette.slint:193
+msgctxt "ElementPalette"
+msgid "Search elements"
+msgstr ""
+
+#: ui/components/image-asset-editor.slint:185
+msgctxt "FloatingImageDetailsPanel"
+msgid "Image"
+msgstr ""
+
+#: ui/components/image-asset-editor.slint:194
+msgctxt "FloatingImageDetailsPanel"
+msgid "File"
+msgstr ""
+
+#: ui/components/image-asset-editor.slint:206
+msgctxt "Format abbreviation"
+msgid "Fmt"
+msgstr ""
+
+#: ui/components/image-asset-editor.slint:218
+msgctxt "Width abbreviation"
+msgid "W"
+msgstr ""
+
+#: ui/components/image-asset-editor.slint:225
+msgctxt "Height abbreviation"
+msgid "H"
+msgstr ""
+
+#: ui/components/image-asset-editor.slint:243
+msgctxt "FloatingImageDetailsPanel"
+msgid "Copy"
+msgstr ""
+
+#: ui/components/image-asset-editor.slint:261
+msgctxt "ImageAssetEditor"
+msgid "Image asset editor"
+msgstr ""
+
+#: ui/components/image-asset-editor.slint:420
+#: ui/components/image-asset-editor.slint:420
+msgctxt "ImageAssetEditor"
+msgid "Preview"
+msgstr ""
+
+#: ui/components/image-asset-editor.slint:429
+msgctxt "ImageAssetEditor"
+msgid "9 Slice"
+msgstr ""
+
+#: ui/components/image-asset-editor.slint:446
+msgctxt "ImageAssetEditor"
+msgid "Image could not be loaded"
+msgstr ""
+
+#: ui/components/image-asset-editor.slint:585
+msgctxt "Left abbreviation"
+msgid "L"
+msgstr ""
+
+#: ui/components/image-asset-editor.slint:592
+msgctxt "Right abbreviation"
+msgid "R"
+msgstr ""
+
+#: ui/components/image-asset-editor.slint:599
+msgctxt "Top abbreviation"
+msgid "T"
+msgstr ""
+
+#: ui/components/image-asset-editor.slint:606
+msgctxt "Bottom abbreviation"
+msgid "B"
+msgstr ""
+
+#: ui/components/index.slint:62
+msgctxt "ResizeDivider"
+msgid ""
+"Pane width. Left and right arrow keys adjust by {} px; Home and End clamp; "
+"Ctrl+Home or double-click resets."
+msgstr ""
+
+#: ui/components/index.slint:63
+msgctxt "ResizeDivider"
+msgid ""
+"Pane height. Up and down arrow keys adjust by {} px; Home and End clamp; "
+"Ctrl+Home or double-click resets."
+msgstr ""
+
+#: ui/components/inspector-pane.slint:36
+msgctxt "InspectorPane"
+msgid "Inspector and outline"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:97
+msgctxt "InspectorAppearanceSection"
+msgid "APPEARANCE"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:108
+msgctxt "InspectorCheckedSection"
+msgid "State"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:111
+msgctxt "InspectorCheckedSection"
+msgid "Checked"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:117
+msgctxt "InspectorCurrentIndexSection"
+msgid "Selection"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:120
+msgctxt "InspectorCurrentIndexSection"
+msgid "Current Index"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:124
+msgctxt "InspectorCurrentIndexSection"
+msgid "Current index"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:137
+msgctxt "InspectorMouseCursorSection"
+msgid "Mouse Cursor"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:144
+msgctxt "InspectorPrimarySection"
+msgid "Emphasis"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:147
+msgctxt "InspectorPrimarySection"
+msgid "Primary"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:153
+msgctxt "InspectorColorizeIconSection"
+msgid "Icon"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:156
+msgctxt "InspectorColorizeIconSection"
+msgid "Colorize Icon"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:163
+msgctxt "InspectorInputTypeSection"
+msgid "Input Type"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:170
+msgctxt "InspectorStandardButtonKindSection"
+msgid "Kind"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:171
+msgctxt "InspectorStandardButtonKindSection"
+msgid "Button Kind"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:186
+msgctxt "InspectorOrientationSection"
+msgid "Orientation"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:203
+msgctxt "InspectorPlaceholderSection"
+msgid "Placeholder"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:210
+msgctxt "InspectorPlaceholderSection"
+msgid "Placeholder text"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:227
+msgctxt "InspectorTextOverflowSection"
+msgid "Text Overflow"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:241
+msgctxt "InspectorPane"
+msgid "Outline pane resize"
+msgstr ""
+
+#: ui/components/inspector-pane.slint:284
+msgctxt "InspectorPane"
+msgid "Editing paused until the preview is available"
+msgstr ""
+
+#: ui/components/left-pane.slint:50
+msgctxt "FilesUnavailableNotice"
+msgid "No files available"
+msgstr ""
+
+#: ui/components/left-pane.slint:54
+msgctxt "FilesUnavailableNotice"
+msgid "Open a project file to browse siblings."
+msgstr ""
+
+#: ui/components/left-pane.slint:101
+msgctxt "LeftPane"
+msgid "Project and elements"
+msgstr ""
+
+#: ui/components/left-pane.slint:120
+msgctxt "LeftPane"
+msgid "Collapse sidebars"
+msgstr ""
+
+#: ui/components/left-pane.slint:132
+msgctxt "LeftPane"
+msgid "Project"
+msgstr ""
+
+#: ui/components/left-pane.slint:137
+msgctxt "LeftPane"
+msgid "Files and elements"
+msgstr ""
+
+#: ui/components/left-pane.slint:146
+msgctxt "LeftPane"
+msgid "FILES"
+msgstr ""
+
+#: ui/components/left-pane.slint:153 ui/components/left-pane.slint:154
+msgctxt "LeftPane"
+msgid "New Slint file"
+msgstr ""
+
+#: ui/components/left-pane.slint:191
+msgctxt "LeftPane"
+msgid "Elements pane resize"
+msgstr ""
+
+#: ui/components/new-file-error-popup.slint:52
+msgctxt "NewFileErrorPopup"
+msgid "Couldn’t create file"
+msgstr ""
+
+#: ui/components/new-file-error-popup.slint:59
+msgctxt "NewFileErrorPopup"
+msgid "A new Slint file couldn’t be created in the project root."
+msgstr ""
+
+#: ui/components/new-file-error-popup.slint:87
+msgctxt "NewFileErrorPopup"
+msgid "Close"
+msgstr ""
+
+#: ui/components/outline-pane.slint:36
+msgctxt "OutlinePane"
+msgid "OUTLINE"
+msgstr ""
+
+#: ui/components/outline-pane.slint:46
+msgctxt "OutlinePane"
+msgid "Nothing to Outline"
+msgstr ""
+
+#: ui/components/outline-pane.slint:46
+msgctxt "OutlinePane"
+msgid "No outline available"
+msgstr ""
+
+#: ui/components/outline-pane.slint:102
+msgctxt "OutlinePane"
+msgid "Outline root drop target"
+msgstr ""
+
+#: ui/components/outline-pane.slint:152
+msgctxt "OutlinePane"
+msgid "Drop as child of root"
+msgstr ""
+
+#: ui/components/outline-pane.slint:163
+msgctxt "OutlinePane"
+msgid "Current file outline"
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:35
+msgctxt "PreviewDiagnostics"
+msgid "No component to preview"
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:35
+msgctxt "PreviewDiagnostics"
+msgid "Stale preview"
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:35
+msgctxt "PreviewDiagnostics"
+msgid "Preview unavailable"
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:64
+msgctxt "PreviewDiagnostics"
+msgid "Nothing to preview"
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:73
+msgctxt "PreviewDiagnostics"
+msgid ""
+"No component is available for this preview. Select another file or component "
+"to continue."
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:74
+msgctxt "PreviewDiagnostics"
+msgid ""
+"An error in this file is preventing the preview from updating. Showing the "
+"last working preview."
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:75
+msgctxt "PreviewDiagnostics"
+msgid "An error in this file is preventing the preview from being displayed."
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:85
+msgctxt "PreviewDiagnostics"
+msgid "Undo change"
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:92
+msgctxt "PreviewDiagnostics"
+msgid "Advanced…"
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:93
+msgctxt "PreviewDiagnostics"
+msgid "Toggle advanced error details"
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:105
+msgctxt "PreviewDiagnostics"
+msgid "Error details"
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:119
+msgctxt "PreviewDiagnostics"
+msgid "Copy diagnostics"
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:120
+#: ui/components/preview-diagnostics.slint:120
+msgctxt "PreviewDiagnostics"
+msgid "Copy preview diagnostics"
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:125
+msgctxt "PreviewDiagnostics"
+msgid "Open in editor"
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:145
+msgctxt "PreviewDiagnostics"
+msgid "Preview warnings"
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:146
+msgctxt "PreviewDiagnostics"
+msgid "Warnings do not prevent editing"
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:162
+msgctxt "PreviewDiagnostics"
+msgid "Hide"
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:162
+msgctxt "PreviewDiagnostics"
+msgid "Details"
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:163
+msgctxt "PreviewDiagnostics"
+msgid "Toggle preview warning details"
+msgstr ""
+
+#: ui/components/preview-diagnostics.slint:168
+msgctxt "PreviewDiagnostics"
+msgid "Copy"
+msgstr ""
+
+#: ui/components/update-status.slint:38
+msgctxt "UpdateStatus"
+msgid "Install update"
+msgstr ""
+
+#: ui/components/update-status.slint:41
+msgctxt "UpdateStatus"
+msgid "Downloading"
+msgstr ""
+
+#: ui/components/update-status.slint:44
+msgctxt "UpdateStatus"
+msgid "Update ready"
+msgstr ""
+
+#: ui/components/update-status.slint:47
+msgctxt "UpdateStatus"
+msgid "Installing"
+msgstr ""
+
+#: ui/components/update-status.slint:50
+msgctxt "UpdateStatus"
+msgid "Restart to update"
+msgstr ""
+
+#: ui/components/update-status.slint:53
+msgctxt "UpdateStatus"
+msgid "Update failed"
+msgstr ""
+
+#: ui/components/viewer-controls.slint:38
+msgctxt "ViewerControls"
+msgid "Viewer controls"
+msgstr ""
+
+#: ui/components/viewer-controls.slint:69
+msgctxt "ViewerControls"
+msgid "Connection failed"
+msgstr ""
+
+#: ui/components/viewer-controls.slint:85
+msgctxt "ViewerControls"
+msgid "Stop preview"
+msgstr ""
+
+#: ui/components/viewer-controls.slint:85
+msgctxt "ViewerControls"
+msgid "Start preview"
+msgstr ""
+
+#: ui/components/viewer-controls.slint:118
+msgctxt "ViewerControls"
+msgid "Viewer options"
+msgstr ""
+
+#: ui/components/viewer-controls.slint:127
+msgctxt "ViewerControls"
+msgid "Choose viewer"
+msgstr ""
+
+#: ui/components/viewer-controls.slint:219
+msgctxt "ViewerControls"
+msgid "Manage devices..."
+msgstr ""
+
+#: ui/components/viewer-controls.slint:240
+msgctxt "ViewerControls"
+msgid "Device manager"
+msgstr ""
+
+#: ui/preview.slint:11
+msgctxt "Preview"
+msgid "Slint Viewer (local)"
+msgstr ""
+
+#: ui/preview.slint:13
+msgctxt "Preview"
+msgid "Off"
+msgstr ""
+
+#: ui/preview.slint:14
+msgctxt "Preview"
+msgid "Connected"
+msgstr ""
+
+#: ui/preview.slint:15
+msgctxt "Preview"
+msgid "Pairing required"
+msgstr ""
+
+#: ui/preview.slint:16
+msgctxt "Preview"
+msgid "Confirmation required"
+msgstr ""
+
+#: ui/preview.slint:18
+msgctxt "Preview"
+msgid "Connecting…"
+msgstr ""
+
+#: ui/preview.slint:19
+msgctxt "Preview"
+msgid "Waiting for viewer…"
+msgstr ""
+
+#: ui/startup-wizard.slint:193
+msgctxt "StartupWizard"
+msgid "Startup wizard"
+msgstr ""
+
+#: ui/startup-wizard.slint:243
+msgctxt "StartupWizard"
+msgid "Version {}"
+msgstr ""
+
+#: ui/startup-wizard.slint:256
+msgctxt "StartupWizard"
+msgid "Create New Project..."
+msgstr ""
+
+#: ui/startup-wizard.slint:263
+msgctxt "StartupWizard"
+msgid "Open Existing Project..."
+msgstr ""
+
+#: ui/gallery/pages/controls.slint:91
+msgctxt "GalleryControls"
+msgid "Alignment"
+msgstr ""
+
+#: ui/main.slint:144
+msgctxt "EditorUi"
+msgid "Text"
+msgstr ""
+
+#: ui/main.slint:160
+msgctxt "EditorUi"
+msgid "File"
+msgstr ""
+
+#: ui/main.slint:162
+msgctxt "EditorUi"
+msgid "New Slint File"
+msgstr ""
+
+#: ui/main.slint:169
+msgctxt "EditorUi"
+msgid "Open..."
+msgstr ""
+
+#: ui/main.slint:174
+msgctxt "EditorUi"
+msgid "Open Recent"
+msgstr ""
+
+#: ui/main.slint:183
+msgctxt "EditorUi"
+msgid "Clear Recent Projects"
+msgstr ""
+
+#: ui/main.slint:188
+msgctxt "EditorUi"
+msgid "Close Project"
+msgstr ""
+
+#: ui/main.slint:194
+msgctxt "EditorUi"
+msgid "Quit"
+msgstr ""
+
+#: ui/main.slint:201
+msgctxt "EditorUi"
+msgid "Edit"
+msgstr ""
+
+#: ui/main.slint:203
+msgctxt "EditorUi"
+msgid "Undo"
+msgstr ""
+
+#: ui/main.slint:208
+msgctxt "EditorUi"
+msgid "Redo"
+msgstr ""
+
+#: ui/main.slint:214
+msgctxt "EditorUi"
+msgid "Wrap in Layout"
+msgstr ""
+
+#: ui/main.slint:235
+msgctxt "EditorUi"
+msgid "View"
+msgstr ""
+
+#: ui/main.slint:237
+msgctxt "EditorUi"
+msgid "Zoom In"
+msgstr ""
+
+#: ui/main.slint:243
+msgctxt "EditorUi"
+msgid "Zoom Out"
+msgstr ""
+
+#: ui/main.slint:249
+msgctxt "EditorUi"
+msgid "Zoom to Selection"
+msgstr ""
+
+#: ui/main.slint:259
+msgctxt "EditorUi"
+msgid "Actual Size"
+msgstr ""
+
+#: ui/main.slint:266
+msgctxt "EditorUi"
+msgid "Window"
+msgstr ""
+
+#: ui/main.slint:268
+msgctxt "EditorUi"
+msgid "Slint Debugger"
+msgstr ""
+
+#: ui/main.slint:273
+msgctxt "EditorUi"
+msgid "Help"
+msgstr ""
+
+#: ui/main.slint:275
+msgctxt "EditorUi"
+msgid "Slint Documentation"
+msgstr ""
+
+#: ui/main.slint:573
+msgctxt "EditorUi"
+msgid "Project pane resize"
+msgstr ""
+
+#: ui/main.slint:601
+msgctxt "EditorUi"
+msgid "Inspector pane resize"
+msgstr ""
+
+#: ui/main.slint:651
+msgctxt "EditorUi"
+msgid "Expand sidebars"
+msgstr ""
