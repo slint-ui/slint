@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { AppState } from "index.slint";
+import { PreviewMetrics, AppState } from "index.slint";
 import { SelectionRectangle } from "../api.slint";
 import { Style } from "../style.slint";
 
@@ -52,7 +52,6 @@ export global CanvasView {
         ZoomLevel.percent-25;
     in-out property <Point> pan;
     in-out property <Size> viewport-size;
-    in-out property <Size> artboard-size;
     in-out property <bool> manipulating;
     in-out property <bool> panning;
     in-out property <bool> space-pressed;
@@ -65,8 +64,8 @@ export global CanvasView {
     out property <bool> navigation-enabled: !self.manipulating && !AppState.has-active-drag();
     public pure function canvas-origin(size: Size) -> Point {
         return {
-            x: (size.width - self.artboard-size.width * self.zoom) / 2 + self.pan.x,
-            y: max(Style.artboard.top-minimum, (size.height - self.artboard-size.height * self.zoom) / 2) + self.pan.y,
+            x: (size.width - PreviewMetrics.canvas-width * self.zoom) / 2 + self.pan.x,
+            y: max(Style.artboard.top-minimum, (size.height - PreviewMetrics.canvas-height * self.zoom) / 2) + self.pan.y,
         };
     }
 
@@ -120,8 +119,8 @@ export global CanvasView {
         if !self.navigation-enabled || self.panning { return; }
         if !has-selection || self.selection.width <= 0px || self.selection.height <= 0px {
             self.center-point({
-                x: self.artboard-size.width / 2,
-                y: self.artboard-size.height / 2,
+                x: PreviewMetrics.canvas-width / 2,
+                y: PreviewMetrics.canvas-height / 2,
             });
             return;
         }
