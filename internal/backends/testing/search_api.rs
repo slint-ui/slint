@@ -7,8 +7,12 @@ use i_slint_core::accessibility::{AccessibilityAction, AccessibleStringProperty}
 use i_slint_core::api::{ComponentHandle, LogicalPosition};
 use i_slint_core::item_tree::{ItemTreeRc, ItemWeak, ParentItemTraversalMode};
 use i_slint_core::items::{ItemRc, Opacity, PointerEventButton};
+#[cfg(feature = "system-testing")]
+use i_slint_core::lengths::{LogicalPoint, LogicalRect};
 use i_slint_core::platform::WindowEvent;
 use i_slint_core::window::WindowInner;
+#[cfg(feature = "system-testing")]
+use i_slint_core::window::{PopupWindowLocation, WindowAdapter};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -462,6 +466,109 @@ impl ElementHandle {
             child = item.next_sibling();
         }
         ControlFlow::Continue(())
+    }
+
+    /// Returns the elements under `position` in the window of `window_adapter`, topmost first.
+    /// They're the elements that [`Self::visit_children`] lists.
+    /// An element is under it when its rectangle contains it,
+    /// and no clip, zero opacity, or `visible: false` hides it there.
+    #[cfg(feature = "system-testing")]
+    pub(crate) fn elements_at_position(
+        window_adapter: &Rc<dyn WindowAdapter>,
+        position: LogicalPosition,
+    ) -> Vec<ElementHandle> {
+        let window = WindowInner::from_pub(window_adapter.window());
+        let position = i_slint_core::lengths::logical_point_from_api(position);
+        let supports_transformations = window_adapter.renderer().supports_transformations();
+        let popups: Vec<_> = window
+            .active_popups()
+            .iter()
+            .filter_map(|popup| match popup.location {
+                PopupWindowLocation::ChildWindow(location) => {
+                    Some((popup.component.clone(), location))
+                }
+                PopupWindowLocation::TopLevel(_) => None,
+            })
+            .collect();
+        let mut elements = Vec::new();
+        for (popup, location) in popups.iter().rev() {
+            Self::collect_elements_at(
+                &ItemRc::new_root(popup.clone()),
+                position - location.to_vector(),
+                supports_transformations,
+                &mut elements,
+            );
+        }
+        if let Some(component) = window.try_component() {
+            Self::collect_elements_at(
+                &ItemRc::new_root(component),
+                position,
+                supports_transformations,
+                &mut elements,
+            );
+        }
+        elements
+    }
+
+    /// Pushes the elements under `position` in `item` and its descendants, topmost first,
+    /// with `position` in the coordinates of `item`'s parent.
+    /// Returns whether `item` lacks element info and is under `position`,
+    /// which puts the element it belongs to under it.
+    #[cfg(feature = "system-testing")]
+    fn collect_elements_at(
+        item: &ItemRc,
+        position: LogicalPoint,
+        supports_transformations: bool,
+        elements: &mut Vec<ElementHandle>,
+    ) -> bool {
+        if item.downcast::<Opacity>().is_some_and(|opacity| opacity.as_pin_ref().opacity() <= 0.) {
+            return false;
+        }
+        let geometry = item.geometry();
+        let contains = geometry.contains(position);
+        // A geometry wrapper's rectangle isn't the shape it draws, so only its children count.
+        let mut hit = contains && !item.is_geometry_wrapper();
+        if contains || !item.borrow().as_ref().clips_children() {
+            let mut children_position = position - geometry.origin.to_vector();
+            if supports_transformations && let Some(inverse) = item.inverse_children_transform() {
+                children_position = inverse.transform_point(children_position.cast()).cast();
+            }
+            let mut child = item.last_child();
+            while let Some(current) = child {
+                hit |= Self::collect_elements_at(
+                    &current,
+                    children_position,
+                    supports_transformations,
+                    elements,
+                );
+                child = current.previous_sibling();
+            }
+        }
+        if !item.has_element_info() {
+            return hit;
+        }
+        if hit {
+            elements.push(ElementHandle { item: item.downgrade(), element_index: 0 });
+        }
+        false
+    }
+
+    /// Returns the axis-aligned bounds of the element's rectangle in window coordinates,
+    /// including the location of an enclosing popup that's rendered inside the window.
+    /// Returns an empty rectangle if the element is not valid.
+    #[cfg(feature = "system-testing")]
+    pub(crate) fn absolute_bounds(&self) -> LogicalRect {
+        let Some(item) = self.item.upgrade() else {
+            return LogicalRect::default();
+        };
+        let geometry = item.geometry();
+        let corners = [
+            geometry.min(),
+            geometry.max(),
+            LogicalPoint::new(geometry.min_x(), geometry.max_y()),
+            LogicalPoint::new(geometry.max_x(), geometry.min_y()),
+        ];
+        LogicalRect::from_points(corners.map(|corner| item.map_to_native_window(corner)))
     }
 
     /// Instantiates the repeaters and conditionals of the item tree that holds this element,
