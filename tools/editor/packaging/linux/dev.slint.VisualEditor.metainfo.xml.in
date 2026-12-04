@@ -40,7 +40,7 @@
     <launchable type="desktop-id">dev.slint.VisualEditor.desktop</launchable>
 
     <provides>
-        <mediatype>text/x-slint</mediatype>
+        <mediatype>text/slint</mediatype>
     </provides>
 
     <content_rating type="oars-1.1"/>
