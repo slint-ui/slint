@@ -2448,6 +2448,40 @@ mod tests {
     }
 
     #[test]
+    fn checkable_row_follows_selected_element_type() {
+        i_slint_backend_testing::init_no_event_loop();
+        let editor = super::EditorUi::new().unwrap();
+        let api = editor.global::<super::Api>();
+        let properties_api = editor.global::<super::Properties>();
+        editor
+            .global::<super::Diagnostics>()
+            .set_preview_availability(super::PreviewAvailability::Current);
+        let mut selection = api.get_selection();
+        selection.highlight_index = 0;
+        api.set_selection(selection);
+        connect_has_property(&properties_api);
+        editor.show().unwrap();
+        editor.window().set_size(slint::LogicalSize::new(1360., 860.));
+        for (type_name, expected) in [("MenuItem", true), ("CheckBox", false)] {
+            let mut element = api.get_current_element();
+            element.type_name = type_name.into();
+            api.set_current_element(element);
+            set_test_properties(&properties_api, &["enabled", "checkable"]);
+            slint::platform::update_timers_and_animations();
+            assert_eq!(
+                i_slint_backend_testing::ElementHandle::find_by_accessible_label(
+                    &editor,
+                    "Checkable"
+                )
+                .next()
+                .is_some(),
+                expected,
+                "{type_name}"
+            );
+        }
+    }
+
+    #[test]
     fn brush_editors_prefer_hooks_then_source_then_runtime() {
         use i_slint_backend_testing::{TestingBackend, TestingBackendOptions};
 
