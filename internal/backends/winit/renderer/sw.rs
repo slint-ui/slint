@@ -33,7 +33,8 @@ impl WinitSoftwareRenderer {
             return Err("The software renderer doesn't support a graphics API selection".into());
         }
         Ok(Box::new(Self {
-            renderer: SoftwareRenderer::new(),
+            renderer: SoftwareRenderer::new()
+                .with_shared_context(&shared_backend_data.software_context),
             _context: RefCell::new(None),
             surface: RefCell::new(None),
         }))

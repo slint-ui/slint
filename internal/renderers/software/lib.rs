@@ -81,8 +81,41 @@ type TextPoint = euclid::Point2D<i32, PhysicalPx>;
 
 use fonts::with_font;
 
+/// The pixels of the raster images that are decoded when drawn, and the SVG documents.
 #[cfg(feature = "std")]
-type DecodedImageCache = i_slint_core::item_rendering::ItemCache<Option<Rc<SharedImageBuffer>>>;
+type ImageCache = i_slint_core::graphics::cache::RendererImageCache<
+    i_slint_core::graphics::ImageCacheKey,
+    SharedImageBuffer,
+>;
+
+/// What an item draws its image from, held for the [`ImageCache`] to keep it.
+#[cfg(feature = "std")]
+#[derive(Clone)]
+struct ItemImage {
+    /// The pixels of a raster image that's decoded when drawn.
+    pixels: Option<Rc<SharedImageBuffer>>,
+    _svg: i_slint_core::graphics::cache::SvgDocument,
+}
+
+#[cfg(feature = "std")]
+type ItemImageCache = i_slint_core::item_rendering::ItemCache<ItemImage>;
+
+/// Returns the pixels of a raster image that's decoded when drawn, shared through `cache`.
+#[cfg(feature = "std")]
+fn decoded_pixels(cache: &ImageCache, image: &ImageInner) -> Option<Rc<SharedImageBuffer>> {
+    use i_slint_core::graphics::EncodedImageKind;
+    match image {
+        ImageInner::Encoded(encoded) if encoded.kind() == EncodedImageKind::Raster => {
+            cache.image(encoded.source().clone(), || {
+                let pixels = image.render_to_buffer(None, None)?;
+                let weight = i_slint_core::graphics::cache::buffer_weight(&pixels);
+                Some((pixels, weight))
+            })
+        }
+        ImageInner::NineSlice(nine) => decoded_pixels(cache, &nine.0),
+        _ => None,
+    }
+}
 
 #[derive(Copy, Clone, Debug)]
 struct RotationInfo {
@@ -616,7 +649,9 @@ impl SoftwareRenderer {
             #[cfg(feature = "systemfonts")]
             &self.text_layout_cache,
             #[cfg(feature = "std")]
-            &self.decoded_image_cache,
+            &self.item_image_cache,
+            #[cfg(feature = "std")]
+            &self.shared_context.0,
         );
         let mut renderer = self.partial_rendering_state.create_partial_renderer(buffer_renderer);
         let window_adapter = renderer.window_adapter.clone();
@@ -658,8 +693,18 @@ impl SoftwareRenderer {
                 dirty_region
             })
             .unwrap_or_default();
+        #[cfg(feature = "std")]
+        self.trim_image_cache(size);
         Some((dirty_region, renderer.into_inner().raster_commands))
     }
+
+    #[cfg(feature = "std")]
+    fn trim_image_cache(&self, window_size: PhysicalSize) {
+        let window_size =
+            i_slint_core::api::PhysicalSize::new(window_size.width as _, window_size.height as _);
+        self.shared_context.0.trim_after_drawing(window_size, &self.image_cache_clock);
+    }
+
     /// Computes the dirty region for this frame according to the repaint buffer type, converts
     /// it to the physical region to return to the caller, applying the configured
     /// dirty region alignment, and expands the logical dirty region in place so that the
@@ -1143,7 +1188,7 @@ impl RendererSealed for SoftwareRenderer {
         #[cfg(feature = "systemfonts")]
         self.text_layout_cache.component_destroyed(component);
         #[cfg(feature = "std")]
-        self.decoded_image_cache.component_destroyed(component);
+        self.item_image_cache.component_destroyed(component);
         self.partial_rendering_state.free_graphics_resources(component, items);
         Ok(())
     }
@@ -1193,7 +1238,7 @@ impl RendererSealed for SoftwareRenderer {
         #[cfg(feature = "systemfonts")]
         self.text_layout_cache.clear_all();
         #[cfg(feature = "std")]
-        self.decoded_image_cache.clear_all();
+        self.item_image_cache.clear_all();
         self.partial_rendering_state.clear_cache();
     }
 
@@ -1475,7 +1520,9 @@ fn record_scanline_scene(
         #[cfg(feature = "systemfonts")]
         &software_renderer.text_layout_cache,
         #[cfg(feature = "std")]
-        &software_renderer.decoded_image_cache,
+        &software_renderer.item_image_cache,
+        #[cfg(feature = "std")]
+        &software_renderer.shared_context.0,
     );
     let mut renderer = software_renderer.partial_rendering_state.create_partial_renderer(recorder);
     let window_adapter = renderer.window_adapter.clone();
@@ -1514,6 +1561,8 @@ fn record_scanline_scene(
             post_render(&mut renderer.actual_renderer);
         }
     });
+    #[cfg(feature = "std")]
+    software_renderer.trim_image_cache(size);
 
     software_renderer.measure_frame_rendered(&mut renderer);
 
@@ -2352,7 +2401,9 @@ struct SoftwareItemRenderer<'a, T> {
     #[cfg(feature = "systemfonts")]
     text_layout_cache: &'a sharedparley::TextLayoutCache,
     #[cfg(feature = "std")]
-    decoded_image_cache: &'a DecodedImageCache,
+    item_image_cache: &'a ItemImageCache,
+    #[cfg(feature = "std")]
+    image_cache: &'a ImageCache,
 }
 
 impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
@@ -2363,7 +2414,8 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
         raster_commands: T,
         orientation: RenderingRotation,
         #[cfg(feature = "systemfonts")] text_layout_cache: &'a sharedparley::TextLayoutCache,
-        #[cfg(feature = "std")] decoded_image_cache: &'a DecodedImageCache,
+        #[cfg(feature = "std")] item_image_cache: &'a ItemImageCache,
+        #[cfg(feature = "std")] image_cache: &'a ImageCache,
     ) -> Self {
         Self {
             raster_commands,
@@ -2384,7 +2436,24 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
             #[cfg(feature = "systemfonts")]
             text_layout_cache,
             #[cfg(feature = "std")]
-            decoded_image_cache,
+            item_image_cache,
+            #[cfg(feature = "std")]
+            image_cache,
+        }
+    }
+
+    /// Renders `image` into a buffer, an SVG at `target_size`.
+    fn render_to_buffer(
+        &self,
+        image: &ImageInner,
+        target_size: euclid::Size2D<u32, PhysicalPx>,
+    ) -> Option<SharedImageBuffer> {
+        let context = Some(self.window.context());
+        cfg_select! {
+            feature = "std" => {
+                self.image_cache.svg_cache().render_to_buffer(image, Some(target_size), context)
+            }
+            _ => image.render_to_buffer(Some(target_size), context),
         }
     }
 
@@ -2659,9 +2728,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                 )
                 .round()
                 .cast();
-                if let Some(buffer) =
-                    image_inner.render_to_buffer(Some(svg_target_size), Some(self.window.context()))
-                {
+                if let Some(buffer) = self.render_to_buffer(image_inner, svg_target_size) {
                     let buf_size = buffer.size().cast::<f32>();
 
                     let alpha = if colorize.alpha() > 0 {
@@ -3068,11 +3135,17 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
             let image_inner: &ImageInner = (&source).into();
             let decoded = cfg_select! {
                 feature = "std" => self
-                    .decoded_image_cache
+                    .item_image_cache
                     .get_or_update_cache_entry(_self_rc, || {
-                        <&ImageInner>::from(&image.source(context)).decode_shared(context)
+                        let source = image.source(context);
+                        let source: &ImageInner = (&source).into();
+                        ItemImage {
+                            pixels: decoded_pixels(self.image_cache, source),
+                            _svg: self.image_cache.svg_cache().document(source),
+                        }
                     })
-                    .map(|buffer| ImageInner::EmbeddedImage(SharedImageBuffer::clone(&buffer))),
+                    .pixels
+                    .map(|pixels| ImageInner::EmbeddedImage(SharedImageBuffer::clone(&pixels))),
                 _ => None::<ImageInner>,
             };
             if let ImageInner::NineSlice(nine) = image_inner {
@@ -3683,6 +3756,11 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         ) else {
             return;
         };
+        #[cfg(feature = "std")]
+        let decoded = decoded_pixels(self.image_cache, image_inner)
+            .map(|pixels| ImageInner::EmbeddedImage(SharedImageBuffer::clone(&pixels)));
+        #[cfg(feature = "std")]
+        let image_inner = decoded.as_ref().unwrap_or(image_inner);
         self.draw_image_impl(image_inner, fit, i_slint_core::Color::default());
     }
 

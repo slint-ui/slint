@@ -12,7 +12,11 @@ use super::{ImageCacheKey, IntSize};
 #[cfg(feature = "std")]
 use crate::SlintContext;
 use crate::slice::Slice;
-#[cfg(feature = "std")]
+#[cfg(any(
+    feature = "svg",
+    feature = "image-decoders",
+    all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std")
+))]
 use alloc::rc::Rc;
 
 /// What an [`EncodedImage`] holds.
@@ -116,22 +120,6 @@ impl EncodedImage {
             _ => decode_rgba_premultiplied(std::io::Cursor::new(&*self.read()?), format),
         };
         decoded.map_err(|err| crate::debug_log!("Error decoding image: {err}")).ok()
-    }
-
-    /// Returns the decoded still image, shared through the image cache of `context`.
-    #[cfg(feature = "std")]
-    pub(crate) fn decode_shared(
-        &self,
-        context: &SlintContext,
-    ) -> Option<Rc<super::SharedImageBuffer>> {
-        if self.kind != EncodedImageKind::Raster {
-            return None;
-        }
-        super::cache::cached(Some(context), &self.source, || {
-            let buffer = self.decode()?;
-            let weight = super::cache::buffer_weight(&buffer);
-            Some((buffer, weight))
-        })
     }
 
     /// Returns the parsed SVG document.

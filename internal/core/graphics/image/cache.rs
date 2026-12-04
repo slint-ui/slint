@@ -461,7 +461,7 @@ fn held_bytes(key: &ImageCacheKey) -> usize {
 }
 
 /// Returns the size of the pixels of `buffer` in bytes.
-pub(super) fn buffer_weight(buffer: &SharedImageBuffer) -> usize {
+pub fn buffer_weight(buffer: &SharedImageBuffer) -> usize {
     match buffer {
         SharedImageBuffer::RGB8(pixels) => pixels.as_bytes().len(),
         SharedImageBuffer::RGBA8(pixels) => pixels.as_bytes().len(),
@@ -603,29 +603,6 @@ mod tests {
             cache.trim_after_drawing(window(), &clock);
         }
         assert!(cache.0.0.borrow().entries.is_empty());
-    }
-
-    #[cfg(feature = "image-decoders")]
-    #[test]
-    fn only_shared_pixels_are_kept() {
-        static PNG: &[u8] =
-            include_bytes!("../../../../tests/screenshots/cases/image/tiny-1x1.png");
-        let context = SlintContext::new(alloc::boxed::Box::new(crate::testing::NoWindowPlatform));
-        let image = crate::graphics::load_image_from_embedded_data(
-            &context,
-            crate::slice::Slice::from_slice(PNG),
-            crate::slice::Slice::from_slice(b"png"),
-            None,
-        );
-        let has_pixels = || {
-            let entries = context.0.image_cache.0.0.borrow();
-            entries.entries.keys().any(|key| key.data_type == TypeId::of::<SharedImageBuffer>())
-        };
-        assert!(image.0.render_to_premultiplied_buffer(None, &context).is_some());
-        assert!(image.0.render_to_buffer(None, Some(&context)).is_some());
-        assert!(!has_pixels());
-        assert!(image.0.decode_shared(&context).is_some());
-        assert!(has_pixels());
     }
 
     #[cfg(feature = "image-decoders")]

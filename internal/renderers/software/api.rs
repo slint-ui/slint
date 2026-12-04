@@ -184,6 +184,13 @@ impl PhysicalRegion {
     }
 }
 
+/// The images that windows draw, shared by the renderers given clones of one context
+/// with [`SoftwareRenderer::with_shared_context`].
+#[cfg(feature = "std")]
+#[doc(hidden)]
+#[derive(Clone, Default)]
+pub struct SoftwareSharedContext(pub(crate) Rc<crate::ImageCache>);
+
 /// A Renderer that do the rendering in software
 ///
 /// The renderer can remember what items needs to be redrawn from the previous iteration.
@@ -205,9 +212,12 @@ pub struct SoftwareRenderer {
     pub(crate) rendering_metrics_collector: Option<Rc<RenderingMetricsCollector>>,
     #[cfg(feature = "systemfonts")]
     pub(crate) text_layout_cache: sharedparley::TextLayoutCache,
-    /// The pixels of the images that are decoded when drawn, per item.
     #[cfg(feature = "std")]
-    pub(crate) decoded_image_cache: crate::DecodedImageCache,
+    pub(crate) item_image_cache: crate::ItemImageCache,
+    #[cfg(feature = "std")]
+    pub(crate) shared_context: SoftwareSharedContext,
+    #[cfg(feature = "std")]
+    pub(crate) image_cache_clock: i_slint_core::graphics::cache::WindowClock,
 }
 
 impl Default for SoftwareRenderer {
@@ -223,7 +233,11 @@ impl Default for SoftwareRenderer {
             #[cfg(feature = "systemfonts")]
             text_layout_cache: Default::default(),
             #[cfg(feature = "std")]
-            decoded_image_cache: Default::default(),
+            item_image_cache: Default::default(),
+            #[cfg(feature = "std")]
+            shared_context: Default::default(),
+            #[cfg(feature = "std")]
+            image_cache_clock: Default::default(),
         }
     }
 }
@@ -249,6 +263,14 @@ impl SoftwareRenderer {
         let self_ = Self::default();
         self_.repaint_buffer_type.set(repaint_buffer_type);
         self_
+    }
+
+    /// Shares the images that the window draws with the other renderers given `context`.
+    #[cfg(feature = "std")]
+    #[doc(hidden)]
+    pub fn with_shared_context(mut self, context: &SoftwareSharedContext) -> Self {
+        self.shared_context = context.clone();
+        self
     }
 
     /// Change the what kind of buffer is being passed to [`Self::render`]
