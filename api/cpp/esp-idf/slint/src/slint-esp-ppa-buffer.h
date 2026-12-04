@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <optional>
 #include <span>
+#include <utility>
 #include "slint-platform.h"
 #include "driver/ppa.h"
 #include "esp_cache.h"
@@ -27,20 +29,37 @@ public:
     using DrawRectangleArgs = slint::platform::SoftwareRenderer::DrawRectangleArgs;
     using DrawTextureArgs = slint::platform::SoftwareRenderer::DrawTextureArgs;
 
-    bool init()
+    // Returns nothing when the PPA can't register its clients.
+    static std::optional<PpaFrameBuffer> create()
     {
         ppa_client_config_t fill_config = {}, blend_config = {};
         fill_config.oper_type = PPA_OPERATION_FILL;
         blend_config.oper_type = PPA_OPERATION_BLEND;
-        if (ppa_register_client(&fill_config, &fill_client) != ESP_OK) {
-            return false;
+        PpaFrameBuffer buffer;
+        if (ppa_register_client(&fill_config, &buffer.fill_client) != ESP_OK
+            || ppa_register_client(&blend_config, &buffer.blend_client) != ESP_OK) {
+            return std::nullopt;
         }
-        if (ppa_register_client(&blend_config, &blend_client) != ESP_OK) {
+        return std::make_optional(std::move(buffer));
+    }
+
+    PpaFrameBuffer(PpaFrameBuffer &&other) noexcept { *this = std::move(other); }
+    PpaFrameBuffer &operator=(PpaFrameBuffer &&other) noexcept
+    {
+        std::swap(pixels, other.pixels);
+        std::swap(width, other.width);
+        std::swap(fill_client, other.fill_client);
+        std::swap(blend_client, other.blend_client);
+        return *this;
+    }
+    ~PpaFrameBuffer() override
+    {
+        if (fill_client) {
             ppa_unregister_client(fill_client);
-            fill_client = nullptr;
-            return false;
         }
-        return true;
+        if (blend_client) {
+            ppa_unregister_client(blend_client);
+        }
     }
 
     void set_target(std::span<Pixel> target, std::size_t target_width)
@@ -210,6 +229,8 @@ private:
                                     return ppa_do_fill(fill_client, &config) == ESP_OK;
                                 });
     }
+
+    PpaFrameBuffer() = default;
 
     std::span<Pixel> pixels;
     std::size_t width = 0;
