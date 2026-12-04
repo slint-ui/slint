@@ -1889,7 +1889,7 @@ def test_text_input_expand_button_follows_single_line(
 
 
 @pytest.mark.parametrize(
-    "tail",["many words " * 35, "abcdefgh" * 45], ids=["words", "long-word"]
+    "tail", ["many words " * 35, "abcdefgh" * 45], ids=["words", "long-word"]
 )
 @pytest.mark.parametrize("outcome", ["commit", "escape"])
 def test_inline_text_wraps_without_growing_and_previews_live(
