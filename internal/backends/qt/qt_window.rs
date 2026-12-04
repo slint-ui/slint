@@ -7,6 +7,7 @@ use cpp::*;
 use i_slint_common::sharedfontique::HashedBlob;
 use i_slint_core::DataTransfer;
 use i_slint_core::cursor::{MouseCursorHandling, MouseCursorInner, scaled_hotspot};
+use i_slint_core::graphics::cache::{RendererImageCache, SvgDocument, WindowClock};
 use i_slint_core::graphics::rendering_metrics_collector::{
     RenderingMetrics, RenderingMetricsCollector,
 };
@@ -866,7 +867,7 @@ macro_rules! check_geometry {
 
 struct QtItemRenderer<'a> {
     painter: QPainterPtr,
-    cache: &'a ItemCache<Rc<qttypes::QPixmap>>,
+    cache: &'a ItemCache<ItemPixmap>,
     text_layout_cache: &'a sharedparley::TextLayoutCache,
     window: &'a i_slint_core::api::Window,
     metrics: RenderingMetrics,
@@ -1064,7 +1065,7 @@ impl ItemRenderer for QtItemRenderer<'_> {
         item_rc: &ItemRc,
         _size: LogicalSize,
     ) {
-        let pixmap = self.cache.get_or_update_cache_entry( item_rc, || Rc::new({
+        let pixmap = self.cache.get_or_update_cache_entry( item_rc, || ItemPixmap::from({
                 let shadow_rect = check_geometry!(item_rc.geometry().size);
 
                 let source_size = qttypes::QSize {
@@ -1136,7 +1137,7 @@ impl ItemRenderer for QtItemRenderer<'_> {
                     }}
                 }
             }));
-        let pixmap = qttypes::QPixmap::clone(&pixmap);
+        let pixmap = qttypes::QPixmap::clone(&pixmap.pixmap);
 
         let blur_radius = box_shadow.blur();
 
@@ -1896,33 +1897,56 @@ fn shared_image_buffer_to_pixmap(buffer: &SharedImageBuffer) -> Option<qttypes::
     Some(pixmap)
 }
 
+thread_local! {
+    /// The pixmap of each image that the windows draw, and the SVG documents.
+    static IMAGE_CACHE: RendererImageCache<ImageCacheKey, qttypes::QPixmap> = Default::default();
+}
+
+/// What an item draws.
+#[derive(Clone, Default)]
+struct ItemPixmap {
+    pixmap: Rc<qttypes::QPixmap>,
+    /// Held for `IMAGE_CACHE` to keep the document that `pixmap` is rasterized from.
+    _svg: SvgDocument,
+}
+
+impl From<qttypes::QPixmap> for ItemPixmap {
+    fn from(pixmap: qttypes::QPixmap) -> Self {
+        Self { pixmap: Rc::new(pixmap), _svg: Default::default() }
+    }
+}
+
 pub(crate) fn image_to_pixmap(
     image: &ImageInner,
     source_size: Option<euclid::Size2D<u32, PhysicalPx>>,
     context: &i_slint_core::SlintContext,
 ) -> Option<qttypes::QPixmap> {
-    image_to_shared_pixmap(image, source_size, context)
-        .map(|pixmap| qttypes::QPixmap::clone(&pixmap))
+    image_to_item_pixmap(image, source_size, context)
+        .map(|item| qttypes::QPixmap::clone(&item.pixmap))
 }
 
 /// Returns the pixmap of `image`, rendered at `source_size` if it's an SVG.
-/// The pixmap of an image with a cache key, other than an SVG, is shared through the image
-/// cache of `context`.
-fn image_to_shared_pixmap(
+/// The pixmap of an image with a cache key, other than an SVG, is shared through `IMAGE_CACHE`,
+/// and so is the document of an SVG.
+fn image_to_item_pixmap(
     image: &ImageInner,
     source_size: Option<euclid::Size2D<u32, PhysicalPx>>,
     context: &i_slint_core::SlintContext,
-) -> Option<Rc<qttypes::QPixmap>> {
-    let key = i_slint_core::graphics::ImageCacheKey::new(image).filter(|_| !image.is_svg());
-    let Some(key) = key else {
-        return shared_image_buffer_to_pixmap(&image.render_to_buffer(source_size, Some(context))?)
-            .map(Rc::new);
-    };
-    i_slint_core::graphics::cache::cached(Some(context), &key, || {
-        let pixmap =
-            shared_image_buffer_to_pixmap(&image.render_to_premultiplied_buffer(None, context)?)?;
-        let size = pixmap.size();
-        Some((pixmap, size.width as usize * size.height as usize * 4))
+) -> Option<ItemPixmap> {
+    IMAGE_CACHE.with(|cache| {
+        let svg_cache = cache.svg_cache();
+        let Some(key) = ImageCacheKey::new(image).filter(|_| !image.is_svg()) else {
+            let buffer = svg_cache.render_to_buffer(image, source_size, Some(context))?;
+            let pixmap = Rc::new(shared_image_buffer_to_pixmap(&buffer)?);
+            return Some(ItemPixmap { pixmap, _svg: svg_cache.document(image) });
+        };
+        let pixmap = cache.image(key, || {
+            let buffer = svg_cache.render_to_premultiplied_buffer(image, None, context)?;
+            let pixmap = shared_image_buffer_to_pixmap(&buffer)?;
+            let size = pixmap.size();
+            Some((pixmap, size.width as usize * size.height as usize * 4))
+        })?;
+        Some(ItemPixmap { pixmap, _svg: Default::default() })
     })
 }
 
@@ -2024,14 +2048,14 @@ impl QtItemRenderer<'_> {
                     None
                 };
 
-                image_to_shared_pixmap(source, source_size, context).map_or_else(
+                image_to_item_pixmap(source, source_size, context).map_or_else(
                     Default::default,
-                    |pixmap| {
+                    |item| {
                         let colorize = image.colorize();
                         if colorize.is_transparent() {
-                            pixmap
+                            item
                         } else {
-                            let mut pixmap = qttypes::QPixmap::clone(&pixmap);
+                            let mut pixmap = qttypes::QPixmap::clone(&item.pixmap);
                             let pixmap_size = pixmap.size();
                             let brush: qttypes::QBrush = into_qbrush(
                                 colorize,
@@ -2043,15 +2067,15 @@ impl QtItemRenderer<'_> {
                                 p.setCompositionMode(QPainter::CompositionMode_SourceIn);
                                 p.fillRect(QRect(QPoint(), pixmap.size()), brush);
                             });
-                            Rc::new(pixmap)
+                            ItemPixmap { pixmap: Rc::new(pixmap), ..item }
                         }
                     },
                 )
             },
             // An SVG magnified more than when it was cached is rasterized again (#10903).
             // The pixmap holds `qt_ratio` pixels per rendered pixel.
-            |pixmap| {
-                let size = pixmap.size();
+            |item| {
+                let size = item.pixmap.size();
                 is_svg
                     && i_slint_core::graphics::svg_needs_rasterizing_again(
                         IntSize::new(
@@ -2068,7 +2092,7 @@ impl QtItemRenderer<'_> {
             },
         );
 
-        let pixmap = qttypes::QPixmap::clone(&pixmap);
+        let pixmap = qttypes::QPixmap::clone(&pixmap.pixmap);
         let image_size = pixmap.size();
         let source_rect = source_rect
             .unwrap_or_else(|| euclid::rect(0, 0, image_size.width as _, image_size.height as _));
@@ -2266,9 +2290,9 @@ impl QtItemRenderer<'_> {
             std::mem::swap(&mut self.painter, &mut layer_painter);
             drop(layer_painter);
 
-            Rc::new(qttypes::QPixmap::from(layer_image))
+            qttypes::QPixmap::from(layer_image).into()
         });
-        qttypes::QPixmap::clone(&layer)
+        qttypes::QPixmap::clone(&layer.pixmap)
     }
 
     fn render_and_blend_layer(&mut self, alpha_tint: f32, item_rc: &ItemRc) -> RenderingResult {
@@ -2356,7 +2380,8 @@ pub struct QtWindow {
 
     rendering_metrics_collector: RefCell<Option<Rc<RenderingMetricsCollector>>>,
 
-    cache: ItemCache<Rc<qttypes::QPixmap>>,
+    cache: ItemCache<ItemPixmap>,
+    image_cache_clock: WindowClock,
     text_layout_cache: sharedparley::TextLayoutCache,
 
     tree_structure_changed: RefCell<bool>,
@@ -2395,6 +2420,7 @@ impl QtWindow {
                 self_weak: self_weak.clone(),
                 rendering_metrics_collector: Default::default(),
                 cache: Default::default(),
+                image_cache_clock: Default::default(),
                 text_layout_cache: Default::default(),
                 tree_structure_changed: RefCell::new(false),
                 window_icon_cache_key: Default::default(),
@@ -2473,6 +2499,8 @@ impl QtWindow {
                 collector.measure_frame_rendered(&mut renderer, metrics);
             }
         });
+        IMAGE_CACHE
+            .with(|cache| cache.trim_after_drawing(self.window.size(), &self.image_cache_clock));
 
         if self.window.has_active_animations() {
             self.request_redraw();
