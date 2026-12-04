@@ -317,17 +317,15 @@ fn load_raster(
     })
 }
 
-/// Parses `data`, the SVG document of `source`, and keeps the tree in the cache.
+/// Reads the size of `data`, the SVG document of `source`.
 #[cfg(all(
     feature = "svg",
     any(not(target_arch = "wasm32"), target_os = "emscripten", feature = "image-decoders")
 ))]
-fn load_svg(
-    context: Option<&SlintContext>,
-    source: ImageCacheKey,
-    data: &[u8],
-) -> Option<EncodedImage> {
-    let size = super::cache::cached(context, &source, || parse_svg(data))?.size();
+fn load_svg(source: ImageCacheKey, data: &[u8]) -> Option<EncodedImage> {
+    let size = super::svg::size_from_data(data)
+        .map_err(|err| crate::debug_log!("Error loading SVG: {err}"))
+        .ok()?;
     Some(EncodedImage {
         source,
         kind: EncodedImageKind::Svg,
@@ -343,11 +341,11 @@ fn load_svg(
 ))]
 pub(crate) fn load_svg_from_data(data: &[u8]) -> Option<super::ImageInner> {
     let source = ImageCacheKey::Data(by_address::ByAddress(crate::SharedVector::from_slice(data)));
-    load_svg(None, source, data).map(super::ImageInner::Encoded)
+    load_svg(source, data).map(super::ImageInner::Encoded)
 }
 
 /// Loads `data`, the encoded data of `source`, given the file extension of its format, if known.
-/// The cache keeps what's parsed or decoded to tell an SVG or animation's size.
+/// The cache keeps what's decoded to tell an animation's size.
 #[cfg(feature = "image-decoders")]
 fn load(
     context: Option<&SlintContext>,
@@ -355,9 +353,11 @@ fn load(
     data: EncodedData,
     extension: &[u8],
 ) -> Option<EncodedImage> {
+    #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+    let _ = context;
     if is_svg(&data, extension) {
         return cfg_select! {
-            feature = "svg" => load_svg(context, source, &data),
+            feature = "svg" => load_svg(source, &data),
             _ => None,
         };
     }
