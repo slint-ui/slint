@@ -2725,9 +2725,11 @@ fn generate_item_tree_body(
                 let children_index = children_offset as u32;
                 let item_array_len = item_array.len() as u32;
                 let is_accessible = node.is_accessible;
+                let takes_pointer = node.takes_pointer;
                 item_tree_array.push(quote!(
                     sp::ItemTreeNode::Item {
                         is_accessible: #is_accessible,
+                        takes_pointer: #takes_pointer,
                         children_count: #children_count,
                         children_index: #children_index,
                         parent_index: #parent_index,
