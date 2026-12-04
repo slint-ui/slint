@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 
 //re-export for the generated code:
 pub use i_slint_compiler::project_file::Overrides;
+pub use i_slint_compiler::source_path::SourcePath;
 pub use i_slint_core::InternalToken;
 pub use slint_interpreter::{Compiler, ComponentInstance, DefaultTranslationContext, Value};
 
@@ -543,6 +544,7 @@ mod ffi {
     pub extern "C" fn slint_live_preview_new(
         file_name: Slice<u8>,
         component_name: Slice<u8>,
+        project_root: Slice<u8>,
         include_paths: &SharedVector<SharedString>,
         library_paths: &SharedVector<SharedString>,
         style: Slice<u8>,
@@ -570,6 +572,8 @@ mod ffi {
                 std::str::from_utf8(&edition).unwrap().parse().unwrap();
             (edition.major, edition.minor)
         });
+        let project_root = (!project_root.is_empty())
+            .then(|| SourcePath::new(std::str::from_utf8(&project_root).unwrap()));
 
         let compiler_factory = move || {
             let mut compiler = Compiler::default();
@@ -579,6 +583,7 @@ mod ffi {
             );
             compiler.set_include_paths(include_paths.clone());
             compiler.set_library_paths(library_paths.clone());
+            compiler.set_project_root(project_root, InternalToken);
             if let Some(style) = &style {
                 compiler.set_style(style.clone());
             }
