@@ -27,7 +27,8 @@ pub struct ConsolePane {
     rows: Rc<ConsoleRows>,
     filter: Rc<RefCell<Filter>>,
     shown: Rc<ShownRows>,
-    selection_anchor: Option<usize>,
+    /// The row that Shift+click selects from.
+    selection_anchor: Option<Rc<Entry>>,
     /// Locations are shown relative to this directory.
     project_root: fn() -> Option<PathBuf>,
 }
@@ -70,7 +71,6 @@ impl ConsolePane {
 
     fn reloaded(&mut self) {
         let cleared = self.console.reloaded();
-        self.selection_anchor = None;
         self.rows.set_diagnostics(Vec::new());
         if cleared {
             self.rows.clear_log();
@@ -91,16 +91,12 @@ impl ConsolePane {
                 })
             })
             .collect();
-        self.selection_anchor = None;
         self.rows.set_diagnostics(rows);
     }
 
     fn push_debug_message(&mut self, location: Option<(PathBuf, usize, usize)>, message: String) {
         let dropped = self.console.push_debug_message(location, message);
-        if dropped > 0 {
-            self.selection_anchor = None;
-            self.rows.drop_log_front(dropped);
-        }
+        self.rows.drop_log_front(dropped);
         let Some(newest) = self.console.debug_messages().back() else { return };
         self.rows.push_log(Row::new(Entry::debug_message(
             newest.location.as_ref(),
@@ -120,7 +116,6 @@ impl ConsolePane {
 
     fn clear(&mut self) {
         self.console.clear_debug_messages();
-        self.selection_anchor = None;
         self.rows.clear_log();
     }
 
@@ -133,7 +128,8 @@ impl ConsolePane {
             return;
         }
         let row = self.shown.unfiltered_row(row);
-        match self.selection_anchor.filter(|_| extend) {
+        let anchor = self.selection_anchor.as_ref().filter(|_| extend);
+        match anchor.and_then(|anchor| self.rows.position(anchor)) {
             Some(anchor) => {
                 let range = anchor.min(row)..=anchor.max(row);
                 let filter = self.filter.borrow();
@@ -144,11 +140,11 @@ impl ConsolePane {
             }
             None if toggle => {
                 self.rows.select(|index, shown| shown.selected != (index == row));
-                self.selection_anchor = Some(row);
+                self.selection_anchor = self.rows.entry(row);
             }
             None => {
                 self.rows.select(|index, _| index == row);
-                self.selection_anchor = Some(row);
+                self.selection_anchor = self.rows.entry(row);
             }
         }
     }
@@ -404,6 +400,16 @@ impl ConsoleRows {
     fn drop_log_front(&self, count: usize) {
         self.log.borrow_mut().drain(..count);
         self.notify.row_removed(self.diagnostics.borrow().len(), count);
+    }
+
+    fn entry(&self, row: usize) -> Option<Rc<Entry>> {
+        self.row_data(row).map(|row| row.entry)
+    }
+
+    fn position(&self, entry: &Rc<Entry>) -> Option<usize> {
+        let diagnostics = self.diagnostics.borrow();
+        let log = self.log.borrow();
+        diagnostics.iter().chain(log.iter()).position(|row| Rc::ptr_eq(&row.entry, entry))
     }
 
     /// Selects each row for which `selected(index, row)` is true.
@@ -699,6 +705,24 @@ mod tests {
         ui.global::<DebuggerConsoleApi>().invoke_clear();
         pane.borrow_mut().reloaded();
         assert!(messages(&pane.borrow()).is_empty());
+    }
+
+    #[test]
+    fn the_range_starts_at_the_anchor_after_older_rows_go() {
+        let mut pane = pane();
+        for index in 0..Console::MAX_DEBUG_MESSAGES - 2 {
+            pane.push_debug_message(None, index.to_string());
+        }
+        pane.row_clicked(3, false, false);
+        pane.push_debug_message(None, "dropping".into());
+        pane.set_diagnostics(url("b.slint"), Vec::new());
+        assert_eq!(messages(&pane)[..4], ["broken", "odd", "World", "0"]);
+        pane.row_clicked(4, false, true);
+        assert_eq!(selected(&pane), [2, 3, 4]);
+
+        pane.push_debug_message(None, "dropping".into());
+        pane.row_clicked(4, false, true);
+        assert_eq!(selected(&pane), [4]);
     }
 
     #[test]
