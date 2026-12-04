@@ -17,6 +17,8 @@ export struct DebuggerElementRow {
     id: string,
     depth: int,
     expansion: DebuggerElementExpansion,
+    /// The preview lists only some of the element's children, and doesn't update them.
+    truncated: bool,
     selected: bool,
 }
 

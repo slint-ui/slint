@@ -36,6 +36,7 @@ component ElementRow inherits Rectangle {
     accessible-item-selected: root.element.selected;
     accessible-expandable: root.element.expansion != DebuggerElementExpansion.leaf;
     accessible-expanded: root.element.expansion == DebuggerElementExpansion.expanded;
+    accessible-description: root.element.truncated ? @tr("Only some children shown, not updated") : "";
 
     touch := TouchArea {
         clicked => { root.clicked(); }
@@ -72,6 +73,14 @@ component ElementRow inherits Rectangle {
             font-size: Style.tree.row.font-size;
             vertical-alignment: center;
             overflow: elide;
+        }
+
+        if root.element.truncated: Text {
+            text: @tr("Only some children shown, not updated");
+            color: Style.tree.row.muted;
+            font-size: Style.tree.row.font-size;
+            font-italic: true;
+            vertical-alignment: center;
         }
     }
 }

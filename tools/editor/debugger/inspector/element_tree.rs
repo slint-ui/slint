@@ -643,6 +643,7 @@ impl Model for ElementTree {
             id: node.id.clone(),
             depth,
             expansion: node.expansion(),
+            truncated: node.truncated,
             selected: state.selected == Some(handle),
         })
     }
@@ -745,8 +746,9 @@ mod tests {
             DebuggerElementExpansion::Unfetched | DebuggerElementExpansion::Collapsed => "+",
             DebuggerElementExpansion::Expanded => "-",
         };
+        let truncated = if row.truncated { "…" } else { "" };
         let selected = if row.selected { "*" } else { "" };
-        format!("{}{marker}{}{selected}", "  ".repeat(row.depth as usize), row.id)
+        format!("{}{marker}{}{truncated}{selected}", "  ".repeat(row.depth as usize), row.id)
     }
 
     fn handle(index: u64) -> Handle {
@@ -813,6 +815,17 @@ mod tests {
         assert_eq!(mirror.changes(), [Change::Changed(0), Change::Added(1, 2)]);
         assert_eq!(mirror.rows, ["-e1", "  +e2", "   e3"]);
         assert_eq!(mirror.tree.expansion(handle(2)), Some(DebuggerElementExpansion::Collapsed));
+    }
+
+    #[test]
+    fn truncated_children_mark_their_parent_until_it_collapses() {
+        let mut mirror = loaded();
+        mirror.tree.set_children(Some(handle(2)), vec![child(4, false)], true);
+        mirror.changes();
+        assert_eq!(mirror.rows, ["-e1", "  -e2…", "     e4", "   e3"]);
+        mirror.tree.collapse(handle(2));
+        assert_eq!(mirror.changes(), [Change::Removed(2, 1), Change::Changed(1)]);
+        assert_eq!(mirror.rows, ["-e1", "  +e2", "   e3"]);
     }
 
     #[test]

@@ -365,7 +365,12 @@ impl Inspector {
         response: proto::GetElementChildrenResponse,
     ) {
         if response.truncated {
-            tracing::warn!("The debugger shows only some children of {parent:?}");
+            match parent {
+                Some(parent) => {
+                    tracing::debug!("The debugger shows only some children of {parent:?}")
+                }
+                None => tracing::warn!("The debugger shows only some window roots"),
+            }
         }
         let unwanted = match parent {
             Some(parent) => !self.tree.contains(parent),
