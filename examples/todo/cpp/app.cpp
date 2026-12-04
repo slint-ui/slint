@@ -43,7 +43,7 @@ AppState create_ui()
     });
 
     demo->window().on_close_requested([todo_model, demo = slint::ComponentWeakHandle(demo),
-                                       confirm_dialog] {
+                                       confirm_dialog]() mutable {
         if (auto demo_lock = demo.lock()) {
             int count = todo_model->row_count();
             for (int i = 0; i < count; ++i) {

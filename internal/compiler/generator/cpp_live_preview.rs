@@ -245,6 +245,18 @@ fn generate_public_component(
         }),
     ));
 
+    if component.top_level_type == llr::TopLevelComponentType::Dialog {
+        component_struct.members.push((
+            Access::Public,
+            Declaration::Function(Function {
+                name: "show_modal".into(),
+                signature: "(const ::slint::DialogModality &modality) -> bool".into(),
+                statements: Some(vec!["return modality.show(window().window_handle());".into()]),
+                ..Default::default()
+            }),
+        ));
+    }
+
     file.definitions.extend(component_struct.extract_definitions().collect::<Vec<_>>());
     file.declarations.push(Declaration::Struct(component_struct));
 }
