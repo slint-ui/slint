@@ -869,7 +869,7 @@ impl Image {
     ///
     /// This function always fails on the web, where there is no file system.
     pub fn load_from_path(path: &std::path::Path) -> Result<Self, LoadImageError> {
-        load_image_from_path(None, path, None)
+        load_image_from_path(path, None)
     }
 
     /// Creates a new Image from the specified shared pixel buffer, where each pixel has three color
@@ -1181,14 +1181,11 @@ pub fn image_to_rgba8_with_target_size(
 /// Load an image from the decoded payload of a data URI.
 /// This is called by the interpreter.
 pub fn load_image_from_data_uri(
-    context: &crate::SlintContext,
     uri: &str,
     bytes: &[u8],
     format: &str,
 ) -> Result<Image, LoadImageError> {
-    encoded::load_from_data_uri(context, uri, bytes, format.as_bytes())
-        .map(Image)
-        .ok_or(LoadImageError(()))
+    encoded::load_from_data_uri(uri, bytes, format.as_bytes()).map(Image).ok_or(LoadImageError(()))
 }
 
 /// Returns the MIME type for an image file extension, or None if the extension is unknown.
@@ -1303,11 +1300,8 @@ impl BorrowedOpenGLTextureBuilder {
 /// network image loading.
 /// This is called by the interpreter and the generated code.
 #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std"))]
-pub fn load_as_html_image(
-    context: &crate::SlintContext,
-    url: &str,
-) -> Result<Image, LoadImageError> {
-    encoded::load_as_html_image(context, url).map(Image).ok_or(LoadImageError(()))
+pub fn load_as_html_image(url: &str) -> Result<Image, LoadImageError> {
+    encoded::load_as_html_image(url).map(Image).ok_or(LoadImageError(()))
 }
 
 /// What the compiler read from the header of an image file,
@@ -1330,7 +1324,6 @@ pub struct ImageHeader {
     all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std")
 ))]
 pub fn load_image_from_embedded_data(
-    context: &crate::SlintContext,
     data: Slice<'static, u8>,
     format: Slice<'_, u8>,
     header: Option<ImageHeader>,
@@ -1343,27 +1336,25 @@ pub fn load_image_from_embedded_data(
         return Image(image);
     }
     let _ = header;
-    encoded::load_from_static_data(Some(context), data.as_slice(), format.as_slice())
+    encoded::load_from_static_data(data.as_slice(), format.as_slice())
         .map(Image)
         .unwrap_or_default()
 }
 
-/// Like [`Image::load_from_path`], sharing the image through the loaded images of `context`,
-/// the context of the component that shows it.
+/// Like [`Image::load_from_path`].
 /// With the `header` of a raster image, it loads without reading the file.
-/// This is called by the interpreter and the generated code.
+/// This is called by the generated code.
 #[cfg(any(
     feature = "image-decoders",
     all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std")
 ))]
 pub fn load_image_from_path(
-    context: Option<&crate::SlintContext>,
     path: &std::path::Path,
     header: Option<ImageHeader>,
 ) -> Result<Image, LoadImageError> {
     cfg_select! {
         all(target_arch = "wasm32", not(target_os = "emscripten")) => {
-            let _ = (context, path, header);
+            let _ = (path, header);
             Err(LoadImageError(()))
         }
         _ => {
@@ -1372,7 +1363,7 @@ pub fn load_image_from_path(
                 let size = IntSize::new(header.width, header.height);
                 return Ok(Image(encoded::sized_from_path(&path, size, header.animated)));
             }
-            encoded::load_from_path(context, &path).map(Image).ok_or(LoadImageError(()))
+            encoded::load_from_path(&path).map(Image).ok_or(LoadImageError(()))
         }
     }
 }
@@ -1910,7 +1901,6 @@ pub(crate) mod ffi {
 
     // Keep the cfg free of target_arch: cbindgen maps target_arch = wasm32 to a C macro and
     // would guard the declaration, but the C++ API is native only and relies on it being there.
-    // C++ components don't know their context, so these load into the current one.
     #[cfg(all(feature = "std", feature = "image-decoders"))]
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_image_load_from_path(
@@ -1918,10 +1908,8 @@ pub(crate) mod ffi {
         header: Option<&ImageHeader>,
         image: *mut Image,
     ) {
-        let context = crate::SlintContext::current();
         let path = std::path::Path::new(path.as_str());
-        let loaded = super::load_image_from_path(context.as_ref(), path, header.copied())
-            .unwrap_or_default();
+        let loaded = super::load_image_from_path(path, header.copied()).unwrap_or_default();
         unsafe { core::ptr::write(image, loaded) };
     }
 
@@ -1933,28 +1921,12 @@ pub(crate) mod ffi {
         header: Option<&ImageHeader>,
         image: *mut Image,
     ) {
-        let loaded = match header {
-            Some(header) => {
-                let size = IntSize::new(header.width, header.height);
-                let format = format.as_slice();
-                Image(super::encoded::sized_from_embedded_data(data, format, size, header.animated))
-            }
-            None => {
-                let context = crate::SlintContext::current();
-                super::encoded::load_from_static_data(
-                    context.as_ref(),
-                    data.as_slice(),
-                    format.as_slice(),
-                )
-                .map(Image)
-                .unwrap_or_default()
-            }
-        };
+        let loaded = super::load_image_from_embedded_data(data, format, header.copied());
         unsafe { core::ptr::write(image, loaded) };
     }
 
-    /// Unlike `slint_image_load_from_embedded_data`, this does not share the loaded image,
-    /// so `data` does not have to be `'static`.
+    /// Unlike `slint_image_load_from_embedded_data`, this doesn't keep a reference to `data`,
+    /// so it doesn't have to be `'static`.
     #[cfg(all(feature = "std", feature = "image-decoders"))]
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_image_load_from_data(

@@ -503,9 +503,8 @@ pub fn clip_content_box(
 #[allow(missing_docs)]
 pub trait RenderImage {
     fn target_size(self: Pin<&Self>) -> LogicalSize;
-    /// Returns the image to draw now. For an animation, that's its current frame,
-    /// played from the loaded images of `context`.
-    fn source(self: Pin<&Self>, context: &crate::SlintContext) -> Image;
+    /// Returns the image to draw now. For an animation, that's its current frame.
+    fn source(self: Pin<&Self>) -> Image;
     fn source_clip(self: Pin<&Self>) -> Option<IntRect>;
     fn image_fit(self: Pin<&Self>) -> ImageFit;
     fn rendering(self: Pin<&Self>) -> ImageRendering;

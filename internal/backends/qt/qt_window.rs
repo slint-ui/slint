@@ -1995,9 +1995,8 @@ impl QtItemRenderer<'_> {
         size: LogicalSize,
         image: Pin<&dyn i_slint_core::item_rendering::RenderImage>,
     ) {
-        let context = WindowInner::from_pub(self.window).context();
         let source_rect = image.source_clip().filter(|rect| {
-            let source_size = image.source(context).size().cast();
+            let source_size = image.source().size().cast();
             rect.origin.x != 0
                 || rect.origin.y != 0
                 || rect.size.width != source_size.width
@@ -2006,7 +2005,7 @@ impl QtItemRenderer<'_> {
 
         let scale_factor = self.scale_factor();
         // Only an SVG is rasterized for the transform and the Qt ratio, so only then are they read.
-        let is_svg = <&ImageInner>::from(&image.source(context)).is_svg() && source_rect.is_none();
+        let is_svg = <&ImageInner>::from(&image.source()).is_svg() && source_rect.is_none();
         let (transform_scale, qt_ratio) = if is_svg {
             let transform_scale = self.painter_max_scale();
             // In order to render at the actual size, we need the Qt ratio from the window
@@ -2022,7 +2021,7 @@ impl QtItemRenderer<'_> {
         let pixmap = self.cache.get_or_update_cache_entry_unless(
             item_rc,
             || {
-                let source = image.source(context);
+                let source = image.source();
                 let origin = source.size();
                 let source: &ImageInner = (&source).into();
 
@@ -2073,7 +2072,7 @@ impl QtItemRenderer<'_> {
                             (size.width as f32 / qt_ratio).ceil() as u32,
                             (size.height as f32 / qt_ratio).ceil() as u32,
                         ),
-                        &image.source(context),
+                        &image.source(),
                         image.image_fit(),
                         image.target_size(),
                         scale_factor,
@@ -2088,7 +2087,7 @@ impl QtItemRenderer<'_> {
         let source_rect = source_rect
             .unwrap_or_else(|| euclid::rect(0, 0, image_size.width as _, image_size.height as _));
 
-        let fit = if let ImageInner::NineSlice(nine) = <&ImageInner>::from(&image.source(context)) {
+        let fit = if let ImageInner::NineSlice(nine) = <&ImageInner>::from(&image.source()) {
             i_slint_core::graphics::fit9slice(
                 nine.0.size(),
                 nine.1,

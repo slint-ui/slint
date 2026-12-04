@@ -187,8 +187,6 @@ pub(crate) struct SlintContextInner {
     pub(crate) timers: crate::timers::TimerListRc,
 
     pub(crate) change_handler_queue: crate::properties::ChangeHandlerQueue,
-    #[cfg(feature = "std")]
-    pub(crate) loaded_images: crate::graphics::cache::LoadedImages,
 }
 
 /// This context is meant to hold the state and the backend.
@@ -223,7 +221,7 @@ impl SlintContext {
     /// The two share the event loop, the keepalive count, the window hooks, and the xdg app id.
     /// They also share what the platform reports about the system,
     /// such as the color scheme and keyboard modifiers.
-    /// Each keeps its own timers, translations, locale, log handler, fonts, and loaded images.
+    /// Each keeps its own timers, translations, locale, log handler, and fonts.
     /// Driving any context on the platform with [`Self::update_timers_and_animations`] drives all of them.
     ///
     /// The new context doesn't become this thread's current one.
@@ -268,8 +266,6 @@ impl SlintContext {
             swash_scale_context: core::cell::RefCell::new(swash::scale::ScaleContext::new()),
             timers,
             change_handler_queue: Default::default(),
-            #[cfg(feature = "std")]
-            loaded_images: Default::default(),
         }));
         // The list's deadlines are measured on this context's clock from now on. Done after
         // construction because it needs a handle to the context that owns it.

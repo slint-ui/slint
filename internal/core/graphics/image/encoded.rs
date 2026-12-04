@@ -8,17 +8,7 @@ The [image caches](super::cache) hold what's parsed or decoded from that data.
 
 #[cfg(any(feature = "svg", feature = "image-decoders"))]
 use super::EncodedData;
-#[cfg(any(
-    feature = "image-decoders",
-    all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std")
-))]
-use super::cache::ImageCache;
 use super::{ImageCacheKey, IntSize};
-#[cfg(any(
-    feature = "image-decoders",
-    all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std")
-))]
-use crate::SlintContext;
 use crate::slice::Slice;
 
 /// What an [`EncodedImage`] holds.
@@ -34,9 +24,6 @@ pub enum EncodedImageKind {
 }
 
 /// An image that's decoded or parsed when it's needed.
-///
-/// Functions that take a `context` share what they make through its loaded images,
-/// or don't cache it without one.
 #[derive(Clone, Debug, PartialEq)]
 #[repr(C)]
 pub struct EncodedImage {
@@ -80,7 +67,7 @@ impl EncodedImage {
                 feature = "image-decoders",
                 any(not(target_arch = "wasm32"), target_os = "emscripten")
             ))]
-            EncodedImageKind::Animated => Some(self.animation(None)?.first_frame_buffer().clone()),
+            EncodedImageKind::Animated => Some(self.animation()?.first_frame_buffer().clone()),
             #[allow(unreachable_patterns)]
             _ => None,
         }
@@ -132,26 +119,18 @@ impl EncodedImage {
             .ok()
     }
 
-    /// Returns the animation.
+    /// Reads the animation. The result isn't cached.
     #[cfg(all(
         feature = "image-decoders",
         any(not(target_arch = "wasm32"), target_os = "emscripten")
     ))]
-    pub fn animation(
-        &self,
-        context: Option<&SlintContext>,
-    ) -> Option<alloc::rc::Rc<super::AnimatedImage>> {
+    pub fn animation(&self) -> Option<super::AnimatedImage> {
         if self.kind != EncodedImageKind::Animated {
             return None;
         }
-        let animations = context.map(|context| &context.0.loaded_images.animations);
-        ImageCache::get_or_create_in(animations, self.source.clone(), || {
-            let animation = super::animated::load(self.read()?, image_format(&self.format)?)
-                .map_err(|err| crate::debug_log!("Error decoding animation: {err}"))
-                .ok()??;
-            let weight = animation.weight_in_bytes();
-            Some((animation, weight))
-        })
+        super::animated::load(self.read()?, image_format(&self.format)?)
+            .map_err(|err| crate::debug_log!("Error decoding animation: {err}"))
+            .ok()?
     }
 
     /// Reads the encoded data.
@@ -249,20 +228,6 @@ fn looks_like_svg(data: &[u8]) -> bool {
     data.starts_with(b"<?xml") || data.starts_with(b"<svg")
 }
 
-/// Returns the image of `key`, loading it with `load` unless an earlier load is in the cache.
-#[cfg(feature = "image-decoders")]
-fn load_cached(
-    context: Option<&SlintContext>,
-    key: ImageCacheKey,
-    load: impl FnOnce() -> Option<EncodedImage>,
-) -> Option<super::ImageInner> {
-    let images = context.map(|context| &context.0.loaded_images.images);
-    let encoded = ImageCache::get_or_create_in(images, key, || {
-        Some((load()?, core::mem::size_of::<EncodedImage>()))
-    })?;
-    Some(super::ImageInner::Encoded(EncodedImage::clone(&encoded)))
-}
-
 #[cfg(feature = "image-decoders")]
 fn is_svg_extension(extension: &[u8]) -> bool {
     core::str::from_utf8(extension).ok().and_then(super::image_mime_type_from_extension)
@@ -321,16 +286,8 @@ pub(crate) fn load_svg_from_data(data: &[u8]) -> Option<super::ImageInner> {
 }
 
 /// Loads `data`, the encoded data of `source`, given the file extension of its format, if known.
-/// The cache keeps what's decoded to tell an animation's size.
 #[cfg(feature = "image-decoders")]
-fn load(
-    context: Option<&SlintContext>,
-    source: ImageCacheKey,
-    data: EncodedData,
-    extension: &[u8],
-) -> Option<EncodedImage> {
-    #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-    let _ = context;
+fn load(source: ImageCacheKey, data: EncodedData, extension: &[u8]) -> Option<EncodedImage> {
     if is_svg(&data, extension) {
         return cfg_select! {
             feature = "svg" => load_svg(source, &data),
@@ -345,15 +302,11 @@ fn load(
     #[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
     match super::animated::load(data.clone(), format) {
         Ok(Some(animation)) => {
-            let size = animation.size();
-            let weight = animation.weight_in_bytes();
-            let animations = context.map(|context| &context.0.loaded_images.animations);
-            ImageCache::get_or_create_in(animations, source.clone(), || Some((animation, weight)));
             return Some(EncodedImage {
                 source,
                 kind: EncodedImageKind::Animated,
                 format: format_extension(format),
-                size,
+                size: animation.size(),
             });
         }
         Ok(None) => {}
@@ -403,52 +356,49 @@ pub(crate) fn sized_from_path(path: &str, size: IntSize, animated: bool) -> supe
     sized(source, extension.as_encoded_bytes(), size, animated)
 }
 
-/// Loads the image at `path`, sharing it with other loads of the same file.
+/// Loads the image at `path`.
 #[cfg(all(feature = "image-decoders", any(not(target_arch = "wasm32"), target_os = "emscripten")))]
-pub(crate) fn load_from_path(
-    context: Option<&SlintContext>,
-    path: &crate::SharedString,
-) -> Option<super::ImageInner> {
+pub(crate) fn load_from_path(path: &crate::SharedString) -> Option<super::ImageInner> {
     if path.is_empty() {
         return None;
     }
     let source = ImageCacheKey::Path(super::CachedPath::new(path.as_str()));
-    load_cached(context, source.clone(), || {
-        let extension = std::path::Path::new(path.as_str())
-            .extension()
-            .map_or(&b""[..], |extension| extension.as_encoded_bytes());
-        let format = image_format(extension);
-        let needs_data = is_svg_extension(extension) || format.is_none_or(may_animate);
-        let loaded = if needs_data {
-            std::fs::read(path.as_str()).map(|data| {
-                let data = EncodedData::Shared(crate::SharedVector::from_slice(&data));
-                load(context, source, data, extension)
-            })
-        } else {
-            std::fs::File::open(path.as_str())
-                .map(|file| load_raster(source, std::io::BufReader::new(file), format?))
-        };
-        loaded.map_err(|err| crate::debug_log!("Error loading image from {path}: {err}")).ok()?
-    })
+    let extension = std::path::Path::new(path.as_str())
+        .extension()
+        .map_or(&b""[..], |extension| extension.as_encoded_bytes());
+    let format = image_format(extension);
+    let needs_data = is_svg_extension(extension) || format.is_none_or(may_animate);
+    let loaded = if needs_data {
+        std::fs::read(path.as_str()).map(|data| {
+            let data = EncodedData::Shared(crate::SharedVector::from_slice(&data));
+            load(source, data, extension)
+        })
+    } else {
+        std::fs::File::open(path.as_str())
+            .map(|file| load_raster(source, std::io::BufReader::new(file), format?))
+    };
+    loaded
+        .map_err(|err| crate::debug_log!("Error loading image from {path}: {err}"))
+        .ok()?
+        .map(super::ImageInner::Encoded)
 }
 
-/// Loads `data` that the binary embeds, sharing it with other loads of the same data.
+/// Loads `data` that the binary embeds.
 /// `extension` is the file extension of the format, or empty to guess it.
 #[cfg(any(
     feature = "image-decoders",
     all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std")
 ))]
 pub(crate) fn load_from_static_data(
-    context: Option<&SlintContext>,
     data: &'static [u8],
     extension: &[u8],
 ) -> Option<super::ImageInner> {
     let source = ImageCacheKey::EmbeddedData(by_address::ByAddress(Slice::from_slice(data)));
     cfg_select! {
-        feature = "image-decoders" => load_cached(context, source.clone(), || {
-            load(context, source, EncodedData::Static(data), extension)
-        }),
-        _ => load_html_cached(context, &source, || load_html(data, extension)),
+        feature = "image-decoders" => {
+            load(source, EncodedData::Static(data), extension).map(super::ImageInner::Encoded)
+        }
+        _ => load_html_shared(source, || load_html(data, extension)),
     }
 }
 
@@ -467,7 +417,6 @@ pub(crate) fn load_from_data(data: &[u8], extension: &[u8]) -> Option<super::Ima
             }
             let shared = crate::SharedVector::from_slice(data);
             let encoded = load(
-                None,
                 ImageCacheKey::Data(by_address::ByAddress(shared.clone())),
                 EncodedData::Shared(shared),
                 extension,
@@ -482,58 +431,49 @@ pub(crate) fn load_from_data(data: &[u8], extension: &[u8]) -> Option<super::Ima
     }
 }
 
-/// Loads the payload of a data URI. The browser loads asynchronously, so the loads
-/// of the same URI share one image and its loading state through the cache of `context`.
+/// Loads the payload of the data URI `uri`.
+/// Without the image decoders, the browser loads it, and the loads of one URI share an element.
 #[cfg(any(
     feature = "image-decoders",
     all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std")
 ))]
 pub(crate) fn load_from_data_uri(
-    context: &SlintContext,
     uri: &str,
     data: &[u8],
     extension: &[u8],
 ) -> Option<super::ImageInner> {
     cfg_select! {
         feature = "image-decoders" => {
-            let _ = (context, uri);
+            let _ = uri;
             load_from_data(data, extension)
         }
-        _ => {
-            load_html_cached(Some(context), &ImageCacheKey::URL(uri.into()), || {
-                load_html(data, extension)
-            })
-        }
+        _ => load_html_shared(ImageCacheKey::URL(uri.into()), || load_html(data, extension)),
     }
 }
 
 /// Loads an image that the browser fetches from `url`.
 #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std"))]
-pub(crate) fn load_as_html_image(context: &SlintContext, url: &str) -> Option<super::ImageInner> {
+pub(crate) fn load_as_html_image(url: &str) -> Option<super::ImageInner> {
     if url.is_empty() {
         return None;
     }
-    load_html_cached(Some(context), &ImageCacheKey::URL(url.into()), || {
-        Some(super::HTMLImage::new(url))
-    })
+    load_html_shared(ImageCacheKey::URL(url.into()), || Some(super::HTMLImage::new(url)))
 }
 
-/// Returns the browser image of `key`, made with `create` unless it's in the cache.
+/// Returns the browser image of `key`, made with `create` unless an earlier load made it.
 #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std"))]
-fn load_html_cached(
-    context: Option<&SlintContext>,
-    key: &ImageCacheKey,
+fn load_html_shared(
+    key: ImageCacheKey,
     create: impl FnOnce() -> Option<super::HTMLImage>,
 ) -> Option<super::ImageInner> {
     // The browser keeps its own cache; this only bounds the number of DOM elements.
     const WEIGHT: usize = 512;
     // The key of a data URI holds its data.
-    let key_weight = match key {
+    let key_weight = match &key {
         ImageCacheKey::URL(url) => url.len(),
         _ => 0,
     };
-    let images = context.map(|context| &context.0.loaded_images.html_images);
-    ImageCache::get_or_create_in(images, key.clone(), || Some((create()?, WEIGHT + key_weight)))
+    super::cache::html_image(key, || Some((create()?, WEIGHT + key_weight)))
         .map(super::ImageInner::HTMLImage)
 }
 

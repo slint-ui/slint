@@ -209,19 +209,6 @@ mod tests {
 
     static RED_PNG: &[u8] = include_bytes!("../../../tests/screenshots/cases/image/tiny-1x1.png");
 
-    struct NoWindows;
-
-    impl i_slint_core::platform::Platform for NoWindows {
-        fn create_window_adapter(
-            &self,
-        ) -> Result<
-            Rc<dyn i_slint_core::window::WindowAdapter>,
-            i_slint_core::platform::PlatformError,
-        > {
-            Err(i_slint_core::platform::PlatformError::NoPlatform)
-        }
-    }
-
     fn to_skia(image: Image, cache: &ImageCache, size: f32) -> ItemImage {
         let mut surface = skia_safe::surfaces::raster_n32_premul((1, 1)).unwrap();
         as_skia_image(
@@ -239,10 +226,8 @@ mod tests {
 
     #[test]
     fn keyed_images_share_skia_image() {
-        let context = i_slint_core::SlintContext::new(Box::new(NoWindows));
         let load = || {
             load_image_from_embedded_data(
-                &context,
                 Slice::from_slice(RED_PNG),
                 Slice::from_slice(b"png"),
                 None,

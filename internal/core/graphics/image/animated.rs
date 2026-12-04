@@ -48,14 +48,6 @@ impl AnimatedImage {
     pub fn size(&self) -> IntSize {
         self.first_frame.size()
     }
-
-    #[cfg(all(
-        feature = "image-decoders",
-        any(not(target_arch = "wasm32"), target_os = "emscripten")
-    ))]
-    pub(crate) fn weight_in_bytes(&self) -> usize {
-        super::cache::buffer_weight(&self.first_frame) + self.source.heap_size()
-    }
 }
 
 #[cfg(all(feature = "image-decoders", any(not(target_arch = "wasm32"), target_os = "emscripten")))]
@@ -81,15 +73,6 @@ mod decoding {
         data: EncodedData,
         format: Format,
         plays: Option<NonZeroU32>,
-    }
-
-    impl Source {
-        pub(super) fn heap_size(&self) -> usize {
-            match &self.data {
-                EncodedData::Static(_) => 0,
-                EncodedData::Shared(data) => data.len(),
-            }
-        }
     }
 
     impl AnimatedImage {

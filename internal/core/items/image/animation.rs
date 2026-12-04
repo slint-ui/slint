@@ -24,7 +24,7 @@ pub(super) struct ImageAnimation {
 
 /// Positions are durations of playback since the start of the first play.
 struct State {
-    image: Rc<AnimatedImage>,
+    image: AnimatedImage,
     decoder: Option<FrameDecoder<'static>>,
     frame: Image,
     /// The last frame `seek` skipped, shown if the animation ends on it.
@@ -35,7 +35,7 @@ struct State {
 }
 
 impl State {
-    fn new(image: Rc<AnimatedImage>) -> Self {
+    fn new(image: AnimatedImage) -> Self {
         let mut state = Self {
             frame: image.first_frame(),
             image,
@@ -110,7 +110,7 @@ impl State {
 }
 
 impl ImageAnimation {
-    pub(super) fn new(image: Rc<AnimatedImage>) -> Pin<Rc<Self>> {
+    pub(super) fn new(image: AnimatedImage) -> Pin<Rc<Self>> {
         Rc::pin(Self {
             redraw: Property::new(()),
             start: now(),
@@ -169,12 +169,12 @@ mod tests {
     use crate::graphics::SharedImageBuffer;
     use crate::properties::PropertyTracker;
 
-    fn animated(data: &[u8]) -> Rc<AnimatedImage> {
+    fn animated(data: &[u8]) -> AnimatedImage {
         let image = Image::load_from_data(data, Some("png")).unwrap();
         let crate::graphics::ImageInner::Encoded(encoded) = image.0 else {
             panic!("expected an animation")
         };
-        encoded.animation(None).unwrap()
+        encoded.animation().unwrap()
     }
 
     fn state(data: &[u8]) -> State {

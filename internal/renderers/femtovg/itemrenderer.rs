@@ -1498,7 +1498,6 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
         item: Pin<&dyn RenderImage>,
         size: LogicalSize,
     ) {
-        let context = i_slint_core::window::WindowInner::from_pub(self.window).context();
         if size.width <= 0. || size.height <= 0. {
             return;
         }
@@ -1506,10 +1505,10 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
         let transform_scale = self.current_transform_scale();
         let scale_factor = self.scale_factor;
 
-        let image = item.source(context);
+        let image = item.source();
         let cached_image = loop {
             let image_cache_entry = self.graphics_cache.get_or_update_cache_entry(item_rc, || {
-                let image = item.source(context);
+                let image = item.source();
                 let image_inner: &ImageInner = (&image).into();
                 let tiling = item.tiling();
 

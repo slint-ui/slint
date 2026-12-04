@@ -704,8 +704,6 @@ pub struct WindowInner {
     cursor_image_overlay: RefCell<Option<ImageOverlay>>,
     drag_image_overlay: RefCell<Option<ImageOverlay>>,
     has_active_animations: Cell<bool>,
-    #[cfg(feature = "std")]
-    image_cache_clock: crate::graphics::cache::WindowClock,
 
     /// ItemRC that currently have the focus (possibly an instance of TextInput)
     pub focus_item: RefCell<crate::item_tree::ItemWeak>,
@@ -811,8 +809,6 @@ impl WindowInner {
             cursor_image_overlay: Default::default(),
             drag_image_overlay: Default::default(),
             has_active_animations: Default::default(),
-            #[cfg(feature = "std")]
-            image_cache_clock: Default::default(),
             pinned_fields: Box::pin(WindowPinnedFields {
                 redraw_tracker,
                 window_properties_tracker,
@@ -2193,13 +2189,8 @@ impl WindowInner {
                 })
             });
         self.has_active_animations.set(has_active_animations);
-        #[cfg(feature = "std")]
-        if let Some(context) = self.try_context() {
-            context
-                .0
-                .loaded_images
-                .trim_after_drawing(self.window_adapter().size(), &self.image_cache_clock);
-        }
+        #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std"))]
+        crate::graphics::cache::trim_html_images_after_drawing(self.window_adapter().size());
         Some(result)
     }
 

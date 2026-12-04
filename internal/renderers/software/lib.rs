@@ -3126,17 +3126,16 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         size: LogicalSize,
         _: &CachedRenderingData,
     ) {
-        let context = self.window.context();
         let geom = LogicalRect::from(size);
         if self.should_draw(&geom) {
-            let source = image.source(context);
+            let source = image.source();
 
             let image_inner: &ImageInner = (&source).into();
             let decoded = cfg_select! {
                 feature = "std" => self
                     .item_image_cache
                     .get_or_update_cache_entry(_self_rc, || {
-                        let source = image.source(context);
+                        let source = image.source();
                         let source: &ImageInner = (&source).into();
                         ItemImage {
                             pixels: decoded_pixels(self.image_cache, source),

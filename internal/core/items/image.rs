@@ -157,8 +157,8 @@ impl RenderImage for ImageItem {
         LogicalSize::from_lengths(self.width(), self.height())
     }
 
-    fn source(self: Pin<&Self>, context: &crate::SlintContext) -> crate::graphics::Image {
-        current_frame(&self.animation, self.source(), context)
+    fn source(self: Pin<&Self>) -> crate::graphics::Image {
+        current_frame(&self.animation, self.source())
     }
 
     fn source_clip(self: Pin<&Self>) -> Option<crate::graphics::IntRect> {
@@ -329,8 +329,8 @@ impl RenderImage for ClippedImage {
         LogicalSize::from_lengths(self.width(), self.height())
     }
 
-    fn source(self: Pin<&Self>, context: &crate::SlintContext) -> crate::graphics::Image {
-        current_frame(&self.animation, self.source(), context)
+    fn source(self: Pin<&Self>) -> crate::graphics::Image {
+        current_frame(&self.animation, self.source())
     }
 
     fn source_clip(self: Pin<&Self>) -> Option<crate::graphics::IntRect> {
@@ -370,7 +370,8 @@ impl ItemConsts for ClippedImage {
     > = ClippedImage::FIELD_OFFSETS.cached_rendering_data().as_unpinned_projection();
 }
 
-/// The animation that plays, with the source it was decoded from.
+/// The animation that plays, with the source it was read from.
+/// There's no animation if reading it failed, so that it isn't read again for every frame.
 #[derive(Default)]
 struct ImageAnimationSlot(
     #[cfg(all(
@@ -378,7 +379,7 @@ struct ImageAnimationSlot(
         any(not(target_arch = "wasm32"), target_os = "emscripten")
     ))]
     core::cell::RefCell<
-        Option<(crate::graphics::ImageCacheKey, Pin<Rc<animation::ImageAnimation>>)>,
+        Option<(crate::graphics::ImageCacheKey, Option<Pin<Rc<animation::ImageAnimation>>>)>,
     >,
 );
 
@@ -401,11 +402,9 @@ fn animated(
 }
 
 /// Returns the frame of `source` to show now.
-/// An animation plays from the loaded images of `context`.
 fn current_frame(
     animation: &OnceBox<ImageAnimationSlot>,
     source: crate::graphics::Image,
-    _context: &crate::SlintContext,
 ) -> crate::graphics::Image {
     #[cfg(all(
         feature = "image-decoders",
@@ -417,15 +416,12 @@ fn current_frame(
         let player = match &*slot {
             Some((playing, player)) if playing == encoded.source() => player.clone(),
             _ => {
-                let Some(animated) = encoded.animation(Some(_context)) else {
-                    *slot = None;
-                    return source;
-                };
-                let player = animation::ImageAnimation::new(animated);
+                let player = encoded.animation().map(animation::ImageAnimation::new);
                 slot.insert((encoded.source().clone(), player)).1.clone()
             }
         };
         drop(slot);
+        let Some(player) = player else { return source };
         let frame = player.frame();
         return match nine_slice_edges {
             Some(edges) => crate::graphics::Image(ImageInner::NineSlice(vtable::VRc::new(
@@ -445,5 +441,27 @@ fn stop(animation: &OnceBox<ImageAnimationSlot>) {
             any(not(target_arch = "wasm32"), target_os = "emscripten")
         ))]
         _slot.0.borrow_mut().take();
+    }
+}
+
+#[cfg(all(
+    test,
+    feature = "image-decoders",
+    any(not(target_arch = "wasm32"), target_os = "emscripten")
+))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unreadable_animation_is_read_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("animation.png");
+        let header = crate::graphics::ImageHeader { width: 8, height: 8, animated: true };
+        let source = crate::graphics::load_image_from_path(&path, Some(header)).unwrap();
+        let slot = OnceBox::default();
+        assert!(current_frame(&slot, source.clone()) == source);
+        // The file is there now, but the same source isn't read again.
+        std::fs::write(&path, include_bytes!("../graphics/image/testdata/twice.png")).unwrap();
+        assert!(current_frame(&slot, source.clone()) == source);
     }
 }

@@ -218,7 +218,6 @@ impl<'a, S: PaintScene> ItemRenderer for AnyrenderItemRenderer<'a, S> {
         size: LogicalSize,
         _cache: &CachedRenderingData,
     ) {
-        let context = i_slint_core::window::WindowInner::from_pub(self.window).context();
         if size.width <= 0. || size.height <= 0. {
             return;
         }
@@ -242,7 +241,7 @@ impl<'a, S: PaintScene> ItemRenderer for AnyrenderItemRenderer<'a, S> {
             item_rc,
             || {
                 load_image(
-                    image.source(context),
+                    image.source(),
                     &|| image.target_size(),
                     resolve_image_fit(),
                     self.scale_factor,
@@ -256,7 +255,7 @@ impl<'a, S: PaintScene> ItemRenderer for AnyrenderItemRenderer<'a, S> {
                 cached.as_ref().is_some_and(|cached| {
                     i_slint_core::graphics::svg_needs_rasterizing_again(
                         IntSize::new(cached.data.width, cached.data.height),
-                        &image.source(context),
+                        &image.source(),
                         resolve_image_fit(),
                         image.target_size(),
                         self.scale_factor,
@@ -270,7 +269,7 @@ impl<'a, S: PaintScene> ItemRenderer for AnyrenderItemRenderer<'a, S> {
             return;
         };
         let image_fit = resolve_image_fit();
-        let source = image.source(context);
+        let source = image.source();
 
         let source_size = source.size();
         if source_size.is_empty() {

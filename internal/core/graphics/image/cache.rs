@@ -7,14 +7,10 @@ Caches of what's loaded, parsed, or decoded from images.
 [`Image`](super::Image) values only say where their encoded data is.
 An [`ImageCache`] keeps what's made from that data, by key.
 Each kind of renderer keeps what it draws in a [`RendererImageCache`], shared by its windows.
-A [`SlintContext`](crate::SlintContext) keeps what loading makes, in its `LoadedImages`.
+On the web, the thread keeps the `<img>` elements that the browser loads images with.
 */
 
-#[cfg(any(
-    feature = "svg",
-    feature = "image-decoders",
-    all(target_arch = "wasm32", not(target_os = "emscripten"))
-))]
+#[cfg(any(feature = "svg", all(target_arch = "wasm32", not(target_os = "emscripten"))))]
 use super::ImageCacheKey;
 use super::SharedImageBuffer;
 use crate::api::PhysicalSize;
@@ -233,22 +229,6 @@ impl<K: Hash + Eq, V> ImageCache<K, V> {
         data
     }
 
-    /// Like [`Self::get_or_create`] on `cache`. Without a cache, the entry is made and not kept.
-    #[cfg(any(
-        feature = "image-decoders",
-        all(target_arch = "wasm32", not(target_os = "emscripten"))
-    ))]
-    pub(super) fn get_or_create_in(
-        cache: Option<&Self>,
-        key: K,
-        create: impl FnOnce() -> Option<(V, usize)>,
-    ) -> Option<Rc<V>> {
-        match cache {
-            Some(cache) => cache.get_or_create(key, create),
-            None => create().map(|(data, _)| Rc::new(data)),
-        }
-    }
-
     /// Drops the least recently used entries that nothing holds, beyond `budget`.
     /// It runs after a window of `window_size` is drawn, since that's when renderers release
     /// images. The largest window sets the budget.
@@ -394,45 +374,38 @@ impl<K: Hash + Eq, V> RendererImageCache<K, V> {
     }
 }
 
-/// What loading makes from images, kept by a [`SlintContext`](crate::SlintContext) for the
-/// components that it runs, within one budget.
+#[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
 #[derive(Default)]
-pub(crate) struct LoadedImages {
-    /// The image at each source, so that loading it again doesn't read it again.
-    #[cfg(feature = "image-decoders")]
-    pub(super) images: ImageCache<ImageCacheKey, super::EncodedImage>,
-    /// The animations that `Image` items play.
-    #[cfg(all(
-        feature = "image-decoders",
-        any(not(target_arch = "wasm32"), target_os = "emscripten")
-    ))]
-    pub(super) animations: ImageCache<ImageCacheKey, super::AnimatedImage>,
-    /// The images that the browser loads.
-    #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-    pub(super) html_images: ImageCache<ImageCacheKey, super::HTMLImage>,
+struct HtmlImages {
+    images: ImageCache<ImageCacheKey, super::HTMLImage>,
     budget: RefCell<UnusedBudget>,
+    clock: WindowClock,
 }
 
-impl LoadedImages {
-    /// See [`ImageCache::trim_after_drawing`].
-    pub(crate) fn trim_after_drawing(&self, window_size: PhysicalSize, clock: &WindowClock) {
-        trim(
-            &[
-                #[cfg(feature = "image-decoders")]
-                &self.images,
-                #[cfg(all(
-                    feature = "image-decoders",
-                    any(not(target_arch = "wasm32"), target_os = "emscripten")
-                ))]
-                &self.animations,
-                #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-                &self.html_images,
-            ],
-            &mut self.budget.borrow_mut(),
-            window_size,
-            clock,
-        );
-    }
+#[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+crate::thread_local!(
+    /// The `<img>` elements by what they load.
+    /// Loads of one source share an element, which loads asynchronously and becomes one texture.
+    static HTML_IMAGES: HtmlImages = Default::default()
+);
+
+/// Returns the `<img>` element that loads `key`, or makes it with `create`,
+/// which returns it with its size in bytes.
+#[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+pub(super) fn html_image(
+    key: ImageCacheKey,
+    create: impl FnOnce() -> Option<(super::HTMLImage, usize)>,
+) -> Option<Rc<super::HTMLImage>> {
+    HTML_IMAGES.with(|html| html.images.get_or_create(key, create))
+}
+
+/// Drops the least recently used `<img>` elements that nothing holds, beyond a budget,
+/// after a window of `window_size` is drawn.
+#[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+pub(crate) fn trim_html_images_after_drawing(window_size: PhysicalSize) {
+    HTML_IMAGES.with(|html| {
+        html.images.trim_after_drawing(&mut html.budget.borrow_mut(), window_size, &html.clock)
+    });
 }
 
 /// Returns the size of the pixels of `buffer` in bytes.
@@ -578,28 +551,6 @@ mod tests {
         // The document was used before the image.
         assert!(cache.svg_cache.0.0.borrow().entries.is_empty());
         assert!(is_cached(&cache.images, 1));
-    }
-
-    #[cfg(feature = "image-decoders")]
-    #[test]
-    fn a_context_shares_what_loading_makes() {
-        use crate::graphics::{ImageInner, load_image_from_path};
-        let context =
-            crate::SlintContext::new(alloc::boxed::Box::new(crate::testing::NoWindowPlatform));
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("graphics/image/testdata/twice.png");
-        let load = |context| load_image_from_path(context, &path, None).unwrap();
-        let (first, second) = (load(Some(&context)), load(Some(&context)));
-        assert_eq!(first, second);
-        assert_eq!(context.0.loaded_images.images.0.borrow().entries.len(), 1);
-
-        let ImageInner::Encoded(encoded) = &first.0 else { unreachable!() };
-        let animation = encoded.animation(Some(&context)).unwrap();
-        assert!(Rc::ptr_eq(&animation, &encoded.animation(Some(&context)).unwrap()));
-        // Without a context, nothing is shared.
-        assert!(!Rc::ptr_eq(&animation, &encoded.animation(None).unwrap()));
-        load(None);
-        assert_eq!(context.0.loaded_images.images.0.borrow().entries.len(), 1);
     }
 
     #[cfg(feature = "image-decoders")]

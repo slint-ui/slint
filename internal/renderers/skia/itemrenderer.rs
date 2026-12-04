@@ -452,7 +452,6 @@ impl<'a> SkiaItemRenderer<'a> {
         item: Pin<&dyn RenderImage>,
         dest_rect: PhysicalRect,
     ) {
-        let context = WindowInner::from_pub(self.window).context();
         let tiling = item.tiling();
         let image_fit =
             || if tiling != Default::default() { ImageFit::Preserve } else { item.image_fit() };
@@ -462,7 +461,7 @@ impl<'a> SkiaItemRenderer<'a> {
         let skia_image = self.image_cache.get_or_update_cache_entry_unless(
             item_rc,
             || {
-                let image = item.source(context);
+                let image = item.source();
                 super::cached_image::as_skia_image(
                     image,
                     &|| item.target_size(),
@@ -491,7 +490,7 @@ impl<'a> SkiaItemRenderer<'a> {
                             cached.image.width() as _,
                             cached.image.height() as _,
                         ),
-                        &item.source(context),
+                        &item.source(),
                         image_fit(),
                         item.target_size(),
                         scale_factor,
@@ -501,7 +500,7 @@ impl<'a> SkiaItemRenderer<'a> {
                 })
             },
         );
-        let source = item.source(context);
+        let source = item.source();
 
         let Some(ItemImage { image: skia_image, .. }) = skia_image else { return };
         let source_size = source.size();
