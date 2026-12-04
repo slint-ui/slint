@@ -451,8 +451,7 @@ impl raw_window_handle_06::HasDisplayHandle for WindowHandle {
 pub enum WindowModality<'a> {
     /// The window is modal to the application.
     /// The user will be unable to interact with the application while the window is open.
-    /// The optional window  can be used to specify the parent otherwise it might happen
-    /// that the window appears behind the parent
+    /// Pass a parent window to keep the modal window above it.
     Application(Option<&'a Window>),
     /// The window is modal to the specified parent window.
     /// The user will be unable to interact with the parent window while the window is open.
@@ -692,6 +691,11 @@ impl Window {
                 | WindowEvent::PointerExited => (),
                 WindowEvent::Internal(event) => match **event {
                     InternalEvent::Mouse(BackendMouseEvent::Exit) => (),
+                    InternalEvent::Mouse(BackendMouseEvent::Pressed { .. })
+                    | InternalEvent::Touch { phase: TouchPhase::Started, .. } => {
+                        self.0.close_popups_on_blocked_press();
+                        return Ok(WindowEventDispatchResult::Accepted);
+                    }
                     InternalEvent::Key(_)
                     | InternalEvent::Touch { .. }
                     | InternalEvent::Mouse(_) => {
@@ -699,11 +703,14 @@ impl Window {
                         return Ok(WindowEventDispatchResult::Accepted);
                     }
                 },
+                WindowEvent::PointerPressed { .. } => {
+                    self.0.close_popups_on_blocked_press();
+                    return Ok(WindowEventDispatchResult::Accepted);
+                }
                 WindowEvent::KeyPressRepeated { .. }
                 | WindowEvent::KeyPressed { .. }
                 | WindowEvent::KeyReleased { .. }
                 | WindowEvent::PointerMoved { .. }
-                | WindowEvent::PointerPressed { .. }
                 | WindowEvent::PointerReleased { .. }
                 | WindowEvent::PointerScrolled { .. } => {
                     // Accept so it will not be propagated to something else
@@ -1216,9 +1223,10 @@ pub trait DialogHandle: ComponentHandle {
     /// or with the parent window, until the user closes it.
     /// It doesn't need a taskbar entry, since it's shown on top of the other windows of the application.
     ///
-    /// Returns [`PlatformError::Unsupported`] if the platform doesn't support modal windows,
-    /// or if the dialog is already shown.
-    /// Call [`ComponentHandle::show()`] to show it as a normal window instead.
+    /// If the platform doesn't support modal windows, Slint shows the dialog as a normal window
+    /// and blocks input to the other windows itself.
+    ///
+    /// Returns [`PlatformError::Unsupported`] if the dialog is already shown.
     fn show_modal(&self, modality: WindowModality) -> Result<(), PlatformError>;
 }
 

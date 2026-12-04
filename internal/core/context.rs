@@ -16,7 +16,6 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 use core::cell::RefCell;
 use pin_weak::rc::PinWeak;
-use std::println;
 
 /// Type alias for the closure type installed via [`set_window_event_hook`].
 /// Exposed so callers (notably tests) can save and restore a previously-installed hook.
@@ -54,13 +53,6 @@ impl Modality {
         }
     }
 
-    pub fn strong_count(&self) -> usize {
-        match self {
-            Modality::Window(wa) => wa.strong_count(),
-            Modality::Application(wa) => wa.strong_count(),
-        }
-    }
-
     pub fn from(modality: WindowModality, adapter: &WindowAdapterRc) -> Self {
         match modality {
             WindowModality::Window(_) => Self::Window(Rc::downgrade(adapter)),
@@ -95,7 +87,8 @@ pub(crate) struct PlatformContext {
         RefCell<Option<Box<dyn FnMut(&Rc<dyn crate::platform::WindowAdapter>)>>>,
     pub(crate) window_event_hook: RefCell<Option<WindowEventHook>>,
 
-    /// Windows shown with `WindowModality::Application`, in the order they were shown.
+    /// Windows shown with [`WindowInner::show_modal`](crate::window::WindowInner::show_modal),
+    /// in the order they were shown.
     modal_windows: RefCell<Vec<Modality>>,
     /// The window that received the last pointer or touch event, until the pointer leaves it.
     pointer_window: RefCell<Option<alloc::rc::Weak<dyn WindowAdapter>>>,
@@ -133,28 +126,25 @@ impl PlatformContext {
     }
 
     pub(crate) fn push_modal_window(&self, modal: Modality) {
-        println!("Push modal window: {modal:?}");
         self.modal_windows.borrow_mut().push(modal);
     }
 
     pub(crate) fn remove_modal_window(&self, window: &Rc<dyn WindowAdapter>) {
         let window = Rc::downgrade(window);
         self.modal_windows.borrow_mut().retain(|w| {
-            let res =
-                w.strong_count() > 0 && !alloc::rc::Weak::ptr_eq(&w.window_adapter(), &window);
-            if !res {
-                println!("Remove modal window: {w:?}");
-            }
-            res
+            w.window_adapter().strong_count() > 0
+                && !alloc::rc::Weak::ptr_eq(w.window_adapter(), &window)
         });
     }
 
-    /// The most recently shown application-modal window that still exists.
-    pub(crate) fn topmost_modal_window(&self) -> Option<Modality> {
-        self.modal_windows.borrow().iter().rev().find_map(|w| {
-            w.window_adapter().upgrade()?;
-            Some(w.clone())
-        })
+    /// The modal windows that still exist, in the order they were shown.
+    pub(crate) fn modal_windows(&self) -> Vec<Modality> {
+        self.modal_windows
+            .borrow()
+            .iter()
+            .filter(|w| w.window_adapter().strong_count() > 0)
+            .cloned()
+            .collect()
     }
 
     pub(crate) fn pointer_window(&self) -> Option<Rc<dyn WindowAdapter>> {

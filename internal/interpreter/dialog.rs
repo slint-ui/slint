@@ -57,17 +57,13 @@ pub(crate) fn show_dialog(ctx: &mut EvalContext, arguments: &[Expression]) -> Va
     // While shown, the window keeps the dialog instance alive.
     let dialog_window = WindowInner::from_pub(dialog_window_adapter.window());
     let parent = parent_window_adapter.window();
-    let shown_modal = modality.is_some_and(|modality| {
-        let modality = match modality {
-            DialogModality::ApplicationModal => WindowModality::Application(Some(parent)),
-            _ => WindowModality::Window(parent),
-        };
-        dialog_window.show_modal(modality).is_ok()
-    });
-    // Not every backend supports modal windows: still show the dialog then.
-    if !shown_modal {
-        let _ = dialog_window.show();
-    }
+    let _ = match modality {
+        Some(DialogModality::ApplicationModal) => {
+            dialog_window.show_modal(WindowModality::Application(Some(parent)))
+        }
+        Some(_) => dialog_window.show_modal(WindowModality::Window(parent)),
+        None => dialog_window.show(),
+    };
     Value::Void
 }
 

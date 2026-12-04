@@ -5072,10 +5072,7 @@ fn compile_builtin_function_call(
                             sp::DialogModality::ApplicationModal => slint::WindowModality::Application(Some(parent_window_adapter.window())),
                             _ => slint::WindowModality::Window(parent_window_adapter.window()),
                         };
-                        // Not every backend supports modal windows: still show the dialog then.
-                        if dialog_window.show_modal(modality).is_err() {
-                            let _ = dialog_window.show();
-                        }
+                        let _ = dialog_window.show_modal(modality);
                     }
                 }
                 None => quote!(let _ = dialog_window.show();),

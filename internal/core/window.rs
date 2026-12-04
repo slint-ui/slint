@@ -35,7 +35,6 @@ use core::cell::{Cell, RefCell};
 use core::num::NonZeroU32;
 use core::pin::Pin;
 use euclid::num::Zero;
-use std::println;
 use vtable::{VRc, VRcMapped};
 
 pub mod popup;
@@ -355,6 +354,8 @@ pub trait WindowAdapterInternal: core::any::Any {
     /// Re-implement this to provide an implementation of [`crate::api::DialogHandle::show_modal`].
     ///
     /// Note that [`WindowAdapter::set_visible()`] is not called but this function should also make the window visible.
+    /// Return [`PlatformError::Unsupported`] if the windowing system can't show modal windows:
+    /// Slint then shows the window with [`WindowAdapter::set_visible()`] and blocks input to the other windows itself.
     fn show_modal(&self, _: crate::api::WindowModality<'_>) -> Result<(), PlatformError> {
         Err(PlatformError::Unsupported)
     }
@@ -881,33 +882,38 @@ impl WindowInner {
             .any(|child| Rc::ptr_eq(&child, child_wa) || child.window().0.is_parent_of(child_wa))
     }
 
-    /// Returns whether an application-modal window that isn't this window or one of its ancestors
-    /// is shown, so this window must not receive input.
-    pub fn is_blocked_by_modal_window(&self) -> bool {
-        let res = (|| {
-            let Some(modal) =
-                self.try_context().and_then(|ctx| ctx.platform_context().topmost_modal_window())
-            else {
-                return false;
-            };
-            let this = self.window_adapter();
-            match modal {
-                crate::context::Modality::Application(modal) => {
-                    let Some(modal) = modal.upgrade() else { return false };
-                    // All windows except the application modal window and its children are blocked
-                    !(Rc::ptr_eq(&this, &modal) || modal.window().0.is_parent_of(&this))
-                }
-                crate::context::Modality::Window(modal) => {
-                    // Only the recursive parents of the modal are blocked
-                    let Some(modal) = modal.upgrade() else { return false };
-                    return self.is_parent_of(&modal);
-                }
-            }
-        })();
-        if res {
-            println!("Is blocked by modal window: {res}");
+    /// Closes the popups that a press in this window would close,
+    /// for a press that a modal window keeps from reaching this window.
+    pub(crate) fn close_popups_on_blocked_press(&self) {
+        let mut to_close = Vec::new();
+        collect_popups_to_close(&self.window_adapter(), true, &mut to_close);
+        for (window_adapter, popup_id) in to_close {
+            WindowInner::from_pub(window_adapter.window()).close_popup(popup_id);
         }
-        res
+    }
+
+    /// Returns whether a modal window blocks input to this window.
+    ///
+    /// A window-modal window blocks its ancestors.
+    /// The last application-modal window shown blocks every window except itself and its descendants.
+    pub fn is_blocked_by_modal_window(&self) -> bool {
+        let Some(ctx) = self.try_context() else { return false };
+        let modal_windows = ctx.platform_context().modal_windows();
+        let this = self.window_adapter();
+        let blocked_by_window_modal = modal_windows.iter().any(|modal| match modal {
+            Modality::Window(modal) => {
+                modal.upgrade().is_some_and(|modal| self.is_parent_of(&modal))
+            }
+            Modality::Application(_) => false,
+        });
+        let topmost_application_modal = modal_windows.iter().rev().find_map(|modal| match modal {
+            Modality::Application(modal) => modal.upgrade(),
+            Modality::Window(_) => None,
+        });
+        blocked_by_window_modal
+            || topmost_application_modal.is_some_and(|modal| {
+                !(Rc::ptr_eq(&this, &modal) || modal.window().0.is_parent_of(&this))
+            })
     }
 
     /// Associates this window with the specified component. Further event handling and rendering, etc. will be
@@ -2329,33 +2335,35 @@ impl WindowInner {
 
     /// Shows the window as a modal window, see [`crate::api::DialogHandle::show_modal`].
     pub fn show_modal(&self, modality: crate::api::WindowModality) -> Result<(), PlatformError> {
-        println!("Show modal");
         // Platforms decide modality when the window is mapped.
         if self.is_visible() {
             return Err(PlatformError::Unsupported);
         }
         let adapter = self.window_adapter();
-        let internal = adapter.internal(crate::InternalToken).ok_or(PlatformError::Unsupported)?;
-
-        match &modality {
-            crate::api::WindowModality::Application(Some(parent))
-            | crate::api::WindowModality::Window(parent) => {
-                self.set_parent(Some(&WindowInner::from_pub(parent).window_adapter()));
-            }
-            _ => (),
+        let shown_natively = self.show_with(|| {
+            adapter
+                .internal(crate::InternalToken)
+                .ok_or(PlatformError::Unsupported)?
+                .show_modal(modality.clone())
+        });
+        match shown_natively {
+            Err(PlatformError::Unsupported) => self.show()?,
+            result => result?,
         }
-        let result = self.show_with(|| internal.show_modal(modality.clone()));
 
-        let modality = Modality::from(modality, &adapter);
+        if let crate::api::WindowModality::Application(Some(parent))
+        | crate::api::WindowModality::Window(parent) = &modality
+        {
+            self.set_parent(Some(&WindowInner::from_pub(parent).window_adapter()));
+        }
         let platform_context = self.context().platform_context();
-        platform_context.push_modal_window(modality);
+        platform_context.push_modal_window(Modality::from(modality, &adapter));
         if let Some(pointer_window) = platform_context.pointer_window()
             && pointer_window.window().0.is_blocked_by_modal_window()
         {
             pointer_window.window().dispatch_event(crate::platform::WindowEvent::PointerExited);
         }
-
-        result
+        Ok(())
     }
 
     /// Registers the window with the windowing system, in order to render the component's items and react

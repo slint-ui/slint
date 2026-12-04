@@ -5599,10 +5599,9 @@ fn compile_builtin_function_call(
             let (modality, show) = match modality {
                 Some(modality) => (
                     format!("auto modality = {};", compile_expression(modality, ctx)),
-                    // Not every backend supports modal windows: still show the dialog then.
                     "auto &parent_window = compo->globals->window().window_handle(); \
                      bool application_modal = modality == ::slint::cbindgen_private::DialogModality::ApplicationModal; \
-                     if (!dialog_window.show_modal(&parent_window, application_modal)) { dialog_window.show(); }",
+                     dialog_window.show_modal(&parent_window, application_modal);",
                 ),
                 None => (String::new(), "dialog_window.show();"),
             };
