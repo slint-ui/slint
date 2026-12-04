@@ -10,21 +10,23 @@ use i_slint_editor_preview::console::{Console, DebugLocation};
 use i_slint_editor_preview::springboard::DebuggerEvent;
 use i_slint_live_preview::protocol::PreviewToDebuggerNotification;
 use lsp_types::Url;
-use slint::{ComponentHandle, Model, ModelNotify, ModelTracker, SharedString};
+use slint::{
+    ComponentHandle, FilterModel, MapModel, Model, ModelNotify, ModelRc, ModelTracker, SharedString,
+};
 
 use crate::preview::ui::{
     DebuggerConsoleApi, DebuggerConsoleRow, DebuggerUi, Diagnostic, DiagnosticLevel, diagnostics,
 };
 
+type ShownRows = FilterModel<Rc<ConsoleRows>, Box<dyn Fn(&Row) -> bool>>;
+
 /// Shows a [`Console`] in the debugger window, filtered by text and level.
 /// It collects the output while the window is hidden.
 pub struct ConsolePane {
     console: Console,
-    diagnostics: Vec<Rc<Entry>>,
-    /// One entry for each of the console's `debug()` messages.
-    log: VecDeque<Rc<Entry>>,
-    filter: Filter,
     rows: Rc<ConsoleRows>,
+    filter: Rc<RefCell<Filter>>,
+    shown: Rc<ShownRows>,
     selection_anchor: Option<usize>,
     /// Locations are shown relative to this directory.
     project_root: fn() -> Option<PathBuf>,
@@ -32,12 +34,20 @@ pub struct ConsolePane {
 
 impl ConsolePane {
     pub fn new(project_root: fn() -> Option<PathBuf>) -> Self {
+        let rows = Rc::new(ConsoleRows::default());
+        let filter = Rc::new(RefCell::new(Filter::default()));
+        let shown = {
+            let filter = filter.clone();
+            Rc::new(FilterModel::new(
+                rows.clone(),
+                Box::new(move |row: &Row| filter.borrow().matches(&row.entry)) as Box<_>,
+            ))
+        };
         Self {
             console: Console::default(),
-            diagnostics: Vec::new(),
-            log: VecDeque::new(),
-            filter: Filter::default(),
-            rows: Default::default(),
+            rows,
+            filter,
+            shown,
             selection_anchor: None,
             project_root,
         }
@@ -60,50 +70,43 @@ impl ConsolePane {
 
     fn reloaded(&mut self) {
         let cleared = self.console.reloaded();
-        self.diagnostics.clear();
+        self.selection_anchor = None;
         self.rows.set_diagnostics(Vec::new());
         if cleared {
-            self.log.clear();
-            self.rows.set_log(VecDeque::new());
+            self.rows.clear_log();
         }
     }
 
     fn set_diagnostics(&mut self, uri: Url, diagnostics: Vec<lsp_types::Diagnostic>) {
         self.console.set_diagnostics(uri, diagnostics);
         let project_root = (self.project_root)();
-        self.diagnostics = self
+        let rows = self
             .console
             .diagnostics()
             .iter()
             .flat_map(|(url, diagnostics)| {
                 let project_root = project_root.as_deref();
                 diagnostics.iter().map(move |diagnostic| {
-                    Rc::new(Entry::diagnostic(url, diagnostic, project_root))
+                    Row::new(Entry::diagnostic(url, diagnostic, project_root))
                 })
             })
             .collect();
         self.selection_anchor = None;
-        self.rows.set_diagnostics(self.filter.shown(&self.diagnostics).collect());
+        self.rows.set_diagnostics(rows);
     }
 
     fn push_debug_message(&mut self, location: Option<(PathBuf, usize, usize)>, message: String) {
         let dropped = self.console.push_debug_message(location, message);
-        let shown_dropped =
-            self.log.drain(..dropped).filter(|entry| self.filter.matches(entry)).count();
-        if shown_dropped > 0 {
+        if dropped > 0 {
             self.selection_anchor = None;
-            self.rows.drop_log_front(shown_dropped);
+            self.rows.drop_log_front(dropped);
         }
         let Some(newest) = self.console.debug_messages().back() else { return };
-        let entry = Rc::new(Entry::debug_message(
+        self.rows.push_log(Row::new(Entry::debug_message(
             newest.location.as_ref(),
             &newest.message,
             (self.project_root)().as_deref(),
-        ));
-        if self.filter.matches(&entry) {
-            self.rows.push_log(ShownRow::new(entry.clone()));
-        }
-        self.log.push_back(entry);
+        )));
     }
 
     fn set_auto_clear(&mut self, auto_clear: bool) {
@@ -111,31 +114,36 @@ impl ConsolePane {
     }
 
     fn set_filter(&mut self, filter: Filter) {
-        self.filter = filter;
-        self.update_rows();
+        *self.filter.borrow_mut() = filter;
+        self.shown.reset();
     }
 
     fn clear(&mut self) {
         self.console.clear_debug_messages();
-        self.log.clear();
         self.selection_anchor = None;
-        self.rows.set_log(VecDeque::new());
+        self.rows.clear_log();
     }
 
+    /// `row` is a shown row.
     /// `toggle` adds or removes the row from the selection,
-    /// and `extend` selects the rows from the last clicked one.
+    /// and `extend` selects the shown rows from the last clicked one.
     /// With both, the range is added to the selection.
     fn row_clicked(&mut self, row: usize, toggle: bool, extend: bool) {
-        if row >= self.rows.row_count() {
+        if row >= self.shown.row_count() {
             return;
         }
+        let row = self.shown.unfiltered_row(row);
         match self.selection_anchor.filter(|_| extend) {
             Some(anchor) => {
                 let range = anchor.min(row)..=anchor.max(row);
-                self.rows.select(|index, selected| (toggle && selected) || range.contains(&index));
+                let filter = self.filter.borrow();
+                self.rows.select(|index, shown| {
+                    (toggle && shown.selected)
+                        || (range.contains(&index) && filter.matches(&shown.entry))
+                });
             }
             None if toggle => {
-                self.rows.select(|index, selected| selected != (index == row));
+                self.rows.select(|index, shown| shown.selected != (index == row));
                 self.selection_anchor = Some(row);
             }
             None => {
@@ -145,24 +153,26 @@ impl ConsolePane {
         }
     }
 
+    /// Only the shown rows are copied, even if hidden rows are still selected.
     fn selection_text(&self) -> String {
         let project_root = (self.project_root)();
-        self.rows
+        self.shown
             .iter()
             .filter(|row| row.selected)
-            .map(|row| diagnostics::format_diagnostic(&row.entry, project_root.as_deref()))
+            .map(|row| {
+                diagnostics::format_diagnostic(&row.entry.diagnostic, project_root.as_deref())
+            })
             .collect::<Vec<_>>()
             .join("\n")
     }
 
+    /// The source of the shown `row`.
     fn source(&self, row: usize) -> Option<(Url, lsp_types::Position)> {
-        self.rows.entry(row)?.source.clone()
+        self.shown.row_data(row)?.entry.source.clone()
     }
 
-    fn update_rows(&mut self) {
-        self.selection_anchor = None;
-        self.rows.set_diagnostics(self.filter.shown(&self.diagnostics).collect());
-        self.rows.set_log(self.filter.shown(&self.log).collect());
+    fn view(&self) -> ModelRc<DebuggerConsoleRow> {
+        ModelRc::new(MapModel::new(self.shown.clone(), |row: Row| row.to_ui()))
     }
 }
 
@@ -171,7 +181,7 @@ pub fn attach(pane: &Rc<RefCell<ConsolePane>>, ui: &DebuggerUi) {
     let api = ui.global::<DebuggerConsoleApi>();
     {
         let pane = pane.borrow();
-        api.set_rows(pane.rows.clone().into());
+        api.set_rows(pane.view());
         api.set_auto_clear(pane.console.auto_clear());
     }
 
@@ -342,79 +352,68 @@ impl Filter {
         };
         level && entry.lowercase_message_and_location.contains(&self.lowercase_text)
     }
-
-    fn shown<'a>(
-        &'a self,
-        entries: impl IntoIterator<Item = &'a Rc<Entry>, IntoIter: 'a>,
-    ) -> impl Iterator<Item = ShownRow> + 'a {
-        entries
-            .into_iter()
-            .filter(|entry| self.matches(entry))
-            .map(|entry| ShownRow::new(entry.clone()))
-    }
 }
 
-struct ShownRow {
+/// A row of the console, before filtering.
+#[derive(Clone)]
+struct Row {
     entry: Rc<Entry>,
     selected: bool,
 }
 
-impl ShownRow {
-    fn new(entry: Rc<Entry>) -> Self {
-        Self { entry, selected: false }
+impl Row {
+    fn new(entry: Entry) -> Self {
+        Self { entry: Rc::new(entry), selected: false }
+    }
+
+    fn to_ui(&self) -> DebuggerConsoleRow {
+        DebuggerConsoleRow {
+            entry: self.entry.diagnostic.clone(),
+            location: self.entry.location.clone(),
+            can_open: self.entry.source.is_some(),
+            selected: self.selected,
+        }
     }
 }
 
-/// The rows that pass the filter: the diagnostics, then the `debug()` output.
+/// All rows: the diagnostics, then the `debug()` output.
 #[derive(Default)]
 struct ConsoleRows {
-    diagnostics: RefCell<Vec<ShownRow>>,
-    log: RefCell<VecDeque<ShownRow>>,
+    diagnostics: RefCell<Vec<Row>>,
+    log: RefCell<VecDeque<Row>>,
     notify: ModelNotify,
 }
 
 impl ConsoleRows {
-    fn set_diagnostics(&self, rows: Vec<ShownRow>) {
+    fn set_diagnostics(&self, rows: Vec<Row>) {
         let old = self.diagnostics.replace(rows);
         self.notify.row_removed(0, old.len());
         self.notify.row_added(0, self.diagnostics.borrow().len());
     }
 
-    fn set_log(&self, rows: VecDeque<ShownRow>) {
-        let start = self.diagnostics.borrow().len();
-        let old = self.log.replace(rows);
-        self.notify.row_removed(start, old.len());
-        self.notify.row_added(start, self.log.borrow().len());
+    fn clear_log(&self) {
+        let old = std::mem::take(&mut *self.log.borrow_mut());
+        self.notify.row_removed(self.diagnostics.borrow().len(), old.len());
     }
 
-    fn push_log(&self, row: ShownRow) {
+    fn push_log(&self, row: Row) {
         self.log.borrow_mut().push_back(row);
         self.notify.row_added(self.row_count() - 1, 1);
     }
 
     fn drop_log_front(&self, count: usize) {
-        if count > 0 {
-            self.log.borrow_mut().drain(..count);
-            self.notify.row_removed(self.diagnostics.borrow().len(), count);
-        }
+        self.log.borrow_mut().drain(..count);
+        self.notify.row_removed(self.diagnostics.borrow().len(), count);
     }
 
-    fn entry(&self, row: usize) -> Option<Rc<Entry>> {
-        let diagnostics = self.diagnostics.borrow();
-        match row.checked_sub(diagnostics.len()) {
-            None => diagnostics.get(row).map(|row| row.entry.clone()),
-            Some(row) => self.log.borrow().get(row).map(|row| row.entry.clone()),
-        }
-    }
-
-    /// Selects each row for which `selected(index, currently_selected)` is true.
-    fn select(&self, selected: impl Fn(usize, bool) -> bool) {
+    /// Selects each row for which `selected(index, row)` is true.
+    fn select(&self, selected: impl Fn(usize, &Row) -> bool) {
         let mut changed = Vec::new();
         {
             let mut diagnostics = self.diagnostics.borrow_mut();
             let mut log = self.log.borrow_mut();
             for (index, row) in diagnostics.iter_mut().chain(log.iter_mut()).enumerate() {
-                let new = selected(index, row.selected);
+                let new = selected(index, row);
                 if row.selected != new {
                     row.selected = new;
                     changed.push(index);
@@ -429,7 +428,7 @@ impl ConsoleRows {
 }
 
 impl Model for ConsoleRows {
-    type Data = DebuggerConsoleRow;
+    type Data = Row;
 
     fn row_count(&self) -> usize {
         self.diagnostics.borrow().len() + self.log.borrow().len()
@@ -437,17 +436,10 @@ impl Model for ConsoleRows {
 
     fn row_data(&self, row: usize) -> Option<Self::Data> {
         let diagnostics = self.diagnostics.borrow();
-        let log = self.log.borrow();
-        let shown = match row.checked_sub(diagnostics.len()) {
-            None => diagnostics.get(row),
-            Some(row) => log.get(row),
-        }?;
-        Some(DebuggerConsoleRow {
-            entry: shown.entry.diagnostic.clone(),
-            location: shown.entry.location.clone(),
-            can_open: shown.entry.source.is_some(),
-            selected: shown.selected,
-        })
+        match row.checked_sub(diagnostics.len()) {
+            None => diagnostics.get(row).cloned(),
+            Some(row) => self.log.borrow().get(row).cloned(),
+        }
     }
 
     fn model_tracker(&self) -> &dyn ModelTracker {
@@ -489,7 +481,7 @@ mod tests {
 
     fn record(pane: &ConsolePane) -> Pin<Box<ModelChangeListenerContainer<Recorder>>> {
         let recorder = Box::pin(ModelChangeListenerContainer::<Recorder>::default());
-        pane.rows.model_tracker().attach_peer(recorder.as_ref().model_peer());
+        pane.shown.model_tracker().attach_peer(recorder.as_ref().model_peer());
         recorder
     }
 
@@ -516,12 +508,16 @@ mod tests {
         }
     }
 
+    fn rows(pane: &ConsolePane) -> Vec<DebuggerConsoleRow> {
+        pane.view().iter().collect()
+    }
+
     fn messages(pane: &ConsolePane) -> Vec<String> {
-        pane.rows.iter().map(|row| row.entry.message.to_string()).collect()
+        rows(pane).iter().map(|row| row.entry.message.to_string()).collect()
     }
 
     fn selected(pane: &ConsolePane) -> Vec<usize> {
-        pane.rows.iter().enumerate().filter(|(_, row)| row.selected).map(|(i, _)| i).collect()
+        rows(pane).iter().enumerate().filter(|(_, row)| row.selected).map(|(i, _)| i).collect()
     }
 
     fn pane() -> ConsolePane {
@@ -548,7 +544,7 @@ mod tests {
         );
         assert_eq!(messages(&pane), ["broken", "odd", "hint", "Hello", "World", "later"]);
 
-        let levels: Vec<_> = pane.rows.iter().map(|row| row.entry.level).collect();
+        let levels: Vec<_> = rows(&pane).iter().map(|row| row.entry.level).collect();
         assert_eq!(
             levels,
             [
@@ -560,7 +556,7 @@ mod tests {
                 DiagnosticLevel::Debug,
             ]
         );
-        let locations: Vec<_> = pane.rows.iter().map(|row| row.location.to_string()).collect();
+        let locations: Vec<_> = rows(&pane).iter().map(|row| row.location.to_string()).collect();
         assert_eq!(locations, ["a.slint:3:5", "a.slint:3:5", "b.slint:3:5", "a.slint:7:9", "", ""]);
     }
 
@@ -603,7 +599,7 @@ mod tests {
         pane.set_auto_clear(false);
         let recorder = record(&pane);
         pane.reloaded();
-        assert_eq!(*recorder.0.borrow(), [Change::Removed(0, 2), Change::Added(0, 0)]);
+        assert_eq!(*recorder.0.borrow(), [Change::Removed(0, 2)]);
         assert_eq!(messages(&pane), ["Hello", "World"]);
     }
 
@@ -654,7 +650,7 @@ mod tests {
             let parity = if index % 2 == 0 { "even" } else { "odd" };
             pane.push_debug_message(None, format!("{parity} {index}"));
         }
-        assert_eq!(pane.rows.row_count(), Console::MAX_DEBUG_MESSAGES / 2);
+        assert_eq!(pane.shown.row_count(), Console::MAX_DEBUG_MESSAGES / 2);
 
         pane.push_debug_message(None, "odd".into());
         pane.push_debug_message(None, "odd".into());
@@ -706,6 +702,41 @@ mod tests {
     }
 
     #[test]
+    fn the_selection_survives_a_filter_change() {
+        let mut pane = pane();
+        pane.set_filter(Filter { errors: false, ..Filter::default() });
+        assert_eq!(messages(&pane), ["odd", "Hello", "World"]);
+        pane.row_clicked(0, false, false);
+        pane.row_clicked(2, false, true);
+        assert_eq!(selected(&pane), [0, 1, 2]);
+
+        pane.set_filter(Filter::default());
+        assert_eq!(selected(&pane), [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_range_selects_only_the_shown_rows() {
+        let mut pane = pane();
+        pane.row_clicked(0, false, false);
+        pane.set_filter(Filter { warnings: false, ..Filter::default() });
+        assert_eq!(messages(&pane), ["broken", "Hello", "World"]);
+        pane.row_clicked(1, false, true);
+        assert_eq!(pane.selection_text(), "a.slint:3:5: error: broken\na.slint:7:9: debug: Hello");
+
+        pane.set_filter(Filter::default());
+        assert_eq!(selected(&pane), [0, 2]);
+    }
+
+    #[test]
+    fn hidden_selected_rows_are_not_copied() {
+        let mut pane = pane();
+        pane.row_clicked(0, false, false);
+        pane.row_clicked(3, true, false);
+        pane.set_filter(Filter { errors: false, ..Filter::default() });
+        assert_eq!(pane.selection_text(), "debug: World");
+    }
+
+    #[test]
     fn the_selection_is_copied_in_row_order() {
         let mut pane = pane();
         assert_eq!(pane.selection_text(), "");
@@ -729,7 +760,7 @@ mod tests {
         assert_eq!(pane.source(3), Some((url("a.slint"), lsp_types::Position::new(6, 8))));
         assert_eq!(pane.source(4), None);
         assert_eq!(pane.source(5), None);
-        let can_open: Vec<_> = pane.rows.iter().map(|row| row.can_open).collect();
+        let can_open: Vec<_> = rows(&pane).iter().map(|row| row.can_open).collect();
         assert_eq!(can_open, [false, true, true, true, false]);
     }
 }
