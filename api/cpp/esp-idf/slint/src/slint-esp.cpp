@@ -362,10 +362,9 @@ void EspPlatform<PixelType>::run_event_loop()
 
 #ifdef SLINT_ESP_PPA
     if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
-        ppa.emplace();
-        if (!ppa->init()) {
+        ppa = PpaFrameBuffer::create();
+        if (!ppa) {
             ESP_LOGW(TAG, "The PPA is unavailable, rasterizing without it");
-            ppa.reset();
         }
     }
 #endif
