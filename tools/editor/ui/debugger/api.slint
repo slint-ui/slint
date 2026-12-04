@@ -45,6 +45,11 @@ export global DebuggerApi {
     in property <string> selected-id;
     in property <[DebuggerProperty]> properties;
     in property <DebuggerPropertiesStatus> properties-status;
+    /// Whether the preview is in inspect mode, where a click selects an element.
+    in property <bool> inspecting;
+    /// True while a running preview shows a loaded element tree.
+    in property <bool> can-inspect;
+    callback inspect-toggled();
     callback element-clicked(row: int);
     /// `row` is -1 when the pointer leaves the rows.
     callback element-hovered(row: int);
