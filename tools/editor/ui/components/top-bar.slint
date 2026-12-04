@@ -12,7 +12,6 @@ import { PreviewDisplayControls } from "preview-display-controls.slint";
 
 export component EditorTopBar inherits Rectangle {
     private property <bool> preview-editable: Diagnostics.preview-editable;
-    // True once the preview has stayed uneditable for `busy-delay`, so quick reloads don't flicker the controls.
     private property <bool> preview-busy;
     changed preview-editable => { if root.preview-editable { root.preview-busy = false; } }
     busy-delay := Timer {
