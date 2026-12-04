@@ -16,6 +16,7 @@
 #if SOC_MIPI_DSI_SUPPORTED && ESP_IDF_VERSION_MAJOR >= 5
 #    include "esp_lcd_mipi_dsi.h"
 #endif
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 
 static const char *TAG = "slint_platform";
@@ -66,6 +67,9 @@ struct EspPlatform : public slint::platform::Platform
         rasterize_in_separate_task = config.rasterize_in_separate_task;
         raster_task_stack_size = config.raster_task_stack_size;
 #endif
+#ifdef SLINT_ESP_PPA
+        prepared_textures_max_bytes = config.prepared_textures_max_bytes;
+#endif
     }
 
     std::unique_ptr<slint::platform::WindowAdapter> create_window_adapter() override;
@@ -92,6 +96,9 @@ private:
 #ifdef SLINT_ESP_RASTERIZE_IN_SEPARATE_TASK
     bool rasterize_in_separate_task = false;
     uint32_t raster_task_stack_size = 8192;
+#endif
+#ifdef SLINT_ESP_PPA
+    uint32_t prepared_textures_max_bytes;
 #endif
     class EspWindowAdapter *m_window = nullptr;
 
@@ -124,6 +131,16 @@ std::chrono::milliseconds EspPlatform<PixelType>::duration_since_start()
     auto ticks = xTaskGetTickCount();
     return std::chrono::milliseconds(pdTICKS_TO_MS(ticks));
 }
+
+#ifdef SLINT_ESP_PPA
+// Puts the prepared images in PSRAM, where the PPA's DMA can read them.
+// The renderer frees the block with `free`, which accepts memory from heap_caps_aligned_alloc.
+static uint8_t *alloc_in_psram(uintptr_t size)
+{
+    void *memory = heap_caps_aligned_alloc(64, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return static_cast<uint8_t *>(memory ? memory : malloc(size));
+}
+#endif
 
 #if SOC_LCD_RGB_SUPPORTED && ESP_IDF_VERSION_MAJOR >= 5
 static SemaphoreHandle_t sem_vsync_end;
@@ -361,6 +378,9 @@ void EspPlatform<PixelType>::run_event_loop()
     const auto stride = physical_size().width;
 
 #ifdef SLINT_ESP_PPA
+    SoftwareRenderer::PreparedTextures prepared_textures(
+            std::in_place_type<PpaFrameBuffer::PreparedPixel>, prepared_textures_max_bytes,
+            alloc_in_psram);
     if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
         ppa.emplace();
         if (!ppa->init()) {
@@ -381,7 +401,7 @@ void EspPlatform<PixelType>::run_event_loop()
     auto raster_task = [this, &recorded, frame_recorded, frame_presented
 #    ifdef SLINT_ESP_PPA
                         ,
-                        stride, &ppa
+                        stride, &ppa, &prepared_textures
 #    endif
     ] {
         SLINT_TRACE_REGISTER_CORE();
@@ -392,14 +412,14 @@ void EspPlatform<PixelType>::run_event_loop()
                 render_and_present([&recorded
 #    ifdef SLINT_ESP_PPA
                                     ,
-                                    stride, &ppa
+                                    stride, &ppa, &prepared_textures
 #    endif
                 ](std::span<PixelType> buffer) {
 #    ifdef SLINT_ESP_PPA
                     if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
                         if (ppa) {
                             ppa->set_target(buffer, stride);
-                            return recorded->rasterize_into_buffer(&*ppa);
+                            return recorded->rasterize_into_buffer(&*ppa, &prepared_textures);
                         }
                     }
 #    endif
@@ -512,7 +532,7 @@ void EspPlatform<PixelType>::run_event_loop()
                         if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
                             if (ppa) {
                                 ppa->set_target(buffer, stride);
-                                return m_window->m_renderer.render(&*ppa);
+                                return m_window->m_renderer.render(&*ppa, &prepared_textures);
                             }
                         }
 #endif
