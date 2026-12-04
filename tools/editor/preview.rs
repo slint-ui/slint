@@ -336,9 +336,7 @@ pub struct PreviewState {
     resources: HashSet<Url>,
     dependencies: HashSet<Url>,
     pub config: PreviewConfig,
-    /// The color scheme picked for the canvas; `Unknown` builds with the configured style.
     preview_color_scheme: ColorScheme,
-    /// The style the compiler resolved for the last build, such as `fluent` for `native`.
     resolved_style: String,
     /// The most recent settings synced with the editor, used to suppress
     /// redundant updates when the UI re-reports settings we just applied.
@@ -359,7 +357,6 @@ pub struct PreviewState {
 }
 
 impl PreviewState {
-    /// Sets the configured style override, dropping the canvas color scheme when the style changes.
     fn set_configured_style(&mut self, style: Option<String>) {
         if self.config.overrides.style != style {
             self.config.overrides.style = style;
@@ -2150,7 +2147,6 @@ fn set_preview_color_scheme(scheme: ColorScheme) {
     load_preview(current, LoadBehavior::Reload);
 }
 
-/// Splits a style name such as `fluent-dark` into its base style and color scheme.
 fn split_style_color_scheme(style: &str) -> (&str, ColorScheme) {
     if let Some(base) = style.strip_suffix("-dark") {
         (base, ColorScheme::Dark)
@@ -2161,9 +2157,6 @@ fn split_style_color_scheme(style: &str) -> (&str, ColorScheme) {
     }
 }
 
-/// Returns the `-light` or `-dark` variant of the configured style,
-/// or `None` if that style has no such variant.
-/// An empty or `native` configured style refers to `resolved_style`.
 fn style_with_color_scheme(
     configured_style: &str,
     resolved_style: &str,
@@ -3128,14 +3121,10 @@ fn set_current_style(style: String) {
     });
 }
 
-/// Records the style of the last build and shows its color scheme in the canvas toolbar.
 fn set_resolved_style(style: String) {
     PREVIEW_STATE.with_borrow_mut(move |preview_state| {
         if let Some(api) = preview_state.api.upgrade() {
             api.set_preview_color_scheme(split_style_color_scheme(&style).1);
-            api.set_preview_color_scheme_supported(
-                style_with_color_scheme(&style, &style, ColorScheme::Dark).is_some(),
-            );
         }
         preview_state.resolved_style = style;
     });

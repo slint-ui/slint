@@ -15,14 +15,11 @@ component IconSegment inherits ButtonBase {
     in property <angle> icon-rotation;
     in property <bool> selected;
     in property <string> label;
-    in property <string> tooltip: root.label;
-    in property <bool> has-tooltip: true;
     text: root.label;
     focus-on-click: true;
     horizontal-stretch: 1;
     accessible-checkable: true;
     accessible-checked: root.selected;
-    accessible-description: root.tooltip;
     background << Rectangle {
         background: root.selected ? root.style.selected-surface : root.hovered ? root.style.hover : transparent;
         border-radius: root.style.radius;
@@ -40,17 +37,19 @@ component IconSegment inherits ButtonBase {
         transform-rotation: root.icon-rotation;
         colorize: root.selected ? Colors.accent : Colors.muted;
     }
-    if root.has-tooltip: Tooltip { text: @markdown("\{root.tooltip}"); }
+}
+
+component OrientationSegment inherits IconSegment {
+    private property <string> tooltip: Displays.selected-display.rotatable ? root.label
+        : @tr("Not supported for {}", Displays.selected-display.name);
+    icon: Icons.smartphone;
+    accessible-description: root.tooltip;
+    Tooltip { text: @markdown("\{root.tooltip}"); }
 }
 
 export component PreviewDisplayControls inherits Rectangle {
     in property <bool> enabled: true;
     private property <bool> popup-open: popup.is-open;
-    private property <string> rotation-tooltip: Displays.selected-display.rotatable ? ""
-        : @tr("Not supported for {}", Displays.selected-display.name);
-    private property <string> color-scheme-tooltip: Api.uses-widgets && Api.preview-color-scheme-supported ? ""
-        : @tr("Needs a widget style with light and dark variants");
-    // The canvas follows the editor's own scheme unless its style picks one.
     private property <bool> preview-dark: Api.preview-color-scheme == ColorScheme.unknown
         ? Theme.current == ThemeKind.dark : Api.preview-color-scheme == ColorScheme.dark;
     changed popup-open => {
@@ -136,22 +135,18 @@ export component PreviewDisplayControls inherits Rectangle {
             x: 2px; y: 2px;
             width: parent.width - 4px; height: parent.height - 4px;
             spacing: 0px;
-            IconSegment {
+            OrientationSegment {
                 enabled: orientation.enabled;
                 height: parent.height;
-                icon: Icons.smartphone;
                 label: @tr("Portrait");
-                tooltip: root.rotation-tooltip == "" ? self.label : root.rotation-tooltip;
                 selected: Displays.selected-display.rotatable && !Displays.landscape;
                 clicked => { if root.enabled { Displays.set-landscape(false); } }
             }
-            IconSegment {
+            OrientationSegment {
                 enabled: orientation.enabled;
                 height: parent.height;
-                icon: Icons.smartphone;
                 icon-rotation: 90deg;
                 label: @tr("Landscape");
-                tooltip: root.rotation-tooltip == "" ? self.label : root.rotation-tooltip;
                 selected: Displays.selected-display.rotatable && Displays.landscape;
                 clicked => { if root.enabled { Displays.set-landscape(true); } }
             }
@@ -161,7 +156,7 @@ export component PreviewDisplayControls inherits Rectangle {
     color-scheme := InputSurface {
         x: orientation.x + orientation.width + 12px; y: 0px;
         width: 76px;
-        enabled: root.enabled && Api.uses-widgets && Api.preview-color-scheme-supported;
+        enabled: root.enabled;
         opacity: self.enabled ? 1 : 0.2;
         accessible-role: groupbox;
         accessible-label: @tr("Preview color scheme");
@@ -173,20 +168,16 @@ export component PreviewDisplayControls inherits Rectangle {
                 enabled: color-scheme.enabled;
                 height: parent.height;
                 icon: Icons.sun;
-                has-tooltip: false;
                 label: @tr("Light");
-                tooltip: root.color-scheme-tooltip == "" ? self.label : root.color-scheme-tooltip;
-                selected: color-scheme.enabled && !root.preview-dark;
+                selected: !root.preview-dark;
                 clicked => { if color-scheme.enabled { Api.set-preview-color-scheme(ColorScheme.light); } }
             }
             IconSegment {
                 enabled: color-scheme.enabled;
                 height: parent.height;
                 icon: Icons.moon;
-                has-tooltip: false;
                 label: @tr("Dark");
-                tooltip: root.color-scheme-tooltip == "" ? self.label : root.color-scheme-tooltip;
-                selected: color-scheme.enabled && root.preview-dark;
+                selected: root.preview-dark;
                 clicked => { if color-scheme.enabled { Api.set-preview-color-scheme(ColorScheme.dark); } }
             }
         }

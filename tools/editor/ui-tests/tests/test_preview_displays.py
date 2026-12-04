@@ -176,17 +176,6 @@ def test_color_scheme_changes_canvas_without_changing_files(
         snapshot.assert_unchanged()
 
 
-def test_color_scheme_needs_widget_style(open_project, display_source: Path) -> None:
-    with open_project(display_source) as window:
-        for label in ["Light", "Dark"]:
-            button = element(window, label, role=AccessibleRole.Button)
-            expect(button).to_be_enabled(False)
-            assert (
-                button.accessible_description
-                == "Needs a widget style with light and dark variants"
-            )
-
-
 def test_mobile_rotation_does_not_change_project_files(
     open_project, display_project: Path
 ) -> None:
