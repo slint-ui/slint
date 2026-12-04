@@ -52,11 +52,14 @@ export global DebuggerApi {
     callback element-hovered(row: int);
 }
 
-/// A row of the console.
+/// A row of the console that passes the filter.
 export struct DebuggerConsoleRow {
     entry: Diagnostic,
     /// The file relative to the project root, with the line and column.
     location: string,
+    /// Whether clicking the location opens it in the visual editor.
+    can-open: bool,
+    selected: bool,
 }
 
 export global DebuggerConsoleApi {
@@ -64,5 +67,15 @@ export global DebuggerConsoleApi {
     in property <[DebuggerConsoleRow]> rows;
     in-out property <bool> auto-clear: true;
     callback auto-clear-changed();
+    in-out property <string> filter-text;
+    in-out property <bool> show-errors: true;
+    in-out property <bool> show-warnings: true;
+    /// Shows the info and note diagnostics.
+    in-out property <bool> show-infos: true;
+    in-out property <bool> show-debug: true;
+    callback filter-changed();
+    callback row-clicked(row: int, toggle: bool, extend: bool);
+    callback location-clicked(row: int);
     callback clear();
+    callback copy-selection();
 }
