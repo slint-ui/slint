@@ -168,6 +168,7 @@ pub fn initialize_editor(
     api.on_add_new_component(super::add_new_component);
     api.on_rename_component(super::rename_component);
     api.on_style_changed(super::change_style);
+    api.on_set_preview_color_scheme(super::set_preview_color_scheme);
     api.on_show_component(super::show_component);
 
     let lsp = to_lsp.clone();

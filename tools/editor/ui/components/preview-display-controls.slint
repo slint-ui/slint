@@ -3,19 +3,19 @@
 
 import { Icons } from "../icons/index.slint";
 import { Displays } from "../display.slint";
-import { Colors, Metrics, Style, SegmentStyle } from "../style.slint";
+import { Colors, Metrics, Style, SegmentStyle, Theme, ThemeKind } from "../style.slint";
+import { Api } from "../api.slint";
 import { InputSurface } from "input-surface.slint";
 import { DisplayManager } from "display-manager.slint";
 import { PreviewMetrics } from "index.slint";
 import { ButtonBase } from "../../../headless/headless.slint";
 
-component OrientationSegment inherits ButtonBase {
+component IconSegment inherits ButtonBase {
     in property <SegmentStyle> style: Style.segment;
-    in property <bool> landscape;
+    in property <angle> icon-rotation;
     in property <bool> selected;
     in property <string> label;
-    private property <string> tooltip: Displays.selected-display.rotatable ? root.label
-        : @tr("Not supported for {}", Displays.selected-display.name);
+    in property <string> tooltip: root.label;
     text: root.label;
     focus-on-click: true;
     horizontal-stretch: 1;
@@ -34,8 +34,8 @@ component OrientationSegment inherits ButtonBase {
     }
     content << Image {
         width: 16px; height: 16px;
-        source: Icons.smartphone;
-        transform-rotation: root.landscape ? 90deg : 0deg;
+        source: root.icon;
+        transform-rotation: root.icon-rotation;
         colorize: root.selected ? Colors.accent : Colors.muted;
     }
     Tooltip { text: @markdown("\{root.tooltip}"); }
@@ -44,11 +44,18 @@ component OrientationSegment inherits ButtonBase {
 export component PreviewDisplayControls inherits Rectangle {
     in property <bool> enabled: true;
     private property <bool> popup-open: popup.is-open;
+    private property <string> rotation-tooltip: Displays.selected-display.rotatable ? ""
+        : @tr("Not supported for {}", Displays.selected-display.name);
+    private property <string> color-scheme-tooltip: Api.uses-widgets && Api.preview-color-scheme-supported ? ""
+        : @tr("Needs a widget style with light and dark variants");
+    // The canvas follows the editor's own scheme unless its style picks one.
+    private property <bool> preview-dark: Api.preview-color-scheme == ColorScheme.unknown
+        ? Theme.current == ThemeKind.dark : Api.preview-color-scheme == ColorScheme.dark;
     changed popup-open => {
         Displays.picker-open = root.popup-open;
         if !root.popup-open { PreviewMetrics.display-form-size = {}; }
     }
-    width: 296px;
+    width: 384px;
     height: Style.field.height;
 
     selector := InputSurface {
@@ -127,20 +134,56 @@ export component PreviewDisplayControls inherits Rectangle {
             x: 2px; y: 2px;
             width: parent.width - 4px; height: parent.height - 4px;
             spacing: 0px;
-            OrientationSegment {
+            IconSegment {
                 enabled: orientation.enabled;
                 height: parent.height;
+                icon: Icons.smartphone;
                 label: @tr("Portrait");
+                tooltip: root.rotation-tooltip == "" ? self.label : root.rotation-tooltip;
                 selected: Displays.selected-display.rotatable && !Displays.landscape;
                 clicked => { if root.enabled { Displays.set-landscape(false); } }
             }
-            OrientationSegment {
+            IconSegment {
                 enabled: orientation.enabled;
                 height: parent.height;
+                icon: Icons.smartphone;
+                icon-rotation: 90deg;
                 label: @tr("Landscape");
-                landscape: true;
+                tooltip: root.rotation-tooltip == "" ? self.label : root.rotation-tooltip;
                 selected: Displays.selected-display.rotatable && Displays.landscape;
                 clicked => { if root.enabled { Displays.set-landscape(true); } }
+            }
+        }
+    }
+
+    color-scheme := InputSurface {
+        x: orientation.x + orientation.width + 12px; y: 0px;
+        width: 76px;
+        enabled: root.enabled && Api.uses-widgets && Api.preview-color-scheme-supported;
+        opacity: self.enabled ? 1 : 0.2;
+        accessible-role: groupbox;
+        accessible-label: @tr("Preview color scheme");
+        HorizontalLayout {
+            x: 2px; y: 2px;
+            width: parent.width - 4px; height: parent.height - 4px;
+            spacing: 0px;
+            IconSegment {
+                enabled: color-scheme.enabled;
+                height: parent.height;
+                icon: Icons.sun;
+                label: @tr("Light");
+                tooltip: root.color-scheme-tooltip == "" ? self.label : root.color-scheme-tooltip;
+                selected: color-scheme.enabled && !root.preview-dark;
+                clicked => { if color-scheme.enabled { Api.set-preview-color-scheme(ColorScheme.light); } }
+            }
+            IconSegment {
+                enabled: color-scheme.enabled;
+                height: parent.height;
+                icon: Icons.moon;
+                label: @tr("Dark");
+                tooltip: root.color-scheme-tooltip == "" ? self.label : root.color-scheme-tooltip;
+                selected: color-scheme.enabled && root.preview-dark;
+                clicked => { if color-scheme.enabled { Api.set-preview-color-scheme(ColorScheme.dark); } }
             }
         }
     }
