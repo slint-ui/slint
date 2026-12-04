@@ -209,10 +209,6 @@ pub struct CompilerConfiguration {
     /// It will also be set as a const scale factor on the `slint::Window`.
     pub const_scale_factor: Option<f32>,
 
-    /// Embed images with transparency for the software renderer as `TexturePixelFormat::Bgra`,
-    /// which 2D accelerators such as the ESP32-P4's PPA blend directly.
-    pub bgra_textures: bool,
-
     /// Whether image sizes are known when a compiled component is instantiated.
     /// This is false when the generated code may run on the web, where the browser
     /// decodes images asynchronously and the size updates once an image is loaded,
@@ -358,8 +354,6 @@ impl CompilerConfiguration {
             .and_then(|x| x.parse::<f32>().ok())
             .filter(|f| *f > 0.);
 
-        let bgra_textures = std::env::var("SLINT_BGRA_TEXTURES").is_ok_and(|var| var == "1");
-
         let const_image_sizes = match std::env::var("CARGO_CFG_TARGET_FAMILY") {
             // Set by cargo when running in a build script (slint-build): the target is known.
             Ok(target_family) => !target_family.split(',').any(|f| f == "wasm"),
@@ -398,7 +392,6 @@ impl CompilerConfiguration {
             resource_url_mapper: None,
             inline_all_elements,
             const_scale_factor,
-            bgra_textures,
             const_image_sizes,
             accessibility: true,
             experimental_features,

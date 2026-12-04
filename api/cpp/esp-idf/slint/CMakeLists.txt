@@ -59,8 +59,6 @@ if (slint_esp_ppa)
             "set CONFIG_SPIRAM_XIP_FROM_PSRAM so that they're copied to PSRAM")
     endif()
 endif()
-# The PPA blends images with transparency only in this order, see slint_target_sources().
-set(SLINT_BGRA_TEXTURES ${slint_esp_ppa} CACHE INTERNAL "")
 if ("$ENV{SLINT_ESP_TRACING}" STREQUAL "1")
     set(SLINT_INTERNAL_TRACING ON)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE SLINT_ESP_TRACING=1)

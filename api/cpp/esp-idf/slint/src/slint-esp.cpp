@@ -299,7 +299,6 @@ void EspPlatform<PixelType>::run_event_loop()
     esp_lcd_panel_disp_on_off(panel_handle, true);
 
 #ifdef SLINT_ESP_PPA
-    // Registered and used only by the thread that rasterizes.
     std::optional<PpaFrameBuffer> ppa;
 #endif
 
@@ -361,6 +360,16 @@ void EspPlatform<PixelType>::run_event_loop()
     using slint::platform::SoftwareRenderer;
     const auto stride = physical_size().width;
 
+#ifdef SLINT_ESP_PPA
+    if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
+        ppa.emplace();
+        if (!ppa->init()) {
+            ESP_LOGW(TAG, "The PPA is unavailable, rasterizing without it");
+            ppa.reset();
+        }
+    }
+#endif
+
 #ifdef SLINT_ESP_RASTERIZE_IN_SEPARATE_TASK
     // A separate task rasterizes and presents each recorded frame, while the event loop
     // records the next one.
@@ -369,40 +378,13 @@ void EspPlatform<PixelType>::run_event_loop()
     SemaphoreHandle_t frame_recorded = xSemaphoreCreateBinary();
     SemaphoreHandle_t frame_presented = xSemaphoreCreateBinary();
     xSemaphoreGive(frame_presented);
-    auto raster_task = [this, &recorded, frame_recorded, frame_presented
-#    ifdef SLINT_ESP_PPA
-                        ,
-                        stride, &ppa
-#    endif
-    ] {
+    auto raster_task = [this, &recorded, frame_recorded, frame_presented] {
         SLINT_TRACE_REGISTER_CORE();
-#    ifdef SLINT_ESP_PPA
-        if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
-            ppa.emplace();
-            if (!ppa->init()) {
-                ESP_LOGW(TAG, "The PPA is unavailable, rasterizing without it");
-                ppa.reset();
-            }
-        }
-#    endif
         while (true) {
             xSemaphoreTake(frame_recorded, portMAX_DELAY);
             {
                 SLINT_TRACE_SPAN("redraw");
-                render_and_present([&recorded
-#    ifdef SLINT_ESP_PPA
-                                    ,
-                                    stride, &ppa
-#    endif
-                ](std::span<PixelType> buffer) {
-#    ifdef SLINT_ESP_PPA
-                    if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
-                        if (ppa) {
-                            ppa->set_target(buffer, stride);
-                            return recorded->rasterize_into_buffer(&*ppa);
-                        }
-                    }
-#    endif
+                render_and_present([&recorded](std::span<PixelType> buffer) {
                     return recorded->rasterize(buffer);
                 });
             }
@@ -508,6 +490,14 @@ void EspPlatform<PixelType>::run_event_loop()
                 if (buffer1) {
                     SLINT_TRACE_SPAN("redraw");
                     waited_for_refresh = render_and_present([&](std::span<PixelType> buffer) {
+#ifdef SLINT_ESP_PPA
+                        if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
+                            if (ppa) {
+                                ppa->set_target(buffer, stride);
+                                return m_window->m_renderer.render(&*ppa);
+                            }
+                        }
+#endif
                         return m_window->m_renderer.render(buffer, stride);
                     });
                 } else {

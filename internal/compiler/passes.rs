@@ -354,7 +354,6 @@ pub async fn run_passes(
         doc,
         type_loader.compiler_config.embed_resources,
         type_loader.compiler_config.const_scale_factor.unwrap_or(1.),
-        type_loader.compiler_config.bgra_textures,
         &type_loader.compiler_config.resource_url_mapper,
         font_collection.as_ref(),
         diag,
