@@ -6,7 +6,6 @@ import { Style, Theme, ThemeKind, Colors, Metrics, SegmentedControlStyle } from 
 
 component Segment inherits ButtonBase {
     in property <SegmentedControlStyle> style;
-    in property <angle> icon-rotation;
     in property <string> tooltip;
     private property <bool> down: root.checked || root.pressed;
     private property <bool> dark: Theme.current == ThemeKind.dark;
@@ -58,7 +57,6 @@ component Segment inherits ButtonBase {
         width: Metrics.icon-large;
         height: Metrics.icon-large;
         source: root.icon;
-        transform-rotation: root.icon-rotation;
         colorize: root.checked ? root.style.foreground : root.style.muted;
     }
     if root.tooltip != "": Tooltip { text: @markdown("\{root.tooltip}"); }
@@ -68,10 +66,8 @@ export component SegmentedControl inherits FocusScope {
     in property <SegmentedControlStyle> style: Style.segmented-control;
     in property <image> first-icon;
     in property <string> first-label;
-    in property <angle> first-icon-rotation;
     in property <image> second-icon;
     in property <string> second-label;
-    in property <angle> second-icon-rotation;
     in property <int> selected-index: -1;
     in property <string> tooltip;
     callback chosen(int);
@@ -114,7 +110,6 @@ export component SegmentedControl inherits FocusScope {
                     style: root.style;
                     enabled: root.enabled;
                     icon: root.first-icon;
-                    icon-rotation: root.first-icon-rotation;
                     text: root.first-label;
                     tooltip: root.tooltip;
                     checked: root.selected-index == 0;
@@ -125,7 +120,6 @@ export component SegmentedControl inherits FocusScope {
                     style: root.style;
                     enabled: root.enabled;
                     icon: root.second-icon;
-                    icon-rotation: root.second-icon-rotation;
                     text: root.second-label;
                     tooltip: root.tooltip;
                     checked: root.selected-index == 1;
