@@ -38,6 +38,8 @@ pub fn lower_sub_windows(
             if is_popup_window(elem) && lowered.insert(ByAddress(elem.clone())) {
                 lower_popup::lower_popup_window(elem, parent_element.as_ref(), &window_type, diag);
             } else if lower_dialog::is_dialog(elem) && lowered.insert(ByAddress(elem.clone())) {
+                elem.borrow_mut()
+                    .set_binding_if_not_set("is-dialog".into(), || Expression::BoolLiteral(true));
                 let enclosing = elem.borrow().enclosing_component.upgrade().unwrap();
                 if parent_element.is_none() && enclosing.parent_element().is_none() {
                     // The root of a component, which is shown from native code

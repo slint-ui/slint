@@ -10,6 +10,7 @@
 #![cfg_attr(slint_nightly_test, warn(non_exhaustive_omitted_patterns))]
 
 mod androidwindowadapter;
+mod dialog;
 mod javahelper;
 mod vsync;
 
@@ -36,12 +37,22 @@ use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 
 thread_local! {
+    /// The window that receives the activity's input.
     static CURRENT_WINDOW: RefCell<Weak<AndroidWindowAdapter>> = RefCell::new(Default::default());
+    /// The windows that fill the activity, in the order they were shown. The last one is drawn.
+    static ACTIVITY_WINDOWS: RefCell<Vec<Weak<AndroidWindowAdapter>>> = RefCell::new(Vec::new());
+}
+
+/// The window drawn in the activity's native window.
+fn active_window() -> Option<Rc<AndroidWindowAdapter>> {
+    ACTIVITY_WINDOWS.with_borrow(|stack| stack.iter().rev().find_map(|w| w.upgrade()))
 }
 
 pub struct AndroidPlatform {
     app: AndroidApp,
     window: Rc<AndroidWindowAdapter>,
+    /// Set once the first window was handed out.
+    window_handed_out: core::cell::Cell<bool>,
     event_listener: Option<Box<dyn Fn(&PollEvent<'_>)>>,
     context: core::cell::OnceCell<i_slint_core::SlintContextWeak>,
 }
@@ -66,7 +77,13 @@ impl AndroidPlatform {
     pub fn new(app: AndroidApp) -> Self {
         let window = AndroidWindowAdapter::new(app.clone());
         CURRENT_WINDOW.set(Rc::downgrade(&window));
-        Self { app, window, event_listener: None, context: Default::default() }
+        Self {
+            app,
+            window,
+            window_handed_out: Default::default(),
+            event_listener: None,
+            context: Default::default(),
+        }
     }
 
     /// Instantiate a new Android backend given the [`android_activity::AndroidApp`]
@@ -104,7 +121,11 @@ impl AndroidPlatform {
 
 impl i_slint_core::platform::Platform for AndroidPlatform {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
-        Ok(self.window.clone())
+        if self.window_handed_out.replace(true) {
+            Ok(self.window.new_sibling())
+        } else {
+            Ok(self.window.clone())
+        }
     }
     fn run_event_loop(&self) -> Result<(), PlatformError> {
         let ctx = self
@@ -114,10 +135,13 @@ impl i_slint_core::platform::Platform for AndroidPlatform {
             .expect("the event loop runs inside the context that owns this platform");
         let vsync = vsync::VsyncDriver::new(self.app.create_waker());
         loop {
+            let window = active_window().unwrap_or_else(|| self.window.clone());
+            let dialogs = dialog::visible_dialogs();
             let mut timeout = ctx.duration_until_next_timer_update();
             // While animating, the vsync thread wakes this loop at each display refresh
             // so rendering tracks the refresh rate instead of a fixed poll timeout.
-            let animating = self.window.window.has_active_animations();
+            let animating = window.window.has_active_animations()
+                || dialogs.iter().any(|d| d.window.has_active_animations());
             vsync.set_animating(animating);
             if animating && !vsync.is_driving() {
                 // The vsync thread is not driving frames (still starting, or unavailable);
@@ -127,13 +151,14 @@ impl i_slint_core::platform::Platform for AndroidPlatform {
             }
             // `request_redraw()` only raises the flag, so a request issued outside the
             // poll would otherwise wait here for an unrelated wakeup.
-            if self.window.pending_redraw.get() {
+            if window.pending_redraw.get() || dialogs.iter().any(|d| d.pending_redraw.get()) {
                 timeout = Some(Duration::ZERO);
             }
+            drop(dialogs);
             let mut r = Ok(ControlFlow::Continue(()));
             self.app.poll_events(timeout, |e| {
                 ctx.update_timers_and_animations();
-                r = self.window.process_event(&e);
+                r = window.process_event(&e);
                 if let Some(event_listener) = &self.event_listener {
                     event_listener(&e)
                 }
@@ -141,8 +166,12 @@ impl i_slint_core::platform::Platform for AndroidPlatform {
             if r?.is_break() {
                 break;
             }
-            if self.window.pending_redraw.take() {
-                self.window.do_render()?;
+            let window = active_window().unwrap_or_else(|| self.window.clone());
+            if window.pending_redraw.take() {
+                window.do_render()?;
+            }
+            for dialog in dialog::visible_dialogs() {
+                dialog.render_dialog_if_needed()?;
             }
         }
         Ok(())
