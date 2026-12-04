@@ -135,6 +135,13 @@ impl DrawTextureArgs {
                         stride,
                         size,
                     ),
+                    #[cfg(feature = "image-pixel-format-bgra8")]
+                    SharedBufferData::SharedImage(SharedImageBuffer::BGRA8(b)) => TextureData::new(
+                        &b.as_bytes()[start * 4..end * 4],
+                        TexturePixelFormat::Bgra,
+                        stride * 4,
+                        size,
+                    ),
                     SharedBufferData::AlphaMap { data, .. } => TextureData::new(
                         &data.as_slice()[start..end],
                         TexturePixelFormat::AlphaMap,
@@ -251,7 +258,10 @@ pub trait TargetPixelBuffer {
     /// Draw a texture into the buffer.
     /// The texture must be clipped to the given region.
     /// Returns true if the operation was successful; false if it could not be
-    /// implemented and instead the software renderer needs to draw the texture
+    /// implemented and instead the software renderer needs to draw the texture.
+    /// When the caller gave the renderer a budget for prepared textures, the renderer offers
+    /// embedded images as a copy at their destination size, unrotated, in RAM,
+    /// in RGBA or as an alpha map when colorized, and keeps that copy for later frames.
     fn draw_texture(&mut self, _: &DrawTextureArgs, _clip: &PhysicalRegion) -> bool {
         false
     }
