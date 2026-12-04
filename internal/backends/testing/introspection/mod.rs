@@ -1159,6 +1159,30 @@ pub(crate) mod dispatch {
     }
 
     #[cfg(feature = "system-testing")]
+    pub(crate) fn element_ancestors(
+        state: &IntrospectionState,
+        element: ArenaIndex,
+    ) -> Result<proto::ElementsResponse, String> {
+        state.ensure_windows_instantiated();
+        let mut topmost = state.element("get_element_ancestors", element)?;
+        let mut ancestors = Vec::new();
+        while let Some(parent) = topmost.parent_element() {
+            ancestors.push(parent.clone());
+            topmost = parent;
+        }
+        if !state.window_root_elements().iter().any(|root| root.is_same_element(&topmost)) {
+            return Err("The element is under no window root".into());
+        }
+        Ok(proto::ElementsResponse {
+            element_handles: ancestors
+                .into_iter()
+                .rev()
+                .map(|ancestor| index_to_handle(state.element_to_handle(ancestor)))
+                .collect(),
+        })
+    }
+
+    #[cfg(feature = "system-testing")]
     pub(crate) fn event_log(
         state: &IntrospectionState,
         window: Option<ArenaIndex>,
@@ -1537,6 +1561,7 @@ mod element_children_tests {
                 popup-text := Text { text: "popup"; }
             }
             public function show-popup() { popup.show(); }
+            public function close-popup() { popup.close(); }
         }
     }
 
@@ -1636,6 +1661,101 @@ mod element_children_tests {
             state.window_adapter(first_window).err().unwrap(),
             "Attempting to access deleted window"
         );
+    }
+
+    /// Returns the handle of the first element with the qualified `id`,
+    /// and the path to it that walking the element tree down from the roots finds.
+    fn path_to(state: &Rc<IntrospectionState>, id: &str) -> (ArenaIndex, Vec<ArenaIndex>) {
+        fn find(
+            state: &Rc<IntrospectionState>,
+            parent: Option<ArenaIndex>,
+            id: &str,
+            path: &mut Vec<ArenaIndex>,
+        ) -> Option<ArenaIndex> {
+            for child in children(state, parent).children {
+                let handle = handle_to_index(child.handle.unwrap()).unwrap();
+                if child.type_names_and_ids[0].id == id {
+                    return Some(handle);
+                }
+                path.push(handle);
+                if let Some(found) = find(state, Some(handle), id, path) {
+                    return Some(found);
+                }
+                path.pop();
+            }
+            None
+        }
+        let mut path = Vec::new();
+        let element = find(state, None, id, &mut path).unwrap();
+        (element, path)
+    }
+
+    fn ancestors(
+        state: &IntrospectionState,
+        element: ArenaIndex,
+    ) -> Result<Vec<ArenaIndex>, String> {
+        Ok(dispatch::element_ancestors(state, element)?
+            .element_handles
+            .into_iter()
+            .map(|handle| handle_to_index(handle).unwrap())
+            .collect())
+    }
+
+    #[test]
+    fn ancestors_follow_the_element_tree() {
+        let (app, state) = app_with_state();
+        app.invoke_show_popup();
+        for id in [
+            "App::hidden-child",
+            "Card::label",
+            "App::row",
+            "App::wrapped-child",
+            "App::popup-text",
+        ] {
+            let (element, path) = path_to(&state, id);
+            assert_eq!(path.len(), 2, "{id}");
+            assert_eq!(ancestors(&state, element).unwrap(), path, "{id}");
+        }
+    }
+
+    #[test]
+    fn a_window_root_has_no_ancestors() {
+        let (_app, state) = app_with_state();
+        let (root, _) = path_to(&state, "App::root");
+        assert_eq!(ancestors(&state, root).unwrap(), []);
+    }
+
+    #[test]
+    fn ancestors_of_a_destroyed_element_fail() {
+        let (app, state) = app_with_state();
+        let (row, _) = path_to(&state, "App::row");
+        app.set_row_count(0);
+        state.ensure_windows_instantiated();
+        assert_eq!(
+            ancestors(&state, row).unwrap_err(),
+            "Element handle for get_element_ancestors refers to element that was destroyed"
+        );
+    }
+
+    #[test]
+    fn ancestors_of_an_element_in_a_closed_popup_fail() {
+        let (app, state) = app_with_state();
+        app.invoke_show_popup();
+        let (popup_text, _) = path_to(&state, "App::popup-text");
+        app.invoke_close_popup();
+        assert_eq!(
+            ancestors(&state, popup_text).unwrap_err(),
+            "Element handle for get_element_ancestors refers to element that was destroyed"
+        );
+    }
+
+    #[test]
+    fn ancestors_of_an_element_no_window_shows_fail() {
+        let (_app, state) = app_with_state();
+        let untracked = App::new().unwrap();
+        let label = ElementHandle::find_by_element_id(&untracked, "Card::label").next().unwrap();
+        let label = state.element_to_handle(label);
+        assert_eq!(ancestors(&state, label).unwrap_err(), "The element is under no window root");
     }
 
     #[test]

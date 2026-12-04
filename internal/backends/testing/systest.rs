@@ -250,6 +250,14 @@ impl TestingClient {
                     position,
                 )?)
             }
+            Req::RequestGetElementAncestors(proto::RequestGetElementAncestors {
+                element_handle,
+            }) => {
+                let element_index = handle_to_index(element_handle.ok_or_else(|| {
+                    "get element ancestors request missing element handle".to_string()
+                })?)?;
+                Resp::Elements(dispatch::element_ancestors(state, element_index)?)
+            }
             Req::RequestSubscribeElementProperties(proto::RequestSubscribeElementProperties {
                 element_handle,
             }) => {
