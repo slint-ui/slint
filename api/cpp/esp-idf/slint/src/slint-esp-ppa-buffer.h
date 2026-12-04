@@ -12,8 +12,10 @@
 #include "esp_cache.h"
 #include "esp_memory_utils.h"
 
-// A frame buffer that hands opaque solid fills, and blends of unscaled, unrotated embedded RGB
-// images and alpha maps, to the Pixel-Processing Accelerator.
+// A frame buffer that hands opaque solid fills, and blends of unscaled, unrotated embedded images,
+// to the Pixel-Processing Accelerator.
+// Images with transparency only reach it as Bgra, which the compiler embeds with
+// SLINT_BGRA_TEXTURES=1, since the PPA's channel swap moves alpha too.
 // The software renderer draws everything it declines.
 class PpaFrameBuffer
     : public slint::platform::SoftwareRenderer::TargetPixelBuffer<slint::platform::Rgb565Pixel>
@@ -80,6 +82,9 @@ public:
         const bool alpha_map = texture.pixel_format == Format::AlphaMap;
         ppa_blend_color_mode_t color_mode;
         switch (texture.pixel_format) {
+        case Format::Bgra:
+            color_mode = PPA_BLEND_COLOR_MODE_ARGB8888;
+            break;
         case Format::Rgb:
             color_mode = PPA_BLEND_COLOR_MODE_RGB888;
             break;
