@@ -4132,7 +4132,10 @@ mod tests {
     }
 
     #[cfg(feature = "debugger")]
-    const SOURCE_POSITION_TEST: &str = "export component Main inherits Window {
+    mod debugger {
+        use super::*;
+
+        const SOURCE_POSITION_TEST: &str = "export component Main inherits Window {
     width: 200px;
     height: 100px;
     Text {
@@ -4141,46 +4144,42 @@ mod tests {
 }
 ";
 
-    /// The position of `text: "inside"` in [`SOURCE_POSITION_TEST`].
-    #[cfg(feature = "debugger")]
-    const INSIDE_TEXT: lsp_types::Position = lsp_types::Position { line: 4, character: 8 };
+        /// The position of `text: "inside"` in [`SOURCE_POSITION_TEST`].
+        const INSIDE_TEXT: lsp_types::Position = lsp_types::Position { line: 4, character: 8 };
 
-    #[cfg(feature = "debugger")]
-    fn selected_offset(url: &Url) -> Option<u32> {
-        selected_element()
-            .filter(|selection| selection.location.path == SourcePath::from_url(url))
-            .map(|selection| selection.location.offset.into())
-    }
+        fn selected_offset(url: &Url) -> Option<u32> {
+            selected_element()
+                .filter(|selection| selection.location.path == SourcePath::from_url(url))
+                .map(|selection| selection.location.offset.into())
+        }
 
-    #[cfg(feature = "debugger")]
-    fn text_offset() -> Option<u32> {
-        SOURCE_POSITION_TEST.find("Text {").map(|offset| offset as u32)
-    }
+        fn text_offset() -> Option<u32> {
+            SOURCE_POSITION_TEST.find("Text {").map(|offset| offset as u32)
+        }
 
-    #[cfg(feature = "debugger")]
-    #[test]
-    fn a_source_position_in_the_preview_selects_its_element() {
-        let editor = availability_test_editor();
-        apply_availability_test_source(&editor, SOURCE_POSITION_TEST, true);
-        let url = i_slint_editor_preview::test::main_test_file_name().to_url().unwrap();
+        #[test]
+        fn a_source_position_in_the_preview_selects_its_element() {
+            let editor = availability_test_editor();
+            apply_availability_test_source(&editor, SOURCE_POSITION_TEST, true);
+            let url = i_slint_editor_preview::test::main_test_file_name().to_url().unwrap();
 
-        show_source_position(url.clone(), INSIDE_TEXT);
+            show_source_position(url.clone(), INSIDE_TEXT);
 
-        assert_eq!(selected_offset(&url), text_offset());
-        reset_preview_state(Default::default());
-    }
+            assert_eq!(selected_offset(&url), text_offset());
+            reset_preview_state(Default::default());
+        }
 
-    #[cfg(feature = "debugger")]
-    #[test]
-    fn a_source_position_outside_the_preview_selects_nothing() {
-        let editor = availability_test_editor();
-        apply_availability_test_source(&editor, SOURCE_POSITION_TEST, true);
-        let other = Url::from_file_path(std::env::temp_dir().join("outside.slint")).unwrap();
+        #[test]
+        fn a_source_position_outside_the_preview_selects_nothing() {
+            let editor = availability_test_editor();
+            apply_availability_test_source(&editor, SOURCE_POSITION_TEST, true);
+            let other = Url::from_file_path(std::env::temp_dir().join("outside.slint")).unwrap();
 
-        show_source_position(other, INSIDE_TEXT);
+            show_source_position(other, INSIDE_TEXT);
 
-        assert_eq!(selected_element(), None);
-        reset_preview_state(Default::default());
+            assert_eq!(selected_element(), None);
+            reset_preview_state(Default::default());
+        }
     }
 
     #[test]
