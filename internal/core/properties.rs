@@ -18,6 +18,8 @@
 /// dependency tracking system.
 mod single_linked_list_pin {
     #![allow(unsafe_code)]
+    use core::cell::Cell;
+    use core::mem::ManuallyDrop;
     use core::pin::Pin;
     use core::ptr::NonNull;
 
@@ -30,7 +32,7 @@ mod single_linked_list_pin {
     pub struct SingleLinkedListPinHead<T>(NodePtr<T>);
     impl<T> Default for SingleLinkedListPinHead<T> {
         fn default() -> Self {
-            Self(None)
+            Self::new()
         }
     }
 
@@ -54,6 +56,10 @@ mod single_linked_list_pin {
     }
 
     impl<T> SingleLinkedListPinHead<T> {
+        pub const fn new() -> Self {
+            Self(None)
+        }
+
         pub fn push_front(&mut self, value: T) -> Pin<&T> {
             let node = SingleLinkedListPinNode { next: self.0.take(), value };
             // Safety: raw allocation, written once and never moved
@@ -67,6 +73,24 @@ mod single_linked_list_pin {
             self.0 = Some(ptr);
             // Safety: the value is pinned because we never move it out of the allocation
             unsafe { Pin::new_unchecked(&(*ptr.as_ptr()).value) }
+        }
+
+        /// Like `push_front`, but moves the first node of `pool` to the front of this list
+        /// instead of allocating one, if there is one. The node keeps its value, and `value`
+        /// is dropped.
+        pub fn push_front_from(&mut self, pool: &Cell<ManuallyDrop<Self>>, value: T) -> Pin<&T> {
+            let mut nodes = pool.take();
+            let Some(node) = nodes.0 else {
+                return self.push_front(value);
+            };
+            // Safety: `node` is a valid allocation that `nodes` owned and this list owns now.
+            unsafe {
+                nodes.0 = (*node.as_ptr()).next;
+                pool.set(nodes);
+                (*node.as_ptr()).next = self.0;
+                self.0 = Some(node);
+                Pin::new_unchecked(&(*node.as_ptr()).value)
+            }
         }
 
         #[allow(unused)]
@@ -247,6 +271,10 @@ pub(crate) mod dependency_tracker {
             Self { next: Cell::new(core::ptr::null()), prev: Cell::new(core::ptr::null()), binding }
         }
 
+        pub fn binding(&self) -> &T {
+            &self.binding
+        }
+
         /// Assert that the invariant of `next` and `prev` are met.
         pub fn debug_assert_valid(&self) {
             // Under Miri with Tree Borrows, reading through prev/next creates
@@ -379,23 +407,53 @@ impl<T, F: Fn(&mut T) -> BindingResult> BindingCallable<T> for F {
     }
 }
 
-/// Stores a raw pointer to the binding currently being evaluated.
+/// Stores a raw pointer to the binding currently being evaluated,
+/// and the nodes of its previous evaluation that new nodes are taken from first.
 mod current_binding_storage {
     use super::BindingHolder;
+    use super::DependencyNode;
+    use super::single_linked_list_pin::SingleLinkedListPinHead;
     use core::cell::Cell;
+    use core::mem::ManuallyDrop;
+
+    pub(super) type Nodes = SingleLinkedListPinHead<DependencyNode>;
+
+    /// The nodes of the previous evaluation of the current binding. A read takes one before it
+    /// allocates. `ManuallyDrop` keeps this free of a `Drop`, so the thread-local has no
+    /// destructor and doesn't panic when read at thread exit.
+    type Pool = Cell<ManuallyDrop<Nodes>>;
+
+    fn set_in<T>(
+        current: &Cell<*const BindingHolder>,
+        current_pool: &Pool,
+        binding: Option<*const BindingHolder>,
+        pool: Nodes,
+        f: impl FnOnce() -> T,
+    ) -> T {
+        let old = current.replace(binding.unwrap_or(core::ptr::null()));
+        let old_pool = current_pool.replace(ManuallyDrop::new(pool));
+        let res = f();
+        current.set(old);
+        // The nodes that were not reused are dropped, which unlinks them.
+        drop(ManuallyDrop::into_inner(current_pool.replace(old_pool)));
+        res
+    }
 
     #[cfg(feature = "std")]
     std::thread_local! {
         static CURRENT_BINDING: Cell<*const BindingHolder> = const { Cell::new(core::ptr::null()) };
+        static CURRENT_POOL: Pool = const { Cell::new(ManuallyDrop::new(Nodes::new())) };
     }
 
+    /// Runs `f` with `binding` as the current binding, and `pool` as the nodes it takes first.
     #[cfg(feature = "std")]
-    pub(super) fn set<T>(value: Option<*const BindingHolder>, f: impl FnOnce() -> T) -> T {
-        CURRENT_BINDING.with(|cell| {
-            let old = cell.replace(value.unwrap_or(core::ptr::null()));
-            let res = f();
-            cell.set(old);
-            res
+    pub(super) fn set<T>(
+        binding: Option<*const BindingHolder>,
+        pool: Nodes,
+        f: impl FnOnce() -> T,
+    ) -> T {
+        CURRENT_BINDING.with(|current| {
+            CURRENT_POOL.with(|current_pool| set_in(current, current_pool, binding, pool, f))
         })
     }
 
@@ -407,23 +465,33 @@ mod current_binding_storage {
         })
     }
 
-    #[cfg(all(not(feature = "std"), feature = "unsafe-single-threaded"))]
-    static CURRENT_BINDING: ScopedRawPtr = ScopedRawPtr(Cell::new(core::ptr::null()));
+    #[cfg(feature = "std")]
+    pub(super) fn with_pool<T>(f: impl FnOnce(&Pool) -> T) -> T {
+        CURRENT_POOL.with(f)
+    }
 
     #[cfg(all(not(feature = "std"), feature = "unsafe-single-threaded"))]
-    struct ScopedRawPtr(Cell<*const BindingHolder>);
+    static CURRENT_BINDING: ScopedRawPtr<*const BindingHolder> =
+        ScopedRawPtr(Cell::new(core::ptr::null()));
+    #[cfg(all(not(feature = "std"), feature = "unsafe-single-threaded"))]
+    static CURRENT_POOL: ScopedRawPtr<ManuallyDrop<Nodes>> =
+        ScopedRawPtr(Cell::new(ManuallyDrop::new(Nodes::new())));
+
+    #[cfg(all(not(feature = "std"), feature = "unsafe-single-threaded"))]
+    struct ScopedRawPtr<T>(Cell<T>);
     // Safety: the unsafe_single_threaded feature means only one thread accesses this
     #[cfg(all(not(feature = "std"), feature = "unsafe-single-threaded"))]
-    unsafe impl Send for ScopedRawPtr {}
+    unsafe impl<T> Send for ScopedRawPtr<T> {}
     #[cfg(all(not(feature = "std"), feature = "unsafe-single-threaded"))]
-    unsafe impl Sync for ScopedRawPtr {}
+    unsafe impl<T> Sync for ScopedRawPtr<T> {}
 
     #[cfg(all(not(feature = "std"), feature = "unsafe-single-threaded"))]
-    pub(super) fn set<T>(value: Option<*const BindingHolder>, f: impl FnOnce() -> T) -> T {
-        let old = CURRENT_BINDING.0.replace(value.unwrap_or(core::ptr::null()));
-        let res = f();
-        CURRENT_BINDING.0.set(old);
-        res
+    pub(super) fn set<T>(
+        binding: Option<*const BindingHolder>,
+        pool: Nodes,
+        f: impl FnOnce() -> T,
+    ) -> T {
+        set_in(&CURRENT_BINDING.0, &CURRENT_POOL.0, binding, pool, f)
     }
 
     #[cfg(all(not(feature = "std"), feature = "unsafe-single-threaded"))]
@@ -431,17 +499,22 @@ mod current_binding_storage {
         let ptr = CURRENT_BINDING.0.get();
         f(if ptr.is_null() { None } else { Some(ptr) })
     }
+
+    #[cfg(all(not(feature = "std"), feature = "unsafe-single-threaded"))]
+    pub(super) fn with_pool<T>(f: impl FnOnce(&Pool) -> T) -> T {
+        f(&CURRENT_POOL.0)
+    }
 }
 
 /// Evaluate a function without registering any property dependencies.
 pub fn evaluate_no_tracking<T>(f: impl FnOnce() -> T) -> T {
-    current_binding_storage::set(None, f)
+    current_binding_storage::set(None, Default::default(), f)
 }
 
 /// Returns true if a binding is currently being evaluated
 /// so that property accesses register dependencies.
 pub fn is_currently_tracking() -> bool {
-    current_binding_storage::with(|x| x.is_some())
+    current_binding_storage::with(|binding| binding.is_some())
 }
 
 /// This structure erase the `B` type with a vtable.
@@ -472,11 +545,24 @@ impl BindingHolder {
     ) {
         let node = DependencyNode::new(self_ptr);
         // Safety: self_ptr is valid and pinned
-        unsafe {
-            let dep_nodes = &mut *(*self_ptr).dep_nodes.get();
-            let node = dep_nodes.push_front(node);
-            DependencyListHead::append(&*property_that_will_notify, node);
+        let dep_nodes = unsafe { &mut *(*self_ptr).dep_nodes.get() };
+        let node = current_binding_storage::with_pool(|pool| dep_nodes.push_front_from(pool, node));
+        debug_assert!(*node.binding() == self_ptr, "the pool has the nodes of another binding");
+        // Safety: the property is valid, and so is the node, which is pinned in `dep_nodes`
+        unsafe { DependencyListHead::append(&*property_that_will_notify, node) };
+    }
+
+    /// Takes the nodes of the previous evaluation, for the next one to reuse.
+    /// They are unlinked from the properties they were read from, so that those don't notify
+    /// the binding during the evaluation, as if the nodes were dropped.
+    ///
+    /// Safety: `self_ptr` is valid and pinned.
+    unsafe fn take_dep_nodes(self_ptr: *const BindingHolder) -> current_binding_storage::Nodes {
+        let nodes = core::mem::take(unsafe { &mut *(*self_ptr).dep_nodes.get() });
+        for node in nodes.iter() {
+            node.remove();
         }
+        nodes
     }
 }
 
@@ -776,10 +862,9 @@ impl PropertyHandle {
                 // Safety: binding is Some so binding_ptr is too
                 let binding_ptr = unsafe { binding_ptr.unwrap_unchecked() };
 
-                // clear all the nodes so that we can start from scratch
-                unsafe { *(*binding_ptr).dep_nodes.get() = Default::default() };
+                let pool = unsafe { BindingHolder::take_dep_nodes(binding_ptr) };
                 let r = unsafe {
-                    current_binding_storage::set(Some(binding_ptr), || {
+                    current_binding_storage::set(Some(binding_ptr), pool, || {
                         ((*binding_ptr).vtable.evaluate)(binding_ptr, value as *mut c_void)
                     })
                 };
@@ -1422,11 +1507,10 @@ impl<const NEEDS_SET_DIRTY: bool, DirtyHandler: PropertyDirtyHandler>
     /// If this is called during the evaluation of another property binding or property tracker, then
     /// any changes to accessed properties will not propagate to the other tracker.
     pub fn evaluate_as_dependency_root<R>(self: Pin<&Self>, f: impl FnOnce() -> R) -> R {
-        // clear all the nodes so that we can start from scratch
-        unsafe { *self.holder.dep_nodes.get() = Default::default() };
-
         let holder_ptr = &raw const self.holder as *const BindingHolder;
-        let r = current_binding_storage::set(Some(holder_ptr), f);
+        let pool = unsafe { BindingHolder::take_dep_nodes(holder_ptr) };
+
+        let r = current_binding_storage::set(Some(holder_ptr), pool, f);
         self.holder.dirty.set(false);
         r
     }
@@ -1594,6 +1678,125 @@ fn test_property_dirty_handler() {
     prop.as_ref().set(101);
     assert!(tracker.as_ref().is_dirty());
     assert!(!call_flag.get());
+}
+
+#[test]
+fn test_evaluating_again_reuses_nodes_and_drops_the_unread_ones() {
+    fn node_addresses(tracker: &PropertyTracker) -> std::vec::Vec<usize> {
+        // Safety: nothing else accesses the list in this test.
+        unsafe { (*tracker.holder.dep_nodes.get()).iter() }
+            .map(|node| &*node as *const DependencyNode as usize)
+            .collect()
+    }
+
+    let tracker = Box::pin(<PropertyTracker>::default());
+    let mode = Box::pin(Property::new(0));
+    let a = Box::pin(Property::new(0));
+    let b = Box::pin(Property::new(0));
+    let c = Box::pin(Property::new(0));
+    // Mode 0 reads `mode`, `a` and `b`. Mode 1 reads `mode` and `c`. Mode 2 reads all of them.
+    let evaluate = || {
+        tracker.as_ref().evaluate(|| match mode.as_ref().get() {
+            0 => a.as_ref().get() + b.as_ref().get(),
+            1 => c.as_ref().get(),
+            _ => a.as_ref().get() + b.as_ref().get() + c.as_ref().get(),
+        })
+    };
+
+    evaluate();
+    let first = node_addresses(&tracker);
+    assert_eq!(first.len(), 3);
+
+    // Fewer reads: the nodes of the reads are nodes from before, and the others are gone.
+    mode.as_ref().set(1);
+    evaluate();
+    let second = node_addresses(&tracker);
+    assert_eq!(second.len(), 2);
+    assert!(second.iter().all(|node| first.contains(node)));
+
+    // The properties that are not read any more don't notify the tracker.
+    a.as_ref().set(1);
+    b.as_ref().set(1);
+    assert!(!tracker.as_ref().is_dirty());
+    c.as_ref().set(1);
+    assert!(tracker.as_ref().is_dirty());
+
+    // More reads than nodes: the nodes from before are used, and new ones are made.
+    mode.as_ref().set(2);
+    evaluate();
+    let third = node_addresses(&tracker);
+    assert_eq!(third.len(), 4);
+    assert!(second.iter().all(|node| third.contains(node)));
+}
+
+#[test]
+fn test_properties_no_longer_read_dont_notify_while_evaluating() {
+    let notified = std::rc::Rc::new(Cell::new(0));
+    let tracker = Box::pin(PropertyTracker::<false, _>::new_with_dirty_handler({
+        let notified = notified.clone();
+        move || notified.set(notified.get() + 1)
+    }));
+    let before = Box::pin(Property::new(0));
+    let now = Box::pin(Property::new(0));
+
+    tracker.as_ref().evaluate(|| before.as_ref().get());
+
+    // The tracker reads `now` instead of `before`, so changing `before` while it evaluates
+    // must not notify it, as if its nodes from before were dropped first.
+    tracker.as_ref().evaluate(|| {
+        before.as_ref().set(1);
+        now.as_ref().get()
+    });
+    assert_eq!(notified.get(), 0);
+}
+
+#[test]
+fn test_binding_that_switches_its_reads_stops_depending_on_the_old_ones() {
+    use pin_weak::rc::PinWeak;
+    use std::rc::Rc;
+    fn g(prop: &Property<i32>) -> i32 {
+        unsafe { Pin::new_unchecked(prop).get() }
+    }
+
+    #[derive(Default)]
+    struct Component {
+        use_first: Property<bool>,
+        first: Property<i32>,
+        second: Property<i32>,
+        result: Property<i32>,
+        evaluations: Cell<usize>,
+    }
+
+    let compo = Rc::pin(Component::default());
+    compo.use_first.set(true);
+    let w = PinWeak::downgrade(compo.clone());
+    compo.result.set_binding(move || {
+        let compo = w.upgrade().unwrap();
+        compo.evaluations.set(compo.evaluations.get() + 1);
+        if unsafe { Pin::new_unchecked(&compo.use_first) }.get() {
+            g(&compo.first)
+        } else {
+            g(&compo.second)
+        }
+    });
+
+    compo.first.set(5);
+    assert_eq!(g(&compo.result), 5);
+    assert_eq!(compo.evaluations.get(), 1);
+
+    compo.use_first.set(false);
+    compo.second.set(7);
+    assert_eq!(g(&compo.result), 7);
+    assert_eq!(compo.evaluations.get(), 2);
+
+    // `first` is not read any more, so changing it doesn't evaluate the binding again.
+    compo.first.set(9);
+    assert_eq!(g(&compo.result), 7);
+    assert_eq!(compo.evaluations.get(), 2);
+
+    compo.second.set(8);
+    assert_eq!(g(&compo.result), 8);
+    assert_eq!(compo.evaluations.get(), 3);
 }
 
 #[test]

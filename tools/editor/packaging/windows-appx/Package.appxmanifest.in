@@ -59,7 +59,7 @@
   <Applications>
     <Application
             Id="slintvisualeditor"
-            Executable="slint-visual-editor.exe"
+            Executable="slint-editor.exe"
             uap10:TrustLevel="mediumIL"
             EntryPoint="Windows.FullTrustApplication"
         >

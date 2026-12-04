@@ -1,13 +1,17 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+# cspell:ignore zenity
+
 import json
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 import slint_testing
+from ui_assertions import expect
 from ui_driver import (
     element,
     elements,
@@ -15,6 +19,7 @@ from ui_driver import (
     first_window,
     launch_editor,
     open_recent_project,
+    query,
     screenshot,
     seed_recent_project,
     wait_for_recent_project,
@@ -50,19 +55,87 @@ def test_startup_page_shows_project_actions_without_editor_panes(
         assert open_existing.accessible_enabled
 
 
-def test_editor_loads_its_own_project(
+@pytest.mark.skipif(sys.platform != "linux", reason="Uses the Linux file dialog")
+def test_create_new_project_reports_conflicts_then_writes_manifest(
     editor_binary: Path,
     editor_environment: dict[str, str],
+    tmp_path: Path,
 ) -> None:
-    project_root = Path(__file__).resolve().parents[2]
-    with launch_editor(editor_binary, editor_environment, project_root) as editor:
+    project = tmp_path / "New Project"
+    project.mkdir()
+    main = project / "main.slint"
+    # Without a session bus, the native file chooser falls back to zenity.
+    editor_environment["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={tmp_path}/no-bus"
+    chooser = tmp_path / "zenity"
+    choose_project = f"#!/bin/sh\necho {shlex.quote(str(project))}\n"
+    chooser.write_text(choose_project)
+    chooser.chmod(0o755)
+    editor_environment["PATH"] = f"{tmp_path}:{editor_environment['PATH']}"
+
+    with launch_editor(editor_binary, editor_environment) as editor:
         window = first_window(editor)
-        canvas = element(
-            window, "Editor canvas", role=slint_testing.AccessibleRole.Main
+        create = element(
+            window, "Create New Project...", role=slint_testing.AccessibleRole.Button
         )
-        element(
-            canvas, "Project and elements", role=slint_testing.AccessibleRole.Navigation
-        )
+        for name, next_action in [
+            ("main.slint", "Create New Project..."),
+            ("slint-project.json", "Open Existing Project..."),
+        ]:
+            conflict = project / name
+            conflict.write_text("existing project")
+            chooser.write_text(choose_project)
+            create.invoke_accessible_default_action()
+            message = (
+                f"“{project.name}” already contains {name}. "
+                "Choose a different folder to create your project."
+            )
+            expect(query(window, "Couldn’t create project")).to_be_visible()
+            expect(query(window, message)).to_be_visible()
+            assert list(project.iterdir()) == [conflict]
+            assert conflict.read_text() == "existing project"
+            cancel_startup_action(window, chooser, next_action)
+            expect(query(window, message)).to_be_hidden()
+            conflict.unlink()
+
+        chooser.write_text(choose_project)
+        create.invoke_accessible_default_action()
+        file_row(window, main)
+        manifest = json.loads((project / "slint-project.json").read_text())
+        assert manifest.keys() == {"edition", "main"}
+        assert manifest["main"] == "main.slint"
+
+
+def cancel_startup_action(
+    window: slint_testing.Window, chooser: Path, action: str
+) -> None:
+    chooser.write_text("#!/bin/sh\nexit 1\n")
+    element(
+        window, action, role=slint_testing.AccessibleRole.Button
+    ).invoke_accessible_default_action()
+    expect(query(window, "Couldn’t create project")).to_be_hidden()
+
+
+# Smoke test for opening a project that imports a library through its manifest.
+def test_open_project_with_manifest_library(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    manifest = fixture_project / "slint-project.json"
+    project_config = json.loads(manifest.read_text())
+    project_config["main"] = "LibraryPreview.slint"
+    project_config["library-paths"] = {"widgets": "components/Nested.slint"}
+    manifest.write_text(json.dumps(project_config))
+    (fixture_project / "LibraryPreview.slint").write_text(
+        'import { NestedCard } from "@widgets";\n'
+        "export component LibraryPreview inherits Window { NestedCard {} }\n"
+    )
+
+    with launch_editor(editor_binary, editor_environment, fixture_project) as editor:
+        window = first_window(editor)
+        expect(
+            query(window, "Imported component", role=slint_testing.AccessibleRole.Text)
+        ).to_be_visible()
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Requires macOS Metal renderer")
