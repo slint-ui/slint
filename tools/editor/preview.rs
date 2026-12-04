@@ -359,6 +359,19 @@ pub struct PreviewState {
 }
 
 impl PreviewState {
+    /// Sets the configured style override, dropping the canvas color scheme when the style changes.
+    fn set_configured_style(&mut self, style: Option<String>) {
+        if self.config.overrides.style != style {
+            self.config.overrides.style = style;
+            self.forget_color_scheme();
+        }
+    }
+
+    fn forget_color_scheme(&mut self) {
+        self.preview_color_scheme = ColorScheme::Unknown;
+        self.resolved_style.clear();
+    }
+
     fn component_instance(&self) -> Option<ComponentInstance> {
         self.handle.borrow().as_ref().map(|ci| ci.clone_strong())
     }
@@ -531,6 +544,7 @@ fn reset_project_state(root: Option<Url>) {
         state.loading_state = PreviewFutureState::Pending;
         state.current_previewed_component = None;
         state.config = PreviewConfig::default();
+        state.forget_color_scheme();
         state.current_project_root = root;
         state.project_generation = state.project_generation.wrapping_add(1);
         (state.api.upgrade(), state.editor_ui.as_ref().map(|editor_ui| editor_ui.clone_strong()))
@@ -2113,7 +2127,7 @@ fn change_style() {
     // style so the next build uses it.
     let style = get_current_style();
     let Some(current) = PREVIEW_STATE.with_borrow_mut(|preview_state| {
-        preview_state.config.overrides.style = Some(style);
+        preview_state.set_configured_style(Some(style));
         preview_state.current_component()
     }) else {
         return;
@@ -2269,6 +2283,7 @@ fn previewed_component_changed() {
 fn config_changed(config: PreviewConfig) {
     let Some((current, config)) = PREVIEW_STATE.with_borrow_mut(move |preview_state| {
         (preview_state.config != config).then(|| {
+            preview_state.set_configured_style(config.overrides.style.clone());
             preview_state.config = config.clone();
 
             (preview_state.current_component(), preview_state.config.clone())
@@ -3320,6 +3335,23 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn test_style_change_forgets_color_scheme() {
+        let mut state = PreviewState::default();
+        state.config.overrides.style = Some("material".into());
+        state.preview_color_scheme = ColorScheme::Dark;
+        state.resolved_style = "material-dark".into();
+
+        state.set_configured_style(Some("material".into()));
+        assert_eq!(state.preview_color_scheme, ColorScheme::Dark);
+        assert_eq!(state.resolved_style, "material-dark");
+
+        state.set_configured_style(None);
+        assert_eq!(state.config.overrides.style, None);
+        assert_eq!(state.preview_color_scheme, ColorScheme::Unknown);
+        assert_eq!(state.resolved_style, "");
+    }
 
     #[test]
     fn test_style_with_color_scheme() {
