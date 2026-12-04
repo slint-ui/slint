@@ -13,6 +13,7 @@ import { Api, Hover, InlineTextEdit, SelectionRectangle } from "../api.slint";
 import { EditorAngles } from "index.slint";
 import { BorderRadiusFrame } from "border-radius-frame.slint";
 import { MoveResizeFrame } from "move-resize-frame.slint";
+import { CanvasPanTarget } from "canvas-pan-area.slint";
 
 component SelectedCanvasFrame inherits Rectangle {
     in property <SelectionRectangle> selection;
@@ -327,7 +328,7 @@ component HoverCanvasFrame inherits MoveResizeFrame {
     ]
 }
 
-export component CanvasInteractionLayer inherits TouchArea {
+export component CanvasInteractionLayer inherits CanvasPanTarget {
     in property <bool> shift-pressed;
     // The preview area, in the layer's coordinates.
     // The layer itself covers the whole canvas, so elements placed outside the root stay reachable.
@@ -493,7 +494,7 @@ export component CanvasInteractionLayer inherits TouchArea {
         }
         root.select-at-position(position);
     }
-    pointer-event(event) => {
+    canvas-pointer-event(event) => {
         if event.kind == PointerEventKind.move {
             root.update-hover({
                 x: self.mouse-x - root.content-origin.x,

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { EditorCursors } from "../cursors/index.slint";
+import { CanvasPanTarget } from "canvas-pan-area.slint";
 import { Style, Colors, Metrics, SelectionFrameStyle } from "../style.slint";
 // cspell:ignore nesw
 import { Api, CanvasCorner, Geometry, ResizeHandle } from "../api.slint";
@@ -301,9 +302,10 @@ export component MoveResizeFrame inherits Rectangle {
         transform-origin: { x: root.width / 2, y: root.height / 2 };
         transform-rotation: root.rotation;
 
-        move-touch := TouchArea {
+        move-touch := CanvasPanTarget {
             enabled: root.enabled;
-            mouse-cursor: EditorCursors.canvas-default;
+            idle-cursor: EditorCursors.canvas-default;
+            pointer-rotation: root.rotation;
             accessible-role: AccessibleRole.button;
             accessible-label: @tr("{} move handle", root.accessible-prefix);
             accessible-enabled: root.moveable;
@@ -328,7 +330,7 @@ export component MoveResizeFrame inherits Rectangle {
                 }
             }
 
-            pointer-event(event) => {
+            canvas-pointer-event(event) => {
                 if event.kind == PointerEventKind.move {
                     root.pointer-moved(root.local-point-to-parent({
                         x: self.mouse-x,
@@ -403,8 +405,9 @@ export component MoveResizeFrame inherits Rectangle {
                 y: root.rotation-zone-y(corner);
                 width: root.style.rotation-hit-size;
                 height: root.style.rotation-hit-size;
-                TouchArea {
-                    mouse-cursor: MouseCursor.custom(EditorCursors.rotation-image(root.rotation-cursor-angle(corner)), 12, 12);
+                CanvasPanTarget {
+                    idle-cursor: MouseCursor.custom(EditorCursors.rotation-image(root.rotation-cursor-angle(corner)), 12, 12);
+                    pointer-rotation: root.rotation;
                     accessible-role: AccessibleRole.button;
                     accessible-label: @tr("{} rotate {}", root.accessible-prefix, root.corner-name(corner));
                     changed has-hover => {
@@ -416,7 +419,7 @@ export component MoveResizeFrame inherits Rectangle {
                     private property <angle> start-pointer-angle;
                     private property <Point> press-position;
 
-                    pointer-event(event) => {
+                    canvas-pointer-event(event) => {
                         self.event-shift-pressed = event.modifiers.shift;
                     }
 
@@ -464,7 +467,7 @@ export component MoveResizeFrame inherits Rectangle {
             }
 
             if !root.move-dragging && !root.rotating: Rectangle {
-                for edge in [ResizeHandle.top, ResizeHandle.right, ResizeHandle.bottom, ResizeHandle.left]: TouchArea {
+                for edge in [ResizeHandle.top, ResizeHandle.right, ResizeHandle.bottom, ResizeHandle.left]: CanvasPanTarget {
                     visible: root.show-resize-handles && root.resizable
                         && (root.edge-horizontal(edge) ? root.height > root.style.hit-size : root.width > root.style.hit-size);
                     enabled: root.enabled && root.resizable;
@@ -476,7 +479,8 @@ export component MoveResizeFrame inherits Rectangle {
                         : (edge == ResizeHandle.top ? -root.style.hit-size / 2 : root.height - root.style.hit-size / 2);
                     width: root.edge-horizontal(edge) ? root.style.hit-size : root.width - root.style.hit-size;
                     height: root.edge-horizontal(edge) ? root.height - root.style.hit-size : root.style.hit-size;
-                    mouse-cursor: root.rotation.mod(180deg) == 0deg
+                    pointer-rotation: root.rotation;
+                    idle-cursor: root.rotation.mod(180deg) == 0deg
                         ? (root.edge-horizontal(edge) ? ew-resize : ns-resize)
                         : MouseCursor.custom(EditorCursors.resize-image(
                             root.rotation + (root.edge-horizontal(edge) ? 0deg : 90deg)
@@ -532,13 +536,14 @@ export component MoveResizeFrame inherits Rectangle {
                         background: Colors.focus;
                     }
 
-                    TouchArea {
+                    CanvasPanTarget {
                         enabled: root.enabled;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
                         width: root.style.hit-size;
                         height: root.style.hit-size;
-                        mouse-cursor: !root.resizable ? default
+                        pointer-rotation: root.rotation;
+                        idle-cursor: !root.resizable ? default
                             : root.rotation.mod(180deg) == 0deg
                                 ? (root.corner-resize-cursor-is-forward-diagonal(corner) ? nwse-resize : nesw-resize)
                                 : MouseCursor.custom(EditorCursors.resize-image(root.corner-resize-cursor-angle(corner)), 16, 16);
@@ -550,7 +555,7 @@ export component MoveResizeFrame inherits Rectangle {
                         accessible-enabled: root.resizable;
                         private property <bool> event-shift-pressed;
 
-                        pointer-event(event) => {
+                        canvas-pointer-event(event) => {
                             self.event-shift-pressed = event.modifiers.shift;
                             if root.resize-pressed && root.resize-dragging && (root.resizes-width() && root.resizes-height()) {
                                 root.resize-shift-pressed = event.modifiers.shift;
