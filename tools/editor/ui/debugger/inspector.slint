@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { ListView } from "std-widgets.slint";
+import { ButtonBase } from "../../../headless/headless.slint";
 import { Style, Metrics, Typography, Colors } from "../style.slint";
 import { Icons } from "../icons/index.slint";
 import {
@@ -75,6 +76,33 @@ component ElementRow inherits Rectangle {
     }
 }
 
+component InspectButton inherits ButtonBase {
+    width: Metrics.control-small;
+    height: Metrics.control-small;
+    text: @tr("Inspect");
+    accessible-description: @tr("Select an element by clicking it in the preview");
+    accessible-checkable: true;
+
+    background << Rectangle {
+        border-radius: Style.segment.radius;
+        border-width: root.focus-visible ? Metrics.focus-width : 0px;
+        border-color: Style.segment.focus-border;
+        background: root.checked ? Style.segment.selected-surface
+            : root.hovered ? Style.segment.hover
+            : transparent;
+        opacity: root.enabled ? 1 : Metrics.disabled-opacity;
+    }
+
+    content << Image {
+        width: Metrics.icon-medium;
+        height: Metrics.icon-medium;
+        source: Icons.square-dashed-mouse-pointer;
+        colorize: root.checked ? Colors.accent : Colors.muted;
+    }
+
+    Tooltip { text: @markdown("\{@tr("Inspect")}"); }
+}
+
 component PropertyRow inherits HorizontalLayout {
     in property <DebuggerProperty> entry;
 
@@ -117,38 +145,78 @@ export component Inspector inherits HorizontalLayout {
         DebuggerApi.element-hovered(self.hovered-row);
     }
 
-    Rectangle {
+    public function scroll-to-row(row: int) {
+        tree.ensure-row-visible(row, ScrollBehavior.instant);
+    }
+
+    VerticalLayout {
         width: 45%;
-        background: Style.panel-background;
 
-        if DebuggerApi.elements.length == 0: Placeholder {
-            x: Metrics.space-large;
-            width: parent.width - 2 * Metrics.space-large;
-            text: DebuggerApi.tree-status == DebuggerTreeStatus.loading ? @tr("Loading…")
-                : DebuggerApi.tree-status == DebuggerTreeStatus.not-running ? @tr("The preview isn't running.")
-                : DebuggerApi.tree-status == DebuggerTreeStatus.compile-failed ? @tr("The preview failed to compile.")
-                : DebuggerApi.tree-status == DebuggerTreeStatus.failed ? @tr("The debugger couldn't load the element tree.")
-                : DebuggerApi.tree-status == DebuggerTreeStatus.no-debug-info ? @tr("The preview was built without debug info.")
-                : @tr("No window shows a component.");
-        }
+        HorizontalLayout {
+            height: Metrics.control-medium;
+            padding-left: Metrics.space-medium;
+            padding-right: Metrics.space-small;
+            spacing: Metrics.space-regular;
 
-        TouchArea {
-            // Replacing the rows destroys the hovered one before it reports the pointer leaving.
-            changed has-hover => {
-                if !self.has-hover {
-                    root.hovered-row = -1;
-                }
+            Text {
+                horizontal-stretch: 1;
+                text: @tr("Elements");
+                color: Colors.foreground;
+                font-size: Typography.strong-body.size;
+                font-weight: Typography.strong-body.weight;
+                vertical-alignment: center;
+                overflow: elide;
             }
 
-            ListView {
-                for row[index] in DebuggerApi.elements: ElementRow {
-                    element: row;
-                    clicked => { DebuggerApi.element-clicked(index); }
-                    changed has-hover => {
-                        if self.has-hover {
-                            root.hovered-row = index;
-                        } else if root.hovered-row == index {
-                            root.hovered-row = -1;
+            VerticalLayout {
+                alignment: center;
+
+                InspectButton {
+                    checked: DebuggerApi.inspecting;
+                    enabled: DebuggerApi.can-inspect;
+                    clicked => { DebuggerApi.inspect-toggled(); }
+                }
+            }
+        }
+
+        Rectangle {
+            height: Metrics.border-width;
+            background: Colors.border;
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            background: Style.panel-background;
+
+            if DebuggerApi.elements.length == 0: Placeholder {
+                x: Metrics.space-large;
+                width: parent.width - 2 * Metrics.space-large;
+                text: DebuggerApi.tree-status == DebuggerTreeStatus.loading ? @tr("Loading…")
+                    : DebuggerApi.tree-status == DebuggerTreeStatus.not-running ? @tr("The preview isn't running.")
+                    : DebuggerApi.tree-status == DebuggerTreeStatus.compile-failed ? @tr("The preview failed to compile.")
+                    : DebuggerApi.tree-status == DebuggerTreeStatus.failed ? @tr("The debugger couldn't load the element tree.")
+                    : DebuggerApi.tree-status == DebuggerTreeStatus.no-debug-info ? @tr("The preview was built without debug info.")
+                    : @tr("No window shows a component.");
+            }
+
+            TouchArea {
+                // Replacing the rows destroys the hovered one before it reports the pointer leaving.
+                changed has-hover => {
+                    if !self.has-hover {
+                        root.hovered-row = -1;
+                    }
+                }
+
+                tree := ListView {
+                    for row[index] in DebuggerApi.elements: ElementRow {
+                        element: row;
+                        clicked => { DebuggerApi.element-clicked(index); }
+                        changed has-hover => {
+                            if self.has-hover {
+                                root.hovered-row = index;
+                            } else if root.hovered-row == index {
+                                root.hovered-row = -1;
+                            }
                         }
                     }
                 }
