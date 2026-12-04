@@ -16,6 +16,7 @@ component IconSegment inherits ButtonBase {
     in property <bool> selected;
     in property <string> label;
     in property <string> tooltip: root.label;
+    in property <bool> has-tooltip: true;
     text: root.label;
     focus-on-click: true;
     horizontal-stretch: 1;
@@ -38,7 +39,7 @@ component IconSegment inherits ButtonBase {
         transform-rotation: root.icon-rotation;
         colorize: root.selected ? Colors.accent : Colors.muted;
     }
-    Tooltip { text: @markdown("\{root.tooltip}"); }
+    if root.has-tooltip: Tooltip { text: @markdown("\{root.tooltip}"); }
 }
 
 export component PreviewDisplayControls inherits Rectangle {
@@ -171,6 +172,7 @@ export component PreviewDisplayControls inherits Rectangle {
                 enabled: color-scheme.enabled;
                 height: parent.height;
                 icon: Icons.sun;
+                has-tooltip: false;
                 label: @tr("Light");
                 tooltip: root.color-scheme-tooltip == "" ? self.label : root.color-scheme-tooltip;
                 selected: color-scheme.enabled && !root.preview-dark;
@@ -180,6 +182,7 @@ export component PreviewDisplayControls inherits Rectangle {
                 enabled: color-scheme.enabled;
                 height: parent.height;
                 icon: Icons.moon;
+                has-tooltip: false;
                 label: @tr("Dark");
                 tooltip: root.color-scheme-tooltip == "" ? self.label : root.color-scheme-tooltip;
                 selected: color-scheme.enabled && root.preview-dark;
