@@ -3,7 +3,7 @@
 
 import { Icons } from "../icons/index.slint";
 import { Displays } from "../display.slint";
-import { Colors, Metrics, Style, SegmentStyle, Theme, ThemeKind } from "../style.slint";
+import { Colors, Metrics, Style, SegmentStyle } from "../style.slint";
 import { Api } from "../api.slint";
 import { InputSurface } from "input-surface.slint";
 import { DisplayManager } from "display-manager.slint";
@@ -50,8 +50,6 @@ component OrientationSegment inherits IconSegment {
 export component PreviewDisplayControls inherits Rectangle {
     in property <bool> enabled: true;
     private property <bool> popup-open: popup.is-open;
-    private property <bool> preview-dark: Api.preview-color-scheme == ColorScheme.unknown
-        ? Theme.current == ThemeKind.dark : Api.preview-color-scheme == ColorScheme.dark;
     changed popup-open => {
         Displays.picker-open = root.popup-open;
         if !root.popup-open { PreviewMetrics.display-form-size = {}; }
@@ -169,7 +167,7 @@ export component PreviewDisplayControls inherits Rectangle {
                 height: parent.height;
                 icon: Icons.sun;
                 label: @tr("Light");
-                selected: !root.preview-dark;
+                selected: Api.preview-color-scheme == ColorScheme.light;
                 clicked => { if color-scheme.enabled { Api.set-preview-color-scheme(ColorScheme.light); } }
             }
             IconSegment {
@@ -177,7 +175,7 @@ export component PreviewDisplayControls inherits Rectangle {
                 height: parent.height;
                 icon: Icons.moon;
                 label: @tr("Dark");
-                selected: root.preview-dark;
+                selected: Api.preview-color-scheme == ColorScheme.dark;
                 clicked => { if color-scheme.enabled { Api.set-preview-color-scheme(ColorScheme.dark); } }
             }
         }
