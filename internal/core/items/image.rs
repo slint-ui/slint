@@ -401,7 +401,7 @@ fn animated(
 }
 
 /// Returns the frame of `source` to show now.
-/// An animation plays from the image cache of `context`.
+/// An animation plays from the loaded images of `context`.
 fn current_frame(
     animation: &OnceBox<ImageAnimationSlot>,
     source: crate::graphics::Image,

@@ -164,7 +164,7 @@ fn mouse_cursor_image(context: &i_slint_core::SlintContext) -> Image {
         None,
     );
     let inner: &i_slint_core::ImageInner = (&svg).into();
-    match inner.render_to_buffer(None, Some(context)) {
+    match inner.render_to_buffer(None) {
         Some(buffer) => i_slint_core::ImageInner::EmbeddedImage(buffer).into(),
         None => svg.clone(),
     }

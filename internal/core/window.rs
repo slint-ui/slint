@@ -2197,7 +2197,7 @@ impl WindowInner {
         if let Some(context) = self.try_context() {
             context
                 .0
-                .image_cache
+                .loaded_images
                 .trim_after_drawing(self.window_adapter().size(), &self.image_cache_clock);
         }
         Some(result)

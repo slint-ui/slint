@@ -472,7 +472,6 @@ impl<'a> SkiaItemRenderer<'a> {
                     self.canvas,
                     self.surface,
                     self.shared_image_cache,
-                    context,
                 )
                 .and_then(|skia_image| {
                     let brush = item.colorize();
@@ -1114,7 +1113,6 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
             self.canvas,
             self.surface,
             self.shared_image_cache,
-            self.window().context(),
         );
 
         let skia_image = match skia_image {

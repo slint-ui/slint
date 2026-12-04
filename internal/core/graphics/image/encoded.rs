@@ -3,21 +3,23 @@
 
 /*!
 Images that keep only where their encoded data is.
-The [image cache](super::cache) holds what's parsed or decoded from that data.
+The [image caches](super::cache) hold what's parsed or decoded from that data.
 */
 
 #[cfg(any(feature = "svg", feature = "image-decoders"))]
 use super::EncodedData;
-use super::{ImageCacheKey, IntSize};
-#[cfg(feature = "std")]
-use crate::SlintContext;
-use crate::slice::Slice;
 #[cfg(any(
-    feature = "svg",
     feature = "image-decoders",
     all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std")
 ))]
-use alloc::rc::Rc;
+use super::cache::ImageCache;
+use super::{ImageCacheKey, IntSize};
+#[cfg(any(
+    feature = "image-decoders",
+    all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std")
+))]
+use crate::SlintContext;
+use crate::slice::Slice;
 
 /// What an [`EncodedImage`] holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,7 +35,7 @@ pub enum EncodedImageKind {
 
 /// An image that's decoded or parsed when it's needed.
 ///
-/// Functions that take a `context` share what they make through its image cache,
+/// Functions that take a `context` share what they make through its loaded images,
 /// or don't cache it without one.
 #[derive(Clone, Debug, PartialEq)]
 #[repr(C)]
@@ -62,26 +64,23 @@ impl EncodedImage {
     }
 
     /// Renders the image: an SVG at `target_size_for_scalable_source` or its own size,
-    /// and an animation at its first frame.
+    /// and an animation at its first frame. Nothing is cached.
     #[cfg(feature = "std")]
     pub(crate) fn render_to_buffer(
         &self,
         _target_size_for_scalable_source: Option<euclid::Size2D<u32, crate::lengths::PhysicalPx>>,
-        context: Option<&SlintContext>,
     ) -> Option<super::SharedImageBuffer> {
         match self.kind {
             EncodedImageKind::Raster => self.decode(),
             #[cfg(feature = "svg")]
             EncodedImageKind::Svg => {
-                self.svg(context)?.render_to_buffer(_target_size_for_scalable_source)
+                self.parse_svg()?.render_to_buffer(_target_size_for_scalable_source)
             }
             #[cfg(all(
                 feature = "image-decoders",
                 any(not(target_arch = "wasm32"), target_os = "emscripten")
             ))]
-            EncodedImageKind::Animated => {
-                Some(self.animation(context)?.first_frame_buffer().clone())
-            }
+            EncodedImageKind::Animated => Some(self.animation(None)?.first_frame_buffer().clone()),
             #[allow(unreachable_patterns)]
             _ => None,
         }
@@ -122,22 +121,15 @@ impl EncodedImage {
         decoded.map_err(|err| crate::debug_log!("Error decoding image: {err}")).ok()
     }
 
-    /// Returns the parsed SVG document.
-    #[cfg(feature = "svg")]
-    pub fn svg(&self, context: Option<&SlintContext>) -> Option<Rc<super::ParsedSVG>> {
-        if self.kind != EncodedImageKind::Svg {
-            return None;
-        }
-        super::cache::cached(context, &self.source, || parse_svg(&self.read()?))
-    }
-
     /// Parses the SVG document. The result isn't cached.
     #[cfg(feature = "svg")]
     pub fn parse_svg(&self) -> Option<super::ParsedSVG> {
         if self.kind != EncodedImageKind::Svg {
             return None;
         }
-        parse_svg(&self.read()?).map(|(svg, _)| svg)
+        super::svg::load_from_data(&self.read()?)
+            .map_err(|err| crate::debug_log!("Error loading SVG: {err}"))
+            .ok()
     }
 
     /// Returns the animation.
@@ -145,11 +137,15 @@ impl EncodedImage {
         feature = "image-decoders",
         any(not(target_arch = "wasm32"), target_os = "emscripten")
     ))]
-    pub fn animation(&self, context: Option<&SlintContext>) -> Option<Rc<super::AnimatedImage>> {
+    pub fn animation(
+        &self,
+        context: Option<&SlintContext>,
+    ) -> Option<alloc::rc::Rc<super::AnimatedImage>> {
         if self.kind != EncodedImageKind::Animated {
             return None;
         }
-        super::cache::cached(context, &self.source, || {
+        let animations = context.map(|context| &context.0.loaded_images.animations);
+        ImageCache::get_or_create_in(animations, self.source.clone(), || {
             let animation = super::animated::load(self.read()?, image_format(&self.format)?)
                 .map_err(|err| crate::debug_log!("Error decoding animation: {err}"))
                 .ok()??;
@@ -173,16 +169,6 @@ impl EncodedImage {
             _ => None,
         }
     }
-}
-
-/// Parses the SVG document `data`, and returns it with its size in bytes.
-#[cfg(feature = "svg")]
-fn parse_svg(data: &[u8]) -> Option<(super::ParsedSVG, usize)> {
-    let svg = super::svg::load_from_data(data)
-        .map_err(|err| crate::debug_log!("Error loading SVG: {err}"))
-        .ok()?;
-    let weight = svg.weight_in_bytes();
-    Some((svg, weight))
 }
 
 /// Decodes the still image `data`.
@@ -270,7 +256,8 @@ fn load_cached(
     key: ImageCacheKey,
     load: impl FnOnce() -> Option<EncodedImage>,
 ) -> Option<super::ImageInner> {
-    let encoded = super::cache::cached(context, &key, || {
+    let images = context.map(|context| &context.0.loaded_images.images);
+    let encoded = ImageCache::get_or_create_in(images, key, || {
         Some((load()?, core::mem::size_of::<EncodedImage>()))
     })?;
     Some(super::ImageInner::Encoded(EncodedImage::clone(&encoded)))
@@ -360,7 +347,8 @@ fn load(
         Ok(Some(animation)) => {
             let size = animation.size();
             let weight = animation.weight_in_bytes();
-            super::cache::cached(context, &source, || Some((animation, weight)));
+            let animations = context.map(|context| &context.0.loaded_images.animations);
+            ImageCache::get_or_create_in(animations, source.clone(), || Some((animation, weight)));
             return Some(EncodedImage {
                 source,
                 kind: EncodedImageKind::Animated,
@@ -489,7 +477,8 @@ pub(crate) fn load_from_data(data: &[u8], extension: &[u8]) -> Option<super::Ima
             }
             Some(super::ImageInner::Encoded(encoded))
         }
-        _ => load_html(data, extension).map(|image| super::ImageInner::HTMLImage(Rc::new(image))),
+        _ => load_html(data, extension)
+            .map(|image| super::ImageInner::HTMLImage(alloc::rc::Rc::new(image))),
     }
 }
 
@@ -538,7 +527,13 @@ fn load_html_cached(
 ) -> Option<super::ImageInner> {
     // The browser keeps its own cache; this only bounds the number of DOM elements.
     const WEIGHT: usize = 512;
-    super::cache::cached(context, key, || Some((create()?, WEIGHT)))
+    // The key of a data URI holds its data.
+    let key_weight = match key {
+        ImageCacheKey::URL(url) => url.len(),
+        _ => 0,
+    };
+    let images = context.map(|context| &context.0.loaded_images.html_images);
+    ImageCache::get_or_create_in(images, key.clone(), || Some((create()?, WEIGHT + key_weight)))
         .map(super::ImageInner::HTMLImage)
 }
 

@@ -455,7 +455,7 @@ impl CachedPath {
 }
 
 /// Where the encoded data of an image is.
-/// It identifies the image in the [image cache](cache).
+/// It identifies the image in the [image caches](cache).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum ImageCacheKey {
@@ -557,7 +557,7 @@ impl OpaqueImage for WGPUTexture {
 }
 
 /// The data of an [`Image`]. Except on the web, it doesn't hold anything that's local to a
-/// thread: what's loaded or decoded from encoded data is in the [image cache](cache).
+/// thread: what's loaded or decoded from encoded data is in the [image caches](cache).
 /// cbindgen:prefix-with-name
 #[derive(Clone, Debug, Default)]
 #[repr(u8)]
@@ -633,19 +633,17 @@ impl ImageInner {
     ///
     /// Returns None if the image can't be rendered in a buffer or if the image is empty
     ///
-    /// An SVG or an animation is parsed through the image cache of `context`, or without a
-    /// context, isn't cached. A still image is decoded on each call.
-    #[cfg_attr(not(feature = "std"), allow(clippy::only_used_in_recursion))]
+    /// An encoded image is parsed or decoded on each call.
+    /// A renderer keeps what it draws in its [`cache::RendererImageCache`] instead.
     pub fn render_to_buffer(
         &self,
         _target_size_for_scalable_source: Option<euclid::Size2D<u32, PhysicalPx>>,
-        context: Option<&crate::SlintContext>,
     ) -> Option<SharedImageBuffer> {
         match self {
             ImageInner::EmbeddedImage(buffer) => Some(buffer.clone()),
             #[cfg(feature = "std")]
             ImageInner::Encoded(encoded) => {
-                encoded.render_to_buffer(_target_size_for_scalable_source, context)
+                encoded.render_to_buffer(_target_size_for_scalable_source)
             }
             ImageInner::StaticTextures(ts) => {
                 Some(textures_to_buffer(ts.size, &ts.data, &ts.textures))
@@ -654,7 +652,7 @@ impl ImageInner {
             ImageInner::OwnedTextures(textures) => {
                 Some(textures_to_buffer(textures.size, &textures.data, &textures.textures))
             }
-            ImageInner::NineSlice(nine) => nine.0.render_to_buffer(None, context),
+            ImageInner::NineSlice(nine) => nine.0.render_to_buffer(None),
             _ => None,
         }
     }
@@ -664,14 +662,13 @@ impl ImageInner {
     pub fn render_to_premultiplied_buffer(
         &self,
         target_size_for_scalable_source: Option<euclid::Size2D<u32, PhysicalPx>>,
-        context: &crate::SlintContext,
     ) -> Option<SharedImageBuffer> {
         match self {
             #[cfg(feature = "image-decoders")]
             ImageInner::Encoded(encoded) if encoded.kind() == EncodedImageKind::Raster => {
                 encoded.decode_rgba_premultiplied().map(SharedImageBuffer::RGBA8Premultiplied)
             }
-            _ => self.render_to_buffer(target_size_for_scalable_source, Some(context)),
+            _ => self.render_to_buffer(target_size_for_scalable_source),
         }
     }
 
@@ -921,7 +918,7 @@ impl Image {
     /// Returns None if the pixels cannot be obtained, for example when the image was created from borrowed OpenGL textures.
     /// For an animated image, returns its first frame.
     pub fn to_rgb8(&self) -> Option<SharedPixelBuffer<Rgb8Pixel>> {
-        self.0.render_to_buffer(None, None).and_then(|image| match image {
+        self.0.render_to_buffer(None).and_then(|image| match image {
             SharedImageBuffer::RGB8(buffer) => Some(buffer),
             // Dropping the alpha channel would change what the image looks like, so these
             // are not converted. The opaque formats below are.
@@ -944,7 +941,7 @@ impl Image {
         &self,
         target_size: Option<euclid::Size2D<u32, PhysicalPx>>,
     ) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
-        self.0.render_to_buffer(target_size, None).map(|image| match image {
+        self.0.render_to_buffer(target_size).map(|image| match image {
             SharedImageBuffer::RGB8(buffer) => SharedPixelBuffer::<Rgba8Pixel> {
                 width: buffer.width,
                 height: buffer.height,
@@ -968,7 +965,7 @@ impl Image {
     /// Returns None if the pixels cannot be obtained, for example when the image was created from borrowed OpenGL textures.
     /// For an animated image, returns its first frame.
     pub fn to_rgba8_premultiplied(&self) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
-        self.0.render_to_buffer(None, None).map(|image| match image {
+        self.0.render_to_buffer(None).map(|image| match image {
             SharedImageBuffer::RGB8(buffer) => SharedPixelBuffer::<Rgba8Pixel> {
                 width: buffer.width,
                 height: buffer.height,
@@ -1351,7 +1348,7 @@ pub fn load_image_from_embedded_data(
         .unwrap_or_default()
 }
 
-/// Like [`Image::load_from_path`], sharing the image through the cache of `context`,
+/// Like [`Image::load_from_path`], sharing the image through the loaded images of `context`,
 /// the context of the component that shows it.
 /// With the `header` of a raster image, it loads without reading the file.
 /// This is called by the interpreter and the generated code.
@@ -1956,7 +1953,7 @@ pub(crate) mod ffi {
         unsafe { core::ptr::write(image, loaded) };
     }
 
-    /// Unlike `slint_image_load_from_embedded_data`, this does not go through the image cache,
+    /// Unlike `slint_image_load_from_embedded_data`, this does not share the loaded image,
     /// so `data` does not have to be `'static`.
     #[cfg(all(feature = "std", feature = "image-decoders"))]
     #[unsafe(no_mangle)]

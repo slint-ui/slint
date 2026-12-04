@@ -893,7 +893,6 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
         let image_inner: &ImageInner = (&image).into();
 
         let target_size_for_scalable_source = image_inner.is_svg().then(|| target_size.cast());
-        let context = i_slint_core::window::WindowInner::from_pub(self.window).context();
 
         let Some(cached_image) = TextureCacheKey::new(
             image_inner,
@@ -910,7 +909,6 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
                     Default::default(),
                     Default::default(),
                     self.svg_cache,
-                    context,
                 )
             })
         })
@@ -922,7 +920,6 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
                 Default::default(),
                 Default::default(),
                 self.svg_cache,
-                context,
             )
         }) else {
             return;
@@ -1548,7 +1545,6 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
                                 image_rendering,
                                 tiling,
                                 self.svg_cache,
-                                context,
                             )
                         },
                     )
@@ -1561,7 +1557,6 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
                         image_rendering,
                         tiling,
                         self.svg_cache,
-                        context,
                     )
                 })
                 .map(ItemGraphicsCacheEntry::Texture)

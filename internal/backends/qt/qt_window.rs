@@ -1277,10 +1277,7 @@ impl ItemRenderer for QtItemRenderer<'_> {
         // Rasterize scalable sources at scale_factor so SVGs are crisp on high-DPI displays
         // (matches femtovg/skia draw_image_direct).
         let pixmap_size = image_inner.is_svg().then(|| target_size.cast());
-        let Some(pixmap) = image_to_pixmap(image_inner, pixmap_size, self.window().context())
-        else {
-            return;
-        };
+        let Some(pixmap) = image_to_pixmap(image_inner, pixmap_size) else { return };
 
         let pixmap_size = pixmap.size();
         let source_rect = qttypes::QRectF {
@@ -1919,10 +1916,8 @@ impl From<qttypes::QPixmap> for ItemPixmap {
 pub(crate) fn image_to_pixmap(
     image: &ImageInner,
     source_size: Option<euclid::Size2D<u32, PhysicalPx>>,
-    context: &i_slint_core::SlintContext,
 ) -> Option<qttypes::QPixmap> {
-    image_to_item_pixmap(image, source_size, context)
-        .map(|item| qttypes::QPixmap::clone(&item.pixmap))
+    image_to_item_pixmap(image, source_size).map(|item| qttypes::QPixmap::clone(&item.pixmap))
 }
 
 /// Returns the pixmap of `image`, rendered at `source_size` if it's an SVG.
@@ -1931,17 +1926,16 @@ pub(crate) fn image_to_pixmap(
 fn image_to_item_pixmap(
     image: &ImageInner,
     source_size: Option<euclid::Size2D<u32, PhysicalPx>>,
-    context: &i_slint_core::SlintContext,
 ) -> Option<ItemPixmap> {
     IMAGE_CACHE.with(|cache| {
         let svg_cache = cache.svg_cache();
         let Some(key) = ImageCacheKey::new(image).filter(|_| !image.is_svg()) else {
-            let buffer = svg_cache.render_to_buffer(image, source_size, Some(context))?;
+            let buffer = svg_cache.render_to_buffer(image, source_size)?;
             let pixmap = Rc::new(shared_image_buffer_to_pixmap(&buffer)?);
             return Some(ItemPixmap { pixmap, _svg: svg_cache.document(image) });
         };
         let pixmap = cache.image(key, || {
-            let buffer = svg_cache.render_to_premultiplied_buffer(image, None, context)?;
+            let buffer = svg_cache.render_to_premultiplied_buffer(image, None)?;
             let pixmap = shared_image_buffer_to_pixmap(&buffer)?;
             let size = pixmap.size();
             Some((pixmap, size.width as usize * size.height as usize * 4))
@@ -2048,29 +2042,26 @@ impl QtItemRenderer<'_> {
                     None
                 };
 
-                image_to_item_pixmap(source, source_size, context).map_or_else(
-                    Default::default,
-                    |item| {
-                        let colorize = image.colorize();
-                        if colorize.is_transparent() {
-                            item
-                        } else {
-                            let mut pixmap = qttypes::QPixmap::clone(&item.pixmap);
-                            let pixmap_size = pixmap.size();
-                            let brush: qttypes::QBrush = into_qbrush(
-                                colorize,
-                                pixmap_size.width.into(),
-                                pixmap_size.height.into(),
-                            );
-                            cpp!(unsafe [mut pixmap as "QPixmap", brush as "QBrush"] {
-                                QPainter p(&pixmap);
-                                p.setCompositionMode(QPainter::CompositionMode_SourceIn);
-                                p.fillRect(QRect(QPoint(), pixmap.size()), brush);
-                            });
-                            ItemPixmap { pixmap: Rc::new(pixmap), ..item }
-                        }
-                    },
-                )
+                image_to_item_pixmap(source, source_size).map_or_else(Default::default, |item| {
+                    let colorize = image.colorize();
+                    if colorize.is_transparent() {
+                        item
+                    } else {
+                        let mut pixmap = qttypes::QPixmap::clone(&item.pixmap);
+                        let pixmap_size = pixmap.size();
+                        let brush: qttypes::QBrush = into_qbrush(
+                            colorize,
+                            pixmap_size.width.into(),
+                            pixmap_size.height.into(),
+                        );
+                        cpp!(unsafe [mut pixmap as "QPixmap", brush as "QBrush"] {
+                            QPainter p(&pixmap);
+                            p.setCompositionMode(QPainter::CompositionMode_SourceIn);
+                            p.fillRect(QRect(QPoint(), pixmap.size()), brush);
+                        });
+                        ItemPixmap { pixmap: Rc::new(pixmap), ..item }
+                    }
+                })
             },
             // An SVG magnified more than when it was cached is rasterized again (#10903).
             // The pixmap holds `qt_ratio` pixels per rendered pixel.
@@ -2804,7 +2795,7 @@ impl WindowAdapter for QtWindow {
                 let icon_image_cache_key = ImageCacheKey::new(r);
                 if *self.window_icon_cache_key.borrow() != icon_image_cache_key {
                     *self.window_icon_cache_key.borrow_mut() = icon_image_cache_key;
-                    image_to_pixmap(r, None, WindowInner::from_pub(&self.window).context())
+                    image_to_pixmap(r, None)
                 } else {
                     None
                 }
@@ -2907,12 +2898,11 @@ impl WindowAdapterInternal for QtWindow {
             request.data().plain_text().map(|s| s.as_str().into()).unwrap_or_default();
 
         let has_image = request.data().has_image();
-        let context = WindowInner::from_pub(&self.window).context();
         let payload_pixmap = request
             .data()
             .image()
             .ok()
-            .and_then(|img| image_to_pixmap(<&ImageInner>::from(&img), None, context))
+            .and_then(|img| image_to_pixmap(<&ImageInner>::from(&img), None))
             .unwrap_or_default();
 
         let files: qttypes::QStringList = request
@@ -2923,8 +2913,8 @@ impl WindowAdapterInternal for QtWindow {
             })
             .unwrap_or_default();
 
-        let drag_pixmap = image_to_pixmap(<&ImageInner>::from(request.drag_image()), None, context)
-            .unwrap_or_default();
+        let drag_pixmap =
+            image_to_pixmap(<&ImageInner>::from(request.drag_image()), None).unwrap_or_default();
         let offset = request.drag_image_offset();
         let offset_x = offset.x;
         let offset_y = offset.y;
@@ -3050,12 +3040,8 @@ impl WindowAdapterInternal for QtWindow {
                 let target_size = LogicalSize::from_untyped(source_size.cast())
                     * ScaleFactor::new(self.window.scale_factor());
                 let pixmap_size = image_inner.is_svg().then(|| target_size.cast());
-                let pixmap: qttypes::QPixmap = image_to_pixmap(
-                    image_inner,
-                    pixmap_size,
-                    WindowInner::from_pub(&self.window).context(),
-                )
-                .unwrap_or_default();
+                let pixmap: qttypes::QPixmap =
+                    image_to_pixmap(image_inner, pixmap_size).unwrap_or_default();
                 // Map the hotspot into the rendered pixmap and clamp it inside (QCursor would
                 // otherwise center a negative).
                 let rendered = pixmap.size();

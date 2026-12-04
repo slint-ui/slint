@@ -107,7 +107,7 @@ fn decoded_pixels(cache: &ImageCache, image: &ImageInner) -> Option<Rc<SharedIma
     match image {
         ImageInner::Encoded(encoded) if encoded.kind() == EncodedImageKind::Raster => {
             cache.image(encoded.source().clone(), || {
-                let pixels = image.render_to_buffer(None, None)?;
+                let pixels = image.render_to_buffer(None)?;
                 let weight = i_slint_core::graphics::cache::buffer_weight(&pixels);
                 Some((pixels, weight))
             })
@@ -2448,12 +2448,11 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
         image: &ImageInner,
         target_size: euclid::Size2D<u32, PhysicalPx>,
     ) -> Option<SharedImageBuffer> {
-        let context = Some(self.window.context());
         cfg_select! {
             feature = "std" => {
-                self.image_cache.svg_cache().render_to_buffer(image, Some(target_size), context)
+                self.image_cache.svg_cache().render_to_buffer(image, Some(target_size))
             }
-            _ => image.render_to_buffer(Some(target_size), context),
+            _ => image.render_to_buffer(Some(target_size)),
         }
     }
 

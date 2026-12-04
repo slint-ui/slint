@@ -64,7 +64,6 @@ pub(crate) fn as_skia_image(
     canvas: &skia_safe::Canvas,
     surface: Option<&dyn crate::Surface>,
     cache: &ImageCache,
-    context: &i_slint_core::SlintContext,
 ) -> Option<ItemImage> {
     let image_inner: &ImageInner = (&image).into();
     match image_inner {
@@ -112,7 +111,6 @@ pub(crate) fn as_skia_image(
             canvas,
             surface,
             cache,
-            context,
         ),
         #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
         ImageInner::WGPUTexture(any_wgpu_texture) => surface
@@ -120,7 +118,7 @@ pub(crate) fn as_skia_image(
             .map(Into::into),
         _ => {
             let create = || {
-                let buffer = image_inner.render_to_premultiplied_buffer(None, context)?;
+                let buffer = image_inner.render_to_premultiplied_buffer(None)?;
                 let image = image_buffer_to_skia_image(&buffer)?;
                 let weight = image.image_info().compute_min_byte_size();
                 Some((image, weight))
@@ -235,7 +233,6 @@ mod tests {
             surface.canvas(),
             None,
             cache,
-            &i_slint_core::SlintContext::new(Box::new(NoWindows)),
         )
         .unwrap()
     }

@@ -7,16 +7,20 @@ Caches of what's loaded, parsed, or decoded from images.
 [`Image`](super::Image) values only say where their encoded data is.
 An [`ImageCache`] keeps what's made from that data, by key.
 Each kind of renderer keeps what it draws in a [`RendererImageCache`], shared by its windows.
-The cache of a [`SlintContext`] keeps values of any type, see [`cached`].
+A [`SlintContext`](crate::SlintContext) keeps what loading makes, in its `LoadedImages`.
 */
 
-use super::{ImageCacheKey, SharedImageBuffer};
-use crate::SlintContext;
+#[cfg(any(
+    feature = "svg",
+    feature = "image-decoders",
+    all(target_arch = "wasm32", not(target_os = "emscripten"))
+))]
+use super::ImageCacheKey;
+use super::SharedImageBuffer;
 use crate::api::PhysicalSize;
 use alloc::rc::Rc;
-use core::any::{Any, TypeId};
 use core::cell::{Cell, RefCell};
-use core::hash::{Hash, Hasher};
+use core::hash::Hash;
 use std::collections::HashMap;
 
 /// How many windows' worth of pixels a cache keeps of what nothing shows,
@@ -106,20 +110,20 @@ fn size_from_env() -> Option<usize> {
     }
 }
 
-struct Entry<V: ?Sized> {
+struct Entry<V> {
     /// `None` if making it failed, so that it isn't tried again on every use.
     data: Option<Rc<V>>,
     weight: usize,
     last_use: u64,
 }
 
-struct Entries<K, V: ?Sized> {
+struct Entries<K, V> {
     entries: HashMap<K, Entry<V>>,
     total_weight: usize,
     budget: UnusedBudget,
 }
 
-impl<K: Hash + Eq, V: ?Sized> Entries<K, V> {
+impl<K: Hash + Eq, V> Entries<K, V> {
     fn insert(&mut self, key: K, entry: Entry<V>) {
         self.total_weight += entry.weight;
         if let Some(old) = self.entries.insert(key, entry) {
@@ -156,38 +160,27 @@ impl<K: Hash + Eq, V: ?Sized> Entries<K, V> {
 /// An entry is shared for as long as anything holds it.
 /// Afterwards, the cache keeps the most recently used entries within a budget.
 /// A failure to make an entry is cached too.
-pub struct ImageCache<K, V: ?Sized>(RefCell<Entries<K, V>>);
+pub struct ImageCache<K, V>(RefCell<Entries<K, V>>);
 
-impl<K, V: ?Sized> Default for ImageCache<K, V> {
+impl<K, V> Default for ImageCache<K, V> {
     fn default() -> Self {
         Self::with_budget(UnusedBudget::default())
     }
 }
 
-impl<K, V: ?Sized> ImageCache<K, V> {
+impl<K, V> ImageCache<K, V> {
     fn with_budget(budget: UnusedBudget) -> Self {
         Self(RefCell::new(Entries { entries: HashMap::new(), total_weight: 0, budget }))
     }
 }
 
-impl<K: Hash + Eq, V: ?Sized> ImageCache<K, V> {
+impl<K: Hash + Eq, V> ImageCache<K, V> {
     /// Returns the entry of `key`, or makes it with `create`,
     /// which returns it with its size in bytes.
     pub fn get_or_create(
         &self,
         key: K,
         create: impl FnOnce() -> Option<(V, usize)>,
-    ) -> Option<Rc<V>>
-    where
-        V: Sized,
-    {
-        self.get_or_insert(key, || create().map(|(data, weight)| (Rc::new(data), weight)))
-    }
-
-    fn get_or_insert(
-        &self,
-        key: K,
-        create: impl FnOnce() -> Option<(Rc<V>, usize)>,
     ) -> Option<Rc<V>> {
         let cached = self.0.borrow_mut().entries.get_mut(&key).map(|entry| {
             entry.last_use = tick();
@@ -198,11 +191,27 @@ impl<K: Hash + Eq, V: ?Sized> ImageCache<K, V> {
         }
         // `create` may use the cache for other entries, so the cache isn't borrowed while it runs.
         let (data, weight) = match create() {
-            Some((data, weight)) => (Some(data), weight),
+            Some((data, weight)) => (Some(Rc::new(data)), weight),
             None => (None, core::mem::size_of::<Entry<V>>()),
         };
         self.0.borrow_mut().insert(key, Entry { data: data.clone(), weight, last_use: tick() });
         data
+    }
+
+    /// Like [`Self::get_or_create`] on `cache`. Without a cache, the entry is made and not kept.
+    #[cfg(any(
+        feature = "image-decoders",
+        all(target_arch = "wasm32", not(target_os = "emscripten"))
+    ))]
+    pub(super) fn get_or_create_in(
+        cache: Option<&Self>,
+        key: K,
+        create: impl FnOnce() -> Option<(V, usize)>,
+    ) -> Option<Rc<V>> {
+        match cache {
+            Some(cache) => cache.get_or_create(key, create),
+            None => create().map(|(data, _)| Rc::new(data)),
+        }
     }
 
     /// Drops the least recently used entries that nothing holds, beyond the budget.
@@ -266,15 +275,14 @@ impl SvgCache {
         &self,
         image: &super::ImageInner,
         target_size_for_scalable_source: Option<euclid::Size2D<u32, crate::lengths::PhysicalPx>>,
-        context: Option<&SlintContext>,
     ) -> Option<SharedImageBuffer> {
         match image {
             #[cfg(feature = "svg")]
             super::ImageInner::Encoded(encoded) if image.is_svg() => {
                 self.get(encoded)?.render_to_buffer(target_size_for_scalable_source)
             }
-            super::ImageInner::NineSlice(nine) => self.render_to_buffer(&nine.0, None, context),
-            _ => image.render_to_buffer(target_size_for_scalable_source, context),
+            super::ImageInner::NineSlice(nine) => self.render_to_buffer(&nine.0, None),
+            _ => image.render_to_buffer(target_size_for_scalable_source),
         }
     }
 
@@ -284,13 +292,12 @@ impl SvgCache {
         &self,
         image: &super::ImageInner,
         target_size_for_scalable_source: Option<euclid::Size2D<u32, crate::lengths::PhysicalPx>>,
-        context: &SlintContext,
     ) -> Option<SharedImageBuffer> {
         match image {
             super::ImageInner::Encoded(_) if !image.is_svg() => {
-                image.render_to_premultiplied_buffer(target_size_for_scalable_source, context)
+                image.render_to_premultiplied_buffer(target_size_for_scalable_source)
             }
-            _ => self.render_to_buffer(image, target_size_for_scalable_source, Some(context)),
+            _ => self.render_to_buffer(image, target_size_for_scalable_source),
         }
     }
 
@@ -339,124 +346,37 @@ impl<K: Hash + Eq, V> RendererImageCache<K, V> {
     }
 }
 
-/// Tells apart what's made of the same type from the same image,
-/// such as the sizes an SVG is rasterized at.
-trait Variant: Any {
-    fn dyn_eq(&self, other: &dyn Variant) -> bool;
-    fn dyn_hash(&self, state: &mut dyn Hasher);
-}
-
-impl<V: Hash + Eq + 'static> Variant for V {
-    fn dyn_eq(&self, other: &dyn Variant) -> bool {
-        (other as &dyn Any).downcast_ref::<V>() == Some(self)
-    }
-    fn dyn_hash(&self, mut state: &mut dyn Hasher) {
-        self.hash(&mut state);
-    }
-}
-
-struct Key {
-    source: ImageCacheKey,
-    /// The type of what's made from the source.
-    data_type: TypeId,
-    variant: Option<Rc<dyn Variant>>,
-}
-
-impl PartialEq for Key {
-    fn eq(&self, other: &Self) -> bool {
-        self.source == other.source
-            && self.data_type == other.data_type
-            && match (&self.variant, &other.variant) {
-                (None, None) => true,
-                (Some(l), Some(r)) => l.dyn_eq(&**r),
-                _ => false,
-            }
-    }
-}
-
-impl Eq for Key {}
-
-impl Hash for Key {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.source.hash(state);
-        self.data_type.hash(state);
-        if let Some(variant) = &self.variant {
-            variant.dyn_hash(state);
-        }
-    }
-}
-
-/// The image cache of a [`SlintContext`], of values of the type in their key.
+/// What loading makes from images, kept by a [`SlintContext`](crate::SlintContext) for the
+/// components that it runs.
 #[derive(Default)]
-pub(crate) struct ContextImageCache(ImageCache<Key, dyn Any>);
+pub(crate) struct LoadedImages {
+    /// The image at each source, so that loading it again doesn't read it again.
+    #[cfg(feature = "image-decoders")]
+    pub(super) images: ImageCache<ImageCacheKey, super::EncodedImage>,
+    /// The animations that `Image` items play.
+    #[cfg(all(
+        feature = "image-decoders",
+        any(not(target_arch = "wasm32"), target_os = "emscripten")
+    ))]
+    pub(super) animations: ImageCache<ImageCacheKey, super::AnimatedImage>,
+    /// The images that the browser loads.
+    #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+    pub(super) html_images: ImageCache<ImageCacheKey, super::HTMLImage>,
+}
 
-impl ContextImageCache {
-    fn cached<T: 'static>(
-        &self,
-        cache_key: Key,
-        create: impl FnOnce() -> Option<(T, usize)>,
-    ) -> Option<Rc<T>> {
-        let held_bytes = held_bytes(&cache_key.source);
-        self.0
-            .get_or_insert(cache_key, || {
-                let (data, weight) = create()?;
-                Some((Rc::new(data) as Rc<dyn Any>, weight + held_bytes))
-            })?
-            .downcast::<T>()
-            .ok()
-    }
-
+impl LoadedImages {
     /// See [`ImageCache::trim_after_drawing`].
-    pub(crate) fn trim_after_drawing(&self, window_size: PhysicalSize, clock: &WindowClock) {
-        self.0.trim_after_drawing(window_size, clock);
-    }
-}
-
-/// Like [`cached`], for one of several `T` made from the same image, told apart by `variant`.
-pub fn cached_variant<T: 'static, V: Hash + Eq + 'static>(
-    context: &SlintContext,
-    key: &ImageCacheKey,
-    variant: V,
-    create: impl FnOnce() -> Option<(T, usize)>,
-) -> Option<Rc<T>> {
-    cached_with(Some(context), key, Some(Rc::new(variant)), create)
-}
-
-/// Returns the `T` made from the image at `key`,
-/// or makes it with `create`, which returns it with its size in bytes.
-///
-/// The result is shared through the cache of `context`, see [`ImageCache`].
-/// Without a context, nothing is cached.
-pub fn cached<T: 'static>(
-    context: Option<&SlintContext>,
-    key: &ImageCacheKey,
-    create: impl FnOnce() -> Option<(T, usize)>,
-) -> Option<Rc<T>> {
-    cached_with(context, key, None, create)
-}
-
-fn cached_with<T: 'static>(
-    context: Option<&SlintContext>,
-    key: &ImageCacheKey,
-    variant: Option<Rc<dyn Variant>>,
-    create: impl FnOnce() -> Option<(T, usize)>,
-) -> Option<Rc<T>> {
-    match context {
-        Some(context) => {
-            let key = Key { source: key.clone(), data_type: TypeId::of::<T>(), variant };
-            context.0.image_cache.cached(key, create)
-        }
-        None => create().map(|(data, _)| Rc::new(data)),
-    }
-}
-
-/// Returns the bytes of encoded data that `key` holds.
-fn held_bytes(key: &ImageCacheKey) -> usize {
-    match key {
-        ImageCacheKey::Data(data) => data.len(),
+    pub(crate) fn trim_after_drawing(&self, _window_size: PhysicalSize, clock: &WindowClock) {
+        let _kept_since = clock.0.replace(tick());
+        #[cfg(feature = "image-decoders")]
+        self.images.trim(_window_size, _kept_since);
+        #[cfg(all(
+            feature = "image-decoders",
+            any(not(target_arch = "wasm32"), target_os = "emscripten")
+        ))]
+        self.animations.trim(_window_size, _kept_since);
         #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-        ImageCacheKey::URL(url) => url.len(),
-        _ => 0,
+        self.html_images.trim(_window_size, _kept_since);
     }
 }
 
@@ -476,13 +396,6 @@ pub fn buffer_weight(buffer: &SharedImageBuffer) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn source(n: usize) -> ImageCacheKey {
-        static DATA: [u8; 8] = [0; 8];
-        ImageCacheKey::EmbeddedData(by_address::ByAddress(crate::slice::Slice::from_slice(
-            &DATA[n..=n],
-        )))
-    }
 
     fn cache(size: Option<usize>) -> ImageCache<usize, u32> {
         ImageCache::with_budget(UnusedBudget::with_size(size))
@@ -559,23 +472,6 @@ mod tests {
         assert!(cache.get_or_create(5, || unreachable!()).is_none());
     }
 
-    #[test]
-    fn context_cache_tells_types_and_variants_apart() {
-        let cache = ContextImageCache::default();
-        let key = |variant: Option<u32>| Key {
-            source: source(6),
-            data_type: TypeId::of::<u32>(),
-            variant: variant.map(|variant| Rc::new(variant) as Rc<dyn Variant>),
-        };
-        let small = cache.cached(key(Some(16)), || Some((16u32, 0))).unwrap();
-        let large = cache.cached(key(Some(32)), || Some((32u32, 0))).unwrap();
-        assert_eq!((*small, *large), (16, 32));
-        assert!(Rc::ptr_eq(&small, &cache.cached(key(Some(16)), || None::<(u32, _)>).unwrap()));
-        assert!(cache.cached(key(None), || None::<(u32, usize)>).is_none());
-        let other_type = Key { data_type: TypeId::of::<u8>(), ..key(Some(16)) };
-        assert_eq!(*cache.cached(other_type, || Some((8u8, 0))).unwrap(), 8);
-    }
-
     #[cfg(feature = "svg")]
     #[test]
     #[cfg_attr(miri, ignore)]
@@ -594,7 +490,7 @@ mod tests {
         // A size change rasterizes from the same document.
         let large = euclid::Size2D::new(30, 20);
         assert_eq!(
-            cache.render_to_buffer(&image.0, Some(large), None).unwrap().size(),
+            cache.render_to_buffer(&image.0, Some(large)).unwrap().size(),
             large.cast_unit()
         );
         assert!(Rc::ptr_eq(held._document.as_ref().unwrap(), &cache.get(encoded).unwrap()));
@@ -603,6 +499,28 @@ mod tests {
             cache.trim_after_drawing(window(), &clock);
         }
         assert!(cache.0.0.borrow().entries.is_empty());
+    }
+
+    #[cfg(feature = "image-decoders")]
+    #[test]
+    fn a_context_shares_what_loading_makes() {
+        use crate::graphics::{ImageInner, load_image_from_path};
+        let context =
+            crate::SlintContext::new(alloc::boxed::Box::new(crate::testing::NoWindowPlatform));
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("graphics/image/testdata/twice.png");
+        let load = |context| load_image_from_path(context, &path, None).unwrap();
+        let (first, second) = (load(Some(&context)), load(Some(&context)));
+        assert_eq!(first, second);
+        assert_eq!(context.0.loaded_images.images.0.borrow().entries.len(), 1);
+
+        let ImageInner::Encoded(encoded) = &first.0 else { unreachable!() };
+        let animation = encoded.animation(Some(&context)).unwrap();
+        assert!(Rc::ptr_eq(&animation, &encoded.animation(Some(&context)).unwrap()));
+        // Without a context, nothing is shared.
+        assert!(!Rc::ptr_eq(&animation, &encoded.animation(None).unwrap()));
+        load(None);
+        assert_eq!(context.0.loaded_images.images.0.borrow().entries.len(), 1);
     }
 
     #[cfg(feature = "image-decoders")]

@@ -249,7 +249,6 @@ impl<'a, S: PaintScene> ItemRenderer for AnyrenderItemRenderer<'a, S> {
                     transform_scale,
                     self.texture_importer,
                     self.image_cache,
-                    context,
                 )
             },
             // An SVG magnified more than when it was cached is rasterized again (#10903).
@@ -711,7 +710,6 @@ impl<'a, S: PaintScene> ItemRenderer for AnyrenderItemRenderer<'a, S> {
             1.,
             self.texture_importer,
             self.image_cache,
-            self.window().context(),
         ) else {
             return;
         };
@@ -1189,7 +1187,6 @@ fn load_image(
     transform_scale: f32,
     texture_importer: Option<&dyn crate::TextureImporter>,
     cache: &ImageCache,
-    context: &i_slint_core::SlintContext,
 ) -> Option<ItemImage> {
     use crate::imagecache::ImageVariant;
 
@@ -1241,7 +1238,7 @@ fn load_image(
             ImageCacheKey::new(image_inner),
             ImageVariant::Full,
             || {
-                let buffer = image_inner.render_to_premultiplied_buffer(None, context)?;
+                let buffer = image_inner.render_to_premultiplied_buffer(None)?;
                 image_buffer_to_peniko_image(&buffer)
             },
         )
@@ -1254,12 +1251,11 @@ fn load_image(
             transform_scale,
             texture_importer,
             cache,
-            context,
         ),
         // The interpreter's owned textures convert to pixels. The other remaining variants
         // hold live GPU resources. Borrowed GL textures can't be drawn.
         #[allow(unreachable_patterns)]
-        _ => match image_inner.render_to_buffer(None, Some(context)) {
+        _ => match image_inner.render_to_buffer(None) {
             Some(buffer) => image_buffer_to_peniko_image(&buffer).map(std::rc::Rc::new),
             None => texture_importer?.import_texture(&image, None),
         }
