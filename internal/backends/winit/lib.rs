@@ -457,6 +457,12 @@ pub(crate) struct SharedBackendData {
     requested_graphics_api: Option<RequestedGraphicsAPI>,
     #[cfg(enable_skia_renderer)]
     skia_context: i_slint_renderer_skia::SkiaSharedContext,
+    #[cfg(feature = "renderer-vello")]
+    vello_context: i_slint_renderer_anyrender::AnyrenderSharedContext,
+    #[cfg(feature = "renderer-software")]
+    software_context: i_slint_renderer_software::SoftwareSharedContext,
+    #[cfg(enable_femtovg_renderer)]
+    femtovg_context: i_slint_renderer_femtovg::FemtoVGSharedContext,
     active_windows: Rc<RefCell<HashMap<winit::window::WindowId, Weak<WinitWindowAdapter>>>>,
     /// List of visible windows that have been created when without the event loop and
     /// need to be mapped to a winit Window as soon as the event loop becomes active.
@@ -573,6 +579,12 @@ impl SharedBackendData {
             requested_graphics_api,
             #[cfg(enable_skia_renderer)]
             skia_context: Default::default(),
+            #[cfg(feature = "renderer-vello")]
+            vello_context: Default::default(),
+            #[cfg(feature = "renderer-software")]
+            software_context: Default::default(),
+            #[cfg(enable_femtovg_renderer)]
+            femtovg_context: Default::default(),
             active_windows,
             inactive_windows: Default::default(),
             pending_mouse_move: Default::default(),

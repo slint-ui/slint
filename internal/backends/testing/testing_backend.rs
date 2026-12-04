@@ -749,6 +749,18 @@ pub fn check_headless_renderer(name: &str) -> Result<(), PlatformError> {
     create_headless_renderer(name).map(drop)
 }
 
+#[cfg(all(supports_headless, feature = "renderer-software"))]
+fn software_renderer() -> Box<dyn Renderer> {
+    std::thread_local! {
+        /// Shared across all windows so they reuse their images.
+        static SHARED_CONTEXT: i_slint_renderer_software::SoftwareSharedContext =
+            Default::default();
+    }
+    SHARED_CONTEXT.with(|context| {
+        Box::new(i_slint_renderer_software::SoftwareRenderer::new().with_shared_context(context))
+    })
+}
+
 /// Pick the rasterizer for the headless backend.
 /// `""` / `"default"` picks Skia software when compiled in, else the
 /// built-in software renderer.
@@ -767,9 +779,9 @@ fn create_headless_renderer(name: &str) -> Result<Box<dyn Renderer>, PlatformErr
             })
         }
         #[cfg(all(feature = "renderer-software", not(skia_headless)))]
-        "" | "default" => Ok(Box::new(i_slint_renderer_software::SoftwareRenderer::new())),
+        "" | "default" => Ok(software_renderer()),
         #[cfg(feature = "renderer-software")]
-        "sw" | "software" => Ok(Box::new(i_slint_renderer_software::SoftwareRenderer::new())),
+        "sw" | "software" => Ok(software_renderer()),
         other => {
             let available: &[&str] = &[
                 #[cfg(feature = "renderer-software")]
