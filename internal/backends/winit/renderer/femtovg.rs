@@ -65,7 +65,8 @@ impl GlutinFemtoVGRenderer {
         }
 
         Ok(Box::new(Self {
-            renderer: FemtoVGRenderer::new_suspended(),
+            renderer: FemtoVGRenderer::new_suspended()
+                .with_shared_context(&shared_backend_data.femtovg_context),
             _requested_opengl_version: requested_opengl_version,
             _shared_backend_data_weak: Rc::downgrade(shared_backend_data),
         }))
@@ -229,8 +230,9 @@ impl WGPUFemtoVGRenderer {
             return Err(PlatformError::from("WGPU: No GPU adapters found"));
         }
         Ok(Box::new(Self {
-            renderer: FemtoVGRenderer::<i_slint_renderer_femtovg::wgpu::WGPUBackend>::new_suspended(
-            ),
+            renderer:
+                FemtoVGRenderer::<i_slint_renderer_femtovg::wgpu::WGPUBackend>::new_suspended()
+                    .with_shared_context(&shared_backend_data.femtovg_context),
             requested_graphics_api: shared_backend_data.requested_graphics_api.clone(),
         }))
     }
