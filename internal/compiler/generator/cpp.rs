@@ -1635,6 +1635,20 @@ fn generate_public_component(
         llr::TopLevelComponentType::SystemTrayIcon => {}
     }
 
+    if component.top_level_type == llr::TopLevelComponentType::Dialog {
+        component_struct.members.push((
+            Access::Public,
+            Declaration::Function(Function {
+                name: "show_modal".into(),
+                signature: "(const ::slint::DialogModality &modality) -> bool".into(),
+                statements: Some(vec![
+                    "return modality.show(globals->window().window_handle());".into(),
+                ]),
+                ..Default::default()
+            }),
+        ));
+    }
+
     component_struct.friends.push("::slint::private_api::WindowAdapterRc".into());
 
     add_friends(&mut component_struct.friends, unit, component.item_tree.root, true);

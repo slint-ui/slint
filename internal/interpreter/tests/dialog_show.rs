@@ -130,3 +130,55 @@ fn dialog_show_from_slint() {
     assert_eq!(int(&instance, "cancels"), 2.);
     assert!(!dialog.window().is_visible());
 }
+
+#[test]
+fn dialog_show_modal_from_native() {
+    use slint_interpreter::{DialogHandle, DialogModality};
+    i_slint_backend_testing::init_no_event_loop();
+
+    let compiler = slint_interpreter::Compiler::default();
+    let result = i_slint_compiler::poll_ready(
+        compiler.build_from_source(
+            r#"
+export component ConfirmDialog inherits Dialog {
+    Text { text: "Sure?"; }
+}
+export component MainWindow inherits Window { }
+"#
+            .into(),
+            Default::default(),
+        ),
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
+    let main = result.component("MainWindow").unwrap().create().unwrap();
+    let dialog = result.component("ConfirmDialog").unwrap().create().unwrap();
+    main.show().unwrap();
+
+    // Only a component that inherits Dialog can be shown modal
+    assert!(matches!(
+        main.show_modal(DialogModality::ApplicationModal(None)),
+        Err(slint_interpreter::PlatformError::Other(_))
+    ));
+
+    dialog.show_modal(DialogModality::WindowModal(main.window())).unwrap();
+    assert!(dialog.window().is_visible());
+    assert!(is_modal(dialog.window()));
+    assert_eq!(child_windows(main.window()).len(), 1, "the dialog has the window as parent");
+    assert!(is_blocked(main.window()));
+    assert!(!is_blocked(dialog.window()));
+    assert!(
+        dialog.show_modal(DialogModality::ApplicationModal(None)).is_err(),
+        "it's already shown"
+    );
+
+    dialog.hide().unwrap();
+    assert!(!is_blocked(main.window()));
+    assert!(child_windows(main.window()).is_empty());
+
+    dialog.show_modal(DialogModality::ApplicationModal(None)).unwrap();
+    assert!(dialog.window().is_visible());
+    assert!(is_blocked(main.window()));
+    assert!(!is_blocked(dialog.window()));
+    dialog.hide().unwrap();
+    assert!(!is_blocked(main.window()));
+}

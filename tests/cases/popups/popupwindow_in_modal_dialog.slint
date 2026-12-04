@@ -115,4 +115,23 @@ assert_eq!(popup_count(dialog.window()), 1, "the popup is open");
 click(instance.window(), 250., 250.);
 assert_eq!(popup_count(dialog.window()), 0, "a click in the dialog's parent window closes the popup");
 ```
+
+```cpp
+auto handle = TestCase::create();
+handle->show();
+
+auto dialog = TestDialog::create();
+assert(dialog->show_modal(slint::DialogModality::window_modal(handle->window())));
+assert(dialog->window().is_visible());
+// A dialog that is already shown can't become modal
+assert(!dialog->show_modal(slint::DialogModality::application_modal()));
+
+dialog->hide();
+assert(!dialog->window().is_visible());
+assert(dialog->show_modal(slint::DialogModality::application_modal(handle->window())));
+assert(dialog->window().is_visible());
+dialog->hide();
+assert(dialog->show_modal(slint::DialogModality::application_modal()));
+assert(dialog->window().is_visible());
+```
 */

@@ -420,37 +420,6 @@ public:
         return inner.is_visible();
     }
 
-    /// Show the window as a modal window.
-    ///
-    /// A modal window is typically a dialog that blocks the user from interacting with the
-    /// application until the user closes it.
-    ///
-    /// Modal windows do not need taskbar entries as they are shown on top of other windows of the
-    /// application
-    ///
-    /// Using this overload, the window is shown as a modal window for the specified window.
-    /// the `show_modal()` overload taking no arguments shows the window as a modal window for the
-    /// application.
-    ///
-    /// If the platform doesn't support modal windows, Slint shows the window as a normal window
-    /// and blocks input to the other windows itself.
-    /// The windowing system then doesn't keep the window above its parent.
-    ///
-    /// This function returns false if the window is already shown.
-    bool show_modal(const Window &other)
-    {
-        private_api::assert_main_thread();
-        return inner.show_modal(&other.inner, false);
-    }
-
-    /// \overload
-    /// Same as `show_modal(const Window &other)`, but makes the window application modal
-    bool show_modal()
-    {
-        private_api::assert_main_thread();
-        return inner.show_modal(nullptr, true);
-    }
-
     /// This function allows registering a callback that's invoked during the different phases of
     /// rendering. This allows custom rendering on top or below of the scene.
     ///
@@ -842,6 +811,49 @@ public:
 
 private:
     private_api::WindowAdapterRc inner;
+};
+
+/// Argument to `show_modal()` of a component that inherits `Dialog`.
+///
+/// `show_modal()` shows the dialog as a modal window.
+/// A modal window blocks the user from interacting with the application,
+/// or with the parent window, until the user closes it.
+/// It doesn't need a taskbar entry, since it's shown on top of the other windows of the
+/// application.
+///
+/// If the platform doesn't support modal windows, Slint shows the dialog as a normal window
+/// and blocks input to the other windows itself.
+/// The windowing system then doesn't keep the dialog above its parent.
+///
+/// `show_modal()` returns false if the dialog is already shown.
+class DialogModality
+{
+public:
+    /// The window is modal to the specified parent window.
+    /// The user will be unable to interact with the parent window while the window is open.
+    static DialogModality window_modal(const Window &parent) { return { &parent, false }; }
+    /// The window is modal to the application.
+    /// The user will be unable to interact with the application while the window is open.
+    static DialogModality application_modal() { return { nullptr, true }; }
+    /// \overload
+    /// Pass a parent window to keep the modal window above it.
+    static DialogModality application_modal(const Window &parent) { return { &parent, true }; }
+
+    /// \private
+    bool show(const private_api::WindowAdapterRc &window) const
+    {
+        private_api::assert_main_thread();
+        return window.show_modal(parent ? &parent->window_handle() : nullptr, is_application_modal);
+    }
+
+private:
+    DialogModality(const Window *parent, bool is_application_modal)
+        : parent(parent), is_application_modal(is_application_modal)
+    {
+    }
+
+    const Window *parent;
+    bool is_application_modal;
 };
 
 }

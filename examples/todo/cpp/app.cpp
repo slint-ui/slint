@@ -42,21 +42,22 @@ AppState create_ui()
         }
     });
 
-    demo->window().on_close_requested(
-            [todo_model, demo = slint::ComponentWeakHandle(demo), confirm_dialog] {
-                if (auto demo_lock = demo.lock()) {
-                    int count = todo_model->row_count();
-                    for (int i = 0; i < count; ++i) {
-                        if (!todo_model->row_data(i)->checked) {
-                            if (!confirm_dialog->window().show_modal((*demo_lock)->window())) {
-                                confirm_dialog->window().show();
-                            }
-                            return slint::CloseRequestResponse::KeepWindowShown;
-                        }
+    demo->window().on_close_requested([todo_model, demo = slint::ComponentWeakHandle(demo),
+                                       confirm_dialog] {
+        if (auto demo_lock = demo.lock()) {
+            int count = todo_model->row_count();
+            for (int i = 0; i < count; ++i) {
+                if (!todo_model->row_data(i)->checked) {
+                    if (!confirm_dialog->show_modal(
+                                slint::DialogModality::window_modal((*demo_lock)->window()))) {
+                        confirm_dialog->show();
                     }
+                    return slint::CloseRequestResponse::KeepWindowShown;
                 }
-                return slint::CloseRequestResponse::HideWindow;
-            });
+            }
+        }
+        return slint::CloseRequestResponse::HideWindow;
+    });
 
     demo->set_show_header(true);
 
