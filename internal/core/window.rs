@@ -704,9 +704,8 @@ pub struct WindowInner {
     cursor_image_overlay: RefCell<Option<ImageOverlay>>,
     drag_image_overlay: RefCell<Option<ImageOverlay>>,
     has_active_animations: Cell<bool>,
-    /// The image cache's clock when this window was last drawn.
     #[cfg(feature = "std")]
-    image_cache_clock: Cell<u64>,
+    image_cache_clock: crate::graphics::cache::WindowClock,
 
     /// ItemRC that currently have the focus (possibly an instance of TextInput)
     pub focus_item: RefCell<crate::item_tree::ItemWeak>,

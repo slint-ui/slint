@@ -37,6 +37,22 @@ impl ParsedSVG {
         self.weight_in_bytes
     }
 
+    /// Like [`Self::render`], with no buffer for an empty image, and the other errors logged.
+    pub fn render_to_buffer(
+        &self,
+        size: Option<euclid::Size2D<u32, PhysicalPx>>,
+    ) -> Option<SharedImageBuffer> {
+        match self.render(size) {
+            Ok(buffer) => Some(buffer),
+            // A 0x0 image is just empty.
+            Err(usvg::Error::InvalidSize) => None,
+            Err(err) => {
+                std::eprintln!("Error rendering SVG: {err}");
+                None
+            }
+        }
+    }
+
     /// Renders the SVG with the specified size, if no size is specified, get the size from the image
     #[allow(clippy::unnecessary_cast)] // Coord
     pub fn render(

@@ -4,8 +4,8 @@
 // cSpell: ignore COLR rrect skpath
 
 use std::pin::Pin;
-use std::rc::Rc;
 
+use super::cached_image::ItemImage;
 use super::{PhysicalBorderRadius, PhysicalLength, PhysicalPoint, PhysicalRect, PhysicalSize};
 use i_slint_core::graphics::ApproxEq;
 use i_slint_core::graphics::ResolvedBrush;
@@ -25,7 +25,7 @@ use i_slint_core::window::WindowInner;
 use i_slint_core::{Brush, Color, SharedString};
 use skia_safe::{Matrix, TileMode};
 
-pub type SkiaBoxShadowCache = BoxShadowCache<Rc<skia_safe::Image>>;
+pub type SkiaBoxShadowCache = BoxShadowCache<ItemImage>;
 
 #[derive(Clone, Copy)]
 struct RenderState {
@@ -45,7 +45,8 @@ pub struct SkiaItemRenderer<'a> {
     surface: Option<&'a dyn crate::Surface>,
     state_stack: Vec<SavedState>,
     current_state: RenderState,
-    image_cache: &'a ItemCache<Option<Rc<skia_safe::Image>>>,
+    image_cache: &'a ItemCache<Option<ItemImage>>,
+    shared_image_cache: &'a super::cached_image::ImageCache,
     layer_cache: &'a ItemCache<Option<(PhysicalPoint, skia_safe::Image)>>,
     path_cache: &'a ItemCache<Option<(Vector2D<f32, PhysicalPx>, skia_safe::Path)>>,
     text_layout_cache: &'a sharedparley::TextLayoutCache,
@@ -63,7 +64,8 @@ impl<'a> SkiaItemRenderer<'a> {
         canvas: &'a skia_safe::Canvas,
         window: &'a i_slint_core::api::Window,
         surface: Option<&'a dyn crate::Surface>,
-        image_cache: &'a ItemCache<Option<Rc<skia_safe::Image>>>,
+        image_cache: &'a ItemCache<Option<ItemImage>>,
+        shared_image_cache: &'a super::cached_image::ImageCache,
         layer_cache: &'a ItemCache<Option<(PhysicalPoint, skia_safe::Image)>>,
         path_cache: &'a ItemCache<Option<(Vector2D<f32, PhysicalPx>, skia_safe::Path)>>,
         text_layout_cache: &'a sharedparley::TextLayoutCache,
@@ -80,6 +82,7 @@ impl<'a> SkiaItemRenderer<'a> {
                 transform: i_slint_core::lengths::ItemTransform::identity(),
             },
             image_cache,
+            shared_image_cache,
             layer_cache,
             path_cache,
             text_layout_cache,
@@ -468,12 +471,14 @@ impl<'a> SkiaItemRenderer<'a> {
                     transform_scale,
                     self.canvas,
                     self.surface,
+                    self.shared_image_cache,
                     context,
                 )
                 .and_then(|skia_image| {
                     let brush = item.colorize();
                     if !brush.is_transparent() {
-                        self.colorize_image(&skia_image, brush).map(Rc::new)
+                        let colorized = self.colorize_image(&skia_image.image, brush)?;
+                        Some(skia_image.with_image(colorized))
                     } else {
                         Some(skia_image)
                     }
@@ -484,8 +489,8 @@ impl<'a> SkiaItemRenderer<'a> {
                 cached.as_ref().is_some_and(|cached| {
                     i_slint_core::graphics::svg_needs_rasterizing_again(
                         i_slint_core::graphics::IntSize::new(
-                            cached.width() as _,
-                            cached.height() as _,
+                            cached.image.width() as _,
+                            cached.image.height() as _,
                         ),
                         &item.source(context),
                         image_fit(),
@@ -499,7 +504,7 @@ impl<'a> SkiaItemRenderer<'a> {
         );
         let source = item.source(context);
 
-        let Some(skia_image) = skia_image else { return };
+        let Some(ItemImage { image: skia_image, .. }) = skia_image else { return };
         let source_size = source.size();
         if source_size.is_empty() {
             // Not sure how this can happen, but we've seen with #6280
@@ -953,12 +958,12 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
                 } else {
                     Self::render_drop_shadow_image(self.canvas, shadow_options)
                 }
-                .map(Rc::new)
+                .map(Into::into)
             },
         );
 
         let cached_shadow_image = match cached_shadow_image {
-            Some(img) => img,
+            Some(img) => img.image,
             None => return,
         };
 
@@ -1079,10 +1084,10 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
                     width as usize * 4,
                 );
             });
-            cached_image.map(Rc::new)
+            cached_image.map(Into::into)
         });
         let skia_image = match skia_image {
-            Some(img) => img,
+            Some(img) => img.image,
             None => return,
         };
         let _saved_canvas = self.pixel_align_origin_auto_restore();
@@ -1108,11 +1113,12 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
             1.,
             self.canvas,
             self.surface,
+            self.shared_image_cache,
             self.window().context(),
         );
 
         let skia_image = match skia_image {
-            Some(img) => img,
+            Some(img) => img.image,
             None => return,
         };
 
@@ -1209,6 +1215,7 @@ impl<'a> LayerRenderer<'a> for SkiaItemRenderer<'a> {
             self.window,
             self.surface,
             self.image_cache,
+            self.shared_image_cache,
             self.layer_cache,
             self.path_cache,
             self.text_layout_cache,

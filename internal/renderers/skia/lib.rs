@@ -413,6 +413,7 @@ fn create_partial_renderer_state(
 
 #[derive(Default)]
 struct SkiaSharedContextInner {
+    image_cache: cached_image::ImageCache,
     // Weak: the surfaces own these, see `SharedWgpuState`.
     #[cfg(feature = "wgpu-29")]
     wgpu_29_state: RefCell<Weak<wgpu_29_surface::SharedWgpuState>>,
@@ -421,12 +422,12 @@ struct SkiaSharedContextInner {
 }
 
 /// This data structure contains data that's intended to be shared across several instances of SkiaRenderer.
-/// For example, for Vulkan rendering, this shares the Vulkan instance.
+/// For example, this shares the images that the windows draw, and for Vulkan rendering, the Vulkan instance.
 ///
 /// Create an instance once and pass clones of it to the difference constructor functions, to ensure most
 /// efficient resource usage.
 #[derive(Clone, Default)]
-pub struct SkiaSharedContext(#[allow(dead_code)] Rc<SkiaSharedContextInner>);
+pub struct SkiaSharedContext(Rc<SkiaSharedContextInner>);
 
 /// Use the SkiaRenderer when implementing a custom Slint platform where you deliver events to
 /// Slint and want the scene to be rendered using Skia as underlying graphics library.
@@ -434,7 +435,8 @@ pub struct SkiaRenderer {
     maybe_window_adapter: RefCell<Option<Weak<dyn WindowAdapter>>>,
     rendering_notifier: RefCell<Option<Box<dyn RenderingNotifier>>>,
     has_rendering_notifier: Cell<bool>,
-    image_cache: ItemCache<Option<Rc<skia_safe::Image>>>,
+    image_cache: ItemCache<Option<cached_image::ItemImage>>,
+    image_cache_clock: i_slint_core::graphics::cache::WindowClock,
     layer_cache: ItemCache<Option<(PhysicalPoint, skia_safe::Image)>>,
     path_cache: ItemCache<Option<(Vector2D<f32, PhysicalPx>, skia_safe::Path)>>,
     box_shadow_cache: itemrenderer::SkiaBoxShadowCache,
@@ -486,6 +488,7 @@ impl SkiaRenderer {
             rendering_notifier: Default::default(),
             has_rendering_notifier: Default::default(),
             image_cache: Default::default(),
+            image_cache_clock: Default::default(),
             layer_cache: Default::default(),
             path_cache: Default::default(),
             box_shadow_cache: Default::default(),
@@ -801,6 +804,10 @@ impl SkiaRenderer {
                 )
             })
             .unwrap_or(Ok(None));
+        self.shared_context
+            .0
+            .image_cache
+            .trim_after_drawing(window.size(), &self.image_cache_clock);
 
         if for_display && let Some(surface) = surface {
             self.with_rendering_notifier(|callback| {
@@ -836,6 +843,7 @@ impl SkiaRenderer {
             window,
             surface,
             &self.image_cache,
+            &self.shared_context.0.image_cache,
             &self.layer_cache,
             &self.path_cache,
             &self.text_layout_cache,

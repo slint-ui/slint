@@ -188,7 +188,7 @@ pub(crate) struct SlintContextInner {
 
     pub(crate) change_handler_queue: crate::properties::ChangeHandlerQueue,
     #[cfg(feature = "std")]
-    pub(crate) image_cache: crate::graphics::cache::ImageCache,
+    pub(crate) image_cache: crate::graphics::cache::ContextImageCache,
 }
 
 /// This context is meant to hold the state and the backend.

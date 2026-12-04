@@ -69,15 +69,7 @@ impl EncodedImage {
             EncodedImageKind::Raster => self.decode(),
             #[cfg(feature = "svg")]
             EncodedImageKind::Svg => {
-                match self.svg(context)?.render(_target_size_for_scalable_source) {
-                    Ok(buffer) => Some(buffer),
-                    // A 0x0 image is just empty.
-                    Err(resvg::usvg::Error::InvalidSize) => None,
-                    Err(err) => {
-                        std::eprintln!("Error rendering SVG: {err}");
-                        None
-                    }
-                }
+                self.svg(context)?.render_to_buffer(_target_size_for_scalable_source)
             }
             #[cfg(all(
                 feature = "image-decoders",
@@ -149,6 +141,15 @@ impl EncodedImage {
             return None;
         }
         super::cache::cached(context, &self.source, || parse_svg(&self.read()?))
+    }
+
+    /// Parses the SVG document. The result isn't cached.
+    #[cfg(feature = "svg")]
+    pub fn parse_svg(&self) -> Option<super::ParsedSVG> {
+        if self.kind != EncodedImageKind::Svg {
+            return None;
+        }
+        parse_svg(&self.read()?).map(|(svg, _)| svg)
     }
 
     /// Returns the animation.
