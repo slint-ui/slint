@@ -1,11 +1,14 @@
 ---
 title: AI Coding Assistants
-description: Install the Slint plugin or standalone skill for Claude Code, Codex, Cursor, and other AI coding agents.
+description: Install the Slint plugin or standalone skill for Claude Code, Codex, Cursor, VS Code Agents, and other AI coding agents.
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-The Claude Code, Codex, and Antigravity plugins each provide a skill for their host's Slint tools and link to the Slint development references.
+The plugins for Claude Code, Codex, Antigravity, and VS Code Agents each ship a Slint skill.
+The skill explains the host's Slint tools and links to the Slint development references.
+To run the bundled preview server, put Node.js 24 on your `PATH`.
+
 The standalone Slint skill covers the `.slint` language, layouts, common gotchas, host-language interop, and the embedded MCP server.
 
 The plugin and skills are available from the [slint-ui/ai-plugins](https://github.com/slint-ui/ai-plugins) repository.
@@ -30,6 +33,13 @@ The plugin and skills are available from the [slint-ui/ai-plugins](https://githu
   ```
 
   Restart Codex after installation to load the plugin skill for documentation and inline previews.
+  </TabItem>
+  <TabItem label="VS Code Agents">
+  Install the Slint AI plugin to use Slint tools in the VS Code Agents window.
+
+  1. In a local Copilot session in the Agents window, run **Chat: Manage Plugin Marketplaces** from the Command Palette.
+  2. Select **Add Marketplace** and enter `slint-ui/ai-plugins`.
+  3. Open **Customizations**, select **Browse**, and install **Slint** from the marketplace you added.
   </TabItem>
   <TabItem label="Antigravity">
   Install the plugin from GitHub with the [Antigravity CLI](https://antigravity.google/docs/cli/):
