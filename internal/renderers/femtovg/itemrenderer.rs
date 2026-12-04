@@ -87,6 +87,7 @@ pub struct GLItemRenderer<'a, R: femtovg::Renderer + TextureImporter> {
     graphics_cache: &'a ItemGraphicsCache<R>,
     layer_cache: &'a LayerCache<R>,
     texture_cache: &'a RefCell<super::images::TextureCache<R>>,
+    svg_cache: &'a i_slint_core::graphics::cache::SvgCache,
     box_shadow_cache: &'a FemtovgBoxShadowCache<R>,
     canvas: CanvasRc<R>,
     // Textures from layering or tiling that were scheduled for rendering where we can't delete the femtovg::ImageId yet
@@ -908,6 +909,7 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
                     target_size_for_scalable_source,
                     Default::default(),
                     Default::default(),
+                    self.svg_cache,
                     context,
                 )
             })
@@ -919,6 +921,7 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
                 target_size_for_scalable_source,
                 Default::default(),
                 Default::default(),
+                self.svg_cache,
                 context,
             )
         }) else {
@@ -1250,11 +1253,11 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
         graphics_cache: &'a ItemGraphicsCache<R>,
         layer_cache: &'a LayerCache<R>,
         texture_cache: &'a RefCell<super::images::TextureCache<R>>,
+        svg_cache: &'a i_slint_core::graphics::cache::SvgCache,
         box_shadow_cache: &'a FemtovgBoxShadowCache<R>,
         text_layout_cache: &'a sharedparley::TextLayoutCache,
         window: &'a i_slint_core::api::Window,
-        width: u32,
-        height: u32,
+        window_size: i_slint_core::api::PhysicalSize,
         render_target: femtovg::RenderTarget,
     ) -> Self {
         let scale_factor = ScaleFactor::new(window.scale_factor());
@@ -1262,6 +1265,7 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
             graphics_cache,
             layer_cache,
             texture_cache,
+            svg_cache,
             box_shadow_cache,
             canvas: canvas.clone(),
             textures_to_delete_after_flush: Default::default(),
@@ -1271,7 +1275,8 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
             state: vec![State {
                 scissor: LogicalRect::new(
                     LogicalPoint::default(),
-                    PhysicalSize::new(width as f32, height as f32) / scale_factor,
+                    PhysicalSize::new(window_size.width as f32, window_size.height as f32)
+                        / scale_factor,
                 ),
                 global_alpha: 1.,
                 current_render_target: render_target,
@@ -1542,6 +1547,7 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
                                 target_size_for_scalable_source,
                                 image_rendering,
                                 tiling,
+                                self.svg_cache,
                                 context,
                             )
                         },
@@ -1554,6 +1560,7 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
                         target_size_for_scalable_source,
                         image_rendering,
                         tiling,
+                        self.svg_cache,
                         context,
                     )
                 })

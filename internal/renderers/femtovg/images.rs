@@ -7,6 +7,7 @@ use std::rc::Rc;
 use i_slint_core::graphics::BorrowedOpenGLTexture;
 #[cfg(feature = "image-pixel-format-rgb565")]
 use i_slint_core::graphics::Rgb8Pixel;
+use i_slint_core::graphics::cache::{SvgCache, SvgDocument};
 use i_slint_core::graphics::euclid;
 use i_slint_core::graphics::{ImageCacheKey, IntSize, SharedImageBuffer, SharedPixelBuffer};
 use i_slint_core::items::ImageTiling;
@@ -53,6 +54,8 @@ impl TextureImporter for femtovg::renderer::WGPURenderer {
 pub struct Texture<R: femtovg::Renderer + TextureImporter> {
     pub id: femtovg::ImageId,
     canvas: CanvasRc<R>,
+    /// Held for the [`SvgCache`] to keep the document that the texture is rasterized from.
+    _svg: SvgDocument,
 }
 
 impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
@@ -69,7 +72,7 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
     }
 
     pub fn adopt(canvas: &CanvasRc<R>, image_id: femtovg::ImageId) -> Rc<Texture<R>> {
-        Texture { id: image_id, canvas: canvas.clone() }.into()
+        Texture { id: image_id, canvas: canvas.clone(), _svg: Default::default() }.into()
     }
 
     pub fn new_empty_on_gpu(
@@ -89,7 +92,7 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
                 femtovg::ImageFlags::PREMULTIPLIED | femtovg::ImageFlags::FLIP_Y,
             )
             .unwrap();
-        Some(Self { canvas: canvas.clone(), id: image_id }.into())
+        Some(Self::adopt(canvas, image_id))
     }
 
     pub(crate) fn filter(&self, filter: femtovg::ImageFilter) -> Rc<Self> {
@@ -142,6 +145,7 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
         target_size_for_scalable_source: Option<euclid::Size2D<u32, PhysicalPx>>,
         scaling: ImageRendering,
         tiling: (ImageTiling, ImageTiling),
+        svg_cache: &SvgCache,
         context: &i_slint_core::SlintContext,
     ) -> Option<Rc<Self>> {
         let image_flags = base_image_flags(scaling, tiling);
@@ -224,8 +228,11 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
                     .unwrap()
             }
             _ => {
-                let buffer = image
-                    .render_to_premultiplied_buffer(target_size_for_scalable_source, context)?;
+                let buffer = svg_cache.render_to_premultiplied_buffer(
+                    image,
+                    target_size_for_scalable_source,
+                    context,
+                )?;
                 // femtovg has no 16-bit texture format; expand to RGB8 for the upload.
                 #[cfg(feature = "image-pixel-format-rgb565")]
                 let buffer = if let SharedImageBuffer::RGB565(b) = &buffer {
@@ -242,7 +249,7 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
             }
         };
 
-        Some(Self::adopt(canvas, image_id))
+        Some(Self { id: image_id, canvas: canvas.clone(), _svg: svg_cache.document(image) }.into())
     }
 }
 
