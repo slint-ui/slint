@@ -2475,6 +2475,36 @@ impl WindowAdapterInternal for WinitWindowAdapter {
         modality: i_slint_core::api::WindowModality<'_>,
     ) -> Result<(), PlatformError> {
         #[cfg(feature = "raw-window-handle-06")]
+        {
+            self.suspend()?;
+            let parent_or_none = match modality {
+                i_slint_core::api::WindowModality::Application(w) => w,
+                i_slint_core::api::WindowModality::Window(window) => Some(window),
+                _ => return Err(PlatformError::Unsupported),
+            };
+
+            if let Some(parent) = parent_or_none {
+                match self.winit_window_or_none.borrow().deref() {
+                    WinitWindowOrNone::HasWindow { .. } => {
+                        // Due to the suspend above this should never happen
+                        return Err(PlatformError::Unsupported);
+                    }
+                    WinitWindowOrNone::None(attributes) => {
+                        let handle = raw_window_handle::HasWindowHandle::window_handle(
+                            &parent.window_handle(),
+                        )
+                        .map_err(|_| PlatformError::Unsupported)?
+                        .as_raw();
+                        *attributes.borrow_mut() = unsafe {
+                            // Safety: handle is a valid window handle
+                            attributes.borrow().clone().with_parent_window(Some(handle))
+                        };
+                    }
+                }
+            }
+            return self.set_visibility(WindowVisibility::Shown);
+        };
+
         match modality {
             i_slint_core::api::WindowModality::Application(None) => {
                 // This is implemented on the slint side in the window it self
@@ -2505,6 +2535,9 @@ impl WindowAdapterInternal for WinitWindowAdapter {
             }
             _ => (),
         }
+
+        #[cfg(not(feature = "raw-window-handle-06"))]
+        modality;
 
         Err(PlatformError::Unsupported)
     }
