@@ -91,7 +91,11 @@ let actions: [(&str, &dyn Fn()); 7] = [
     ("a committed composition", &|| compose(KeyEventType::CommitComposition, "か")),
     ("paste", &|| ctrl_key("v", false)),
     ("undo", &|| ctrl_key("z", false)),
-    ("redo", &|| ctrl_key("z", true)),
+    // Ctrl+Shift+Z (Linux, macOS) and Ctrl+Y (Windows): each does nothing where the other redoes.
+    ("redo", &|| {
+        ctrl_key("z", true);
+        ctrl_key("y", false);
+    }),
 ];
 for (name, action) in actions {
     let _ = visible_throughout(11000);
