@@ -114,6 +114,12 @@ pub struct ItemTreeVTable {
     pub item_geometry:
         extern "C" fn(::core::pin::Pin<VRef<ItemTreeVTable>>, item_index: u32) -> LogicalRect,
 
+    /// Returns the item's y and height (relative to its parent item) like `item_geometry`,
+    /// without having to evaluate its x and width. The x and width of the result are
+    /// unspecified.
+    pub item_vertical_geometry:
+        extern "C" fn(::core::pin::Pin<VRef<ItemTreeVTable>>, item_index: u32) -> LogicalRect,
+
     /// Returns the accessible role for a given item
     pub accessible_role:
         extern "C" fn(::core::pin::Pin<VRef<ItemTreeVTable>>, item_index: u32) -> AccessibleRole,
@@ -729,6 +735,14 @@ impl ItemRc {
     pub fn geometry(&self) -> LogicalRect {
         let comp_ref_pin = vtable::VRc::borrow_pin(&self.item_tree);
         comp_ref_pin.as_ref().item_geometry(self.index)
+    }
+
+    /// Returns the y and the height of the geometry, as `(y, height)`, without evaluating the
+    /// x and the width.
+    pub fn vertical_geometry(&self) -> (crate::Coord, crate::Coord) {
+        let comp_ref_pin = vtable::VRc::borrow_pin(&self.item_tree);
+        let r = comp_ref_pin.as_ref().item_vertical_geometry(self.index);
+        (r.origin.y, r.size.height)
     }
 
     /// Returns the rendering bounding rect for that particular item in the parent's item coordinate
@@ -2012,6 +2026,10 @@ mod tests {
 
         fn slint_context(self: Pin<&Self>, _result: &mut Option<SlintContext>) {}
 
+        fn item_vertical_geometry(self: Pin<&Self>, index: u32) -> LogicalRect {
+            self.item_geometry(index)
+        }
+
         fn item_geometry(self: Pin<&Self>, _: u32) -> LogicalRect {
             LogicalRect::new(
                 euclid::Point2D::new(GEOMETRY_POSITION_X, GEOMETRY_POSITION_Y),
@@ -3034,6 +3052,10 @@ mod tests {
         }
 
         fn slint_context(self: Pin<&Self>, _result: &mut Option<SlintContext>) {}
+
+        fn item_vertical_geometry(self: Pin<&Self>, index: u32) -> LogicalRect {
+            self.item_geometry(index)
+        }
 
         fn item_geometry(self: Pin<&Self>, index: u32) -> LogicalRect {
             self.geometries[index as usize]

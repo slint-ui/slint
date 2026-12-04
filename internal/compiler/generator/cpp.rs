@@ -2076,6 +2076,23 @@ fn generate_item_tree_body(
         }),
     ));
 
+    // Only the Rust generator emits a vertical-only geometry; C++ returns the full geometry.
+    target_struct.members.push((
+        Access::Private,
+        Declaration::Function(Function {
+            name: "item_vertical_geometry".into(),
+            signature:
+                "([[maybe_unused]] ::slint::private_api::ItemTreeRef component, uint32_t index) -> ::slint::cbindgen_private::LogicalRect"
+                    .into(),
+            is_static: true,
+            statements: Some(vec![format!(
+                "return reinterpret_cast<const {}*>(component.instance)->item_geometry(index);",
+                item_tree_class_name
+            ), ]),
+            ..Default::default()
+        }),
+    ));
+
     let root_component = &root.sub_components[sub_tree.root];
     let has_accessibility = root_component.has_accessibility(root);
     let instance = format!("reinterpret_cast<const {item_tree_class_name}*>(component.instance)");
@@ -2219,7 +2236,7 @@ fn generate_item_tree_body(
             "{{ visit_children, get_item_ref, get_subtree_range, get_subtree, \
                 get_item_tree, parent_node, embed_component, subtree_index, layout_info, \
                 ensure_instantiated, \
-                item_geometry, accessible_role, accessible_string_property, accessibility_action, \
+                item_geometry, item_vertical_geometry, accessible_role, accessible_string_property, accessibility_action, \
                 supported_accessibility_actions, element_infos, \
                 element_testable_properties, element_testable_property_value, window_adapter, slint_context, \
                 ::slint::private_api::drop_in_place<{item_tree_class_name}>, ::slint::private_api::dealloc }}"
