@@ -468,6 +468,27 @@ impl ElementHandle {
         ControlFlow::Continue(())
     }
 
+    /// Returns the element that [`Self::visit_children`] lists this element under,
+    /// or None for a window's root element, or once the element is gone.
+    #[cfg(feature = "system-testing")]
+    pub(crate) fn parent_element(&self) -> Option<ElementHandle> {
+        let active_popups = self.active_popups();
+        let parent_item = |item: &ItemRc| {
+            active_popups
+                .iter()
+                .find(|(_, popup)| item.is_root_item_of(popup))
+                .map(|(popup_parent, _)| popup_parent.clone())
+                .or_else(|| item.parent_item(ParentItemTraversalMode::StopAtPopups))
+        };
+        let mut parent = parent_item(&self.item.upgrade()?)?;
+        while !parent.has_element_info() {
+            // A window's root item is its root element, even without element info.
+            let Some(grandparent) = parent_item(&parent) else { break };
+            parent = grandparent;
+        }
+        Some(ElementHandle { item: parent.downgrade(), element_index: 0 })
+    }
+
     /// Returns the elements under `position` in the window of `window_adapter`, topmost first.
     /// They're the elements that [`Self::visit_children`] lists.
     /// An element is under it when its rectangle contains it,
