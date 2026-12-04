@@ -12,7 +12,9 @@ It holds the Apple signing secrets in every step, so it must not run on pull req
 same-repo pull requests receive the repository secrets.
 
 `.github/workflows/visual_editor_nightly.yaml` calls it once a night and
-publishes the result. It's a separate workflow rather than a job in
+publishes the result.
+Dispatching it by hand with the `beta` channel publishes to the beta channel instead.
+It's a separate workflow rather than a job in
 `nightly_snapshot.yaml` because the editor publishes to its own host on its own
 schedule.
 
@@ -280,12 +282,12 @@ dist/appcast.xml
 with it the feed the build points at. It defaults to `nightly`; `stable` is
 wired through the packaging script but nothing publishes it yet.
 
-| | `nightly` | `stable` |
-|---|---|---|
-| `CFBundleVersion`, `sparkle:version` | `2026.0825.0300` | same |
-| `CFBundleShortVersionString`, `sparkle:shortVersionString` | `1.18.0+2026.0825.0300` | `1.18.0` |
-| DMG name | `SlintVisualEditor-1.18.0-2026.0825.0300-macos-arm64.dmg` | `SlintVisualEditor-1.18.0-macos-arm64.dmg` |
-| `SUFeedURL` | `.../nightly/appcast.xml` | `.../stable/appcast.xml` |
+| | `nightly` | `beta` | `stable` |
+|---|---|---|---|
+| `CFBundleVersion`, `sparkle:version` | `2026.0825.0300` | same | same |
+| `CFBundleShortVersionString`, `sparkle:shortVersionString` | `1.18.0+2026.0825.0300` | `1.18.0-beta+2026.0825.0300` | `1.18.0` |
+| DMG name | `SlintVisualEditor-1.18.0-2026.0825.0300-macos-arm64.dmg` | `SlintVisualEditor-1.18.0-beta-2026.0825.0300-macos-arm64.dmg` | `SlintVisualEditor-1.18.0-macos-arm64.dmg` |
+| `SUFeedURL` | `.../nightly/appcast.xml` | `.../beta/appcast.xml` | `.../stable/appcast.xml` |
 
 Sparkle compares `sparkle:version` against the installed `CFBundleVersion` and
 ignores the short version string, which is there for people to read.
@@ -299,14 +301,17 @@ whole URL, and `SPARKLE_FEED_BASE_URL` overrides just the base.
 
 ## Publishing
 
-`visual_editor_nightly.yaml` writes three objects into the
-`visual-editor-updates` bucket, which serves `visual-editor.slint.dev`:
+`visual_editor_nightly.yaml` writes three objects under the channel's prefix in
+the `visual-editor-updates` bucket, which serves `visual-editor.slint.dev`.
+For nightly:
 
 ```text
 nightly/builds/SlintVisualEditor-<version>-<build>-macos-arm64.dmg
 nightly/SlintVisualEditor.dmg
 nightly/appcast.xml
 ```
+
+Beta writes the same three under `beta/`.
 
 `nightly/SlintVisualEditor.dmg` is the same bytes under a fixed key, so the
 website has a download link that never needs updating. It carries a
@@ -345,6 +350,10 @@ Keep the window comfortably longer than the longest expected gap between
 nightly runs. The appcast always names the newest build, so if the nightly
 stops running for longer than the retention window, that build expires and the
 feed points at a missing object.
+
+`beta/builds/` has no such rule.
+Betas are published by hand with no upper bound on the gap between them,
+so any expiry window could take out the build the appcast names.
 
 ## Local Sparkle update test
 

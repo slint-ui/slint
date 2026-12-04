@@ -10,8 +10,9 @@ This will become part of the docs later, but for now, this is a placeholder.
 and aarch64. It runs on manual dispatch and as a reusable workflow.
 
 `.github/workflows/visual_editor_nightly.yaml` calls it once a night alongside
-the macOS build, and publishes the result. The two platforms publish from
-separate jobs so one failing doesn't hold the other back.
+the macOS build, and publishes the result. Dispatching it by hand with the
+`beta` channel publishes to the beta channel instead. The two platforms publish
+from separate jobs so one failing doesn't hold the other back.
 
 Each build produces two things: a single-file `.flatpak` bundle for people who
 just want to install once, and the OSTree repository that bundle was exported
@@ -30,6 +31,8 @@ nightly/slint-visual-editor-x86_64.flatpak  one-off download, updates from the r
 nightly/slint-visual-editor-aarch64.flatpak
 ```
 
+The beta channel publishes the same files under `beta/`, with `beta` as the
+OSTree branch.
 `stable/` is reserved and the channel logic accepts it, but nothing publishes
 there until there is a tagged release.
 
@@ -37,6 +40,7 @@ Users install with:
 
 ```sh
 flatpak install https://visual-editor.slint.dev/nightly/slint-visual-editor.flatpakref
+flatpak install https://visual-editor.slint.dev/beta/slint-visual-editor.flatpakref
 ```
 
 ## No history
