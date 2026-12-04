@@ -136,7 +136,7 @@ fn generate_public_component(
         // in sync with `i_slint_core::item_tree::ItemTreeVTable`.
         init: Some(format!(
             "{{ nullptr, nullptr, nullptr, nullptr, \
-                nullptr, nullptr, nullptr, nullptr, nullptr, \
+                nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, \
                 nullptr, nullptr, nullptr, nullptr, \
                 nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, \
                 ::slint::private_api::drop_in_place<{component_id}>, ::slint::private_api::dealloc }}"
