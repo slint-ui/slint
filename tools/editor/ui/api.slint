@@ -349,6 +349,9 @@ export global Api {
     in property <[string]> known-styles;
     // The index of the current style within `known-styles`
     in-out property <int> current-style-index;
+    // The color scheme of the style the canvas was built with; `unknown` follows the system.
+    in property <ColorScheme> preview-color-scheme;
+    in property <bool> preview-color-scheme-supported;
     // control, but command on macOS
     in-out property <string> control-key-name: "control";
 
@@ -411,6 +414,7 @@ export global Api {
 
     // ## Style:
     callback style-changed();
+    callback set-preview-color-scheme(ColorScheme);
 
     // ## Component life-cycle:
 
