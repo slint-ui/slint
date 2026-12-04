@@ -23,6 +23,7 @@ mod fonts;
 mod minimal_software_window;
 #[cfg(feature = "path")]
 mod path;
+mod prepared_textures;
 mod scene;
 mod simd;
 mod target_pixel;
@@ -67,6 +68,8 @@ use i_slint_core::{Brush, Color, Coord, ImageInner, StaticTextures};
 #[allow(unused)]
 use num_traits::Float;
 use num_traits::NumCast;
+#[cfg(not(feature = "experimental"))]
+use prepared_textures::PreparedTextures;
 
 type PhysicalLength = euclid::Length<i16, PhysicalPx>;
 type PhysicalRect = euclid::Rect<i16, PhysicalPx>;
@@ -538,9 +541,14 @@ impl<'a, T: TargetPixel> target_pixel_buffer::TargetPixelBuffer for TargetPixelS
 }
 
 impl SoftwareRenderer {
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(name = "render_buffer", skip_all, fields(lines = buffer.num_lines()))
+    )]
     fn render_buffer_impl(
         &self,
         buffer: &mut impl target_pixel_buffer::TargetPixelBuffer,
+        prepared_textures: Option<&mut PreparedTextures>,
     ) -> PhysicalRegion {
         let pixels_per_line = buffer.line_slice(0).len();
         let num_lines = buffer.num_lines();
@@ -550,6 +558,7 @@ impl SoftwareRenderer {
             dirty_region: Default::default(),
             scale_factor,
             clips: Vec::new(),
+            prepared_textures,
         })
         .map(|(r, _)| r)
         .unwrap_or_default()
@@ -650,6 +659,8 @@ impl SoftwareRenderer {
 
                 self.measure_frame_rendered(&mut renderer);
 
+                #[cfg(feature = "tracing")]
+                tracing::info!(name: "frame", "frame");
                 dirty_region
             })
             .unwrap_or_default();
@@ -665,6 +676,7 @@ impl SoftwareRenderer {
     ///
     /// For `SwappedBuffers`, `prev_frame_dirty` intentionally keeps the unexpanded region:
     /// the next frame starts from a superset of it and re-applies the expansion.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "dirty_region", skip_all))]
     fn compute_frame_dirty_region<T: ItemRenderer + ItemRendererFeatures>(
         &self,
         renderer: &mut PartialRenderer<'_, T>,
@@ -726,6 +738,7 @@ impl SoftwareRenderer {
         }
         physical_region
     }
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn measure_frame_rendered(&self, renderer: &mut dyn ItemRenderer) {
         if let Some(metrics) = &self.rendering_metrics_collector {
             let prev_frame_dirty = self.prev_frame_dirty.take();
@@ -1321,6 +1334,7 @@ where
     }
 }
 
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "render", skip_all))]
 fn render_window_frame_by_line(
     window: &WindowInner,
     background: Brush,
@@ -1338,15 +1352,24 @@ fn render_window_frame_by_line(
         TargetPixel::blend(&mut background_color, background.color().into());
     }
 
+    #[cfg(feature = "tracing")]
+    let _rasterize_span = tracing::info_span!("rasterize").entered();
     while scene.current_line < to_draw_tr.origin.y_length() + to_draw_tr.size.height_length() {
         for r in &scene.current_line_ranges {
+            // Includes the platform's work on the line, such as sending it to the display.
+            #[cfg(feature = "tracing")]
+            let _process_line_span = tracing::info_span!("process_line").entered();
             line_buffer.process_line(
                 scene.current_line.get() as usize,
                 r.start as usize..r.end as usize,
                 |line_buffer| {
+                    #[cfg(feature = "tracing")]
+                    let _render_line_span = tracing::info_span!("render_line").entered();
                     let offset = r.start;
 
                     let items = &scene.items[0..scene.current_items_index];
+                    #[cfg(feature = "tracing")]
+                    let cover_search_span = tracing::info_span!("cover_search").entered();
                     // A span that opaquely covers the whole range hides
                     // everything behind it, background included. Draw from the
                     // frontmost such span and drop the rest.
@@ -1355,9 +1378,13 @@ fn render_window_frame_by_line(
                             && span.pos.x + span.size.width >= r.end
                             && scene.covers_line(span)
                     });
+                    #[cfg(feature = "tracing")]
+                    drop(cover_search_span);
                     let items = match first_cover {
                         Some(i) => &items[..=i],
                         None => {
+                            #[cfg(feature = "tracing")]
+                            let _span = tracing::info_span!("fill").entered();
                             line_buffer.fill(background_color);
                             items
                         }
@@ -1384,6 +1411,8 @@ fn render_window_frame_by_line(
                         if let ScanlineCommand::Rectangle { color } = span.command
                             && span.clip_len == 0
                         {
+                            #[cfg(feature = "tracing")]
+                            let _span = tracing::info_span!("blend_slice").entered();
                             TargetPixel::blend_slice(range_buffer, color);
                             continue;
                         }
@@ -1443,6 +1472,9 @@ fn render_window_frame_by_line(
             scene.next_line();
         }
     }
+    // Tracy's importer turns events with "frame" in their name into frame marks.
+    #[cfg(feature = "tracing")]
+    tracing::info!(name: "frame", "frame");
     scene.dirty_region
 }
 
@@ -1450,6 +1482,7 @@ fn gradient_background(background: &Brush) -> Option<&Brush> {
     (!matches!(background, Brush::SolidColor(_))).then_some(background)
 }
 
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "tree_walk", skip_all))]
 fn record_scanline_scene(
     window: &WindowInner,
     size: PhysicalSize,
@@ -1480,6 +1513,8 @@ fn record_scanline_scene(
             factor,
             size,
         );
+        #[cfg(feature = "tracing")]
+        let _build_scene_span = tracing::info_span!("build_scene").entered();
 
         if let Some(gradient) = gradient_background {
             renderer.actual_renderer.push_background(gradient, &dirty_region);
@@ -1543,20 +1578,21 @@ enum RasterCommand {
         clip: PhysicalRect,
         region: PhysicalRegion,
     },
-    /// Pixels that live as long as the program, such as embedded images and glyphs.
-    Texture {
+    /// Glyphs that live as long as the program.
+    /// Line-by-line rendering also gets embedded images as this command.
+    GlyphTexture {
         geometry: PhysicalRect,
         texture: Texture<'static>,
-    },
-    /// Pixels shared with the window, such as images and glyphs loaded at run time.
-    SharedBuffer {
-        geometry: PhysicalRect,
-        buffer: SharedBufferCommand,
     },
     /// An image, which a [`target_pixel_buffer::TargetPixelBuffer`] may draw itself.
     TargetTexture {
         texture: target_pixel_buffer::DrawTextureArgs,
         clip: PhysicalRect,
+    },
+    /// Pixels shared with the window, such as images and glyphs loaded at run time.
+    SharedBuffer {
+        geometry: PhysicalRect,
+        buffer: SharedBufferCommand,
     },
     /// A rectangle, which a [`target_pixel_buffer::TargetPixelBuffer`] may draw itself.
     Rectangle {
@@ -1648,6 +1684,7 @@ fn hook_can_draw(rounded_clips: &[RoundedClip], geometry: impl FnOnce() -> Physi
     rounded_clips.is_empty() || shape_clips(rounded_clips, &geometry()).next().is_none()
 }
 
+#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
 fn process_rectangle_impl(
     raster_commands: &mut dyn RasterCommandSink,
     args: &target_pixel_buffer::DrawRectangleArgs,
@@ -1892,6 +1929,7 @@ struct BufferRasterizer<'a, TargetPixelBuffer> {
     scale_factor: ScaleFactor,
     /// Reused by every command, so drawing doesn't allocate.
     clips: Vec<ShapeClip>,
+    prepared_textures: Option<&'a mut PreparedTextures>,
 }
 
 impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
@@ -1979,9 +2017,67 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
 impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
     fn rasterize(&mut self, command: &RasterCommand, rounded_clips: &[RoundedClip]) {
         use RasterCommand::*;
+        #[cfg(feature = "tracing")]
+        let _span = {
+            macro_rules! span {
+                ($name:literal, $size:expr) => {
+                    tracing::info_span!($name, w = $size.width, h = $size.height)
+                };
+            }
+            match command {
+                Background { region, .. } => tracing::info_span!(
+                    "process_background",
+                    px = region
+                        .iter_box()
+                        .map(|b| b.width() as i64 * b.height() as i64)
+                        .sum::<i64>(),
+                    rects = region.count,
+                ),
+                GlyphTexture { geometry, .. } => span!("process_scene_texture", geometry.size),
+                SharedBuffer { geometry, .. } => span!("process_shared_buffer", geometry.size),
+                TargetTexture { texture, .. } => {
+                    let source = texture.source();
+                    tracing::info_span!(
+                        "process_target_texture",
+                        w = texture.dst_width,
+                        h = texture.dst_height,
+                        src_w = source.width,
+                        src_h = source.height,
+                        fmt = source.pixel_format as u8,
+                        src = source.data.as_ptr() as usize,
+                    )
+                }
+                Rectangle { args, .. } => {
+                    tracing::info_span!("process_rectangle", w = args.width, h = args.height)
+                }
+                SolidRectangle { geometry, .. } => span!("process_simple_rectangle", geometry.size),
+                RoundedRectangle { geometry, .. } => {
+                    span!("process_rounded_rectangle", geometry.size)
+                }
+                Gradient { geometry, gradient: AnyGradientCommand::Linear(_), .. } => {
+                    span!("process_linear_gradient", geometry.size)
+                }
+                Gradient { geometry, gradient: AnyGradientCommand::Radial(_), .. } => {
+                    span!("process_radial_gradient", geometry.size)
+                }
+                Gradient { geometry, gradient: AnyGradientCommand::Conic(_), .. } => {
+                    span!("process_conic_gradient", geometry.size)
+                }
+                BoxShadow { geometry, .. } => span!("process_box_shadow", geometry.size),
+                #[cfg(feature = "path")]
+                FilledPath { path_geometry, .. } => {
+                    span!("process_filled_path", path_geometry.size)
+                }
+                #[cfg(feature = "path")]
+                StrokedPath { path_geometry, .. } => {
+                    span!("process_stroked_path", path_geometry.size)
+                }
+            }
+            .entered()
+        };
         match command {
             Background { args, clip, region } => self.rasterize_background(args, *clip, region),
-            Texture { geometry, texture } => {
+            GlyphTexture { geometry, texture } => {
                 self.draw_clipped(*geometry, rounded_clips, None, texture)
             }
             SharedBuffer { geometry, buffer } => {
@@ -2057,8 +2153,18 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
                 texture.dst_height as _,
             );
             geometry.intersection(&clip.cast()).map_or_else(Default::default, |r| r.cast())
-        }) && self.buffer.draw_texture(texture, &self.dirty_region.intersection(&clip))
-        {
+        }) && {
+            let region = self.dirty_region.intersection(&clip);
+            let prepared =
+                self.prepared_textures.as_mut().and_then(|textures| textures.get(texture));
+            #[cfg(feature = "tracing")]
+            let _span =
+                tracing::info_span!("texture_hook", prepared = prepared.is_some() as u8).entered();
+            match prepared {
+                Some(prepared) => self.buffer.draw_texture(&prepared, &region),
+                None => self.buffer.draw_texture(texture, &region),
+            }
+        } {
             return;
         }
 
@@ -2066,6 +2172,8 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
             return;
         };
 
+        #[cfg(feature = "tracing")]
+        let _span = tracing::info_span!("texture_cpu").entered();
         self.draw_clipped(geometry, rounded_clips, None, &texture);
     }
 
@@ -2077,7 +2185,12 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
     ) {
         self.dirty_region = region.clone();
         // The user's hook, such as a 2D accelerator.
-        if self.buffer.fill_background(&args.background, region) {
+        let filled_by_hook = {
+            #[cfg(feature = "tracing")]
+            let _span = tracing::info_span!("fill_background_hook").entered();
+            self.buffer.fill_background(&args.background, region)
+        };
+        if filled_by_hook {
             return;
         }
         // The software fallback.
@@ -2098,7 +2211,18 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
 
     fn fallback_fill_dirty_region(&mut self, pixel: B::TargetPixel) {
         let bounds = self.dirty_region.bounding_rect();
-        self.foreach_ranges(&bounds, |_, buffer, _, _| buffer.fill(pixel));
+        #[cfg(feature = "tracing")]
+        let _span = tracing::info_span!(
+            "fill_background_cpu",
+            lines = bounds.height(),
+            px = bounds.width() as i64 * bounds.height() as i64,
+        )
+        .entered();
+        self.foreach_ranges(&bounds, |_, buffer, _, _| {
+            #[cfg(feature = "tracing")]
+            let _span = tracing::info_span!("fill_line", px = buffer.len()).entered();
+            buffer.fill(pixel);
+        });
     }
 
     fn rasterize_rectangle(
@@ -2165,12 +2289,25 @@ impl RecordedRasterCommands {
             self.pixels_per_line,
         );
         let mut buffer = TargetPixelSlice { data: buffer, pixel_stride: self.pixels_per_line };
+        self.rasterize_into_buffer(&mut buffer, None)
+    }
+
+    /// Rasterizes the frame into `buffer`, like [`SoftwareRenderer::render_into_buffer`] renders it.
+    /// Textures prepared for the buffer go into `prepared_textures`, if any.
+    /// Pass the same one with every frame, from the thread that rasterizes.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "render_recorded", skip_all))]
+    pub fn rasterize_into_buffer(
+        &self,
+        buffer: &mut impl target_pixel_buffer::TargetPixelBuffer,
+        prepared_textures: Option<&mut PreparedTextures>,
+    ) -> PhysicalRegion {
         let mut rasterizer = BufferRasterizer {
-            buffer: &mut buffer,
+            buffer,
             dirty_range_cache: Vec::new(),
             dirty_region: Default::default(),
             scale_factor: self.scale_factor,
             clips: Vec::new(),
+            prepared_textures,
         };
         for (command, rounded_clips) in &self.commands {
             rasterizer.rasterize(command, &self.rounded_clips[rounded_clips.clone()]);
@@ -2221,7 +2358,7 @@ impl RasterCommandSink for ScanlineRasterCommands {
     fn push(&mut self, command: RasterCommand, rounded_clips: &[RoundedClip]) {
         use RasterCommand::*;
         let (geometry, scanline_command, own_clip) = match command {
-            Texture { geometry, texture } => {
+            GlyphTexture { geometry, texture } => {
                 let texture_index = self.vectors.textures.len() as u16;
                 self.vectors.textures.push(texture);
                 self.push_item(
@@ -2243,7 +2380,7 @@ impl RasterCommandSink for ScanlineRasterCommands {
                 );
                 return;
             }
-            TargetTexture { texture, clip } => {
+            TargetTexture { texture, clip, .. } => {
                 let Some((extra, geometry)) = TextureExtra::from_target_texture(&texture, &clip)
                 else {
                     return;
@@ -2252,7 +2389,7 @@ impl RasterCommandSink for ScanlineRasterCommands {
                     target_pixel_buffer::TextureDataContainer::Static(texture_data) => {
                         let pixel_stride =
                             (texture_data.byte_stride / texture_data.pixel_format.bpp()) as u16;
-                        Texture {
+                        GlyphTexture {
                             geometry,
                             texture: scene::Texture {
                                 data: texture_data.data,
@@ -2475,6 +2612,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
         Some(RoundedClip { rect, radius })
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw_image_impl(
         &mut self,
         image_inner: &ImageInner,
@@ -2694,6 +2832,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
         };
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw_text_paragraph<Font>(
         &mut self,
         paragraph: &TextParagraphLayout<'_, Font>,
@@ -2801,7 +2940,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                         let geometry = geometry.transformed(self.rotation);
                         match &glyph.alpha_map {
                             fonts::GlyphAlphaMap::Static(data) => self.raster_commands.push(
-                                RasterCommand::Texture {
+                                RasterCommand::GlyphTexture {
                                     geometry,
                                     texture: Texture {
                                         data,
@@ -2959,6 +3098,10 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         self.current_state.alpha == 0.0
     }
 
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(skip_all, fields(w = size.width, h = size.height))
+    )]
     fn draw_rectangle(
         &mut self,
         rect: Pin<&dyn RenderRectangle>,
@@ -2983,6 +3126,10 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         }
     }
 
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(skip_all, fields(w = size.width, h = size.height))
+    )]
     fn draw_border_rectangle(
         &mut self,
         rect: Pin<&dyn RenderBorderRectangle>,
@@ -3024,6 +3171,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         }
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw_window_background(
         &mut self,
         rect: Pin<&dyn RenderRectangle>,
@@ -3035,6 +3183,10 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         let _ = rect.background();
     }
 
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(skip_all, fields(w = size.width, h = size.height))
+    )]
     fn draw_image(
         &mut self,
         image: Pin<&dyn RenderImage>,
@@ -3085,6 +3237,10 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         }
     }
 
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(skip_all, fields(w = size.width, h = size.height))
+    )]
     fn draw_text(
         &mut self,
         text: Pin<&dyn i_slint_core::item_rendering::RenderText>,
@@ -3177,6 +3333,10 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         });
     }
 
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(skip_all, fields(w = size.width, h = size.height))
+    )]
     fn draw_text_input(
         &mut self,
         text_input: Pin<&i_slint_core::items::TextInput>,
@@ -3282,6 +3442,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
     }
 
     #[cfg(all(feature = "std", not(feature = "path")))]
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw_path(
         &mut self,
         _path: Pin<&i_slint_core::items::Path>,
@@ -3292,6 +3453,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
     }
 
     #[cfg(feature = "path")]
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw_path(
         &mut self,
         path: Pin<&i_slint_core::items::Path>,
@@ -3415,6 +3577,10 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         }
     }
 
+    #[cfg_attr(
+        feature = "tracing",
+        tracing::instrument(skip_all, fields(w = size.width, h = size.height))
+    )]
     fn draw_box_shadow(
         &mut self,
         box_shadow: Pin<&i_slint_core::items::BoxShadow>,
@@ -3486,6 +3652,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         RenderingResult::ContinueRenderingChildren
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn combine_clip(&mut self, other: LogicalRect, radius: LogicalBorderRadius) -> bool {
         debug_assert!(radius.is_zero(), "rounded clips go through visit_clip");
         match self.current_state.clip.intersection(&other) {
@@ -3504,6 +3671,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         self.current_state.clip
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn translate(&mut self, distance: LogicalVector) {
         self.current_state.offset += distance;
         self.current_state.clip = self.current_state.clip.translate(-distance)
@@ -3522,14 +3690,17 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         // TODO
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn apply_opacity(&mut self, opacity: f32) {
         self.current_state.alpha *= opacity;
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn save_state(&mut self) {
         self.state_stack.push(self.current_state);
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn restore_state(&mut self) {
         self.current_state = self.state_stack.pop().unwrap();
         let count = self.current_state.rounded_clip_count as usize;
@@ -3541,6 +3712,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         self.scale_factor
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw_cached_pixmap(
         &mut self,
         _item: &ItemRc,
@@ -3585,6 +3757,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         });
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw_string(&mut self, string: &str, color: Color) {
         let font_request = Default::default();
         let font = {
@@ -3635,6 +3808,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         });
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw_image_direct(&mut self, image: i_slint_core::graphics::Image) {
         let image_inner: &ImageInner = (&image).into();
         let source_size = image.size();
@@ -3764,6 +3938,7 @@ impl<T: RasterCommandSink> sharedparley::GlyphRenderer for SoftwareItemRenderer<
         self.raster_commands.push(RasterCommand::Rectangle { args, clip }, &self.rounded_clips);
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw_glyph_run(
         &mut self,
         font: &sharedparley::parley::FontData,
@@ -3899,6 +4074,7 @@ fn render_region(
         dirty_region: PhysicalRegion { rectangles, count: region.len() },
         scale_factor,
         clips: Vec::new(),
+        prepared_textures: None,
     };
     draw(&mut raster_commands);
     data

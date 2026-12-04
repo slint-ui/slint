@@ -9,7 +9,9 @@ use crate::expression_types::ImageReference;
 use crate::object_tree::*;
 use crate::source_path::SourcePath;
 #[cfg(feature = "renderer-software")]
-use i_slint_common::pre_rendered::{IntRect, IntSize, StaticTexture, TexturePixelFormat};
+use i_slint_common::pre_rendered::{
+    IntRect, IntSize, StaticTexture, TexturePixelFormat, unpremultiply,
+};
 #[cfg(feature = "renderer-software")]
 use image::GenericImageView;
 use smol_str::SmolStr;
@@ -29,6 +31,7 @@ pub async fn embed_images(
     doc: &Document,
     embed_files: EmbedResourcesKind,
     scale_factor: f32,
+    bgra_textures: bool,
     resource_url_mapper: &Option<crate::ResourceUrlMapper>,
     font_collection: Option<&SharedFontCollection>,
     diag: &mut BuildDiagnostics,
@@ -79,6 +82,7 @@ pub async fn embed_images(
                 &mut resource_ids,
                 embed_files,
                 scale_factor,
+                bgra_textures,
                 diag,
                 font_collection,
             )
@@ -140,6 +144,7 @@ fn embed_images_from_expression(
     resource_ids: &mut ResourceIds,
     embed_files: EmbedResourcesKind,
     scale_factor: f32,
+    bgra_textures: bool,
     diag: &mut BuildDiagnostics,
     font_collection: Option<&SharedFontCollection>,
 ) {
@@ -170,6 +175,7 @@ fn embed_images_from_expression(
                         data,
                         embed_files,
                         scale_factor,
+                        bgra_textures,
                         diag,
                         source_location,
                         font_collection,
@@ -192,6 +198,7 @@ fn embed_images_from_expression(
                         embed_files,
                         path,
                         scale_factor,
+                        bgra_textures,
                         diag,
                         source_location,
                         font_collection,
@@ -215,6 +222,7 @@ fn embed_images_from_expression(
             resource_ids,
             embed_files,
             scale_factor,
+            bgra_textures,
             diag,
             font_collection,
         )
@@ -227,6 +235,7 @@ fn embed_image(
     embed_files: EmbedResourcesKind,
     path: &SourcePath,
     _scale_factor: f32,
+    _bgra_textures: bool,
     diag: &mut BuildDiagnostics,
     source_location: &Option<crate::diagnostics::SourceLocation>,
     _font_collection: Option<&SharedFontCollection>,
@@ -299,6 +308,7 @@ fn embed_image(
                     img,
                     source_format,
                     original_size,
+                    _bgra_textures,
                 )));
                 if animated {
                     resource_ids.animated.insert(resource_id);
@@ -337,6 +347,7 @@ fn generate_texture(
     image: image::RgbaImage,
     source_format: SourceFormat,
     original_size: IntSize,
+    bgra: bool,
 ) -> Texture {
     // Analyze each pixels
     let mut top = 0;
@@ -434,6 +445,7 @@ fn generate_texture(
             (TexturePixelFormat::AlphaMap, u32::from_be_bytes([0xff, r, g, b]))
         }
         _ if is_opaque => (TexturePixelFormat::Rgb, 0),
+        _ if bgra => (TexturePixelFormat::Bgra, 0),
         _ => (TexturePixelFormat::RgbaPremultiplied, 0),
     };
 
@@ -484,6 +496,16 @@ fn convert_image(
                     .take(3)
                     .map(move |x| (x as u32 * 255 / a) as u8)
                     .chain(std::iter::once(a as u8))
+            })
+            .collect(),
+        (SourceFormat::Rgba, TexturePixelFormat::Bgra) => {
+            i.pixels().flat_map(|(_, _, p)| [p[2], p[1], p[0], p[3]]).collect()
+        }
+        (SourceFormat::RgbaPremultiplied, TexturePixelFormat::Bgra) => i
+            .pixels()
+            .flat_map(|(_, _, p)| {
+                let [r, g, b, a] = unpremultiply(p.0);
+                [b, g, r, a]
             })
             .collect(),
         (_, TexturePixelFormat::AlphaMap) => i.pixels().map(|(_, _, p)| p[3]).collect(),
@@ -636,6 +658,7 @@ fn embed_data_uri(
     data_uri: &str,
     _embed_files: EmbedResourcesKind,
     _scale_factor: f32,
+    _bgra_textures: bool,
     diag: &mut BuildDiagnostics,
     source_location: &Option<crate::diagnostics::SourceLocation>,
     _font_collection: Option<&SharedFontCollection>,
@@ -687,6 +710,7 @@ fn embed_data_uri(
                     img,
                     source_format,
                     original_size,
+                    _bgra_textures,
                 )));
                 if animated {
                     resource_ids.animated.insert(resource_id);
