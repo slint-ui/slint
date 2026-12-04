@@ -2125,6 +2125,9 @@ fn change_style() {
 fn set_preview_color_scheme(scheme: ColorScheme) {
     let Some(current) = PREVIEW_STATE.with_borrow_mut(|preview_state| {
         preview_state.preview_color_scheme = scheme;
+        if let Some(api) = preview_state.api.upgrade() {
+            api.set_preview_color_scheme(scheme);
+        }
         preview_state.current_component()
     }) else {
         return;

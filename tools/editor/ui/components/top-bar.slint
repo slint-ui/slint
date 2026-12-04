@@ -11,10 +11,20 @@ import { Project } from "../project.slint";
 import { PreviewDisplayControls } from "preview-display-controls.slint";
 
 export component EditorTopBar inherits Rectangle {
+    private property <bool> preview-editable: Diagnostics.preview-editable;
+    // True once the preview has stayed uneditable for `busy-delay`, so quick reloads don't flicker the controls.
+    private property <bool> preview-busy;
+    changed preview-editable => { if root.preview-editable { root.preview-busy = false; } }
+    busy-delay := Timer {
+        interval: 300ms;
+        running: !root.preview-editable && !root.preview-busy;
+        triggered => { root.preview-busy = true; }
+    }
+
     displays := PreviewDisplayControls {
         x: Style.shell.titlebar-safe-left;
         y: (parent.height - self.height) / 2;
-        enabled: Diagnostics.preview-editable;
+        enabled: !root.preview-busy;
     }
 
     HorizontalLayout {
@@ -35,7 +45,7 @@ export component EditorTopBar inherits Rectangle {
     viewer := ViewerControls {
         x: parent.width - self.width - Metrics.space-large;
         y: (parent.height - self.height) / 2;
-        busy: !Diagnostics.preview-editable;
+        busy: root.preview-busy;
         can-start: Preview.can-run && !Diagnostics.preview-status-visible
             && Api.editor-surface-mode == EditorSurfaceMode.component;
     }
