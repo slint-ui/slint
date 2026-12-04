@@ -109,6 +109,13 @@ export component Console inherits VerticalLayout {
 
         ListView {
             property <bool> follow-new-rows: true;
+            property <bool> empty: DebuggerConsoleApi.rows.length == 0;
+            changed empty => {
+                if self.empty {
+                    self.follow-new-rows = true;
+                    self.content-y = 0;
+                }
+            }
             property <length> bottom: min(0px, self.visible-height - self.content-height);
             changed bottom => {
                 if self.follow-new-rows {
