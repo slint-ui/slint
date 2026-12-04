@@ -63,6 +63,8 @@ export component PreviewDisplayControls inherits HorizontalLayout {
                 return reject;
             }
             selector-button := ButtonBase {
+                width: parent.width;
+                height: parent.height;
                 enabled: root.enabled;
                 focus-on-click: true;
                 accessible-role: none;
