@@ -6,6 +6,7 @@ import { Style, Metrics, Typography, Colors } from "../style.slint";
 import { Icons } from "../icons/index.slint";
 import {
     DebuggerApi,
+    DebuggerElementExpansion,
     DebuggerElementRow,
     DebuggerProperty,
     DebuggerPropertiesStatus,
@@ -33,8 +34,8 @@ component ElementRow inherits Rectangle {
     accessible-role: list-item;
     accessible-label: root.element.id != "" ? "\{root.element.type-name} \{root.element.id}" : root.element.type-name;
     accessible-item-selected: root.element.selected;
-    accessible-expandable: root.element.has-children;
-    accessible-expanded: root.element.expanded;
+    accessible-expandable: root.element.expansion != DebuggerElementExpansion.leaf;
+    accessible-expanded: root.element.expansion == DebuggerElementExpansion.expanded;
 
     touch := TouchArea {
         clicked => { root.clicked(); }
@@ -49,10 +50,10 @@ component ElementRow inherits Rectangle {
             width: Metrics.icon-small;
 
             Image {
-                visible: root.element.has-children;
+                visible: root.element.expansion != DebuggerElementExpansion.leaf;
                 width: Metrics.icon-small;
                 height: Metrics.icon-small;
-                source: root.element.expanded ? Icons.chevron-down : Icons.chevron-right;
+                source: root.element.expansion == DebuggerElementExpansion.expanded ? Icons.chevron-down : Icons.chevron-right;
                 colorize: Style.tree.row.muted;
             }
         }

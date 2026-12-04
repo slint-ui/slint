@@ -1,13 +1,22 @@
 // Copyright © Klarälvdalens Datakonsult AB, a KDAB Group company, info@kdab.com, author Robin Cramer <robin.cramer@kdab.com>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+// cSpell: ignore unfetched
+
+/// The state of an element's children.
+export enum DebuggerElementExpansion {
+    leaf,
+    unfetched,
+    collapsed,
+    expanded,
+}
+
 /// A visible row of the element tree, flattened in display order.
 export struct DebuggerElementRow {
     type-name: string,
     id: string,
     depth: int,
-    has-children: bool,
-    expanded: bool,
+    expansion: DebuggerElementExpansion,
     selected: bool,
 }
 
