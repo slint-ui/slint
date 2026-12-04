@@ -21,7 +21,7 @@ export component InspectorInteractionSection inherits InspectorSection {
         property-name: "read-only";
     }
 
-    if InspectorContext.is-button-selection(): InspectorBooleanPropertyRow {
+    if InspectorContext.is-button-selection() || InspectorContext.is-menu-item-selection(): InspectorBooleanPropertyRow {
         label: @tr("Checkable");
         property-name: "checkable";
     }

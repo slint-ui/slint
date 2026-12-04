@@ -25,7 +25,7 @@ function loadChecker() {
         );
         checker = {
             interpreter,
-            runtime: `Slint ${version} (MCP Wasm software)`,
+            runtime: `Slint ${version}`,
         };
         return checker;
     } catch (error) {

@@ -9,10 +9,13 @@ from textwrap import indent
 import pytest
 import slint_testing
 from canvas_interactions import (
+    Frame,
     begin_palette_drag,
     center,
+    element_frame,
     fixture_element,
     hover_fixture_element,
+    selection_frame,
     without_snapping,
     zoom_canvas,
 )
@@ -21,6 +24,7 @@ from slint_testing import keys
 from source_snapshot import SourceSnapshot
 from test_palette import canvas_drop_position, release_palette_drag
 from test_undo_redo import shortcut
+from ui_assertions import expect
 from ui_driver import (
     double_click_at,
     element,
@@ -38,6 +42,12 @@ from ui_driver import (
 GOLDENS = Path(__file__).resolve().parents[1] / "goldens"
 
 
+def inline_text_field(window: slint_testing.Window) -> slint_testing.Element:
+    return element(
+        window, "Inline text editor", role=slint_testing.AccessibleRole.TextInput
+    )
+
+
 def drop_palette_text(
     window: slint_testing.Window,
     snapshot: SourceSnapshot,
@@ -48,9 +58,7 @@ def drop_palette_text(
     release_palette_drag(window, target)
     expected = (GOLDENS / "Palette.insert-text.slint").read_bytes()
     snapshot.wait_for_applied(expected, source_name)
-    editor = element(
-        window, "Inline text editor", role=slint_testing.AccessibleRole.TextInput
-    )
+    editor = inline_text_field(window)
     assert editor.accessible_value == "Text"
     return editor, expected
 
@@ -60,11 +68,14 @@ def begin_inline_edit(window: slint_testing.Window) -> slint_testing.Element:
     element(window, "Text move handle").double_click(
         slint_testing.PointerEventButton.Left
     )
-    editor = element(
-        window, "Inline text editor", role=slint_testing.AccessibleRole.TextInput
-    )
+    editor = inline_text_field(window)
     element(window, "Fixture text", role=slint_testing.AccessibleRole.Text)
     return editor
+
+
+def edit_unselected_text(window: slint_testing.Window) -> slint_testing.Element:
+    double_click_at(window, center(hover_fixture_element(window, "Text")))
+    return inline_text_field(window)
 
 
 def inline_editor_image(window: slint_testing.Window) -> Image.Image:
@@ -92,11 +103,7 @@ def test_unselected_text_double_click_begins_inline_edit(
 
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
         window = first_window(editor)
-        target = center(hover_fixture_element(window, "Text"))
-        double_click_at(window, target)
-        inline_editor = element(
-            window, "Inline text editor", role=slint_testing.AccessibleRole.TextInput
-        )
+        inline_editor = edit_unselected_text(window)
         assert inline_editor.accessible_value == "Fixture text"
         press_key(window, keys.Escape)
         snapshot.assert_unchanged()
@@ -116,12 +123,11 @@ def test_unselected_text_click_then_drag_moves_instead_of_editing(
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
         window = first_window(editor)
         target = center(hover_fixture_element(window, "Text"))
-        button = slint_testing.PointerEventButton.Left
-        window.dispatch_event(slint_testing.PointerPressEvent(target, button))
-        window.dispatch_event(slint_testing.PointerReleaseEvent(target, button))
+        click_at(window, target)
 
         start = center(element(window, "Text move handle"))
         end = slint_testing.LogicalPosition(x=start.x + 30, y=start.y)
+        button = slint_testing.PointerEventButton.Left
         with without_snapping(window):
             window.dispatch_event(slint_testing.PointerPressEvent(start, button))
             window.dispatch_event(slint_testing.PointerMoveEvent(end))
@@ -140,20 +146,30 @@ def edited_source(source_file: Path, text: str) -> bytes:
     )
 
 
-@pytest.mark.parametrize("commit_key", [keys.Return, keys.Escape])
+@pytest.mark.parametrize(
+    ("binding", "commit_key"),
+    [
+        ('"Fixture text"', keys.Return),
+        ('"Fixture text"', keys.Escape),
+        ('@tr("Forecast" => "Fixture text")', keys.Return),
+    ],
+)
 def test_inline_text_key_commit(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
+    binding: str,
     commit_key: str,
 ) -> None:
     source_file = fixture_project / "Main.slint"
+    source = source_file.read_text().replace('"Fixture text"', binding)
+    source_file.write_text(source)
     snapshot = SourceSnapshot.capture(fixture_project)
-    expected = edited_source(source_file, "Edited")
+    expected = source.replace("Fixture text", "Edited").encode()
 
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
         window = first_window(editor)
-        begin_inline_edit(window)
+        assert begin_inline_edit(window).accessible_value == "Fixture text"
         press_keys(window, "Edited")
         press_key(window, commit_key)
         snapshot.wait_for_applied(expected)
@@ -174,18 +190,10 @@ def test_inline_text_focus_commit_selects_clicked_item(
         window = first_window(editor)
         begin_inline_edit(window)
         press_keys(window, "Changed")
-        position = center(fixture_element(window, "Rectangle"))
-        button = slint_testing.PointerEventButton.Left
-        window.dispatch_event(slint_testing.PointerPressEvent(position, button))
-        window.dispatch_event(slint_testing.PointerReleaseEvent(position, button))
+        click_at(window, center(fixture_element(window, "Rectangle")))
         snapshot.wait_for_applied(expected)
         element(window, "Changed", role=slint_testing.AccessibleRole.Text)
-        wait_until(
-            lambda: next(
-                iter(elements(window, "Selected Rectangle")),
-                None,
-            )
-        )
+        element(window, "Selected Rectangle")
 
 
 def test_inline_text_focus_loss_without_change_restores_text(
@@ -198,10 +206,7 @@ def test_inline_text_focus_loss_without_change_restores_text(
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
         window = first_window(editor)
         begin_inline_edit(window)
-        position = center(fixture_element(window, "Rectangle"))
-        button = slint_testing.PointerEventButton.Left
-        window.dispatch_event(slint_testing.PointerPressEvent(position, button))
-        window.dispatch_event(slint_testing.PointerReleaseEvent(position, button))
+        click_at(window, center(fixture_element(window, "Rectangle")))
         element(window, "Fixture text", role=slint_testing.AccessibleRole.Text)
 
 
@@ -242,6 +247,28 @@ def test_dropped_text_commits_on_focus_loss(
         assert not elements(window.root_element, "Inline text editor")
 
 
+def type_next_line(window: slint_testing.Window, text: str) -> None:
+    press_shortcut(window, keys.Shift, keys.Return)
+    press_keys(window, text)
+
+
+def click_at(
+    window: slint_testing.Window, position: slint_testing.LogicalPosition
+) -> None:
+    button = slint_testing.PointerEventButton.Left
+    window.dispatch_event(slint_testing.PointerPressEvent(position, button))
+    window.dispatch_event(slint_testing.PointerReleaseEvent(position, button))
+
+
+def append_at_draft_end(
+    window: slint_testing.Window, field: slint_testing.Element, suffix: str
+) -> None:
+    x, y, width, height = element_frame(field)
+    end = slint_testing.LogicalPosition(x=x + width - 1, y=y + height - 2)
+    click_at(window, end)
+    press_keys(window, suffix)
+
+
 @pytest.mark.parametrize("percent", [50, 100, 200])
 def test_dropped_text_grows_editable_bounds_at_canvas_zoom(
     editor_binary: Path,
@@ -255,33 +282,70 @@ def test_dropped_text_grows_editable_bounds_at_canvas_zoom(
         window = first_window(editor)
         inline_editor, dropped = drop_palette_text(window, snapshot)
         zoom_canvas(window, percent)
-        initial_width = inline_editor.size.width
-        draft = "MMMMMMMMMMMM"
-        press_keys(window, draft)
-        wait_until(
-            lambda: True if inline_editor.size.width > initial_width * 3 else None
+        live_text = element(
+            element(window, "Artboard"), "Text", role=slint_testing.AccessibleRole.Text
         )
-        target = slint_testing.LogicalPosition(
-            x=inline_editor.absolute_position.x + inline_editor.size.width - 1,
-            y=inline_editor.absolute_position.y + inline_editor.size.height / 2,
+        original = element_frame(live_text)
+        draft = "M" * 12
+        check_content_sized_outline(window, inline_editor, original, percent, draft)
+        press_key(window, keys.Home)
+        append_at_draft_end(window, inline_editor, "!")
+        assert inline_editor.accessible_value == f"Text\n{draft}!"
+        assert element_frame(live_text) == original
+        expected = dropped.replace(
+            b'text: "Text";', rf'text: "Text\n{draft}!";'.encode(), 1
         )
-        window.dispatch_event(
-            slint_testing.PointerPressEvent(
-                target, slint_testing.PointerEventButton.Left
-            )
-        )
-        window.dispatch_event(
-            slint_testing.PointerReleaseEvent(
-                target, slint_testing.PointerEventButton.Left
-            )
-        )
-        press_keys(window, "!")
-        assert inline_editor.accessible_value == draft + "!"
-        press_key(window, keys.Return)
-        snapshot.wait_for_applied(
-            dropped.replace(b'text: "Text";', f'text: "{draft}!";'.encode(), 1),
-            source_file.name,
-        )
+        commit_and_check_outline(window, snapshot, expected, source_file.name)
+
+
+def check_content_sized_outline(
+    window: slint_testing.Window,
+    inline_editor: slint_testing.Element,
+    original: Frame,
+    percent: int,
+    draft: str,
+) -> None:
+    bounds = element(window, "Edited Text bounds")
+    scale = percent / 100
+    _, _, width, height = original
+    # Text rounds its preferred size before canvas zoom; the input rounds after scaling its font.
+    placeholder_width = width * scale
+    placeholder = {
+        "width": pytest.approx(placeholder_width, abs=1),
+        "height": pytest.approx(height * scale, abs=1),
+    }
+    expect(bounds).to_have_geometry(placeholder)
+
+    initial_width = inline_editor.size.width
+    press_keys(window, draft)
+    wait_until(lambda: inline_editor.size.width > initial_width * 3)
+    wide = bounds.size
+    assert wide.width > placeholder_width
+    assert wide.height == placeholder["height"]
+
+    type_next_line(window, "M")
+    two_lines = bounds.size
+    assert two_lines.width == wide.width
+    assert two_lines.height > wide.height
+
+    press_shortcut(window, keys.Control, "a")
+    press_keys(window, "Text")
+    expect(bounds).to_have_geometry(placeholder)
+    type_next_line(window, draft)
+    expect(bounds).to_have_geometry(width=two_lines.width, height=two_lines.height)
+
+
+def commit_and_check_outline(
+    window: slint_testing.Window,
+    snapshot: SourceSnapshot,
+    expected: bytes,
+    source_name: str,
+) -> None:
+    outline = element_frame(element(window, "Edited Text bounds"))
+    press_key(window, keys.Return)
+    snapshot.wait_for_applied(expected, source_name)
+    assert selection_frame(window, "Text") == pytest.approx(outline, abs=1)
+    assert not elements(window, "Edited Text bounds")
 
 
 def test_dropped_text_draft_survives_reload_and_continues_typing(
@@ -345,53 +409,111 @@ def test_dropped_text_ends_editing_when_source_target_is_lost(
         )
 
 
-@pytest.mark.parametrize("text_width", ["180px", "50%"])
+@pytest.mark.parametrize(
+    ("text_width", "expected_width", "horizontal", "vertical", "anchor"),
+    [
+        ("180px", 180, "left", "top", 0),
+        ("50%", 320, "center", "center", 0.5),
+        ("180px", 180, "right", "bottom", 1),
+    ],
+)
 def test_fixed_width_text_draft_survives_reload(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
     text_width: str,
+    expected_width: int,
+    horizontal: str,
+    vertical: str,
+    anchor: float,
 ) -> None:
     source_file = fixture_project / "Main.slint"
-    source = source_file.read_bytes().replace(
-        b"        font-size: 20px;",
-        b"        font-size: 20px;\n"
-        b"        inline-child := Rectangle {\n"
-        b"            x: 10px; y: 35px; width: 16px; height: 8px;\n"
-        b"            background: #e600b3;\n"
-        b'            accessible-role: region; accessible-label: "Inline child";\n'
-        b"        }",
-        1,
-    )
-    source = source.replace(
-        b'        width: 180px;\n        height: 48px;\n        text: "Fixture text";',
-        f'        width: {text_width};\n        height: 48px;\n        text: "Fixture text";'.encode(),
-        1,
-    )
-    source_file.write_bytes(source)
+    prepare_fixed_text(source_file, text_width, horizontal, vertical)
     snapshot = SourceSnapshot.capture(fixture_project)
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
         window = first_window(editor)
         inline_editor = begin_inline_edit(window)
-        original_width = inline_editor.size.width
-        press_keys(window, "Fixed width draft")
-        assert inline_editor.size.width == original_width
-        press_shortcut(window, keys.Control, "a")
-        before_reload = inline_editor_image(window)
-        assert before_reload.tobytes().count(b"\xe6\x00\xb3") >= 16
-        element(window, "Inline child", role=slint_testing.AccessibleRole.Region)
-        external = source.replace(b"color: #111827;", b"color: #1268ab;", 1)
-        external += b"// External source edit.\n"
-        source_file.write_bytes(external)
-        snapshot.wait_for_applied(external)
-        assert inline_editor_image(window).tobytes() == before_reload.tobytes()
-        element(window, "Fixture text", role=slint_testing.AccessibleRole.Text)
-        element(window, "Inline child", role=slint_testing.AccessibleRole.Region)
-        press_keys(window, "After reload")
+        original = element_frame(fixture_element(window, "Text"))
+        bounds = element(window, "Edited Text bounds")
+        expect(bounds).to_have_geometry(width=expected_width, height=48)
+        assert element_frame(bounds) == original
+
+        last_line = "M" * 20
+        press_keys(window, "First")
+        for line in ("Second", last_line):
+            type_next_line(window, line)
+
+        assert_draft_grows_from_anchor(inline_editor, original, anchor)
+        assert element_frame(fixture_element(window, "Text")) == original
+        assert element_frame(bounds) == original
+
+        external = check_draft_survives_reload(window, source_file, snapshot)
+        append_at_draft_end(window, inline_editor, "!")
+        assert inline_editor.accessible_value == f"First\nSecond\n{last_line}!"
         press_key(window, keys.Return)
         snapshot.wait_for_applied(
-            external.replace(b'text: "Fixture text";', b'text: "After reload";', 1)
+            external.replace(
+                b'"Fixture text"', rf'"First\nSecond\n{last_line}!"'.encode()
+            )
         )
+        assert element_frame(fixture_element(window, "Text")) == original
+
+
+def prepare_fixed_text(
+    source_file: Path, text_width: str, horizontal: str, vertical: str
+) -> None:
+    properties = f"""width: {text_width};
+        height: 48px;
+        horizontal-alignment: {horizontal};
+        vertical-alignment: {vertical};"""
+    child = """inline-child := Rectangle {
+            x: 10px; y: 35px; width: 16px; height: 8px;
+            background: #e600b3;
+            accessible-role: region; accessible-label: "Inline child";
+        }"""
+    source = source_file.read_text().replace(
+        "width: 180px;\n        height: 48px;", properties, 1
+    )
+    source_file.write_text(
+        source.replace("font-size: 20px;", f"font-size: 20px;\n        {child}", 1)
+    )
+
+
+def assert_draft_grows_from_anchor(
+    field: slint_testing.Element, original: Frame, anchor: float
+) -> None:
+    left, top, width, height = element_frame(field)
+    original_left, original_top, original_width, original_height = original
+    for start, extent, original_start, original_extent in (
+        (left, width, original_left, original_width),
+        (top, height, original_top, original_height),
+    ):
+        assert extent > original_extent
+        assert start + anchor * extent == pytest.approx(
+            original_start + anchor * original_extent, abs=1
+        )
+
+
+def check_draft_survives_reload(
+    window: slint_testing.Window,
+    source_file: Path,
+    snapshot: SourceSnapshot,
+) -> bytes:
+    press_shortcut(window, keys.Shift, keys.LeftArrow)
+    before_reload = inline_editor_image(window).tobytes()
+    # The magenta child must remain visible through the inline editor.
+    assert before_reload.count(b"\xe6\x00\xb3") >= 16
+    element(window, "Inline child", role=slint_testing.AccessibleRole.Region)
+    external = source_file.read_bytes().replace(
+        b"color: #111827;", b"color: #1268ab;", 1
+    )
+    external += b"// External source edit.\n"
+    source_file.write_bytes(external)
+    snapshot.wait_for_applied(external)
+    assert inline_editor_image(window).tobytes() == before_reload
+    element(window, "Fixture text", role=slint_testing.AccessibleRole.Text)
+    element(window, "Inline child", role=slint_testing.AccessibleRole.Region)
+    return external
 
 
 def test_unchanged_dropped_text_focus_loss_preserves_placeholder(
@@ -455,45 +577,23 @@ def test_text_dropped_into_layout_opens_editor_after_snapping(
 """
     baseline = baseline[:-2] + layout + "}\n"
     source_file.write_text(baseline)
-    text_element = """Text {
-    text: "Text";
-}
-"""
-    dropped = baseline.replace(
-        "    drop-layout := HorizontalLayout {\n"
-        "        x: 32px;\n"
-        "        y: 160px;\n"
-        "        width: 240px;\n"
-        "        height: 96px;\n"
-        "    }",
-        "    drop-layout := HorizontalLayout {\n"
-        "        x: 32px;\n"
-        "        y: 160px;\n"
-        "        width: 240px;\n"
-        "        height: 96px;\n" + indent(text_element, "        ") + "    }",
-        1,
-    ).encode()
+    text_element = 'Text {\n    text: "Text";\n}\n'
+    populated_layout = layout.replace(
+        "    }", indent(text_element, "        ") + "    }"
+    )
+    dropped = baseline.replace(layout, populated_layout, 1).encode()
     snapshot = SourceSnapshot.capture(fixture_project)
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
         window = first_window(editor)
-        layout = wait_until(
-            lambda: next(
-                iter(window.find_elements_by_id("CanvasCases::drop-layout")),
-                None,
-            )
-        )
-        target = center(layout)
+        target = center(element(window, id="CanvasCases::drop-layout"))
         begin_palette_drag(window, "Text", target)
         release_palette_drag(window, target)
         snapshot.wait_for_applied(dropped, source_file.name)
-        inline_editor = element(
-            window, "Inline text editor", role=slint_testing.AccessibleRole.TextInput
-        )
+        inline_editor = inline_text_field(window)
         assert inline_editor.accessible_value == "Text"
         press_keys(window, "Layout text")
-        press_key(window, keys.Return)
-        committed = dropped.replace(b'text: "Text";', b'text: "Layout text";', 1)
-        snapshot.wait_for_applied(committed, source_file.name)
+        expected = dropped.replace(b'text: "Text";', b'text: "Layout text";', 1)
+        commit_and_check_outline(window, snapshot, expected, source_file.name)
 
 
 @pytest.mark.parametrize("failure", ["cancel", "outside"])
@@ -530,10 +630,70 @@ def test_failed_text_drop_does_not_trigger_later_inline_edit(
         assert not elements(window.root_element, "Inline text editor")
 
 
+def test_translated_text_outline_matches_literal_draft(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / "Main.slint"
+    draft = "{0} and {0}"
+    source = source_file.read_text().replace(
+        '        width: 180px;\n        height: 48px;\n        text: "Fixture text";',
+        '        text: @tr("Hello {0}", "world");',
+    )
+    literal_reference = f'Text {{ text: "{draft}"; font-size: root-text.font-size; }}'
+    source = source.replace(
+        "    root-text :=", f"    {literal_reference}\n    root-text :="
+    )
+    source_file.write_text(source)
+    snapshot = SourceSnapshot.capture(fixture_project)
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        literal_size = element(
+            element(window, "Artboard"), draft, role=slint_testing.AccessibleRole.Text
+        ).size
+        field = edit_unselected_text(window)
+        assert field.accessible_value == "Hello {0}"
+        press_keys(window, draft)
+        assert field.accessible_value == draft
+        expect(element(window, "Edited Text bounds")).to_have_geometry(
+            width=literal_size.width, height=literal_size.height
+        )
+
+        press_key(window, keys.Return)
+        snapshot.wait_for_applied(
+            source.replace("Hello {0}", draft).encode(), source_file.name
+        )
+        element(window, "world and world", role=slint_testing.AccessibleRole.Text)
+        assert not elements(window, "Edited Text bounds")
+
+
+def test_multiline_inline_text_edit(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / "Main.slint"
+    source = edited_source(source_file, r"First\nSecond")
+    source_file.write_bytes(source)
+    snapshot = SourceSnapshot.capture(fixture_project)
+
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        field = edit_unselected_text(window)
+        assert field.accessible_value == "First\nSecond"
+
+        press_key(window, keys.RightArrow)
+        type_next_line(window, "Third")
+        assert field.accessible_value == "First\nSecond\nThird"
+        press_key(window, keys.Return)
+        snapshot.wait_for_applied(source.replace(b"Second", rb"Second\nThird"))
+        assert not elements(window, "Inline text editor")
+
+
 @pytest.mark.parametrize(
     "text_declaration",
     [
-        b'        text: "Fixture\\ntext";',
         b'        text: "Fixture text";\n        wrap: word-wrap;',
         b'        text: "Fixture text";\n        transform-scale-x: 200%;',
     ],

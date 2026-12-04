@@ -72,8 +72,10 @@ Run `cargo xtask --help` for the full list.
 ### `ai-plugins`
 
 The standalone [Slint skill](../ai-plugins/skills/slint/SKILL.md) lives at `ai-plugins/skills/slint/`.
-Codex and Claude Code use the same marketplace entry, which installs `ai-plugins/mcp/`.
-Their manifests load `codex-skills/` and `claude-skills/`, respectively.
+Codex, Claude Code, and VS Code Agents use the same marketplace entry, which installs `ai-plugins/mcp/`.
+VS Code Agents reads `ai-plugins/mcp/.plugin/plugin.json` and shares `codex-skills/` with Codex.
+It starts the preview server with interactive previews enabled.
+Claude Code loads `claude-skills/` and starts the preview server with `--headless`.
 Keep the project discovery and documentation lookup instructions aligned across both skills.
 Antigravity installs `ai-plugins/mcp/` from its GitHub URL, with the manifest in `.antigravity-plugin/` and the MCP servers in `mcp_config.json`.
 It shares `codex-skills/` with Codex.
