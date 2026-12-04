@@ -127,6 +127,25 @@ Congratulations, you're all set up to develop with Slint.
 
 If you run into compile or run-time issues, see the [Troubleshooting](troubleshoot/) page.
 
+## Accelerating Rendering with the PPA
+
+The ESP32-P4 has a Pixel-Processing Accelerator (PPA).
+Slint can use it to fill rectangles and to blend images, with RGB565 frame buffers.
+This feature is experimental.
+
+1. Set the CMake variables `SLINT_ESP_EXPERIMENTAL` and `SLINT_ESP_PPA` to `ON` in your project's `CMakeLists.txt`, before `project()`.
+   Alternatively, set the environment variables of the same names to `1`.
+   The PPA needs the experimental API of the software renderer, so `SLINT_ESP_PPA` fails the configuration without `SLINT_ESP_EXPERIMENTAL`.
+2. Add `CONFIG_SPIRAM_XIP_FROM_PSRAM=y` to your `sdkconfig.defaults`.
+   The PPA's DMA can't read the flash, so this setting copies the embedded images to PSRAM at boot.
+
+The PPA draws opaque solid rectangles, and images and alpha maps, such as text, that are unrotated, untiled and drawn at their own size.
+With `SLINT_ESP_PPA`, the Slint compiler embeds images with transparency in the order of the colors that the PPA reads, so the PPA blends them too.
+Slint also prebakes the images that are scaled or rotated, and keeps the copies in PSRAM for the PPA.
+Set `prepared_textures_max_bytes` in `SlintPlatformConfiguration` to limit their memory, which defaults to 30% of the free PSRAM.
+The software renderer draws everything else.
+If the PPA fails to initialize, Slint renders without it.
+
 ## Next Steps
 
  - For more details about the Slint language, check out the <SlintRef href="" label="Slint Language Documentation" code={false} />.
