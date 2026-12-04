@@ -3,20 +3,17 @@
 
 import { Style, Metrics } from "../style.slint";
 
-export component FloatingSurface {
-    in property <brush> background: Style.floating-surface.background;
-    in property <brush> border-color: Style.floating-surface.border;
-    in property <length> border-width: Metrics.border-width;
-    in property <length> border-radius: Style.floating-surface.radius;
+export component FloatingSurface inherits Rectangle {
+    background: Style.floating-surface.background;
+    border-color: Style.floating-surface.border;
+    border-width: Metrics.border-width;
+    border-radius: Style.floating-surface.radius;
+    drop-shadow-color: Style.floating-surface.ambient-shadow.color;
+    drop-shadow-blur: Style.floating-surface.ambient-shadow.blur;
+    drop-shadow-offset-y: Style.floating-surface.ambient-shadow.offset-y;
 
     Rectangle {
-        background: root.background;
-        border-radius: root.border-radius;
-        drop-shadow-color: Style.floating-surface.ambient-shadow.color;
-        drop-shadow-blur: Style.floating-surface.ambient-shadow.blur;
-        drop-shadow-offset-y: Style.floating-surface.ambient-shadow.offset-y;
-    }
-    Rectangle {
+        x: 0px; y: 0px;
         background: root.background;
         border-radius: root.border-radius;
         drop-shadow-color: Style.floating-surface.key-shadow.color;
