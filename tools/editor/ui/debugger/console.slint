@@ -9,8 +9,23 @@ import { InspectorIconButton } from "../components/inspector/icon-button.slint";
 import { DiagnosticLevel } from "../diagnostics.slint";
 import { DebuggerConsoleApi, DebuggerConsoleRow } from "api.slint";
 
+component LevelLabel inherits Text {
+    in property <DiagnosticLevel> level;
+
+    text: root.level == DiagnosticLevel.Error ? @tr("error")
+        : root.level == DiagnosticLevel.Warning ? @tr("warning")
+        : root.level == DiagnosticLevel.Info ? @tr("info")
+        : root.level == DiagnosticLevel.Note ? @tr("note")
+        : @tr("debug");
+    color: root.level == DiagnosticLevel.Error ? Colors.danger
+        : root.level == DiagnosticLevel.Warning ? Colors.warning
+        : Colors.muted;
+    font-size: Typography.control.size;
+}
+
 component ConsoleRow inherits Rectangle {
     in property <DebuggerConsoleRow> data;
+    in property <length> level-width;
 
     min-height: Style.tree.row.height;
     background: touch.has-hover ? Style.tree.row.hover-background : transparent;
@@ -26,17 +41,9 @@ component ConsoleRow inherits Rectangle {
         padding-bottom: Metrics.space-small;
         spacing: Metrics.space-regular;
 
-        level := Text {
-            width: 56px;
-            text: root.data.entry.level == DiagnosticLevel.Error ? @tr("error")
-                : root.data.entry.level == DiagnosticLevel.Warning ? @tr("warning")
-                : root.data.entry.level == DiagnosticLevel.Info ? @tr("info")
-                : root.data.entry.level == DiagnosticLevel.Note ? @tr("note")
-                : @tr("debug");
-            color: root.data.entry.level == DiagnosticLevel.Error ? Colors.danger
-                : root.data.entry.level == DiagnosticLevel.Warning ? Colors.warning
-                : Colors.muted;
-            font-size: Typography.control.size;
+        level := LevelLabel {
+            width: root.level-width;
+            level: root.data.entry.level;
         }
 
         Text {
@@ -96,8 +103,16 @@ export component Console inherits VerticalLayout {
         background: Colors.border;
     }
 
-    Rectangle {
+    output := Rectangle {
         vertical-stretch: 1;
+
+        property <length> level-width: max(error.preferred-width, warning.preferred-width,
+            info.preferred-width, note.preferred-width, debug.preferred-width);
+        error := LevelLabel { level: DiagnosticLevel.Error; visible: false; }
+        warning := LevelLabel { level: DiagnosticLevel.Warning; visible: false; }
+        info := LevelLabel { level: DiagnosticLevel.Info; visible: false; }
+        note := LevelLabel { level: DiagnosticLevel.Note; visible: false; }
+        debug := LevelLabel { level: DiagnosticLevel.Debug; visible: false; }
 
         if DebuggerConsoleApi.rows.length == 0: Text {
             text: @tr("No output.");
@@ -128,6 +143,7 @@ export component Console inherits VerticalLayout {
 
             for row in DebuggerConsoleApi.rows: ConsoleRow {
                 data: row;
+                level-width: output.level-width;
             }
         }
     }
