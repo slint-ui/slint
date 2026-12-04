@@ -9,14 +9,14 @@ from ui_driver import element, launch_editor, query, window_of, windows_of
 LEFT = slint_testing.PointerEventButton.Left
 
 
-def test_window_menu_opens_the_debugger(
+def test_tools_menu_opens_the_debugger(
     editor_binary, editor_environment, radial_scene
 ):
     with launch_editor(editor_binary, editor_environment, radial_scene) as editor:
         wait_for_source(radial_scene, radial_scene.read_bytes())
         window = window_of(editor, "EditorUi")
         assert not windows_of(editor, "DebuggerUi")
-        element(window, "Window").single_click(LEFT)
+        element(window, "Tools").single_click(LEFT)
         element(window, "Slint Debugger").single_click(LEFT)
 
         debugger = window_of(editor, "DebuggerUi")
