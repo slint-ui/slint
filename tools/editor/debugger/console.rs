@@ -55,12 +55,13 @@ impl ConsolePane {
     }
 
     fn reloaded(&mut self) {
-        self.console.reloaded();
+        let cleared = self.console.reloaded();
         self.diagnostics.clear();
-        if self.console.debug_messages().is_empty() {
+        self.rows.set_diagnostics(Vec::new());
+        if cleared {
             self.log.clear();
+            self.rows.set_log(VecDeque::new());
         }
-        self.update_rows();
     }
 
     fn set_diagnostics(&mut self, uri: Url, diagnostics: Vec<lsp_types::Diagnostic>) {
@@ -81,11 +82,9 @@ impl ConsolePane {
     }
 
     fn push_debug_message(&mut self, location: Option<(PathBuf, usize, usize)>, message: String) {
-        self.console.push_debug_message(location, message);
-        if self.log.len() == Console::MAX_DEBUG_MESSAGES {
-            self.log.pop_front();
-            self.rows.pop_log_front();
-        }
+        let dropped = self.console.push_debug_message(location, message);
+        self.log.drain(..dropped);
+        self.rows.drop_log_front(dropped);
         let Some(newest) = self.console.debug_messages().back() else { return };
         let entry = Rc::new(Entry::debug_message(
             newest.location.as_ref(),
@@ -104,11 +103,6 @@ impl ConsolePane {
         self.console.clear_debug_messages();
         self.log.clear();
         self.rows.set_log(VecDeque::new());
-    }
-
-    fn update_rows(&mut self) {
-        self.rows.set_diagnostics(self.diagnostics.clone());
-        self.rows.set_log(self.log.clone());
     }
 }
 
@@ -226,9 +220,10 @@ impl ConsoleRows {
         self.notify.row_added(self.row_count() - 1, 1);
     }
 
-    fn pop_log_front(&self) {
-        if self.log.borrow_mut().pop_front().is_some() {
-            self.notify.row_removed(self.diagnostics.borrow().len(), 1);
+    fn drop_log_front(&self, count: usize) {
+        if count > 0 {
+            self.log.borrow_mut().drain(..count);
+            self.notify.row_removed(self.diagnostics.borrow().len(), count);
         }
     }
 }
@@ -260,7 +255,41 @@ impl Model for ConsoleRows {
 
 #[cfg(test)]
 mod tests {
+    use std::pin::Pin;
+
+    use i_slint_core::model::{ModelChangeListener, ModelChangeListenerContainer};
+
     use super::*;
+
+    #[derive(Debug, PartialEq)]
+    enum Change {
+        Added(usize, usize),
+        Removed(usize, usize),
+    }
+
+    #[derive(Default)]
+    struct Recorder(RefCell<Vec<Change>>);
+
+    impl ModelChangeListener for Recorder {
+        fn row_changed(self: Pin<&Self>, row: usize) {
+            panic!("The console changed row {row} in place");
+        }
+        fn row_added(self: Pin<&Self>, index: usize, count: usize) {
+            self.0.borrow_mut().push(Change::Added(index, count));
+        }
+        fn row_removed(self: Pin<&Self>, index: usize, count: usize) {
+            self.0.borrow_mut().push(Change::Removed(index, count));
+        }
+        fn reset(self: Pin<&Self>) {
+            panic!("The console reset the view");
+        }
+    }
+
+    fn record(pane: &ConsolePane) -> Pin<Box<ModelChangeListenerContainer<Recorder>>> {
+        let recorder = Box::pin(ModelChangeListenerContainer::<Recorder>::default());
+        pane.rows.model_tracker().attach_peer(recorder.as_ref().model_peer());
+        recorder
+    }
 
     fn path(name: &str) -> PathBuf {
         std::env::temp_dir().join(name)
@@ -363,11 +392,25 @@ mod tests {
     }
 
     #[test]
+    fn a_reload_without_auto_clear_only_removes_the_diagnostic_rows() {
+        let mut pane = pane();
+        pane.set_auto_clear(false);
+        let recorder = record(&pane);
+        pane.reloaded();
+        assert_eq!(*recorder.0.borrow(), [Change::Removed(0, 2), Change::Added(0, 0)]);
+        assert_eq!(messages(&pane), ["Hello", "World"]);
+    }
+
+    #[test]
     fn the_oldest_debug_message_is_dropped_beyond_the_cap() {
         let mut pane = pane();
-        for index in 0..Console::MAX_DEBUG_MESSAGES {
+        for index in 0..Console::MAX_DEBUG_MESSAGES - 1 {
             pane.push_debug_message(None, index.to_string());
         }
+        let recorder = record(&pane);
+        pane.push_debug_message(None, (Console::MAX_DEBUG_MESSAGES - 1).to_string());
+        let last_row = 2 + Console::MAX_DEBUG_MESSAGES - 1;
+        assert_eq!(*recorder.0.borrow(), [Change::Removed(2, 1), Change::Added(last_row, 1)]);
         let messages = messages(&pane);
         assert_eq!(messages.len(), 2 + Console::MAX_DEBUG_MESSAGES);
         assert_eq!(messages[..3], ["broken", "odd", "0"]);

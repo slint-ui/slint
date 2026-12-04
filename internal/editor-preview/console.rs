@@ -73,11 +73,14 @@ impl Console {
     /// Call for each `Reloaded` message.
     /// Drops the diagnostics, since the new compilation's follow,
     /// and clears the `debug()` output when auto clear is on.
-    pub fn reloaded(&mut self) {
+    /// Returns whether it cleared any `debug()` output.
+    pub fn reloaded(&mut self) -> bool {
         self.diagnostics.clear();
-        if self.auto_clear {
+        let clear = self.auto_clear && !self.debug_messages.is_empty();
+        if clear {
             self.clear_debug_messages();
         }
+        clear
     }
 
     /// Replaces the diagnostics of `uri`.
@@ -91,18 +94,19 @@ impl Console {
 
     /// Appends a preview's `debug()` output.
     /// `location` is the file path, line and column; a relative path gives no location.
+    /// Returns how many of the oldest messages it dropped to stay within the cap.
     pub fn push_debug_message(
         &mut self,
         location: Option<(PathBuf, usize, usize)>,
         message: String,
-    ) {
+    ) -> usize {
         let location = location.and_then(|(path, line, column)| {
             Some(DebugLocation { url: Url::from_file_path(path).ok()?, line, column })
         });
         self.debug_messages.push_back(DebugMessage { location, message });
-        while self.debug_messages.len() > Self::MAX_DEBUG_MESSAGES {
-            self.debug_messages.pop_front();
-        }
+        let dropped = self.debug_messages.len().saturating_sub(Self::MAX_DEBUG_MESSAGES);
+        self.debug_messages.drain(..dropped);
+        dropped
     }
 }
 
@@ -168,13 +172,14 @@ mod tests {
         let mut console = Console::default();
         assert!(console.auto_clear());
         console.push_debug_message(None, "before".into());
-        console.reloaded();
+        assert!(console.reloaded());
+        assert!(!console.reloaded());
         console.push_debug_message(None, "after".into());
         assert_eq!(debug_messages(&console), ["after"]);
 
         console.set_auto_clear(false);
         assert!(!console.auto_clear());
-        console.reloaded();
+        assert!(!console.reloaded());
         console.push_debug_message(None, "second".into());
         assert_eq!(debug_messages(&console), ["after", "second"]);
 
@@ -187,9 +192,11 @@ mod tests {
     #[test]
     fn the_oldest_debug_messages_are_dropped_beyond_the_cap() {
         let mut console = Console::default();
-        for index in 0..=Console::MAX_DEBUG_MESSAGES {
-            console.push_debug_message(None, index.to_string());
+        for index in 0..Console::MAX_DEBUG_MESSAGES {
+            assert_eq!(console.push_debug_message(None, index.to_string()), 0);
         }
+        let last = Console::MAX_DEBUG_MESSAGES.to_string();
+        assert_eq!(console.push_debug_message(None, last), 1);
         let messages = console.debug_messages();
         assert_eq!(messages.len(), Console::MAX_DEBUG_MESSAGES);
         assert_eq!(messages.front().unwrap().message, "1");
