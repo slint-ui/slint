@@ -5331,6 +5331,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "test-occlusion-culling-skia"
+version = "1.20.0"
+dependencies = [
+ "i-slint-compiler",
+ "i-slint-core",
+ "i-slint-renderer-skia",
+ "slint-interpreter",
+]
+
+[[package]]
+name = "test-occlusion-culling-software"
+version = "1.20.0"
+dependencies = [
+ "i-slint-compiler",
+ "i-slint-core",
+ "i-slint-renderer-software",
+ "slint-interpreter",
+]
+
+[[package]]
 name = "test_driver_lib"
 version = "1.20.0"
 dependencies = [
