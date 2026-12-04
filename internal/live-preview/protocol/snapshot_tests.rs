@@ -132,6 +132,8 @@ fn wire_format_matches_snapshots() {
             },
         ));
     }
+    snapshots
+        .assert_roundtrip(P::DebuggerNotification(PreviewToDebuggerNotification::InspectModeLeft));
 
     let mut sealer = session::Sealer::new([7; 32]);
     let frames = [sealer.seal(b"a".to_vec()).unwrap(), sealer.seal(b"b".to_vec()).unwrap()];
