@@ -31,7 +31,9 @@ env:
       "N": "NigelBreslaw",
       "I": "michneaionuc",
       "L": "LeonMatthes",
-      "M": "Murmele"
+      "M": "Murmele",
+      "R": "R-Cramer4",
+      "C": "0x6e"
     }
 
 jobs:

@@ -473,8 +473,6 @@ fn is_equal_element(c: &ElementInformation, n: &ElementInformation) -> bool {
         && c.offset == n.offset
 }
 
-pub type PropertyGroupModel = ModelRc<PropertyGroup>;
-
 fn update_grouped_properties(
     cvg: &VecModel<PropertyInformation>,
     nvg: &VecModel<PropertyInformation>,
@@ -1494,17 +1492,19 @@ fn set_json_preview_data(
     }
 }
 
-fn update_properties(
-    current_model: PropertyGroupModel,
-    next_model: PropertyGroupModel,
-) -> PropertyGroupModel {
-    if current_model.row_count() != next_model.row_count() {
-        return next_model;
+fn try_update_properties(
+    current_model: &search_model::SearchModel<PropertyGroup>,
+    next_model: &search_model::SearchModel<PropertyGroup>,
+) -> bool {
+    let current_groups = || i_slint_core::model::ModelIterator::new(current_model.source_model());
+    if current_groups()
+        .map(|group| group.group_name)
+        .ne(next_model.iter().map(|group| group.group_name))
+    {
+        return false;
     }
 
-    for (c, n) in std::iter::zip(current_model.iter(), next_model.iter()) {
-        debug_assert_eq!(c.group_name, n.group_name);
-
+    for (c, n) in current_groups().zip(next_model.iter()) {
         fn extract_inner_model(m: &PropertyGroup) -> &VecModel<PropertyInformation> {
             m.properties
                 .as_any()
@@ -1522,7 +1522,7 @@ fn update_properties(
         update_grouped_properties(cvg, nvg);
     }
 
-    current_model
+    true
 }
 
 pub fn ui_set_properties(
@@ -1543,13 +1543,12 @@ pub fn ui_set_properties(
 
     let current_model = properties_api.get_properties();
 
-    let element = api.get_current_element();
-    if !is_equal_element(&element, &next_element) {
-        let old_search_text = current_model
-            .as_any()
-            .downcast_ref::<search_model::SearchModel<PropertyGroup>>()
-            .map(|x| x.search_text())
-            .filter(|x| !x.is_empty());
+    let current_model =
+        current_model.as_any().downcast_ref::<search_model::SearchModel<PropertyGroup>>();
+    if !is_equal_element(&api.get_current_element(), &next_element)
+        || !current_model.is_some_and(|model| try_update_properties(model, &next_model))
+    {
+        let old_search_text = current_model.map(|x| x.search_text()).filter(|x| !x.is_empty());
         if let Some(search_text) = old_search_text {
             next_model.set_search_text(search_text.clone());
         }
@@ -1558,8 +1557,6 @@ pub fn ui_set_properties(
         properties_api.on_properties_search(move |search_text| {
             next_model.set_search_text(search_text);
         });
-    } else {
-        update_properties(current_model, next_model.into());
     }
     api.set_current_element(next_element);
 
@@ -2441,6 +2438,40 @@ mod tests {
             assert_eq!(
                 i_slint_backend_testing::ElementHandle::find_by_accessible_label(
                     &editor, "Enabled"
+                )
+                .next()
+                .is_some(),
+                expected,
+                "{type_name}"
+            );
+        }
+    }
+
+    #[test]
+    fn checkable_row_follows_selected_element_type() {
+        i_slint_backend_testing::init_no_event_loop();
+        let editor = super::EditorUi::new().unwrap();
+        let api = editor.global::<super::Api>();
+        let properties_api = editor.global::<super::Properties>();
+        editor
+            .global::<super::Diagnostics>()
+            .set_preview_availability(super::PreviewAvailability::Current);
+        let mut selection = api.get_selection();
+        selection.highlight_index = 0;
+        api.set_selection(selection);
+        connect_has_property(&properties_api);
+        editor.show().unwrap();
+        editor.window().set_size(slint::LogicalSize::new(1360., 860.));
+        for (type_name, expected) in [("MenuItem", true), ("CheckBox", false)] {
+            let mut element = api.get_current_element();
+            element.type_name = type_name.into();
+            api.set_current_element(element);
+            set_test_properties(&properties_api, &["enabled", "checkable"]);
+            slint::platform::update_timers_and_animations();
+            assert_eq!(
+                i_slint_backend_testing::ElementHandle::find_by_accessible_label(
+                    &editor,
+                    "Checkable"
                 )
                 .next()
                 .is_some(),

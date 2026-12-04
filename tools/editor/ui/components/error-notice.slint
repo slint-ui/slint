@@ -7,7 +7,8 @@ import { EditorScrollView } from "editor-scroll-view.slint";
 export component ErrorNotice inherits Rectangle {
     in property <string> title;
     in property <string> text;
-    height: min(content.preferred-height + 2 * Metrics.space-medium, 192px);
+    in property <length> height-limit: 192px;
+    height: min(content.preferred-height + 2 * Metrics.space-medium, root.height-limit);
     background: Theme.surfaces.recessed;
     border-radius: Metrics.radius-large;
 
