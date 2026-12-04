@@ -27,4 +27,9 @@ export component FloatingSurface inherits Rectangle {
         clip: true;
         @children
     }
+    Rectangle {
+        border-color: root.border-color;
+        border-width: root.border-width;
+        border-radius: root.border-radius;
+    }
 }
