@@ -22,6 +22,11 @@ static const char *TAG = "slint_platform";
 
 #include "slint-esp-trace.h"
 
+#ifdef SLINT_ESP_PPA
+#    include <type_traits>
+#    include "slint-esp-ppa-buffer.h"
+#endif
+
 using RepaintBufferType = slint::platform::SoftwareRenderer::RepaintBufferType;
 
 class EspWindowAdapter : public slint::platform::WindowAdapter
@@ -293,6 +298,10 @@ void EspPlatform<PixelType>::run_event_loop()
 {
     esp_lcd_panel_disp_on_off(panel_handle, true);
 
+#ifdef SLINT_ESP_PPA
+    std::optional<PpaFrameBuffer> ppa;
+#endif
+
     TickType_t max_ticks_to_wait = portMAX_DELAY;
 
     if (touch_handle) {
@@ -350,6 +359,15 @@ void EspPlatform<PixelType>::run_event_loop()
 
     using slint::platform::SoftwareRenderer;
     const auto stride = physical_size().width;
+
+#ifdef SLINT_ESP_PPA
+    if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
+        ppa = PpaFrameBuffer::create();
+        if (!ppa) {
+            ESP_LOGW(TAG, "The PPA is unavailable, rasterizing without it");
+        }
+    }
+#endif
 
 #ifdef SLINT_ESP_RASTERIZE_IN_SEPARATE_TASK
     // A separate task rasterizes and presents each recorded frame, while the event loop
@@ -471,6 +489,14 @@ void EspPlatform<PixelType>::run_event_loop()
                 if (buffer1) {
                     SLINT_TRACE_SPAN("redraw");
                     waited_for_refresh = render_and_present([&](std::span<PixelType> buffer) {
+#ifdef SLINT_ESP_PPA
+                        if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
+                            if (ppa) {
+                                ppa->set_target(buffer, stride);
+                                return m_window->m_renderer.render(&*ppa);
+                            }
+                        }
+#endif
                         return m_window->m_renderer.render(buffer, stride);
                     });
                 } else {
