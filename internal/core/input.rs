@@ -2021,6 +2021,10 @@ fn send_mouse_event_to_item(
     original_event: &MouseEvent,
     subtree_path: &[ItemWeak],
 ) -> VisitChildrenResult {
+    // Nothing in the subtree handles pointer events: skip it before its geometry is evaluated.
+    if item_rc.skip_pointer_dispatch() {
+        return VisitChildrenResult::CONTINUE;
+    }
     let item = item_rc.borrow();
     let geom = item_rc.geometry();
     // translated in our coordinate
