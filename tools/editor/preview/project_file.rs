@@ -490,6 +490,28 @@ mod tests {
     }
 
     #[test]
+    fn display_names_are_trimmed_and_must_not_be_blank() {
+        let directory = tempfile::tempdir().unwrap();
+        let editor = project_editor(directory.path());
+        let displays = editor.global::<ui::Displays>();
+        let named = |name: &str| Display { name: name.into(), ..display(800, 600) };
+        let count = displays.get_personal_displays().row_count();
+        for blank in ["", "   ", "\t", "\u{a0}"] {
+            assert!(!displays.invoke_add_personal_display(named(blank)));
+        }
+        assert_eq!(displays.get_personal_displays().row_count(), count);
+        assert!(displays.invoke_add_personal_display(named("  Wall panel\t")));
+        let added = DisplayId { personal: true, index: count as i32 };
+        let name = |id: DisplayId| {
+            displays.get_personal_displays().row_data(id.index as usize).unwrap().name
+        };
+        assert_eq!(name(added), "Wall panel");
+        assert!(!displays.invoke_update_display(added, named(" ")));
+        assert!(displays.invoke_update_display(added, named(" Kiosk ")));
+        assert_eq!(name(added), "Kiosk");
+    }
+
+    #[test]
     fn identical_display_update_does_not_block_a_subsequent_edit() {
         let directory = tempfile::tempdir().unwrap();
         project_editor(directory.path());
