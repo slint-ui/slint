@@ -65,6 +65,9 @@
     "DebugFn": {
         "href": "reference/global-functions/builtinfunctions/#debug"
     },
+    "Dialog": {
+        "href": "reference/window/dialog/"
+    },
     "easing": {
         "href": "reference/property-types/other-types/#easing"
     },
