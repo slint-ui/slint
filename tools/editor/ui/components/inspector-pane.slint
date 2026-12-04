@@ -12,7 +12,7 @@ import {
 } from "inspector/index.slint";
 import {
     InspectorBorderSection, InspectorContext,
-    InspectorEffectsSection, InspectorGeometrySection, InspectorImageSection, InspectorInteractionSection,
+    InspectorEffectsSection, InspectorGeometrySection, InspectorImageSection, InspectorInteractionSection, InspectorItemsSection,
     InspectorLayoutAlignmentSection, InspectorLayoutSection,
     InspectorProgressSection, InspectorRangeSection, InspectorScrollBarPolicySection,
     InspectorTextAlignmentSection, InspectorTextContentSection, InspectorTextWrapSection, InspectorTitleSection,
@@ -109,6 +109,8 @@ export component InspectorPane inherits Rectangle {
                         property-name: "checked";
                     }
                 }
+
+                if InspectorContext.is-combo-box-selection(): InspectorItemsSection { }
 
                 if InspectorContext.has-current-index-selection(): InspectorSection {
                     title: @tr("InspectorCurrentIndexSection" => "Selection");
