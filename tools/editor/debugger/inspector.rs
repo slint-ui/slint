@@ -8,7 +8,7 @@ mod element_tree;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use element_tree::{Changed, ElementTree, Expansion};
+use element_tree::{Changed, ElementTree};
 use i_slint_backend_testing::systest::proto::{
     self, Handle, aut_response, request_to_aut, subscription_notification,
 };
@@ -21,7 +21,8 @@ use prost::Message as _;
 use slint::{ComponentHandle, Model, VecModel};
 
 use crate::preview::ui::{
-    DebuggerApi, DebuggerPropertiesStatus, DebuggerProperty, DebuggerTreeStatus, DebuggerUi,
+    DebuggerApi, DebuggerElementExpansion, DebuggerPropertiesStatus, DebuggerProperty,
+    DebuggerTreeStatus, DebuggerUi,
 };
 
 /// Sends a request with its `id` to the preview.
@@ -211,16 +212,16 @@ impl Inspector {
         }
         self.tree.select(handle);
         match self.tree.expansion(handle) {
-            Some(Expansion::Expanded) => {
+            Some(DebuggerElementExpansion::Expanded) => {
                 let forgotten = self.tree.collapse(handle);
                 self.children_forgotten(forgotten);
             }
-            Some(Expansion::Collapsed | Expansion::Unfetched) => {
+            Some(DebuggerElementExpansion::Collapsed | DebuggerElementExpansion::Unfetched) => {
                 if self.tree.expand(handle) {
                     self.fetch_children(handle);
                 }
             }
-            Some(Expansion::Leaf) | None => {}
+            Some(DebuggerElementExpansion::Leaf) | None => {}
         }
         self.update_properties();
         self.update_highlight();
@@ -398,17 +399,17 @@ impl Inspector {
             reveal.ancestors.as_ref().and_then(|ancestors| ancestors.get(reveal.next)).copied()
         {
             match self.tree.expansion(ancestor) {
-                Some(Expansion::Unfetched) => {
+                Some(DebuggerElementExpansion::Unfetched) => {
                     if self.tree.expand(ancestor) {
                         self.fetch_children(ancestor);
                     }
                     self.reveal = Some(reveal);
                     return;
                 }
-                Some(Expansion::Collapsed | Expansion::Expanded) => {
+                Some(DebuggerElementExpansion::Collapsed | DebuggerElementExpansion::Expanded) => {
                     self.tree.expand(ancestor);
                 }
-                Some(Expansion::Leaf) | None => {
+                Some(DebuggerElementExpansion::Leaf) | None => {
                     tracing::warn!(
                         "The debugger can't reveal {:?} under {ancestor:?}",
                         reveal.target
@@ -920,7 +921,10 @@ mod tests {
             rows.iter().map(|row| row.0.as_str()).collect::<Vec<_>>(),
             ["Window window-1", "Text text-3", "Image image-4"]
         );
-        assert!(ui.global::<DebuggerApi>().get_elements().row_data(1).unwrap().has_children);
+        assert_eq!(
+            ui.global::<DebuggerApi>().get_elements().row_data(1).unwrap().expansion,
+            DebuggerElementExpansion::Unfetched
+        );
     }
 
     #[test]
