@@ -290,6 +290,7 @@ backend-android-activity-05 = [
 #! ```
 
 ## Enable support for [WGPU](http://wgpu.rs) based rendering and expose WGPU based APIs based on WGPU version 30.x.
+## Only the Skia and Vello renderers support WGPU 30.
 unstable-wgpu-30 = [
   "i-slint-core/unstable-wgpu-30",
   "i-slint-backend-selector/unstable-wgpu-30",
@@ -298,7 +299,7 @@ unstable-wgpu-30 = [
 ]
 
 ## Enable support for [WGPU](http://wgpu.rs) based rendering and expose WGPU based APIs based on WGPU version 31.x.
-## Only the Skia renderer supports WGPU 31.
+## Only the Skia and FemtoVG renderers support WGPU 31.
 unstable-wgpu-31 = [
   "i-slint-core/unstable-wgpu-31",
   "i-slint-backend-selector/unstable-wgpu-31",

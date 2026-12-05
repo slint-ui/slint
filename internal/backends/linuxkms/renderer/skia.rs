@@ -70,8 +70,8 @@ impl SkiaRendererAdapter {
     ) -> Result<Box<dyn crate::fullscreenwindowadapter::FullscreenRenderer>, PlatformError> {
         let drm_output = DrmOutput::new(device_opener)?;
 
-        #[cfg(skia_wgpu_30)]
-        if !Self::use_wgpu_31(requested_graphics_api) && super::dmabuf::prefer_dmabuf() {
+        #[cfg(skia_wgpu_31)]
+        if !Self::use_wgpu_30(requested_graphics_api) && super::dmabuf::prefer_dmabuf() {
             return super::skia_dmabuf::SkiaDmabufRendererAdapter::new(
                 drm_output,
                 requested_graphics_api,
@@ -84,8 +84,8 @@ impl SkiaRendererAdapter {
             Ok(surface_and_size) => surface_and_size,
             // The extension is there but unusable for this device: no Vulkan
             // physical device matching the DRM fd, or no matching display mode.
-            #[cfg(skia_wgpu_30)]
-            Err(err) if !Self::use_wgpu_31(requested_graphics_api) => {
+            #[cfg(skia_wgpu_31)]
+            Err(err) if !Self::use_wgpu_30(requested_graphics_api) => {
                 eprintln!("Falling back to dma-buf presentation: {err}");
                 return super::skia_dmabuf::SkiaDmabufRendererAdapter::new(
                     drm_output,
@@ -122,10 +122,10 @@ impl SkiaRendererAdapter {
         drm_output: &DrmOutput,
         requested_graphics_api: Option<&i_slint_core::graphics::RequestedGraphicsAPI>,
     ) -> Result<(Box<dyn i_slint_renderer_skia::Surface>, PhysicalWindowSize), PlatformError> {
-        #[cfg(skia_wgpu_31)]
-        if Self::use_wgpu_31(requested_graphics_api) {
-            let (surface_target, size) = drm_output.wgpu_31_surface_target()?;
-            let surface = i_slint_renderer_skia::wgpu_31_surface::WGPUSurface::new_with_surface(
+        #[cfg(skia_wgpu_30)]
+        if Self::use_wgpu_30(requested_graphics_api) {
+            let (surface_target, size) = drm_output.wgpu_30_surface_target()?;
+            let surface = i_slint_renderer_skia::wgpu_30_surface::WGPUSurface::new_with_surface(
                 surface_target,
                 size,
                 requested_graphics_api.cloned(),
@@ -134,31 +134,31 @@ impl SkiaRendererAdapter {
         }
 
         core::cfg_select! {
-            skia_wgpu_30 => {
-                let (surface_target, size) = drm_output.wgpu_30_surface_target()?;
+            skia_wgpu_31 => {
+                let (surface_target, size) = drm_output.wgpu_31_surface_target()?;
                 let surface =
-                    i_slint_renderer_skia::wgpu_30_surface::WGPUSurface::new_with_surface(
+                    i_slint_renderer_skia::wgpu_31_surface::WGPUSurface::new_with_surface(
                         surface_target,
                         size,
                         requested_graphics_api.cloned(),
                     )?;
                 Ok((Box::new(surface), size))
             }
-            _ => unreachable!("wgpu 31 renders whenever wgpu 30 isn't compiled in"),
+            _ => unreachable!("wgpu 30 renders whenever wgpu 31 isn't compiled in"),
         }
     }
 
-    /// Whether Skia renders with wgpu 31: when it's requested, or when wgpu 30 isn't compiled in.
+    /// Whether Skia renders with wgpu 30: when it's requested, or when wgpu 31 isn't compiled in.
     #[cfg(enable_skia_wgpu)]
-    fn use_wgpu_31(
+    fn use_wgpu_30(
         _requested_graphics_api: Option<&i_slint_core::graphics::RequestedGraphicsAPI>,
     ) -> bool {
         core::cfg_select! {
-            not(skia_wgpu_31) => false,
-            not(skia_wgpu_30) => true,
+            not(skia_wgpu_30) => false,
+            not(skia_wgpu_31) => true,
             _ => matches!(
                 _requested_graphics_api,
-                Some(i_slint_core::graphics::RequestedGraphicsAPI::WGPU31(..))
+                Some(i_slint_core::graphics::RequestedGraphicsAPI::WGPU30(..))
             ),
         }
     }
