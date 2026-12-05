@@ -7,13 +7,18 @@ import { Button } from "index.slint";
 import { ErrorNotice } from "error-notice.slint";
 import { FloatingSurface } from "floating-surface.slint";
 
-export component NewFileErrorPopup inherits PopupWindow {
+export component FileActionPopup inherits PopupWindow {
     in property <DialogStyle> style: Style.dialog;
     in property <string> error;
+    in property <string> heading;
+    in property <string> description;
+    in property <string> confirm-label;
+    in property <image> icon: Icons.file-plus;
     callback dismissed();
+    callback confirmed();
 
     width: root.style.width;
-    height: max(root.style.height, content.preferred-height);
+    height: content.preferred-height;
     close-policy: no-auto-close;
 
     FloatingSurface {
@@ -41,7 +46,7 @@ export component NewFileErrorPopup inherits PopupWindow {
                         Image {
                             width: Metrics.icon-small;
                             height: Metrics.icon-small;
-                            source: Icons.file-plus;
+                            source: root.icon;
                             colorize: Colors.muted;
                         }
                     }
@@ -49,14 +54,14 @@ export component NewFileErrorPopup inherits PopupWindow {
                     VerticalLayout {
                         spacing: Metrics.space-small;
                         Text {
-                            text: @tr("Couldn’t create file");
+                            text: root.heading;
                             color: Colors.foreground;
                             font-size: Typography.heading.size;
                             font-weight: Typography.heading.weight;
                             wrap: word-wrap;
                         }
                         Text {
-                            text: @tr("A new Slint file couldn’t be created in the project root.");
+                            text: root.description;
                             color: Colors.muted;
                             font-size: Typography.body.size;
                             wrap: word-wrap;
@@ -64,7 +69,7 @@ export component NewFileErrorPopup inherits PopupWindow {
                     }
                 }
 
-                ErrorNotice { text: root.error; }
+                if root.error != "": ErrorNotice { text: root.error; }
             }
 
             Rectangle {
@@ -82,13 +87,17 @@ export component NewFileErrorPopup inherits PopupWindow {
                     padding-right: Metrics.space-large;
                     alignment: end;
                     cross-axis-alignment: center;
-
+                    spacing: Metrics.space-medium;
                     Button {
-                        text: @tr("Close");
+                        text: root.confirm-label == "" ? @tr("Close") : @tr("Cancel");
                         clicked => {
                             root.close();
                             root.dismissed();
                         }
+                    }
+                    if root.confirm-label != "": Button {
+                        text: root.confirm-label;
+                        clicked => { root.confirmed(); }
                     }
                 }
             }
