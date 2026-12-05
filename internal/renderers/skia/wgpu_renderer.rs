@@ -160,6 +160,7 @@ impl SkiaWGPU31Renderer {
         let window_adapter = self.renderer.window_adapter()?;
         let window = window_adapter.window();
 
+        skia_surface.canvas().clear(skia_safe::Color::TRANSPARENT);
         let drawn = self.renderer.render_to_canvas(
             skia_surface.canvas(),
             0.,
@@ -175,6 +176,10 @@ impl SkiaWGPU31Renderer {
         drawn?;
         released?;
         surface.flush_and_submit(gr_context)?;
+
+        // SAFETY: Skia cleared the whole texture before drawing.
+        // Otherwise wgpu would clear it on its next use, since it can't see Skia's writes.
+        unsafe { texture.mark_externally_initialized() };
 
         Ok(())
     }
