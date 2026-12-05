@@ -520,6 +520,30 @@ impl DrmOutput {
         Ok((target, i_slint_core::api::PhysicalSize::new(width, height)))
     }
 
+    #[cfg(skia_wgpu_31)]
+    /// Creates a wgpu-31 DRM surface target from this output.
+    pub fn wgpu_31_surface_target(
+        &self,
+    ) -> Result<
+        (i_slint_core::graphics::wgpu_31::SurfaceTarget, i_slint_core::api::PhysicalSize),
+        PlatformError,
+    > {
+        use i_slint_core::graphics::wgpu_31::wgpu;
+        use std::os::fd::AsRawFd;
+        let plane = self.find_compatible_plane()?;
+        let (width, height) = self.size();
+        let target =
+            i_slint_core::graphics::wgpu_31::SurfaceTarget::Drm(wgpu::SurfaceTargetUnsafe::Drm {
+                fd: self.drm_device.as_fd().as_raw_fd(),
+                plane: plane.handle().into(),
+                connector_id: self.connector.handle().into(),
+                width,
+                height,
+                refresh_rate: self.refresh_rate_millihertz(),
+            });
+        Ok((target, i_slint_core::api::PhysicalSize::new(width, height)))
+    }
+
     // Iterate through all planes and collect formats from compatible ones
     #[cfg(wgpu_surface)]
     pub fn find_compatible_plane(&self) -> Result<drm::control::plane::Info, PlatformError> {

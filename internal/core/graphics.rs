@@ -61,6 +61,8 @@ pub use border_radius::*;
 
 #[cfg(feature = "wgpu-30")]
 pub mod wgpu_30;
+#[cfg(feature = "wgpu-31")]
+pub mod wgpu_31;
 
 /// Adjusts a rectangle and a border width for drawing the border entirely inside the
 /// rectangle's geometry: renderers stroke a border centered on the path, so the rectangle
@@ -191,6 +193,9 @@ pub enum RequestedGraphicsAPI {
     #[cfg(feature = "unstable-wgpu-30")]
     /// WGPU 30.x
     WGPU30(wgpu_30::api::WGPUConfiguration),
+    #[cfg(feature = "unstable-wgpu-31")]
+    /// WGPU 31.x
+    WGPU31(wgpu_31::api::WGPUConfiguration),
 }
 
 impl TryFrom<&RequestedGraphicsAPI> for RequestedOpenGLVersion {
@@ -214,6 +219,10 @@ impl TryFrom<&RequestedGraphicsAPI> for RequestedOpenGLVersion {
             RequestedGraphicsAPI::WGPU30(..) => {
                 Err("WGPU 30.x rendering is not supported with an OpenGL renderer".into())
             }
+            #[cfg(feature = "unstable-wgpu-31")]
+            RequestedGraphicsAPI::WGPU31(..) => {
+                Err("WGPU 31.x rendering is not supported with an OpenGL renderer".into())
+            }
         }
     }
 }
@@ -233,6 +242,17 @@ pub fn create_graphics_api_wgpu_30(
     queue: wgpu_30::wgpu::Queue,
 ) -> crate::api::GraphicsAPI<'static> {
     crate::api::GraphicsAPI::WGPU30 { instance, device, queue }
+}
+
+/// Private API exposed to just the renderers to create GraphicsAPI instance with
+/// non-exhaustive enum variant.
+#[cfg(feature = "unstable-wgpu-31")]
+pub fn create_graphics_api_wgpu_31(
+    instance: wgpu_31::wgpu::Instance,
+    device: wgpu_31::wgpu::Device,
+    queue: wgpu_31::wgpu::Queue,
+) -> crate::api::GraphicsAPI<'static> {
+    crate::api::GraphicsAPI::WGPU31 { instance, device, queue }
 }
 
 /// Internal module for use by cbindgen and the C++ platform API layer.

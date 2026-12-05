@@ -85,6 +85,7 @@ unstable-wgpu-30 = [
   "i-slint-renderer-femtovg?/unstable-wgpu-30",
   "i-slint-renderer-skia?/unstable-wgpu-30",
 ]
+unstable-wgpu-31 = ["i-slint-core/unstable-wgpu-31", "i-slint-renderer-skia?/unstable-wgpu-31"]
 default = []
 
 [dependencies]

@@ -15,19 +15,23 @@ fn main() {
     //   enable_skia      = any skia backend compiled in
     //   enable_skia_wgpu = skia uses a wgpu surface
     //   skia_wgpu_30     = wgpu-30 path active inside new_wgpu
+    //   skia_wgpu_31     = wgpu-31 path active inside new_wgpu, when wgpu-30 isn't
     //   gbm_dmabuf       = the GBM dma-buf fallback display is compiled in
     cfg_aliases! {
         enable_skia: { any(
             feature = "renderer-skia-opengl",
             feature = "renderer-skia-software",
             feature = "renderer-skia-vulkan",
-            feature = "unstable-wgpu-30"
+            feature = "unstable-wgpu-30",
+            feature = "unstable-wgpu-31"
         ) },
         enable_skia_wgpu: { any(
             feature = "renderer-skia-vulkan",
-            feature = "unstable-wgpu-30"
+            feature = "unstable-wgpu-30",
+            feature = "unstable-wgpu-31"
         ) },
         skia_wgpu_30: { any(feature = "renderer-skia-vulkan", feature = "unstable-wgpu-30") },
+        skia_wgpu_31: { all(feature = "unstable-wgpu-31", not(skia_wgpu_30)) },
         // The dma-buf import is a wgpu-30 API.
         gbm_dmabuf: { any(
             feature = "renderer-skia-vulkan",
@@ -42,6 +46,7 @@ fn main() {
         wgpu_surface: { any(
             feature = "renderer-femtovg-wgpu",
             feature = "unstable-wgpu-30",
+            feature = "unstable-wgpu-31",
             feature = "renderer-vello"
         ) },
     }

@@ -20,12 +20,12 @@ use crate::{SkiaRenderer, SkiaSharedContext};
 ///
 /// This type is generic over the wgpu version, one instantiation per enabled
 /// `unstable-wgpu-*` feature. Use it through the version-specific alias,
-/// `SkiaWGPU30Renderer` for wgpu 30.
+/// `SkiaWGPU30Renderer` for wgpu 30 or `SkiaWGPU31Renderer` for wgpu 31.
 ///
 /// Rendering notifier callbacks registered via
 /// [`Window::set_rendering_notifier()`](i_slint_core::api::Window::set_rendering_notifier)
-/// will receive [`GraphicsAPI::WGPU30`](i_slint_core::api::GraphicsAPI::WGPU30) with the
-/// renderer's instance, device, and queue.
+/// will receive the `GraphicsAPI` variant of the renderer's wgpu version,
+/// such as `GraphicsAPI::WGPU30`, with the renderer's instance, device, and queue.
 pub struct SkiaWGPURendererGeneric<Surface> {
     renderer: SkiaRenderer,
     _surface: std::marker::PhantomData<Surface>,
@@ -35,6 +35,11 @@ pub struct SkiaWGPURendererGeneric<Surface> {
 /// the matching wgpu API types are re-exported in the `slint::wgpu_30` module.
 #[cfg(feature = "wgpu-30")]
 pub type SkiaWGPU30Renderer = SkiaWGPURendererGeneric<crate::wgpu_30_surface::WGPUSurface>;
+
+/// Renders into wgpu 31 textures. Available with the `unstable-wgpu-31` feature;
+/// the matching wgpu API types are re-exported in the `slint::wgpu_31` module.
+#[cfg(feature = "wgpu-31")]
+pub type SkiaWGPU31Renderer = SkiaWGPURendererGeneric<crate::wgpu_31_surface::WGPUSurface>;
 
 /// Deprecated alias for [`SkiaWGPU30Renderer`].
 ///
@@ -101,6 +106,77 @@ impl SkiaWGPU30Renderer {
     /// and `Bgra8Unorm` on Metal and Vulkan too.
     pub fn render_to_texture(&self, texture: &wgpu_30::Texture) -> Result<(), PlatformError> {
         self.render_to_target_transformed(&self.render_target(texture)?, 0, 0., (0., 0.))
+    }
+}
+
+#[cfg(feature = "wgpu-31")]
+impl SkiaWGPU31Renderer {
+    /// Creates a new SkiaWGPU31Renderer.
+    ///
+    /// The `instance`, `adapter`, `device` and `queue` are the WGPU resources used for rendering.
+    /// The `adapter` is needed to determine the GPU backend and create the Skia graphics context.
+    ///
+    /// The wgpu resources are also provided to rendering notifier callbacks via
+    /// [`GraphicsAPI::WGPU31`](i_slint_core::api::GraphicsAPI::WGPU31).
+    pub fn new(
+        instance: wgpu_31::Instance,
+        adapter: wgpu_31::Adapter,
+        device: wgpu_31::Device,
+        queue: wgpu_31::Queue,
+    ) -> Result<Self, PlatformError> {
+        use crate::wgpu_31_surface::{Backend, WGPUSurface};
+
+        let backend = Backend::new(&adapter, &device)?;
+
+        let gr_context = backend.make_context(&adapter, &device, &queue).ok_or_else(|| {
+            PlatformError::from("Failed to create Skia graphics context from WGPU")
+        })?;
+
+        Ok(Self::new_with_surface(WGPUSurface::new_offscreen(
+            instance, adapter, device, queue, backend, gr_context,
+        )))
+    }
+
+    /// Render the scene to the given texture.
+    ///
+    /// The texture must have `RENDER_ATTACHMENT` usage,
+    /// and on Vulkan also `COPY_SRC` and `COPY_DST`, which Skia's Vulkan backend requires.
+    /// It must also have a supported format, which depends on the GPU backend:
+    /// `Rgba8Unorm` and `Rgba8UnormSrgb` are supported on all backends,
+    /// and `Bgra8Unorm` on Metal and Vulkan too.
+    pub fn render_to_texture(&self, texture: &wgpu_31::Texture) -> Result<(), PlatformError> {
+        let surface = self.surface();
+        surface.check_color_target_usage(texture)?;
+        self.renderer.invoke_rendering_notifier_setup(&*surface)?;
+
+        let gr_context = &mut surface.gr_context.borrow_mut();
+
+        let mut skia_surface =
+            surface.backend.make_surface(gr_context, texture).ok_or_else(|| {
+                PlatformError::from("Failed to wrap WGPU texture as Skia render target")
+            })?;
+        surface.transition_to_color_target(texture);
+
+        let window_adapter = self.renderer.window_adapter()?;
+        let window = window_adapter.window();
+
+        let drawn = self.renderer.render_to_canvas(
+            skia_surface.canvas(),
+            0.,
+            (0., 0.),
+            Some(gr_context),
+            0,
+            Some(&*surface),
+            window,
+            true,
+        );
+        // Also after a frame that failed, for Skia to know the image's layout in the next one.
+        let released = surface.backend.release_surface(gr_context, &mut skia_surface);
+        drawn?;
+        released?;
+        surface.flush_and_submit(gr_context)?;
+
+        Ok(())
     }
 }
 
@@ -280,6 +356,17 @@ mod signature_tests {
     #[cfg(feature = "wgpu-30")]
     const _: fn(&SkiaWGPU30Renderer, &wgpu_30::Texture) -> Result<(), PlatformError> =
         SkiaWGPU30Renderer::render_to_texture;
+
+    #[cfg(feature = "wgpu-31")]
+    const _: fn(
+        wgpu_31::Instance,
+        wgpu_31::Adapter,
+        wgpu_31::Device,
+        wgpu_31::Queue,
+    ) -> Result<SkiaWGPU31Renderer, PlatformError> = SkiaWGPU31Renderer::new;
+    #[cfg(feature = "wgpu-31")]
+    const _: fn(&SkiaWGPU31Renderer, &wgpu_31::Texture) -> Result<(), PlatformError> =
+        SkiaWGPU31Renderer::render_to_texture;
 
     #[cfg(feature = "wgpu-30")]
     #[allow(deprecated)]

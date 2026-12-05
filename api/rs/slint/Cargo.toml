@@ -297,6 +297,15 @@ unstable-wgpu-30 = [
   "dep:wgpu-30",
 ]
 
+## Enable support for [WGPU](http://wgpu.rs) based rendering and expose WGPU based APIs based on WGPU version 31.x.
+## Only the Skia renderer supports WGPU 31.
+unstable-wgpu-31 = [
+  "i-slint-core/unstable-wgpu-31",
+  "i-slint-backend-selector/unstable-wgpu-31",
+  "i-slint-backend-android-activity?/unstable-wgpu-31",
+  "dep:wgpu-31",
+]
+
 ## Expose [winit](https://crates.io/crates/winit) based APIs in the winit backend, based on winit version 0.30.x.
 unstable-winit-030 = ["backend-winit", "dep:i-slint-backend-winit", "i-slint-backend-selector/unstable-winit-030"]
 
@@ -326,6 +335,7 @@ raw-window-handle-06 = { workspace = true, optional = true }
 
 
 wgpu-30 = { workspace = true, optional = true }
+wgpu-31 = { workspace = true, optional = true }
 
 i-slint-backend-winit = { workspace = true, optional = true }
 i-slint-renderer-skia = { workspace = true, optional = true }
@@ -368,6 +378,7 @@ features = [
   "renderer-femtovg",
   "raw-window-handle-06",
   "unstable-wgpu-30",
+  "unstable-wgpu-31",
   "unstable-winit-030",
   "unstable-libinput-09",
   "unstable-fontique-013",

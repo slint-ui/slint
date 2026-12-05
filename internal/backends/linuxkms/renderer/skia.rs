@@ -123,8 +123,18 @@ impl SkiaRendererAdapter {
         drm_output: &DrmOutput,
         requested_graphics_api: Option<&i_slint_core::graphics::RequestedGraphicsAPI>,
     ) -> Result<(Box<dyn i_slint_renderer_skia::Surface>, PhysicalWindowSize), PlatformError> {
+        #[cfg(skia_wgpu_30)]
         let (surface_target, size) = drm_output.wgpu_30_surface_target()?;
+        #[cfg(skia_wgpu_30)]
         let surface = i_slint_renderer_skia::wgpu_30_surface::WGPUSurface::new_with_surface(
+            surface_target,
+            size,
+            requested_graphics_api.cloned(),
+        )?;
+        #[cfg(skia_wgpu_31)]
+        let (surface_target, size) = drm_output.wgpu_31_surface_target()?;
+        #[cfg(skia_wgpu_31)]
+        let surface = i_slint_renderer_skia::wgpu_31_surface::WGPUSurface::new_with_surface(
             surface_target,
             size,
             requested_graphics_api.cloned(),
