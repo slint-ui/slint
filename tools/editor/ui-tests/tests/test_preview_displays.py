@@ -152,6 +152,30 @@ def test_personal_desktop_without_project_file_has_fixed_orientation(
             expect_canvas_size(window, 1280, 720)
 
 
+def test_color_scheme_changes_canvas_without_changing_files(
+    open_project, tmp_path: Path
+) -> None:
+    source = tmp_path / "Main.slint"
+    source.write_text(
+        'import { Palette } from "std-widgets.slint";\n'
+        "export component Main inherits Window {\n"
+        '    Text { text: Palette.color-scheme == ColorScheme.dark ? "Canvas dark" : "Canvas light"; }\n'
+        "}\n"
+    )
+    snapshot = SourceSnapshot.capture(source.parent)
+    with open_project(source) as window:
+        for label, other in [("Dark", "Light"), ("Light", "Dark")]:
+            button = element(window, label, role=AccessibleRole.Button)
+            expect(button).to_be_enabled()
+            button.single_click(PointerEventButton.Left)
+            element(window, f"Canvas {label.lower()}", role=AccessibleRole.Text)
+            expect(button).to_be_checked()
+            expect(element(window, other, role=AccessibleRole.Button)).to_be_checked(
+                False
+            )
+        snapshot.assert_unchanged()
+
+
 def test_mobile_rotation_does_not_change_project_files(
     open_project, display_project: Path
 ) -> None:

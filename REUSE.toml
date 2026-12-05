@@ -757,6 +757,7 @@ path = [
   "tools/editor/ui/icons/lucide/move.svg",
   "tools/editor/ui/icons/lucide/plus.svg",
   "tools/editor/ui/icons/lucide/smartphone.svg",
+  "tools/editor/ui/icons/lucide/smartphone-landscape.svg",
   "tools/editor/ui/icons/lucide/square.svg",
   "tools/editor/ui/icons/lucide/square-filled.svg",
   "tools/editor/ui/icons/lucide/trash.svg",

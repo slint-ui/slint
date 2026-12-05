@@ -653,7 +653,7 @@ export struct ElementPaletteTabStyle {
     inset-shadow: color,
 }
 
-export struct CornerModeStyle {
+export struct SegmentedControlStyle {
     selected-background: brush,
     border: brush,
     width: length,
@@ -667,7 +667,7 @@ export struct CornerModeStyle {
 export struct CornerEditorStyle {
     field-width: length,
     gap: length,
-    mode: CornerModeStyle,
+    mode: SegmentedControlStyle,
     slider: InspectorSliderStyle,
     field: FieldStyle,
     uniform-field: FieldStyle,
@@ -776,7 +776,7 @@ struct FieldsTheme {
 struct ControlsTheme {
     segment: SegmentStyle,
     sidebar-toggle: SidebarToggleStyle,
-    corner-mode: CornerModeStyle,
+    segmented-control: SegmentedControlStyle,
 }
 
 export global Metrics {
@@ -1052,7 +1052,7 @@ export global LightTheme {
         selected: { background: LightTheme.colors.selection, foreground: LightTheme.colors.focus, border: LightTheme.colors.focus },
     };
 
-    out property <CornerModeStyle> corner-mode: {
+    out property <SegmentedControlStyle> segmented-control: {
         selected-background: LightTheme.surfaces.raised,
         border: LightTheme.surfaces.raised-border,
         foreground: LightTheme.colors.foreground,
@@ -1303,7 +1303,7 @@ export global DarkTheme {
         selected: { background: DarkTheme.colors.selection, foreground: DarkTheme.colors.focus, border: DarkTheme.colors.focus },
     };
 
-    out property <CornerModeStyle> corner-mode: {
+    out property <SegmentedControlStyle> segmented-control: {
         selected-background: DarkTheme.surfaces.raised,
         border: DarkTheme.surfaces.raised-border,
         foreground: DarkTheme.colors.foreground,
@@ -1437,11 +1437,11 @@ export global Theme {
     out property <ControlsTheme> controls: root.current == ThemeKind.dark ? {
         segment: DarkTheme.segment,
         sidebar-toggle: DarkTheme.sidebar-toggle,
-        corner-mode: DarkTheme.corner-mode,
+        segmented-control: DarkTheme.segmented-control,
     } : {
         segment: LightTheme.segment,
         sidebar-toggle: LightTheme.sidebar-toggle,
-        corner-mode: LightTheme.corner-mode,
+        segmented-control: LightTheme.segmented-control,
     };
 
 }
@@ -1930,21 +1930,21 @@ export global Style {
         image: root.image-canvas,
     };
 
-    out property <CornerModeStyle> corner-mode: {
+    out property <SegmentedControlStyle> segmented-control: {
         width: root.field.height,
         height: root.field.height,
         radius: root.field.radius,
-        border: Theme.controls.corner-mode.border,
-        selected-background: Theme.controls.corner-mode.selected-background,
-        foreground: Theme.controls.corner-mode.foreground,
-        muted: Theme.controls.corner-mode.muted,
-        focus-border: Theme.controls.corner-mode.focus-border,
+        border: Theme.controls.segmented-control.border,
+        selected-background: Theme.controls.segmented-control.selected-background,
+        foreground: Theme.controls.segmented-control.foreground,
+        muted: Theme.controls.segmented-control.muted,
+        focus-border: Theme.controls.segmented-control.focus-border,
     };
 
     out property <CornerEditorStyle> corner-editor: {
-        field-width: 2 * root.corner-mode.width,
+        field-width: 2 * root.segmented-control.width,
         gap: Metrics.space-compact,
-        mode: root.corner-mode,
+        mode: root.segmented-control,
         slider: root.inspector-slider,
         field: root.inspector-field,
         uniform-field: {
