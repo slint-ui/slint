@@ -1351,10 +1351,10 @@ fn create_renderer(
                     | RequestedGraphicsAPI::Vulkan
                     | RequestedGraphicsAPI::Direct3D,
                 ) => {}
-                #[cfg(feature = "unstable-wgpu-30")]
-                Some(RequestedGraphicsAPI::WGPU30(..)) => {}
+                #[cfg(feature = "unstable-wgpu-31")]
+                Some(RequestedGraphicsAPI::WGPU31(..)) => {}
                 Some(_) => {
-                    return Err("The FemtoVG WGPU renderer supports only the Metal, Vulkan, Direct3D, or WGPU30 graphics API selection".into());
+                    return Err("The FemtoVG WGPU renderer supports only the Metal, Vulkan, Direct3D, or WGPU31 graphics API selection".into());
                 }
             }
             renderer::femtovg::WGPUFemtoVGRenderer::new_suspended(shared_data)
@@ -1425,14 +1425,11 @@ fn create_renderer(
                 enable_skia_wgpu => {
                     renderer::skia::WinitSkiaRenderer::new_wgpu_30_suspended(shared_data)
                 }
-                feature = "renderer-femtovg-wgpu" => {
-                    renderer::femtovg::WGPUFemtoVGRenderer::new_suspended(shared_data)
-                }
                 feature = "renderer-vello" => {
                     renderer::vello::WinitVelloRenderer::new_suspended(shared_data)
                 }
                 _ => {
-                    Err("unstable-wgpu-30 was enabled but no renderer was selected. Please select renderer-skia*, renderer-femtovg-wgpu, or renderer-vello".into())
+                    Err("unstable-wgpu-30 was enabled but no renderer supports it. Please select renderer-skia* or renderer-vello".into())
                 }
             }
         }
@@ -1442,8 +1439,11 @@ fn create_renderer(
                 skia_wgpu_31 => {
                     renderer::skia::WinitSkiaRenderer::new_wgpu_31_suspended(shared_data)
                 }
+                feature = "renderer-femtovg-wgpu" => {
+                    renderer::femtovg::WGPUFemtoVGRenderer::new_suspended(shared_data)
+                }
                 _ => {
-                    Err("unstable-wgpu-31 was enabled but no renderer supports it. Please select renderer-skia*".into())
+                    Err("unstable-wgpu-31 was enabled but no renderer supports it. Please select renderer-skia* or renderer-femtovg-wgpu".into())
                 }
             }
         }

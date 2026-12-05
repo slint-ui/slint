@@ -12,7 +12,7 @@
 
 use i_slint_core::graphics::RequestedGraphicsAPI;
 use i_slint_core::platform::PlatformError;
-use wgpu_30 as wgpu;
+use wgpu_31 as wgpu;
 
 /// Whether to take the dma-buf path without trying the wgpu DRM surface target first:
 /// where `SLINT_KMS_WGPU_DMABUF` asks for it, or the surface target can't work.
@@ -54,7 +54,7 @@ fn instance_descriptor() -> wgpu::InstanceDescriptor {
 
 /// Requests an adapter of `instance`, as `WGPU_ADAPTER_NAME` or `WGPU_POWER_PREF` picks it.
 fn request_adapter(instance: &wgpu::Instance) -> Result<wgpu::Adapter, wgpu::RequestAdapterError> {
-    i_slint_core::graphics::wgpu_30::poll_once(wgpu::util::initialize_adapter_from_env_or_default(
+    i_slint_core::graphics::wgpu_31::poll_once(wgpu::util::initialize_adapter_from_env_or_default(
         instance, None,
     ))
     .expect("internal error: wgpu setup is not expected to be async")
@@ -123,9 +123,9 @@ pub fn init_wgpu(
 
     // The features and limits an application asked for, or everything the adapter
     // offers when it asked for nothing. i-slint-core reads them from the WGPU
-    // configuration, whose type only exists with its `unstable-wgpu-30`, which
+    // configuration, whose type only exists with its `unstable-wgpu-31`, which
     // `renderer-femtovg-wgpu` doesn't enable by itself.
-    let mut descriptor = i_slint_core::graphics::wgpu_30::surfaceless_device_descriptor(
+    let mut descriptor = i_slint_core::graphics::wgpu_31::surfaceless_device_descriptor(
         requested_graphics_api,
         &adapter,
     )?;
@@ -133,18 +133,7 @@ pub fn init_wgpu(
         descriptor.label = Some("Slint linuxkms dma-buf device");
     }
 
-    if adapter.features().contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF) {
-        // Importing the scanout buffer by its modifier needs this whatever the application
-        // asked for.
-        descriptor.required_features |= wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF;
-    } else if descriptor.required_features.contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF)
-    {
-        return Err(PlatformError::Other(
-            "The WGPU configuration requires VULKAN_EXTERNAL_MEMORY_DMA_BUF, which the Vulkan \
-             driver doesn't offer"
-                .into(),
-        ));
-    } else if !imports_linear_dmabufs(&adapter, descriptor.required_features) {
+    if !imports_linear_dmabufs(&adapter, descriptor.required_features) {
         let display_access = if acquire_drm_display_available() {
             ""
         } else {
@@ -178,7 +167,7 @@ fn open_device(
     descriptor: &wgpu::DeviceDescriptor<'_>,
 ) -> Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError> {
     open_device_with_extensions(adapter, descriptor).unwrap_or_else(|| {
-        i_slint_core::graphics::wgpu_30::poll_once(adapter.request_device(descriptor))
+        i_slint_core::graphics::wgpu_31::poll_once(adapter.request_device(descriptor))
             .expect("internal error: wgpu setup is not expected to be async")
     })
 }
@@ -208,7 +197,7 @@ fn open_device_with_extensions(
         let capabilities = hal_adapter.physical_device_capabilities();
         let foreign =
             capabilities.supports_extension(QUEUE_FAMILY_FOREIGN).then_some(QUEUE_FAMILY_FOREIGN);
-        let sync_files = (cfg!(skia_wgpu_30)
+        let sync_files = (cfg!(skia_wgpu_31)
             && capabilities.supports_extension(EXTERNAL_SEMAPHORE_FD)
             && exports_sync_file_semaphores(&hal_adapter))
         .then_some(EXTERNAL_SEMAPHORE_FD);
@@ -300,7 +289,7 @@ pub fn scanout_queue_family_index(hal_device: &wgpu::hal::vulkan::Device) -> u32
 /// are installed, for tests of the raw Vulkan work around the scanout buffers.
 #[cfg(test)]
 pub(crate) mod validation {
-    use wgpu_30 as wgpu;
+    use wgpu_31 as wgpu;
 
     /// Keeps every error wgpu logs, which is how wgpu-hal surfaces the validation
     /// layers' findings.
@@ -341,7 +330,7 @@ pub(crate) mod validation {
         eprintln!("Testing against {}", adapter.get_info().name);
 
         let descriptor =
-            i_slint_core::graphics::wgpu_30::surfaceless_device_descriptor(None, &adapter)
+            i_slint_core::graphics::wgpu_31::surfaceless_device_descriptor(None, &adapter)
                 .expect("the default device descriptor");
         Some(super::open_device(&adapter, &descriptor).expect("creating the device"))
     }
