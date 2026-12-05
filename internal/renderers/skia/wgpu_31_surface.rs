@@ -182,11 +182,12 @@ impl WGPUSurface {
         *self.color_target_to_transition.borrow_mut() = Some(texture.clone());
     }
 
-    /// Fails if `texture` lacks a usage that Skia needs to draw into it.
-    pub(crate) fn check_color_target_usage(
-        &self,
-        texture: &wgpu::Texture,
-    ) -> Result<(), PlatformError> {
+    /// Fails if Skia can't draw into all of `texture`:
+    /// if it lacks a usage that Skia needs, or has more than one mip level or array layer.
+    pub(crate) fn check_color_target(&self, texture: &wgpu::Texture) -> Result<(), PlatformError> {
+        if texture.mip_level_count() != 1 || texture.depth_or_array_layers() != 1 {
+            return Err("The texture to render into must have one mip level and one layer".into());
+        }
         let needed = match self.backend {
             #[cfg(target_vendor = "apple")]
             Backend::Metal => wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -491,11 +492,9 @@ impl crate::Surface for WGPUSurface {
         // Otherwise `Queue::present` would clear it, since wgpu can't see Skia's writes.
         unsafe { frame.texture.mark_externally_initialized() };
 
-        // Skia drew via the raw queue behind wgpu's back, and `Queue::present` skips its own
-        // transition when the tracker already says PRESENT, so nothing would order the
-        // presentation after Skia's work: the acquire submission above signals its semaphore
-        // before Skia even starts. Referencing the frame texture in a submission of our own
-        // makes present wait for it.
+        // `Queue::present` waits for wgpu's last submission that used the frame, not Skia's.
+        // Without this one, that's the acquire submission above, which can complete first.
+        // A submission after Skia's makes the presentation wait for Skia's work.
         let mut encoder =
             self.wgpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("Skia present ordering encoder"),

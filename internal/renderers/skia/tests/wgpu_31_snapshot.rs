@@ -149,13 +149,15 @@ fn solid_texture(wgpu: &Wgpu, pixel: [u8; 4]) -> wgpu::Texture {
     texture
 }
 
-/// Renders the first window into a new texture and reads its center pixel back through WGPU.
-fn render_to_texture_center_pixel(wgpu: &Wgpu) -> [u8; 4] {
-    let window = WINDOWS.with_borrow(|windows| windows[0].upgrade().unwrap());
-    let texture = wgpu.device.create_texture(&wgpu::TextureDescriptor {
+fn first_window() -> Rc<OffscreenWindow> {
+    WINDOWS.with_borrow(|windows| windows[0].upgrade().unwrap())
+}
+
+fn render_target(wgpu: &Wgpu, mip_level_count: u32) -> wgpu::Texture {
+    wgpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("render target"),
         size: wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
-        mip_level_count: 1,
+        mip_level_count,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8Unorm,
@@ -164,8 +166,13 @@ fn render_to_texture_center_pixel(wgpu: &Wgpu) -> [u8; 4] {
             | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
         texture_binding_view_dimension: None,
-    });
-    window.renderer.render_to_texture(&texture).unwrap();
+    })
+}
+
+/// Renders the first window into a new texture and reads its center pixel back through WGPU.
+fn render_to_texture_center_pixel(wgpu: &Wgpu) -> [u8; 4] {
+    let texture = render_target(wgpu, 1);
+    first_window().renderer.render_to_texture(&texture).unwrap();
 
     let bytes_per_row = (SIZE * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let buffer = wgpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -216,6 +223,8 @@ fn snapshot() {
     texture_case.set_source(Image::try_from(solid_texture(&wgpu, [0, 0, 255, 255])).unwrap());
     assert_eq!(center_pixel(texture_case.window()), [0, 0, 255, 255]);
     assert_eq!(render_to_texture_center_pixel(&wgpu), [0, 0, 255, 255]);
+    // Skia only draws into the first mip level.
+    assert!(first_window().renderer.render_to_texture(&render_target(&wgpu, 2)).is_err());
 
     // `take_snapshot()` returns straight alpha, not the premultiplied one Skia renders.
     let translucent_case = TranslucentCase::new().unwrap();
