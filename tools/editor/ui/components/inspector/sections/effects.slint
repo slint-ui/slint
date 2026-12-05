@@ -1,11 +1,13 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { Diagnostics } from "../../../diagnostics.slint";
 import { Properties, PropertyEditKind } from "../../../properties.slint";
 
 import { Style, Metrics, InspectorStyle } from "../../../style.slint";
 
-import { InspectorEffectSlider, InspectorSection, InspectorShadowControl, InspectorSwitch } from "../index.slint";
+import { InspectorEffectSlider, InspectorSection, InspectorShadowControl } from "../index.slint";
+import { Switch } from "../../index.slint";
 import { InspectorContext } from "context.slint";
 import { ShadowSession } from "../shadow-session.slint";
 
@@ -54,7 +56,9 @@ export component InspectorEffectsSection inherits InspectorSection {
                 horizontal-stretch: 1;
                 vertical-alignment: center;
             }
-            blur-toggle := InspectorSwitch {
+            blur-toggle := Switch {
+                enabled: Diagnostics.preview-editable;
+                dimmed: Diagnostics.preview-status-visible;
                 accessible-label: @tr("Enable backdrop blur");
                 checked: root.blur-enabled;
                 toggled => {

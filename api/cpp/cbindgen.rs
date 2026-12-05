@@ -430,6 +430,8 @@ fn default_config() -> cbindgen::Config {
     let defines: Vec<(String, String)> = vec![
         ("target_pointer_width = 64".into(), "SLINT_TARGET_64".into()),
         ("target_pointer_width = 32".into(), "SLINT_TARGET_32".into()),
+        // The recorded raster commands need atomic pointers, which thumbv6m lacks.
+        ("target_has_atomic = ptr".into(), "SLINT_TARGET_HAS_ATOMIC_PTR".into()),
         // Disable any wasm guarded code in C++, too - so that there are no gaps in enums.
         ("target_arch = wasm32".into(), "SLINT_TARGET_WASM".into()),
         ("target_os = android".into(), "__ANDROID__".into()),
@@ -753,9 +755,11 @@ fn gen_corelib(
         ),
         (
             vec!["Brush", "LinearGradient", "GradientStop", "RadialGradient", "ConicGradientBrush",
-                 "slint_conic_gradient_normalize_stops", "slint_conic_gradient_apply_rotation",
-                 "slint_brush_compare_equal", "RADIAL_GRADIENT_DEFAULT_RADIUS",
-                 "RADIAL_GRADIENT_SHAPE_CIRCLE", "RADIAL_GRADIENT_SHAPE_ELLIPSE"],
+                  "GradientColorSpace", "slint_conic_gradient_normalize_stops",
+                  "slint_conic_gradient_apply_rotation", "slint_brush_compare_equal",
+                  "RADIAL_GRADIENT_DEFAULT_RADIUS", "RADIAL_GRADIENT_SHAPE_CIRCLE",
+                  "RADIAL_GRADIENT_SHAPE_ELLIPSE", "LINEAR_GRADIENT_HEADER",
+                  "RADIAL_GRADIENT_HEADER", "CONIC_GRADIENT_HEADER"],
             "slint_brush_internal.h",
             "",
         ),
@@ -881,12 +885,16 @@ fn gen_corelib(
             // Handwritten in private/slint_color.h
             "Rgb565Pixel",
             "Gray8Pixel",
+            "GradientColorSpace",
             "slint_conic_gradient_normalize_stops",
             "slint_conic_gradient_apply_rotation",
             "slint_brush_compare_equal",
             "RADIAL_GRADIENT_DEFAULT_RADIUS",
             "RADIAL_GRADIENT_SHAPE_CIRCLE",
             "RADIAL_GRADIENT_SHAPE_ELLIPSE",
+            "LINEAR_GRADIENT_HEADER",
+            "RADIAL_GRADIENT_HEADER",
+            "CONIC_GRADIENT_HEADER",
             "PHYSICAL_REGION_MAX_SIZE",
         ]
         .into_iter()
@@ -925,6 +933,7 @@ fn gen_corelib(
             .with_src(crate_dir.join("graphics/image.rs"))
             .with_src(crate_dir.join("graphics/image/cache.rs"))
             .with_src(crate_dir.join("../common/pre_rendered.rs"))
+            .with_src(crate_dir.join("../common/gradient_color_space.rs"))
             .with_src(crate_dir.join("data_transfer/ffi.rs"))
             .with_src(crate_dir.join("animations.rs"))
             .with_src(crate_dir.join("input.rs"))
@@ -1381,6 +1390,11 @@ macro_rules! declare_features {
                         $f: std::env::var(format!("CARGO_FEATURE_{}", stringify!($f).to_ascii_uppercase())).is_ok(),
                     )*
                 }
+            }
+
+            #[allow(unused)]
+            pub fn all() -> Self {
+                Self { $($f: true,)* }
             }
         }
     };

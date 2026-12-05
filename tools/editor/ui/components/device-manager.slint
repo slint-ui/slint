@@ -4,7 +4,8 @@
 import { Icons } from "../icons/index.slint";
 import { Style, Theme, Metrics, Typography } from "../style.slint";
 import { EditorInput } from "editor-input.slint";
-import { DeviceAction, SoftButton } from "device-action.slint";
+import { DeviceAction } from "device-action.slint";
+import { Button } from "index.slint";
 import {
     Springboard,
     ConnectionState,
@@ -45,7 +46,7 @@ component FallbackAction inherits DeviceAction {
     }
 }
 
-component DeviceField inherits EditorInput {
+export component DeviceField inherits EditorInput {
     accessible-name: root.placeholder;
     edit-input(value) => { root.value = value; }
     accepted(value) => { root.edit-input(value); return true; }
@@ -159,21 +160,21 @@ component SavedDevicesPage inherits Rectangle {
                 }
             }
         }
-        SoftButton {
+        Button {
             max-width: self.preferred-width;
-            label: @tr("Pair a device");
+            text: @tr("Pair a device");
             primary: true;
-            activated => { root.nearby(); }
+            clicked => { root.nearby(); }
         }
     }
     if root.removing >= 0: Rectangle {
         TouchArea { clicked => { root.removing = -1; } }
-        SoftButton {
+        Button {
             x: root.confirm-x;
             y: root.confirm-y + (Metrics.control-compact - self.height) / 2;
             width: 2 * Metrics.control-medium;
-            label: @tr("Confirm");
-            activated => { Springboard.forget-device(root.removing); root.removing = -1; }
+            text: @tr("Confirm");
+            clicked => { Springboard.forget-device(root.removing); root.removing = -1; }
         }
     }
 }
@@ -209,7 +210,7 @@ component NearbyDevicesPage inherits Rectangle {
         }
         DeviceList {
             for device[index] in Springboard.discovered-endpoints: Rectangle {
-                height: max(device-details.preferred-height, Style.primary-button.height) + 2 * Metrics.space-medium;
+                height: max(device-details.preferred-height, Metrics.control-medium) + 2 * Metrics.space-medium;
                 background: device.unavailable-reason != "" || device.version-mismatch != "" ? Theme.surfaces.recessed : transparent;
                 HorizontalLayout {
                     padding: Metrics.space-medium;
@@ -249,11 +250,11 @@ component NearbyDevicesPage inherits Rectangle {
                             wrap: word-wrap;
                         }
                     }
-                    SoftButton {
-                        label: device.saved ? @tr("Saved") : @tr("Pair");
+                    Button {
+                        text: device.saved ? @tr("Saved") : @tr("Pair");
                         primary: true;
                         enabled: !device.saved && device.unavailable-reason == "";
-                        activated => {
+                        clicked => {
                             root.pair(index);
                         }
                     }
@@ -295,11 +296,11 @@ component PseudoTerminalPage inherits Rectangle {
             placeholder: Platform.os == OperatingSystemType.macos ? "/dev/ttys003" : "/dev/pts/3";
         }
         Rectangle { vertical-stretch: 1; }
-        SoftButton {
-            label: @tr("Connect");
+        Button {
+            text: @tr("Connect");
             primary: true;
             enabled: root.path != "";
-            activated => {
+            clicked => {
                 if !Preview.is-running { Preview.run(); }
                 Springboard.connect-serial-path(root.path);
                 root.pairing();
@@ -357,12 +358,12 @@ component ManualAddressPage inherits Rectangle {
             }
         }
         Rectangle { vertical-stretch: 1; }
-        connect := SoftButton {
+        connect := Button {
             max-width: root.has-error ? self.preferred-width : parent.width;
-            label: @tr("Connect");
+            text: @tr("Connect");
             primary: true;
             enabled: false;
-            activated => {
+            clicked => {
                 if Springboard.manual-endpoint.state == ManualEndpointState.Reachable {
                     if !Preview.is-running { Preview.run(); }
                     Springboard.connect-manual-endpoint();
@@ -375,12 +376,12 @@ component ManualAddressPage inherits Rectangle {
         probing when Springboard.manual-endpoint.state == ManualEndpointState.Probing: {
             root.status: @tr("Looking for Slint Preview…");
             root.explanation: @tr("Checking the viewer at this address.");
-            connect.label: @tr("Searching…");
+            connect.text: @tr("Searching…");
         }
         unreachable when Springboard.manual-endpoint.state == ManualEndpointState.Unreachable: {
             root.status: @tr("Couldn’t connect to this address");
             root.explanation: @tr("Check the IP address and port, and make sure\nSlint Preview is open on your device.");
-            connect.label: @tr("Search again");
+            connect.text: @tr("Search again");
             connect.enabled: true;
         }
         incompatible when Springboard.manual-endpoint.state == ManualEndpointState.Incompatible: {
@@ -446,12 +447,12 @@ component PairingPage inherits Rectangle {
             text: Springboard.connection.error;
         }
         Rectangle { vertical-stretch: 1; }
-        if !root.serial: SoftButton {
+        if !root.serial: Button {
             max-width: Springboard.connection.error != "" ? self.preferred-width : parent.width;
-            label: Springboard.connection.state == ConnectionState.UnpairedConfirmationRequired ? @tr("Connect unencrypted") : @tr("Pair device");
+            text: Springboard.connection.state == ConnectionState.UnpairedConfirmationRequired ? @tr("Connect unencrypted") : @tr("Pair device");
             primary: true;
             enabled: Springboard.connection.state == ConnectionState.UnpairedConfirmationRequired || (Springboard.connection.state == ConnectionState.PairingRequired && root.code.character-count == Springboard.connection.pairing-code-length);
-            activated => {
+            clicked => {
                 if Springboard.connection.state == ConnectionState.UnpairedConfirmationRequired {
                     Springboard.accept-unpaired-connection();
                 } else { Springboard.submit-pairing-code(root.code); root.code = ""; }

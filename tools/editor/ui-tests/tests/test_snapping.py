@@ -50,11 +50,13 @@ def rectangle(
 
 @pytest.fixture
 def snapping_scene(
-    editor_binary: Path, editor_environment: dict[str, str], tmp_path: Path
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    canvas_scene_directory: Path,
 ):
     @contextmanager
     def open_scene(targets: str, moving: str | None = None, selected: bool = True):
-        source = tmp_path / "Snapping.slint"
+        source = canvas_scene_directory / "Snapping.slint"
         source.write_text(
             "export component Snapping inherits Window {\n"
             "    width: 900px; height: 700px; background: white;\n"
@@ -290,6 +292,18 @@ def test_move_axes_snap_independently_inside_square_tolerance(
         assert guide_axes(window) == list(axes)
         actual = finish_drag(window, end, source, baseline)
         assert tuple(actual.values()) == expected
+
+
+def test_snapped_move_saves_coordinates_to_quarter_pixels(snapping_scene) -> None:
+    targets = rectangle("horizontal", 205.27, 200, 20, 30) + rectangle(
+        "vertical", 400, 185.72, 20, 20
+    )
+    with snapping_scene(targets) as (window, source):
+        baseline = source.read_bytes()
+        end = move_pointer(window, press_handle(window), 20, 20)
+        assert guide_axes(window) == ["X", "Y"]
+        actual = finish_drag(window, end, source, baseline)
+        assert (actual["x"], actual["y"]) == (125.25, 125.75)
 
 
 @pytest.mark.parametrize("operation", ["move", "resize"])

@@ -1,0 +1,51 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { ButtonBase } from "../../../headless/headless.slint";
+import { Metrics, TextStyle, Theme, Typography, ViewerStyle } from "../style.slint";
+
+export component Button inherits ButtonBase {
+    in property <bool> ghost;
+    in property <length> radius: Metrics.radius-medium;
+    in property <TextStyle> label-style: root.primary ? Typography.strong-body : Typography.control;
+
+    private property <color> foreground: !root.enabled ? ViewerStyle.unavailable
+        : root.primary ? ViewerStyle.accent : ViewerStyle.ink;
+
+    height: root.primary ? Metrics.control-medium : Metrics.control-small;
+
+    background << Rectangle {
+        border-radius: root.radius;
+        border-width: !root.ghost || root.hovered || root.has-focus ? Metrics.border-width : 0px;
+        border-color: root.has-focus ? ViewerStyle.accent : Theme.surfaces.raised-border;
+        background: root.ghost ? transparent
+            : root.pressed ? Theme.surfaces.recessed
+            : root.hovered ? Theme.surfaces.raised-hover : Theme.surfaces.raised;
+        opacity: root.enabled ? 1 : Metrics.disabled-opacity;
+    }
+
+    content << HorizontalLayout {
+        padding-left: root.text == "" ? 0px : Metrics.space-regular;
+        padding-right: root.text == "" ? 0px : Metrics.space-regular;
+        spacing: Metrics.space-regular;
+        alignment: center;
+        cross-axis-alignment: center;
+
+        if root.icon.width > 0 && root.icon.height > 0: Image {
+            width: root.icon-size;
+            height: root.icon-size;
+            source: root.icon;
+            colorize: root.colorize-icon ? root.foreground : transparent;
+        }
+
+        if root.text != "": Text {
+            text: root.text;
+            color: root.foreground;
+            font-size: root.label-style.size;
+            font-weight: root.label-style.weight;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}

@@ -1,6 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+// cSpell: ignore COLR
+
 use std::pin::Pin;
 use std::sync::Arc;
 
@@ -812,23 +814,22 @@ impl<'a, S: PaintScene> GlyphRenderer for AnyrenderItemRenderer<'a, S> {
         synthesis: &fontique::Synthesis,
         brush: Self::PlatformBrush,
         y_offset: sharedparley::PhysicalLength,
+        baseline: sharedparley::PhysicalLength,
         glyphs_it: &mut dyn Iterator<Item = parley::layout::Glyph>,
     ) {
-        let transform = self
+        let mut transform = self
             .current_state
             .transform
             .then_translate(kurbo::Vec2::new(0., y_offset.get() as f64));
-        // Faux italic, for fonts fontique picked as the closest match to an `italic` request
-        // but that carry neither a true italic face nor an `ital`/`slnt` variation axis
-        // (common for CJK fonts, see issue #10178). `glyph_transform` is applied per glyph in
-        // its own local coordinate frame, so it leans each glyph in place rather than shearing
-        // the whole run sideways the way transforming `transform` itself would. The sign here
-        // was picked by rendering both ways and comparing which one actually leans right, not
-        // derived from a convention doc alone -- kurbo's own `Affine::skew` example assumes a
-        // Y-up frame, but empirically vello_cpu's glyph space behaves Y-down here.
-        let glyph_transform = synthesis
-            .skew()
-            .map(|degrees| kurbo::Affine::skew(-degrees.to_radians().tan() as f64, 0.0));
+        // Faux italic (#10178). Not `glyph_transform`, which vello applies inconsistently:
+        // in Y-up space to outline and COLR glyphs, but in Y-down image space to bitmap glyphs.
+        if let Some(degrees) = synthesis.skew() {
+            let baseline = baseline.get() as f64;
+            transform = transform
+                * kurbo::Affine::translate((0., baseline))
+                * kurbo::Affine::skew(-degrees.to_radians().tan() as f64, 0.0)
+                * kurbo::Affine::translate((0., -baseline));
+        }
         let glyphs: Vec<_> =
             glyphs_it.map(|g| anyrender::Glyph { id: g.id, x: g.x, y: g.y }).collect();
         self.scene.draw_glyphs(
@@ -841,7 +842,7 @@ impl<'a, S: PaintScene> GlyphRenderer for AnyrenderItemRenderer<'a, S> {
             peniko::BrushRef::from(&brush.peniko_brush),
             1.0,
             transform,
-            glyph_transform,
+            None,
             glyphs.into_iter(),
             anyrender::AntiAliasing::Enabled,
         );
@@ -969,14 +970,16 @@ impl<'a, S: PaintScene> AnyrenderItemRenderer<'a, S> {
                 let mut peniko_gradient = peniko::Gradient::new_linear(
                     to_kurbo_point(gradient.start),
                     to_kurbo_point(gradient.end),
-                );
+                )
+                .with_interpolation_cs(to_peniko_color_space(gradient.color_space));
                 peniko_gradient.stops = to_peniko_stops(&gradient.stops);
 
                 (peniko_gradient.into(), None)
             }
             ResolvedBrush::RadialGradient(gradient) => {
                 let mut peniko_gradient =
-                    peniko::Gradient::new_radial(kurbo::Point::new(0., 0.), 1.0);
+                    peniko::Gradient::new_radial(kurbo::Point::new(0., 0.), 1.0)
+                        .with_interpolation_cs(to_peniko_color_space(gradient.color_space));
                 peniko_gradient.stops = to_peniko_stops(&gradient.stops);
 
                 // A unit circle at the origin, scaled to the radii and moved to the center,
@@ -999,7 +1002,8 @@ impl<'a, S: PaintScene> AnyrenderItemRenderer<'a, S> {
                 let center = kurbo::Point::new(gradient.center.x as f64, gradient.center.y as f64);
 
                 let mut peniko_gradient =
-                    peniko::Gradient::new_sweep(center, 0., 360f32.to_radians());
+                    peniko::Gradient::new_sweep(center, 0., 360f32.to_radians())
+                        .with_interpolation_cs(to_peniko_color_space(gradient.color_space));
                 peniko_gradient.stops = to_peniko_stops(&gradient.stops);
 
                 // Sweep gradients start at 3 o'clock (east); Slint's 0° is at
@@ -1084,6 +1088,18 @@ impl<'a, S: PaintScene> AnyrenderItemRenderer<'a, S> {
         );
         self.scene.pop_layer();
         self.scene.pop_layer();
+    }
+}
+
+fn to_peniko_color_space(
+    color_space: i_slint_core::graphics::GradientColorSpace,
+) -> peniko::color::ColorSpaceTag {
+    use i_slint_core::graphics::GradientColorSpace;
+    match color_space {
+        GradientColorSpace::Srgb => peniko::color::ColorSpaceTag::Srgb,
+        GradientColorSpace::Oklch => peniko::color::ColorSpaceTag::Oklch,
+        GradientColorSpace::Oklab => peniko::color::ColorSpaceTag::Oklab,
+        GradientColorSpace::Hsl => peniko::color::ColorSpaceTag::Hsl,
     }
 }
 
@@ -1221,9 +1237,6 @@ fn load_image(
                 image_buffer_to_peniko_image(&buffer)
             },
         ),
-        // Backend storage is only produced by other renderers in the same
-        // process; their data is not usable here.
-        ImageInner::BackendStorage(..) => None,
         ImageInner::NineSlice(n) => load_image(
             n.image(),
             target_size_fn,

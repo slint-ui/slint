@@ -63,8 +63,8 @@ def shadow_family(request):
 
 
 @pytest.fixture
-def shadow_scene(tmp_path, shadow_family):
-    source = tmp_path / "Main.slint"
+def shadow_scene(canvas_scene_directory, shadow_family):
+    source = canvas_scene_directory / "Main.slint"
     source.write_bytes(
         (Path(__file__).parents[1] / "fixtures" / "shadow-template.slint")
         .read_bytes()
@@ -771,7 +771,7 @@ def test_shadow_switch_focus_ring_requires_tab_navigation(
             f"Enable {shadow_family.title.lower()}",
             slint_testing.AccessibleRole.Switch,
         )
-        ring = query(switch, id="InspectorSwitch::switch-focus-ring")
+        ring = query(switch, id="Switch::switch-focus-ring")
         gesture(window, center(switch), center(switch))
         disabled = wait_for_source_change(shadow_scene, baseline)
         expect.poll(lambda: switch.accessible_checked).to_equal(False)

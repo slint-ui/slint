@@ -31,7 +31,7 @@ use slint::{PlatformError, SharedString, ToSharedString};
 use slint_interpreter::{ComponentDefinition, ComponentHandle, ComponentInstance};
 use std::borrow::BorrowMut;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use user_settings::{PREVIEW_SETTINGS_FILE, PreviewUserSettings};
 
@@ -145,6 +145,17 @@ pub fn lsp_to_preview(message: LspToPreviewMessage) {
         // never on the receiving end of one.
         Message::PairingHello { .. } | Message::PairingResponse { .. } => {
             tracing::warn!("Ignoring a pairing message addressed to a local preview");
+        }
+        Message::Debugger { message, .. } => {
+            debug_assert!(false, "The LSP sent its preview a debugger message: {message:?}");
+            tracing::warn!("Ignoring debugger message {message:?}");
+        }
+        Message::DebuggerNotification(notification) => {
+            debug_assert!(
+                false,
+                "The LSP sent its preview a debugger notification: {notification:?}"
+            );
+            tracing::warn!("Ignoring debugger notification {notification:?}");
         }
     }
 }
@@ -1831,7 +1842,7 @@ pub fn get_component_info(component_type: &str) -> Option<ComponentInformation> 
 fn convert_diagnostics(
     diagnostics: &[slint_interpreter::Diagnostic],
     file_versions: &editor_preview::document_cache::SourceFileVersionMap,
-) -> HashMap<Url, (SourceFileVersion, Vec<lsp_types::Diagnostic>)> {
+) -> BTreeMap<Url, (SourceFileVersion, Vec<lsp_types::Diagnostic>)> {
     PREVIEW_STATE.with_borrow(|preview_state| {
         let mut result = i_slint_live_preview::protocol::diagnostics_by_url(
             diagnostics,
@@ -1982,6 +1993,8 @@ fn set_selected_element(
                         properties::query_properties(&uri, version, &selection, in_layout).ok(),
                     ));
                 }
+            } else if api.get_current_element().source_uri.is_empty() {
+                api.set_properties(Default::default());
             }
         }
 
@@ -2309,6 +2322,33 @@ mod tests {
         update_previewed_component(&target.url, Some("Main".into()));
         assert!(window.api().get_uses_widgets());
         assert_eq!(PREVIEW_STATE.with_borrow(|state| state.current_component()), Some(target));
+    }
+
+    #[test]
+    fn an_unresolved_selection_clears_the_property_rows_once_no_element_is_loaded() {
+        use slint::Model;
+
+        reset_preview_state(Default::default());
+        let _instance = test::interpret_test("fluent", "export component Main inherits Window {}");
+        let window = ui::AppWindow::Preview(ui::PreviewUi::new().unwrap());
+        PREVIEW_STATE.with_borrow_mut(|state| {
+            state.api = window.api_weak();
+            state.app_window = Some(window.clone_strong());
+        });
+        let api = window.api();
+
+        element_selection::unselect_element();
+        let root_rows = api.get_properties().row_count();
+        assert_ne!(root_rows, 0);
+        assert!(!api.get_current_element().source_uri.is_empty());
+
+        PREVIEW_STATE.with_borrow_mut(|state| state.document_cache.replace(None));
+        element_selection::unselect_element();
+        assert_eq!(api.get_properties().row_count(), root_rows);
+
+        api.set_current_element(Default::default());
+        element_selection::unselect_element();
+        assert_eq!(api.get_properties().row_count(), 0);
     }
 
     #[test]

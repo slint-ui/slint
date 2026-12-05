@@ -1,0 +1,25 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Colors, ImageCanvasStyle, Metrics } from "../../../style.slint";
+
+export component ImageAssetFrame inherits Rectangle {
+    in property <ImageCanvasStyle> style;
+    in property <image> source;
+
+    border-width: Metrics.border-width;
+    border-color: Colors.border;
+    background: Colors.surface;
+    drop-shadow-color: root.style.shadow.color;
+    drop-shadow-blur: root.style.shadow.blur;
+    drop-shadow-offset-y: root.style.shadow.offset-y;
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: fill;
+    }
+
+    @children
+}

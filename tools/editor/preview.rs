@@ -36,11 +36,12 @@ use slint::{LogicalPosition, LogicalSize, PlatformError, SharedString, ToSharedS
 use slint_interpreter::{ComponentDefinition, ComponentHandle, ComponentInstance};
 use std::borrow::BorrowMut;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::pin::Pin;
 use std::rc::Rc;
 
+mod displays;
 mod drop_location;
 mod element_catalog;
 mod element_selection;
@@ -112,7 +113,8 @@ pub fn initialize(
     editor_ui.on_inspector_pane_reset(reset_pane(PaneSize::InspectorWidth));
     editor_ui.on_elements_pane_reset(reset_pane(PaneSize::ElementsHeight));
     editor_ui.on_outline_pane_reset(reset_pane(PaneSize::OutlineHeight));
-    project_file::setup(editor_ui);
+    displays::setup(editor_ui);
+    displays::load_settings();
 
     to_lsp
         .send_telemetry(&mut [(
@@ -187,6 +189,17 @@ pub fn lsp_to_preview(message: LspToPreviewMessage) {
         // never on the receiving end of one.
         M::PairingHello { .. } | M::PairingResponse { .. } => {
             tracing::warn!("Ignoring a pairing message addressed to a local preview");
+        }
+        M::Debugger { message, .. } => {
+            debug_assert!(false, "The editor sent its preview a debugger message: {message:?}");
+            tracing::warn!("Ignoring debugger message {message:?}");
+        }
+        M::DebuggerNotification(notification) => {
+            debug_assert!(
+                false,
+                "The editor sent its preview a debugger notification: {notification:?}"
+            );
+            tracing::warn!("Ignoring debugger notification {notification:?}");
         }
     }
 }
@@ -325,6 +338,8 @@ pub struct PreviewState {
     /// The most recent settings synced with the editor, used to suppress
     /// redundant updates when the UI re-reports settings we just applied.
     settings: VisualEditorSettings,
+    /// Keep the requested row while the picker shows a fallback until project contents arrive.
+    requested_display: ui::DisplayId,
     current_previewed_component: Option<PreviewComponent>,
     current_project_root: Option<Url>,
     project_generation: u64,
@@ -558,7 +573,7 @@ pub fn set_user_settings(name: String, contents: String) {
             }
             preview_state.settings = settings;
         });
-        project_file::reload_settings();
+        displays::load_settings();
     }
 }
 
@@ -633,16 +648,10 @@ fn record_current_project() {
     }
     let Some(component_name) = component.component else { return };
     let Ok(url) = Url::from_file_path(path) else { return };
-    let selected_canvas_preset = PREVIEW_STATE.with_borrow(|state| {
-        state
-            .editor_ui
-            .as_ref()
-            .map_or(0, |editor| editor.global::<ui::Project>().get_selected_canvas_preset())
-    });
     let project = Project {
         root,
         preview: PreviewComponent { url, component: Some(component_name) },
-        selected_canvas_preset,
+        selected_display_id: PREVIEW_STATE.with_borrow(|state| state.requested_display),
     };
     let update = PREVIEW_STATE.with_borrow_mut(|preview_state| {
         if !preview_state.settings.add_recent_project(project) {
@@ -1099,6 +1108,31 @@ fn set_code_bindings(
         return false;
     };
     send_workspace_edit("Edit properties".to_string(), edit, true)
+}
+
+/// Turns whitespace into `-` and drops every character that would make the text an invalid Slint identifier.
+fn normalize_element_id(text: slint::SharedString) -> slint::SharedString {
+    normalize_identifier_text(&text).into()
+}
+
+/// Maps the byte offset `cursor` in `text` to the matching byte offset in its normalized form.
+fn normalized_element_id_cursor(text: slint::SharedString, cursor: i32) -> i32 {
+    let prefix =
+        usize::try_from(cursor).ok().and_then(|cursor| text.get(..cursor)).unwrap_or(&text);
+    normalize_identifier_text(prefix).len() as i32
+}
+
+fn normalize_identifier_text(text: &str) -> String {
+    let mut id = String::new();
+    for c in text.chars() {
+        let c = if c.is_whitespace() { '-' } else { c };
+        let len = id.len();
+        id.push(c);
+        if i_slint_compiler::lexer::lex_identifier(&id, &mut Default::default()) != id.len() {
+            id.truncate(len);
+        }
+    }
+    id
 }
 
 fn set_element_id(
@@ -1965,7 +1999,7 @@ fn persist_selected_element_geometry_impl(
                     })
                     .map(|(property, value)| i_slint_editor_preview::editing::PropertyChange::new(
                         property,
-                        format!("{}px", value)
+                        format!("{}px", (value * 4.).round() / 4.)
                     ))
             })
             .collect::<Vec<_>>()
@@ -2000,7 +2034,6 @@ enum CompilationResult {
 
 pub(super) fn workspace_edit_finished(edit: lsp_types::WorkspaceEdit, applied: bool) {
     let _ = slint::invoke_from_event_loop(move || {
-        project_file::workspace_edit_finished(&edit, applied);
         if !inline_text_edit::workspace_edit_finished(&edit, applied) && !applied {
             PREVIEW_STATE.with_borrow_mut(|state| state.workspace_edit_sent = false);
         }
@@ -2669,7 +2702,9 @@ fn set_preview_factory(
     callback: Box<dyn Fn(ComponentInstance)>,
     behavior: LoadBehavior,
 ) {
-    i_slint_core::window::WindowInner::from_pub(editor_ui.window()).close_all_popups();
+    if behavior != LoadBehavior::Reload || !editor_ui.global::<ui::Displays>().get_picker_open() {
+        i_slint_core::window::WindowInner::from_pub(editor_ui.window()).close_all_popups();
+    }
 
     let _ = i_slint_core::window::WindowInner::from_pub(editor_ui.window())
         .context()
@@ -2799,7 +2834,7 @@ pub fn get_component_info(component_type: &str) -> Option<ComponentInformation> 
 fn convert_diagnostics(
     diagnostics: &[slint_interpreter::Diagnostic],
     file_versions: &i_slint_editor_preview::document_cache::SourceFileVersionMap,
-) -> HashMap<Url, (SourceFileVersion, Vec<lsp_types::Diagnostic>)> {
+) -> BTreeMap<Url, (SourceFileVersion, Vec<lsp_types::Diagnostic>)> {
     PREVIEW_STATE.with_borrow(|preview_state| {
         let mut result = i_slint_live_preview::protocol::diagnostics_by_url(
             diagnostics,
@@ -2897,7 +2932,7 @@ fn set_selected_element(
                 is_interactive,
                 is_moveable: !is_in_layout && !is_root,
                 is_resizable: !is_in_layout && !is_layout,
-                is_wrappable: !is_root,
+                is_wrappable: !is_root && !matches!(type_name.as_str(), "Tab" | "RadioButton"),
             });
 
             if let Some(document_cache) = document_cache_from(preview_state)
@@ -3210,6 +3245,34 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn test_normalize_element_id() {
+        for (text, expected) in [
+            ("my button", "my-button"),
+            ("foo_bar-1", "foo_bar-1"),
+            (" 1-foo", "foo"),
+            ("a.b+c", "abc"),
+            ("été", "été"),
+            ("", ""),
+        ] {
+            assert_eq!(normalize_element_id(text.into()), expected);
+        }
+    }
+
+    #[test]
+    fn test_normalized_element_id_cursor() {
+        for (text, cursor, expected) in [
+            ("ab@c", 3, 2),
+            ("ab@c", 4, 3),
+            ("a b", 2, 2),
+            ("1ab", 1, 0),
+            ("été", 2, 2),
+            ("ab", 9, 2),
+        ] {
+            assert_eq!(normalized_element_id_cursor(text.into(), cursor), expected);
+        }
+    }
 
     #[derive(Default)]
     struct CapturePreviewToLsp {
@@ -3871,15 +3934,15 @@ mod tests {
         let source_file = PREVIEW_STATE.with_borrow(|state| {
             workspace_edit_source_file(&document_cache, &state.source_code, &url).unwrap()
         });
-        let edit = project_file::update_canvas_presets_edit(
+        let edit = project_file::update_displays_edit(
             &source_file,
             Some(1),
-            &[project_file::CanvasPreset { width: 720, height: 1280 }],
+            &[ui::Display { width: 720, height: 1280, name: "Tablet".into(), rotatable: true }],
             document_cache.format,
         )
         .unwrap();
-        assert!(send_workspace_edit("Canvas presets".into(), edit.clone(), true));
-        assert!(!send_workspace_edit("Successive presets".into(), edit.clone(), true));
+        assert!(send_workspace_edit("Displays".into(), edit.clone(), true));
+        assert!(!send_workspace_edit("Successive displays".into(), edit.clone(), true));
         let result =
             text_edit::apply_workspace_edit_with_source(&edit, document_cache.format, |_| {
                 Some(source_file.clone())

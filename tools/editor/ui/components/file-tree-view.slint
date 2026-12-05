@@ -313,6 +313,11 @@ export component FileTreeView inherits Rectangle {
     private property <string> rename-name: "";
     private property <string> rename-error: "";
     private property <bool> tree-has-hover: hovered-row-key != "";
+    private property <string> selected-project-file: Project.selected-project-file;
+
+    changed selected-project-file => {
+        root.focused-row-key = "";
+    }
 
     horizontal-stretch: 1;
     accessible-role: AccessibleRole.tree;
