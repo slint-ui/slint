@@ -239,19 +239,21 @@ def test_file_tree_highlights_only_new_slint_file(
             lambda: file_row(window, created).accessible_item_selected
         ).to_equal(True)
 
-        def row_background(path: Path) -> tuple[int, int, int]:
+        def row_background(path: Path) -> tuple[int, ...]:
             row = file_row(window, path)
             window.dispatch_event(
                 slint_testing.PointerMoveEvent(slint_testing.LogicalPosition(x=1, y=1))
             )
             image = screenshot(window)
             scale = image.width / window.root_element.size.width
-            return image.getpixel(
+            pixel = image.getpixel(
                 (
                     round((row.absolute_position.x + row.size.width - 10) * scale),
                     round((row.absolute_position.y + row.size.height / 2) * scale),
                 )
             )
+            assert isinstance(pixel, tuple)
+            return pixel
 
         selected = row_background(created)
         assert selected != row_background(sibling)
