@@ -460,31 +460,20 @@ impl crate::Surface for WGPUSurface {
             }
         };
 
-        // Skia renders through the raw backend queue, invisible to wgpu's usage
-        // tracking, so `Queue::present` would treat the frame as never written
-        // and clear it. Clear it through wgpu instead before Skia draws; the
-        // in-order queue keeps Skia's later-committed work on top.
-        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        // The first submission that uses the frame waits for the swapchain to hand it out,
+        // which Skia's own submissions through the raw queue can't do.
         let mut encoder =
             self.wgpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("Slint frame init"),
+                label: Some("Slint frame acquire"),
             });
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Slint frame init"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        encoder.transition_resources(
+            std::iter::empty(),
+            std::iter::once(wgpu::TextureTransition {
+                texture: &frame.texture,
+                selector: None,
+                state: wgpu::TextureUses::PRESENT,
+            }),
+        );
         self.wgpu.queue.submit(Some(encoder.finish()));
 
         let skia_surface = self.backend.make_swapchain_surface(gr_context, &frame.texture);
@@ -492,15 +481,20 @@ impl crate::Surface for WGPUSurface {
         let mut skia_surface = skia_surface
             .ok_or_else(|| PlatformError::from("Failed to create Skia surface from WGPU"))?;
 
+        skia_surface.canvas().clear(skia_safe::Color::TRANSPARENT);
         callback(skia_surface.canvas(), Some(gr_context), 0)?;
 
         self.backend.release_swapchain_surface(gr_context, &mut skia_surface)?;
 
         self.flush_and_submit(gr_context)?;
 
+        // SAFETY: Skia cleared the whole frame before drawing.
+        // Otherwise `Queue::present` would clear it, since wgpu can't see Skia's writes.
+        unsafe { frame.texture.mark_externally_initialized() };
+
         // Skia drew via the raw queue behind wgpu's back, and `Queue::present` skips its own
         // transition when the tracker already says PRESENT, so nothing would order the
-        // presentation after Skia's work: the clear submission above signals its semaphore
+        // presentation after Skia's work: the acquire submission above signals its semaphore
         // before Skia even starts. Referencing the frame texture in a submission of our own
         // makes present wait for it.
         let mut encoder =
