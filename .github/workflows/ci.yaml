@@ -78,8 +78,8 @@ jobs:
             fail-fast: false
             matrix:
                 include: ${{ fromJSON(inputs.full
-                    && '[{"name":"Rust and UI on macOS","os":"blacksmith-6vcpu-macos-15","run_ui_tests":true},{"name":"Rust and UI on Linux","os":"blacksmith-4vcpu-ubuntu-2204","run_ui_tests":true},{"name":"Rust on Windows","os":"blacksmith-4vcpu-windows-2025","run_ui_tests":false}]'
-                    || '[{"name":"Rust and UI on Linux","os":"blacksmith-4vcpu-ubuntu-2204","run_ui_tests":true}]') }}
+                    && '[{"name":"Rust and UI on macOS","os":"blacksmith-6vcpu-macos-15","run_ui_tests":true},{"name":"Rust and UI on Linux","os":"blacksmith-8vcpu-ubuntu-2204","run_ui_tests":true,"ui_test_workers":16},{"name":"Rust on Windows","os":"blacksmith-4vcpu-windows-2025","run_ui_tests":false}]'
+                    || '[{"name":"Rust and UI on Linux","os":"blacksmith-8vcpu-ubuntu-2204","run_ui_tests":true,"ui_test_workers":16}]') }}
         runs-on: ${{ matrix.os }}
         timeout-minutes: 120
         permissions:
@@ -175,7 +175,7 @@ jobs:
                   RUST_LOG: slint_editor=debug,i_slint_editor_preview=debug
                   # cargo test builds the binary for the integration tests in tools/editor/tests.
                   SLINT_EDITOR_BINARY: ${{ github.workspace }}/target/debug/slint-editor
-              run: ./run-tests.sh --basetemp="${{ runner.temp }}/visual-editor-ui-tests"
+              run: ./run-tests.sh ${{ matrix.ui_test_workers && format('-n {0}', matrix.ui_test_workers) || '' }} --basetemp="${{ runner.temp }}/visual-editor-ui-tests"
 
             - name: Check clean editor build fits the sticky disk budget
               if: steps.editor-target.outputs.clean == 'true'
