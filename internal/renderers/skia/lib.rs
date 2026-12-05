@@ -53,8 +53,6 @@ pub mod wgpu_30_surface;
 pub mod wgpu_31_surface;
 #[cfg(any(feature = "wgpu-30", feature = "wgpu-31"))]
 mod wgpu_renderer;
-#[cfg(feature = "wgpu-31")]
-pub use wgpu_renderer::SkiaWGPU31Renderer;
 #[cfg(feature = "wgpu-30")]
 #[allow(deprecated)]
 pub use wgpu_renderer::SkiaWGPURenderer;
@@ -62,6 +60,8 @@ pub use wgpu_renderer::SkiaWGPURenderer;
 pub use wgpu_renderer::SkiaWGPURendererGeneric;
 #[cfg(feature = "wgpu-30")]
 pub use wgpu_renderer::{SkiaWGPU30RenderTarget, SkiaWGPU30Renderer, SkiaWGPU30RendererExt};
+#[cfg(feature = "wgpu-31")]
+pub use wgpu_renderer::{SkiaWGPU31RenderTarget, SkiaWGPU31Renderer, SkiaWGPU31RendererExt};
 
 use itemrenderer::to_skia_rect;
 pub use skia_safe;
