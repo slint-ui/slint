@@ -137,24 +137,6 @@ impl BackendSelector {
     }
 
     #[i_slint_core_macros::slint_doc]
-    /// Adds the requirement to the selector that the backend must render using [WGPU](http://wgpu.rs).
-    /// Use this when you integrate other WGPU-based renderers with a Slint UI.
-    ///
-    /// *Note*: This function is behind the [`unstable-wgpu-29` feature flag](slint:rust:slint/docs/cargo_features/#backends)
-    ///         and may be removed or changed in future minor releases, as new major WGPU releases become available.
-    ///
-    /// See also the [`slint::wgpu_29`](slint:rust:slint/wgpu_29) module.
-    #[cfg(feature = "unstable-wgpu-29")]
-    #[must_use]
-    pub fn require_wgpu_29(
-        mut self,
-        configuration: i_slint_core::graphics::wgpu_29::api::WGPUConfiguration,
-    ) -> Self {
-        self.requested_graphics_api = Some(RequestedGraphicsAPI::WGPU29(configuration));
-        self
-    }
-
-    #[i_slint_core_macros::slint_doc]
     /// Configures this builder to use the specified winit hook that will be called before a Window is created.
     ///
     /// It can be used to adjust settings of window that will be created.
@@ -330,19 +312,6 @@ impl BackendSelector {
         {
             return Err(
                 "WGPU 30.x rendering was required but no GPU-backed WGPU adapter is available \
-                 for the requested backends. Set SLINT_WGPU_CPU=1 to allow CPU adapters."
-                    .into(),
-            );
-        }
-        #[cfg(feature = "unstable-wgpu-29")]
-        if matches!(self.requested_graphics_api, Some(RequestedGraphicsAPI::WGPU29(_)))
-            && !i_slint_core::graphics::wgpu_29::any_wgpu29_adapters_with_gpu(
-                self.requested_graphics_api.clone(),
-                i_slint_core::graphics::wgpu_29::default_backends_to_avoid(),
-            )
-        {
-            return Err(
-                "WGPU 29.x rendering was required but no GPU-backed WGPU adapter is available \
                  for the requested backends. Set SLINT_WGPU_CPU=1 to allow CPU adapters."
                     .into(),
             );

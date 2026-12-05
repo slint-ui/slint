@@ -496,30 +496,6 @@ impl DrmOutput {
         refresh_rate_millihertz(&self.mode)
     }
 
-    #[cfg(skia_wgpu_29)]
-    /// Creates a wgpu-29 DRM surface target from this output.
-    pub fn wgpu_29_surface_target(
-        &self,
-    ) -> Result<
-        (i_slint_core::graphics::wgpu_29::SurfaceTarget, i_slint_core::api::PhysicalSize),
-        PlatformError,
-    > {
-        use i_slint_core::graphics::wgpu_29::wgpu;
-        use std::os::fd::AsRawFd;
-        let plane = self.find_compatible_plane()?;
-        let (width, height) = self.size();
-        let target =
-            i_slint_core::graphics::wgpu_29::SurfaceTarget::Drm(wgpu::SurfaceTargetUnsafe::Drm {
-                fd: self.drm_device.as_fd().as_raw_fd(),
-                plane: plane.handle().into(),
-                connector_id: self.connector.handle().into(),
-                width,
-                height,
-                refresh_rate: self.refresh_rate_millihertz(),
-            });
-        Ok((target, i_slint_core::api::PhysicalSize::new(width, height)))
-    }
-
     #[cfg(wgpu_30_surface_target)]
     /// Creates a wgpu-30 DRM surface target from this output.
     pub fn wgpu_30_surface_target(

@@ -495,7 +495,7 @@ pub mod platform {
     ///
     /// It is only enabled when the `renderer-skia` Slint feature is enabled.
     #[cfg(all(
-        any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"),
+        feature = "unstable-wgpu-30",
         any(
             feature = "renderer-skia",
             feature = "renderer-skia-opengl",
@@ -503,8 +503,6 @@ pub mod platform {
         )
     ))]
     pub mod skia_renderer {
-        #[cfg(feature = "unstable-wgpu-29")]
-        pub use i_slint_renderer_skia::SkiaWGPU29Renderer;
         #[cfg(feature = "unstable-wgpu-30")]
         pub use i_slint_renderer_skia::SkiaWGPU30Renderer;
         #[allow(deprecated)]
@@ -572,26 +570,6 @@ mod compile_fail_tests;
 
 #[cfg(doc)]
 pub mod docs;
-
-#[cfg(feature = "unstable-wgpu-29")]
-pub mod wgpu_29 {
-    //! WGPU 29.x specific types and re-exports.
-    //!
-    //! *Note*: This module is behind a feature flag and may be removed or changed in future minor releases,
-    //!         as new major WGPU releases become available.
-    //!
-    //! This module exists for interoperability with ecosystems that are still on WGPU 29.x, such as bevy 0.19.
-    //!
-    //! See the [`wgpu_30`](crate::wgpu_30) module documentation for usage; the only difference is the
-    //! WGPU major version (29 vs 30) and the corresponding feature/selector/API names (`unstable-wgpu-29`,
-    //! [`slint::BackendSelector::require_wgpu_29()`](i_slint_backend_selector::api::BackendSelector::require_wgpu_29()),
-    //! [`slint::GraphicsAPI::WGPU29`](i_slint_core::api::GraphicsAPI::WGPU29)).
-    //!
-    //! When rendering offscreen with the Skia renderer, use `slint::platform::skia_renderer::SkiaWGPU29Renderer`
-    //! to select the wgpu 29 API explicitly, even if `unstable-wgpu-30` also ends up enabled through
-    //! Cargo feature unification.
-    pub use i_slint_core::graphics::wgpu_29::api::*;
-}
 
 #[cfg(feature = "unstable-wgpu-30")]
 pub mod wgpu_30 {
