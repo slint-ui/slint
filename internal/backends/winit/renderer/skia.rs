@@ -101,6 +101,16 @@ impl WinitSkiaRenderer {
         }))
     }
 
+    #[cfg(skia_wgpu_31)]
+    pub fn new_wgpu_31_suspended(
+        shared_backend_data: &Rc<crate::SharedBackendData>,
+    ) -> Result<Box<dyn super::WinitCompatibleRenderer>, PlatformError> {
+        Ok(Box::new(Self {
+            renderer: SkiaRenderer::default_wgpu_31(&shared_backend_data.skia_context),
+            requested_graphics_api: shared_backend_data.requested_graphics_api.clone(),
+        }))
+    }
+
     pub fn factory_for_graphics_api(
         requested_graphics_api: Option<&RequestedGraphicsAPI>,
     ) -> Result<
@@ -159,6 +169,8 @@ impl WinitSkiaRenderer {
                     }
                     #[cfg(feature = "unstable-wgpu-30")]
                     RequestedGraphicsAPI::WGPU30(..) => Ok(Self::new_wgpu_30_suspended),
+                    #[cfg(feature = "unstable-wgpu-31")]
+                    RequestedGraphicsAPI::WGPU31(..) => Ok(Self::new_wgpu_31_suspended),
                     // The enum's variants follow i-slint-core's `unstable-wgpu-*` features, which
                     // another crate can enable without this one's.
                     #[allow(unreachable_patterns)]

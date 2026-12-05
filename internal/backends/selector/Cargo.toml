@@ -99,6 +99,12 @@ unstable-wgpu-30 = [
   "i-slint-backend-winit?/unstable-wgpu-30",
   "i-slint-backend-linuxkms?/unstable-wgpu-30",
 ]
+unstable-wgpu-31 = [
+  "i-slint-core/unstable-wgpu-31",
+  "i-slint-renderer-skia?/unstable-wgpu-31",
+  "i-slint-backend-winit?/unstable-wgpu-31",
+  "i-slint-backend-linuxkms?/unstable-wgpu-31",
+]
 
 unstable-winit-030 = ["i-slint-backend-winit"]
 

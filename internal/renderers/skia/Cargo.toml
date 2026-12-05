@@ -34,12 +34,16 @@ vulkan = [
   "wgpu-30",
   "wgpu-30/vulkan",
   "wgpu-30/vulkan-portability",
+  "wgpu-31?/vulkan",
+  "wgpu-31?/vulkan-portability",
 ]
 kms = ["softbuffer/kms"]
-# wgpu-30 enables the wgpu surface module for internal use (e.g. linuxkms DRM rendering), as well as
+# wgpu-{30,31} enable the wgpu surface module for internal use (e.g. linuxkms DRM rendering), as well as
 # the explicit graphics APIs: Direct3D 12 on Windows, Metal on Apple, Vulkan on apple and other unix
 wgpu-30 = ["i-slint-core/wgpu-30", "dep:wgpu-30", "dep:windows-core"]
 unstable-wgpu-30 = ["i-slint-core/unstable-wgpu-30", "wgpu-30"]
+wgpu-31 = ["i-slint-core/wgpu-31", "dep:wgpu-31", "dep:windows-core"]
+unstable-wgpu-31 = ["i-slint-core/unstable-wgpu-31", "wgpu-31"]
 default = ["softbuffer", "wgpu-30"]
 
 [dependencies]
@@ -61,6 +65,7 @@ glow = { workspace = true }
 unicode-segmentation = { workspace = true }
 
 wgpu-30 = { workspace = true, optional = true }
+wgpu-31 = { workspace = true, optional = true }
 
 [target.'cfg(any(not(target_vendor = "apple"), target_os = "macos"))'.dependencies]
 glutin = { workspace = true, default-features = false, features = ["egl", "wgl"] }
@@ -74,6 +79,7 @@ windows = { workspace = true, features = ["Win32", "Win32_Graphics", "Win32_Grap
 windows-core = { workspace = true, optional = true }
 skia-safe = { version = "0.157.0", features = ["d3d"] }
 wgpu-30 = { workspace = true, optional = true, features = ["dx12"] }
+wgpu-31 = { workspace = true, optional = true, features = ["dx12"] }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 objc2 = { version = "0.6.0" }
@@ -85,6 +91,7 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 skia-safe = { version = "0.157.0", features = ["metal"] }
 
 wgpu-30 = { workspace = true, optional = true, features = ["metal"] }
+wgpu-31 = { workspace = true, optional = true, features = ["metal"] }
 
 read-fonts = { workspace = true }
 # Pinned to the version that uses the same read-fonts as parley
@@ -93,6 +100,7 @@ write-fonts = { version = "0.55" }
 [target.'cfg(not(any(target_vendor = "apple", target_family = "windows")))'.dependencies]
 skia-safe = { version = "0.157.0", features = ["gl", "vulkan"] }
 wgpu-30 = { workspace = true, optional = true, features = ["vulkan"] }
+wgpu-31 = { workspace = true, optional = true, features = ["vulkan"] }
 
 [target.aarch64-apple-ios-sim.dependencies]
 # Disabling encoding assertions until https://github.com/madsmtm/objc2/issues/795 is fixed.

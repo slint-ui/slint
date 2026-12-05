@@ -49,12 +49,16 @@ pub mod opengl_surface;
 mod vulkan_handle;
 #[cfg(feature = "wgpu-30")]
 pub mod wgpu_30_surface;
-#[cfg(feature = "wgpu-30")]
+#[cfg(feature = "wgpu-31")]
+pub mod wgpu_31_surface;
+#[cfg(any(feature = "wgpu-30", feature = "wgpu-31"))]
 mod wgpu_renderer;
+#[cfg(feature = "wgpu-31")]
+pub use wgpu_renderer::SkiaWGPU31Renderer;
 #[cfg(feature = "wgpu-30")]
 #[allow(deprecated)]
 pub use wgpu_renderer::SkiaWGPURenderer;
-#[cfg(feature = "wgpu-30")]
+#[cfg(any(feature = "wgpu-30", feature = "wgpu-31"))]
 pub use wgpu_renderer::SkiaWGPURendererGeneric;
 #[cfg(feature = "wgpu-30")]
 pub use wgpu_renderer::{SkiaWGPU30RenderTarget, SkiaWGPU30Renderer, SkiaWGPU30RendererExt};
@@ -87,7 +91,7 @@ pub(crate) enum TextureEncoding {
 }
 
 impl TextureEncoding {
-    #[cfg(feature = "wgpu-30")]
+    #[cfg(any(feature = "wgpu-30", feature = "wgpu-31"))]
     pub(crate) fn from_format_is_srgb(is_srgb: bool) -> Self {
         if is_srgb { Self::Srgb } else { Self::Unorm }
     }
@@ -216,14 +220,24 @@ fn default_wgpu_surface_factory(
     requested_graphics_api: Option<RequestedGraphicsAPI>,
     transparent: bool,
 ) -> Result<Box<dyn Surface>, PlatformError> {
-    surface_factory::<wgpu_30_surface::WGPUSurface>(
-        context,
-        window_handle,
-        display_handle,
-        size,
-        requested_graphics_api,
-        transparent,
-    )
+    core::cfg_select! {
+        feature = "wgpu-30" => surface_factory::<wgpu_30_surface::WGPUSurface>(
+            context,
+            window_handle,
+            display_handle,
+            size,
+            requested_graphics_api,
+            transparent,
+        ),
+        _ => surface_factory::<wgpu_31_surface::WGPUSurface>(
+            context,
+            window_handle,
+            display_handle,
+            size,
+            requested_graphics_api,
+            transparent,
+        ),
+    }
 }
 
 #[cfg(all(target_vendor = "apple", skia_backend_wgpu))]
@@ -294,8 +308,18 @@ fn create_default_surface(
 ) -> Result<Box<dyn Surface>, PlatformError> {
     #[cfg(feature = "unstable-wgpu-30")]
     if matches!(requested_graphics_api, Some(RequestedGraphicsAPI::WGPU30(..))) {
-        // this is also what would happen if we got the default wgpu surface since 30 is newest
         return surface_factory::<wgpu_30_surface::WGPUSurface>(
+            context,
+            window_handle,
+            display_handle,
+            size,
+            requested_graphics_api,
+            transparent,
+        );
+    }
+    #[cfg(feature = "unstable-wgpu-31")]
+    if matches!(requested_graphics_api, Some(RequestedGraphicsAPI::WGPU31(..))) {
+        return surface_factory::<wgpu_31_surface::WGPUSurface>(
             context,
             window_handle,
             display_handle,
@@ -386,6 +410,8 @@ struct SkiaSharedContextInner {
     // Weak: the surfaces own these, see `SharedWgpuState`.
     #[cfg(feature = "wgpu-30")]
     wgpu_30_state: RefCell<Weak<wgpu_30_surface::SharedWgpuState>>,
+    #[cfg(feature = "wgpu-31")]
+    wgpu_31_state: RefCell<Weak<wgpu_31_surface::SharedWgpuState>>,
 }
 
 /// This data structure contains data that's intended to be shared across several instances of SkiaRenderer.
@@ -535,6 +561,16 @@ impl SkiaRenderer {
         Self::new_with_surface_factory(
             context,
             surface_factory::<wgpu_30_surface::WGPUSurface>,
+            create_partial_renderer_state(None),
+        )
+    }
+
+    #[cfg(feature = "wgpu-31")]
+    /// Creates a new SkiaRenderer that will always use Skia's WGPU 31.x renderer.
+    pub fn default_wgpu_31(context: &SkiaSharedContext) -> Self {
+        Self::new_with_surface_factory(
+            context,
+            surface_factory::<wgpu_31_surface::WGPUSurface>,
             create_partial_renderer_state(None),
         )
     }
@@ -1180,7 +1216,7 @@ pub trait Surface {
         None
     }
 
-    #[cfg(feature = "unstable-wgpu-30")]
+    #[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
     fn import_wgpu_texture(
         &self,
         _canvas: &skia_safe::Canvas,
