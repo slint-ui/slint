@@ -37,7 +37,6 @@ image-pixel-format-rgb565 = [
 ]
 renderer-skia = ["renderer-skia-opengl"]
 renderer-skia-vulkan = ["unstable-wgpu-30", "i-slint-renderer-skia/vulkan"]
-unstable-wgpu-29 = ["i-slint-renderer-skia/unstable-wgpu-29", "drm", "dep:memmap2"]
 unstable-wgpu-30 = [
   "i-slint-renderer-skia/unstable-wgpu-30",
   "drm",
@@ -47,6 +46,7 @@ unstable-wgpu-30 = [
   "wgpu-30/vulkan",
   "dep:ash",
 ]
+unstable-wgpu-31 = ["i-slint-renderer-skia/unstable-wgpu-31", "drm", "dep:memmap2", "dep:wgpu-31"]
 renderer-skia-opengl = ["i-slint-renderer-skia/opengl", "drm", "gbm", "glutin", "raw-window-handle", "dep:memmap2"]
 renderer-skia-software = ["i-slint-renderer-skia", "drm", "dep:memmap2"]
 renderer-femtovg = ["i-slint-renderer-femtovg/opengl", "drm", "gbm", "glutin", "raw-window-handle"]
@@ -81,10 +81,10 @@ i-slint-renderer-skia = { workspace = true, features = ["kms"], optional = true 
 i-slint-renderer-anyrender = { workspace = true, optional = true }
 i-slint-renderer-femtovg = { workspace = true, features = ["default"], optional = true }
 i-slint-renderer-software = { workspace = true, optional = true }
-# Direct dependency only to enable wgpu's `drm` feature, which gates
-# `SurfaceTargetUnsafe::Drm` as of wgpu 30; the code uses the re-export
-# through i-slint-core.
+# Direct dependencies only to enable wgpu's `drm` feature, which gates
+# `SurfaceTargetUnsafe::Drm`; the code uses the re-export through i-slint-core.
 wgpu-30 = { workspace = true, optional = true, features = ["drm"] }
+wgpu-31 = { workspace = true, optional = true, features = ["drm"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 input = { workspace = true, default-features = true, optional = true }
