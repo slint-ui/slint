@@ -71,7 +71,7 @@ OpaqueImageVTable_static! {
     pub static ANIMATED_IMAGE_VT for AnimatedImage
 }
 
-#[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+#[cfg(feature = "unstable-wgpu-30")]
 OpaqueImageVTable_static! {
     /// VTable for RC wrapped WGPU textures.
     pub static WGPU_TEXTURE_VT for WGPUTexture
@@ -503,7 +503,7 @@ impl ImageCacheKey {
             ImageInner::HTMLImage(htmlimage) => Self::URL(htmlimage.source().into()),
             ImageInner::BorrowedOpenGLTexture(..) => return None,
             ImageInner::NineSlice(nine) => vtable::VRc::borrow(nine).cache_key(),
-            #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+            #[cfg(feature = "unstable-wgpu-30")]
             ImageInner::WGPUTexture(..) => return None,
             ImageInner::AnimatedImage(animated) => vtable::VRc::borrow(animated).cache_key(),
             #[cfg(feature = "owned-pre-rendered-resources")]
@@ -538,12 +538,9 @@ impl OpaqueImage for NineSliceImage {
 }
 
 /// Represents a `wgpu::Texture` for each version of WGPU we support.
-#[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+#[cfg(feature = "unstable-wgpu-30")]
 #[derive(Clone, Debug, PartialEq)]
 pub enum WGPUTexture {
-    /// A texture for WGPU version 29.
-    #[cfg(feature = "unstable-wgpu-29")]
-    WGPU29Texture(wgpu_29::Texture),
     /// A texture for WGPU version 30.
     #[cfg(feature = "unstable-wgpu-30")]
     WGPU30Texture(wgpu_30::Texture),
@@ -551,13 +548,11 @@ pub enum WGPUTexture {
 
 cfg_select! {
     all(
-        any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"),
+        feature = "unstable-wgpu-30",
         not(all(target_arch = "wasm32", not(target_os = "emscripten")))
     ) => {
         const _: () = {
             const fn assert_send_sync<T: Send + Sync>() {}
-            #[cfg(feature = "unstable-wgpu-29")]
-            assert_send_sync::<wgpu_29::Texture>();
             #[cfg(feature = "unstable-wgpu-30")]
             assert_send_sync::<wgpu_30::Texture>();
         };
@@ -572,15 +567,10 @@ cfg_select! {
     _ => {}
 }
 
-#[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+#[cfg(feature = "unstable-wgpu-30")]
 impl OpaqueImage for WGPUTexture {
     fn size(&self) -> IntSize {
         match self {
-            #[cfg(feature = "unstable-wgpu-29")]
-            Self::WGPU29Texture(texture) => {
-                let size = texture.size();
-                (size.width, size.height).into()
-            }
             #[cfg(feature = "unstable-wgpu-30")]
             Self::WGPU30Texture(texture) => {
                 let size = texture.size();
@@ -614,7 +604,7 @@ pub enum ImageInner {
     HTMLImage(vtable::VRc<OpaqueImageVTable, htmlimage::HTMLImage>) = 4,
     BorrowedOpenGLTexture(BorrowedOpenGLTexture) = 6,
     NineSlice(vtable::VRc<OpaqueImageVTable, NineSliceImage>) = 7,
-    #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+    #[cfg(feature = "unstable-wgpu-30")]
     WGPUTexture(vtable::VRc<OpaqueImageVTable, WGPUTexture>) = 8,
     AnimatedImage(vtable::VRc<OpaqueImageVTable, AnimatedImage>) = 9,
     #[cfg(feature = "owned-pre-rendered-resources")]
@@ -740,7 +730,7 @@ impl ImageInner {
             ImageInner::HTMLImage(htmlimage) => htmlimage.size().unwrap_or_default(),
             ImageInner::BorrowedOpenGLTexture(BorrowedOpenGLTexture { size, .. }) => *size,
             ImageInner::NineSlice(nine) => nine.0.size(),
-            #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+            #[cfg(feature = "unstable-wgpu-30")]
             ImageInner::WGPUTexture(texture) => texture.size(),
             ImageInner::AnimatedImage(animated) => animated.size(),
         }
@@ -892,7 +882,7 @@ impl PartialEq for ImageInner {
             (Self::BorrowedOpenGLTexture(l0), Self::BorrowedOpenGLTexture(r0)) => l0 == r0,
             (Self::NineSlice(l), Self::NineSlice(r)) => l.0 == r.0 && l.1 == r.1,
             (Self::AnimatedImage(l), Self::AnimatedImage(r)) => **l == **r,
-            #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+            #[cfg(feature = "unstable-wgpu-30")]
             (Self::WGPUTexture(l), Self::WGPUTexture(r)) => **l == **r,
             _ => false,
         }
@@ -1173,23 +1163,6 @@ impl Image {
                 b: (((pixel.b as u32 * af + 128) * 257) >> 16) as u8,
                 a: pixel.a,
             }
-        }
-    }
-
-    /// Returns the [WGPU](http://wgpu.rs) 29.x texture that this image wraps; returns None if the image does not
-    /// hold such a previously wrapped texture.
-    ///
-    /// *Note*: This function is behind a feature flag and may be removed or changed in future minor releases,
-    ///         as new major WGPU releases become available.
-    #[cfg(feature = "unstable-wgpu-29")]
-    pub fn to_wgpu_29_texture(&self) -> Option<wgpu_29::Texture> {
-        match &self.0 {
-            ImageInner::WGPUTexture(texture) => match &**texture {
-                WGPUTexture::WGPU29Texture(texture) => Some(texture.clone()),
-                #[allow(unreachable_patterns)]
-                _ => None,
-            },
-            _ => None,
         }
     }
 

@@ -75,13 +75,11 @@ shared-fontique = ["i-slint-common/shared-fontique"]
 
 raw-window-handle-06 = ["dep:raw-window-handle-06"]
 
-# The wgpu-{29,30} feature enables the internal wgpu module (SurfaceTarget, init helpers)
+# The wgpu-30 feature enables the internal wgpu module (SurfaceTarget, init helpers)
 # without exposing public API types (GraphicsAPI::WGPU*, WGPUTexture, WGPUConfiguration).
-# The unstable-wgpu-{29,30} feature additionally enables those public API types.
-wgpu-29 = ["dep:wgpu-29"]
+# The unstable-wgpu-30 feature additionally enables those public API types.
 wgpu-30 = ["dep:wgpu-30"]
 
-unstable-wgpu-29 = ["wgpu-29"]
 unstable-wgpu-30 = ["wgpu-30"]
 
 ## If enabled, calls of `debug()` in `.slint` files use to the [`log::debug!()`] macro
@@ -158,7 +156,6 @@ chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 skrifa = { workspace = true, optional = true }
 swash = { workspace = true, optional = true, features = ["scale"] }
 
-wgpu-29 = { workspace = true, optional = true }
 wgpu-30 = { workspace = true, optional = true }
 
 tr = { workspace = true, optional = true }

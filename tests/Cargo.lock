@@ -2482,7 +2482,6 @@ dependencies = [
  "unicode-segmentation",
  "vtable",
  "wgpu",
- "wgpu-hal",
  "windows",
  "windows-core",
  "write-fonts",

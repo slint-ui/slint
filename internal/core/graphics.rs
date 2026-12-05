@@ -59,8 +59,6 @@ pub mod boxshadowcache;
 pub mod border_radius;
 pub use border_radius::*;
 
-#[cfg(feature = "wgpu-29")]
-pub mod wgpu_29;
 #[cfg(feature = "wgpu-30")]
 pub mod wgpu_30;
 
@@ -190,9 +188,6 @@ pub enum RequestedGraphicsAPI {
     Vulkan,
     /// Direct 3D
     Direct3D,
-    #[cfg(feature = "unstable-wgpu-29")]
-    /// WGPU 29.x
-    WGPU29(wgpu_29::api::WGPUConfiguration),
     #[cfg(feature = "unstable-wgpu-30")]
     /// WGPU 30.x
     WGPU30(wgpu_30::api::WGPUConfiguration),
@@ -215,10 +210,6 @@ impl TryFrom<&RequestedGraphicsAPI> for RequestedOpenGLVersion {
             RequestedGraphicsAPI::Direct3D => {
                 Err("Direct3D rendering is not supported with an OpenGL renderer".into())
             }
-            #[cfg(feature = "unstable-wgpu-29")]
-            RequestedGraphicsAPI::WGPU29(..) => {
-                Err("WGPU 29.x rendering is not supported with an OpenGL renderer".into())
-            }
             #[cfg(feature = "unstable-wgpu-30")]
             RequestedGraphicsAPI::WGPU30(..) => {
                 Err("WGPU 30.x rendering is not supported with an OpenGL renderer".into())
@@ -231,17 +222,6 @@ impl From<RequestedOpenGLVersion> for RequestedGraphicsAPI {
     fn from(version: RequestedOpenGLVersion) -> Self {
         Self::OpenGL(version)
     }
-}
-
-/// Private API exposed to just the renderers to create GraphicsAPI instance with
-/// non-exhaustive enum variant.
-#[cfg(feature = "unstable-wgpu-29")]
-pub fn create_graphics_api_wgpu_29(
-    instance: wgpu_29::wgpu::Instance,
-    device: wgpu_29::wgpu::Device,
-    queue: wgpu_29::wgpu::Queue,
-) -> crate::api::GraphicsAPI<'static> {
-    crate::api::GraphicsAPI::WGPU29 { instance, device, queue }
 }
 
 /// Private API exposed to just the renderers to create GraphicsAPI instance with

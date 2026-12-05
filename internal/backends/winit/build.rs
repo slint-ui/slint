@@ -9,7 +9,7 @@ fn main() {
        ios_and_friends: { all(target_vendor = "apple", not(target_os = "macos"))},
        enable_skia_gpu: { any(feature = "renderer-skia", feature = "renderer-skia-opengl", feature = "renderer-skia-vulkan", ios_and_friends) },
        enable_skia_renderer: { any(enable_skia_gpu, feature = "renderer-skia-software") },
-       enable_skia_wgpu: { all(enable_skia_renderer, any(enable_skia_gpu, feature = "unstable-wgpu-29", feature = "unstable-wgpu-30")) },
+       enable_skia_wgpu: { all(enable_skia_renderer, any(enable_skia_gpu, feature = "unstable-wgpu-30")) },
        skia_wgpu_30: { all(enable_skia_renderer, any(enable_skia_gpu, feature = "unstable-wgpu-30")) },
        skia_software_only: { all(feature = "renderer-skia-software", not(any(enable_skia_gpu, target_os = "android"))) },
        enable_femtovg_renderer: { any(feature = "renderer-femtovg", feature = "renderer-femtovg-wgpu") },

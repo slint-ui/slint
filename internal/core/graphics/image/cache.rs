@@ -122,7 +122,7 @@ fn image_weight(image: &ImageInner) -> usize {
         ImageInner::OwnedTextures(textures) => textures.data.len(),
         ImageInner::BorrowedOpenGLTexture(..) => 0, // Assume storage in GPU memory
         ImageInner::NineSlice(nine) => image_weight(&nine.0),
-        #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+        #[cfg(feature = "unstable-wgpu-30")]
         ImageInner::WGPUTexture(..) => 0, // The texture is imported from the application and will never reside in our cache.
         ImageInner::AnimatedImage(animated) => animated.weight_in_bytes(),
     }
