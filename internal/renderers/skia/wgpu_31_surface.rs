@@ -53,17 +53,19 @@ pub struct WGPUSurface {
     alpha_modes: Vec<wgpu::CompositeAlphaMode>,
 }
 
-/// The alpha mode to composite the surface with: a translucent one when the window is
-/// transparent, and `Opaque` when it isn't. Metal (CAMetalLayer) only offers `PostMultiplied`,
-/// so it has to be a fallback. `None` when the surface advertises nothing suitable.
+/// The alpha mode to composite the surface with: `PreMultiplied`, which matches what Skia
+/// renders, when the window is transparent, and `Opaque` when it isn't.
+/// `None` when the surface doesn't advertise that mode.
 fn composite_alpha_mode(
     transparent: bool,
     advertised: &[wgpu::CompositeAlphaMode],
 ) -> Option<wgpu::CompositeAlphaMode> {
-    use wgpu::CompositeAlphaMode::{Opaque, PostMultiplied, PreMultiplied};
-    let wanted: &[wgpu::CompositeAlphaMode] =
-        if transparent { &[PreMultiplied, PostMultiplied] } else { &[Opaque] };
-    wanted.iter().copied().find(|mode| advertised.contains(mode))
+    let wanted = if transparent {
+        wgpu::CompositeAlphaMode::PreMultiplied
+    } else {
+        wgpu::CompositeAlphaMode::Opaque
+    };
+    advertised.contains(&wanted).then_some(wanted)
 }
 
 impl WGPUSurface {
@@ -446,11 +448,8 @@ impl crate::Surface for WGPUSurface {
             stale @ (wgpu::CurrentSurfaceTexture::Outdated
             | wgpu::CurrentSurfaceTexture::Suboptimal(_)
             | wgpu::CurrentSurfaceTexture::Lost) => {
-                // `Suboptimal` carries a live `SurfaceTexture`; matched with `_` it is not bound,
-                // so the value returned by `get_current_texture()` keeps it alive across the
-                // `surface.configure()` below — which wgpu forbids ("`SurfaceOutput` must be
-                // dropped before a new `Surface` is made"), panicking on the first frame on
-                // Wayland. Drop it first. (`Outdated`/`Lost` carry nothing → no-op.)
+                // Dropping the texture that `Suboptimal` carries discards whichever texture
+                // the surface holds at that point, so it has to happen before acquiring the next.
                 drop(stale);
                 surface.configure(&self.wgpu.device, surface_config);
                 match surface.get_current_texture() {
@@ -569,11 +568,10 @@ impl crate::Surface for WGPUSurface {
     }
 
     fn presentation_may_use_transparency(&self) -> bool {
-        use wgpu::CompositeAlphaMode::{PostMultiplied, PreMultiplied};
         self.surface_config.try_borrow().ok().is_some_and(|config| {
             config
                 .as_ref()
-                .is_some_and(|config| matches!(config.alpha_mode, PreMultiplied | PostMultiplied))
+                .is_some_and(|config| config.alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied)
         })
     }
 
