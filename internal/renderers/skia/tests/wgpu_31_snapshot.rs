@@ -1,14 +1,15 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-//! `take_snapshot()` of a window that Skia renders with WGPU.
+//! `take_snapshot()` of a window that Skia renders with WGPU, and `render_to_texture()`.
 //!
 //! The tests pass without rendering on a machine without a WGPU adapter that Skia can use.
 
 #![cfg(feature = "unstable-wgpu-31")]
 
+use std::cell::RefCell;
 use std::io::Write;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use i_slint_core::api::PhysicalSize;
 use i_slint_core::platform::{Platform, PlatformError};
@@ -66,11 +67,18 @@ impl Platform for OffscreenPlatform {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
         let Wgpu { instance, adapter, device, queue } = self.0.clone();
         let renderer = SkiaWGPU31Renderer::new(instance, adapter, device, queue)?;
-        Ok(Rc::new_cyclic(|self_weak| OffscreenWindow {
+        let window = Rc::new_cyclic(|self_weak| OffscreenWindow {
             window: i_slint_core::api::Window::new(self_weak.clone() as _),
             renderer,
-        }))
+        });
+        WINDOWS.with_borrow_mut(|windows| windows.push(Rc::downgrade(&window)));
+        Ok(window)
     }
+}
+
+thread_local! {
+    /// The windows the platform created, in order.
+    static WINDOWS: RefCell<Vec<Weak<OffscreenWindow>>> = const { RefCell::new(Vec::new()) };
 }
 
 struct OffscreenWindow {
@@ -141,6 +149,53 @@ fn solid_texture(wgpu: &Wgpu, pixel: [u8; 4]) -> wgpu::Texture {
     texture
 }
 
+/// Renders the first window into a new texture and reads its center pixel back through WGPU.
+fn render_to_texture_center_pixel(wgpu: &Wgpu) -> [u8; 4] {
+    let window = WINDOWS.with_borrow(|windows| windows[0].upgrade().unwrap());
+    let texture = wgpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("render target"),
+        size: wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    window.renderer.render_to_texture(&texture).unwrap();
+
+    let bytes_per_row = (SIZE * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let buffer = wgpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("readback"),
+        size: (bytes_per_row * SIZE) as u64,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = wgpu.device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(bytes_per_row),
+                rows_per_image: None,
+            },
+        },
+        texture.size(),
+    );
+    wgpu.queue.submit(Some(encoder.finish()));
+
+    buffer.slice(..).map_async(wgpu::MapMode::Read, |result| result.unwrap());
+    wgpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let bytes = buffer.slice(..).get_mapped_range().unwrap();
+    let offset = (SIZE / 2 * bytes_per_row + SIZE / 2 * 4) as usize;
+    bytes[offset..offset + 4].try_into().unwrap()
+}
+
 fn center_pixel(window: &slint::Window) -> [u8; 4] {
     let snapshot = window.take_snapshot().unwrap();
     let pixel = snapshot.as_slice()[(SIZE / 2 * SIZE + SIZE / 2) as usize];
@@ -160,6 +215,7 @@ fn snapshot() {
     texture_case.show().unwrap();
     texture_case.set_source(Image::try_from(solid_texture(&wgpu, [0, 0, 255, 255])).unwrap());
     assert_eq!(center_pixel(texture_case.window()), [0, 0, 255, 255]);
+    assert_eq!(render_to_texture_center_pixel(&wgpu), [0, 0, 255, 255]);
 
     // `take_snapshot()` returns straight alpha, not the premultiplied one Skia renders.
     let translucent_case = TranslucentCase::new().unwrap();
