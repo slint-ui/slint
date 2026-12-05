@@ -54,12 +54,12 @@ pub mod wgpu_31_surface;
 #[cfg(any(feature = "wgpu-30", feature = "wgpu-31"))]
 mod wgpu_renderer;
 #[cfg(feature = "wgpu-30")]
+pub use wgpu_renderer::SkiaWGPU30Renderer;
+#[cfg(feature = "wgpu-30")]
 #[allow(deprecated)]
 pub use wgpu_renderer::SkiaWGPURenderer;
 #[cfg(any(feature = "wgpu-30", feature = "wgpu-31"))]
 pub use wgpu_renderer::SkiaWGPURendererGeneric;
-#[cfg(feature = "wgpu-30")]
-pub use wgpu_renderer::{SkiaWGPU30RenderTarget, SkiaWGPU30Renderer, SkiaWGPU30RendererExt};
 #[cfg(feature = "wgpu-31")]
 pub use wgpu_renderer::{SkiaWGPU31RenderTarget, SkiaWGPU31Renderer, SkiaWGPU31RendererExt};
 

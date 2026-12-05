@@ -485,7 +485,7 @@ pub mod platform {
         #[cfg(feature = "renderer-femtovg")]
         pub use i_slint_renderer_femtovg::FemtoVGOpenGLRenderer as FemtoVGRenderer;
         /// Use this type to render to a WGPU texture using FemtoVG.
-        #[cfg(feature = "unstable-wgpu-30")]
+        #[cfg(feature = "unstable-wgpu-31")]
         pub use i_slint_renderer_femtovg::FemtoVGWGPURenderer;
         #[cfg(feature = "renderer-femtovg")]
         pub use i_slint_renderer_femtovg::opengl::OpenGLInterface;
@@ -583,6 +583,8 @@ pub mod wgpu_30 {
     //!
     //! Use the types in this module in combination with other APIs to integrate external, WGPU-based rendering engines
     //! into a UI with Slint.
+    //! Only the Skia and Vello renderers support WGPU 30,
+    //! so enable the `renderer-skia` or `renderer-vello` feature as well.
     //!
     //! First, ensure that WGPU is used for rendering with Slint by using [`slint::BackendSelector::require_wgpu_30()`](i_slint_backend_selector::api::BackendSelector::require_wgpu_30()).
     //! This function accepts a pre-configured WGPU setup or configuration hints such as required features or memory limits.
@@ -598,7 +600,7 @@ pub mod wgpu_30 {
     //!
     //! `Cargo.toml`:
     //! ```toml
-    //! slint = { version = "~1.20", features = ["unstable-wgpu-30"] }
+    //! slint = { version = "~1.20", features = ["unstable-wgpu-30", "renderer-skia"] }
     //! ```
     //!
     //! `main.rs`:
@@ -681,7 +683,8 @@ pub mod wgpu_31 {
     //!
     //! Use the types in this module in combination with other APIs to integrate external, WGPU-based rendering engines
     //! into a UI with Slint.
-    //! Only the Skia renderer supports WGPU 31, so enable the `renderer-skia` feature as well.
+    //! Only the Skia and FemtoVG renderers support WGPU 31,
+    //! so enable the `renderer-skia` or `renderer-femtovg-wgpu` feature as well.
     //!
     //! First, ensure that WGPU is used for rendering with Slint by using [`slint::BackendSelector::require_wgpu_31()`](i_slint_backend_selector::api::BackendSelector::require_wgpu_31()).
     //! This function accepts a pre-configured WGPU setup or configuration hints such as required features or memory limits.
