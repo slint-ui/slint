@@ -210,13 +210,9 @@ pub fn any_wgpu31_adapters_with_gpu(
     requested_graphics_api: Option<RequestedGraphicsAPI>,
     backends_to_avoid: wgpu::Backends,
 ) -> bool {
-    // On WASM the wgpu init path uses
-    // `wgpu::util::new_instance_with_webgpu_detection`, which probes
-    // `navigator.gpu.requestAdapter()` asynchronously and falls through
-    // to the WebGL backend (compiled in via the wgpu-31 `webgl` feature)
-    // when no WebGPU adapter is reachable. So a hardware-accelerated
-    // adapter is effectively always available; assume yes here and
-    // let the actual init surface a real error if both fail.
+    // On WASM the wgpu init path uses `wgpu::util::new_instance_with_webgpu_detection`,
+    // which probes `navigator.gpu.requestAdapter()` asynchronously.
+    // This check can't wait for that, so assume yes and let the init report the error.
     if cfg!(target_family = "wasm") {
         return true;
     }

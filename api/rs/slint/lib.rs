@@ -686,9 +686,10 @@ pub mod wgpu_31 {
     //! First, ensure that WGPU is used for rendering with Slint by using [`slint::BackendSelector::require_wgpu_31()`](i_slint_backend_selector::api::BackendSelector::require_wgpu_31()).
     //! This function accepts a pre-configured WGPU setup or configuration hints such as required features or memory limits.
     //!
-    //! For rendering, it's crucial that you're using the same [`wgpu::Device`] and [`wgpu::Queue`] for allocating textures or submitting commands as Slint. Obtain the same queue
-    //! by either using [`WGPUConfiguration::Manual`] to make Slint use an existing WGPU configuration, or use [`slint::Window::set_rendering_notifier()`](i_slint_core::api::Window::set_rendering_notifier())
-    //! to let Slint invoke a callback that provides access device, queue, etc. in [`slint::GraphicsAPI::WGPU31`](i_slint_core::api::GraphicsAPI::WGPU31).
+    //! Allocate textures and submit commands with the same [`wgpu::Device`] and [`wgpu::Queue`] as Slint.
+    //! To share them, either pass your own with [`WGPUConfiguration::Manual`],
+    //! or take Slint's from [`slint::GraphicsAPI::WGPU31`](i_slint_core::api::GraphicsAPI::WGPU31)
+    //! in a callback set with [`slint::Window::set_rendering_notifier()`](i_slint_core::api::Window::set_rendering_notifier()).
     //!
     //! To integrate rendering content into a scene shared with a Slint UI, use either [`slint::Window::set_rendering_notifier()`](i_slint_core::api::Window::set_rendering_notifier()) to render an underlay
     //! or overlay, or integrate externally produced [`wgpu::Texture`]s using [`slint::Image::try_from<wgpu::Texture>()`](i_slint_core::graphics::Image::try_from).

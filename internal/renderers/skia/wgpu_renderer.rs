@@ -141,13 +141,17 @@ impl SkiaWGPU31Renderer {
     ///
     /// The texture must have `RENDER_ATTACHMENT` usage,
     /// and on Vulkan also `COPY_SRC` and `COPY_DST`, which Skia's Vulkan backend requires.
+    /// It must have one mip level and one array layer.
     /// It must also have a supported format, which depends on the GPU backend:
     /// `Rgba8Unorm` and `Rgba8UnormSrgb` are supported on all backends,
     /// and `Bgra8Unorm` on Metal and Vulkan too.
     pub fn render_to_texture(&self, texture: &wgpu_31::Texture) -> Result<(), PlatformError> {
         let surface = self.surface();
-        surface.check_color_target_usage(texture)?;
+        surface.check_color_target(texture)?;
         self.renderer.invoke_rendering_notifier_setup(&*surface)?;
+
+        let window_adapter = self.renderer.window_adapter()?;
+        let window = window_adapter.window();
 
         let gr_context = &mut surface.gr_context.borrow_mut();
 
@@ -156,9 +160,6 @@ impl SkiaWGPU31Renderer {
                 PlatformError::from("Failed to wrap WGPU texture as Skia render target")
             })?;
         surface.transition_to_color_target(texture);
-
-        let window_adapter = self.renderer.window_adapter()?;
-        let window = window_adapter.window();
 
         skia_surface.canvas().clear(skia_safe::Color::TRANSPARENT);
         let drawn = self.renderer.render_to_canvas(
@@ -171,11 +172,13 @@ impl SkiaWGPU31Renderer {
             window,
             true,
         );
-        // Also after a frame that failed, for Skia to know the image's layout in the next one.
+        // Also after a frame that failed, for Skia to know the image's layout in the next one,
+        // and to submit Skia's work after the transition it was recorded for.
         let released = surface.backend.release_surface(gr_context, &mut skia_surface);
+        let submitted = surface.flush_and_submit(gr_context);
         drawn?;
         released?;
-        surface.flush_and_submit(gr_context)?;
+        submitted?;
 
         // SAFETY: Skia cleared the whole texture before drawing.
         // Otherwise wgpu would clear it on its next use, since it can't see Skia's writes.
@@ -258,13 +261,13 @@ impl SkiaWGPU30RendererExt for SkiaWGPU30Renderer {
         let surface = self.surface();
         self.renderer.invoke_rendering_notifier_setup(&*surface)?;
 
+        let window_adapter = self.renderer.window_adapter()?;
+        let window = window_adapter.window();
+
         let gr_context = &mut surface.gr_context.borrow_mut();
 
         surface.transition_to_color_target(&target.texture);
         let mut skia_surface = target.surface.clone();
-
-        let window_adapter = self.renderer.window_adapter()?;
-        let window = window_adapter.window();
 
         // The next frame for this target draws with the same canvas,
         // which must not keep this frame's rotation and translation.
@@ -281,11 +284,13 @@ impl SkiaWGPU30RendererExt for SkiaWGPU30Renderer {
             true,
         );
         canvas.restore();
-        // Also after a frame that failed, for Skia to know the image's layout in the next one.
+        // Also after a frame that failed, for Skia to know the image's layout in the next one,
+        // and to submit Skia's work after the transition it was recorded for.
         let released = surface.backend.release_surface(gr_context, &mut skia_surface);
+        let submitted = surface.flush_and_submit(gr_context);
         drawn?;
         released?;
-        surface.flush_and_submit(gr_context)?;
+        submitted?;
 
         Ok(())
     }
