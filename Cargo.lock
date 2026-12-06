@@ -2323,9 +2323,9 @@ dependencies = [
 
 [[package]]
 name = "femtovg"
-version = "0.28.0"
+version = "0.29.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bdd6dfbb6f827356c8a284b9b7ab83828d6d630fe5457aa59f56092ee49f407a"
+checksum = "f5c439d2a9271247f5569d9bd607d55c7a75f15f65161ac8f461bd59e8c42790"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
@@ -2340,7 +2340,7 @@ dependencies = [
  "swash",
  "wasm-bindgen",
  "web-sys",
- "wgpu 30.0.2",
+ "wgpu 31.0.1",
 ]
 
 [[package]]
@@ -3717,7 +3717,7 @@ dependencies = [
  "slint",
  "wasm-bindgen",
  "web-sys",
- "wgpu 30.0.2",
+ "wgpu 31.0.1",
 ]
 
 [[package]]
@@ -9559,11 +9559,16 @@ dependencies = [
  "concurrent-queue",
  "document-features",
  "hashbrown 0.17.1",
+ "js-sys",
  "log",
+ "naga 31.0.1",
  "profiling",
  "raw-window-handle",
  "smallvec",
  "static_assertions",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
  "wgpu-core 31.0.1",
  "wgpu-hal 31.0.1",
  "wgpu-sync",
@@ -9597,8 +9602,7 @@ dependencies = [
  "smallvec",
  "thiserror 2.0.21",
  "wgpu-core-deps-apple 30.0.2",
- "wgpu-core-deps-emscripten",
- "wgpu-core-deps-wasm",
+ "wgpu-core-deps-emscripten 30.0.2",
  "wgpu-core-deps-windows-linux-android",
  "wgpu-hal 30.0.2",
  "wgpu-naga-bridge 30.0.2",
@@ -9631,7 +9635,9 @@ dependencies = [
  "smallvec",
  "thiserror 2.0.21",
  "wgpu-core-deps-apple 31.0.1",
+ "wgpu-core-deps-emscripten 31.0.1",
  "wgpu-core-deps-linux-android-bsd",
+ "wgpu-core-deps-wasm",
  "wgpu-core-deps-windows",
  "wgpu-hal 31.0.1",
  "wgpu-naga-bridge 31.0.1",
@@ -9667,6 +9673,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wgpu-core-deps-emscripten"
+version = "31.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dbc2a9ba7de68873a70ed524f73df471bd8feab47c60993cd265a397972f8dee"
+dependencies = [
+ "wgpu-hal 31.0.1",
+]
+
+[[package]]
 name = "wgpu-core-deps-linux-android-bsd"
 version = "31.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9677,11 +9692,11 @@ dependencies = [
 
 [[package]]
 name = "wgpu-core-deps-wasm"
-version = "30.0.2"
+version = "31.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b20f43aeb9962d05e61e3ccb717e2e27ba1b04e979d4ca7e361384f8ee03db56"
+checksum = "87cd8f624ff9d4f905655470cce53738d745f59d68ed8da1909ffbe4e4ae39d7"
 dependencies = [
- "wgpu-hal 30.0.2",
+ "wgpu-hal 31.0.1",
 ]
 
 [[package]]
@@ -9775,13 +9790,18 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "drm 0.15.0",
+ "glow 0.18.0",
+ "glutin_wgl_sys",
  "gpu-allocator",
  "hashbrown 0.17.1",
+ "js-sys",
+ "khronos-egl",
  "libc",
  "libloading 0.8.9",
  "log",
  "naga 31.0.1",
  "naga-types 31.0.1",
+ "ndk-sys 0.6.0+11769913",
  "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-core-graphics",
@@ -9798,11 +9818,15 @@ dependencies = [
  "smallvec",
  "static_assertions",
  "thiserror 2.0.21",
+ "wasm-bindgen",
+ "wayland-sys",
+ "web-sys",
  "wgpu-naga-bridge 31.0.1",
  "wgpu-sync",
  "wgpu-types 31.0.1",
  "windows",
  "windows-core",
+ "windows-result",
 ]
 
 [[package]]
@@ -9863,11 +9887,13 @@ checksum = "0862eb6089dfbf04cf0a669346e700bd80299dba6c523c648b0d3fa57b155878"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
+ "js-sys",
  "log",
  "macro_rules_attribute",
  "naga-types 31.0.1",
  "raw-window-handle",
  "static_assertions",
+ "web-sys",
 ]
 
 [[package]]
