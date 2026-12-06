@@ -1,0 +1,27 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// A quarter-resolution texture blurs the edges of the stripes.
+//ignore: software, software-embed-assets, interpreter-embed-assets, skia, anyrender, vello_cpu
+
+export component TestCase inherits Window {
+    width: 32px;
+    height: 16px;
+    background: white;
+
+    stripes := ShaderEffectSource {
+        render-in-place: false;
+        texture-scale: 0.25;
+
+        for i in 4: Rectangle {
+            x: i * 8px;
+            width: 8px;
+            background: mod(i, 2) == 0 ? red : blue;
+        }
+    }
+
+    ShaderEffect {
+        fragment-shader: @wgsl-url("pass-through.wgsl");
+        source: @texture(stripes);
+    }
+}

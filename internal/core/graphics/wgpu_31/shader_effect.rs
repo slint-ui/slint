@@ -618,11 +618,29 @@ fn texture_size<R: ItemRenderer + ?Sized>(
     device: &wgpu::Device,
     rect: LogicalRect,
 ) -> Option<wgpu::Extent3d> {
-    let size = (rect.size.cast() * renderer.scale_factor()).ceil().try_cast::<u32>()?;
-    let max_size = device.limits().max_texture_dimension_2d;
-    (!size.is_empty() && size.width <= max_size && size.height <= max_size).then_some(
+    let (size, _) = scaled_texture_size(renderer, device, rect, 1.)?;
+    Some(size)
+}
+
+/// The size of a texture that holds `rect` at `scale` times the window's resolution, and the
+/// scale that fits the device's maximum texture size.
+fn scaled_texture_size<R: ItemRenderer + ?Sized>(
+    renderer: &R,
+    device: &wgpu::Device,
+    rect: LogicalRect,
+    scale: f32,
+) -> Option<(wgpu::Extent3d, f32)> {
+    let full_size = rect.size.cast::<f32>() * renderer.scale_factor().get();
+    let max_size = device.limits().max_texture_dimension_2d as f32;
+    let scale = scale.min(max_size / full_size.width).min(max_size / full_size.height);
+    if scale.is_nan() || scale <= 0. {
+        return None;
+    }
+    let size = (full_size * scale).ceil().try_cast::<u32>()?;
+    (!size.is_empty()).then_some((
         wgpu::Extent3d { width: size.width, height: size.height, depth_or_array_layers: 1 },
-    )
+        scale,
+    ))
 }
 
 /// The position of the item's top-left corner in the window.
@@ -632,7 +650,8 @@ fn window_origin(item_rc: &ItemRc) -> euclid::Vector2D<crate::Coord, crate::leng
 
 /// The texture of `source_rc`, rendered over its geometry.
 ///
-/// A `ShaderEffectSource` with `live` set to `false` keeps the texture it rendered first.
+/// A `ShaderEffectSource` renders at `texture-scale` times the window's resolution.
+/// With `live` set to `false`, it keeps the texture it rendered first.
 fn source_texture<'cache, R>(
     renderer: &mut R,
     device: &wgpu::Device,
@@ -648,9 +667,12 @@ where
     }
     let (_, texture) = cache.sources.get_or_update_cache_entry(source_rc, || {
         let size = source_rc.geometry().size;
-        let physical_size = texture_size(renderer, device, LogicalRect::from_size(size))?;
         let wrapper = source_rc.downcast::<ShaderEffectSource>();
         let live = wrapper.as_ref().is_none_or(|wrapper| wrapper.as_pin_ref().live());
+        let texture_scale =
+            wrapper.as_ref().map_or(1., |wrapper| wrapper.as_pin_ref().texture_scale());
+        let (physical_size, texture_scale) =
+            scaled_texture_size(renderer, device, LogicalRect::from_size(size), texture_scale)?;
 
         cache.rendering.borrow_mut().push(source_rc.clone());
         let mut render = || {
@@ -659,6 +681,7 @@ where
                 &mut |item_renderer| {
                     let window_adapter = item_renderer.window().window_adapter();
                     if wrapper.is_some() {
+                        item_renderer.scale(texture_scale, texture_scale);
                         crate::item_rendering::render_item_children(
                             item_renderer,
                             source_rc.item_tree(),
