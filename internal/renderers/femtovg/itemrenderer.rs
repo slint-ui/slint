@@ -1275,6 +1275,7 @@ impl<'a, R: femtovg::Renderer + TextureImporter>
     fn render_to_image(
         &mut self,
         physical_size: euclid::Size2D<f32, i_slint_core::lengths::PhysicalPx>,
+        _previous: Option<Self::Image>,
         render: &mut dyn FnMut(&mut dyn ItemRenderer),
     ) -> Option<Self::Image> {
         let size = physical_size.try_cast::<u32>()?;

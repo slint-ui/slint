@@ -6,12 +6,12 @@
 use super::wgpu;
 use crate::SharedString;
 use crate::item_rendering::{ItemCache, ItemRenderer};
-use crate::item_tree::ItemRc;
+use crate::item_tree::{ItemRc, ItemWeak, ParentItemTraversalMode};
 use crate::items::{RenderingResult, ShaderEffect, ShaderEffectSource};
 use crate::lengths::{LogicalRect, PhysicalPx};
 use alloc::rc::Rc;
 use alloc::vec::Vec;
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::pin::Pin;
 use std::collections::HashMap;
 
@@ -242,7 +242,7 @@ impl ShaderEffectPass {
         pipeline
     }
 
-    /// Runs `shader`, and returns the result as a new texture of `size`, in [`OUTPUT_FORMAT`].
+    /// Runs `shader`, and returns the result in a texture of `size`, in [`OUTPUT_FORMAT`].
     ///
     /// `uniform_data` is the item's `uniform-data`, with the rectangles of the textures filled
     /// in.
@@ -250,6 +250,9 @@ impl ShaderEffectPass {
     /// `textures` has the texture for each binding that has a source.
     /// Each must allow `TEXTURE_BINDING` and hold premultiplied colors.
     /// `rect` is the area that the result covers, relative to the item.
+    /// `previous` is what this returned for the same item before: its texture and buffers are
+    /// reused where they fit.
+    /// Submit the returned commands before sampling the texture.
     #[allow(clippy::too_many_arguments)]
     pub fn run(
         &self,
@@ -262,19 +265,35 @@ impl ShaderEffectPass {
         textures: &[(u32, wgpu::Texture)],
         size: wgpu::Extent3d,
         rect: LogicalRect,
-    ) -> Option<wgpu::Texture> {
+        previous: Option<&PassOutput>,
+    ) -> Option<(PassOutput, wgpu::CommandBuffer)> {
         let shared = self.shared(device, queue);
         let pipeline =
             self.pipeline(device, &shared, shader, texture_bindings, sampler_bindings)?;
 
-        let output = output_texture(device, size);
+        let output = match previous {
+            Some(previous) if previous.texture.size() == size => previous.texture.clone(),
+            _ => output_texture(device, size),
+        };
         // A uniform buffer can't be empty, and its size must be a multiple of 16.
         let mut uniforms = uniform_data.to_vec();
         uniforms.resize(uniforms.len().next_multiple_of(4).max(4), 0.);
-        let uniform_buffer = buffer(device, queue, "Slint ShaderEffect uniforms", &uniforms);
+        let uniform_buffer = buffer(
+            device,
+            queue,
+            "Slint ShaderEffect uniforms",
+            &uniforms,
+            previous.map(|previous| &previous.uniforms),
+        );
         let geometry =
             [rect.origin.x, rect.origin.y, rect.size.width, rect.size.height].map(|v| v as f32);
-        let geometry_buffer = buffer(device, queue, "Slint ShaderEffect geometry", &geometry);
+        let geometry_buffer = buffer(
+            device,
+            queue,
+            "Slint ShaderEffect geometry",
+            &geometry,
+            previous.map(|previous| &previous.geometry),
+        );
 
         let views = texture_bindings
             .iter()
@@ -313,13 +332,15 @@ impl ShaderEffectPass {
             }],
         });
 
-        draw(
+        let commands = draw(
             device,
-            queue,
             &output,
             Some((&pipeline.pipeline, &[&effect_bind_group, &geometry_bind_group])),
         );
-        Some(output)
+        Some((
+            PassOutput { texture: output, uniforms: uniform_buffer, geometry: geometry_buffer },
+            commands,
+        ))
     }
 
     /// Returns a copy of `source` that is upside down.
@@ -342,7 +363,7 @@ impl ShaderEffectPass {
                 resource: wgpu::BindingResource::TextureView(&source_view),
             }],
         });
-        draw(device, queue, &output, Some((&shared.flip_pipeline, &[&bind_group])));
+        queue.submit(Some(draw(device, &output, Some((&shared.flip_pipeline, &[&bind_group])))));
         output
     }
 }
@@ -403,17 +424,16 @@ fn output_texture(device: &wgpu::Device, size: wgpu::Extent3d) -> wgpu::Texture 
 }
 
 fn clear(device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::Texture) {
-    draw(device, queue, target, None);
+    queue.submit(Some(draw(device, target, None)));
 }
 
-/// Clears `target` to transparent, then draws a quad over all of it with the pipeline and its
-/// bind groups, and submits it.
+/// Returns the commands that clear `target` to transparent, then draw a quad over all of it
+/// with the pipeline and its bind groups.
 fn draw(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
     target: &wgpu::Texture,
     pipeline: Option<(&wgpu::RenderPipeline, &[&wgpu::BindGroup])>,
-) {
+) -> wgpu::CommandBuffer {
     let view = target.create_view(&Default::default());
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("Slint ShaderEffect"),
@@ -443,19 +463,38 @@ fn draw(
             pass.draw(0..4, 0..1);
         }
     }
-    queue.submit(Some(encoder.finish()));
+    encoder.finish()
 }
 
-fn buffer(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, data: &[f32]) -> wgpu::Buffer {
+/// Writes `data` into `previous` if it has the size, otherwise into a new buffer.
+fn buffer(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    label: &str,
+    data: &[f32],
+    previous: Option<&wgpu::Buffer>,
+) -> wgpu::Buffer {
     let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some(label),
-        size: bytes.len() as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
+    let buffer = match previous {
+        Some(previous) if previous.size() == bytes.len() as u64 => previous.clone(),
+        _ => device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size: bytes.len() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }),
+    };
     queue.write_buffer(&buffer, 0, &bytes);
     buffer
+}
+
+/// What [`ShaderEffectPass::run`] returns: the shader's output, and the buffers it read.
+#[derive(Clone)]
+pub struct PassOutput {
+    /// The shader's output.
+    pub texture: wgpu::Texture,
+    uniforms: wgpu::Buffer,
+    geometry: wgpu::Buffer,
 }
 
 /// The textures of the `ShaderEffect` items that a renderer draws, and the pass that runs
@@ -466,10 +505,14 @@ pub struct ShaderEffectCache<Image> {
     /// sample.
     sources: ItemCache<Option<(Image, wgpu::Texture)>>,
     /// The shader's output for each item, with the rectangle it covers relative to the item.
-    outputs: ItemCache<Option<(LogicalRect, Image)>>,
+    outputs: ItemCache<Option<(LogicalRect, Image, PassOutput)>>,
     /// The sources being rendered, so that a source that contains its own effect renders as
     /// transparent instead of recursing.
     rendering: RefCell<Vec<ItemRc>>,
+    /// The items drawn since [`prepare_shader_effects`].
+    drawn: RefCell<Vec<ItemWeak>>,
+    /// Whether a source was rendered since [`ShaderEffectRenderer::finish_images`].
+    unfinished_sources: Cell<bool>,
 }
 
 impl<Image> Default for ShaderEffectCache<Image> {
@@ -479,6 +522,8 @@ impl<Image> Default for ShaderEffectCache<Image> {
             sources: Default::default(),
             outputs: Default::default(),
             rendering: Default::default(),
+            drawn: Default::default(),
+            unfinished_sources: Default::default(),
         }
     }
 }
@@ -525,15 +570,30 @@ pub trait ShaderEffectRenderer<'cache>: ItemRenderer {
 
     /// Creates an image of `physical_size`, cleared to transparent, and calls `render` with a
     /// renderer that draws into it, with the origin at the image's top-left corner.
+    ///
+    /// `previous` is what this returned for the same source before.
+    /// Reuse its texture when it has the size.
     fn render_to_image(
         &mut self,
         physical_size: PhysicalSize,
+        previous: Option<Self::Image>,
         render: &mut dyn FnMut(&mut dyn ItemRenderer),
     ) -> Option<Self::Image>;
 
-    /// Finishes the drawing into `image` so far, and returns it as a texture that allows
-    /// `TEXTURE_BINDING`.
+    /// Returns the texture of `image`, which allows `TEXTURE_BINDING`.
+    /// The texture may lack the drawing into `image` until [`Self::finish_images`].
     fn image_to_wgpu_texture(&mut self, image: &Self::Image) -> Option<wgpu::Texture>;
+
+    /// Finishes the drawing into the images of [`Self::render_to_image`] so far.
+    fn finish_images(&mut self) {}
+
+    /// Submits `commands`, which render into textures that the renderer then draws, ahead of
+    /// the drawing.
+    fn submit_commands(&mut self, commands: wgpu::CommandBuffer) {
+        if let Some((_, queue)) = self.wgpu_device_and_queue() {
+            queue.submit(Some(commands));
+        }
+    }
 
     /// Whether the textures of [`Self::render_to_image`] store the bottom row first.
     fn source_is_flipped(&self) -> bool {
@@ -564,6 +624,7 @@ where
         return RenderingResult::ContinueRenderingChildren;
     };
     let cache = renderer.shader_effect_cache();
+    cache.drawn.borrow_mut().push(item_rc.downgrade());
 
     let output = cache.outputs.get_or_update_cache_entry(item_rc, || {
         let rect = effect.output_rect(item_rc.geometry().size);
@@ -586,9 +647,13 @@ where
                 textures.push((source.binding, texture));
             }
         }
+        if cache.unfinished_sources.take() {
+            renderer.finish_images();
+        }
         let bindings =
             |values: &[crate::Coord]| values.iter().map(|v| *v as u32).collect::<Vec<_>>();
-        let output = cache.pass.run(
+        let previous = cache.outputs.with_entry(item_rc, |entry| entry.clone());
+        let (output, commands) = cache.pass.run(
             &device,
             &queue,
             &effect.fragment_shader(),
@@ -598,17 +663,63 @@ where
             &textures,
             size,
             rect,
+            previous.as_ref().map(|(_, _, output)| output),
         )?;
-        Some((rect, renderer.wgpu_texture_to_image(output)?))
+        renderer.submit_commands(commands);
+        let image = match previous {
+            Some((_, image, previous)) if previous.texture == output.texture => image,
+            _ => renderer.wgpu_texture_to_image(output.texture.clone())?,
+        };
+        Some((rect, image, output))
     });
 
     match output {
-        Some((rect, image)) => {
+        Some((rect, image, _)) => {
             renderer.draw_shader_effect_image(&image, rect);
             RenderingResult::ContinueRenderingWithoutChildren
         }
         None => RenderingResult::ContinueRenderingChildren,
     }
+}
+
+/// Renders the sources of the items that the previous frame drew, so that the renderer finishes
+/// them at once instead of in the middle of the frame.
+///
+/// Call at the start of each frame, before drawing into the frame.
+pub fn prepare_shader_effects<'cache, R>(renderer: &mut R)
+where
+    R: ShaderEffectRenderer<'cache> + ?Sized + 'cache,
+{
+    let Some((device, queue)) = renderer.wgpu_device_and_queue() else { return };
+    let cache = renderer.shader_effect_cache();
+    let drawn = cache.drawn.take();
+    for effect_rc in drawn.iter().filter_map(ItemWeak::upgrade) {
+        let Some(effect) = effect_rc.downcast::<ShaderEffect>() else { continue };
+        for source in effect.as_pin_ref().sources() {
+            // A source that contains its effect draws the effect with the source transparent,
+            // and the cache would keep that output.
+            if let Some(source_rc) = source.item.upgrade()
+                && !contains(&source_rc, &effect_rc)
+            {
+                source_texture(renderer, &device, &queue, &source_rc);
+            }
+        }
+    }
+    if cache.unfinished_sources.take() {
+        renderer.finish_images();
+    }
+}
+
+/// Whether `item` is `ancestor` or one of its descendants.
+fn contains(ancestor: &ItemRc, item: &ItemRc) -> bool {
+    let mut item = Some(item.clone());
+    while let Some(current) = item {
+        if &current == ancestor {
+            return true;
+        }
+        item = current.parent_item(ParentItemTraversalMode::FindAllParents);
+    }
+    false
 }
 
 /// The size in physical pixels of a texture that covers `rect`, or `None` when it would be
@@ -674,10 +785,13 @@ where
         let (physical_size, texture_scale) =
             scaled_texture_size(renderer, device, LogicalRect::from_size(size), texture_scale)?;
 
+        let previous = cache.sources.with_entry(source_rc, |entry| entry.clone());
+        let mut previous = previous.map(|(image, _)| image);
         cache.rendering.borrow_mut().push(source_rc.clone());
         let mut render = || {
             renderer.render_to_image(
                 euclid::size2(physical_size.width, physical_size.height).cast(),
+                previous.take(),
                 &mut |item_renderer| {
                     let window_adapter = item_renderer.window().window_adapter();
                     if wrapper.is_some() {
@@ -705,6 +819,7 @@ where
         cache.rendering.borrow_mut().pop();
 
         let image = image?;
+        cache.unfinished_sources.set(true);
         let texture = renderer.image_to_wgpu_texture(&image)?;
         let texture = if renderer.source_is_flipped() {
             cache.pass.flip_vertically(device, queue, &texture)

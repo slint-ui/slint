@@ -46,8 +46,10 @@ pub struct WGPUSurface {
     surface_config: RefCell<Option<wgpu::SurfaceConfiguration>>,
     surface: Option<wgpu::Surface<'static>>,
     textures_to_transition_for_sampling: RefCell<Vec<wgpu::Texture>>,
-    /// The texture that [`Self::flush_and_submit`] makes a color target.
-    color_target_to_transition: RefCell<Option<wgpu::Texture>>,
+    /// The commands that [`Self::flush_and_submit`] submits ahead of Skia's work.
+    commands_to_submit: RefCell<Vec<wgpu::CommandBuffer>>,
+    /// The textures that [`Self::flush_and_submit`] makes color targets.
+    color_targets_to_transition: RefCell<Vec<wgpu::Texture>>,
     pub(crate) backend: Backend,
     alpha_modes: Vec<wgpu::CompositeAlphaMode>,
 }
@@ -147,7 +149,8 @@ impl WGPUSurface {
             surface_config: Some(surface_config).into(),
             surface: Some(surface),
             textures_to_transition_for_sampling: RefCell::new(Vec::new()),
-            color_target_to_transition: Default::default(),
+            commands_to_submit: Default::default(),
+            color_targets_to_transition: Default::default(),
             backend,
             alpha_modes: swapchain_capabilities.alpha_modes,
         })
@@ -167,7 +170,8 @@ impl WGPUSurface {
             surface_config: None.into(),
             surface: None,
             textures_to_transition_for_sampling: RefCell::new(Vec::new()),
-            color_target_to_transition: Default::default(),
+            commands_to_submit: Default::default(),
+            color_targets_to_transition: Default::default(),
             backend,
             alpha_modes: vec![],
         }
@@ -177,8 +181,8 @@ impl WGPUSurface {
         (self.wgpu.device.clone(), self.wgpu.queue.clone())
     }
 
-    /// Clears `texture` to transparent through wgpu, which leaves it a color target that Skia
-    /// can draw into with [`Backend::make_surface`].
+    /// Has [`Self::flush_and_submit`] clear `texture` to transparent through wgpu, which leaves
+    /// it a color target that Skia can draw into with [`Backend::make_surface`].
     /// wgpu doesn't see what Skia draws, and would otherwise zero the texture on its first use.
     pub(crate) fn clear_color_target(&self, texture: &wgpu::Texture) {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -199,7 +203,12 @@ impl WGPUSurface {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        self.wgpu.queue.submit(Some(encoder.finish()));
+        self.submit_before_skia(encoder.finish());
+    }
+
+    /// Has [`Self::flush_and_submit`] submit `commands` ahead of Skia's work.
+    pub(crate) fn submit_before_skia(&self, commands: wgpu::CommandBuffer) {
+        self.commands_to_submit.borrow_mut().push(commands);
     }
 
     /// Has [`Self::flush_and_submit`] make `texture` ready for sampling, ahead of Skia drawing
@@ -213,7 +222,7 @@ impl WGPUSurface {
     /// The application may have left it in another layout, such as by sampling it.
     /// Going through wgpu keeps wgpu's record of the layout true, see `release_vulkan_surface`.
     pub(crate) fn transition_to_color_target(&self, texture: &wgpu::Texture) {
-        *self.color_target_to_transition.borrow_mut() = Some(texture.clone());
+        self.color_targets_to_transition.borrow_mut().push(texture.clone());
     }
 
     /// Fails if Skia can't draw into all of `texture`:
@@ -242,16 +251,18 @@ impl WGPUSurface {
         Ok(())
     }
 
-    /// Transitions any imported wgpu textures to sampling state,
-    /// and the texture given to [`Self::transition_to_color_target`] to a color target.
+    /// Submits the commands given to [`Self::submit_before_skia`].
+    /// Then transitions any imported wgpu textures to sampling state,
+    /// and the textures given to [`Self::transition_to_color_target`] to color targets.
     /// Then submits Skia's GPU work, which the frame's rendering only recorded.
     pub(crate) fn flush_and_submit(
         &self,
         gr_context: &mut skia_safe::gpu::DirectContext,
     ) -> Result<(), PlatformError> {
+        let mut commands = self.commands_to_submit.take();
         let textures_to_transition = self.textures_to_transition_for_sampling.take();
-        let color_target = self.color_target_to_transition.take();
-        if !textures_to_transition.is_empty() || color_target.is_some() {
+        let color_targets = self.color_targets_to_transition.take();
+        if !textures_to_transition.is_empty() || !color_targets.is_empty() {
             let mut encoder =
                 self.wgpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("Skia texture transition encoder"),
@@ -262,7 +273,7 @@ impl WGPUSurface {
                     .iter()
                     .map(|texture| (texture, wgpu::TextureUses::RESOURCE))
                     .chain(
-                        color_target
+                        color_targets
                             .iter()
                             .map(|texture| (texture, wgpu::TextureUses::COLOR_TARGET)),
                     )
@@ -272,7 +283,10 @@ impl WGPUSurface {
                         state,
                     }),
             );
-            self.wgpu.queue.submit(Some(encoder.finish()));
+            commands.push(encoder.finish());
+        }
+        if !commands.is_empty() {
+            self.wgpu.queue.submit(commands);
         }
 
         if gr_context.submit(None) {

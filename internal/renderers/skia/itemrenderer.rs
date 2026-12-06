@@ -31,11 +31,13 @@ pub type SkiaBoxShadowCache = BoxShadowCache<skia_safe::Image>;
 pub(crate) type ShaderEffectCache =
     i_slint_core::graphics::wgpu_31::shader_effect::ShaderEffectCache<ShaderEffectImage>;
 
-/// A wgpu texture, and the Skia image of it when Skia draws it.
+/// A wgpu texture, and the Skia image of it when Skia draws it, or the Skia surface of it when
+/// Skia draws into it.
 #[cfg(feature = "wgpu-31")]
 #[derive(Clone)]
 pub struct ShaderEffectImage {
     image: Option<skia_safe::Image>,
+    surface: Option<skia_safe::Surface>,
     texture: wgpu_31::Texture,
 }
 
@@ -1296,45 +1298,71 @@ impl<'a> i_slint_core::graphics::wgpu_31::shader_effect::ShaderEffectRenderer<'a
     fn render_to_image(
         &mut self,
         physical_size: PhysicalSize,
+        previous: Option<Self::Image>,
         render: &mut dyn FnMut(&mut dyn ItemRenderer),
     ) -> Option<Self::Image> {
         let surface = self.wgpu_surface()?;
         let size = physical_size.try_cast::<u32>()?;
-        let (device, _) = surface.device_and_queue();
-        let texture = device.create_texture(&wgpu_31::TextureDescriptor {
-            label: Some("Slint ShaderEffect source"),
-            size: wgpu_31::Extent3d {
-                width: size.width,
-                height: size.height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu_31::TextureDimension::D2,
-            format: wgpu_31::TextureFormat::Rgba8Unorm,
-            usage: wgpu_31::TextureUsages::RENDER_ATTACHMENT
-                | wgpu_31::TextureUsages::TEXTURE_BINDING
-                | wgpu_31::TextureUsages::COPY_SRC
-                | wgpu_31::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
+        let size =
+            wgpu_31::Extent3d { width: size.width, height: size.height, depth_or_array_layers: 1 };
+        let previous = previous.and_then(|previous| {
+            (previous.texture.size() == size).then_some((previous.texture, previous.surface?))
         });
-        surface.clear_color_target(&texture);
-
         let mut gr_context = self.canvas.direct_context()?;
-        let mut skia_surface = surface.backend.make_surface(&mut gr_context, &texture)?;
+        let (texture, mut skia_surface) = match previous {
+            Some((texture, mut skia_surface)) => {
+                surface.transition_to_color_target(&texture);
+                let canvas = skia_surface.canvas();
+                canvas.restore_to_count(1);
+                canvas.reset_matrix();
+                canvas.clear(skia_safe::Color::TRANSPARENT);
+                (texture, skia_surface)
+            }
+            None => {
+                let (device, _) = surface.device_and_queue();
+                let texture = device.create_texture(&wgpu_31::TextureDescriptor {
+                    label: Some("Slint ShaderEffect source"),
+                    size,
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu_31::TextureDimension::D2,
+                    format: wgpu_31::TextureFormat::Rgba8Unorm,
+                    usage: wgpu_31::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu_31::TextureUsages::TEXTURE_BINDING
+                        | wgpu_31::TextureUsages::COPY_SRC
+                        | wgpu_31::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                });
+                surface.clear_color_target(&texture);
+                let skia_surface = surface.backend.make_surface(&mut gr_context, &texture)?;
+                (texture, skia_surface)
+            }
+        };
         {
             let mut sub_renderer = self.sub_renderer(skia_surface.canvas());
             render(&mut sub_renderer);
         }
         surface.backend.release_surface(&mut gr_context, &mut skia_surface).ok()?;
-        Some(ShaderEffectImage { image: None, texture })
+        Some(ShaderEffectImage { image: None, surface: Some(skia_surface), texture })
     }
 
     fn image_to_wgpu_texture(&mut self, image: &Self::Image) -> Option<wgpu_31::Texture> {
-        let mut gr_context = self.canvas.direct_context()?;
-        self.wgpu_surface()?.flush_and_submit(&mut gr_context).ok()?;
         Some(image.texture.clone())
+    }
+
+    fn finish_images(&mut self) {
+        if let (Some(surface), Some(mut gr_context)) =
+            (self.wgpu_surface(), self.canvas.direct_context())
+        {
+            surface.flush_and_submit(&mut gr_context).ok();
+        }
+    }
+
+    fn submit_commands(&mut self, commands: wgpu_31::CommandBuffer) {
+        if let Some(surface) = self.wgpu_surface() {
+            surface.submit_before_skia(commands);
+        }
     }
 
     fn wgpu_texture_to_image(&mut self, texture: wgpu_31::Texture) -> Option<Self::Image> {
@@ -1343,7 +1371,7 @@ impl<'a> i_slint_core::graphics::wgpu_31::shader_effect::ShaderEffectRenderer<'a
             texture.clone(),
             skia_safe::AlphaType::Premul,
         )?;
-        Some(ShaderEffectImage { image: Some(image), texture })
+        Some(ShaderEffectImage { image: Some(image), surface: None, texture })
     }
 
     fn draw_shader_effect_image(&mut self, image: &Self::Image, rect: LogicalRect) {

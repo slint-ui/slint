@@ -301,6 +301,9 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
                         queue,
                         flush: &flush,
                     });
+                    i_slint_core::graphics::wgpu_31::shader_effect::prepare_shader_effects(
+                        &mut item_renderer,
+                    );
                 }
 
                 if let Some(window_item_rc) = window_inner.window_item_rc() {
