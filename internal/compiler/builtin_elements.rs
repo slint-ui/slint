@@ -2675,6 +2675,10 @@ fn build(l: &mut Loader) {
         /// When `false`, the effect keeps the texture from the first time it rendered them.
         /// \default true
         in property <bool> live: true;
+        /// The resolution of the texture, relative to the window's.
+        /// Values below `1` make a blur or a glow cheaper; values above `1` let a magnifier show more detail.
+        /// \default 1
+        in property <float> texture-scale: 1;
     } }
 
     element! {
