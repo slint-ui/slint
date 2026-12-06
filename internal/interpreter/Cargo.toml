@@ -129,7 +129,7 @@ renderer-femtovg-wgpu = ["i-slint-backend-selector/renderer-femtovg-wgpu", "std"
 
 ## Make the winit backend capable of rendering using [Skia](https://skia.org/).
 ## Must be used in combination with `backend-winit`, `backend-winit-x11`, or `backend-winit-wayland`.
-renderer-skia = ["i-slint-backend-selector/renderer-skia", "std"]
+renderer-skia = ["i-slint-backend-selector/renderer-skia", "std", "i-slint-compiler/shader-effects"]
 
 ## Same as `renderer-skia`, but Skia will always use OpenGL.
 ## Note: This is not supported on iOS. Use `renderer-skia` on iOS to enable Metal based rendering.
