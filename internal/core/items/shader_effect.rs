@@ -188,6 +188,7 @@ impl ItemConsts for ShaderEffect {
 pub struct ShaderEffectSource {
     pub render_in_place: Property<bool>,
     pub live: Property<bool>,
+    pub texture_scale: Property<f32>,
     pub cached_rendering_data: CachedRenderingData,
 }
 

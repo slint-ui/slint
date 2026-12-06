@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // A `ShaderEffect` compiles with each generator, its `extend-*` sides default to `extend`,
-// its shader can come from a global, and binding a texture keeps the element's own `init` handler.
+// its shader can come from a global, binding a texture keeps the element's own `init` handler,
+// and a `ShaderEffectSource` has a `texture-scale`.
 
 global Shaders {
     out property <shader> ripple: @shader-url("shader_effect.wgsl");
@@ -36,15 +37,16 @@ export component TestCase inherits Window {
         }
     }
 
-    ShaderEffectSource {
+    frozen := ShaderEffectSource {
         render-in-place: false;
         live: false;
+        texture-scale: 0.5;
         Rectangle {
             background: red;
         }
     }
 
-    out property <bool> test: initialized && ripple.extend-left == 4px && ripple.extend-top == 2px && ripple.extend-bottom == 4px;
+    out property <bool> test: initialized && ripple.extend-left == 4px && ripple.extend-top == 2px && ripple.extend-bottom == 4px && frozen.texture-scale == 0.5;
 }
 
 /*
