@@ -17,6 +17,7 @@ use i_slint_compiler::source_path::SourcePath;
 use i_slint_compiler::{EmbedResourcesKind, diagnostics};
 use i_slint_core::DataTransfer;
 use i_slint_core::component_factory::FactoryContext;
+use i_slint_core::items::ColorScheme;
 use i_slint_core::lengths::{
     LogicalPoint, LogicalRect, LogicalSize as CoreLogicalSize, LogicalVector,
 };
@@ -335,6 +336,8 @@ pub struct PreviewState {
     resources: HashSet<Url>,
     dependencies: HashSet<Url>,
     pub config: PreviewConfig,
+    preview_color_scheme: ColorScheme,
+    resolved_style: String,
     /// The most recent settings synced with the editor, used to suppress
     /// redundant updates when the UI re-reports settings we just applied.
     settings: VisualEditorSettings,
@@ -354,6 +357,18 @@ pub struct PreviewState {
 }
 
 impl PreviewState {
+    fn set_configured_style(&mut self, style: Option<String>) {
+        if self.config.overrides.style != style {
+            self.config.overrides.style = style;
+            self.forget_color_scheme();
+        }
+    }
+
+    fn forget_color_scheme(&mut self) {
+        self.preview_color_scheme = ColorScheme::Unknown;
+        self.resolved_style.clear();
+    }
+
     fn component_instance(&self) -> Option<ComponentInstance> {
         self.handle.borrow().as_ref().map(|ci| ci.clone_strong())
     }
@@ -526,6 +541,7 @@ fn reset_project_state(root: Option<Url>) {
         state.loading_state = PreviewFutureState::Pending;
         state.current_previewed_component = None;
         state.config = PreviewConfig::default();
+        state.forget_color_scheme();
         state.current_project_root = root;
         state.project_generation = state.project_generation.wrapping_add(1);
         (state.api.upgrade(), state.editor_ui.as_ref().map(|editor_ui| editor_ui.clone_strong()))
@@ -2108,13 +2124,56 @@ fn change_style() {
     // style so the next build uses it.
     let style = get_current_style();
     let Some(current) = PREVIEW_STATE.with_borrow_mut(|preview_state| {
-        preview_state.config.overrides.style = Some(style);
+        preview_state.set_configured_style(Some(style));
         preview_state.current_component()
     }) else {
         return;
     };
 
     load_preview(current, LoadBehavior::Reload);
+}
+
+fn set_preview_color_scheme(scheme: ColorScheme) {
+    let Some(current) = PREVIEW_STATE.with_borrow_mut(|preview_state| {
+        preview_state.preview_color_scheme = scheme;
+        if let Some(api) = preview_state.api.upgrade() {
+            api.set_preview_color_scheme(scheme);
+        }
+        preview_state.current_component()
+    }) else {
+        return;
+    };
+
+    load_preview(current, LoadBehavior::Reload);
+}
+
+fn split_style_color_scheme(style: &str) -> (&str, ColorScheme) {
+    if let Some(base) = style.strip_suffix("-dark") {
+        (base, ColorScheme::Dark)
+    } else if let Some(base) = style.strip_suffix("-light") {
+        (base, ColorScheme::Light)
+    } else {
+        (style, ColorScheme::Unknown)
+    }
+}
+
+fn style_with_color_scheme(
+    configured_style: &str,
+    resolved_style: &str,
+    scheme: ColorScheme,
+) -> Option<String> {
+    let suffix = match scheme {
+        ColorScheme::Dark => "dark",
+        ColorScheme::Light => "light",
+        _ => return None,
+    };
+    let style = match configured_style {
+        "" | "native" => resolved_style,
+        style => style,
+    };
+    let (base, _) = split_style_color_scheme(style);
+    let style = format!("{base}-{suffix}");
+    i_slint_compiler::fileaccess::styles().contains(&style.as_str()).then_some(style)
 }
 
 fn start_parsing() {
@@ -2217,6 +2276,7 @@ fn previewed_component_changed() {
 fn config_changed(config: PreviewConfig) {
     let Some((current, config)) = PREVIEW_STATE.with_borrow_mut(move |preview_state| {
         (preview_state.config != config).then(|| {
+            preview_state.set_configured_style(config.overrides.style.clone());
             preview_state.config = config.clone();
 
             (preview_state.current_component(), preview_state.config.clone())
@@ -2318,7 +2378,16 @@ async fn reload_timer_function(project_generation: u64) {
         };
         // An empty style lets the compiler apply its own default (and SLINT_STYLE);
         // the ComboBox is updated to the resolved style once the build finishes.
-        let style = config.overrides.style.clone().unwrap_or_default();
+        let configured_style = config.overrides.style.clone().unwrap_or_default();
+        let style = PREVIEW_STATE
+            .with_borrow(|preview_state| {
+                style_with_color_scheme(
+                    &configured_style,
+                    &preview_state.resolved_style,
+                    preview_state.preview_color_scheme,
+                )
+            })
+            .unwrap_or(configured_style);
 
         match reload_preview_impl(preview_component, behavior, style, config, project_generation)
             .await
@@ -2657,6 +2726,7 @@ async fn reload_preview_impl(
     // SLINT_STYLE, and "native") in the ComboBox.
     if let Some(compiled) = &compiled {
         set_current_style(compiled.raw_type_loader.resolved_style.clone());
+        set_resolved_style(compiled.raw_type_loader.resolved_style.clone());
     }
 
     tracing::debug!(
@@ -3051,6 +3121,15 @@ fn set_current_style(style: String) {
     });
 }
 
+fn set_resolved_style(style: String) {
+    PREVIEW_STATE.with_borrow_mut(move |preview_state| {
+        if let Some(api) = preview_state.api.upgrade() {
+            api.set_preview_color_scheme(split_style_color_scheme(&style).1);
+        }
+        preview_state.resolved_style = style;
+    });
+}
+
 pub fn get_current_style() -> String {
     PREVIEW_STATE.with_borrow(|preview_state| -> String {
         if let Some(api) = preview_state.api.upgrade() {
@@ -3245,6 +3324,42 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn test_style_change_forgets_color_scheme() {
+        let mut state = PreviewState::default();
+        state.config.overrides.style = Some("material".into());
+        state.preview_color_scheme = ColorScheme::Dark;
+        state.resolved_style = "material-dark".into();
+
+        state.set_configured_style(Some("material".into()));
+        assert_eq!(state.preview_color_scheme, ColorScheme::Dark);
+        assert_eq!(state.resolved_style, "material-dark");
+
+        state.set_configured_style(None);
+        assert_eq!(state.config.overrides.style, None);
+        assert_eq!(state.preview_color_scheme, ColorScheme::Unknown);
+        assert_eq!(state.resolved_style, "");
+    }
+
+    #[test]
+    fn test_style_with_color_scheme() {
+        for (configured, resolved, scheme, expected) in [
+            ("material", "material", ColorScheme::Dark, Some("material-dark")),
+            ("fluent-dark", "fluent-dark", ColorScheme::Light, Some("fluent-light")),
+            ("", "cupertino", ColorScheme::Dark, Some("cupertino-dark")),
+            ("native", "cosmic-light", ColorScheme::Dark, Some("cosmic-dark")),
+            ("material", "fluent", ColorScheme::Light, Some("material-light")),
+            ("fluent", "fluent", ColorScheme::Unknown, None),
+            ("qt", "qt", ColorScheme::Dark, None),
+        ] {
+            assert_eq!(
+                style_with_color_scheme(configured, resolved, scheme).as_deref(),
+                expected,
+                "{configured} / {resolved} / {scheme:?}"
+            );
+        }
+    }
 
     #[test]
     fn test_normalize_element_id() {
