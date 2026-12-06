@@ -17,6 +17,9 @@ export component DebuggerUi inherits Window {
     in property <bool> can-start;
     in property <bool> busy;
     callback perform-native-window-zoom() -> bool;
+    /// Scrolls the element tree to show `row`.
+    callback scroll-to-row(row: int);
+    scroll-to-row(row) => { inspector.scroll-to-row(row); }
 
     preferred-width: Style.shell.width;
     preferred-height: Style.shell.height;
@@ -53,7 +56,7 @@ export component DebuggerUi inherits Window {
             }
         }
 
-        Inspector {
+        inspector := Inspector {
             vertical-stretch: 1;
         }
     }

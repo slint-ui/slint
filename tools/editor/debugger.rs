@@ -83,6 +83,13 @@ impl DebuggerWindow {
                     }
                 });
                 let inspector = Rc::downgrade(&self.inspector);
+                ui.global::<DebuggerApi>().on_inspect_toggled(move || {
+                    let Some(inspector) = inspector.upgrade() else { return };
+                    if let Some(inspector) = inspector.borrow_mut().as_mut() {
+                        inspector.inspect_toggled();
+                    }
+                });
+                let inspector = Rc::downgrade(&self.inspector);
                 ui.global::<DebuggerApi>().on_element_hovered(move |row| {
                     let Some(inspector) = inspector.upgrade() else { return };
                     if let Some(inspector) = inspector.borrow_mut().as_mut() {
@@ -201,6 +208,37 @@ mod tests {
 
         editor_ui.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
         assert!(!debugger_ui.upgrade().unwrap().window().is_visible());
+    }
+
+    #[test]
+    fn scrolling_to_a_row_shows_it() {
+        use crate::preview::ui::DebuggerElementRow;
+
+        i_slint_backend_testing::init_no_event_loop();
+        let (sender, _receiver) = crossbeam_channel::unbounded();
+        let ui = create(&sender).unwrap();
+        ui.window().set_size(slint::LogicalSize::new(800., 600.));
+        ui.show().unwrap();
+        let rows: Vec<_> = (0..100)
+            .map(|row| DebuggerElementRow {
+                type_name: "Row".into(),
+                id: row.to_string().into(),
+                ..Default::default()
+            })
+            .collect();
+        ui.global::<DebuggerApi>().set_elements(Rc::new(slint::VecModel::from(rows)).into());
+        let row_visible = |label: &str| {
+            i_slint_backend_testing::ElementHandle::find_by_accessible_label(&ui, label)
+                .next()
+                .is_some_and(|row| {
+                    let y = row.absolute_position().y;
+                    y >= 0. && y + row.size().height <= 600.
+                })
+        };
+        assert!(!row_visible("Row 90"));
+
+        ui.invoke_scroll_to_row(90);
+        assert!(row_visible("Row 90"));
     }
 
     #[test]
