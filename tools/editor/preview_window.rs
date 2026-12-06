@@ -85,6 +85,8 @@ pub fn run(placement: Option<Placement>) -> i_slint_editor_preview::Result<()> {
             selector.with_winit_event_loop_builder(builder)
         };
         selector.select()?;
+        // Wayland compositors look up the window icon through the desktop file named after the app id.
+        slint::set_xdg_app_id("dev.slint.VisualEditor")?;
     }
     i_slint_editor_preview::child_process::run_with_window_setup(async move |window| {
         if headless {
