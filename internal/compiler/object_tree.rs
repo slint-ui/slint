@@ -2647,10 +2647,24 @@ impl Element {
                                         format!("Use {replacement} instead of {unresolved_name}"),
                                         [Suggestion::replace(&name_token, replacement)],
                                     )),
-                                    None => crate::lookup::did_you_mean_help(
-                                        &name_token,
-                                        self.did_you_mean_property(&unresolved_name),
-                                    ),
+                                    None => self
+                                        .builtin_type()
+                                        .filter(|b| b.name == "ShaderEffect")
+                                        .and_then(|_| bound_element(&b))
+                                        .map(|id| Help::new(
+                                            format!("To pass the element '{id}' to the shader, declare an 'image' property bound to '@element-image({id})'"),
+                                            [Suggestion {
+                                                span: {
+                                                    let (start, end) = (name_token.span(), b.span());
+                                                    crate::diagnostics::Span::new(start.offset, end.offset + end.length - start.offset)
+                                                },
+                                                replacement: format!("in property <image> {unresolved_name}: @element-image({id});"),
+                                            }],
+                                        ))
+                                        .or_else(|| crate::lookup::did_you_mean_help(
+                                            &name_token,
+                                            self.did_you_mean_property(&unresolved_name),
+                                        )),
                                 };
                                 let msg = if self.base_type.to_smolstr() == "Empty" {
                                     format!("Unknown property {unresolved_name}")
@@ -3235,6 +3249,20 @@ impl Element {
         );
         infos
     }
+}
+
+/// The id that `binding` names, such as `photo` in `source: photo;` or
+/// `source: @element-image(photo);`.
+fn bound_element(binding: &SyntaxNode) -> Option<SmolStr> {
+    let mut expression = syntax_nodes::BindingExpression::new(binding.clone())?.Expression()?;
+    if let Some(element_image) = expression.AtElementImage() {
+        expression = element_image.Expression();
+    }
+    let name = expression.QualifiedName()?;
+    let mut identifiers =
+        name.children_with_tokens().filter(|t| t.kind() == SyntaxKind::Identifier);
+    let id = identifiers.next()?.into_token()?;
+    identifiers.next().is_none().then(|| SmolStr::new(id.text()))
 }
 
 /// For FlexboxLayout, suggest Slint property names for CSS properties.

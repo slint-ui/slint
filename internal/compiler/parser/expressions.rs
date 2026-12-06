@@ -265,6 +265,7 @@ fn parse_closure(p: &mut impl Parser) {
 #[cfg_attr(test, parser_test)]
 /// ```test
 /// @image-url("/foo/bar.png")
+/// @element-image(photo)
 /// @linear-gradient(0deg, blue, red)
 /// @conic-gradient(blue 0deg, red 180deg)
 /// @tr("foo", bar)
@@ -274,6 +275,12 @@ fn parse_at_keyword(p: &mut impl Parser) {
     match p.nth(1).as_str() {
         "image-url" | "image_url" => {
             parse_image_url(p);
+        }
+        "shader-url" | "shader_url" => {
+            parse_shader_url(p);
+        }
+        "element-image" | "element_image" => {
+            parse_element_image(p);
         }
         "linear-gradient" | "linear_gradient" => {
             parse_gradient(p);
@@ -752,6 +759,55 @@ fn consume_path_plain_string_literal(p: &mut impl Parser, function_name: &str) -
         return false;
     }
     p.expect(SyntaxKind::StringLiteral)
+}
+
+#[cfg_attr(test, parser_test)]
+/// ```test,AtShaderUrl
+/// @shader-url("effect.wgsl")
+/// @shader-url("effect.wgsl",)
+/// ```
+fn parse_shader_url(p: &mut impl Parser) {
+    let mut p = p.start_node(SyntaxKind::AtShaderUrl);
+    p.consume(); // "@"
+    p.consume(); // "shader-url"
+    if !(p.expect(SyntaxKind::LParent)) {
+        return;
+    }
+    let peek = p.peek();
+    if peek.kind() != SyntaxKind::StringLiteral
+        || !peek.as_str().starts_with('"')
+        || !peek.as_str().ends_with('"')
+    {
+        p.error("@shader-url must contain a plain path as a string literal, without any '\\{}' expressions");
+        p.until(SyntaxKind::RParent);
+        return;
+    }
+    p.expect(SyntaxKind::StringLiteral);
+    p.test(SyntaxKind::Comma);
+    if !p.test(SyntaxKind::RParent) {
+        p.error("Expected ')'");
+        p.until(SyntaxKind::RParent);
+    }
+}
+
+#[cfg_attr(test, parser_test)]
+/// ```test,AtElementImage
+/// @element-image(photo)
+/// @element-image(photo,)
+/// ```
+fn parse_element_image(p: &mut impl Parser) {
+    let mut p = p.start_node(SyntaxKind::AtElementImage);
+    p.consume(); // "@"
+    p.consume(); // "element-image"
+    if !(p.expect(SyntaxKind::LParent)) {
+        return;
+    }
+    parse_expression(&mut *p);
+    p.test(SyntaxKind::Comma);
+    if !p.test(SyntaxKind::RParent) {
+        p.error("Expected ')'");
+        p.until(SyntaxKind::RParent);
+    }
 }
 
 #[cfg_attr(test, parser_test)]

@@ -73,7 +73,7 @@ pub(crate) fn check_and_coerce(value: &mut Value, ty: &Type) -> bool {
         | Type::ElementReference
         | Type::Closure => false,
         Type::Float32 | Type::Int32 => matches!(value, Value::Number(_)),
-        Type::String => matches!(value, Value::String(_)),
+        Type::String | Type::Shader => matches!(value, Value::String(_)),
         Type::Color | Type::Brush => matches!(value, Value::Brush(_)),
         Type::UnitProduct(_)
         | Type::Duration

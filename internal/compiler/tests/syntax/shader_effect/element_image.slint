@@ -1,0 +1,37 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+component Ripple inherits ShaderEffect {
+    in property <image> source;
+    in property <duration> time;
+    in property <length> amplitude: 4px;
+    in property <color> tint: red;
+    in property <bool> on: true;
+    in property <{x: length, y: length}> center;
+    in property <percent> fraction: 50%;
+    fragment-shader: @shader-url("valid.wgsl");
+}
+
+export component Test inherits Window {
+    property <image> misplaced: @element-image(hello);
+//                              >                   <error{'@element-image' can only be the value of an 'image' property of a 'ShaderEffect' for now}
+    property <length> wrong-type: @element-image(hello);
+//                                >                    <error{Cannot convert image to length}
+
+    Image {
+        source: @element-image(hello);
+//              >                   <error{'@element-image' can only be the value of an 'image' property of a 'ShaderEffect' for now}
+    }
+
+    Ripple {
+        source: @element-image(hello);
+        in property <image> mask: @element-image(root);
+    }
+
+    Ripple {
+        in property <image> mask: @element-image(42px);
+//                                               >  <error{'@element-image' takes the id of an element, such as '@element-image(photo)'}
+    }
+
+    hello := Text { text: "Hello"; }
+}
