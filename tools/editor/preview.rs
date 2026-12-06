@@ -2797,6 +2797,42 @@ pub fn set_remote_connection_state(
     });
 }
 
+fn bring_to_front(window: &slint::Window) -> Result<(), PlatformError> {
+    let window_inner = i_slint_core::window::WindowInner::from_pub(window);
+    if let Some(window_adapter_internal) =
+        window_inner.window_adapter().internal(i_slint_core::InternalToken)
+    {
+        window_adapter_internal.bring_to_front()?;
+    }
+    Ok(())
+}
+
+/// Selects the element at `position` in `url` and brings the editor to the front.
+/// Does nothing when the preview doesn't include `url`.
+#[cfg(feature = "debugger")]
+pub fn show_source_position(url: Url, position: lsp_types::Position) {
+    if !PREVIEW_STATE.with_borrow(|state| state.dependencies.contains(&url)) {
+        return;
+    }
+    let Some(element) =
+        document_cache().and_then(|cache| cache.element_at_position(&url, &position))
+    else {
+        return;
+    };
+    element_selection::select_element_at_source_code_position(
+        element.location(),
+        None,
+        SelectionNotification::Never,
+    );
+    let editor_ui =
+        PREVIEW_STATE.with_borrow(|state| state.editor_ui.as_ref().map(|ui| ui.clone_strong()));
+    if let Some(editor_ui) = editor_ui
+        && let Err(err) = editor_ui.show().and_then(|_| bring_to_front(editor_ui.window()))
+    {
+        tracing::warn!("Failed to bring the editor to the front: {err}");
+    }
+}
+
 pub fn highlight(url: Option<Url>, offset: TextSize) {
     let Some(path) = url.as_ref().map(SourcePath::from_url) else {
         element_selection::unselect_element(SelectionNotification::Never);
@@ -3121,12 +3157,7 @@ fn update_preview_area(
 
     editor_ui.show().and_then(|_| {
         if matches!(behavior, LoadBehavior::BringWindowToFront) {
-            let window_inner = i_slint_core::window::WindowInner::from_pub(editor_ui.window());
-            if let Some(window_adapter_internal) =
-                window_inner.window_adapter().internal(i_slint_core::InternalToken)
-            {
-                window_adapter_internal.bring_to_front()?;
-            }
+            bring_to_front(editor_ui.window())?;
         }
 
         Ok(())
@@ -4097,6 +4128,57 @@ mod tests {
             element_selection::reselect_element();
             element_selection::unselect_element(SelectionNotification::Now);
             assert!(messages.borrow().is_empty());
+        }
+    }
+
+    #[cfg(feature = "debugger")]
+    mod debugger {
+        use super::*;
+
+        const SOURCE_POSITION_TEST: &str = "export component Main inherits Window {
+    width: 200px;
+    height: 100px;
+    Text {
+        text: \"inside\";
+    }
+}
+";
+
+        /// The position of `text: "inside"` in [`SOURCE_POSITION_TEST`].
+        const INSIDE_TEXT: lsp_types::Position = lsp_types::Position { line: 4, character: 8 };
+
+        fn selected_offset(url: &Url) -> Option<u32> {
+            selected_element()
+                .filter(|selection| selection.location.path == SourcePath::from_url(url))
+                .map(|selection| selection.location.offset.into())
+        }
+
+        fn text_offset() -> Option<u32> {
+            SOURCE_POSITION_TEST.find("Text {").map(|offset| offset as u32)
+        }
+
+        #[test]
+        fn a_source_position_in_the_preview_selects_its_element() {
+            let editor = availability_test_editor();
+            apply_availability_test_source(&editor, SOURCE_POSITION_TEST, true);
+            let url = i_slint_editor_preview::test::main_test_file_name().to_url().unwrap();
+
+            show_source_position(url.clone(), INSIDE_TEXT);
+
+            assert_eq!(selected_offset(&url), text_offset());
+            reset_preview_state(Default::default());
+        }
+
+        #[test]
+        fn a_source_position_outside_the_preview_selects_nothing() {
+            let editor = availability_test_editor();
+            apply_availability_test_source(&editor, SOURCE_POSITION_TEST, true);
+            let other = Url::from_file_path(std::env::temp_dir().join("outside.slint")).unwrap();
+
+            show_source_position(other, INSIDE_TEXT);
+
+            assert_eq!(selected_element(), None);
+            reset_preview_state(Default::default());
         }
     }
 
