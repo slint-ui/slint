@@ -116,7 +116,12 @@ For diagnostics emitted by the Slint compiler:
 
 Use [the commit template](../../scripts/commit-template.txt) for commit messages,
 also with `git commit -m`, which skips it.
-Structure a pull request description the same way, since a squash merge turns it into the commit message.
+
+## Pull Request Descriptions
+
+When an agent creates a pull request or drafts or updates its description,
+use the [PR description skill](../../.agents/skills/pr-description/SKILL.md)
+to summarize decisions and alternatives from the development session.
 
 ## ChangeLog
 
