@@ -35,6 +35,8 @@ import { ShellTitleBar } from "components/title-bar.slint";
 import {
     DebuggerUi,
     DebuggerApi,
+    DebuggerConsoleApi,
+    DebuggerConsoleRow,
     DebuggerElementRow,
     DebuggerProperty,
     DebuggerPropertiesStatus,
@@ -45,7 +47,7 @@ import { UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "components/upda
 export {
     Api, Properties, CanvasView, EditorCursors, EditorWindow, Style, ElementVisuals, FillSession, FillSessionRequest,
     FillSessionTarget, ShadowSession, ShadowGesture, ShadowValues, Hover, InlineTextEdit, InlineTextEditStart, Preview, Project, Snapping, Springboard,
-    Metrics, DebuggerUi, DebuggerApi, DebuggerElementRow, DebuggerProperty, DebuggerPropertiesStatus, DebuggerTreeStatus
+    Metrics, DebuggerUi, DebuggerApi, DebuggerConsoleApi, DebuggerConsoleRow, DebuggerElementRow, DebuggerProperty, DebuggerPropertiesStatus, DebuggerTreeStatus
 }
 
 export component EditorUi inherits Window {
