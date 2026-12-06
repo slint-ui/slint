@@ -45,6 +45,17 @@ jobs:
                   msgfmt $po/printerdemo.po -o $po/printerdemo.mo
                   done
 
+            - name: "visual editor: Run slint-tr-extractor"
+              run: find ui -name \*.slint | xargs cargo run -p slint-tr-extractor -- -d slint-editor -o slint-editor.pot
+              working-directory: tools/editor
+            - name: "visual editor: msgmerge"
+              working-directory: tools/editor
+              run: |
+                  shopt -s nullglob
+                  for po in lang/*/LC_MESSAGES
+                  do msgmerge $po/slint-editor.po slint-editor.pot -o $po/slint-editor.po
+                  done
+
             - name: "Fix license headers"
               run: cargo xtask check_license_headers --fix-it
 
@@ -59,7 +70,7 @@ jobs:
               run: |
                   git config --global user.email "noreply@slint.dev"
                   git config --global user.name "Update Translations Bot"
-                  git add examples
+                  git add examples tools/editor
                   git commit -a -m 'Update Translations: extract strings'
             - name: Result
               # Only run this if there was a diff!
