@@ -10,7 +10,7 @@ use std::ops::Range;
 use i_slint_backend_testing::systest::proto::{self, Handle};
 use slint::{Model, ModelNotify, ModelTracker, SharedString};
 
-use crate::preview::ui::DebuggerElementRow;
+use crate::preview::ui::{DebuggerElementExpansion, DebuggerElementRow};
 
 /// Identifies an element across reloads, which give every element a new handle.
 /// Each step from a window root is the element's type and qualified id,
@@ -32,6 +32,20 @@ struct Node {
     children: Option<Vec<Handle>>,
     /// Whether the fetched children are only some of them.
     truncated: bool,
+}
+
+impl Node {
+    fn expansion(&self) -> DebuggerElementExpansion {
+        if !self.has_children {
+            DebuggerElementExpansion::Leaf
+        } else if self.expanded {
+            DebuggerElementExpansion::Expanded
+        } else if self.children.is_some() {
+            DebuggerElementExpansion::Collapsed
+        } else {
+            DebuggerElementExpansion::Unfetched
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -65,15 +79,6 @@ pub struct Changed {
     pub to_fetch: Vec<Handle>,
 }
 
-/// The state of an element's children.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Expansion {
-    Leaf,
-    Unfetched,
-    Collapsed,
-    Expanded,
-}
-
 /// The element tree of the preview, as a model of its visible rows in display order.
 /// Every change reports the rows it adds, removes, or changes, so the view keeps the other rows.
 #[derive(Default)]
@@ -91,18 +96,8 @@ impl ElementTree {
         self.state.borrow().nodes.contains_key(&handle)
     }
 
-    pub fn expansion(&self, handle: Handle) -> Option<Expansion> {
-        let state = self.state.borrow();
-        let node = state.nodes.get(&handle)?;
-        Some(if !node.has_children {
-            Expansion::Leaf
-        } else if node.expanded {
-            Expansion::Expanded
-        } else if node.children.is_some() {
-            Expansion::Collapsed
-        } else {
-            Expansion::Unfetched
-        })
+    pub fn expansion(&self, handle: Handle) -> Option<DebuggerElementExpansion> {
+        Some(self.state.borrow().nodes.get(&handle)?.expansion())
     }
 
     pub fn selected(&self) -> Option<Handle> {
@@ -647,8 +642,8 @@ impl Model for ElementTree {
             type_name: node.type_name.clone(),
             id: node.id.clone(),
             depth,
-            has_children: node.has_children,
-            expanded: node.has_children && node.expanded,
+            expansion: node.expansion(),
+            truncated: node.truncated,
             selected: state.selected == Some(handle),
         })
     }
@@ -746,13 +741,14 @@ mod tests {
     }
 
     fn describe(row: &DebuggerElementRow) -> String {
-        let marker = match (row.has_children, row.expanded) {
-            (false, _) => " ",
-            (true, false) => "+",
-            (true, true) => "-",
+        let marker = match row.expansion {
+            DebuggerElementExpansion::Leaf => " ",
+            DebuggerElementExpansion::Unfetched | DebuggerElementExpansion::Collapsed => "+",
+            DebuggerElementExpansion::Expanded => "-",
         };
+        let truncated = if row.truncated { "…" } else { "" };
         let selected = if row.selected { "*" } else { "" };
-        format!("{}{marker}{}{selected}", "  ".repeat(row.depth as usize), row.id)
+        format!("{}{marker}{}{truncated}{selected}", "  ".repeat(row.depth as usize), row.id)
     }
 
     fn handle(index: u64) -> Handle {
@@ -797,7 +793,7 @@ mod tests {
         mirror.tree.set_children(Some(handle(2)), vec![], false);
         mirror.changes();
         assert_eq!(mirror.rows, ["-e1", "   e2", "   e3"]);
-        assert_eq!(mirror.tree.expansion(handle(2)), Some(Expansion::Leaf));
+        assert_eq!(mirror.tree.expansion(handle(2)), Some(DebuggerElementExpansion::Leaf));
     }
 
     #[test]
@@ -818,7 +814,18 @@ mod tests {
         mirror.tree.expand(handle(1));
         assert_eq!(mirror.changes(), [Change::Changed(0), Change::Added(1, 2)]);
         assert_eq!(mirror.rows, ["-e1", "  +e2", "   e3"]);
-        assert_eq!(mirror.tree.expansion(handle(2)), Some(Expansion::Collapsed));
+        assert_eq!(mirror.tree.expansion(handle(2)), Some(DebuggerElementExpansion::Collapsed));
+    }
+
+    #[test]
+    fn truncated_children_mark_their_parent_until_it_collapses() {
+        let mut mirror = loaded();
+        mirror.tree.set_children(Some(handle(2)), vec![child(4, false)], true);
+        mirror.changes();
+        assert_eq!(mirror.rows, ["-e1", "  -e2…", "     e4", "   e3"]);
+        mirror.tree.collapse(handle(2));
+        assert_eq!(mirror.changes(), [Change::Removed(2, 1), Change::Changed(1)]);
+        assert_eq!(mirror.rows, ["-e1", "  +e2", "   e3"]);
     }
 
     #[test]
@@ -832,7 +839,7 @@ mod tests {
         mirror.tree.expand(handle(1));
         mirror.changes();
         assert_eq!(mirror.rows, ["-e1", "  +e2", "   e3"]);
-        assert_eq!(mirror.tree.expansion(handle(2)), Some(Expansion::Unfetched));
+        assert_eq!(mirror.tree.expansion(handle(2)), Some(DebuggerElementExpansion::Unfetched));
     }
 
     #[test]
