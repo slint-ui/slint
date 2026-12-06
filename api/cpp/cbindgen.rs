@@ -509,6 +509,8 @@ fn gen_corelib(
         "Transform",
         "Opacity",
         "Layer",
+        "ShaderEffect",
+        "ShaderEffectSource",
         "ContextMenu",
         "MenuItem",
         "SystemTrayIcon",

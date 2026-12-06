@@ -417,14 +417,15 @@ pub fn resolve_expressions(
             },
         );
         visit_all_expressions(component, |expression, _| {
-            expression.visit_recursive(&mut |expression| {
-                if let Expression::ImageReference {
+            expression.visit_recursive(&mut |expression| match expression {
+                Expression::ImageReference {
                     resource_ref: ImageReference::Source { path, .. },
                     ..
-                } = expression
-                {
+                }
+                | Expression::ShaderReference { path, .. } => {
                     doc.referenced_file_resources.borrow_mut().insert(path.clone());
                 }
+                _ => {}
             });
         });
     }
@@ -712,6 +713,12 @@ impl Expression {
                     SyntaxKind::AtImageUrl => {
                         return Self::from_at_image_url_node(node.into(), ctx);
                     }
+                    SyntaxKind::AtShaderUrl => {
+                        return Self::from_at_shader_url_node(node.into(), ctx);
+                    }
+                    SyntaxKind::AtElementImage => {
+                        return Self::from_at_element_image_node(node.into(), ctx);
+                    }
                     SyntaxKind::AtGradient => {
                         #[cfg(feature = "slint-sc")]
                         ctx.diag.slint_sc_error("@gradient expressions are", &node);
@@ -864,6 +871,78 @@ impl Expression {
             }
         }
         Self::Invalid
+    }
+
+    fn from_at_element_image_node(node: syntax_nodes::AtElementImage, ctx: &mut LookupCtx) -> Self {
+        if crate::reject_experimental_feature(
+            ctx.diag,
+            ctx.type_register,
+            crate::ExperimentalFeature::ShaderEffects,
+            "@element-image",
+            &node,
+        ) {
+            return Self::Invalid;
+        }
+        let property_type = std::mem::replace(&mut ctx.property_type, Type::ElementReference);
+        let element = Self::from_expression_node(node.Expression(), ctx);
+        ctx.property_type = property_type;
+        match element {
+            element @ Expression::ElementReference(_) => Expression::ElementImage {
+                element: Box::new(element),
+                source_location: node.to_source_location(),
+            },
+            Expression::Invalid => Self::Invalid,
+            _ => {
+                ctx.diag.push_error(
+                    "'@element-image' takes the id of an element, such as '@element-image(photo)'"
+                        .into(),
+                    &node.Expression(),
+                );
+                Self::Invalid
+            }
+        }
+    }
+
+    fn from_at_shader_url_node(node: syntax_nodes::AtShaderUrl, ctx: &mut LookupCtx) -> Self {
+        if crate::reject_experimental_feature(
+            ctx.diag,
+            ctx.type_register,
+            crate::ExperimentalFeature::ShaderEffects,
+            "@shader-url",
+            &node,
+        ) {
+            return Self::Invalid;
+        }
+        let Some(s) = crate::literals::unescape_string_reporting(
+            node.child_token(SyntaxKind::StringLiteral).as_ref(),
+            ctx.diag,
+            &node,
+        ) else {
+            return Self::Invalid;
+        };
+        if !std::path::Path::new(s.as_str())
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("wgsl"))
+        {
+            ctx.diag.push_error(
+                "'@shader-url' only reads WGSL shaders. Use a file with the '.wgsl' extension"
+                    .into(),
+                &node,
+            );
+            return Self::Invalid;
+        }
+        let Some(type_loader) = ctx.type_loader else {
+            ctx.diag.push_error("@shader-url can't be used here".into(), &node);
+            return Self::Invalid;
+        };
+        if let Some(error) = type_loader.library_import_error(Some(node.source_file.path()), &s) {
+            ctx.diag.push_error(error, &node);
+            return Self::Invalid;
+        }
+        Expression::ShaderReference {
+            path: type_loader.resolve_resource_path(&node, &s),
+            source_location: node.to_source_location(),
+        }
     }
 
     fn from_at_image_url_node(node: syntax_nodes::AtImageUrl, ctx: &mut LookupCtx) -> Self {

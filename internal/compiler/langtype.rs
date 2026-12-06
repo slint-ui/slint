@@ -63,6 +63,8 @@ pub enum Type {
         Arc<Enumeration>,
     ),
     Keys,
+    /// The shader of a `ShaderEffect`, from `@shader-url` or a string literal with WGSL code.
+    Shader,
     /// `data-transfer` - a special type that handles reading a value from the system with
     /// some set of available MIME types.
     DataTransfer,
@@ -121,6 +123,7 @@ impl core::cmp::PartialEq for Type {
             }
             Type::Enumeration(lhs) => matches!(other, Type::Enumeration(rhs) if lhs == rhs),
             Type::Keys => matches!(other, Type::Keys),
+            Type::Shader => matches!(other, Type::Shader),
             Type::UnitProduct(a) => matches!(other, Type::UnitProduct(b) if a == b),
             Type::ElementReference => matches!(other, Type::ElementReference),
             Type::ArrayOfCoord => matches!(other, Type::ArrayOfCoord),
@@ -167,6 +170,7 @@ impl Display for Type {
             Type::Brush => write!(f, "brush"),
             Type::Enumeration(enumeration) => write!(f, "{}", enumeration.name),
             Type::Keys => write!(f, "keys"),
+            Type::Shader => write!(f, "shader"),
             Type::DataTransfer => write!(f, "data-transfer"),
             Type::UnitProduct(vec) => {
                 const POWERS: &[char] = &['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
@@ -224,8 +228,11 @@ impl Type {
     /// The experimental feature that must be enabled to use this type
     #[cfg(feature = "std")]
     pub fn experimental_feature(&self) -> Option<crate::ExperimentalFeature> {
-        matches!(self, Type::ComponentFactory)
-            .then_some(crate::ExperimentalFeature::ComponentContainer)
+        match self {
+            Type::ComponentFactory => Some(crate::ExperimentalFeature::ComponentContainer),
+            Type::Shader => Some(crate::ExperimentalFeature::ShaderEffects),
+            _ => None,
+        }
     }
 
     /// valid type for properties
@@ -249,6 +256,7 @@ impl Type {
                 | Self::MouseCursor
                 | Self::Enumeration(_)
                 | Self::Keys
+                | Self::Shader
                 | Self::DataTransfer
                 | Self::ElementReference
                 | Self::Struct { .. }
@@ -260,7 +268,7 @@ impl Type {
     }
 
     pub fn ok_for_public_api(&self) -> bool {
-        !matches!(self, Self::Easing)
+        !matches!(self, Self::Easing | Self::Shader)
     }
 
     /// Assume it is an enumeration, panic if it isn't
@@ -309,7 +317,8 @@ impl Type {
             | (Type::PhysicalLength, Type::Rem)
             | (Type::Percent, Type::Float32)
             | (Type::Brush, Type::Color)
-            | (Type::Color, Type::Brush) => true,
+            | (Type::Color, Type::Brush)
+            | (Type::String, Type::Shader) => true,
             (Type::Array(a), Type::Model) if a.is_property_type() => true,
             (Type::Struct(a), Type::Struct(b)) => can_convert_struct(&a.fields, &b.fields),
             (Type::UnitProduct(u), o) => match o.as_unit_product() {
@@ -356,6 +365,7 @@ impl Type {
             Type::Struct { .. } => None,
             Type::Enumeration(_) => None,
             Type::Keys => None,
+            Type::Shader => None,
             Type::DataTransfer => None,
             Type::UnitProduct(_) => None,
             Type::ElementReference => None,

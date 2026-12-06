@@ -68,6 +68,8 @@ pub use drag_n_drop::*;
 mod path;
 #[cfg(feature = "path")]
 pub use path::*;
+mod shader_effect;
+pub use shader_effect::*;
 pub mod system_tray;
 
 /// Alias for `&mut dyn ItemRenderer`. Required so cbindgen generates the ItemVTable
@@ -1094,6 +1096,14 @@ impl ItemConsts for Layer {
 
 declare_item_vtable! {
     fn slint_get_LayerVTable() -> LayerVTable for Layer
+}
+
+declare_item_vtable! {
+    fn slint_get_ShaderEffectVTable() -> ShaderEffectVTable for ShaderEffect
+}
+
+declare_item_vtable! {
+    fn slint_get_ShaderEffectSourceVTable() -> ShaderEffectSourceVTable for ShaderEffectSource
 }
 
 #[repr(C)]
