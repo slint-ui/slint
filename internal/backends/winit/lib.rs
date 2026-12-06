@@ -1372,8 +1372,8 @@ fn create_renderer(
         #[cfg(enable_skia_wgpu)]
         (Some("skia-wgpu"), maybe_graphics_api) => match maybe_graphics_api {
             None => core::cfg_select! {
-                skia_wgpu_30 => renderer::skia::WinitSkiaRenderer::new_wgpu_30_suspended(shared_data),
-                _ => renderer::skia::WinitSkiaRenderer::new_wgpu_31_suspended(shared_data),
+                skia_wgpu_31 => renderer::skia::WinitSkiaRenderer::new_wgpu_31_suspended(shared_data),
+                _ => renderer::skia::WinitSkiaRenderer::new_wgpu_30_suspended(shared_data),
             },
             #[cfg(feature = "unstable-wgpu-30")]
             Some(RequestedGraphicsAPI::WGPU30(..)) => {
