@@ -30,6 +30,7 @@ const ELEMENT_HANDLE_CAP: usize = 10_000;
 /// under the cap so the next new handle doesn't evict again.
 const ELEMENT_HANDLE_EVICTION_TARGET: usize = ELEMENT_HANDLE_CAP - ELEMENT_HANDLE_CAP / 8;
 const EVENT_LOG_CAP: usize = 1024;
+const NO_COMPONENT_MESSAGE: &str = "Window shows no component";
 
 fn bump(counter: &Cell<u64>) {
     counter.set(counter.get().saturating_add(1));
@@ -328,7 +329,7 @@ impl IntrospectionState {
         let adapter = self.window_adapter(window_index)?;
         let item_tree = WindowInner::from_pub(adapter.window())
             .try_component()
-            .ok_or_else(|| "Window shows no component".to_string())?;
+            .ok_or_else(|| NO_COMPONENT_MESSAGE.to_string())?;
         Ok(self.element_to_handle(RootWrapper(&item_tree).root_element()))
     }
 
@@ -1122,12 +1123,12 @@ pub(crate) mod dispatch {
         window: ArenaIndex,
         position: proto::LogicalPosition,
     ) -> Result<proto::ElementsAtPositionResponse, String> {
-        use super::{ElementHandle, ElementRoot, RootWrapper, WindowInner};
+        use super::{ElementHandle, ElementRoot, NO_COMPONENT_MESSAGE, RootWrapper, WindowInner};
         state.ensure_windows_instantiated();
         let adapter = state.window_adapter(window)?;
         let root = WindowInner::from_pub(adapter.window())
             .try_component()
-            .ok_or_else(|| "Window shows no component".to_string())?;
+            .ok_or_else(|| NO_COMPONENT_MESSAGE.to_string())?;
         if !RootWrapper(&root).root_element().has_debug_info() {
             return Err(crate::search_api::MISSING_DEBUG_INFO_MESSAGE.into());
         }
@@ -1691,6 +1692,39 @@ mod elements_at_position_tests {
                 opacity: 0.5;
                 clipped := Rectangle { x: 10px; y: 0; width: 30px; height: 10px; }
             }
+            shadow-parent := Rectangle {
+                x: 80px;
+                y: 40px;
+                width: 10px;
+                height: 10px;
+                shadowed := Rectangle {
+                    x: 12px;
+                    y: 0;
+                    width: 5px;
+                    height: 5px;
+                    background: green;
+                    drop-shadow-blur: 2px;
+                    drop-shadow-color: black;
+                }
+            }
+            rounded := Rectangle {
+                x: 80px;
+                y: 60px;
+                width: 20px;
+                height: 20px;
+                clip: true;
+                border-width: 2px;
+                border-radius: 10px;
+                rounded-child := Rectangle { width: 100%; height: 100%; }
+            }
+            collapsed := Rectangle {
+                x: 80px;
+                y: 85px;
+                width: 10px;
+                height: 10px;
+                transform-scale: 0;
+                Rectangle { }
+            }
             transparent := Rectangle { x: 50px; y: 80px; width: 10px; height: 10px; opacity: 0; }
             invisible := Rectangle {
                 x: 70px;
@@ -1788,9 +1822,32 @@ mod elements_at_position_tests {
     }
 
     #[test]
-    fn reports_synthesized_items_as_their_element() {
+    fn misses_the_rounded_corners_and_border_of_a_clip() {
         let (_app, state, window) = app_with_state();
-        assert_eq!(ids_at(&state, window, 5., 95.), ["App::clipper", "App::root"]);
+        assert_eq!(
+            ids_at(&state, window, 90., 70.),
+            ["App::rounded-child", "App::rounded", "App::root"]
+        );
+        // Inside the border, outside the corner's arc, and just inside the arc.
+        assert_eq!(ids_at(&state, window, 81., 70.), ["App::rounded", "App::root"]);
+        assert_eq!(ids_at(&state, window, 83., 63.), ["App::rounded", "App::root"]);
+        assert_eq!(
+            ids_at(&state, window, 85., 65.),
+            ["App::rounded-child", "App::rounded", "App::root"]
+        );
+    }
+
+    #[test]
+    fn misses_the_parent_outside_its_rectangle() {
+        let (_app, state, window) = app_with_state();
+        // The drop shadow of `shadowed` is an item of `shadow-parent`, outside its rectangle.
+        assert_eq!(ids_at(&state, window, 94., 42.), ["App::shadowed", "App::root"]);
+    }
+
+    #[test]
+    fn misses_the_children_of_a_zero_scale() {
+        let (_app, state, window) = app_with_state();
+        assert_eq!(ids_at(&state, window, 85., 90.), ["App::root"]);
     }
 
     #[test]
@@ -1824,7 +1881,7 @@ mod elements_at_position_tests {
                 parents.push(Some(handle));
             }
         }
-        for (x, y) in [(10., 10.), (30., 30.), (80., 20.), (15., 85.), (5., 95.)] {
+        for (x, y) in [(10., 10.), (30., 30.), (80., 20.), (15., 85.), (90., 70.), (94., 42.)] {
             for element in elements_at(&state, window, x, y).elements {
                 let handle = handle_to_index(element.handle.unwrap()).unwrap();
                 assert!(tree.contains(&handle), "{handle:?} at ({x}, {y}) isn't in the tree");

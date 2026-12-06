@@ -304,9 +304,10 @@ message RequestUnsubscribe {
     uint64 subscription_id = 1;
 }
 
-// Returns the elements under position in window_handle, topmost first.
+// Returns the elements drawn under position in window_handle, topmost first.
 // An element is under the position when its rectangle contains it,
-// and no clip, zero opacity, or 'visible: false' hides it there.
+// and no clip, zero opacity, zero scale, or 'visible: false' hides it there.
+// A 'clip: true' element hides its children over its border and outside its rounded corners.
 // The elements are the ones that RequestGetElementChildren lists.
 message RequestElementsAtPosition {
     Handle window_handle = 1;
