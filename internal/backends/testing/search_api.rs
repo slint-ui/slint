@@ -174,7 +174,7 @@ impl ElementQueryInstruction {
         query_stack: &[Self],
         element: ElementHandle,
         control_flow_after_first_match: ControlFlow<()>,
-        active_popups: &[(ItemRc, ItemTreeRc)],
+        sub_windows: &[(ItemRc, ItemTreeRc)],
     ) -> (ControlFlow<()>, Vec<ElementHandle>) {
         let Some((query, tail)) = query_stack.split_first() else {
             return (control_flow_after_first_match, vec![element]);
@@ -189,12 +189,12 @@ impl ElementQueryInstruction {
                             tail,
                             child,
                             control_flow_after_first_match,
-                            active_popups,
+                            sub_windows,
                         );
                         results.extend(sub_results);
                         next_control_flow
                     },
-                    active_popups,
+                    sub_windows,
                 ) {
                     Some(_) => (ControlFlow::Break(()), results),
                     None => (ControlFlow::Continue(()), results),
@@ -207,7 +207,7 @@ impl ElementQueryInstruction {
                         tail,
                         element,
                         control_flow_after_first_match,
-                        active_popups,
+                        sub_windows,
                     );
                     results.extend(sub_results);
                     next_control_flow
@@ -306,7 +306,7 @@ impl ElementQuery {
             &self.query_stack,
             self.root.clone(),
             ControlFlow::Break(()),
-            &self.root.active_popups(),
+            &self.root.sub_windows(),
         )
         .1
         .into_iter()
@@ -319,7 +319,7 @@ impl ElementQuery {
             &self.query_stack,
             self.root.clone(),
             ControlFlow::Continue(()),
-            &self.root.active_popups(),
+            &self.root.sub_windows(),
         )
         .1
     }
@@ -368,7 +368,7 @@ impl ElementHandle {
         &self,
         mut visitor: impl FnMut(ElementHandle) -> ControlFlow<R>,
     ) -> Option<R> {
-        self.visit_descendants_impl(&mut |e| visitor(e), &self.active_popups())
+        self.visit_descendants_impl(&mut |e| visitor(e), &self.sub_windows())
     }
 
     /// Visit all descendants of this element and call the visitor to each of them, until the visitor returns [`ControlFlow::Break`].
@@ -376,19 +376,19 @@ impl ElementHandle {
     fn visit_descendants_impl<R>(
         &self,
         visitor: &mut dyn FnMut(ElementHandle) -> ControlFlow<R>,
-        active_popups: &[(ItemRc, ItemTreeRc)],
+        sub_windows: &[(ItemRc, ItemTreeRc)],
     ) -> Option<R> {
         let self_item = self.item.upgrade()?;
 
-        let visit_attached_popups =
+        let visit_attached_sub_windows =
             |item_rc: &ItemRc, visitor: &mut dyn FnMut(ElementHandle) -> ControlFlow<R>| {
-                for (popup_elem, popup_item_tree) in active_popups {
-                    if popup_elem == item_rc
+                for (parent, item_tree) in sub_windows {
+                    if parent == item_rc
                         && let Some(result) = (ElementHandle {
-                            item: ItemRc::new_root(popup_item_tree.clone()).downgrade(),
+                            item: ItemRc::new_root(item_tree.clone()).downgrade(),
                             element_index: 0,
                         })
-                        .visit_descendants_impl(visitor, active_popups)
+                        .visit_descendants_impl(visitor, sub_windows)
                     {
                         return Some(result);
                     }
@@ -396,14 +396,14 @@ impl ElementHandle {
                 None
             };
 
-        visit_attached_popups(&self_item, visitor);
+        visit_attached_sub_windows(&self_item, visitor);
 
         self_item.visit_descendants(move |item_rc| {
             if !item_rc.is_visible() {
                 return ControlFlow::Continue(());
             }
 
-            if let Some(result) = visit_attached_popups(item_rc, visitor) {
+            if let Some(result) = visit_attached_sub_windows(item_rc, visitor) {
                 return ControlFlow::Break(result);
             }
 
@@ -430,7 +430,7 @@ impl ElementHandle {
             return None;
         }
         let item = self.item.upgrade()?;
-        match Self::visit_child_items(&item, &self.active_popups(), &mut visitor) {
+        match Self::visit_child_items(&item, &self.sub_windows(), &mut visitor) {
             ControlFlow::Break(result) => Some(result),
             ControlFlow::Continue(()) => None,
         }
@@ -441,19 +441,19 @@ impl ElementHandle {
     #[cfg(feature = "system-testing")]
     fn visit_child_items<R>(
         item: &ItemRc,
-        active_popups: &[(ItemRc, ItemTreeRc)],
+        sub_windows: &[(ItemRc, ItemTreeRc)],
         visitor: &mut dyn FnMut(ElementHandle) -> ControlFlow<R>,
     ) -> ControlFlow<R> {
         let mut visit_item = |item: &ItemRc| {
             if !item.has_element_info() {
-                Self::visit_child_items(item, active_popups, visitor)
+                Self::visit_child_items(item, sub_windows, visitor)
             } else {
                 visitor(ElementHandle { item: item.downgrade(), element_index: 0 })
             }
         };
-        for (popup_parent, popup) in active_popups {
-            if popup_parent == item {
-                visit_item(&ItemRc::new_root(popup.clone()))?;
+        for (parent, item_tree) in sub_windows {
+            if parent == item {
+                visit_item(&ItemRc::new_root(item_tree.clone()))?;
             }
         }
         let mut child = item.first_child();
@@ -1266,8 +1266,11 @@ impl ElementHandle {
         window.dispatch_event(WindowEvent::PointerScrolled { position: center, delta_x, delta_y });
     }
 
-    fn active_popups(&self) -> Vec<(ItemRc, ItemTreeRc)> {
-        self.item
+    /// The popups of this element's window, and the item trees shown in a window of their own,
+    /// each with the item it's attached to.
+    fn sub_windows(&self) -> Vec<(ItemRc, ItemTreeRc)> {
+        let mut sub_windows: Vec<(ItemRc, ItemTreeRc)> = self
+            .item
             .upgrade()
             .and_then(|item| item.window_adapter())
             .map(|window_adapter| {
@@ -1281,7 +1284,14 @@ impl ElementHandle {
                     })
                     .collect()
             })
-            .unwrap_or_default()
+            .unwrap_or_default();
+        for (parent, item_tree) in crate::testing_backend::item_trees_with_parent_in_own_window() {
+            // A native popup is also in a window of its own
+            if !sub_windows.iter().any(|(_, t)| vtable::VRc::ptr_eq(t, &item_tree)) {
+                sub_windows.push((parent, item_tree));
+            }
+        }
+        sub_windows
     }
 }
 

@@ -54,6 +54,7 @@
 //! leave the docs of the native items out of the element's.
 //! `constant_layout_info(stretch)` gives the element the default layout info with that stretch,
 //! whatever item it lowers to.
+//! `without(member)` hides a member of the native item from the element.
 //! Member modifiers `@shadowable`, `@deprecated` (aliases only) and `@pure` keep their Slint
 //! meaning; `@constexpr` marks a property whose value is known at compile time, `@fake` one
 //! that exists only at compile time and `@sc` one of the Slint SC subset.
@@ -175,6 +176,7 @@ macro_rules! flag {
     ($e:ident expands_to_parent_geometry) => { $e.element.default_size_binding = DefaultSizeBinding::ExpandsToParentGeometry };
     ($e:ident implicit_size) => { $e.element.default_size_binding = DefaultSizeBinding::ImplicitSize };
     ($e:ident builtin_struct($s:ident)) => { $e.class.builtin_struct = Some(BuiltinStruct::$s) };
+    ($e:ident without($member:ident)) => { $e.element.properties.remove(stringify!($member)) };
     ($e:ident constant_layout_info($stretch:literal)) => { $e.element.constant_layout_info_stretch = Some($stretch) };
     ($e:ident experimental_feature($f:ident)) => { $e.element.experimental_feature = Some(crate::ExperimentalFeature::$f) };
     ($e:ident $flag:ident) => { $e.element.$flag = true };
@@ -2296,6 +2298,7 @@ fn build(l: &mut Loader) {
         /// The window title that is shown in the title bar.
         /// \default the name of the running program
         in property <string> title { BuiltinFunction.DefaultWindowTitle }
+        @shadowable callback rejected;
         /// Some devices, such as mobile phones, allow programs to overlap the system UI. A few examples for this are the notch on iPhones, the window buttons on macOS on windows that extend their content over the titlebar and the system bar on Android. This property exposes the amount of space at the edges of the window that can be drawn to but where no interactive elements should be placed. On most devices, this is 0 for all sides.
         out property <Edges> safe-area-insets;
         /// On mobile devices, virtual keyboards (aka software keyboards or onscreen keyboards) are displayed on top of the application. When such a keyboard is shown, this property denotes the position of the top left boundary of the rectangle covered by it in window coordinates.
@@ -2326,7 +2329,7 @@ fn build(l: &mut Loader) {
         /// Use the <Link type="MenuBar" /> element to declare a menu bar for the window.
         /// </NotInSC>
         /// \group:window
-        @sc @constant_layout_info(0.)
+        @sc @constant_layout_info(0.) @without(rejected)
         Window: WindowItem {
             children: MenuBar;
         }
@@ -3816,7 +3819,10 @@ fn build(l: &mut Loader) {
         /// A callback `<kind>_clicked` is automatically added for each `StandardButton` which doesn't have an explicit
         /// callback handler, so it can be handled from the native code: For example if there is a button of kind `cancel`,
         /// a `cancel_clicked` callback will be added.
-        /// Each of these automatically-generated callbacks is an alias for the `clicked` callback of the associated `StandardButton`.
+        /// The `clicked` callback of the associated `StandardButton` invokes it.
+        ///
+        /// Clicking a button with the `accept` or `reject` role, such as a `StandardButton` of kind `ok` or `cancel`,
+        /// hides the dialog after its callback ran.
         ///
         /// ## Properties
         ///
@@ -3825,9 +3831,46 @@ fn build(l: &mut Loader) {
         /// ## Functions
         ///
         /// Same as <Link type="Window"/>.
+        ///
+        /// ## Callbacks
+        ///
+        /// ### rejected()
+        ///
+        /// Invoked when the user closes the dialog's window or presses Esc, like rejecting a `QDialog`.
+        /// The window is hidden afterwards.
+        /// By default, it clicks the button with the `reject` role, such as a `StandardButton` of kind `cancel`.
+        ///
+        /// ## Showing a Dialog from Slint
+        ///
+        /// A `Dialog` declared within another component isn't shown with that component. It's created in its own window
+        /// when calling `show()` or `show-modal(modality)`, and destroyed when calling `hide()` or when the user closes its window.
+        /// It isn't allowed to access properties of elements within the dialog from outside of the `Dialog`.
+        ///
+        /// ```slint
+        /// import { StandardButton, Button } from "std-widgets.slint";
+        /// export component Example inherits Window {
+        ///     confirm := Dialog {
+        ///         Text { text: "Are you sure?"; }
+        ///         StandardButton { kind: yes; clicked => { debug("deleting"); } }
+        ///         StandardButton { kind: no; }
+        ///     }
+        ///     Button {
+        ///         text: "Delete";
+        ///         clicked => { confirm.show-modal(DialogModality.window-modal); }
+        ///     }
+        /// }
+        /// ```
         /// \group:window
         @skip_inherited @constant_layout_info(0.)
-        Dialog: WindowItem
+        Dialog: WindowItem {
+            /// Show the dialog declared within another component in its own window. The dialog doesn't block input to other windows.
+            function show() { BuiltinFunction.ShowDialog }
+            /// Show the dialog declared within another component in its own window, with the window that declares it as parent.
+            /// `modality` decides whether the dialog blocks only that window or the whole application.
+            function show-modal(modality: DialogModality) { BuiltinFunction.ShowDialogModal }
+            /// Hide the dialog and destroy its window.
+            function hide() { BuiltinFunction.HideDialog }
+        }
     }
 
     element! {

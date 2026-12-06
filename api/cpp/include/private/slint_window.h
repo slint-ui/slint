@@ -107,6 +107,12 @@ public:
 
     void show() const { slint_windowrc_show(&inner); }
     void hide() const { slint_windowrc_hide(&inner); }
+    /// Without `application_modal`, the window is modal to `parent`, which must be set.
+    bool show_modal(const WindowAdapterRc *parent, bool application_modal) const
+    {
+        return slint_windowrc_show_modal(&inner, parent ? &parent->inner : nullptr,
+                                         application_modal);
+    }
     bool is_visible() const { return slint_windowrc_is_visible(&inner); }
 
     float scale_factor() const { return slint_windowrc_get_scale_factor(&inner); }
@@ -805,6 +811,49 @@ public:
 
 private:
     private_api::WindowAdapterRc inner;
+};
+
+/// Argument to `show_modal()` of a component that inherits `Dialog`.
+///
+/// `show_modal()` shows the dialog as a modal window.
+/// A modal window blocks the user from interacting with the application,
+/// or with the parent window, until the user closes it.
+/// It doesn't need a taskbar entry, since it's shown on top of the other windows of the
+/// application.
+///
+/// If the platform doesn't support modal windows, Slint shows the dialog as a normal window
+/// and blocks input to the other windows itself.
+/// The windowing system then doesn't keep the dialog above its parent.
+///
+/// `show_modal()` returns false if the dialog is already shown.
+class DialogModality
+{
+public:
+    /// The window is modal to the specified parent window.
+    /// The user will be unable to interact with the parent window while the window is open.
+    static DialogModality window_modal(const Window &parent) { return { &parent, false }; }
+    /// The window is modal to the application.
+    /// The user will be unable to interact with the application while the window is open.
+    static DialogModality application_modal() { return { nullptr, true }; }
+    /// \overload
+    /// Pass a parent window to keep the modal window above it.
+    static DialogModality application_modal(const Window &parent) { return { &parent, true }; }
+
+    /// \private
+    bool show(const private_api::WindowAdapterRc &window) const
+    {
+        private_api::assert_main_thread();
+        return window.show_modal(parent ? &parent->window_handle() : nullptr, is_application_modal);
+    }
+
+private:
+    DialogModality(const Window *parent, bool is_application_modal)
+        : parent(parent), is_application_modal(is_application_modal)
+    {
+    }
+
+    const Window *parent;
+    bool is_application_modal;
 };
 
 }

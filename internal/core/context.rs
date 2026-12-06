@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 use crate::Property;
-use crate::api::PlatformError;
+use crate::api::{DialogModality, PlatformError};
 use crate::graphics::Color;
 use crate::input::InternalKeyboardModifierState;
 use crate::item_tree::{ItemRc, ItemTreeRc};
 use crate::items::ColorScheme;
 use crate::lengths::LogicalLength;
 use crate::platform::{EventLoopProxy, Platform, WindowAdapter, WindowEvent};
+use crate::window::WindowAdapterRc;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
@@ -34,6 +35,30 @@ pub enum MotionPreference {
     NoPreference,
     /// The user asked for less motion: animations go straight to their target.
     Reduced,
+}
+
+#[derive(Clone, Debug)]
+pub enum Modality {
+    /// The window is modal so only the parent is disabled
+    WindowModal(alloc::rc::Weak<dyn WindowAdapter>),
+    /// The application is modal, so all windows except this one is disabled
+    ApplicationModal(alloc::rc::Weak<dyn WindowAdapter>),
+}
+
+impl Modality {
+    pub fn window_adapter(&self) -> &alloc::rc::Weak<dyn WindowAdapter> {
+        match self {
+            Modality::WindowModal(wa) => wa,
+            Modality::ApplicationModal(wa) => wa,
+        }
+    }
+
+    pub fn from(modality: DialogModality, adapter: &WindowAdapterRc) -> Self {
+        match modality {
+            DialogModality::WindowModal(_) => Self::WindowModal(Rc::downgrade(adapter)),
+            DialogModality::ApplicationModal(_) => Self::ApplicationModal(Rc::downgrade(adapter)),
+        }
+    }
 }
 
 /// The part of a `SlintContext` that every context created with
@@ -62,6 +87,12 @@ pub(crate) struct PlatformContext {
         RefCell<Option<Box<dyn FnMut(&Rc<dyn crate::platform::WindowAdapter>)>>>,
     pub(crate) window_event_hook: RefCell<Option<WindowEventHook>>,
 
+    /// Windows shown with [`WindowInner::show_modal`](crate::window::WindowInner::show_modal),
+    /// in the order they were shown.
+    modal_windows: RefCell<Vec<Modality>>,
+    /// The window that received the last pointer or touch event, until the pointer leaves it.
+    pointer_window: RefCell<Option<alloc::rc::Weak<dyn WindowAdapter>>>,
+
     contexts: RefCell<Vec<SlintContextWeak>>,
 }
 
@@ -89,7 +120,48 @@ impl PlatformContext {
             window_shown_hook: Default::default(),
             window_event_hook: Default::default(),
             contexts: Default::default(),
+            modal_windows: Default::default(),
+            pointer_window: Default::default(),
         })
+    }
+
+    pub(crate) fn push_modal_window(&self, modal: Modality) {
+        self.modal_windows.borrow_mut().push(modal);
+    }
+
+    pub(crate) fn remove_modal_window(&self, window: &Rc<dyn WindowAdapter>) {
+        let window = Rc::downgrade(window);
+        self.modal_windows.borrow_mut().retain(|w| {
+            w.window_adapter().strong_count() > 0
+                && !alloc::rc::Weak::ptr_eq(w.window_adapter(), &window)
+        });
+    }
+
+    /// The modal windows that still exist, in the order they were shown.
+    pub(crate) fn modal_windows(&self) -> Vec<Modality> {
+        self.modal_windows
+            .borrow()
+            .iter()
+            .filter(|w| w.window_adapter().strong_count() > 0)
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn pointer_window(&self) -> Option<Rc<dyn WindowAdapter>> {
+        self.pointer_window.borrow().as_ref().and_then(|w| w.upgrade())
+    }
+
+    pub(crate) fn set_pointer_window(&self, window: &Rc<dyn WindowAdapter>) {
+        *self.pointer_window.borrow_mut() = Some(Rc::downgrade(window));
+    }
+
+    /// Forgets `window` as the pointer window, if it is.
+    pub(crate) fn clear_pointer_window(&self, window: &Rc<dyn WindowAdapter>) {
+        let window = Rc::downgrade(window);
+        let mut pointer_window = self.pointer_window.borrow_mut();
+        if pointer_window.as_ref().is_some_and(|w| alloc::rc::Weak::ptr_eq(w, &window)) {
+            *pointer_window = None;
+        }
     }
 
     fn acquire_keepalive(&self) {
