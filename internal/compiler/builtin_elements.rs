@@ -2632,6 +2632,58 @@ fn build(l: &mut Loader) {
         Layer: Layer
     }
 
+    item! { ShaderEffect: Empty {
+        /// The WGSL source of the fragment shader, usually `@wgsl-url("effect.wgsl")`.
+        /// It must be known at compile time.
+        in property <string> fragment-shader;
+        /// How far the shader's output reaches beyond each edge of the element.
+        /// \default 0px
+        in property <length> extend;
+        /// How far the output reaches beyond the left edge. Defaults to `extend`.
+        in property <length> extend-left;
+        /// How far the output reaches beyond the top edge. Defaults to `extend`.
+        in property <length> extend-top;
+        /// How far the output reaches beyond the right edge. Defaults to `extend`.
+        in property <length> extend-right;
+        /// How far the output reaches beyond the bottom edge. Defaults to `extend`.
+        in property <length> extend-bottom;
+        @fake in property <[float]> uniform-data;
+        @fake in property <[float]> texture-bindings;
+        @fake in property <[float]> sampler-bindings;
+    } }
+
+    element! {
+        /// `ShaderEffect` draws the output of a WGSL fragment shader.
+        ///
+        /// Each `texture_2d<f32>` of the shader samples the element that the property with the
+        /// texture's name refers to, such as `photo: @texture(my-image);`.
+        /// The children of the `ShaderEffect` only show through such a texture.
+        /// Each member of the shader's uniform struct gets the value of the property with the same name,
+        /// with `_` written as `-`.
+        /// Only renderers based on wgpu run the shader; the others draw the children unchanged.
+        /// \draft
+        @experimental_feature(ShaderEffects) @expands_to_parent_geometry @constant_layout_info(1.)
+        ShaderEffect: ShaderEffect
+    }
+
+    item! { ShaderEffectSource: Empty {
+        /// Whether the children render where they are.
+        /// When `false`, they only show through a `ShaderEffect`.
+        /// \default true
+        in property <bool> render-in-place: true;
+        /// Whether a `ShaderEffect` that samples the children sees their changes.
+        /// When `false`, the effect keeps the texture from the first time it rendered them.
+        /// \default true
+        in property <bool> live: true;
+    } }
+
+    element! {
+        /// `ShaderEffectSource` wraps elements that a `ShaderEffect` samples as a texture.
+        /// \draft
+        @experimental_feature(ShaderEffects) @expands_to_parent_geometry @constant_layout_info(1.)
+        ShaderEffectSource: ShaderEffectSource
+    }
+
     element! {
         @is_non_item_type
         Row

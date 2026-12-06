@@ -1194,6 +1194,15 @@ pub fn eval_expression(ctx: &mut EvalContext, expression: &Expression) -> Value 
         Expression::DashArray(dash_array) => {
             Value::ArrayOfCoord(SharedVector::from_slice(dash_array))
         }
+        Expression::PackedFloats(values) => Value::ArrayOfCoord(
+            values
+                .iter()
+                .map(|value| {
+                    let value: f64 = eval_expression(ctx, value).try_into().unwrap_or(0.);
+                    value as i_slint_core::Coord
+                })
+                .collect(),
+        ),
         #[cfg(feature = "std")]
         Expression::DebugHook { expression, id } => {
             if let Some(hook_value) = crate::debug_hook::trigger_debug_hook(ctx, id) {
@@ -2131,22 +2140,22 @@ declare_builtin_struct_result!(struct i_slint_core::graphics::HsvaColor { hue, s
 declare_builtin_struct_result!(struct i_slint_core::graphics::OklchColor { lightness, chroma, hue, alpha });
 
 macro_rules! call_runtime_function {
-    ($context:ident, $item:ident, $args:ident, ($($params:tt)*)) => { None };
-    ($context:ident, $item:ident, $args:ident, $name:ident ($(& $ctx:ident $(,)?)? $($param:ident: $ty:tt $(<$gen:ident>)? $(=> $as:tt)?),*) $body:block) => {{
+    ($context:ident, $items:ident, $args:ident, ($($params:tt)*)) => { None };
+    ($context:ident, $items:ident, $args:ident, $name:ident ($(& $ctx:ident $(,)?)? $($param:ident: $ty:tt $(<$gen:ident>)? $(=> $as:tt)?),*) $body:block) => {{
         $(let Some($ctx) = $context else { return Some(Value::Void) };)?
-        $(let $param = runtime_function_argument!($item, $args, ($ty $(<$gen>)?) $($as)?);)*
+        $(let $param = runtime_function_argument!($items, $args, ($ty $(<$gen>)?) $($as)?);)*
         Some(i_slint_core::builtin_functions::$name($($ctx,)? $($param),*).into_value())
     }};
 }
 
 macro_rules! runtime_function_argument {
-    ($item:ident, $args:ident, (ItemRc) ElementReference) => {
-        $item?.clone()
+    ($items:ident, $args:ident, (ItemRc) ElementReference) => {
+        $items.next()?.clone()
     };
-    ($item:ident, $args:ident, (ItemArg<$native:ident>) ElementReference) => {
-        i_slint_core::builtin_functions::ItemArg::new($item?)?
+    ($items:ident, $args:ident, (ItemArg<$native:ident>) ElementReference) => {
+        i_slint_core::builtin_functions::ItemArg::new($items.next()?)?
     };
-    ($item:ident, $args:ident, ($($ty:tt)*) $($as:tt)?) => {
+    ($items:ident, $args:ident, ($($ty:tt)*) $($as:tt)?) => {
         $args.next().and_then(|v| v.try_into().ok()).unwrap_or_default()
     };
 }
@@ -2159,18 +2168,19 @@ macro_rules! declare_call_runtime_builtin_function {
     )*) => {
         /// Calls the function that implements `f`, if it has one, with the arguments converted
         /// to its parameter types. Without a context, the ones that need it return `Value::Void`.
-        /// `item` is the first argument if it's an `ElementReference`, and isn't in `args` then.
-        /// Without it, or if it isn't of the right type, the ones that need it return `None`.
+        /// `items` are the arguments of type `ElementReference`, and `args` the others.
+        /// When one is missing, or isn't of the right type, the function returns `None`.
         pub fn call_runtime_builtin_function(
             f: &BuiltinFunction,
             context: Option<&SlintContext>,
-            item: Option<&ItemRc>,
+            items: &[ItemRc],
             args: Vec<Value>,
         ) -> Option<Value> {
             let mut args = args.into_iter();
+            let mut items = items.iter();
             match f {
                 $(BuiltinFunction::$Name { .. } => {
-                    call_runtime_function!(context, item, args, $($name)? ($($params)*) $($body)?)
+                    call_runtime_function!(context, items, args, $($name)? ($($params)*) $($body)?)
                 })*
             }
         }
@@ -2200,19 +2210,21 @@ fn call_builtin_function(
     match f {
         i_slint_compiler::runtime_builtin_function!() => (|| {
             let context = f.runtime_function_takes_context().then(|| component_context(ctx));
-            let (element, arguments) = llr::split_element_argument(&f, arguments);
-            let item = match element {
-                Some(element) => {
-                    // The item's component may be gone
-                    let Some((instance, index)) = resolve_item_rc_from_ref(ctx, element) else {
-                        return default_value_for_type(&f.ty().return_type);
-                    };
-                    Some(ItemRc::new(VRc::into_dyn(instance), index as u32))
+            let mut items = Vec::new();
+            let mut args = Vec::new();
+            for argument in llr::builtin_arguments(&f, arguments) {
+                match argument {
+                    llr::BuiltinArgument::Element(element) => {
+                        // The item's component may be gone
+                        let Some((instance, index)) = resolve_item_rc_from_ref(ctx, element) else {
+                            return default_value_for_type(&f.ty().return_type);
+                        };
+                        items.push(ItemRc::new(VRc::into_dyn(instance), index as u32));
+                    }
+                    llr::BuiltinArgument::Value(a) => args.push(eval_expression(ctx, a)),
                 }
-                None => None,
-            };
-            let args = arguments.iter().map(|a| eval_expression(ctx, a)).collect();
-            call_runtime_builtin_function(&f, context.as_ref(), item.as_ref(), args).unwrap()
+            }
+            call_runtime_builtin_function(&f, context.as_ref(), &items, args).unwrap()
         })(),
         BuiltinFunction::MacosBringAllWindowsToFront => {
             i_slint_core::macos_bring_all_windows_to_front();

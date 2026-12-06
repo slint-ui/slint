@@ -1,0 +1,99 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// cspell:ignore sourc
+
+component Ripple inherits ShaderEffect {
+    in property <duration> time;
+    in property <length> amplitude: 4px;
+    in property <color> tint: red;
+    in property <bool> on: true;
+    in property <{x: length, y: length}> center;
+    in property <percent> fraction: 50%;
+    fragment-shader: @wgsl-url("valid.wgsl");
+}
+
+export component Test inherits Window {
+    in property <string> dynamic-shader;
+    property <string> misplaced: @wgsl-url("valid.wgsl");
+//                               >                     <error{@wgsl-url can only be used for the 'fragment-shader' of a 'ShaderEffect'}
+
+    Ripple {
+        time: animation-tick();
+        source: @texture(hello);
+        mask: @texture(root);
+        hello := Text { text: "Hello"; }
+    }
+
+    Ripple {
+        sourc: @texture(hello);
+//             >              <error{The shader has no texture 'sourc'. Declare it with '@group(0) @binding(N) var sourc: texture_2d<f32>;'}
+    }
+
+    ShaderEffect {
+        source: @texture(hello);
+//              >              <error{There's no shader with a texture 'source'. Set the 'fragment-shader' to a shader that declares it}
+        texture-bindings: [1];
+//                        >  <error{'texture-bindings' can't be set; it's filled from the shader}
+    }
+
+    ShaderEffectSource {
+        render-in-place: false;
+        live: false;
+    }
+
+    ShaderEffect {
+        in property <string> label;
+        in property <color> tint;
+        in property <int> count;
+        in property <length> offset;
+        fragment-shader: @wgsl-url("bad_uniforms.wgsl");
+    }
+
+    ShaderEffect {
+        fragment-shader: @wgsl-url("bad_bindings.wgsl");
+    }
+
+    ShaderEffect {
+        fragment-shader: @wgsl-url("bad_inputs.wgsl");
+    }
+
+    ShaderEffect {
+        fragment-shader: @wgsl-url("bad_uniform_type.wgsl");
+    }
+
+    ShaderEffect {
+        fragment-shader: @wgsl-url("parse_error.wgsl");
+    }
+
+    ShaderEffect {
+        fragment-shader: @wgsl-url("does_not_exist.wgsl");
+//                       >                              <error{Cannot find shader file '📂/tests/syntax/shader_effect/does_not_exist.wgsl'}
+    }
+
+    ShaderEffect {
+        fragment-shader: dynamic-shader;
+//                       >             <error{'fragment-shader' must be '@wgsl-url("...")' or a string literal}
+    }
+
+    ShaderEffect {
+        fragment-shader: "@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }";
+        uniform-data: [1.0];
+//                    >    <error{'uniform-data' can't be set; it's filled from the shader}
+    }
+
+    ShaderEffect {
+        fragment-shader: "@fragment fn main() -> vec4<f32> { return 1.0; }";
+//                       >                                                 <error{automatic conversions cannot convert `{AbstractFloat}` to `vec4<f32>`: a value of type vec4<f32> is required here (at line 1, column 43 of the shader)}
+    }
+
+    ShaderEffect {
+        fragment-shader: "@fragment fn a() -> @location(0) vec4<f32> { return vec4(1.0); } @fragment fn b() -> @location(0) vec4<f32> { return vec4(1.0); }";
+//                       >                                                                                                                                  <error{The shader must have exactly one '@fragment' entry point}
+    }
+
+    ShaderEffect {
+        fragment-shader: "@vertex fn vs() -> @builtin(position) vec4<f32> { return vec4(0.0); } @fragment fn main() -> @location(0) vec4<f32> { return vec4(1.0); }";
+//                       >                                                                                                                                          <error{Remove the '@vertex' entry point 'vs'. A 'ShaderEffect' only runs a '@fragment' entry point (at line 1, column 12 of the shader)}
+    }
+}

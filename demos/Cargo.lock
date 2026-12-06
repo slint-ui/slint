@@ -2386,6 +2386,7 @@ dependencies = [
  "itertools",
  "lyon_extra",
  "lyon_path",
+ "naga",
  "num_enum",
  "once_cell",
  "proc-macro2",

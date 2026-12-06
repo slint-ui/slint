@@ -158,6 +158,7 @@ fn builtin_function_is_const(
         }
         BuiltinFunction::ScrollTo | BuiltinFunction::EnsureVisible => false,
         BuiltinFunction::ListViewEnsureRowVisible => false,
+        BuiltinFunction::ShaderEffectSetSource => false,
     }
 }
 
@@ -507,6 +508,15 @@ pub enum Expression {
 
     /// A pre-parsed `Path.stroke-dash-array`, packed for `Type::ArrayOfCoord`.
     DashArray(Vec<f32>),
+
+    /// The values, each a number, packed for `Type::ArrayOfCoord`.
+    PackedFloats(Vec<Expression>),
+
+    /// `@wgsl-url("...")`, which `lower_shader_effects` replaces with the file's contents.
+    WgslReference {
+        path: crate::source_path::SourcePath,
+        source_location: SourceLocation,
+    },
 }
 
 /// The type of a binary expression with the given operator and operand types
@@ -664,6 +674,8 @@ impl Expression {
             Expression::DebugHook { expression, .. } => expression.ty(),
             Expression::Closure { .. } => Type::Closure,
             Expression::DashArray(_) => Type::ArrayOfCoord,
+            Expression::PackedFloats(_) => Type::ArrayOfCoord,
+            Expression::WgslReference { .. } => Type::String,
         }
     }
 
@@ -812,6 +824,8 @@ impl Expression {
             Expression::DebugHook { expression, .. } => visitor(expression),
             Expression::Closure { expression, .. } => visitor(expression),
             Expression::DashArray(_) => {}
+            Expression::PackedFloats(values) => values.iter().for_each(visitor),
+            Expression::WgslReference { .. } => {}
         }
     }
 
@@ -962,6 +976,8 @@ impl Expression {
             Expression::DebugHook { expression, .. } => visitor(expression),
             Expression::Closure { expression, .. } => visitor(expression),
             Expression::DashArray(_) => {}
+            Expression::PackedFloats(values) => values.iter_mut().for_each(visitor),
+            Expression::WgslReference { .. } => {}
         }
     }
 
@@ -1087,6 +1103,8 @@ impl Expression {
             Expression::DebugHook { .. } => false,
             Expression::Closure { expression, .. } => expression.is_constant(ga),
             Expression::DashArray(_) => true,
+            Expression::PackedFloats(values) => values.iter().all(|v| v.is_constant(ga)),
+            Expression::WgslReference { .. } => true,
         }
     }
 
@@ -2198,6 +2216,17 @@ pub fn pretty_print(f: &mut dyn std::fmt::Write, expression: &Expression) -> std
             pretty_print(f, expression)
         }
         Expression::DashArray(v) => write!(f, "dash-array({v:?})"),
+        Expression::PackedFloats(values) => {
+            write!(f, "packed-floats(")?;
+            for (i, value) in values.iter().enumerate() {
+                if i > 0 {
+                    write!(f, ", ")?;
+                }
+                pretty_print(f, value)?;
+            }
+            write!(f, ")")
+        }
+        Expression::WgslReference { path, .. } => write!(f, "@wgsl-url({path:?})"),
     }
 }
 

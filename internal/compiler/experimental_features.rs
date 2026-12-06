@@ -43,6 +43,8 @@ pub enum ExperimentalFeature {
     NewWithExistingWindow,
     /// `@testable`
     Testable,
+    /// `ShaderEffect` and `@wgsl-url`
+    ShaderEffects,
     /// The internal builtin types, such as the `SlintInternal` namespace,
     /// to preview the sources of the builtin styles
     InternalTypes,

@@ -74,6 +74,11 @@ fn syntax_tests() -> std::io::Result<()> {
             if path.file_name().is_some_and(|n| n == "renderer-software") {
                 continue;
             }
+            // Skip the shader effect tests when the compiler can't compile shaders
+            #[cfg(not(feature = "shader-effects"))]
+            if path.file_name().is_some_and(|n| n == "shader_effect") {
+                continue;
+            }
             for test_entry in path.read_dir()? {
                 let test_entry = test_entry?;
                 let path = test_entry.path();

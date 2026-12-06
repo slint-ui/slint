@@ -151,6 +151,7 @@ glow = { version = "0.18" }
 tikv-jemallocator = { version = "0.7" }
 wgpu-30 = { package = "wgpu", version = "30", default-features = false }
 wgpu-31 = { package = "wgpu", version = "31.0.1", default-features = false }
+naga-31 = { package = "naga", version = "31", default-features = false }
 input = { version = "0.10.0", default-features = false }
 tr = { version = "0.1", default-features = false }
 fontique = { version = "0.13.0" }

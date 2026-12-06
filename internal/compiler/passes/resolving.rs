@@ -710,6 +710,12 @@ impl Expression {
                     SyntaxKind::AtImageUrl => {
                         return Self::from_at_image_url_node(node.into(), ctx);
                     }
+                    SyntaxKind::AtWgslUrl => {
+                        return Self::from_at_wgsl_url_node(node.into(), ctx);
+                    }
+                    SyntaxKind::AtTexture => {
+                        return Self::from_at_texture_node(node.into(), ctx);
+                    }
                     SyntaxKind::AtGradient => {
                         #[cfg(feature = "slint-sc")]
                         ctx.diag.slint_sc_error("@gradient expressions are", &node);
@@ -865,6 +871,68 @@ impl Expression {
             }
         }
         Self::Invalid
+    }
+
+    fn from_at_texture_node(node: syntax_nodes::AtTexture, ctx: &mut LookupCtx) -> Self {
+        if crate::reject_experimental_feature(
+            ctx.diag,
+            ctx.type_register,
+            crate::ExperimentalFeature::ShaderEffects,
+            "@texture",
+            &node,
+        ) {
+            return Self::Invalid;
+        }
+        if ctx.property_type != Type::ElementReference {
+            ctx.diag.push_error(
+                "'@texture' can only bind a texture of a 'ShaderEffect', such as 'source: @texture(photo);'"
+                    .into(),
+                &node,
+            );
+            return Self::Invalid;
+        }
+        match Self::from_expression_node(node.Expression(), ctx) {
+            element @ Expression::ElementReference(_) => element,
+            Expression::Invalid => Self::Invalid,
+            _ => {
+                ctx.diag.push_error(
+                    "'@texture' takes the id of an element, such as '@texture(photo)'".into(),
+                    &node.Expression(),
+                );
+                Self::Invalid
+            }
+        }
+    }
+
+    fn from_at_wgsl_url_node(node: syntax_nodes::AtWgslUrl, ctx: &mut LookupCtx) -> Self {
+        if crate::reject_experimental_feature(
+            ctx.diag,
+            ctx.type_register,
+            crate::ExperimentalFeature::ShaderEffects,
+            "@wgsl-url",
+            &node,
+        ) {
+            return Self::Invalid;
+        }
+        let Some(s) = crate::literals::unescape_string_reporting(
+            node.child_token(SyntaxKind::StringLiteral).as_ref(),
+            ctx.diag,
+            &node,
+        ) else {
+            return Self::Invalid;
+        };
+        let Some(type_loader) = ctx.type_loader else {
+            ctx.diag.push_error("@wgsl-url can't be used here".into(), &node);
+            return Self::Invalid;
+        };
+        if let Some(error) = type_loader.library_import_error(Some(node.source_file.path()), &s) {
+            ctx.diag.push_error(error, &node);
+            return Self::Invalid;
+        }
+        Expression::WgslReference {
+            path: type_loader.resolve_resource_path(&node, &s),
+            source_location: node.to_source_location(),
+        }
     }
 
     fn from_at_image_url_node(node: syntax_nodes::AtImageUrl, ctx: &mut LookupCtx) -> Self {

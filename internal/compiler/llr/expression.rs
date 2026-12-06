@@ -414,6 +414,9 @@ pub enum Expression {
 
     DashArray(Vec<f32>),
 
+    /// The values, each a number, packed into a `SharedVector<Coord>`.
+    PackedFloats(Vec<Expression>),
+
     /// Wraps a binding so the live-preview can observe or override its value.
     /// Only present when the `debug_hooks` compiler option is enabled.
     DebugHook {
@@ -433,20 +436,31 @@ pub fn binary_expression_ty(op: char, lhs_ty: impl FnOnce() -> Type) -> Type {
     if operator_class(op) != OperatorClass::ArithmeticOp { Type::Bool } else { lhs_ty() }
 }
 
-/// Splits the arguments of a call to `function` into the element it takes first, if any,
-/// and the other arguments.
-pub fn split_element_argument<'a>(
+/// An argument of a call to a builtin function.
+pub enum BuiltinArgument<'a> {
+    /// The element a parameter of type `ElementReference` refers to.
+    Element(&'a MemberReference),
+    Value(&'a Expression),
+}
+
+/// The arguments of a call to `function`, with the elements told apart from the values.
+pub fn builtin_arguments<'a>(
     function: &BuiltinFunction,
     arguments: &'a [Expression],
-) -> (Option<&'a MemberReference>, &'a [Expression]) {
-    match arguments {
-        [Expression::PropertyReference(element), arguments @ ..]
-            if function.ty().args.first() == Some(&Type::ElementReference) =>
-        {
-            (Some(element), arguments)
-        }
-        _ => (None, arguments),
-    }
+) -> Vec<BuiltinArgument<'a>> {
+    let ty = function.ty();
+    arguments
+        .iter()
+        .enumerate()
+        .map(|(index, argument)| match argument {
+            Expression::PropertyReference(element)
+                if ty.args.get(index) == Some(&Type::ElementReference) =>
+            {
+                BuiltinArgument::Element(element)
+            }
+            _ => BuiltinArgument::Value(argument),
+        })
+        .collect()
 }
 
 impl Expression {
@@ -621,6 +635,7 @@ impl Expression {
             Self::TranslationReference { .. } => Type::String,
             Self::Closure { .. } => Type::Closure,
             Self::DashArray(_) => Type::ArrayOfCoord,
+            Self::PackedFloats(_) => Type::ArrayOfCoord,
             Self::DebugHook { expression, .. } => expression.ty(ctx),
         }
     }
@@ -837,6 +852,11 @@ macro_rules! visit_impl {
                 $visitor(expression);
             }
             Expression::DashArray(_) => {}
+            Expression::PackedFloats(values) => {
+                for value in values {
+                    $visitor(value);
+                }
+            }
             Expression::DebugHook { expression, .. } => $visitor(expression),
         }
     };
@@ -1252,7 +1272,10 @@ impl<'a, T> EvaluationContext<'a, T> {
                     // The `Path::elements` property is not in the NativeClass
                     return &Type::PathData;
                 }
-                if prop_name == "stroke-dash-array" {
+                if matches!(
+                    prop_name.as_str(),
+                    "stroke-dash-array" | "uniform-data" | "texture-bindings" | "sampler-bindings"
+                ) {
                     return &Type::ArrayOfCoord;
                 }
                 let item = &sc.items[*item_index];

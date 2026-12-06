@@ -5232,6 +5232,19 @@ fn compile_expression(expr: &llr::Expression, ctx: &EvaluationContext) -> String
 
             format!("[&](auto const &{arg}) -> bool {{ return {expr}; }}")
         })(),
+        Expression::PackedFloats(values) => {
+            if values.is_empty() {
+                "::slint::SharedVector<float>()".into()
+            } else {
+                format!(
+                    "::slint::SharedVector<float>({{ {} }})",
+                    values
+                        .iter()
+                        .map(|v| format!("float({})", compile_expression(v, ctx)))
+                        .join(", ")
+                )
+            }
+        }
         Expression::DashArray(dash_array) => (|| {
             if dash_array.is_empty() {
                 "::slint::SharedVector<float>()".into()
@@ -5273,29 +5286,38 @@ fn compile_builtin_function_call(
 
     match function {
         runtime_builtin_function!() => (|| {
-            let (item, arguments) = llr::split_element_argument(&function, arguments);
-            let args = arguments.iter().map(|a| compile_expression(a, ctx));
-            let call = |item: Option<String>| {
-                format!(
-                    "::slint::private_api::call_builtin(::slint::cbindgen_private::slint_builtin_{}{})",
-                    function.runtime_function().unwrap(),
-                    item.into_iter().chain(args).map(|a| format!(", {a}")).join("")
-                )
-            };
-            match item {
-                None => call(None),
-                Some(pr) => {
-                    let call_with_item = |owner: &str| {
-                        let (_, item_rc) = native_item_from_owner(pr, ctx, owner);
-                        call(Some(format!("::slint::cbindgen_private::ItemRc{{ {item_rc} }}")))
-                    };
-                    if function.ty().return_type == Type::Void {
-                        item_owner(pr).then(call_with_item)
-                    } else {
-                        item_owner(pr).map_or_default(call_with_item)
+            let mut elements = Vec::new();
+            let args = llr::builtin_arguments(&function, arguments)
+                .into_iter()
+                .enumerate()
+                .map(|(index, argument)| match argument {
+                    llr::BuiltinArgument::Element(element) => {
+                        elements.push((index, element));
+                        format!("item_{index}")
                     }
-                }
+                    llr::BuiltinArgument::Value(a) => compile_expression(a, ctx),
+                })
+                .collect::<Vec<_>>();
+            let mut call = format!(
+                "::slint::private_api::call_builtin(::slint::cbindgen_private::slint_builtin_{}{})",
+                function.runtime_function().unwrap(),
+                args.iter().map(|a| format!(", {a}")).join("")
+            );
+            // Each element's component may be gone.
+            for (index, element) in elements.into_iter().rev() {
+                let with_item = |owner: &str| {
+                    let (_, item_rc) = native_item_from_owner(element, ctx, owner);
+                    format!(
+                        "[&] {{ ::slint::cbindgen_private::ItemRc item_{index}{{ {item_rc} }}; return {call}; }}()"
+                    )
+                };
+                call = if function.ty().return_type == Type::Void {
+                    item_owner(element).then_named(&format!("owner_{index}"), with_item)
+                } else {
+                    item_owner(element).map_or_default(with_item)
+                };
             }
+            call
         })(),
         BuiltinFunction::GetWindowScaleFactor => {
             format!("{}.scale_factor()", access_window_field(ctx))

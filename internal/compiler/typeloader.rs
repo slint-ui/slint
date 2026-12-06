@@ -245,6 +245,7 @@ impl Snapshotter {
             // Share the counters so names generated after the snapshot stay unique.
             symbol_counters: type_loader.symbol_counters.clone(),
             library_projects: type_loader.library_projects.clone(),
+            shader_sources: type_loader.shader_sources.clone(),
         })
     }
 
@@ -1098,6 +1099,8 @@ pub struct TypeLoader {
     /// The library project files by path, or why one failed to load, reported when an import uses
     /// the library.
     library_projects: HashMap<SourcePath, Result<Rc<LibraryProject>, Diagnostic>>,
+    /// The contents of the files that `@wgsl-url` refers to, or why they failed to load.
+    pub shader_sources: HashMap<SourcePath, Result<Rc<str>, String>>,
 }
 
 struct BorrowedTypeLoader<'a> {
@@ -1127,6 +1130,7 @@ impl TypeLoader {
             all_documents: Default::default(),
             symbol_counters,
             library_projects: HashMap::new(),
+            shader_sources: HashMap::new(),
         };
 
         let mut known_styles = fileaccess::styles();
@@ -1267,6 +1271,7 @@ impl TypeLoader {
         registry_to_populate: &'b Rc<RefCell<TypeRegister>>,
         import_stack: &'b HashSet<SourcePath>,
     ) -> (Vec<ImportedTypes>, Exports) {
+        Self::load_shader_sources(state, doc).await;
         let mut imports = Vec::new();
         let mut dependencies_futures = Vec::new();
         for mut import in Self::collect_dependencies(state, doc) {
@@ -1568,6 +1573,50 @@ impl TypeLoader {
                         .filter(SourcePath::exists)
                 },
             )
+        }
+    }
+
+    /// The file that `path`, the string of an `@image-url` or `@wgsl-url` in `node`, refers to.
+    pub fn resolve_resource_path(&self, node: &parser::SyntaxNode, path: &str) -> SourcePath {
+        let resolved = if crate::source_path::is_absolute(path) {
+            None
+        } else {
+            self.resolve_import_path(Some(&node.clone().into()), path)
+        };
+        resolved.unwrap_or_else(|| {
+            node.source_file.path().parent().join(path).unwrap_or_else(|| SourcePath::new(path))
+        })
+    }
+
+    /// Reads the files that the `@wgsl-url` expressions of `doc` refer to into [`Self::shader_sources`].
+    async fn load_shader_sources<'a>(
+        state: &'a RefCell<BorrowedTypeLoader<'a>>,
+        doc: &syntax_nodes::Document,
+    ) {
+        let paths = {
+            let tl = &state.borrow().tl;
+            doc.descendants()
+                .filter(|node| node.kind() == SyntaxKind::AtWgslUrl)
+                .filter_map(|node| {
+                    let token = node.child_token(SyntaxKind::StringLiteral)?;
+                    let path = crate::literals::unescape_string(token.text())?;
+                    Some(tl.resolve_resource_path(&node, &path))
+                })
+                .unique()
+                .collect::<Vec<_>>()
+        };
+        for path in paths {
+            let source = match Self::read_import(state, &path).await {
+                Ok(source) => {
+                    state.borrow_mut().diag.all_loaded_files.insert(path.clone());
+                    Ok(Rc::from(source))
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    Err(format!("Cannot find shader file '{path}'"))
+                }
+                Err(err) => Err(format!("Cannot load shader file '{path}': {err}")),
+            };
+            state.borrow_mut().tl.shader_sources.insert(path, source);
         }
     }
 

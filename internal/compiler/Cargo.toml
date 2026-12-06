@@ -19,7 +19,7 @@ build = "build.rs"
 path = "lib.rs"
 
 [features]
-default = ["std"]
+default = ["std", "shader-effects"]
 
 # Everything but the LLR and its deserialization needs std.
 # Without it, the crate is `no_std` and only provides what an interpreter needs to run
@@ -46,6 +46,9 @@ std = [
   "strum/std",
   "typed-index-collections/std",
 ]
+
+# Validates the WGSL shaders of `ShaderEffect` elements.
+shader-effects = ["std", "dep:naga-31"]
 
 # Generators
 cpp = ["std"]
@@ -111,6 +114,7 @@ icu_properties = { workspace = true, optional = true }
 unicode-segmentation = { workspace = true, optional = true }
 strum = { workspace = true }
 rowan = { version = "0.17.0", optional = true }
+naga-31 = { workspace = true, optional = true, features = ["wgsl-in"] }
 smol_str = { workspace = true }
 derive_more = { workspace = true }
 annotate-snippets = { version = "0.12.9", optional = true }
