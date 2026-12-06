@@ -1117,6 +1117,48 @@ pub(crate) mod dispatch {
     }
 
     #[cfg(feature = "system-testing")]
+    pub(crate) fn elements_at_position(
+        state: &IntrospectionState,
+        window: ArenaIndex,
+        position: proto::LogicalPosition,
+    ) -> Result<proto::ElementsAtPositionResponse, String> {
+        use super::{ElementHandle, ElementRoot, RootWrapper, WindowInner};
+        state.ensure_windows_instantiated();
+        let adapter = state.window_adapter(window)?;
+        let root = WindowInner::from_pub(adapter.window())
+            .try_component()
+            .ok_or_else(|| "Window shows no component".to_string())?;
+        if !RootWrapper(&root).root_element().has_debug_info() {
+            return Err(crate::search_api::MISSING_DEBUG_INFO_MESSAGE.into());
+        }
+        let elements = ElementHandle::elements_at_position(
+            &adapter,
+            i_slint_core::api::LogicalPosition::new(position.x, position.y),
+        );
+        let limit = state.handles_per_response();
+        Ok(proto::ElementsAtPositionResponse {
+            truncated: elements.len() > limit,
+            elements: elements
+                .into_iter()
+                .take(limit)
+                .map(|element| {
+                    let bounds = element.absolute_bounds();
+                    let origin = i_slint_core::lengths::logical_position_to_api(bounds.origin);
+                    let size = i_slint_core::lengths::logical_size_to_api(bounds.size);
+                    proto::ElementAtPosition {
+                        handle: Some(index_to_handle(state.element_to_handle(element))),
+                        bounds_origin: Some(proto::LogicalPosition { x: origin.x, y: origin.y }),
+                        bounds_size: Some(proto::LogicalSize {
+                            width: size.width,
+                            height: size.height,
+                        }),
+                    }
+                })
+                .collect(),
+        })
+    }
+
+    #[cfg(feature = "system-testing")]
     pub(crate) fn event_log(
         state: &IntrospectionState,
         window: Option<ArenaIndex>,
@@ -1618,6 +1660,189 @@ mod element_children_tests {
         assert!(response.truncated);
         assert_eq!(response.children.len(), state.handles_per_response());
         drop(elsewhere);
+    }
+}
+
+#[cfg(all(test, feature = "system-testing"))]
+mod elements_at_position_tests {
+    use super::*;
+
+    slint::slint! {
+        #[edition = "1.20"]
+        export component App inherits Window {
+            width: 100px;
+            height: 100px;
+            below := Rectangle { x: 0; y: 0; width: 50px; height: 50px; background: red; }
+            above := Rectangle { x: 25px; y: 25px; width: 50px; height: 50px; background: blue; }
+            rotated := Rectangle {
+                x: 70px;
+                y: 10px;
+                width: 20px;
+                height: 20px;
+                transform-rotation: 45deg;
+                background: green;
+            }
+            clipper := Rectangle {
+                x: 0;
+                y: 80px;
+                width: 20px;
+                height: 20px;
+                clip: true;
+                opacity: 0.5;
+                clipped := Rectangle { x: 10px; y: 0; width: 30px; height: 10px; }
+            }
+            transparent := Rectangle { x: 50px; y: 80px; width: 10px; height: 10px; opacity: 0; }
+            invisible := Rectangle {
+                x: 70px;
+                y: 80px;
+                width: 10px;
+                height: 10px;
+                visible: false;
+            }
+            popup := PopupWindow {
+                x: 5px;
+                y: 5px;
+                width: 30px;
+                height: 30px;
+                popup-text := Text { x: 0; y: 0; width: 30px; height: 30px; text: "popup"; }
+            }
+            public function show-popup() { popup.show(); }
+        }
+    }
+
+    fn app_with_state() -> (App, Rc<IntrospectionState>, ArenaIndex) {
+        crate::init_no_event_loop();
+        let app = App::new().unwrap();
+        let state = Rc::new(IntrospectionState::new());
+        state.add_window(&window_adapter_for_test(&app));
+        let window = state.window_handles()[0];
+        (app, state, window)
+    }
+
+    fn elements_at(
+        state: &IntrospectionState,
+        window: ArenaIndex,
+        x: f32,
+        y: f32,
+    ) -> proto::ElementsAtPositionResponse {
+        dispatch::elements_at_position(state, window, proto::LogicalPosition { x, y }).unwrap()
+    }
+
+    /// Returns the qualified id of each element at the position.
+    fn ids_at(state: &IntrospectionState, window: ArenaIndex, x: f32, y: f32) -> Vec<String> {
+        let response = elements_at(state, window, x, y);
+        assert!(!response.truncated);
+        response
+            .elements
+            .iter()
+            .map(|element| {
+                let element = state
+                    .element("test", handle_to_index(element.handle.unwrap()).unwrap())
+                    .unwrap();
+                element.id().unwrap_or_default().to_string()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn lists_overlapping_elements_topmost_first() {
+        let (_app, state, window) = app_with_state();
+        assert_eq!(ids_at(&state, window, 30., 30.), ["App::above", "App::below", "App::root"]);
+        assert_eq!(ids_at(&state, window, 10., 10.), ["App::below", "App::root"]);
+        assert_eq!(ids_at(&state, window, 99., 99.), ["App::root"]);
+        assert!(ids_at(&state, window, 101., 50.).is_empty());
+    }
+
+    #[test]
+    fn hits_the_transformed_shape() {
+        let (_app, state, window) = app_with_state();
+        // Inside the rotated square, below its unrotated rectangle.
+        assert_eq!(ids_at(&state, window, 80., 33.), ["App::rotated", "App::root"]);
+        // Inside the unrotated rectangle, outside the rotated square.
+        assert_eq!(ids_at(&state, window, 71., 11.), ["App::root"]);
+    }
+
+    #[test]
+    fn reports_axis_aligned_bounds_in_window_coordinates() {
+        let (_app, state, window) = app_with_state();
+        let response = elements_at(&state, window, 30., 30.);
+        let above = &response.elements[0];
+        assert_eq!(above.bounds_origin, Some(proto::LogicalPosition { x: 25., y: 25. }));
+        assert_eq!(above.bounds_size, Some(proto::LogicalSize { width: 50., height: 50. }));
+
+        let response = elements_at(&state, window, 80., 20.);
+        let position = response.elements[0].bounds_origin.unwrap();
+        let size = response.elements[0].bounds_size.unwrap();
+        let half_diagonal = 10. * std::f32::consts::SQRT_2;
+        assert!((position.x - (80. - half_diagonal)).abs() < 0.01, "{position:?}");
+        assert!((position.y - (20. - half_diagonal)).abs() < 0.01, "{position:?}");
+        assert!((size.width - 2. * half_diagonal).abs() < 0.01, "{size:?}");
+        assert!((size.height - 2. * half_diagonal).abs() < 0.01, "{size:?}");
+    }
+
+    #[test]
+    fn misses_clipped_away_parts() {
+        let (_app, state, window) = app_with_state();
+        assert_eq!(ids_at(&state, window, 15., 85.), ["App::clipped", "App::clipper", "App::root"]);
+        assert_eq!(ids_at(&state, window, 30., 85.), ["App::root"]);
+    }
+
+    #[test]
+    fn reports_synthesized_items_as_their_element() {
+        let (_app, state, window) = app_with_state();
+        assert_eq!(ids_at(&state, window, 5., 95.), ["App::clipper", "App::root"]);
+    }
+
+    #[test]
+    fn misses_transparent_and_invisible_elements() {
+        let (_app, state, window) = app_with_state();
+        assert_eq!(ids_at(&state, window, 55., 85.), ["App::root"]);
+        assert_eq!(ids_at(&state, window, 75., 85.), ["App::root"]);
+    }
+
+    #[test]
+    fn lists_popup_elements_first() {
+        let (app, state, window) = app_with_state();
+        app.invoke_show_popup();
+        assert_eq!(
+            ids_at(&state, window, 10., 10.),
+            ["App::popup-text", "App::popup", "App::below", "App::root"]
+        );
+    }
+
+    #[test]
+    fn returns_the_handles_of_the_element_tree() {
+        let (app, state, window) = app_with_state();
+        app.invoke_show_popup();
+        let mut tree = Vec::new();
+        let mut parents = vec![None];
+        while let Some(parent) = parents.pop() {
+            let response = subscriptions::element_children(&state, parent, None).unwrap();
+            for child in response.children {
+                let handle = handle_to_index(child.handle.unwrap()).unwrap();
+                tree.push(handle);
+                parents.push(Some(handle));
+            }
+        }
+        for (x, y) in [(10., 10.), (30., 30.), (80., 20.), (15., 85.), (5., 95.)] {
+            for element in elements_at(&state, window, x, y).elements {
+                let handle = handle_to_index(element.handle.unwrap()).unwrap();
+                assert!(tree.contains(&handle), "{handle:?} at ({x}, {y}) isn't in the tree");
+            }
+        }
+    }
+
+    #[test]
+    fn fails_for_a_dropped_window() {
+        let (app, state, window) = app_with_state();
+        drop(app);
+        let error = dispatch::elements_at_position(
+            &state,
+            window,
+            proto::LogicalPosition { x: 10., y: 10. },
+        )
+        .unwrap_err();
+        assert_eq!(error, "Attempting to access deleted window");
     }
 }
 
