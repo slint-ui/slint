@@ -20,6 +20,7 @@ use i_slint_core::item_rendering::{
 use i_slint_core::item_tree::ParentItemTraversalMode;
 use i_slint_core::items::{
     self, Clip, FillRule, ImageRendering, ImageTiling, ItemRc, Layer, Opacity, RenderingResult,
+    ShaderEffect,
 };
 use i_slint_core::lengths::{
     LogicalBorderRadius, LogicalPoint, LogicalRect, LogicalSize, LogicalVector, ScaleFactor,
@@ -75,6 +76,33 @@ impl<R: femtovg::Renderer + TextureImporter> ItemGraphicsCacheEntry<R> {
 
 pub(super) type ItemGraphicsCache<R> = ItemCache<Option<ItemGraphicsCacheEntry<R>>>;
 pub(super) type LayerCache<R> = ItemCache<Option<(PhysicalPoint, Rc<Texture<R>>)>>;
+#[cfg(feature = "wgpu-31")]
+pub(super) type ShaderEffectCache<R> =
+    i_slint_core::graphics::wgpu_31::shader_effect::ShaderEffectCache<ShaderEffectImage<R>>;
+
+/// A canvas image and the wgpu texture behind it.
+#[cfg(feature = "wgpu-31")]
+pub struct ShaderEffectImage<R: femtovg::Renderer + TextureImporter> {
+    image: Rc<Texture<R>>,
+    texture: wgpu_31::Texture,
+}
+
+#[cfg(feature = "wgpu-31")]
+impl<R: femtovg::Renderer + TextureImporter> Clone for ShaderEffectImage<R> {
+    fn clone(&self) -> Self {
+        Self { image: self.image.clone(), texture: self.texture.clone() }
+    }
+}
+
+/// What [`GLItemRenderer`] needs to draw `ShaderEffect` items, when it draws with wgpu.
+#[cfg(feature = "wgpu-31")]
+pub(super) struct ShaderEffectSupport<'a, R: femtovg::Renderer + TextureImporter> {
+    pub cache: &'a ShaderEffectCache<R>,
+    pub device: wgpu_31::Device,
+    pub queue: wgpu_31::Queue,
+    /// Submits the canvas' commands so far.
+    pub flush: &'a dyn Fn(),
+}
 
 #[derive(Clone)]
 struct State {
@@ -99,6 +127,8 @@ pub struct GLItemRenderer<'a, R: femtovg::Renderer + TextureImporter> {
     /// track the state manually since femtovg don't have accessor for its state
     state: Vec<State>,
     metrics: RenderingMetrics,
+    #[cfg(feature = "wgpu-31")]
+    shader_effects: Option<ShaderEffectSupport<'a, R>>,
 }
 
 fn append_rect_with_radius_to_path(
@@ -715,6 +745,23 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
         }
     }
 
+    fn visit_shader_effect(
+        &mut self,
+        effect: Pin<&ShaderEffect>,
+        self_rc: &ItemRc,
+        _size: LogicalSize,
+    ) -> RenderingResult {
+        #[cfg(feature = "wgpu-31")]
+        return i_slint_core::graphics::wgpu_31::shader_effect::render_shader_effect(
+            self, effect, self_rc,
+        );
+        #[cfg(not(feature = "wgpu-31"))]
+        {
+            let _ = (effect, self_rc);
+            RenderingResult::ContinueRenderingChildren
+        }
+    }
+
     fn visit_clip(
         &mut self,
         clip_item: Pin<&Clip>,
@@ -1198,6 +1245,107 @@ impl<'a, R: femtovg::Renderer + TextureImporter> LayerRenderer<'a> for GLItemRen
         item_rc: &ItemRc,
         bounding_rect: LogicalRect,
     ) -> Self::Image {
+        let window_adapter = self.window().window_adapter();
+        self.render_into_layer_with(layer_image, bounding_rect, &mut |renderer| {
+            i_slint_core::item_rendering::render_item_children(
+                renderer,
+                item_rc.item_tree(),
+                item_rc.index() as isize,
+                &window_adapter,
+            )
+        })
+    }
+}
+
+#[cfg(feature = "wgpu-31")]
+impl<'a, R: femtovg::Renderer + TextureImporter>
+    i_slint_core::graphics::wgpu_31::shader_effect::ShaderEffectRenderer<'a>
+    for GLItemRenderer<'a, R>
+{
+    type Image = ShaderEffectImage<R>;
+
+    fn shader_effect_cache(&self) -> &'a ShaderEffectCache<R> {
+        self.shader_effects.as_ref().expect("only called with a device").cache
+    }
+
+    fn wgpu_device_and_queue(&self) -> Option<(wgpu_31::Device, wgpu_31::Queue)> {
+        self.shader_effects.as_ref().map(|s| (s.device.clone(), s.queue.clone()))
+    }
+
+    fn render_to_image(
+        &mut self,
+        physical_size: euclid::Size2D<f32, i_slint_core::lengths::PhysicalPx>,
+        render: &mut dyn FnMut(&mut dyn ItemRenderer),
+    ) -> Option<Self::Image> {
+        let size = physical_size.try_cast::<u32>()?;
+        let device = &self.shader_effects.as_ref()?.device;
+        let texture = device.create_texture(&wgpu_31::TextureDescriptor {
+            label: Some("Slint ShaderEffect source"),
+            size: wgpu_31::Extent3d {
+                width: size.width,
+                height: size.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu_31::TextureDimension::D2,
+            format: wgpu_31::TextureFormat::Rgba8Unorm,
+            usage: wgpu_31::TextureUsages::RENDER_ATTACHMENT
+                | wgpu_31::TextureUsages::TEXTURE_BINDING
+                | wgpu_31::TextureUsages::COPY_SRC
+                | wgpu_31::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let image = self.wgpu_texture_to_image(texture)?;
+        let rect = LogicalRect::from_size(physical_size.cast() / self.scale_factor);
+        let layer = self.render_into_layer_with(image.image.clone(), rect, render);
+        Some(ShaderEffectImage { image: layer, texture: image.texture })
+    }
+
+    fn image_to_wgpu_texture(&mut self, image: &Self::Image) -> Option<wgpu_31::Texture> {
+        (self.shader_effects.as_ref()?.flush)();
+        Some(image.texture.clone())
+    }
+
+    /// FemtoVG renders into images bottom row first, as OpenGL does.
+    fn source_is_flipped(&self) -> bool {
+        true
+    }
+
+    fn wgpu_texture_to_image(&mut self, texture: wgpu_31::Texture) -> Option<Self::Image> {
+        let info = femtovg::ImageInfo::new(
+            femtovg::ImageFlags::PREMULTIPLIED,
+            texture.width() as usize,
+            texture.height() as usize,
+            femtovg::PixelFormat::Rgba8,
+        );
+        let native = R::wgpu_31_to_native_texture(texture.clone())?;
+        let id = self.canvas.borrow_mut().create_image_from_native_texture(native, info).ok()?;
+        Some(ShaderEffectImage { image: Texture::adopt(&self.canvas, id), texture })
+    }
+
+    fn draw_shader_effect_image(&mut self, image: &Self::Image, rect: LogicalRect) {
+        let Some(size) = image.image.size() else { return };
+        let origin = rect.origin.cast() * self.scale_factor;
+        let paint = image.image.as_paint().with_anti_alias(false);
+        let mut path = femtovg::Path::new();
+        path.rect(0., 0., size.width as _, size.height as _);
+        self.canvas.borrow_mut().save_with(|canvas| {
+            canvas.translate(origin.x, origin.y);
+            Self::align_canvas_during(canvas, |canvas| canvas.fill_path(&path, &paint));
+        });
+    }
+}
+
+impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
+    /// Calls `render` with the canvas drawing into `layer_image`, which covers `bounding_rect`.
+    fn render_into_layer_with(
+        &mut self,
+        layer_image: Rc<Texture<R>>,
+        bounding_rect: LogicalRect,
+        render: &mut dyn FnMut(&mut dyn ItemRenderer),
+    ) -> Rc<Texture<R>> {
         let render_target = layer_image.as_render_target();
         let size = layer_image.size().unwrap_or_default();
         let previous_render_target = self.current_render_target();
@@ -1218,22 +1366,14 @@ impl<'a, R: femtovg::Renderer + TextureImporter> LayerRenderer<'a> for GLItemRen
             canvas.translate(-physical_origin.x, -physical_origin.y);
         }
 
-        let window_adapter = self.window().window_adapter();
-        i_slint_core::item_rendering::render_item_children(
-            self,
-            item_rc.item_tree(),
-            item_rc.index() as isize,
-            &window_adapter,
-        );
+        render(self);
 
         self.canvas.borrow_mut().set_render_target(previous_render_target);
         self.restore_state();
 
         layer_image
     }
-}
 
-impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
     /// The device position of the item's origin, when the canvas only translates the item.
     fn translation_origin(&self) -> Option<(f32, f32)> {
         let [a, b, c, d, x, y] = self.canvas.borrow().transform().0;
@@ -1274,7 +1414,14 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
                 current_render_target: render_target,
             }],
             metrics: RenderingMetrics { layers_created: Some(0), ..Default::default() },
+            #[cfg(feature = "wgpu-31")]
+            shader_effects: None,
         }
+    }
+
+    #[cfg(feature = "wgpu-31")]
+    pub(super) fn set_shader_effect_support(&mut self, support: ShaderEffectSupport<'a, R>) {
+        self.shader_effects = Some(support);
     }
 
     // In some cases (e.g. when rendering text), the canvas needs to be aligned to the pixel grid.
