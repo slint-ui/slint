@@ -85,6 +85,11 @@ pub trait GraphicsBackend {
         &self,
     ) -> Result<BeginRendering<Self::WindowSurface>, Box<dyn std::error::Error + Send + Sync>>;
     fn submit_commands(&self, commands: <Self::Renderer as femtovg::Renderer>::CommandBuffer);
+    /// The device and queue that the renderer draws with, if it draws with wgpu.
+    #[cfg(feature = "wgpu-31")]
+    fn wgpu_31_device_and_queue(&self) -> Option<(wgpu_31::Device, wgpu_31::Queue)> {
+        None
+    }
     fn present_surface(
         &self,
         surface: Self::WindowSurface,
@@ -126,6 +131,8 @@ pub struct FemtoVGRenderer<B: GraphicsBackend> {
     canvas: RefCell<Option<CanvasRc<B::Renderer>>>,
     graphics_cache: itemrenderer::ItemGraphicsCache<B::Renderer>,
     layer_cache: itemrenderer::LayerCache<B::Renderer>,
+    #[cfg(feature = "wgpu-31")]
+    shader_effect_cache: itemrenderer::ShaderEffectCache<B::Renderer>,
     texture_cache: RefCell<images::TextureCache<B::Renderer>>,
     box_shadow_cache: itemrenderer::FemtovgBoxShadowCache<B::Renderer>,
     text_layout_cache: sharedparley::TextLayoutCache,
@@ -144,6 +151,8 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
             canvas: RefCell::new(None),
             graphics_cache: Default::default(),
             layer_cache: Default::default(),
+            #[cfg(feature = "wgpu-31")]
+            shader_effect_cache: Default::default(),
             texture_cache: Default::default(),
             box_shadow_cache: Default::default(),
             text_layout_cache: Default::default(),
@@ -262,7 +271,15 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
 
                 self.graphics_cache.clear_cache_if_scale_factor_changed(window);
                 self.layer_cache.clear_cache_if_scale_factor_changed(window);
+                #[cfg(feature = "wgpu-31")]
+                self.shader_effect_cache.clear_cache_if_scale_factor_changed(window);
                 self.box_shadow_cache.clear_cache_if_scale_factor_changed(window);
+
+                #[cfg(feature = "wgpu-31")]
+                let flush = || {
+                    let commands = canvas.borrow_mut().flush_to_output(surface.render_output());
+                    self.graphics_backend.submit_commands(commands);
+                };
 
                 let mut item_renderer = self::itemrenderer::GLItemRenderer::new(
                     &canvas,
@@ -276,6 +293,15 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
                     window_size.height,
                     render_target,
                 );
+                #[cfg(feature = "wgpu-31")]
+                if let Some((device, queue)) = self.graphics_backend.wgpu_31_device_and_queue() {
+                    item_renderer.set_shader_effect_support(itemrenderer::ShaderEffectSupport {
+                        cache: &self.shader_effect_cache,
+                        device,
+                        queue,
+                        flush: &flush,
+                    });
+                }
 
                 if let Some(window_item_rc) = window_inner.window_item_rc() {
                     let window_item =
@@ -376,10 +402,16 @@ impl<B: GraphicsBackend> RendererSealed for FemtoVGRenderer<B> {
         _items: &mut dyn Iterator<Item = Pin<i_slint_core::items::ItemRef<'_>>>,
     ) -> Result<(), i_slint_core::platform::PlatformError> {
         self.text_layout_cache.component_destroyed(component);
-        if !self.graphics_cache.is_empty() || !self.layer_cache.is_empty() {
+        #[cfg(feature = "wgpu-31")]
+        let shader_effects = !self.shader_effect_cache.is_empty();
+        #[cfg(not(feature = "wgpu-31"))]
+        let shader_effects = false;
+        if !self.graphics_cache.is_empty() || !self.layer_cache.is_empty() || shader_effects {
             self.graphics_backend.with_graphics_api(|_| {
                 self.graphics_cache.component_destroyed(component);
                 self.layer_cache.component_destroyed(component);
+                #[cfg(feature = "wgpu-31")]
+                self.shader_effect_cache.component_destroyed(component);
             })?;
         }
         Ok(())
@@ -392,6 +424,8 @@ impl<B: GraphicsBackend> RendererSealed for FemtoVGRenderer<B> {
             .with_graphics_api(|_| {
                 self.graphics_cache.clear_all();
                 self.layer_cache.clear_all();
+                #[cfg(feature = "wgpu-31")]
+                self.shader_effect_cache.clear_all();
                 self.texture_cache.borrow_mut().clear();
                 self.box_shadow_cache.clear();
             })
@@ -479,6 +513,8 @@ impl<B: GraphicsBackend> FemtoVGRendererExt for FemtoVGRenderer<B> {
             canvas: RefCell::new(None),
             graphics_cache: Default::default(),
             layer_cache: Default::default(),
+            #[cfg(feature = "wgpu-31")]
+            shader_effect_cache: Default::default(),
             texture_cache: Default::default(),
             box_shadow_cache: Default::default(),
             text_layout_cache: Default::default(),
@@ -504,6 +540,8 @@ impl<B: GraphicsBackend> FemtoVGRendererExt for FemtoVGRenderer<B> {
 
             self.graphics_cache.clear_all();
             self.layer_cache.clear_all();
+            #[cfg(feature = "wgpu-31")]
+            self.shader_effect_cache.clear_all();
             self.texture_cache.borrow_mut().clear();
             self.box_shadow_cache.clear();
         })?;

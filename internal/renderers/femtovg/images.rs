@@ -23,6 +23,10 @@ where
 
     #[cfg(feature = "unstable-wgpu-31")]
     fn convert_wgpu_31_texture(wgpu_texture: wgpu_31::Texture) -> Self::NativeTexture;
+
+    /// `texture` as a native texture, if this renderer draws with wgpu.
+    #[cfg(feature = "wgpu-31")]
+    fn wgpu_31_to_native_texture(texture: wgpu_31::Texture) -> Option<Self::NativeTexture>;
 }
 
 impl TextureImporter for femtovg::renderer::OpenGl {
@@ -37,6 +41,11 @@ impl TextureImporter for femtovg::renderer::OpenGl {
     fn convert_wgpu_31_texture(_wgpu_texture: wgpu_31::Texture) -> Self::NativeTexture {
         unimplemented!()
     }
+
+    #[cfg(feature = "wgpu-31")]
+    fn wgpu_31_to_native_texture(_texture: wgpu_31::Texture) -> Option<Self::NativeTexture> {
+        None
+    }
 }
 
 #[cfg(feature = "wgpu-31")]
@@ -48,6 +57,10 @@ impl TextureImporter for femtovg::renderer::WGPURenderer {
     #[cfg(feature = "unstable-wgpu-31")]
     fn convert_wgpu_31_texture(wgpu_texture: wgpu_31::Texture) -> Self::NativeTexture {
         wgpu_texture
+    }
+
+    fn wgpu_31_to_native_texture(texture: wgpu_31::Texture) -> Option<Self::NativeTexture> {
+        Some(texture)
     }
 }
 pub struct Texture<R: femtovg::Renderer + TextureImporter> {

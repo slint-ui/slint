@@ -1,0 +1,55 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// Only renderers that use wgpu run the shader.
+//ignore: software, software-embed-assets, interpreter-embed-assets, skia, anyrender, vello_cpu
+
+export component TestCase inherits Window {
+    width: 64px;
+    height: 64px;
+    background: white;
+
+    // Hidden where it is, above the effect: it only shows through the effect.
+    scene := ShaderEffectSource {
+        x: 8px;
+        y: 0px;
+        width: 48px;
+        height: 36px;
+        render-in-place: false;
+
+        Rectangle {
+            background: blue;
+        }
+
+        // Top-left marker, to catch a flipped source.
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 12px;
+            height: 8px;
+            background: red;
+        }
+    }
+
+    ShaderEffect {
+        x: 8px;
+        y: 14px;
+        width: 48px;
+        height: 36px;
+        extend: 8px;
+        in property <color> margin-color: #00ff0080;
+        in property <length> split: 24px;
+        fragment-shader: @wgsl-url("invert-left-half.wgsl");
+        source: @texture(scene);
+        overlay: @texture(dot);
+
+        // A child of the effect only shows through it, so the part in the margin doesn't show.
+        dot := Rectangle {
+            x: 44px;
+            y: 4px;
+            width: 8px;
+            height: 8px;
+            background: yellow;
+        }
+    }
+}

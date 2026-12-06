@@ -176,6 +176,8 @@ pub fn run_test(testcase: TestCase) -> Result<(), Box<dyn std::error::Error>> {
     let mut compiler = slint_interpreter::Compiler::default();
     compiler.set_style("fluent".into());
     compiler.set_edition(test_driver_lib::edition_version_or_current(&source));
+    compiler.compiler_configuration(i_slint_core::InternalToken).experimental_features =
+        i_slint_compiler::ExperimentalFeatures::all();
     let compiled = crate::testing::poll_once(
         compiler.build_from_source(source, testcase.absolute_path.clone()),
     )

@@ -14,6 +14,9 @@ use alloc::boxed::Box;
 
 pub use wgpu_31 as wgpu;
 
+#[cfg(feature = "std")]
+pub mod shader_effect;
+
 /// Get the default backend options given WGPU environment variables. Includes an override
 /// to default to a swapchain type that supports transparency under dx12.
 pub fn default_backend_options() -> wgpu::BackendOptions {
