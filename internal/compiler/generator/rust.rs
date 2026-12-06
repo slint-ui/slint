@@ -1677,6 +1677,25 @@ fn generate_sub_component_body(
         })
         .collect::<Vec<_>>();
 
+    // Only the y and the height of each geometry, so that the renderer can cull an item
+    // vertically without evaluating its x and its width (which may shape text).
+    let mut item_vertical_geometry_branch = component
+        .geometries
+        .iter()
+        .enumerate()
+        .filter_map(|(i, x)| x.as_ref().map(|x| (i, x)))
+        .map(|(index, expr)| {
+            let index = index as u32;
+            let expr = expr.borrow();
+            let llr::Expression::Struct { values, .. } = &*expr else {
+                unreachable!("geometries are lowered to a struct")
+            };
+            let y = compile_expression(&values["y"], &ctx);
+            let h = compile_expression(&values["height"], &ctx);
+            quote!(#index => ((#y) as sp::Coord, (#h) as sp::Coord),)
+        })
+        .collect::<Vec<_>>();
+
     let mut item_element_infos_branch = component
         .element_infos
         .iter()
@@ -1793,6 +1812,9 @@ fn generate_sub_component_body(
             let range_end = range_begin + sub_items_count - 2 + sc.repeater_count(root);
             item_geometry_branch.push(quote!(
                 #range_begin..=#range_end => return #sub_compo_field.apply_pin(_self).item_geometry(index - #range_begin + 1),
+            ));
+            item_vertical_geometry_branch.push(quote!(
+                #range_begin..=#range_end => return #sub_compo_field.apply_pin(_self).item_vertical_geometry(index - #range_begin + 1),
             ));
             if sub_has_accessibility {
                 accessible_role_branch.push(quote!(
@@ -2212,6 +2234,15 @@ fn generate_sub_component_body(
                 _ => return ::core::default::Default::default()
             };
             sp::euclid::rect(x, y, w, h)
+        }
+
+        #vis fn item_vertical_geometry(self: ::core::pin::Pin<&Self>, index: u32) -> sp::LogicalRect {
+            let _self = self;
+            let (y, h) = match index {
+                #(#item_vertical_geometry_branch)*
+                _ => return ::core::default::Default::default()
+            };
+            sp::euclid::rect(0 as sp::Coord, y, 0 as sp::Coord, h)
         }
 
         #accessibility_fns
@@ -2725,9 +2756,11 @@ fn generate_item_tree_body(
                 let children_index = children_offset as u32;
                 let item_array_len = item_array.len() as u32;
                 let is_accessible = node.is_accessible;
+                let takes_pointer = node.takes_pointer;
                 item_tree_array.push(quote!(
                     sp::ItemTreeNode::Item {
                         is_accessible: #is_accessible,
+                        takes_pointer: #takes_pointer,
                         children_count: #children_count,
                         children_index: #children_index,
                         parent_index: #parent_index,

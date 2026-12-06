@@ -1682,7 +1682,12 @@ fn make_tree(
     sub_component_path: &[SubComponentInstanceIdx],
 ) -> TreeNode {
     let e = element.borrow();
-    let children = e.children.iter().map(|c| make_tree(state, c, component, sub_component_path));
+    let children = e
+        .children
+        .iter()
+        .map(|c| make_tree(state, c, component, sub_component_path))
+        .collect::<Vec<_>>();
+    let children_take_pointer = children.iter().any(|c| c.takes_pointer);
     let repeater_count = component.mapping.repeater_count;
 
     let zero = || ZSource::Expression(super::Expression::NumberLiteral(0.).into());
@@ -1767,17 +1772,23 @@ fn make_tree(
                 tree_node.z_sort_order_property = Some(merged);
             }
             tree_node.is_accessible |= !e.accessibility_props.0.is_empty();
+            tree_node.takes_pointer |= children_take_pointer;
             tree_node
         }
         LoweredElement::NativeItem { item_index } => TreeNode {
             is_accessible: !e.accessibility_props.0.is_empty(),
+            takes_pointer: children_take_pointer
+                || takes_pointer(&component.sub_component.items[*item_index].ty),
             sub_component_path: sub_component_path.into(),
             item_index: itertools::Either::Left(*item_index),
-            children: children.collect(),
+            children,
             z_sort_order_property,
         },
+        // The instances are item trees of their own with their own nodes; the placeholder
+        // stays on the pointer path.
         LoweredElement::Repeated { repeated_index } => TreeNode {
             is_accessible: false,
+            takes_pointer: true,
             sub_component_path: sub_component_path.into(),
             item_index: itertools::Either::Right(usize::from(*repeated_index) as u32),
             children: Vec::new(),
@@ -1785,12 +1796,36 @@ fn make_tree(
         },
         LoweredElement::ComponentPlaceholder { repeated_index } => TreeNode {
             is_accessible: false,
+            takes_pointer: true,
             sub_component_path: sub_component_path.into(),
             item_index: itertools::Either::Right(*repeated_index + repeater_count),
             children: Vec::new(),
             z_sort_order_property: None,
         },
     }
+}
+
+/// Returns false for the native items whose pointer handling forwards every event to their
+/// children and ignores it themselves. Any other item, including ones not listed here, is taken
+/// to handle pointer events.
+fn takes_pointer(class: &NativeClass) -> bool {
+    !matches!(
+        class.class_name.as_str(),
+        "Empty"
+            | "Rectangle"
+            | "BasicBorderRectangle"
+            | "BorderRectangle"
+            | "ImageItem"
+            | "ClippedImage"
+            | "SimpleText"
+            | "ComplexText"
+            | "Path"
+            | "BoxShadow"
+            | "BackdropBlur"
+            | "Opacity"
+            | "Layer"
+            | "Transform"
+    )
 }
 
 fn public_properties(

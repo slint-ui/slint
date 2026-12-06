@@ -251,9 +251,16 @@ pub fn render_item_children(
 ) {
     let mut actual_visitor =
         |component: &ItemTreeRc, index: u32, item: Pin<ItemRef>| -> VisitChildrenResult {
-            renderer.save_state();
             let item_rc = ItemRc::new(component.clone(), index);
 
+            // Skip a subtree that lies entirely above or below the clip before `filter_item`
+            // asks for its full geometry, whose width may shape text.
+            let clip = renderer.get_current_clip();
+            if is_vertically_outside(&item_rc, 0 as crate::Coord, clip.min_y(), clip.max_y()) {
+                return VisitChildrenResult::CONTINUE;
+            }
+
+            renderer.save_state();
             let (do_draw, item_origin, item_size) = renderer.filter_item(&item_rc, window_adapter);
 
             renderer.translate(item_origin.to_vector());
@@ -292,6 +299,53 @@ pub fn render_item_children(
         crate::item_tree::TraversalOrder::BackToFront,
         actual_visitor,
     );
+}
+
+/// Returns true when the item and all of its children lie outside of the vertical range
+/// `clip_min..clip_max`, in the coordinates of the item's parent shifted by `offset_y`. Only y and
+/// height are evaluated. Items that may draw outside of their geometry, transform or clip their
+/// children, or render something even when outside, count as inside, so that the regular
+/// path handles them.
+fn is_vertically_outside(
+    item_rc: &ItemRc,
+    offset_y: crate::Coord,
+    clip_min: crate::Coord,
+    clip_max: crate::Coord,
+) -> bool {
+    let item = item_rc.borrow();
+    if item.as_ref().clips_children()
+        || ItemRef::downcast_pin::<BoxShadow>(item).is_some()
+        || ItemRef::downcast_pin::<Transform>(item).is_some()
+        || ItemRef::downcast_pin::<Opacity>(item).is_some()
+        || ItemRef::downcast_pin::<Layer>(item).is_some()
+        || ItemRef::downcast_pin::<crate::items::BackdropBlur>(item).is_some()
+    {
+        return false;
+    }
+    // Tracked, like the geometry in `filter_item`: a change must schedule a redraw.
+    let (y, height) = item_rc.vertical_geometry();
+    let y = offset_y + y;
+    if y < clip_max && y + height > clip_min {
+        return false;
+    }
+    let mut outside = true;
+    let mut visitor =
+        |component: &ItemTreeRc, index: u32, _: Pin<ItemRef>| -> VisitChildrenResult {
+            let child = ItemRc::new(component.clone(), index);
+            if is_vertically_outside(&child, y, clip_min, clip_max) {
+                VisitChildrenResult::CONTINUE
+            } else {
+                outside = false;
+                VisitChildrenResult::abort(index, 0)
+            }
+        };
+    vtable::new_vref!(let mut visitor : VRefMut<ItemVisitorVTable> for ItemVisitor = &mut visitor);
+    VRc::borrow_pin(item_rc.item_tree()).as_ref().visit_children_item(
+        item_rc.index() as isize,
+        crate::item_tree::TraversalOrder::BackToFront,
+        visitor,
+    );
+    outside
 }
 
 /// Renders the tree of items that component holds, using the specified renderer. Rendering is done

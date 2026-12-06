@@ -213,6 +213,10 @@ impl ItemTree for SimpleItem {
         unimplemented!("Not implemented")
     }
 
+    fn item_vertical_geometry(self: Pin<&Self>, index: u32) -> crate::lengths::LogicalRect {
+        self.item_geometry(index)
+    }
+
     fn item_geometry(self: Pin<&Self>, _: u32) -> crate::lengths::LogicalRect {
         crate::lengths::LogicalRect::new(
             euclid::Point2D::new(0 as Coord, 0 as Coord),

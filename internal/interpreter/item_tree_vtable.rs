@@ -235,6 +235,10 @@ impl i_slint_core::item_tree::ItemTree for Instance {
         crate::eval::eval_expression(&mut ctx, &expr).try_into().unwrap_or_default()
     }
 
+    fn item_vertical_geometry(self: Pin<&Self>, item_index: u32) -> LogicalRect {
+        self.item_geometry(item_index)
+    }
+
     fn item_geometry(self: Pin<&Self>, item_index: u32) -> LogicalRect {
         // `item_index` is the flat tree index. Resolve it via `item_table`
         // into the owning sub-component, then look up the geometry by
