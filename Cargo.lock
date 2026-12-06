@@ -3507,6 +3507,7 @@ dependencies = [
  "itertools 0.15.0",
  "lyon_extra",
  "lyon_path",
+ "naga 31.0.1",
  "nalgebra",
  "num_enum",
  "once_cell",

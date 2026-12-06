@@ -2542,7 +2542,12 @@ impl Element {
                                 let msg = if let Some(suggestion) = css_property_suggestion(&unresolved_name, &self.base_type) {
                                     suggestion
                                 } else {
-                                    let hint = self.did_you_mean_property(&unresolved_name);
+                                    let hint = self
+                                        .builtin_type()
+                                        .filter(|b| b.name == "ShaderEffect")
+                                        .and_then(|_| bound_element(&b))
+                                        .map(|id| format!(". To pass the element '{id}' to the shader, declare 'in property <image> {unresolved_name}: @element-image({id});'"))
+                                        .unwrap_or_else(|| self.did_you_mean_property(&unresolved_name));
                                     if self.base_type.to_smolstr() == "Empty" {
                                         format!( "Unknown property {unresolved_name}{hint}")
                                     } else {
@@ -3126,6 +3131,22 @@ impl Element {
         );
         infos
     }
+}
+
+/// Whether `binding` is `@element-image(...)`, such as `photo: @element-image(my-image);`, which binds a
+/// texture of a `ShaderEffect`.
+/// The id that `binding` names, such as `photo` in `source: photo;` or
+/// `source: @element-image(photo);`.
+fn bound_element(binding: &SyntaxNode) -> Option<SmolStr> {
+    let mut expression = syntax_nodes::BindingExpression::new(binding.clone())?.Expression()?;
+    if let Some(element_image) = expression.AtElementImage() {
+        expression = element_image.Expression();
+    }
+    let name = expression.QualifiedName()?;
+    let mut identifiers =
+        name.children_with_tokens().filter(|t| t.kind() == SyntaxKind::Identifier);
+    let id = identifiers.next()?.into_token()?;
+    identifiers.next().is_none().then(|| SmolStr::new(id.text()))
 }
 
 /// For FlexboxLayout, suggest Slint property names for CSS properties.

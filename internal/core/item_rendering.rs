@@ -250,40 +250,8 @@ pub fn render_item_children(
     window_adapter: &WindowAdapterRc,
 ) {
     let mut actual_visitor =
-        |component: &ItemTreeRc, index: u32, item: Pin<ItemRef>| -> VisitChildrenResult {
-            renderer.save_state();
-            let item_rc = ItemRc::new(component.clone(), index);
-
-            let (do_draw, item_origin, item_size) = renderer.filter_item(&item_rc, window_adapter);
-
-            renderer.translate(item_origin.to_vector());
-
-            // Don't render items that are clipped, with the exception of the Clip or Flickable since
-            // they themselves clip their content.
-            let render_result = if renderer.global_alpha_transparent() {
-                // apply_opacity only multiplies, so the whole subtree stays transparent.
-                RenderingResult::ContinueRenderingWithoutChildren
-            } else if do_draw
-               || item.as_ref().clips_children()
-               // HACK, the geometry of the box shadow does not include the shadow, because when the shadow is the root for repeated elements it would translate the children
-               || ItemRef::downcast_pin::<BoxShadow>(item).is_some()
-               // Transform and Opacity should also be applied regardless if the item itself is clipped or not
-               || ItemRef::downcast_pin::<Transform>(item).is_some()
-               || ItemRef::downcast_pin::<Opacity>(item).is_some()
-               || ItemRef::downcast_pin::<Layer>(item).is_some()
-            {
-                let size = item_size.unwrap_or_else(|| {
-                    crate::properties::evaluate_no_tracking(|| item_rc.geometry()).size
-                });
-                item.as_ref().render(&mut (renderer as &mut dyn ItemRenderer), &item_rc, size)
-            } else {
-                RenderingResult::ContinueRenderingChildren
-            };
-
-            if matches!(render_result, RenderingResult::ContinueRenderingChildren) {
-                render_item_children(renderer, component, index as isize, window_adapter);
-            }
-            renderer.restore_state();
+        |component: &ItemTreeRc, index: u32, _item: Pin<ItemRef>| -> VisitChildrenResult {
+            render_item(renderer, &ItemRc::new(component.clone(), index), window_adapter);
             VisitChildrenResult::CONTINUE
         };
     vtable::new_vref!(let mut actual_visitor : VRefMut<ItemVisitorVTable> for ItemVisitor = &mut actual_visitor);
@@ -292,6 +260,52 @@ pub fn render_item_children(
         crate::item_tree::TraversalOrder::BackToFront,
         actual_visitor,
     );
+}
+
+/// Renders the item and its children into the renderer, at the item's position relative to its
+/// parent.
+pub fn render_item(
+    renderer: &mut dyn ItemRenderer,
+    item_rc: &ItemRc,
+    window_adapter: &WindowAdapterRc,
+) {
+    renderer.save_state();
+    let item = item_rc.borrow();
+
+    let (do_draw, item_origin, item_size) = renderer.filter_item(item_rc, window_adapter);
+
+    renderer.translate(item_origin.to_vector());
+
+    // Don't render items that are clipped, with the exception of the Clip or Flickable since
+    // they themselves clip their content.
+    let render_result = if renderer.global_alpha_transparent() {
+        // apply_opacity only multiplies, so the whole subtree stays transparent.
+        RenderingResult::ContinueRenderingWithoutChildren
+    } else if do_draw
+       || item.as_ref().clips_children()
+       // HACK, the geometry of the box shadow does not include the shadow, because when the shadow is the root for repeated elements it would translate the children
+       || ItemRef::downcast_pin::<BoxShadow>(item).is_some()
+       // Transform and Opacity should also be applied regardless if the item itself is clipped or not
+       || ItemRef::downcast_pin::<Transform>(item).is_some()
+       || ItemRef::downcast_pin::<Opacity>(item).is_some()
+       || ItemRef::downcast_pin::<Layer>(item).is_some()
+    {
+        let size = item_size
+            .unwrap_or_else(|| crate::properties::evaluate_no_tracking(|| item_rc.geometry()).size);
+        item.as_ref().render(&mut (renderer as &mut dyn ItemRenderer), item_rc, size)
+    } else {
+        RenderingResult::ContinueRenderingChildren
+    };
+
+    if matches!(render_result, RenderingResult::ContinueRenderingChildren) {
+        render_item_children(
+            renderer,
+            item_rc.item_tree(),
+            item_rc.index() as isize,
+            window_adapter,
+        );
+    }
+    renderer.restore_state();
 }
 
 /// Renders the tree of items that component holds, using the specified renderer. Rendering is done
@@ -771,6 +785,16 @@ pub trait ItemRenderer {
         _size: LogicalSize,
     ) -> RenderingResult {
         // Not supported
+        RenderingResult::ContinueRenderingChildren
+    }
+    /// Draws the children through the item's shader. Renderers that can't run it draw the
+    /// children unchanged.
+    fn visit_shader_effect(
+        &mut self,
+        _shader_effect: Pin<&crate::items::ShaderEffect>,
+        _self_rc: &ItemRc,
+        _size: LogicalSize,
+    ) -> RenderingResult {
         RenderingResult::ContinueRenderingChildren
     }
 

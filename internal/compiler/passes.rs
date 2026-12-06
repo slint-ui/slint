@@ -41,6 +41,7 @@ mod lower_platform;
 mod lower_property_to_element;
 mod lower_radiogroup;
 mod lower_repeated_rows;
+mod lower_shader_effects;
 mod lower_shadows;
 mod lower_states;
 mod lower_sub_windows;
@@ -155,12 +156,16 @@ pub async fn run_passes(
             diag,
         );
         lower_text_input_interface::lower_text_input_interface(component);
+        lower_shader_effects::lower_shader_effects(component, type_loader, diag);
         compile_paths::check_derived_paths(component, &doc.local_registry, diag);
         repeater_component::process_repeater_components(component);
         lower_sub_windows::lower_sub_windows(component, &doc.local_registry, diag);
         collect_init_code::collect_init_code(component);
         lower_timers::lower_timers(component, diag);
         lower_menus::remove_root_menus(component);
+    });
+    doc.visit_all_used_components(|component| {
+        lower_shader_effects::remove_shader_values(component, diag);
     });
 
     let has_new_errors = |diag: &crate::diagnostics::BuildDiagnostics, before: usize| {

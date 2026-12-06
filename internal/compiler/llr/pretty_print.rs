@@ -855,6 +855,9 @@ impl<'a, T> Display for DisplayExpression<'a, T> {
                 write!(f, "({}) => {}", display_name, e(expression))
             }
             Expression::DashArray(dash_array) => write!(f, "dash-array({dash_array:?})"),
+            Expression::PackedFloats(values) => {
+                write!(f, "packed-floats({})", values.iter().map(e).join(", "))
+            }
             Expression::DebugHook { expression, id } => {
                 write!(f, "debug-hook({id:?}, {})", DisplayExpression(expression, ctx))
             }

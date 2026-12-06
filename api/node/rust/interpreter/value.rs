@@ -380,6 +380,7 @@ pub fn to_value(
         | Type::ArrayOfU16
         | Type::ElementReference
         | Type::MouseCursor
+        | Type::Shader
         | Type::Closure => Err(napi::Error::from_reason("reason")),
         Type::StyledText => {
             let obj = unknown.coerce_to_object()?;

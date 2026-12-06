@@ -94,7 +94,7 @@ preview-serial = ["preview-remote", "i-slint-editor-preview/serial"]
 default = ["backend-default", "renderer-femtovg", "renderer-software", "preview", "preview-serial"]
 
 [dependencies]
-i-slint-compiler = { workspace = true, features = ["display-diagnostics", "builtin-docs"] }
+i-slint-compiler = { workspace = true, features = ["display-diagnostics", "builtin-docs", "shader-effects"] }
 i-slint-common = { workspace = true }
 
 by_address = { workspace = true }

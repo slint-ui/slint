@@ -1,0 +1,33 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+
+component Ripple inherits ShaderEffect {
+    in property <duration> time;
+    in property <length> amplitude: 4px;
+    in property <color> tint: red;
+    in property <bool> on: true;
+    in property <{x: length, y: length}> center;
+    in property <percent> fraction: 50%;
+    fragment-shader: @shader-url("valid.wgsl");
+}
+
+export component Test inherits Window {
+    Ripple {
+        source: 42px;
+//      >    <error{Unknown property source in Ripple}
+    }
+
+    Ripple {
+        source: hello;
+//      >    <error{Unknown property source in Ripple. To pass the element 'hello' to the shader, declare 'in property <image> source: @element-image(hello);'}
+//              >   <^error{Cannot take reference of an element}
+    }
+
+    Ripple {
+        source: @element-image(hello);
+//      >    <error{Unknown property source in Ripple. To pass the element 'hello' to the shader, declare 'in property <image> source: @element-image(hello);'}
+    }
+
+    hello := Text { text: "Hello"; }
+}

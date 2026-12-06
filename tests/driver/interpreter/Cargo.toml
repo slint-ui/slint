@@ -28,7 +28,7 @@ inject-debug-hooks = []
 llr-serialization = ["i-slint-compiler/serde", "slint-interpreter/internal-embed-textures"]
 
 [dev-dependencies]
-i-slint-compiler = { workspace = true }
+i-slint-compiler = { workspace = true, features = ["shader-effects"] }
 slint-interpreter = { workspace = true, features = ["display-diagnostics", "compat-1-2", "backend-qt", "internal"] }
 i-slint-backend-testing = { workspace = true, features = ["internal"] }
 i-slint-core = { workspace = true }

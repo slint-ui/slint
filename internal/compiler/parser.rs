@@ -418,12 +418,16 @@ declare_syntax! {
         // FIXME: the test should test that as alternative rather than several of them (but it can also be a literal)
         Expression-> [ ?Expression, ?FunctionCallExpression, ?IndexExpression, ?SelfAssignment,
                        ?ConditionalExpression, ?QualifiedName, ?BinaryExpression, ?Array, ?ObjectLiteral,
-                       ?UnaryOpExpression, ?CodeBlock, ?StringTemplate, ?AtImageUrl, ?AtGradient, ?AtTr,
+                       ?UnaryOpExpression, ?CodeBlock, ?StringTemplate, ?AtImageUrl, ?AtShaderUrl, ?AtElementImage, ?AtGradient, ?AtTr,
                        ?MemberAccess, ?AtKeys, ?Closure ],
         /// Concatenate the children Expressions and StringLiteral to make a string
         StringTemplate -> [*Expression],
         /// `@image-url("foo.png")`
         AtImageUrl -> [],
+        /// `@shader-url("effect.wgsl")`
+        AtShaderUrl -> [],
+        /// `@element-image(photo)`
+        AtElementImage -> [Expression],
         /// `@linear-gradient(...)` or `@radial-gradient(...)`
         AtGradient -> [*Expression, *ColorInterpolation],
         /// `in oklch` inside an `AtGradient`; the second Identifier is the color space
