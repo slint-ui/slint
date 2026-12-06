@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { EditorCursors } from "cursors/index.slint";
+import { Icons } from "icons/index.slint";
 import { Properties } from "properties.slint";
 
 import { Style, Metrics, Typography, Colors } from "style.slint";
@@ -29,7 +30,7 @@ import { ImageAssetEditor } from "views/image-editor/image-asset-editor.slint";
 import { InspectorPane } from "components/inspector-pane.slint";
 import { FillSession, FillSessionRequest, FillSessionTarget, InspectorFillPicker, ShadowSession, ShadowGesture, ShadowValues, InspectorShadowPicker } from "components/inspector/index.slint";
 import { LeftPane } from "components/left-pane.slint";
-import { NewFileErrorPopup } from "components/new-file-error-popup.slint";
+import { FileActionPopup } from "components/file-action-popup.slint";
 import { EditorTopBar } from "components/top-bar.slint";
 import { ShellTitleBar } from "components/title-bar.slint";
 import {
@@ -124,6 +125,10 @@ export component EditorUi inherits Window {
     in property <bool> debugger-available;
     callback show-debugger();
     private property <string> new-file-error;
+    private property <string> delete-path: Project.delete-target.path;
+    changed delete-path => {
+        if root.delete-path != "" { delete-popup.show(); } else { delete-popup.close(); }
+    }
     private property <bool> canvas-zoom-enabled: !Api.startup-wizard-visible
         && Api.editor-surface-mode == EditorSurfaceMode.component
         && CanvasView.navigation-enabled && !CanvasView.panning;
@@ -783,11 +788,24 @@ export component EditorUi inherits Window {
         if UpdateStatus.shows-bar(): UpdateStatusBar { }
     }
 
-    new-file-error-popup := NewFileErrorPopup {
+    new-file-error-popup := FileActionPopup {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
+        heading: @tr("Couldn’t create file");
+        description: @tr("A new Slint file couldn’t be created in the project root.");
         error: root.new-file-error;
         dismissed => { root.new-file-error = ""; }
+    }
+
+    delete-popup := FileActionPopup {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        heading: @tr("Delete {}?", Project.delete-target.label);
+        description: @tr("This permanently deletes the file from disk.");
+        icon: Icons.trash;
+        confirm-label: @tr("Delete");
+        confirmed => { Project.delete-file(root.delete-path); Project.delete-target = { }; }
+        dismissed => { Project.delete-target = { }; }
     }
 
     if UpdateStatus.in-titlebar() && UpdateStatus.has-news(): UpdateStatusPill {

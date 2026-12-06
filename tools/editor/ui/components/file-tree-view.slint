@@ -265,6 +265,10 @@ component FileTreeRow inherits Rectangle {
                     root.begin-rename();
                 }
             }
+            MenuItem {
+                title: @tr("Delete…");
+                activated => { Project.delete-target = root.node; }
+            }
             MenuSeparator {}
             MenuItem {
                 title: @tr("Copy Path");
