@@ -43,7 +43,7 @@ wgpu-30 = ["i-slint-core/wgpu-30", "dep:wgpu-30", "dep:windows-core"]
 unstable-wgpu-30 = ["i-slint-core/unstable-wgpu-30", "wgpu-30"]
 wgpu-31 = ["i-slint-core/wgpu-31", "dep:wgpu-31", "dep:windows-core"]
 unstable-wgpu-31 = ["i-slint-core/unstable-wgpu-31", "wgpu-31"]
-default = ["softbuffer", "wgpu-30"]
+default = ["softbuffer", "wgpu-31"]
 
 [dependencies]
 i-slint-core = { workspace = true, features = ["default", "box-shadow-cache", "shared-parley", "image-decoders", "svg"] }

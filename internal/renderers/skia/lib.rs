@@ -221,7 +221,7 @@ fn default_wgpu_surface_factory(
     transparent: bool,
 ) -> Result<Box<dyn Surface>, PlatformError> {
     core::cfg_select! {
-        feature = "wgpu-30" => surface_factory::<wgpu_30_surface::WGPUSurface>(
+        feature = "wgpu-31" => surface_factory::<wgpu_31_surface::WGPUSurface>(
             context,
             window_handle,
             display_handle,
@@ -229,7 +229,7 @@ fn default_wgpu_surface_factory(
             requested_graphics_api,
             transparent,
         ),
-        _ => surface_factory::<wgpu_31_surface::WGPUSurface>(
+        _ => surface_factory::<wgpu_30_surface::WGPUSurface>(
             context,
             window_handle,
             display_handle,
