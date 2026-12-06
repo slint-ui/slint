@@ -32,7 +32,6 @@ pub(crate) fn attachment_color_space(texture: &wgpu::Texture) -> skia_safe::Colo
 }
 
 /// See [`crate::sampled_texture_color_space`].
-#[cfg_attr(not(feature = "unstable-wgpu-31"), allow(dead_code))]
 pub(crate) fn sampled_texture_color_space(texture: &wgpu::Texture) -> skia_safe::ColorSpace {
     crate::sampled_texture_color_space(crate::TextureEncoding::from_format_is_srgb(
         texture.format().has_srgb_suffix(),
@@ -172,6 +171,41 @@ impl WGPUSurface {
             backend,
             alpha_modes: vec![],
         }
+    }
+
+    pub(crate) fn device_and_queue(&self) -> (wgpu::Device, wgpu::Queue) {
+        (self.wgpu.device.clone(), self.wgpu.queue.clone())
+    }
+
+    /// Clears `texture` to transparent through wgpu, which leaves it a color target that Skia
+    /// can draw into with [`Backend::make_surface`].
+    /// wgpu doesn't see what Skia draws, and would otherwise zero the texture on its first use.
+    pub(crate) fn clear_color_target(&self, texture: &wgpu::Texture) {
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self.wgpu.device.create_command_encoder(&Default::default());
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Skia color target clear"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        self.wgpu.queue.submit(Some(encoder.finish()));
+    }
+
+    /// Has [`Self::flush_and_submit`] make `texture` ready for sampling, ahead of Skia drawing
+    /// an image of it that [`Backend::import_texture`] made.
+    pub(crate) fn sample_texture(&self, texture: &wgpu::Texture) {
+        self.textures_to_transition_for_sampling.borrow_mut().push(texture.clone());
     }
 
     /// Has [`Self::flush_and_submit`] move `texture` to a color target through wgpu,
@@ -561,9 +595,9 @@ impl crate::Surface for WGPUSurface {
 
         // Skia won't submit commands right away, so remember the texture and transition before
         // submitting.
-        self.textures_to_transition_for_sampling.borrow_mut().push(texture.clone());
+        self.sample_texture(&texture);
 
-        self.backend.import_texture(canvas, texture)
+        self.backend.import_texture(canvas, texture, skia_safe::AlphaType::Unpremul)
     }
 
     fn presentation_may_use_transparency(&self) -> bool {
@@ -781,8 +815,8 @@ impl Backend {
         }
     }
 
-    /// Hands a surface made by [`Self::make_surface`] back as the color target wgpu records it
-    /// as, whatever layouts Skia moved it through while drawing.
+    /// Flushes the drawing into a surface made by [`Self::make_surface`], and hands the surface
+    /// back as the color target wgpu records it as, whatever layouts Skia moved it through.
     pub(crate) fn release_surface(
         &self,
         _gr_context: &mut skia_safe::gpu::DirectContext,
@@ -791,9 +825,9 @@ impl Backend {
         match self {
             // Metal and D3D12 have no image layout for Skia to hand back.
             #[cfg(target_vendor = "apple")]
-            Self::Metal => Ok(()),
+            Self::Metal => flush_surface(_gr_context, _skia_surface),
             #[cfg(target_family = "windows")]
-            Self::Dx12 => Ok(()),
+            Self::Dx12 => flush_surface(_gr_context, _skia_surface),
             #[cfg(skia_wgpu_vulkan)]
             Self::Vulkan { queue_family_index } => vulkan::release_vulkan_surface(
                 _gr_context,
@@ -804,19 +838,32 @@ impl Backend {
         }
     }
 
-    #[cfg_attr(not(feature = "unstable-wgpu-31"), allow(dead_code))]
     pub(crate) fn import_texture(
         &self,
         canvas: &skia_safe::Canvas,
         texture: wgpu::Texture,
+        alpha_type: skia_safe::AlphaType,
     ) -> Option<skia_safe::Image> {
         match self {
             #[cfg(target_vendor = "apple")]
-            Self::Metal => unsafe { metal::import_metal_texture(canvas, texture) },
+            Self::Metal => unsafe { metal::import_metal_texture(canvas, texture, alpha_type) },
             #[cfg(target_family = "windows")]
-            Self::Dx12 => unsafe { dx12::import_dx12_texture(canvas, texture) },
+            Self::Dx12 => unsafe { dx12::import_dx12_texture(canvas, texture, alpha_type) },
             #[cfg(skia_wgpu_vulkan)]
-            Self::Vulkan { .. } => unsafe { vulkan::import_vulkan_texture(canvas, texture) },
+            Self::Vulkan { .. } => unsafe {
+                vulkan::import_vulkan_texture(canvas, texture, alpha_type)
+            },
         }
     }
+}
+
+#[cfg(any(target_vendor = "apple", target_family = "windows"))]
+fn flush_surface(
+    gr_context: &mut skia_safe::gpu::DirectContext,
+    skia_surface: &mut skia_safe::Surface,
+) -> Result<(), PlatformError> {
+    gr_context
+        .flush_surface(skia_surface)
+        .map(|_| ())
+        .map_err(|err| format!("Skia renderer: {err}").into())
 }
