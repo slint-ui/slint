@@ -4,7 +4,7 @@
 use crate::vulkan_handle;
 use skia_safe::gpu::vk;
 
-use wgpu_29 as wgpu;
+use wgpu_31 as wgpu;
 
 // Raw values of the Vulkan handles behind wgpu-hal's objects, for Skia's `vk` API. The
 // parameter types pin which `ash::vk` handle each accessor returns; see `vulkan_handle`.
@@ -149,7 +149,7 @@ pub unsafe fn queue_family_index(device: &wgpu::Device) -> Option<u32> {
     unsafe { Some(device.as_hal::<wgpu::wgc::api::Vulkan>()?.queue_family_index()) }
 }
 
-#[cfg_attr(not(feature = "unstable-wgpu-29"), allow(dead_code))]
+#[cfg_attr(not(feature = "unstable-wgpu-31"), allow(dead_code))]
 pub unsafe fn import_vulkan_texture(
     canvas: &skia_safe::Canvas,
     texture: wgpu::Texture,
@@ -255,7 +255,7 @@ pub unsafe fn make_vulkan_context(
         let instance_extensions = cstr_names(shared_instance.extensions());
         let device_extensions = cstr_names(vulkan_device.enabled_device_extensions());
 
-        // WGPU 29 is locked to vulkan 1.3 and skia assumes the highest vulkan API version of the
+        // WGPU 31 is locked to vulkan 1.3 and skia assumes the highest vulkan API version of the
         // physical device is chosen, causing it to ask for unsupported features/functions.
         let backend = vk::BackendContext::new_builder(
             vk_instance(&vulkan_device) as _,
@@ -276,9 +276,13 @@ pub unsafe fn make_vulkan_context(
             .raw_instance()
             .get_physical_device_properties(vulkan_device.raw_physical_device())
             .vendor_id;
-        // See `wgpu_30_surface::vulkan::make_vulkan_context`.
+        // `VK_VENDOR_ID_VIV` and `VK_VENDOR_ID_VSI`. The NXP i.MX8 Vulkan drivers get Skia's
+        // multisample path rendering wrong: stroked paths and the draws after them are lost.
+        // They also sample textures with a LOD bias several times slower than without one,
+        // and Skia biases every texture lookup to sharpen mipmapped textures.
         if vendor_id == 0x10001 || vendor_id == 0x10002 {
             options.internal_multisample_count = 0;
+            options.sharpen_mipmapped_textures = false;
         }
 
         skia_safe::gpu::direct_contexts::make_vulkan(&backend, Some(&options))

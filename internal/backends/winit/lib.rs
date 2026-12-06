@@ -1372,20 +1372,16 @@ fn create_renderer(
         #[cfg(enable_skia_wgpu)]
         (Some("skia-wgpu"), maybe_graphics_api) => match maybe_graphics_api {
             None => core::cfg_select! {
-                skia_wgpu_30 => {
-                    renderer::skia::WinitSkiaRenderer::new_wgpu_30_suspended(shared_data)
-                }
-                _ => {
-                    renderer::skia::WinitSkiaRenderer::new_wgpu_29_suspended(shared_data)
-                }
+                skia_wgpu_30 => renderer::skia::WinitSkiaRenderer::new_wgpu_30_suspended(shared_data),
+                _ => renderer::skia::WinitSkiaRenderer::new_wgpu_31_suspended(shared_data),
             },
             #[cfg(feature = "unstable-wgpu-30")]
             Some(RequestedGraphicsAPI::WGPU30(..)) => {
                 renderer::skia::WinitSkiaRenderer::new_wgpu_30_suspended(shared_data)
             }
-            #[cfg(feature = "unstable-wgpu-29")]
-            Some(RequestedGraphicsAPI::WGPU29(..)) => {
-                renderer::skia::WinitSkiaRenderer::new_wgpu_29_suspended(shared_data)
+            #[cfg(feature = "unstable-wgpu-31")]
+            Some(RequestedGraphicsAPI::WGPU31(..)) => {
+                renderer::skia::WinitSkiaRenderer::new_wgpu_31_suspended(shared_data)
             }
             Some(_) => {
                 Err("Skia with WGPU doesn't support non-WGPU graphics API".to_string().into())
@@ -1423,17 +1419,6 @@ fn create_renderer(
                 Err(PlatformError::NoPlatform)
             }
         }
-        #[cfg(feature = "unstable-wgpu-29")]
-        (None, Some(RequestedGraphicsAPI::WGPU29(..))) => {
-            core::cfg_select! {
-                enable_skia_wgpu => {
-                    renderer::skia::WinitSkiaRenderer::new_wgpu_29_suspended(shared_data)
-                }
-                _ => {
-                    Err("unstable-wgpu-29 was enabled but no renderer was selected. Please select renderer-skia*".into())
-                }
-            }
-        }
         #[cfg(feature = "unstable-wgpu-30")]
         (None, Some(RequestedGraphicsAPI::WGPU30(..))) => {
             core::cfg_select! {
@@ -1448,6 +1433,17 @@ fn create_renderer(
                 }
                 _ => {
                     Err("unstable-wgpu-30 was enabled but no renderer was selected. Please select renderer-skia*, renderer-femtovg-wgpu, or renderer-vello".into())
+                }
+            }
+        }
+        #[cfg(feature = "unstable-wgpu-31")]
+        (None, Some(RequestedGraphicsAPI::WGPU31(..))) => {
+            core::cfg_select! {
+                skia_wgpu_31 => {
+                    renderer::skia::WinitSkiaRenderer::new_wgpu_31_suspended(shared_data)
+                }
+                _ => {
+                    Err("unstable-wgpu-31 was enabled but no renderer supports it. Please select renderer-skia*".into())
                 }
             }
         }
