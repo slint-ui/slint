@@ -64,10 +64,10 @@ pub unsafe fn make_metal_surface(
     }
 }
 
-#[cfg_attr(not(feature = "unstable-wgpu-31"), allow(dead_code))]
 pub unsafe fn import_metal_texture(
     canvas: &skia_safe::Canvas,
     texture: wgpu::Texture,
+    alpha_type: skia_safe::AlphaType,
 ) -> Option<skia_safe::Image> {
     unsafe {
         let color_space = super::sampled_texture_color_space(&texture);
@@ -94,7 +94,7 @@ pub unsafe fn import_metal_texture(
                     wgpu::TextureFormat::Rgba8UnormSrgb => skia_safe::ColorType::SRGBA8888,
                     _ => return None,
                 },
-                skia_safe::AlphaType::Unpremul,
+                alpha_type,
                 color_space,
             )
             .unwrap(),

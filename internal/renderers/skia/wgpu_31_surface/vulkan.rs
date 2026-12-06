@@ -149,10 +149,10 @@ pub unsafe fn queue_family_index(device: &wgpu::Device) -> Option<u32> {
     unsafe { Some(device.as_hal::<wgpu::wgc::api::Vulkan>()?.queue_family_index()) }
 }
 
-#[cfg_attr(not(feature = "unstable-wgpu-31"), allow(dead_code))]
 pub unsafe fn import_vulkan_texture(
     canvas: &skia_safe::Canvas,
     texture: wgpu::Texture,
+    alpha_type: skia_safe::AlphaType,
 ) -> Option<skia_safe::Image> {
     unsafe {
         let color_space = super::sampled_texture_color_space(&texture);
@@ -199,7 +199,7 @@ pub unsafe fn import_vulkan_texture(
                 &backend_texture,
                 skia_safe::gpu::SurfaceOrigin::TopLeft,
                 color_type,
-                skia_safe::AlphaType::Unpremul,
+                alpha_type,
                 color_space,
             )
             .unwrap(),

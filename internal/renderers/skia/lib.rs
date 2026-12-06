@@ -432,6 +432,8 @@ pub struct SkiaRenderer {
     layer_cache: ItemCache<Option<(PhysicalPoint, skia_safe::Image)>>,
     path_cache: ItemCache<Option<(Vector2D<f32, PhysicalPx>, skia_safe::Path)>>,
     box_shadow_cache: itemrenderer::SkiaBoxShadowCache,
+    #[cfg(feature = "wgpu-31")]
+    shader_effect_cache: itemrenderer::ShaderEffectCache,
     text_layout_cache: sharedparley::TextLayoutCache,
     rendering_metrics_collector: RefCell<Option<Rc<RenderingMetricsCollector>>>,
     rendering_first_time: Cell<bool>,
@@ -483,6 +485,8 @@ impl SkiaRenderer {
             layer_cache: Default::default(),
             path_cache: Default::default(),
             box_shadow_cache: Default::default(),
+            #[cfg(feature = "wgpu-31")]
+            shader_effect_cache: Default::default(),
             text_layout_cache: Default::default(),
             rendering_metrics_collector: Default::default(),
             rendering_first_time: Default::default(),
@@ -622,6 +626,8 @@ impl SkiaRenderer {
         self.path_cache.clear_all();
         self.box_shadow_cache.clear();
         self.text_layout_cache.clear_all();
+        #[cfg(feature = "wgpu-31")]
+        self.shader_effect_cache.clear_all();
     }
 
     /// Reset the surface to a new surface. (destroy the previously set surface if any)
@@ -824,6 +830,8 @@ impl SkiaRenderer {
         self.image_cache.clear_cache_if_scale_factor_changed(window);
         self.path_cache.clear_cache_if_scale_factor_changed(window);
         self.box_shadow_cache.clear_cache_if_scale_factor_changed(window);
+        #[cfg(feature = "wgpu-31")]
+        self.shader_effect_cache.clear_cache_if_scale_factor_changed(window);
 
         let mut skia_item_renderer = itemrenderer::SkiaItemRenderer::new(
             skia_canvas,
@@ -835,6 +843,8 @@ impl SkiaRenderer {
             &self.text_layout_cache,
             &self.box_shadow_cache,
         );
+        #[cfg(feature = "wgpu-31")]
+        skia_item_renderer.set_shader_effect_cache(&self.shader_effect_cache);
 
         let scale_factor = ScaleFactor::new(window_inner.scale_factor());
         let logical_window_size = i_slint_core::lengths::logical_size_from_api(
@@ -1058,6 +1068,8 @@ impl i_slint_core::renderer::RendererSealed for SkiaRenderer {
         self.layer_cache.component_destroyed(component);
         self.path_cache.component_destroyed(component);
         self.text_layout_cache.component_destroyed(component);
+        #[cfg(feature = "wgpu-31")]
+        self.shader_effect_cache.component_destroyed(component);
 
         if let Some(partial_rendering_state) = self.partial_rendering_state() {
             partial_rendering_state.free_graphics_resources(component, items);
