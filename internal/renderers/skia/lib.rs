@@ -844,7 +844,12 @@ impl SkiaRenderer {
             &self.box_shadow_cache,
         );
         #[cfg(feature = "wgpu-31")]
-        skia_item_renderer.set_shader_effect_cache(&self.shader_effect_cache);
+        {
+            skia_item_renderer.set_shader_effect_cache(&self.shader_effect_cache);
+            i_slint_core::graphics::wgpu_31::shader_effect::prepare_shader_effects(
+                &mut skia_item_renderer,
+            );
+        }
 
         let scale_factor = ScaleFactor::new(window_inner.scale_factor());
         let logical_window_size = i_slint_core::lengths::logical_size_from_api(
