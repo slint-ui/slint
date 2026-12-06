@@ -35,7 +35,13 @@ software = [
 ]
 skia = ["test-renderers/skia", "dep:slint-interpreter"]
 # Offscreen GPU tests for the shared FemtoVG rendering path.
-femtovg = ["test-renderers/femtovg", "dep:slint-interpreter"]
+femtovg = [
+  "test-renderers/femtovg",
+  "dep:slint-interpreter",
+  "dep:i-slint-compiler",
+  "i-slint-compiler/shader-effects",
+  "slint-interpreter/internal",
+]
 # Snapshot-tests the command stream recorded by i-slint-renderer-anyrender
 # against JSON goldens in `references/anyrender/`; renders mismatches to PNG
 # via the wgpu-free anyrender_vello_cpu backend.
