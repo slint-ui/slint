@@ -2189,6 +2189,8 @@ impl WindowInner {
                 })
             });
         self.has_active_animations.set(has_active_animations);
+        #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std"))]
+        crate::graphics::cache::trim_html_images_after_drawing(self.window_adapter().size());
         Some(result)
     }
 

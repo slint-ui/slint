@@ -1,9 +1,38 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-use i_slint_core::graphics::{Image, ImageInner, SharedImageBuffer, SharedPixelBuffer, cache};
+use std::rc::Rc;
+
+use i_slint_core::graphics::cache::RendererImageCache;
+use i_slint_core::graphics::{
+    Image, ImageCacheKey, ImageInner, ParsedSVG, SharedImageBuffer, SharedPixelBuffer,
+};
 use i_slint_core::items::ImageFit;
 use i_slint_core::lengths::{LogicalSize, ScaleFactor};
+
+/// The images that the windows draw, as Skia images that aren't bound to a surface.
+pub(crate) type ImageCache = RendererImageCache<ImageCacheKey, skia_safe::Image>;
+
+/// What an item draws.
+#[derive(Clone)]
+pub(crate) struct ItemImage {
+    pub image: Rc<skia_safe::Image>,
+    /// Held to keep the document that `image` is rasterized from in the [`ImageCache`].
+    _svg: Option<Rc<ParsedSVG>>,
+}
+
+impl From<skia_safe::Image> for ItemImage {
+    fn from(image: skia_safe::Image) -> Self {
+        Self { image: Rc::new(image), _svg: None }
+    }
+}
+
+impl ItemImage {
+    /// Returns `image`, made from this one, with what this one holds.
+    pub fn with_image(self, image: skia_safe::Image) -> Self {
+        Self { image: Rc::new(image), ..self }
+    }
+}
 
 struct PixelBytes<Pixel>(SharedPixelBuffer<Pixel>);
 
@@ -22,6 +51,10 @@ fn shared_pixel_data<Pixel: Clone + bytemuck::Pod + Send + Sync>(
 
 /// `transform_scale` is how much the canvas transform magnifies the image,
 /// see [`i_slint_core::graphics::transformed_scalable_render_size`].
+///
+/// The result of a raster image is shared through `cache` with the items that draw the same
+/// image, and so is the document of an SVG.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn as_skia_image(
     image: Image,
     target_size_fn: &dyn Fn() -> LogicalSize,
@@ -30,19 +63,14 @@ pub(crate) fn as_skia_image(
     transform_scale: f32,
     canvas: &skia_safe::Canvas,
     surface: Option<&dyn crate::Surface>,
-) -> Option<skia_safe::Image> {
+    cache: &ImageCache,
+) -> Option<ItemImage> {
     let image_inner: &ImageInner = (&image).into();
     match image_inner {
         ImageInner::None => None,
-        ImageInner::EmbeddedImage { buffer, cache_key } => {
-            let image = cache::cached(cache_key, || {
-                let image = image_buffer_to_skia_image(buffer)?;
-                let weight = image.image_info().compute_min_byte_size();
-                Some((image, weight))
-            })?;
-            Some(skia_safe::Image::clone(&image))
-        }
-        ImageInner::Svg(svg) => {
+        ImageInner::EmbeddedImage(buffer) => image_buffer_to_skia_image(buffer).map(Into::into),
+        ImageInner::Encoded(encoded) if image_inner.is_svg() => {
+            let svg = cache.svg_cache().get(encoded)?;
             // Query target_width/height here again to ensure that changes will invalidate the item rendering cache.
             let target_size = i_slint_core::graphics::transformed_scalable_render_size(
                 svg.size(),
@@ -69,10 +97,11 @@ pub(crate) fn as_skia_image(
                 shared_pixel_data(&pixels),
                 pixels.width() as usize * 4,
             )
+            .map(|image| ItemImage { image: Rc::new(image), _svg: Some(svg) })
         }
-        ImageInner::BorrowedOpenGLTexture(texture) => {
-            surface.and_then(|surface| surface.import_opengl_texture(canvas, texture))
-        }
+        ImageInner::BorrowedOpenGLTexture(texture) => surface
+            .and_then(|surface| surface.import_opengl_texture(canvas, texture))
+            .map(Into::into),
         ImageInner::NineSlice(n) => as_skia_image(
             n.image(),
             target_size_fn,
@@ -81,23 +110,24 @@ pub(crate) fn as_skia_image(
             transform_scale,
             canvas,
             surface,
-        ),
-        ImageInner::AnimatedImage(animated) => as_skia_image(
-            animated.first_frame(),
-            target_size_fn,
-            image_fit,
-            scale_factor,
-            transform_scale,
-            canvas,
-            surface,
+            cache,
         ),
         #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
-        ImageInner::WGPUTexture(any_wgpu_texture) => {
-            surface.and_then(|surface| surface.import_wgpu_texture(canvas, any_wgpu_texture))
+        ImageInner::WGPUTexture(any_wgpu_texture) => surface
+            .and_then(|surface| surface.import_wgpu_texture(canvas, any_wgpu_texture))
+            .map(Into::into),
+        _ => {
+            let create = || {
+                let buffer = image_inner.render_to_premultiplied_buffer(None)?;
+                let image = image_buffer_to_skia_image(&buffer)?;
+                let weight = image.image_info().compute_min_byte_size();
+                Some((image, weight))
+            };
+            match ImageCacheKey::new(image_inner) {
+                Some(key) => cache.image(key, create).map(|image| ItemImage { image, _svg: None }),
+                None => create().map(|(image, _)| image.into()),
+            }
         }
-        _ => image_inner
-            .render_to_buffer(None)
-            .and_then(|buffer| image_buffer_to_skia_image(&buffer)),
     }
 }
 
@@ -179,31 +209,53 @@ mod tests {
 
     static RED_PNG: &[u8] = include_bytes!("../../../tests/screenshots/cases/image/tiny-1x1.png");
 
-    fn to_skia(image: Image) -> skia_safe::Image {
+    fn to_skia(image: Image, cache: &ImageCache, size: f32) -> ItemImage {
         let mut surface = skia_safe::surfaces::raster_n32_premul((1, 1)).unwrap();
         as_skia_image(
             image,
-            &|| LogicalSize::new(1., 1.),
+            &|| LogicalSize::new(size, size),
             ImageFit::Fill,
             ScaleFactor::new(1.),
             1.,
             surface.canvas(),
             None,
+            cache,
         )
         .unwrap()
     }
 
     #[test]
     fn keyed_images_share_skia_image() {
-        let load =
-            || load_image_from_embedded_data(Slice::from_slice(RED_PNG), Slice::from_slice(b"png"));
-        let (first, second) = (load(), load());
-        let first = to_skia(first);
-        let second = to_skia(second);
+        let load = || {
+            load_image_from_embedded_data(
+                Slice::from_slice(RED_PNG),
+                Slice::from_slice(b"png"),
+                None,
+            )
+        };
+        // Renderers share their cache through a `SkiaSharedContext`.
+        let shared_context = crate::SkiaSharedContext::default();
+        let (first, second) = (shared_context.clone(), shared_context);
+        let first = to_skia(load(), &first.0.image_cache, 1.).image;
+        let second = to_skia(load(), &second.0.image_cache, 1.).image;
         assert_eq!(first.unique_id(), second.unique_id());
         let pixels = first.peek_pixels().unwrap();
         assert_eq!(pixels.color_type(), skia_safe::ColorType::RGBA8888);
         assert_eq!(pixels.bytes().unwrap(), &[255, 0, 0, 255]);
+        // Another cache has its own.
+        let other = to_skia(load(), &ImageCache::default(), 1.).image;
+        assert_ne!(first.unique_id(), other.unique_id());
+    }
+
+    #[test]
+    fn svg_sizes_are_rasterized_from_one_document() {
+        let svg = r#"<svg width="2" height="2" xmlns="http://www.w3.org/2000/svg"/>"#;
+        let image = Image::load_from_svg_data(svg.as_bytes()).unwrap();
+        let cache = ImageCache::default();
+        let small = to_skia(image.clone(), &cache, 2.);
+        let large = to_skia(image, &cache, 8.);
+        assert_eq!((small.image.width(), large.image.width()), (2, 8));
+        assert!(Rc::ptr_eq(small._svg.as_ref().unwrap(), large._svg.as_ref().unwrap()));
     }
 
     #[test]
@@ -211,8 +263,9 @@ mod tests {
         let rgb = |pixel: &[u8]| {
             Image::from_rgb8(SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(pixel, 1, 1))
         };
-        let red = to_skia(rgb(&[255, 0, 0]));
-        let blue = to_skia(rgb(&[0, 0, 255]));
+        let cache = ImageCache::default();
+        let red = to_skia(rgb(&[255, 0, 0]), &cache, 1.).image;
+        let blue = to_skia(rgb(&[0, 0, 255]), &cache, 1.).image;
         assert_eq!(red.peek_pixels().unwrap().bytes().unwrap(), &[255, 0, 0, 255]);
         assert_eq!(blue.peek_pixels().unwrap().bytes().unwrap(), &[0, 0, 255, 255]);
     }

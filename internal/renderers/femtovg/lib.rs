@@ -117,6 +117,18 @@ pub trait GraphicsBackend {
     }
 }
 
+/// The SVG documents that windows rasterize, shared by the renderers given clones of one
+/// context with [`FemtoVGRendererExt::with_shared_context`].
+/// Textures aren't shared, since each one belongs to the canvas of its window.
+#[derive(Clone, Default)]
+pub struct FemtoVGSharedContext(Rc<FemtoVGSharedContextInner>);
+
+#[derive(Default)]
+struct FemtoVGSharedContextInner {
+    svg_cache: i_slint_core::graphics::cache::SvgCache,
+    svg_budget: RefCell<i_slint_core::graphics::cache::UnusedBudget>,
+}
+
 /// Use the FemtoVG renderer when implementing a custom Slint platform where you deliver events to
 /// Slint and want the scene to be rendered using OpenGL. The rendering is done using the [FemtoVG](https://github.com/femtovg/femtovg)
 /// library.
@@ -127,6 +139,8 @@ pub struct FemtoVGRenderer<B: GraphicsBackend> {
     graphics_cache: itemrenderer::ItemGraphicsCache<B::Renderer>,
     layer_cache: itemrenderer::LayerCache<B::Renderer>,
     texture_cache: RefCell<images::TextureCache<B::Renderer>>,
+    shared_context: FemtoVGSharedContext,
+    image_cache_clock: i_slint_core::graphics::cache::WindowClock,
     box_shadow_cache: itemrenderer::FemtovgBoxShadowCache<B::Renderer>,
     text_layout_cache: sharedparley::TextLayoutCache,
     rendering_metrics_collector: RefCell<Option<Rc<RenderingMetricsCollector>>>,
@@ -145,6 +159,8 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
             graphics_cache: Default::default(),
             layer_cache: Default::default(),
             texture_cache: Default::default(),
+            shared_context: Default::default(),
+            image_cache_clock: Default::default(),
             box_shadow_cache: Default::default(),
             text_layout_cache: Default::default(),
             rendering_metrics_collector: Default::default(),
@@ -269,11 +285,11 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
                     &self.graphics_cache,
                     &self.layer_cache,
                     &self.texture_cache,
+                    &self.shared_context.0.svg_cache,
                     &self.box_shadow_cache,
                     &self.text_layout_cache,
                     window,
-                    window_size.width,
-                    window_size.height,
+                    window_size,
                     render_target,
                 );
 
@@ -318,7 +334,13 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
 
                 // Delete any images and layer images (and their FBOs) before making the context not current anymore, to
                 // avoid GPU memory leaks.
-                self.texture_cache.borrow_mut().drain();
+                self.texture_cache.borrow_mut().drain(window_size);
+                let shared = &self.shared_context.0;
+                shared.svg_cache.trim_after_drawing(
+                    &mut shared.svg_budget.borrow_mut(),
+                    window_size,
+                    &self.image_cache_clock,
+                );
                 drop(item_renderer);
                 Ok(())
             })
@@ -445,6 +467,9 @@ impl<B: GraphicsBackend> Drop for FemtoVGRenderer<B> {
 #[doc(hidden)]
 pub trait FemtoVGRendererExt {
     fn new_suspended() -> Self;
+    /// Shares the SVG documents that the window rasterizes with the other renderers given
+    /// `context`.
+    fn with_shared_context(self, context: &FemtoVGSharedContext) -> Self;
     fn clear_graphics_context(&self) -> Result<(), i_slint_core::platform::PlatformError>;
     fn render_transformed(
         &self,
@@ -480,12 +505,19 @@ impl<B: GraphicsBackend> FemtoVGRendererExt for FemtoVGRenderer<B> {
             graphics_cache: Default::default(),
             layer_cache: Default::default(),
             texture_cache: Default::default(),
+            shared_context: Default::default(),
+            image_cache_clock: Default::default(),
             box_shadow_cache: Default::default(),
             text_layout_cache: Default::default(),
             rendering_metrics_collector: Default::default(),
             rendering_first_time: Cell::new(true),
             graphics_backend: B::new_suspended(),
         }
+    }
+
+    fn with_shared_context(mut self, context: &FemtoVGSharedContext) -> Self {
+        self.shared_context = context.clone();
+        self
     }
 
     fn clear_graphics_context(&self) -> Result<(), i_slint_core::platform::PlatformError> {
@@ -554,3 +586,27 @@ impl FemtoVGOpenGLRendererExt for FemtoVGRenderer<opengl::OpenGLBackend> {
 
 #[cfg(feature = "opengl")]
 pub type FemtoVGOpenGLRenderer = FemtoVGRenderer<opengl::OpenGLBackend>;
+
+#[cfg(all(test, feature = "opengl", not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use i_slint_core::graphics::{Image, ImageInner};
+
+    #[test]
+    fn renderers_share_svg_documents_through_a_context() {
+        let svg = r#"<svg width="3" height="2" xmlns="http://www.w3.org/2000/svg"/>"#;
+        let image = Image::load_from_svg_data(svg.as_bytes()).unwrap();
+        let inner: &ImageInner = (&image).into();
+        let ImageInner::Encoded(encoded) = inner else { unreachable!() };
+        let document = |renderer: &FemtoVGOpenGLRenderer| {
+            renderer.shared_context.0.svg_cache.get(encoded).unwrap()
+        };
+        let context = FemtoVGSharedContext::default();
+        let new = || FemtoVGOpenGLRenderer::new_suspended().with_shared_context(&context);
+        let (first, second) = (new(), new());
+        assert!(Rc::ptr_eq(&document(&first), &document(&second)));
+        // A renderer without the context has its own.
+        let other = FemtoVGOpenGLRenderer::new_suspended();
+        assert!(!Rc::ptr_eq(&document(&first), &document(&other)));
+    }
+}
