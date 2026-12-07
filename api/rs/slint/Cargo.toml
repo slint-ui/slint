@@ -289,20 +289,22 @@ backend-android-activity-05 = [
 #! slint = { version = "~1.20", features = ["unstable-wgpu-30"] }
 #! ```
 
-## Enable support for [WGPU](http://wgpu.rs) based rendering and expose WGPU based APIs based on WGPU version 29.x.
-unstable-wgpu-29 = [
-  "i-slint-core/unstable-wgpu-29",
-  "i-slint-backend-selector/unstable-wgpu-29",
-  "i-slint-backend-android-activity?/unstable-wgpu-29",
-  "dep:wgpu-29",
-]
-
 ## Enable support for [WGPU](http://wgpu.rs) based rendering and expose WGPU based APIs based on WGPU version 30.x.
+## Only the Skia and Vello renderers support WGPU 30.
 unstable-wgpu-30 = [
   "i-slint-core/unstable-wgpu-30",
   "i-slint-backend-selector/unstable-wgpu-30",
   "i-slint-backend-android-activity?/unstable-wgpu-30",
   "dep:wgpu-30",
+]
+
+## Enable support for [WGPU](http://wgpu.rs) based rendering and expose WGPU based APIs based on WGPU version 31.x.
+## Only the Skia and FemtoVG renderers support WGPU 31.
+unstable-wgpu-31 = [
+  "i-slint-core/unstable-wgpu-31",
+  "i-slint-backend-selector/unstable-wgpu-31",
+  "i-slint-backend-android-activity?/unstable-wgpu-31",
+  "dep:wgpu-31",
 ]
 
 ## Expose [winit](https://crates.io/crates/winit) based APIs in the winit backend, based on winit version 0.30.x.
@@ -333,15 +335,11 @@ pin-weak = { version = "1.1", default-features = false }
 raw-window-handle-06 = { workspace = true, optional = true }
 
 
-wgpu-29 = { workspace = true, optional = true }
 wgpu-30 = { workspace = true, optional = true }
+wgpu-31 = { workspace = true, optional = true }
 
 i-slint-backend-winit = { workspace = true, optional = true }
 i-slint-renderer-skia = { workspace = true, optional = true }
-
-[target.'cfg(not(target_os = "android"))'.dependencies]
-# FemtoVG is disabled on android because it doesn't compile without setting RUST_FONTCONFIG_DLOPEN=on
-# end even then wouldn't work because it can't load fonts
 i-slint-renderer-femtovg = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
@@ -380,8 +378,8 @@ features = [
   "image-pixel-format-gray8",
   "renderer-femtovg",
   "raw-window-handle-06",
-  "unstable-wgpu-29",
   "unstable-wgpu-30",
+  "unstable-wgpu-31",
   "unstable-winit-030",
   "unstable-libinput-09",
   "unstable-fontique-013",

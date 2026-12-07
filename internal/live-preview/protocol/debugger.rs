@@ -16,6 +16,10 @@ pub enum DebuggerToPreviewNotification {
     /// The preview answers a selection with
     /// [`PreviewToDebuggerNotification::InspectSelected`] and leaves inspect mode.
     SetInspectMode { enabled: bool },
+    /// Highlights an element, or removes the highlight with `None`.
+    /// Like [`crate::protocol::LspToPreviewMessage::HighlightFromEditor`],
+    /// it replaces the highlight that's shown.
+    HighlightItem { handle: Option<SystemTestHandle> },
 }
 
 /// A message from a preview to the debugger.
@@ -39,9 +43,29 @@ pub enum PreviewToDebuggerNotification {
     /// `success` says whether it produced a component to show.
     Reloaded { success: bool },
     /// The user selected an element in inspect mode.
-    /// `handle` is the `index` and `generation` of its `Handle` from `slint_systest.proto`.
     /// `source` is the file and offset of its definition, when known.
-    InspectSelected { handle: (u64, u64), source: Option<(lsp_types::Url, u32)> },
+    InspectSelected { handle: SystemTestHandle, source: Option<(lsp_types::Url, u32)> },
+}
+
+/// A `Handle` from `slint_systest.proto`, which identifies an element or a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Deserialize, serde::Serialize)]
+pub struct SystemTestHandle {
+    pub index: u64,
+    pub generation: u64,
+}
+
+#[cfg(feature = "system-testing")]
+impl From<i_slint_backend_testing::systest::proto::Handle> for SystemTestHandle {
+    fn from(handle: i_slint_backend_testing::systest::proto::Handle) -> Self {
+        Self { index: handle.index, generation: handle.generation }
+    }
+}
+
+#[cfg(feature = "system-testing")]
+impl From<SystemTestHandle> for i_slint_backend_testing::systest::proto::Handle {
+    fn from(handle: SystemTestHandle) -> Self {
+        Self { index: handle.index, generation: handle.generation }
+    }
 }
 
 /// A protobuf-encoded message from `slint_systest.proto`.

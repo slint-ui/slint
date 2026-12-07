@@ -17,7 +17,7 @@ use super::pairing::{Confirmation, Element, Handshake, Role, Secrets, Token, Tok
 use super::{
     DebuggerToPreviewMessage, DebuggerToPreviewNotification, LspToPreviewMessage, PairingRejection,
     PreviewComponent, PreviewToDebuggerMessage, PreviewToDebuggerNotification, PreviewToLspMessage,
-    SystemTestMessage, VersionedUrl, session,
+    SystemTestHandle, SystemTestMessage, VersionedUrl, session,
 };
 
 const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/protocol/snapshots.txt");
@@ -107,6 +107,11 @@ fn wire_format_matches_snapshots() {
             DebuggerToPreviewNotification::SetInspectMode { enabled },
         ));
     }
+    for handle in [Some(SystemTestHandle { index: 300, generation: 7 }), None] {
+        snapshots.assert_roundtrip(L::DebuggerNotification(
+            DebuggerToPreviewNotification::HighlightItem { handle },
+        ));
+    }
     for response in [Ok(SystemTestMessage(vec![1, 2, 3])), Err("disabled".into())] {
         snapshots.assert_roundtrip(P::Debugger {
             id: 7,
@@ -121,7 +126,10 @@ fn wire_format_matches_snapshots() {
     }));
     for source in [Some((url(), 1000)), None] {
         snapshots.assert_roundtrip(P::DebuggerNotification(
-            PreviewToDebuggerNotification::InspectSelected { handle: (300, 7), source },
+            PreviewToDebuggerNotification::InspectSelected {
+                handle: SystemTestHandle { index: 300, generation: 7 },
+                source,
+            },
         ));
     }
 

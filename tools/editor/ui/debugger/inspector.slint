@@ -1,0 +1,209 @@
+// Copyright © Klarälvdalens Datakonsult AB, a KDAB Group company, info@kdab.com, author Robin Cramer <robin.cramer@kdab.com>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { ListView } from "std-widgets.slint";
+import { Style, Metrics, Typography, Colors } from "../style.slint";
+import { Icons } from "../icons/index.slint";
+import {
+    DebuggerApi,
+    DebuggerElementRow,
+    DebuggerProperty,
+    DebuggerPropertiesStatus,
+    DebuggerTreeStatus,
+} from "api.slint";
+
+component Placeholder inherits Text {
+    color: Colors.muted;
+    font-size: Typography.body.size;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+    wrap: word-wrap;
+}
+
+component ElementRow inherits Rectangle {
+    in property <DebuggerElementRow> element;
+    out property <bool> has-hover: touch.has-hover;
+    callback clicked();
+
+    height: Style.tree.row.height;
+    border-radius: Style.tree.row.radius;
+    background: root.element.selected ? Style.tree.row.selected-background
+        : touch.has-hover ? Style.tree.row.hover-background
+        : transparent;
+    accessible-role: list-item;
+    accessible-label: root.element.id != "" ? "\{root.element.type-name} \{root.element.id}" : root.element.type-name;
+    accessible-item-selected: root.element.selected;
+    accessible-expandable: root.element.has-children;
+    accessible-expanded: root.element.expanded;
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: Style.tree.row.padding-inline + root.element.depth * Style.tree.row.toggle-width;
+        padding-right: Style.tree.row.padding-inline;
+        spacing: Style.tree.row.gap;
+
+        Rectangle {
+            width: Metrics.icon-small;
+
+            Image {
+                visible: root.element.has-children;
+                width: Metrics.icon-small;
+                height: Metrics.icon-small;
+                source: root.element.expanded ? Icons.chevron-down : Icons.chevron-right;
+                colorize: Style.tree.row.muted;
+            }
+        }
+
+        Text {
+            text: root.element.type-name;
+            color: Style.tree.row.foreground;
+            font-size: Style.tree.row.font-size;
+            vertical-alignment: center;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.element.id;
+            color: Style.tree.row.muted;
+            font-size: Style.tree.row.font-size;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component PropertyRow inherits HorizontalLayout {
+    in property <DebuggerProperty> entry;
+
+    padding-left: Metrics.space-medium;
+    padding-right: Metrics.space-medium;
+    spacing: Metrics.space-regular;
+    height: Metrics.outline-row-height;
+
+    Text {
+        width: 35%;
+        text: root.entry.name;
+        color: Colors.foreground;
+        font-size: Typography.body.size;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Text {
+        horizontal-stretch: 1;
+        text: root.entry.has-value ? root.entry.value : "—";
+        color: root.entry.has-value ? Colors.foreground : Colors.muted;
+        font-size: Typography.body.size;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Text {
+        text: root.entry.type-name;
+        color: Colors.muted;
+        font-size: Typography.caption.size;
+        vertical-alignment: center;
+    }
+}
+
+export component Inspector inherits HorizontalLayout {
+    // Tracks the row in Slint, since the previous row can report the pointer leaving
+    // after the next one reports it entering.
+    property <int> hovered-row: -1;
+    changed hovered-row => {
+        DebuggerApi.element-hovered(self.hovered-row);
+    }
+
+    Rectangle {
+        width: 45%;
+        background: Style.panel-background;
+
+        if DebuggerApi.elements.length == 0: Placeholder {
+            x: Metrics.space-large;
+            width: parent.width - 2 * Metrics.space-large;
+            text: DebuggerApi.tree-status == DebuggerTreeStatus.loading ? @tr("Loading…")
+                : DebuggerApi.tree-status == DebuggerTreeStatus.not-running ? @tr("The preview isn't running.")
+                : DebuggerApi.tree-status == DebuggerTreeStatus.compile-failed ? @tr("The preview failed to compile.")
+                : DebuggerApi.tree-status == DebuggerTreeStatus.failed ? @tr("The debugger couldn't load the element tree.")
+                : DebuggerApi.tree-status == DebuggerTreeStatus.no-debug-info ? @tr("The preview was built without debug info.")
+                : @tr("No window shows a component.");
+        }
+
+        TouchArea {
+            // Replacing the rows destroys the hovered one before it reports the pointer leaving.
+            changed has-hover => {
+                if !self.has-hover {
+                    root.hovered-row = -1;
+                }
+            }
+
+            ListView {
+                for row[index] in DebuggerApi.elements: ElementRow {
+                    element: row;
+                    clicked => { DebuggerApi.element-clicked(index); }
+                    changed has-hover => {
+                        if self.has-hover {
+                            root.hovered-row = index;
+                        } else if root.hovered-row == index {
+                            root.hovered-row = -1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        width: Metrics.border-width;
+        background: Colors.border;
+    }
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+
+        HorizontalLayout {
+            height: Metrics.control-medium;
+            padding-left: Metrics.space-medium;
+            padding-right: Metrics.space-medium;
+
+            Text {
+                text: DebuggerApi.selected-id != "" ? "\{DebuggerApi.selected-type-name} \{DebuggerApi.selected-id}" : DebuggerApi.selected-type-name;
+                color: Colors.foreground;
+                font-size: Typography.strong-body.size;
+                font-weight: Typography.strong-body.weight;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        Rectangle {
+            height: Metrics.border-width;
+            background: Colors.border;
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+
+            if DebuggerApi.properties.length == 0
+                && (DebuggerApi.elements.length > 0 || DebuggerApi.properties-status != DebuggerPropertiesStatus.not-selected): Placeholder {
+                x: Metrics.space-large;
+                width: parent.width - 2 * Metrics.space-large;
+                text: DebuggerApi.properties-status == DebuggerPropertiesStatus.not-selected ? @tr("Select an element to see its properties.")
+                    : DebuggerApi.properties-status == DebuggerPropertiesStatus.loading ? @tr("Loading…")
+                    : DebuggerApi.properties-status == DebuggerPropertiesStatus.unavailable ? @tr("The preview carries no property information.")
+                    : DebuggerApi.properties-status == DebuggerPropertiesStatus.element-gone ? @tr("The element no longer exists.")
+                    : DebuggerApi.properties-status == DebuggerPropertiesStatus.failed ? @tr("The debugger couldn't load the properties.")
+                    : @tr("This element has no '@testable' properties.");
+            }
+
+            ListView {
+                for property in DebuggerApi.properties: PropertyRow {
+                    entry: property;
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,44 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+@rust-attr(derive(Eq, serde::Serialize, serde::Deserialize))
+export struct Display {
+    name: string,
+    width: int,
+    height: int,
+    rotatable: bool,
+}
+
+@rust-attr(derive(Copy, Eq, serde::Serialize, serde::Deserialize))
+export struct DisplayId {
+    personal: bool,
+    index: int = -1,
+}
+
+export global Displays {
+    in-out property <bool> picker-open;
+    in property <[Display]> project-displays;
+    in property <[Display]> personal-displays;
+    in property <DisplayId> selected-display-id;
+    out property <Display> selected-display: self.displays(self.selected-display-id.personal)[self.selected-display-id.index];
+    out property <bool> landscape: self.selected-display.width > self.selected-display.height;
+
+    changed selected-display => { self.landscape = self.selected-display.width > self.selected-display.height; }
+    changed selected-display-id => { self.landscape = self.selected-display.width > self.selected-display.height; }
+    public function set-landscape(value: bool) {
+        if self.selected-display.rotatable { self.landscape = value; }
+    }
+    public pure function displays(personal: bool) -> [Display] {
+        return personal ? self.personal-displays : self.project-displays;
+    }
+    public pure function can-delete-display(id: DisplayId) -> bool {
+        let count = self.displays(id.personal).length;
+        return id.index >= 0 && id.index < count && (!id.personal || count > 1);
+    }
+
+    callback add-project-display(Display) -> bool;
+    callback add-personal-display(Display) -> bool;
+    callback update-display(DisplayId, Display) -> bool;
+    callback delete-display(DisplayId) -> bool;
+    callback select-display(DisplayId);
+}

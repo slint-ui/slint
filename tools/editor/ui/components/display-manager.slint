@@ -1,0 +1,300 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Icons } from "../icons/index.slint";
+import { Colors, Metrics, Typography, ViewerStyle } from "../style.slint";
+import { Displays, Display, DisplayId } from "../display.slint";
+import { Project, ProjectFileState } from "../project.slint";
+import { FloatingSurface } from "floating-surface.slint";
+import { Button, PreviewMetrics, Switch } from "index.slint";
+import { DeviceField } from "device-manager.slint";
+import { DeviceAction } from "device-action.slint";
+import { EditorScrollView } from "editor-scroll-view.slint";
+import { InspectorIconButton } from "inspector/icon-button.slint";
+
+component DisplayRow inherits DeviceAction {
+    in property <Size> display-size: { width: 600px, height: 300px };
+    in property <bool> selected;
+    pure function name-contains(word: string) -> bool {
+        return root.label.replace-all(word, "") != root.label;
+    }
+
+    height: 40px;
+    Rectangle {
+        border-radius: Metrics.radius-medium;
+        background: root.selected ? ViewerStyle.selected : root.hovered ? ViewerStyle.pill-hover : transparent;
+    }
+    HorizontalLayout {
+        padding-left: Metrics.space-medium;
+        padding-right: Metrics.space-medium;
+        spacing: Metrics.space-medium;
+        cross-axis-alignment: center;
+        Rectangle {
+            width: Metrics.icon-large; height: self.width;
+            device-icon := Image {
+                width: parent.width; height: parent.height;
+                colorize: root.selected ? ViewerStyle.accent : ViewerStyle.icon;
+                states [
+                    desktop when root.name-contains("Desktop"): { source: Icons.monitor; }
+                    handheld when root.name-contains("Mobile") || root.name-contains("Tablet"): { source: Icons.smartphone; }
+                ]
+            }
+            if device-icon.source.width == 0: custom-icon := Rectangle {
+                private property <float> scale: parent.width / max(1px, root.display-size.width, root.display-size.height);
+                width: root.display-size.width * self.scale;
+                height: root.display-size.height * self.scale;
+                border-width: 1.2px;
+                border-radius: 2px;
+                border-color: root.selected ? ViewerStyle.accent : ViewerStyle.icon;
+            }
+        }
+        Text {
+            text: root.label;
+            horizontal-stretch: 1;
+            min-width: 0px;
+            color: ViewerStyle.ink;
+            font-size: Typography.body.size;
+            overflow: elide;
+        }
+        if root.selected: Image {
+            width: Metrics.icon-medium; height: self.width;
+            source: Icons.check;
+            colorize: ViewerStyle.accent;
+        }
+    }
+}
+
+component DisplaySection inherits VerticalLayout {
+    in property <bool> personal;
+    private property <[Display]> displays: Displays.displays(root.personal);
+    private property <int> selected-index: Displays.selected-display-id.personal == root.personal ? Displays.selected-display-id.index : -1;
+    private property <length> row-height: 44px;
+    callback open-form(DisplayId);
+    callback selected();
+
+    accessible-role: groupbox;
+    accessible-label: !root.personal ? @tr("Project displays") : @tr("Personal displays");
+
+    HorizontalLayout {
+        padding-left: Metrics.space-regular;
+        height: Metrics.control-large;
+        cross-axis-alignment: center;
+        Text {
+            text: root.accessible-label;
+            horizontal-stretch: 1;
+            color: ViewerStyle.ink;
+            font-size: Typography.action.size;
+            font-weight: FontWeight.semi-bold;
+        }
+        InspectorIconButton {
+            width: Metrics.control-small; height: self.width;
+            icon: Icons.plus;
+            label: !root.personal ? @tr("Add project display") : @tr("Add personal display");
+            enabled: root.personal || (Project.project-file-state == ProjectFileState.Available);
+            clicked => { root.open-form({ personal: root.personal, index: -1 }); }
+            Tooltip { text: @markdown("\{parent.label}"); }
+        }
+    }
+    if root.displays.length == 0: HorizontalLayout {
+        padding: Metrics.space-regular;
+        Text {
+            text: root.personal ? @tr("No personal displays yet.")
+                : (Project.project-file-state == ProjectFileState.Available) ? @tr("No project displays yet.")
+                : @tr("Create a project file to add project displays");
+            color: ViewerStyle.muted;
+            font-size: Typography.control.size;
+            wrap: word-wrap;
+        }
+    }
+    list := EditorScrollView {
+        height: min(3.5, root.displays.length) * root.row-height;
+        content-width: self.width;
+        content-height: root.displays.length * root.row-height;
+        horizontal-scrollbar-policy: always-off;
+        init => { self.reveal-selection(); }
+        function reveal-selection() {
+            if root.selected-index < 0 { return; }
+            let top = root.selected-index * root.row-height;
+            self.content-y = clamp(self.content-y, -top, max(0px, self.height - root.row-height) - top);
+        }
+        VerticalLayout {
+            width: parent.width;
+            for display[index] in root.displays: HorizontalLayout {
+                height: root.row-height;
+                spacing: Metrics.space-small;
+                cross-axis-alignment: center;
+                DisplayRow {
+                    horizontal-stretch: 1;
+                    height: root.row-height;
+                    label: display.name;
+                    display-size: { width: display.width * 1px, height: display.height * 1px };
+                    selected: index == root.selected-index;
+                    activated => { Displays.select-display({ personal: root.personal, index: index }); root.selected(); }
+                }
+                InspectorIconButton {
+                    width: Metrics.control-small; height: self.width;
+                    icon: Icons.pencil;
+                    label: @tr("Edit {}", display.name);
+                    clicked => { root.open-form({ personal: root.personal, index: index }); }
+                    Tooltip { text: @markdown("\{parent.label}"); }
+                }
+            }
+        }
+    }
+    changed selected-index => { list.reveal-selection(); }
+}
+
+component DisplayField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> placeholder: root.label;
+    in property <InputType> input-type;
+    in-out property <string> value;
+    spacing: Metrics.space-compact;
+    Text { text: root.label; color: ViewerStyle.muted; font-size: Typography.caption.size; }
+    DeviceField {
+        accessible-name: root.label;
+        value <=> root.value;
+        placeholder: root.placeholder;
+        input-type: root.input-type;
+    }
+}
+
+component DisplayForm inherits VerticalLayout {
+    in property <DisplayId> display-id;
+    private property <bool> personal: root.display-id.personal;
+    private property <bool> editing: root.display-id.index >= 0;
+    private property <Display> original: Displays.displays(root.personal)[root.display-id.index];
+    private property <Display> draft: {
+        name: name.value, width: root.dimension(display-width.value),
+        height: root.dimension(display-height.value), rotatable: rotate.checked,
+    };
+    private property <bool> valid-size: root.draft.width > 0 && root.draft.height > 0;
+    init => { root.preview-size(); }
+    changed draft => { root.preview-size(); }
+    function preview-size() {
+        if root.valid-size {
+            PreviewMetrics.display-form-size = { width: root.draft.width * 1px, height: root.draft.height * 1px };
+        }
+    }
+    pure function dimension(value: string) -> int {
+        let pixels = value.to-float();
+        return pixels > 0 && pixels < 2147483648 && pixels.floor() == pixels ? pixels : 0;
+    }
+    callback finished();
+
+    padding: Metrics.space-large;
+    spacing: Metrics.space-medium;
+    HorizontalLayout {
+        cross-axis-alignment: center;
+        Text {
+            text: root.editing ? (!root.personal ? @tr("Edit project display") : @tr("Edit personal display"))
+                : (!root.personal ? @tr("Add project display") : @tr("Add personal display"));
+            horizontal-stretch: 1;
+            color: ViewerStyle.ink;
+            font-size: Typography.action.size;
+            font-weight: FontWeight.semi-bold;
+        }
+        InspectorIconButton {
+            width: Metrics.control-small; height: self.width;
+            label: @tr("Cancel");
+            icon: Icons.x;
+            clicked => { root.finished(); }
+            Tooltip { text: @markdown("\{parent.label}"); }
+        }
+    }
+    name := DisplayField {
+        label: @tr("Name"); placeholder: @tr("e.g. Wall panel");
+        value: root.original.name;
+    }
+    HorizontalLayout {
+        spacing: Metrics.space-medium;
+        display-width := DisplayField {
+            label: @tr("Width (px)"); input-type: number;
+            value: root.editing ? "\{root.original.width}" : "600";
+        }
+        display-height := DisplayField {
+            label: @tr("Height (px)"); input-type: number;
+            value: root.editing ? "\{root.original.height}" : "300";
+        }
+    }
+    HorizontalLayout {
+        height: Metrics.control-compact;
+        cross-axis-alignment: center;
+        Text {
+            text: @tr("Portrait / landscape");
+            color: ViewerStyle.ink; font-size: Typography.control.size;
+            horizontal-stretch: 1;
+        }
+        rotate := Switch {
+            enabled: true;
+            checked: root.original.rotatable;
+            accessible-label: @tr("Allow portrait and landscape");
+            toggled => { self.focus(); }
+        }
+    }
+    HorizontalLayout {
+        spacing: Metrics.space-medium;
+        if root.editing: delete-button := Button {
+            height: Metrics.control-medium;
+            text: @tr("Delete");
+            enabled: Displays.can-delete-display(root.display-id);
+            accessible-description: self.enabled ? "" : @tr("Cannot delete the last personal display");
+            clicked => { if Displays.delete-display(root.display-id) { root.finished(); } }
+            if !delete-button.enabled: Tooltip {
+                text: @markdown("\{delete-button.accessible-description}");
+            }
+        }
+        Button {
+            primary: true;
+            text: root.editing ? @tr("Save") : @tr("Add display");
+            enabled: !root.draft.name.replace-all(" ", "").is-empty && root.valid-size;
+            clicked => {
+                if root.editing ? Displays.update-display(root.display-id, root.draft)
+                    : root.personal ? Displays.add-personal-display(root.draft) : Displays.add-project-display(root.draft) {
+                    root.finished();
+                }
+            }
+        }
+    }
+}
+
+export component DisplayManager inherits FloatingSurface {
+    callback closed();
+    private property <bool> form-open;
+    changed form-open => { if !root.form-open { PreviewMetrics.display-form-size = {}; } }
+    private property <DisplayId> form-id;
+    private property <[Display]> project-displays: Displays.project-displays;
+    private property <[Display]> personal-displays: Displays.personal-displays;
+    changed project-displays => { if !root.form-id.personal { root.form-open = false; } }
+    changed personal-displays => { if root.form-id.personal { root.form-open = false; } }
+
+    function open-form(display-id: DisplayId) {
+        root.form-id = display-id;
+        root.form-open = true;
+    }
+
+    background: Colors.surface;
+    width: 320px;
+    height: content.preferred-height;
+    content := VerticalLayout {
+        if !root.form-open: VerticalLayout {
+            padding: Metrics.space-medium;
+            spacing: Metrics.space-small;
+            DisplaySection {
+                personal: false;
+                open-form(display-id) => { root.open-form(display-id); }
+                selected => { root.closed(); }
+            }
+            Rectangle { height: Metrics.border-width; background: ViewerStyle.border; }
+            DisplaySection {
+                personal: true;
+                open-form(display-id) => { root.open-form(display-id); }
+                selected => { root.closed(); }
+            }
+        }
+        if root.form-open: DisplayForm {
+            display-id: root.form-id;
+            finished => { root.form-open = false; }
+        }
+    }
+}
