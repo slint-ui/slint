@@ -35,6 +35,8 @@ endif()
 if ("$ENV{SLINT_ESP_TRACING}" STREQUAL "1")
     set(SLINT_INTERNAL_TRACING ON)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE SLINT_ESP_TRACING=1)
+    # Only the Rust library uses src/slint-esp-trace.cpp, which comes before it when linking.
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-u slint_trace_start")
 endif()
 set(SLINT_LIBRARY_CARGO_FLAGS "-Zbuild-std=core,alloc")
 set(DEFAULT_SLINT_EMBED_RESOURCES "embed-for-software-renderer" CACHE STRING "")
