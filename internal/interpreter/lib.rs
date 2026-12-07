@@ -113,7 +113,6 @@ mod bindings;
 mod component;
 #[cfg(feature = "std")]
 mod debug_hook;
-mod dialog;
 mod erased;
 mod eval;
 mod eval_layout;

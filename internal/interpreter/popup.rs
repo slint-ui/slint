@@ -53,9 +53,7 @@ pub(crate) fn show_popup_window(ctx: &mut EvalContext, arguments: &[Expression])
         Some(p) => p,
         None => return Value::Void,
     };
-    let i_slint_compiler::llr::SubWindowKind::Popup { position, is_tooltip } = &popup.kind else {
-        return Value::Void;
-    };
+    let i_slint_compiler::llr::SubWindowKind::Popup { position, is_tooltip } = &popup.kind;
 
     let popup_vrc = new_popup_for(&owner, &popup.item_tree);
 
@@ -467,7 +465,7 @@ pub(crate) fn show_popup_menu(ctx: &mut EvalContext, arguments: &[Expression]) -
 /// Build a popup / menu `Instance` owned by `owner`, sharing the root
 /// instance's global storage (or fresh storage when the owner is already
 /// detached from a root).
-pub(crate) fn new_popup_for(
+fn new_popup_for(
     owner: &Pin<Rc<SubComponentInstance>>,
     item_tree: &i_slint_compiler::llr::ItemTree,
 ) -> VRc<ItemTreeVTable, Instance> {

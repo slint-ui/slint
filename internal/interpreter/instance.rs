@@ -184,8 +184,6 @@ pub struct SubComponentInstance {
     /// later `popup.close()` in the same sub-component can resolve which
     /// popup to tear down.
     pub popup_ids: Vec<Cell<Option<core::num::NonZeroU32>>>,
-    /// One entry per `SubComponent::sub_windows`: the window of the shown Dialog.
-    pub dialog_windows: Vec<RefCell<Option<Weak<dyn i_slint_core::window::WindowAdapter>>>>,
     /// Set on the root sub-component of a repeated `Instance`. Points back to
     /// the parent sub-component holding the `Repeater` this instance belongs to.
     /// Used by `ModelDataAssignment` to write back into the model.
@@ -936,9 +934,6 @@ fn build_sub_component_instance(
                 .collect(),
             timers: core::iter::repeat_with(Default::default).take(sc.timers.len()).collect(),
             popup_ids: vec![Cell::new(None); sc.sub_windows.len()],
-            dialog_windows: core::iter::repeat_with(Default::default)
-                .take(sc.sub_windows.len())
-                .collect(),
             repeated_in: OnceCell::new(),
             menubar: RefCell::new(None),
         }
