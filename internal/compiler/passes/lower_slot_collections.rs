@@ -392,10 +392,21 @@ fn connect(
     members.extend(mapped.borrow().property_analysis.borrow().keys().cloned());
     members.remove(&template.borrow().slot_expansion.as_ref().unwrap().index_property);
     for name in members {
-        let actual_name = child
-            .borrow()
-            .lookup_property(&name, PropertyLookupMode::ComponentLocal)
-            .internal_or_resolved_name();
+        let actual_name = {
+            let child = child.borrow();
+            let property = child.lookup_property(&name, PropertyLookupMode::ComponentLocal);
+            if !property.is_valid() {
+                diag.push_error(
+                    format!(
+                        "'{}' has no property '{name}' required by the expansion of '{}'",
+                        child.base_type, contract.slot.name
+                    ),
+                    &*child,
+                );
+                continue;
+            }
+            property.internal_or_resolved_name()
+        };
         super::lower_typed_slots::apply_slot_member(
             &mapped,
             &name,
