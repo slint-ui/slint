@@ -1,0 +1,24 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Api } from "../../../api.slint";
+
+export component CanvasContextMenu inherits ContextMenuArea {
+    in property <bool> has-editable-selection;
+    enabled: root.has-editable-selection;
+
+    Menu {
+        MenuItem {
+            title: @tr("Cut");
+            activated => { Api.selected-element-cut(); }
+        }
+        MenuItem {
+            title: @tr("Copy");
+            activated => { Api.selected-element-copy(); }
+        }
+        MenuItem {
+            title: @tr("Paste");
+            activated => { Api.paste-element(false, 0px, 0px); }
+        }
+    }
+}
