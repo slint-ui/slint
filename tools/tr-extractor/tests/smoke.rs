@@ -88,6 +88,7 @@ fn piped_errors_have_no_colors() {
         .arg(tmp.path().join("main.pot"))
         .arg(&input)
         .env_remove("NO_COLOR")
+        .env_remove("CLICOLOR_FORCE")
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
