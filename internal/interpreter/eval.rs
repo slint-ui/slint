@@ -692,6 +692,7 @@ pub fn default_value_for_type(ty: &Type) -> Value {
         | Type::ElementReference
         | Type::ArrayOfU16
         | Type::ArrayOfCoord
+        | Type::ArrayOfImage
         | Type::Closure => Value::Void,
     }
 }
@@ -1194,6 +1195,12 @@ pub fn eval_expression(ctx: &mut EvalContext, expression: &Expression) -> Value 
         Expression::DashArray(dash_array) => {
             Value::ArrayOfCoord(SharedVector::from_slice(dash_array))
         }
+        Expression::PackedImages(values) => Value::ArrayOfImage(
+            values
+                .iter()
+                .map(|value| eval_expression(ctx, value).try_into().unwrap_or_default())
+                .collect(),
+        ),
         Expression::PackedFloats(values) => Value::ArrayOfCoord(
             values
                 .iter()

@@ -4,7 +4,7 @@
 //! Turns a shader that defines `fn effect` into a fragment shader with an entry point.
 //!
 //! The generated code declares each property that the shader reads as a global, the textures
-//! that it passes to `sample_texture` and `sample_element` as constants, and those two functions.
+//! that it passes to the [`TEXTURE_FUNCTIONS`] as constants, and those functions.
 //! The entry point copies the uniforms into the globals and calls `effect`.
 
 use std::fmt::Write;
@@ -12,6 +12,10 @@ use std::ops::Range;
 
 /// The prefix of the generated texture variables and their `_rect` uniforms.
 pub const TEXTURE_PREFIX: &str = "slint_texture_";
+
+/// The functions that take a texture as their first argument.
+pub const TEXTURE_FUNCTIONS: [&str; 4] =
+    ["sample_texture", "sample_element", "sample_texture_at_level", "load"];
 
 #[cfg_attr(not(feature = "shader-effects"), allow(dead_code))]
 pub const ARGUMENTS: [&str; 2] = ["uv", "pos"];
@@ -103,21 +107,41 @@ pub fn free_identifiers(source: &str) -> Vec<(&str, Range<usize>)> {
     result
 }
 
-/// The names that `source` passes as the first argument of `sample_texture` or `sample_element`.
-pub fn texture_names(source: &str) -> Vec<String> {
-    let tokens = tokens(source);
+/// A call of one of the [`TEXTURE_FUNCTIONS`] in the shader.
+pub struct TextureCall<'a> {
+    pub function: &'a str,
+    pub texture: &'a str,
+    /// The range of `texture` in the shader.
+    pub range: Range<usize>,
+}
+
+/// The calls in `source` that pass a name as the first argument of one of the
+/// [`TEXTURE_FUNCTIONS`].
+pub fn texture_calls(source: &str) -> Vec<TextureCall<'_>> {
+    tokens(source)
+        .windows(3)
+        .filter_map(|window| {
+            let [function, open, texture] = window else { return None };
+            let name = &source[function.range.clone()];
+            (function.kind == Kind::Identifier
+                && TEXTURE_FUNCTIONS.contains(&name)
+                && open.kind == Kind::Punctuation('(')
+                && texture.kind == Kind::Identifier)
+                .then(|| TextureCall {
+                    function: name,
+                    texture: &source[texture.range.clone()],
+                    range: texture.range.clone(),
+                })
+        })
+        .collect()
+}
+
+/// The names that `calls` pass as textures, each once.
+pub fn texture_names(calls: &[TextureCall]) -> Vec<String> {
     let mut names = Vec::<String>::new();
-    for window in tokens.windows(3) {
-        let [function, open, texture] = window else { continue };
-        if function.kind == Kind::Identifier
-            && matches!(&source[function.range.clone()], "sample_texture" | "sample_element")
-            && open.kind == Kind::Punctuation('(')
-            && texture.kind == Kind::Identifier
-        {
-            let name = &source[texture.range.clone()];
-            if !names.iter().any(|n| n == name) {
-                names.push(name.into());
-            }
+    for call in calls {
+        if !names.iter().any(|n| n == call.texture) {
+            names.push(call.texture.into());
         }
     }
     names
@@ -176,9 +200,19 @@ pub fn preamble(globals: &[Global], textures: &[String]) -> String {
     };
     let _ = write!(
         code,
-        "fn sample_texture(texture: SlintTexture, uv: vec2<f32>) -> vec4<f32> {{\n    if any(uv < vec2(0.0)) || any(uv > vec2(1.0)) {{ return vec4(0.0); }}\n    switch texture.id {{\n{}        default: {{ return vec4(0.0); }}\n    }}\n}}\n",
+        "fn sample_texture_at_level(texture: SlintTexture, uv: vec2<f32>, level: f32) -> vec4<f32> {{\n    if any(uv < vec2(0.0)) || any(uv > vec2(1.0)) {{ return vec4(0.0); }}\n    switch texture.id {{\n{}        default: {{ return vec4(0.0); }}\n    }}\n}}\n",
         cases(&|texture| format!(
-            "return textureSampleLevel({TEXTURE_PREFIX}{texture}, slint_sampler, uv, 0.0);"
+            "return textureSampleLevel({TEXTURE_PREFIX}{texture}, slint_sampler, uv, level);"
+        )),
+    );
+    code.push_str(
+        "fn sample_texture(texture: SlintTexture, uv: vec2<f32>) -> vec4<f32> {\n    return sample_texture_at_level(texture, uv, 0.0);\n}\n",
+    );
+    let _ = write!(
+        code,
+        "fn load(texture: SlintTexture, texel: vec2<i32>) -> vec4<f32> {{\n    switch texture.id {{\n{}        default: {{ return vec4(0.0); }}\n    }}\n}}\n",
+        cases(&|texture| format!(
+            "let size = vec2<i32>(textureDimensions({TEXTURE_PREFIX}{texture})); if any(texel < vec2(0)) || any(texel >= size) {{ return vec4(0.0); }} return textureLoad({TEXTURE_PREFIX}{texture}, texel, 0);"
         )),
     );
     let _ = write!(

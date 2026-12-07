@@ -26,7 +26,8 @@ wgpu-31 = { package = "wgpu", version = "31.0.1", optional = true }
 i-slint-backend-testing = { workspace = true, features = ["internal"], optional = true }
 
 [dev-dependencies]
-slint-interpreter = { workspace = true, features = ["display-diagnostics", "compat-1-2"] }
+slint-interpreter = { workspace = true, features = ["display-diagnostics", "compat-1-2", "internal"] }
+i-slint-compiler = { workspace = true, features = ["shader-effects"] }
 
 [[test]]
 name = "skia"
