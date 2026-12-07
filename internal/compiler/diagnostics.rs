@@ -593,10 +593,16 @@ impl BuildDiagnostics {
         std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty())
     }
 
+    /// Follows https://bixense.com/clicolors
+    #[cfg(feature = "display-diagnostics")]
+    fn color_forced() -> bool {
+        std::env::var_os("CLICOLOR_FORCE").is_some_and(|v| !v.is_empty() && v != "0")
+    }
+
     #[cfg(feature = "display-diagnostics")]
     fn stderr_is_styled() -> bool {
         use std::io::IsTerminal;
-        std::io::stderr().is_terminal() && !Self::no_color_requested()
+        (std::io::stderr().is_terminal() || Self::color_forced()) && !Self::no_color_requested()
     }
 
     #[cfg(feature = "display-diagnostics")]
@@ -616,7 +622,7 @@ impl BuildDiagnostics {
 
     #[cfg(feature = "display-diagnostics")]
     /// Print the diagnostics on stderr, with ANSI colors only if stderr is a terminal
-    /// and `NO_COLOR` is unset
+    /// or `CLICOLOR_FORCE` is set to a value other than 0, and `NO_COLOR` is unset
     pub fn print_styled_if_terminal(self) {
         self.print_to_stderr(Self::stderr_is_styled())
     }
