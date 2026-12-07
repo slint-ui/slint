@@ -3,7 +3,7 @@
 
 // A `ShaderEffect` compiles with each generator, its `extend-*` sides default to `extend`,
 // its shader can come from a global, binding a texture keeps the element's own `init` handler,
-// and a `ShaderEffectSource` has a `texture-scale`.
+// a texture can hold an `image` property, and a `ShaderEffectSource` has a `texture-scale`.
 
 global Shaders {
     out property <shader> ripple: @shader-url("shader_effect.wgsl");
@@ -35,6 +35,12 @@ export component TestCase inherits Window {
         content := Rectangle {
             background: blue;
         }
+    }
+
+    ShaderEffect {
+        in property <image> photo: @image-url("../../../logo/slint-logo-square-light-128x128.png");
+        in property <float> blur: 2;
+        fragment-shader: "fn effect(uv: vec2<f32>, pos: vec2<f32>) -> vec4<f32> { return sample_texture_at_level(photo, uv, blur) + load(photo, vec2<i32>(pos)); }";
     }
 
     frozen := ShaderEffectSource {
