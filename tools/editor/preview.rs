@@ -41,6 +41,10 @@ use std::path::Path;
 use std::pin::Pin;
 use std::rc::Rc;
 
+mod debug_hooks;
+#[cfg(test)]
+use debug_hooks::install_debug_hook_callback;
+use debug_hooks::{DebugHookOverride, DebugHookOverrides, set_override};
 mod displays;
 mod drop_location;
 mod element_catalog;
@@ -256,59 +260,6 @@ struct SourceCodeCacheEntry {
 }
 type SourceCodeCache = HashMap<Url, SourceCodeCacheEntry>;
 
-/// Property overrides the editor pushes into the previewed instance, keyed by debug hook id.
-type DebugHookOverrides = Rc<
-    RefCell<HashMap<ElementProperty, Pin<Box<i_slint_core::Property<Option<DebugHookOverride>>>>>>,
->;
-
-#[derive(Clone, PartialEq, Debug)]
-struct DebugHookOverride {
-    value: slint_interpreter::Value,
-    expression: Option<String>,
-    fill: Option<ui::FillData>,
-}
-
-impl From<slint_interpreter::Value> for DebugHookOverride {
-    fn from(value: slint_interpreter::Value) -> Self {
-        Self { value, expression: None, fill: None }
-    }
-}
-
-/// Routes `instance`'s debug hooks through `overrides`, so that the editor can override a
-/// property of the previewed element without going through the source.
-fn install_debug_hook_callback(instance: &ComponentInstance, overrides: DebugHookOverrides) {
-    instance.set_debug_hook_callback(Some(Box::new(move |id| {
-        let mut hooks = (*overrides).borrow_mut();
-        if let Some(property) = hooks.get(id) {
-            return property.as_ref().get().map(|override_value| override_value.value);
-        }
-        tracing::trace!("Inserting Property override: {id:?}");
-        let property = Box::pin(i_slint_core::Property::<Option<DebugHookOverride>>::new(None));
-        let value = property.as_ref().get().map(|override_value| override_value.value);
-        hooks.insert(id.clone(), property);
-        value
-    })));
-}
-
-fn set_override(id: &ElementProperty, value: Option<slint_interpreter::Value>) {
-    let value = value.map(DebugHookOverride::from);
-
-    PREVIEW_STATE.with_borrow(|state| {
-        let mut overrides = (*state.debug_hook_overrides).borrow_mut();
-        if value.is_some() {
-            let property = overrides
-                .entry(id.clone())
-                .or_insert_with(|| Box::pin(i_slint_core::Property::new(None)));
-            property.as_ref().set(value);
-        } else if let Some(property) = overrides.get(id) {
-            property.as_ref().set(None);
-        }
-    });
-    if let Some(instance) = component_instance() {
-        instance.window().request_redraw();
-    }
-}
-
 #[derive(Default)]
 pub struct PreviewState {
     pub editor_ui: Option<ui::EditorUi>,
@@ -388,11 +339,7 @@ impl PreviewState {
     fn reset_preview_overrides(&mut self) {
         self.inspector_edit = None;
         let scheme_hook = document_cache_from(self).and_then(|cache| cache.color_scheme_hook_id());
-        for (id, property) in (*self.debug_hook_overrides).borrow().iter() {
-            if Some(id) != scheme_hook.as_ref() {
-                property.as_ref().set(None);
-            }
-        }
+        debug_hooks::reset_overrides(&self.debug_hook_overrides, scheme_hook);
         if let Some(instance) = self.component_instance() {
             instance.window().request_redraw();
         }
@@ -3069,25 +3016,6 @@ pub fn get_current_style() -> String {
     })
 }
 
-fn install_color_scheme_override(
-    debug_hook_overrides: &mut HashMap<
-        ElementProperty,
-        Pin<Box<i_slint_core::Property<Option<DebugHookOverride>>>>,
-    >,
-    color_scheme_id: &Option<ElementProperty>,
-    api: slint::Weak<ui::Api<'static>>,
-) {
-    if let Some(id) = color_scheme_id {
-        let property = Box::pin(i_slint_core::Property::new(None));
-        property.as_ref().set_binding(move || {
-            let scheme = api.upgrade()?.get_preview_color_scheme();
-            (scheme != i_slint_core::items::ColorScheme::Unknown)
-                .then(|| DebugHookOverride::from(slint_interpreter::Value::from(scheme)))
-        });
-        debug_hook_overrides.insert(id.clone(), property);
-    }
-}
-
 /// This ensure that the preview window is visible and runs `set_preview_factory`
 fn update_preview_area(
     compiled: Option<Compiled>,
@@ -3127,18 +3055,12 @@ fn update_preview_area(
                 definition,
                 Box::new(move |instance| {
                     shared_document_cache.replace(Some(document_cache.clone()));
-                    // Hook ids may point to other elements after a recompile,
-                    // so drop stale overrides and reinstall color scheme hook.
-                    {
-                        let mut shared_overrides_mut = (*shared_overrides).borrow_mut();
-                        shared_overrides_mut.clear();
-                        install_color_scheme_override(
-                            &mut shared_overrides_mut,
-                            &scheme_hook,
-                            weak_api.clone(),
-                        );
-                    }
-                    install_debug_hook_callback(&instance, Rc::clone(&shared_overrides));
+                    debug_hooks::install_for_instance(
+                        &instance,
+                        &shared_overrides,
+                        &scheme_hook,
+                        weak_api.clone(),
+                    );
 
                     inline_text_edit::reseed_mask();
                     shared_handle.replace(Some(instance));
