@@ -654,16 +654,15 @@ export struct ElementPaletteTabStyle {
 }
 
 export struct SegmentedControlStyle {
-    track: brush,
-    track-shadow: ShadowStyle,
+    background: brush,
     border: brush,
     border-width: length,
+    divider: brush,
     selected-background: brush,
     hover-background: brush,
     width: length,
     height: length,
     radius: length,
-    inset: length,
     foreground: color,
     muted: color,
     focus-border: brush,
@@ -1917,16 +1916,15 @@ export global Style {
     };
 
     out property <SegmentedControlStyle> segmented-control: {
-        track: root.inspector-slider.track,
-        track-shadow: root.inspector-slider.track-shadow,
+        background: root.field.appearance.normal.background,
         border: root.field.appearance.normal.border,
         border-width: root.field.border-width,
-        selected-background: root.inspector-slider.fill,
+        divider: Theme.surfaces.input-divider,
+        selected-background: Colors.selection,
         hover-background: Theme.surfaces.hover,
         width: root.field.height,
         height: root.field.height,
         radius: root.field.radius,
-        inset: Metrics.space-tight,
         foreground: Colors.accent,
         muted: Colors.muted,
         focus-border: Colors.focus,
