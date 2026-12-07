@@ -7,7 +7,7 @@ fn main() {
     // Setup cfg aliases
     cfg_aliases! {
        skia_backend_opengl: { any(feature = "opengl", not(any(target_vendor = "apple", target_family = "windows", target_arch = "wasm32"))) },
-       skia_backend_wgpu: { any(feature = "wgpu-29", feature = "wgpu-30") },
+       skia_backend_wgpu: { any(feature = "wgpu-30", feature = "wgpu-31") },
        skia_backend_software: { not(target_os = "android") },
        skia_backend_softbuffer: { all(skia_backend_software, feature = "softbuffer") },
        // Targets where wgpu and Skia both have their Vulkan backend compiled in.

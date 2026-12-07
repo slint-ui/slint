@@ -59,11 +59,11 @@ pub struct DrmOutput {
     last_buffer: Cell<Option<Box<dyn Buffer>>>,
     page_flip_state: Rc<RefCell<PageFlipState>>,
     /// See [`Self::present_framebuffer_after`].
-    #[cfg(skia_wgpu_30)]
+    #[cfg(skia_wgpu_31)]
     fenced_flips: Cell<FencedFlips>,
 }
 
-#[cfg(skia_wgpu_30)]
+#[cfg(skia_wgpu_31)]
 #[derive(Clone, Copy, Default)]
 enum FencedFlips {
     /// Not looked up yet.
@@ -78,11 +78,11 @@ enum FencedFlips {
     },
 }
 
-#[cfg(skia_wgpu_30)]
+#[cfg(skia_wgpu_31)]
 const FENCED_FLIP_ATTEMPTS: u8 = 3;
 
 /// The primary plane's properties an atomic commit sets to flip once a sync file signaled.
-#[cfg(skia_wgpu_30)]
+#[cfg(skia_wgpu_31)]
 #[derive(Clone, Copy)]
 struct FencedFlip {
     plane: drm::control::plane::Handle,
@@ -242,7 +242,7 @@ impl DrmOutput {
             crtc,
             last_buffer: Cell::default(),
             page_flip_state: Default::default(),
-            #[cfg(skia_wgpu_30)]
+            #[cfg(skia_wgpu_31)]
             fenced_flips: Default::default(),
         })
     }
@@ -278,7 +278,7 @@ impl DrmOutput {
     /// The caller then waits for the GPU and calls [`Self::present_framebuffer`].
     ///
     /// The caller must keep the buffer alive at least until the flip completes.
-    #[cfg(skia_wgpu_30)]
+    #[cfg(skia_wgpu_31)]
     pub fn present_framebuffer_after(
         &self,
         framebuffer_handle: drm::control::framebuffer::Handle,
@@ -327,14 +327,14 @@ impl DrmOutput {
         true
     }
 
-    #[cfg(skia_wgpu_30)]
+    #[cfg(skia_wgpu_31)]
     pub fn takes_sync_files(&self) -> bool {
         // The first frame sets the mode, see `post`.
         !matches!(*self.page_flip_state.borrow(), PageFlipState::NoFrameBufferPosted)
             && matches!(self.fenced_flips(), FencedFlips::Supported { .. })
     }
 
-    #[cfg(skia_wgpu_30)]
+    #[cfg(skia_wgpu_31)]
     fn fenced_flips(&self) -> FencedFlips {
         if let FencedFlips::Unknown = self.fenced_flips.get() {
             self.fenced_flips.set(match self.find_fenced_flip() {
@@ -347,7 +347,7 @@ impl DrmOutput {
 
     /// The primary plane of the CRTC and its properties for a fenced flip,
     /// where the driver takes atomic commits.
-    #[cfg(skia_wgpu_30)]
+    #[cfg(skia_wgpu_31)]
     fn find_fenced_flip(&self) -> Option<FencedFlip> {
         let planes = self
             .drm_device
@@ -496,30 +496,6 @@ impl DrmOutput {
         refresh_rate_millihertz(&self.mode)
     }
 
-    #[cfg(skia_wgpu_29)]
-    /// Creates a wgpu-29 DRM surface target from this output.
-    pub fn wgpu_29_surface_target(
-        &self,
-    ) -> Result<
-        (i_slint_core::graphics::wgpu_29::SurfaceTarget, i_slint_core::api::PhysicalSize),
-        PlatformError,
-    > {
-        use i_slint_core::graphics::wgpu_29::wgpu;
-        use std::os::fd::AsRawFd;
-        let plane = self.find_compatible_plane()?;
-        let (width, height) = self.size();
-        let target =
-            i_slint_core::graphics::wgpu_29::SurfaceTarget::Drm(wgpu::SurfaceTargetUnsafe::Drm {
-                fd: self.drm_device.as_fd().as_raw_fd(),
-                plane: plane.handle().into(),
-                connector_id: self.connector.handle().into(),
-                width,
-                height,
-                refresh_rate: self.refresh_rate_millihertz(),
-            });
-        Ok((target, i_slint_core::api::PhysicalSize::new(width, height)))
-    }
-
     #[cfg(wgpu_30_surface_target)]
     /// Creates a wgpu-30 DRM surface target from this output.
     pub fn wgpu_30_surface_target(
@@ -534,6 +510,30 @@ impl DrmOutput {
         let (width, height) = self.size();
         let target =
             i_slint_core::graphics::wgpu_30::SurfaceTarget::Drm(wgpu::SurfaceTargetUnsafe::Drm {
+                fd: self.drm_device.as_fd().as_raw_fd(),
+                plane: plane.handle().into(),
+                connector_id: self.connector.handle().into(),
+                width,
+                height,
+                refresh_rate: self.refresh_rate_millihertz(),
+            });
+        Ok((target, i_slint_core::api::PhysicalSize::new(width, height)))
+    }
+
+    #[cfg(wgpu_31_surface_target)]
+    /// Creates a wgpu-31 DRM surface target from this output.
+    pub fn wgpu_31_surface_target(
+        &self,
+    ) -> Result<
+        (i_slint_core::graphics::wgpu_31::SurfaceTarget, i_slint_core::api::PhysicalSize),
+        PlatformError,
+    > {
+        use i_slint_core::graphics::wgpu_31::wgpu;
+        use std::os::fd::AsRawFd;
+        let plane = self.find_compatible_plane()?;
+        let (width, height) = self.size();
+        let target =
+            i_slint_core::graphics::wgpu_31::SurfaceTarget::Drm(wgpu::SurfaceTargetUnsafe::Drm {
                 fd: self.drm_device.as_fd().as_raw_fd(),
                 plane: plane.handle().into(),
                 connector_id: self.connector.handle().into(),

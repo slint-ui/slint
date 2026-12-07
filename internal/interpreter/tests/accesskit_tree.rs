@@ -50,6 +50,22 @@ export component TestCase inherits Window {
             accessible-action-default => { root.checked = !root.checked; }
         }
 
+        shuffle := Rectangle {
+            height: 40px;
+            accessible-role: switch;
+            accessible-label: "Shuffle";
+            accessible-checkable: true;
+            accessible-checked: true;
+        }
+
+        repeat := Rectangle {
+            height: 40px;
+            accessible-role: radio-button;
+            accessible-label: "Repeat";
+            accessible-checkable: true;
+            accessible-checked: false;
+        }
+
         volume-slider := Rectangle {
             height: 40px;
             accessible-role: slider;
@@ -162,6 +178,15 @@ fn new_tree_describes_the_item_tree() {
     let (_, mute) = node_by_label(&update, "Mute");
     assert_eq!(mute.role(), Role::CheckBox);
     assert_eq!(mute.toggled(), Some(Toggled::False));
+
+    // A Switch and a RadioButton are keyboard-focusable, like the CheckBox.
+    let (_, shuffle) = node_by_label(&update, "Shuffle");
+    assert_eq!(shuffle.role(), Role::Switch);
+    assert!(shuffle.supports_action(Action::Focus));
+
+    let (_, repeat) = node_by_label(&update, "Repeat");
+    assert_eq!(repeat.role(), Role::RadioButton);
+    assert!(repeat.supports_action(Action::Focus));
 
     let (_, volume) = node_by_label(&update, "Volume");
     assert_eq!(volume.role(), Role::Slider);

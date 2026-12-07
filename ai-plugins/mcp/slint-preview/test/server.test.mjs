@@ -258,14 +258,15 @@ test("checks a render before publishing with text only", async () => {
     assert.deepEqual(checked.structuredContent.diagnostics, []);
     assert.equal(checked.content[1].type, "image");
     assert.equal(checked.content[1].mimeType, "image/png");
-    assert.match(checked.structuredContent.runtime, /MCP Wasm software/);
+    const { version } = readManifest("slint-preview/checker/package.json");
+    assert.equal(checked.structuredContent.runtime, `Slint ${version}`);
     const result = await callTool("publish_preview", {
         previewId: checked.structuredContent.previewId,
     });
-    assert.equal(result.content[0].type, "text");
-    assert.equal(result.structuredContent, undefined);
+    assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+    assert.equal(result.structuredContent.previewId, checked.structuredContent.previewId);
     assert.ok(
-        result._meta["slint/preview"].source.includes("background: blue"),
+        result.structuredContent.preview.source.includes("background: blue"),
     );
 });
 
@@ -391,7 +392,7 @@ test("rejects unknown tools, resources, and methods", async () => {
     assert.equal((await request("nope")).error.code, -32601);
 });
 
-test("the Claude, Codex, and Antigravity manifests start this server", () => {
+test("the plugin manifests configure the preview server", () => {
     const claude = readManifest(".claude-plugin/plugin.json").mcpServers[
         "slint-preview"
     ];
@@ -415,6 +416,14 @@ test("the Claude, Codex, and Antigravity manifests start this server", () => {
         "--headless",
     ]);
     assert.ok(existsSync(new URL("slint-preview/server.mjs", pluginRoot)));
+
+    const vscodePreview = readManifest(".plugin/plugin.json").mcpServers[
+        "slint-preview"
+    ];
+    assert.equal(vscodePreview.command, "node");
+    assert.deepEqual(vscodePreview.args, [
+        "${PLUGIN_ROOT}/slint-preview/server.mjs",
+    ]);
 });
 
 // Starts a preview and returns its ID, which the view reads from the result.
@@ -426,8 +435,8 @@ async function startPreview(args) {
     assert.equal(checked.structuredContent?.ok, true, JSON.stringify(checked));
     const previewId = checked.structuredContent.previewId;
     const result = await callTool("publish_preview", { previewId });
-    assert.equal(result._meta["slint/previewId"], previewId);
-    assert.match(result.content[0].text, /Use the screenshot returned by check_slint/);
+    assert.equal(result.structuredContent.previewId, previewId);
+    assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
     return previewId;
 }
 
