@@ -1,23 +1,21 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Icons } from "../../icons/index.slint";
-import { ButtonBase } from "../../../../headless/headless.slint";
-import { Style, Theme, ThemeKind, Colors, Metrics, CornerModeStyle } from "../../style.slint";
+import { ButtonBase } from "../../../headless/headless.slint";
+import { Style, Theme, ThemeKind, Colors, Metrics, SegmentedControlStyle } from "../style.slint";
 
-component CornerModeSegment inherits ButtonBase {
-    in property <CornerModeStyle> style: Style.corner-mode;
-    in property <bool> separate;
+component Segment inherits ButtonBase {
+    in property <SegmentedControlStyle> style;
+    in property <string> tooltip;
     private property <bool> down: root.checked || root.pressed;
     private property <bool> dark: Theme.current == ThemeKind.dark;
     private property <length> offset: root.pressed ? 1px : 0px;
     vertical-stretch: 1;
     horizontal-stretch: 1;
-    text: root.separate ? @tr("Separate corners") : @tr("All corners");
     focus-on-click: true;
-    focus-on-tab-navigation: root.checked;
     mouse-cursor: MouseCursor.default;
     accessible-checkable: true;
+    accessible-description: root.tooltip;
 
     background << Rectangle {
         background: root.dark ? #16191e : #9aa8b7;
@@ -56,33 +54,40 @@ component CornerModeSegment inherits ButtonBase {
     }
     content << Image {
         y: (root.height - self.height) / 2 + root.offset;
-        width: 18px;
-        height: 18px;
-        source: root.separate ? Icons.corners-separate : Icons.corners-all;
+        width: Metrics.icon-large;
+        height: Metrics.icon-large;
+        source: root.icon;
         colorize: root.checked ? root.style.foreground : root.style.muted;
     }
+    if root.tooltip != "": Tooltip { text: @markdown("\{root.tooltip}"); }
 }
 
-export component InspectorCornerModeSelector inherits FocusScope {
-    in property <CornerModeStyle> style: Style.corner-mode;
-    in property <bool> separate;
-    callback chosen(bool);
+export component SegmentedControl inherits FocusScope {
+    in property <SegmentedControlStyle> style: Style.segmented-control;
+    in property <image> first-icon;
+    in property <string> first-label;
+    in property <image> second-icon;
+    in property <string> second-label;
+    in property <int> selected-index: -1;
+    in property <string> tooltip;
+    callback chosen(int);
     private property <length> frame-inset: 0.75px;
     width: 2 * root.style.width;
     height: root.style.height;
+    opacity: root.enabled ? 1 : Metrics.disabled-opacity;
     focus-on-tab-navigation: false;
     accessible-role: groupbox;
-    accessible-label: @tr("Corner radius mode");
 
     key-pressed(event) => {
+        if !root.enabled { return reject; }
         if event.text == Key.LeftArrow || event.text == Key.Home {
-            root.chosen(false);
-            all-button.focus();
+            root.chosen(0);
+            first.focus();
             return accept;
         }
         if event.text == Key.RightArrow || event.text == Key.End {
-            root.chosen(true);
-            separate-button.focus();
+            root.chosen(1);
+            second.focus();
             return accept;
         }
         return reject;
@@ -101,16 +106,25 @@ export component InspectorCornerModeSelector inherits FocusScope {
             clip: true;
             HorizontalLayout {
                 spacing: Metrics.hairline-width;
-                all-button := CornerModeSegment {
+                first := Segment {
                     style: root.style;
-                    checked: !root.separate;
-                    clicked => { root.chosen(false); }
+                    enabled: root.enabled;
+                    icon: root.first-icon;
+                    text: root.first-label;
+                    tooltip: root.tooltip;
+                    checked: root.selected-index == 0;
+                    focus-on-tab-navigation: root.selected-index != 1;
+                    clicked => { root.chosen(0); }
                 }
-                separate-button := CornerModeSegment {
+                second := Segment {
                     style: root.style;
-                    checked: root.separate;
-                    separate: true;
-                    clicked => { root.chosen(true); }
+                    enabled: root.enabled;
+                    icon: root.second-icon;
+                    text: root.second-label;
+                    tooltip: root.tooltip;
+                    checked: root.selected-index == 1;
+                    focus-on-tab-navigation: root.selected-index == 1;
+                    clicked => { root.chosen(1); }
                 }
             }
         }
