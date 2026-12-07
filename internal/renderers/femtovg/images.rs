@@ -338,6 +338,11 @@ fn image_buffer_to_image_source(
         imgref::ImgRef::new(&pixels[..read as usize], buffer.width() as _, buffer.height() as _)
     }
 
+    // imgref panics on a stride of 0, and wgpu rejects a texture with no area.
+    if buffer.size().is_empty() {
+        return None;
+    }
+
     match buffer {
         // Expanded to RGB8 before upload; see Texture::new_from_image.
         #[cfg(feature = "image-pixel-format-rgb565")]
