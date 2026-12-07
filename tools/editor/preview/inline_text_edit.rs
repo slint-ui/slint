@@ -59,16 +59,19 @@ pub(super) fn reseed_mask() {
         if source_target(&session.target).is_none() {
             return;
         }
-        let mut overrides = (*state.debug_hook_overrides).borrow_mut();
-        for override_id in masked_properties(&session.target) {
-            overrides.insert(
-                override_id,
-                Box::pin(i_slint_core::Property::new(Some(
-                    slint_interpreter::Value::Brush(slint::Brush::default()).into(),
-                ))),
-            );
+        for id in masked_properties(&session.target) {
+            state
+                .debug_hook_overrides
+                .set_override(&id, Some(slint_interpreter::Value::Brush(slint::Brush::default())));
         }
     });
+}
+
+fn set_override(id: &ElementProperty, value: Option<slint_interpreter::Value>) {
+    PREVIEW_STATE.with_borrow(|state| state.debug_hook_overrides.set_override(id, value));
+    if let Some(instance) = component_instance() {
+        instance.window().request_redraw();
+    }
 }
 
 fn target() -> Option<Target> {
@@ -110,7 +113,7 @@ fn target() -> Option<Target> {
     };
     let color_override = selection.location.property("color");
     let available = PREVIEW_STATE
-        .with_borrow(|state| (*state.debug_hook_overrides).borrow().contains_key(&color_override));
+        .with_borrow(|state| state.debug_hook_overrides.lookup(&color_override).is_some());
     if !available {
         return None;
     }
@@ -439,7 +442,7 @@ export component Win inherits Window {
             });
             state.debug_hook_overrides.clone()
         });
-        install_debug_hook_callback(&instance, overrides);
+        overrides.install_debug_hook_callback(&instance);
         let runtime_property = |item: &i_slint_core::items::ItemRc, name: &str| {
             slint_interpreter::ComponentInstance::item_property(
                 item,
@@ -541,14 +544,14 @@ export component Win inherits Window {
             )]),
         );
         let overrides = PREVIEW_STATE.with_borrow(|state| state.debug_hook_overrides.clone());
-        (*overrides).borrow_mut().clear();
-        install_debug_hook_callback(&reloaded, overrides.clone());
+        overrides.clear();
+        overrides.install_debug_hook_callback(&reloaded);
         reseed_mask();
         let [color_override, _] = PREVIEW_STATE.with_borrow(|state| {
             masked_properties(&state.text_edit_session.as_ref().unwrap().target)
         });
         assert_eq!(
-            (*overrides).borrow().get(&color_override).unwrap().as_ref().get(),
+            overrides.lookup(&color_override).unwrap().as_ref().get(),
             Some(slint_interpreter::Value::Brush(slint::Brush::default()).into())
         );
         PREVIEW_STATE.with_borrow(|state| state.handle.replace(Some(reloaded.clone_strong())));

@@ -38,13 +38,10 @@ use std::borrow::BorrowMut;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
-use std::pin::Pin;
 use std::rc::Rc;
 
 mod debug_hooks;
-#[cfg(test)]
-use debug_hooks::install_debug_hook_callback;
-use debug_hooks::{DebugHookOverride, DebugHookOverrides, set_override};
+use debug_hooks::{DebugHookOverride, DebugHookOverrides};
 mod displays;
 mod drop_location;
 mod element_catalog;
@@ -269,7 +266,7 @@ pub struct PreviewState {
     /// The handle to the previewed component instance
     handle: Rc<RefCell<Option<slint_interpreter::ComponentInstance>>>,
     document_cache: Rc<RefCell<Option<Rc<i_slint_editor_preview::DocumentCache>>>>,
-    debug_hook_overrides: DebugHookOverrides,
+    debug_hook_overrides: Rc<DebugHookOverrides>,
     selected: Option<element_selection::ElementSelection>,
     notify_editor_about_selection_after_update: bool,
     workspace_edit_sent: bool,
@@ -339,7 +336,7 @@ impl PreviewState {
     fn reset_preview_overrides(&mut self) {
         self.inspector_edit = None;
         let scheme_hook = document_cache_from(self).and_then(|cache| cache.color_scheme_hook_id());
-        debug_hooks::reset_overrides(&self.debug_hook_overrides, scheme_hook);
+        self.debug_hook_overrides.reset_except(scheme_hook.as_ref());
         if let Some(instance) = self.component_instance() {
             instance.window().request_redraw();
         }
@@ -349,7 +346,7 @@ impl PreviewState {
         self.property_range_declarations = None;
         self.handle.replace(None);
         self.document_cache.replace(None);
-        (*self.debug_hook_overrides).borrow_mut().clear();
+        self.debug_hook_overrides.clear();
         self.selected = None;
         self.notify_editor_about_selection_after_update = false;
         self.known_components.clear();
@@ -1613,15 +1610,15 @@ fn override_selected_element_rotation_impl(
     }
 
     PREVIEW_STATE.with_borrow(|preview_state| {
-        let overrides = (*preview_state.debug_hook_overrides).borrow();
+        let overrides = &preview_state.debug_hook_overrides;
         let id = element_node.property("transform-rotation");
-        let Some(rotation_override) = overrides.get(&id) else {
+        let Some(rotation_override) = overrides.lookup(&id) else {
             tracing::debug!(
                 "Element does not have a transform-rotation debug hook, cannot override rotation"
             );
             return None;
         };
-        (**rotation_override).set(Some(slint_interpreter::Value::Number(new_rotation).into()));
+        rotation_override.set(Some(slint_interpreter::Value::Number(new_rotation).into()));
         Some(())
     })?;
 
@@ -1763,16 +1760,16 @@ fn override_selected_element_geometry_impl(
 
     let location = element_node.location();
     PREVIEW_STATE.with_borrow(|preview_state| {
-        let overrides = (*preview_state.debug_hook_overrides).borrow();
+        let overrides = &preview_state.debug_hook_overrides;
         let property_overrides = values
             .into_iter()
             .map(|(name, value)| {
-                let property_override = overrides.get(&location.property(name))?;
+                let property_override = overrides.lookup(&location.property(name))?;
                 Some((property_override, value))
             })
             .collect::<Option<Vec<_>>>()?;
         for (property_override, value) in property_overrides {
-            (**property_override).set(Some(slint_interpreter::Value::Number(value).into()));
+            property_override.set(Some(slint_interpreter::Value::Number(value).into()));
         }
         Some(())
     })?;
@@ -1819,15 +1816,14 @@ fn set_selected_element_border_radius_override(
     };
 
     PREVIEW_STATE.with_borrow(|preview_state| {
-        let m = (*preview_state.debug_hook_overrides).borrow();
         let id = element_node.property(property_name);
-        let Some(property_override) = m.get(&id) else {
+        let Some(property_override) = preview_state.debug_hook_overrides.lookup(&id) else {
             tracing::debug!(
                 "Property debug hook {property_name} does not exist, cannot override geometry",
             );
             return;
         };
-        (**property_override).set(value.map(DebugHookOverride::from));
+        property_override.set(value.map(DebugHookOverride::from));
     });
 
     component_instance.window().request_redraw();
@@ -1852,28 +1848,17 @@ fn persist_selected_element_border_radius() {
         "border-bottom-right-radius",
     ];
     let geometry_changes = PREVIEW_STATE.with_borrow(|preview_state| {
-        let overrides = (*preview_state.debug_hook_overrides).borrow();
+        let overrides = &preview_state.debug_hook_overrides;
 
         properties
             .into_iter()
             .filter_map(|property| {
-                overrides
-                    .get(&location.property(property))
-                    .and_then(|property_override| property_override.as_ref().get())
-                    .and_then(|value| {
-                        if let slint_interpreter::Value::Number(value) = value.value && value.is_finite() {
-                            Some((property, value))
-                        } else {
-                            tracing::debug!(
-                                "Property override '{property}' is not a finite number, cannot reposition"
-                            );
-                            None
-                        }
-                    })
-                    .map(|(property, value)| i_slint_editor_preview::editing::PropertyChange::new(
+                overrides.finite_number(&location.property(property)).map(|value| {
+                    i_slint_editor_preview::editing::PropertyChange::new(
                         property,
-                        format!("{}px", value)
-                    ))
+                        format!("{}px", value),
+                    )
+                })
             })
             .collect::<Vec<_>>()
     });
@@ -1929,28 +1914,17 @@ fn persist_selected_element_geometry_impl(
 
     let properties = ["x", "y", "width", "height"];
     let geometry_changes = PREVIEW_STATE.with_borrow(|preview_state| {
-        let overrides = (*preview_state.debug_hook_overrides).borrow();
+        let overrides = &preview_state.debug_hook_overrides;
 
         properties
             .into_iter()
             .filter_map(|property| {
-                overrides
-                    .get(&location.property(property))
-                    .and_then(|property_override| property_override.as_ref().get())
-                    .and_then(|value| {
-                        if let slint_interpreter::Value::Number(value) = value.value && value.is_finite() {
-                            Some((property, value))
-                        } else {
-                            tracing::debug!(
-                                "Property override '{property}' is not a finite number, cannot reposition"
-                            );
-                            None
-                        }
-                    })
-                    .map(|(property, value)| i_slint_editor_preview::editing::PropertyChange::new(
+                overrides.finite_number(&location.property(property)).map(|value| {
+                    i_slint_editor_preview::editing::PropertyChange::new(
                         property,
-                        format!("{}px", (value * 4.).round() / 4.)
-                    ))
+                        format!("{}px", (value * 4.).round() / 4.),
+                    )
+                })
             })
             .collect::<Vec<_>>()
     });
@@ -3055,10 +3029,9 @@ fn update_preview_area(
                 definition,
                 Box::new(move |instance| {
                     shared_document_cache.replace(Some(document_cache.clone()));
-                    debug_hooks::install_for_instance(
+                    shared_overrides.install_for_instance(
                         &instance,
-                        &shared_overrides,
-                        &scheme_hook,
+                        scheme_hook.as_ref(),
                         weak_api.clone(),
                     );
 
@@ -4513,7 +4486,7 @@ export component Main {
             preview_state.handle.replace(Some(instance.clone_strong()));
             preview_state.debug_hook_overrides.clone()
         });
-        install_debug_hook_callback(instance, overrides);
+        overrides.install_debug_hook_callback(instance);
     }
 
     fn inspector_test_messages() -> Rc<RefCell<Vec<PreviewToLspMessage>>> {
@@ -4904,8 +4877,10 @@ export component Main {
         editor.global::<ui::Api>().set_preview_color_scheme(dark);
         let width = node.property("width");
         PREVIEW_STATE.with_borrow(|state| {
-            let overrides = (*state.debug_hook_overrides).borrow();
-            overrides[&width]
+            state
+                .debug_hook_overrides
+                .lookup(&width)
+                .unwrap()
                 .as_ref()
                 .set_binding(|| Some(slint_interpreter::Value::Number(90.).into()));
         });
@@ -4922,13 +4897,12 @@ export component Main {
         PREVIEW_STATE.with_borrow(|state| {
             assert!(state.inspector_edit.is_none());
             let scheme_hook = document_cache_from(state).unwrap().color_scheme_hook_id().unwrap();
-            let overrides = (*state.debug_hook_overrides).borrow();
-            assert_eq!(overrides[&scheme_hook].as_ref().get().unwrap().value, dark.into());
-            assert!(
-                overrides
-                    .iter()
-                    .all(|(id, property)| id == &scheme_hook || property.as_ref().get().is_none())
+            let overrides = &state.debug_hook_overrides;
+            assert_eq!(
+                overrides.lookup(&scheme_hook).unwrap().as_ref().get().unwrap().value,
+                dark.into()
             );
+            assert_eq!(overrides.active_ids(), [scheme_hook]);
         });
         inspector::cancel();
         assert_eq!(geometry_of(&instance, "inner").local_rect, before.local_rect);

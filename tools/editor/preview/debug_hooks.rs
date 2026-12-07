@@ -1,106 +1,124 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-use super::*;
+use super::ui;
+use i_slint_compiler::object_tree::ElementProperty;
+use i_slint_core::Property;
+use slint_interpreter::{ComponentInstance, Value};
+use std::{cell::RefCell, collections::HashMap, pin::Pin, rc::Rc};
 
-/// Property overrides the editor pushes into the previewed instance, keyed by debug hook id.
-pub(super) type DebugHookOverrides = Rc<
-    RefCell<HashMap<ElementProperty, Pin<Box<i_slint_core::Property<Option<DebugHookOverride>>>>>>,
->;
+type OverrideProperty = Pin<Rc<Property<Option<DebugHookOverride>>>>;
+
+#[derive(Default)]
+pub(super) struct DebugHookOverrides {
+    properties: RefCell<HashMap<ElementProperty, OverrideProperty>>,
+}
 
 #[derive(Clone, PartialEq, Debug)]
 pub(super) struct DebugHookOverride {
-    pub(super) value: slint_interpreter::Value,
+    pub(super) value: Value,
     pub(super) expression: Option<String>,
     pub(super) fill: Option<ui::FillData>,
 }
 
-impl From<slint_interpreter::Value> for DebugHookOverride {
-    fn from(value: slint_interpreter::Value) -> Self {
+impl From<Value> for DebugHookOverride {
+    fn from(value: Value) -> Self {
         Self { value, expression: None, fill: None }
     }
 }
 
-/// Routes `instance`'s debug hooks through `overrides`, so that the editor can override a
-/// property of the previewed element without going through the source.
-pub(super) fn install_debug_hook_callback(
-    instance: &ComponentInstance,
-    overrides: DebugHookOverrides,
-) {
-    instance.set_debug_hook_callback(Some(Box::new(move |id| {
-        let mut hooks = (*overrides).borrow_mut();
-        if let Some(property) = hooks.get(id) {
-            return property.as_ref().get().map(|override_value| override_value.value);
-        }
-        tracing::trace!("Inserting Property override: {id:?}");
-        let property = Box::pin(i_slint_core::Property::<Option<DebugHookOverride>>::new(None));
-        let value = property.as_ref().get().map(|override_value| override_value.value);
-        hooks.insert(id.clone(), property);
-        value
-    })));
-}
-
-pub(super) fn set_override(id: &ElementProperty, value: Option<slint_interpreter::Value>) {
-    let value = value.map(DebugHookOverride::from);
-
-    PREVIEW_STATE.with_borrow(|state| {
-        let mut overrides = (*state.debug_hook_overrides).borrow_mut();
-        if value.is_some() {
-            let property = overrides
-                .entry(id.clone())
-                .or_insert_with(|| Box::pin(i_slint_core::Property::new(None)));
-            property.as_ref().set(value);
-        } else if let Some(property) = overrides.get(id) {
-            property.as_ref().set(None);
-        }
-    });
-    if let Some(instance) = component_instance() {
-        instance.window().request_redraw();
+impl DebugHookOverrides {
+    /// Finds a hook without registering a new one.
+    pub(super) fn lookup(&self, id: &ElementProperty) -> Option<OverrideProperty> {
+        self.properties.borrow().get(id).cloned()
     }
-}
 
-fn install_color_scheme_override(
-    debug_hook_overrides: &mut HashMap<
-        ElementProperty,
-        Pin<Box<i_slint_core::Property<Option<DebugHookOverride>>>>,
-    >,
-    color_scheme_id: &Option<ElementProperty>,
-    api: slint::Weak<ui::Api<'static>>,
-) {
-    if let Some(id) = color_scheme_id {
-        let property = Box::pin(i_slint_core::Property::new(None));
-        property.as_ref().set_binding(move || {
+    pub(super) fn get_or_create(&self, id: &ElementProperty) -> OverrideProperty {
+        if let Some(property) = self.lookup(id) {
+            return property;
+        }
+        let property = Rc::pin(Property::default());
+        self.properties.borrow_mut().insert(id.clone(), property.clone());
+        property
+    }
+
+    /// Tracks future changes even when the first read precedes the first override.
+    pub(super) fn observe(&self, id: &ElementProperty) -> Option<DebugHookOverride> {
+        self.get_or_create(id).as_ref().get()
+    }
+
+    pub(super) fn set_override(&self, id: &ElementProperty, value: Option<Value>) {
+        if let Some(value) = value {
+            self.get_or_create(id).set(Some(value.into()));
+        } else if let Some(property) = self.lookup(id) {
+            property.set(None);
+        }
+    }
+
+    pub(super) fn finite_number(&self, id: &ElementProperty) -> Option<f64> {
+        let value = self.lookup(id)?.as_ref().get()?.value;
+        if let Value::Number(number) = value
+            && number.is_finite()
+        {
+            Some(number)
+        } else {
+            tracing::debug!("Property override '{id:?}' is not a finite number");
+            None
+        }
+    }
+
+    pub(super) fn reset_except(&self, preserved: Option<&ElementProperty>) {
+        for (id, property) in self.properties.borrow().iter() {
+            if Some(id) != preserved {
+                property.set(None);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn active_ids(&self) -> Vec<ElementProperty> {
+        self.properties
+            .borrow()
+            .iter()
+            .filter(|(_, property)| property.as_ref().get().is_some())
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    pub(super) fn clear(&self) {
+        self.properties.borrow_mut().clear();
+    }
+
+    pub(super) fn install_for_instance(
+        self: &Rc<Self>,
+        instance: &ComponentInstance,
+        scheme_hook: Option<&ElementProperty>,
+        api: slint::Weak<ui::Api<'static>>,
+    ) {
+        // Source offsets can change after a recompile.
+        self.clear();
+        if let Some(id) = scheme_hook {
+            self.install_color_scheme_override(id, api);
+        }
+        self.install_debug_hook_callback(instance);
+    }
+
+    fn install_color_scheme_override(
+        &self,
+        id: &ElementProperty,
+        api: slint::Weak<ui::Api<'static>>,
+    ) {
+        self.get_or_create(id).as_ref().set_binding(move || {
             let scheme = api.upgrade()?.get_preview_color_scheme();
             (scheme != i_slint_core::items::ColorScheme::Unknown)
-                .then(|| DebugHookOverride::from(slint_interpreter::Value::from(scheme)))
+                .then(|| DebugHookOverride::from(Value::from(scheme)))
         });
-        debug_hook_overrides.insert(id.clone(), property);
     }
-}
 
-pub(super) fn reset_overrides(
-    overrides: &DebugHookOverrides,
-    scheme_hook: Option<ElementProperty>,
-) {
-    for (id, property) in (**overrides).borrow().iter() {
-        if Some(id) != scheme_hook.as_ref() {
-            property.as_ref().set(None);
-        }
+    pub(super) fn install_debug_hook_callback(self: &Rc<Self>, instance: &ComponentInstance) {
+        let overrides = Rc::clone(self);
+        instance.set_debug_hook_callback(Some(Box::new(move |id| {
+            overrides.observe(id).map(|property| property.value)
+        })));
     }
-}
-
-pub(super) fn install_for_instance(
-    instance: &ComponentInstance,
-    shared_overrides: &DebugHookOverrides,
-    scheme_hook: &Option<ElementProperty>,
-    weak_api: slint::Weak<ui::Api<'static>>,
-) {
-    // Hook ids may point to other elements after a recompile,
-    // so drop stale overrides and reinstall color scheme hook.
-    {
-        let mut shared_overrides_mut = (**shared_overrides).borrow_mut();
-        shared_overrides_mut.clear();
-        install_color_scheme_override(&mut shared_overrides_mut, scheme_hook, weak_api);
-    }
-    install_debug_hook_callback(instance, Rc::clone(shared_overrides));
 }
