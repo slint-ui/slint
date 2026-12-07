@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 use super::{Item, ItemConsts, ItemRc, ItemRendererRef, RenderingResult};
+use crate::graphics::Image;
 use crate::input::{
     FocusEvent, FocusEventResult, InputEventFilterResult, InputEventResult, InternalKeyEvent,
     KeyEventResult, MouseEvent,
@@ -40,6 +41,10 @@ pub struct ShaderEffect {
     pub texture_bindings: Property<SharedVector<Coord>>,
     /// The binding numbers of the shader's samplers.
     pub sampler_bindings: Property<SharedVector<Coord>>,
+    /// The images of the textures named after `image` properties.
+    pub image_data: Property<SharedVector<Image>>,
+    /// The binding number of each texture in `image_data`.
+    pub image_bindings: Property<SharedVector<Coord>>,
     pub cached_rendering_data: CachedRenderingData,
     sources: OnceBox<ShaderEffectSources>,
 }

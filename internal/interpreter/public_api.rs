@@ -129,6 +129,7 @@ pub(crate) fn check_and_coerce(value: &mut Value, ty: &Type) -> bool {
         Type::Keys => matches!(value, Value::Keys(_)),
         Type::ArrayOfCoord => matches!(value, Value::ArrayOfCoord(_)),
         Type::ArrayOfU16 => matches!(value, Value::ArrayOfU16(_)),
+        Type::ArrayOfImage => matches!(value, Value::ArrayOfImage(_)),
         Type::ComponentFactory => matches!(value, Value::ComponentFactory(_)),
         Type::StyledText => matches!(value, Value::StyledText(_)),
     }

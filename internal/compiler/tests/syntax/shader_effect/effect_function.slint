@@ -12,7 +12,21 @@ component Wave inherits ShaderEffect {
     fragment-shader: @shader-url("effect_valid.wgsl");
 }
 
+component Lens inherits ShaderEffect {
+    in property <image> photo;
+    fragment-shader: "fn effect(pos: vec2<f32>) -> vec4<f32> { return sample_element(photo, pos); }";
+}
+
 export component Test inherits Window {
+    lens := Lens {
+        photo: @element-image(hello);
+    }
+
+    ShaderEffect {
+        in property <image> photo: @element-image(lens);
+        fragment-shader: "fn effect(pos: vec2<f32>) -> vec4<f32> { return sample_element(photo, pos); }";
+    }
+
     Wave {
         time: animation-tick();
         in property <image> mask: @element-image(hello);
@@ -46,5 +60,28 @@ export component Test inherits Window {
         in property <float> amount;
         fragment-shader: "fn effect(uv: vec2<f32>) -> vec4<f32> {\n    return vec4(amount, uv, nope);\n}";
 //                       >                                                                               <error{no definition in scope for identifier: `nope`: unknown identifier (at line 2, column 29 of the shader)}
+    }
+
+    ShaderEffect {
+        in property <image> photo;
+        fragment-shader: "fn effect(uv: vec2<f32>, pos: vec2<f32>) -> vec4<f32> { return sample_texture(photo, uv) + sample_texture_at_level(photo, uv, 2.0) + load(photo, vec2<i32>(pos)); }";
+    }
+
+    ShaderEffect {
+        in property <image> photo;
+        fragment-shader: "fn effect(pos: vec2<f32>) -> vec4<f32> { return sample_element(photo, pos); }";
+//                       >                                                                              <error{'sample_element' can't read the image 'photo', which has no position. Use 'sample_texture(photo, uv)' with 'uv' from 0 to 1 (at line 1, column 64 of the shader)}
+    }
+
+    ShaderEffect {
+        in property <image> photo;
+        fragment-shader: "fn effect(uv: vec2<f32>) -> vec4<f32> { return vec4(photo); }";
+//                       >                                                              <error{The image 'photo' can only be read with 'sample_texture', 'sample_texture_at_level', or 'load' (at line 1, column 53 of the shader)}
+    }
+
+    ShaderEffect {
+        in property <float> photo;
+//      >                        <error{The shader reads 'photo' as a texture, but the property 'photo' has type 'float'. Make it an 'image' property}
+        fragment-shader: "fn effect(uv: vec2<f32>) -> vec4<f32> { return sample_texture(photo, uv); }";
     }
 }

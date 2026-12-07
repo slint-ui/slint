@@ -78,6 +78,8 @@ pub enum Type {
 
     /// This is a `SharedVector<Coord>`
     ArrayOfCoord,
+    /// This is a `SharedVector<Image>`
+    ArrayOfImage,
     /// This is used by GridLayoutOrganizedData
     ArrayOfU16,
 
@@ -127,6 +129,7 @@ impl core::cmp::PartialEq for Type {
             Type::UnitProduct(a) => matches!(other, Type::UnitProduct(b) if a == b),
             Type::ElementReference => matches!(other, Type::ElementReference),
             Type::ArrayOfCoord => matches!(other, Type::ArrayOfCoord),
+            Type::ArrayOfImage => matches!(other, Type::ArrayOfImage),
             Type::ArrayOfU16 => matches!(other, Type::ArrayOfU16),
             Type::StyledText => matches!(other, Type::StyledText),
             Type::DataTransfer => matches!(other, Type::DataTransfer),
@@ -194,6 +197,7 @@ impl Display for Type {
             }
             Type::ElementReference => write!(f, "element ref"),
             Type::ArrayOfCoord => write!(f, "[coord]"),
+            Type::ArrayOfImage => write!(f, "[image-data]"),
             Type::ArrayOfU16 => write!(f, "[u16]"),
             Type::StyledText => write!(f, "styled-text"),
             Type::Closure => write!(f, "closure"),
@@ -370,6 +374,7 @@ impl Type {
             Type::UnitProduct(_) => None,
             Type::ElementReference => None,
             Type::ArrayOfCoord => None,
+            Type::ArrayOfImage => None,
             Type::ArrayOfU16 => None,
             Type::StyledText => None,
             Type::Closure => None,
