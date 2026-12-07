@@ -147,7 +147,9 @@ fn without_side_effects(expression: &Expression) -> bool {
         // A closure that is not called has no side effect, regardless of what its body does.
         Expression::Closure { .. } => true,
         Expression::DashArray(_) => true,
-        Expression::PackedFloats(values) => values.iter().all(without_side_effects),
+        Expression::PackedFloats(values) | Expression::PackedImages(values) => {
+            values.iter().all(without_side_effects)
+        }
         Expression::WgslReference { .. } => true,
     }
 }

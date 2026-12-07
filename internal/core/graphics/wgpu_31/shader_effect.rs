@@ -119,6 +119,7 @@ impl ShaderEffectPass {
             label: Some("Slint ShaderEffect sampler"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
         let flip_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -248,7 +249,7 @@ impl ShaderEffectPass {
     /// in.
     /// `texture_bindings` and `sampler_bindings` are the item's properties of the same name.
     /// `textures` has the texture for each binding that has a source.
-    /// Each must allow `TEXTURE_BINDING` and hold premultiplied colors.
+    /// Each must allow `TEXTURE_BINDING`.
     /// `rect` is the area that the result covers, relative to the item.
     /// `previous` is what this returned for the same item before: its texture and buffers are
     /// reused where they fit.
@@ -505,7 +506,7 @@ pub struct ShaderEffectCache<Image> {
     /// sample.
     sources: ItemCache<Option<(Image, wgpu::Texture)>>,
     /// The shader's output for each item, with the rectangle it covers relative to the item.
-    outputs: ItemCache<Option<(LogicalRect, Image, PassOutput)>>,
+    outputs: ItemCache<Option<EffectOutput<Image>>>,
     /// The sources being rendered, so that a source that contains its own effect renders as
     /// transparent instead of recursing.
     rendering: RefCell<Vec<ItemRc>>,
@@ -551,6 +552,17 @@ impl<Image: Clone> ShaderEffectCache<Image> {
         self.sources.clear_all();
         self.outputs.clear_all();
     }
+}
+
+/// What [`render_shader_effect`] keeps for an item.
+#[derive(Clone)]
+struct EffectOutput<Image> {
+    /// The area the output covers, relative to the item.
+    rect: LogicalRect,
+    image: Image,
+    pass: PassOutput,
+    /// The texture of each image of `image-data`, to reuse while the image stays.
+    images: Vec<(crate::graphics::Image, wgpu::Texture)>,
 }
 
 /// A renderer that draws `ShaderEffect` items with [`render_shader_effect`].
@@ -631,7 +643,20 @@ where
         let size = texture_size(renderer, &device, rect)?;
         let mut uniforms: Vec<f32> = effect.uniform_data().iter().map(|v| *v as f32).collect();
         let origin = window_origin(item_rc);
+        let previous = cache.outputs.with_entry(item_rc, |entry| entry.clone());
         let mut textures = Vec::new();
+        let mut images = Vec::new();
+        for (image, binding) in effect.image_data().iter().zip(effect.image_bindings().iter()) {
+            let reused = previous
+                .iter()
+                .flat_map(|previous| &previous.images)
+                .find(|(previous, _)| previous == image)
+                .map(|(_, texture)| texture.clone());
+            if let Some(texture) = reused.or_else(|| image_texture(&device, &queue, image)) {
+                textures.push((*binding as u32, texture.clone()));
+                images.push((image.clone(), texture));
+            }
+        }
         for source in effect.sources() {
             let Some(source_rc) = source.item.upgrade() else { continue };
             if let Some(offset) = source.rect_offset
@@ -652,7 +677,6 @@ where
         }
         let bindings =
             |values: &[crate::Coord]| values.iter().map(|v| *v as u32).collect::<Vec<_>>();
-        let previous = cache.outputs.with_entry(item_rc, |entry| entry.clone());
         let (output, commands) = cache.pass.run(
             &device,
             &queue,
@@ -663,18 +687,18 @@ where
             &textures,
             size,
             rect,
-            previous.as_ref().map(|(_, _, output)| output),
+            previous.as_ref().map(|previous| &previous.pass),
         )?;
         renderer.submit_commands(commands);
         let image = match previous {
-            Some((_, image, previous)) if previous.texture == output.texture => image,
+            Some(previous) if previous.pass.texture == output.texture => previous.image,
             _ => renderer.wgpu_texture_to_image(output.texture.clone())?,
         };
-        Some((rect, image, output))
+        Some(EffectOutput { rect, image, pass: output, images })
     });
 
     match output {
-        Some((rect, image, _)) => {
+        Some(EffectOutput { rect, image, .. }) => {
             renderer.draw_shader_effect_image(&image, rect);
             RenderingResult::ContinueRenderingWithoutChildren
         }
@@ -828,5 +852,46 @@ where
         };
         Some((image, texture))
     })?;
+    Some(texture)
+}
+
+/// The texture of `image`: a wgpu texture as it is, with all its mip levels, or another image
+/// uploaded with one level and its colors not premultiplied.
+fn image_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    image: &crate::graphics::Image,
+) -> Option<wgpu::Texture> {
+    #[cfg(feature = "unstable-wgpu-31")]
+    if let Some(texture) = image.to_wgpu_31_texture() {
+        return Some(texture);
+    }
+    let pixels = image.to_rgba8()?;
+    let size =
+        wgpu::Extent3d { width: pixels.width(), height: pixels.height(), depth_or_array_layers: 1 };
+    if size.width == 0 || size.height == 0 {
+        return None;
+    }
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Slint ShaderEffect image"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    queue.write_texture(
+        texture.as_image_copy(),
+        pixels.as_bytes(),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(size.width * 4),
+            rows_per_image: None,
+        },
+        size,
+    );
     Some(texture)
 }

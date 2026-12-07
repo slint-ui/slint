@@ -192,6 +192,7 @@ pub fn rust_primitive_type(ty: &Type) -> Option<proc_macro2::TokenStream> {
         Type::Keys => Some(quote!(sp::Keys)),
         Type::Brush => Some(quote!(slint::Brush)),
         Type::ArrayOfCoord => Some(quote!(sp::SharedVector<sp::Coord>)),
+        Type::ArrayOfImage => Some(quote!(sp::SharedVector<sp::Image>)),
         Type::ArrayOfU16 => Some(quote!(sp::SharedVector<u16>)),
         _ => None,
     }
@@ -3853,6 +3854,7 @@ fn compile_expression_to_value(expr: &Expression, ctx: &EvaluationContext) -> To
             | Expression::Closure { .. }
             | Expression::DashArray(..)
             | Expression::PackedFloats(..)
+            | Expression::PackedImages(..)
             // compile to their branches or last expression compiled as a value
             | Expression::Condition { .. }
             | Expression::CodeBlock(..) => true,
@@ -4173,6 +4175,10 @@ fn compile_expression(expr: &Expression, ctx: &EvaluationContext) -> TokenStream
         Expression::PackedFloats(values) => {
             let values = values.iter().map(|value| compile_expression(value, ctx));
             quote!(sp::SharedVector::<sp::Coord>::from_slice(&[#((#values) as sp::Coord),*]))
+        }
+        Expression::PackedImages(values) => {
+            let values = values.iter().map(|value| compile_expression(value, ctx));
+            quote!(sp::SharedVector::<sp::Image>::from_slice(&[#(#values),*]))
         }
         // Generated code has no debug hooks; use the wrapped expression.
         Expression::DebugHook { expression, .. } => compile_expression(expression, ctx),

@@ -42,6 +42,7 @@ macro_rules! declare_ValueType {
             crate::Color,
             PathData,
             crate::SharedVector<crate::Coord>,
+            crate::SharedVector<crate::graphics::Image>,
             crate::animations::EasingCurve,
             crate::items::StandardListViewItem,
             crate::items::TableColumn,

@@ -858,6 +858,9 @@ impl<'a, T> Display for DisplayExpression<'a, T> {
             Expression::PackedFloats(values) => {
                 write!(f, "packed-floats({})", values.iter().map(e).join(", "))
             }
+            Expression::PackedImages(values) => {
+                write!(f, "packed-images({})", values.iter().map(e).join(", "))
+            }
             Expression::DebugHook { expression, id } => {
                 write!(f, "debug-hook({id:?}, {})", DisplayExpression(expression, ctx))
             }

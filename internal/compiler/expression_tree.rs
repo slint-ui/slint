@@ -512,6 +512,9 @@ pub enum Expression {
     /// The values, each a number, packed for `Type::ArrayOfCoord`.
     PackedFloats(Vec<Expression>),
 
+    /// The values, each an image, packed for `Type::ArrayOfImage`.
+    PackedImages(Vec<Expression>),
+
     /// `@wgsl-url("...")`, which `lower_shader_effects` replaces with the file's contents.
     WgslReference {
         path: crate::source_path::SourcePath,
@@ -675,6 +678,7 @@ impl Expression {
             Expression::Closure { .. } => Type::Closure,
             Expression::DashArray(_) => Type::ArrayOfCoord,
             Expression::PackedFloats(_) => Type::ArrayOfCoord,
+            Expression::PackedImages(_) => Type::ArrayOfImage,
             Expression::WgslReference { .. } => Type::String,
         }
     }
@@ -824,7 +828,9 @@ impl Expression {
             Expression::DebugHook { expression, .. } => visitor(expression),
             Expression::Closure { expression, .. } => visitor(expression),
             Expression::DashArray(_) => {}
-            Expression::PackedFloats(values) => values.iter().for_each(visitor),
+            Expression::PackedFloats(values) | Expression::PackedImages(values) => {
+                values.iter().for_each(visitor)
+            }
             Expression::WgslReference { .. } => {}
         }
     }
@@ -976,7 +982,9 @@ impl Expression {
             Expression::DebugHook { expression, .. } => visitor(expression),
             Expression::Closure { expression, .. } => visitor(expression),
             Expression::DashArray(_) => {}
-            Expression::PackedFloats(values) => values.iter_mut().for_each(visitor),
+            Expression::PackedFloats(values) | Expression::PackedImages(values) => {
+                values.iter_mut().for_each(visitor)
+            }
             Expression::WgslReference { .. } => {}
         }
     }
@@ -1103,7 +1111,9 @@ impl Expression {
             Expression::DebugHook { .. } => false,
             Expression::Closure { expression, .. } => expression.is_constant(ga),
             Expression::DashArray(_) => true,
-            Expression::PackedFloats(values) => values.iter().all(|v| v.is_constant(ga)),
+            Expression::PackedFloats(values) | Expression::PackedImages(values) => {
+                values.iter().all(|v| v.is_constant(ga))
+            }
             Expression::WgslReference { .. } => true,
         }
     }
@@ -1414,6 +1424,7 @@ impl Expression {
             | Type::InferredCallback
             | Type::ElementReference
             | Type::ArrayOfCoord
+            | Type::ArrayOfImage
             | Type::ArrayOfU16 => Expression::Invalid,
             Type::Void => Expression::CodeBlock(Vec::new()),
             Type::DataTransfer => Expression::EmptyDataTransfer,
@@ -2216,8 +2227,10 @@ pub fn pretty_print(f: &mut dyn std::fmt::Write, expression: &Expression) -> std
             pretty_print(f, expression)
         }
         Expression::DashArray(v) => write!(f, "dash-array({v:?})"),
-        Expression::PackedFloats(values) => {
-            write!(f, "packed-floats(")?;
+        Expression::PackedFloats(values) | Expression::PackedImages(values) => {
+            let name =
+                if matches!(expression, Expression::PackedFloats(_)) { "floats" } else { "images" };
+            write!(f, "packed-{name}(")?;
             for (i, value) in values.iter().enumerate() {
                 if i > 0 {
                     write!(f, ", ")?;

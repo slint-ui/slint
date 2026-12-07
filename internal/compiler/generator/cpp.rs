@@ -572,6 +572,7 @@ impl CppType for Type {
             }
             Type::Brush => Some("::slint::Brush".into()),
             Type::ArrayOfCoord => Some("::slint::SharedVector<float>".into()),
+            Type::ArrayOfImage => Some("::slint::SharedVector<::slint::Image>".into()),
             Type::ArrayOfU16 => Some("::slint::SharedVector<uint16_t>".into()),
             Type::Easing => Some("::slint::cbindgen_private::EasingCurve".into()),
             Type::StyledText => Some("::slint::StyledText".into()),
@@ -5242,6 +5243,16 @@ fn compile_expression(expr: &llr::Expression, ctx: &EvaluationContext) -> String
                         .iter()
                         .map(|v| format!("float({})", compile_expression(v, ctx)))
                         .join(", ")
+                )
+            }
+        }
+        Expression::PackedImages(values) => {
+            if values.is_empty() {
+                "::slint::SharedVector<::slint::Image>()".into()
+            } else {
+                format!(
+                    "::slint::SharedVector<::slint::Image>({{ {} }})",
+                    values.iter().map(|v| compile_expression(v, ctx)).join(", ")
                 )
             }
         }

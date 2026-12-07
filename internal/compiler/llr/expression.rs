@@ -416,6 +416,7 @@ pub enum Expression {
 
     /// The values, each a number, packed into a `SharedVector<Coord>`.
     PackedFloats(Vec<Expression>),
+    PackedImages(Vec<Expression>),
 
     /// Wraps a binding so the live-preview can observe or override its value.
     /// Only present when the `debug_hooks` compiler option is enabled.
@@ -501,6 +502,7 @@ impl Expression {
             | Type::InferredCallback
             | Type::ElementReference
             | Type::ArrayOfCoord
+            | Type::ArrayOfImage
             | Type::ArrayOfU16
             | Type::Closure => return None,
             Type::Float32
@@ -636,6 +638,7 @@ impl Expression {
             Self::Closure { .. } => Type::Closure,
             Self::DashArray(_) => Type::ArrayOfCoord,
             Self::PackedFloats(_) => Type::ArrayOfCoord,
+            Self::PackedImages(_) => Type::ArrayOfImage,
             Self::DebugHook { expression, .. } => expression.ty(ctx),
         }
     }
@@ -852,7 +855,7 @@ macro_rules! visit_impl {
                 $visitor(expression);
             }
             Expression::DashArray(_) => {}
-            Expression::PackedFloats(values) => {
+            Expression::PackedFloats(values) | Expression::PackedImages(values) => {
                 for value in values {
                     $visitor(value);
                 }
@@ -1274,9 +1277,16 @@ impl<'a, T> EvaluationContext<'a, T> {
                 }
                 if matches!(
                     prop_name.as_str(),
-                    "stroke-dash-array" | "uniform-data" | "texture-bindings" | "sampler-bindings"
+                    "stroke-dash-array"
+                        | "uniform-data"
+                        | "texture-bindings"
+                        | "sampler-bindings"
+                        | "image-bindings"
                 ) {
                     return &Type::ArrayOfCoord;
+                }
+                if prop_name == "image-data" {
+                    return &Type::ArrayOfImage;
                 }
                 let item = &sc.items[*item_index];
                 item.ty.lookup_property(prop_name).unwrap_or_else(|| {

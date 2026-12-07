@@ -12,6 +12,9 @@
 //! A binding such as `photo: @texture(my-image);` names the element that the texture `photo` samples.
 //! The object tree declares `photo` as an `ElementReference` property, and this pass replaces
 //! the binding with a call to `ShaderEffectSetSource` in the element's `init`.
+//!
+//! A texture named after an `image` property holds that image: `image-data` gets a binding that
+//! lists the images, and `image-bindings` their binding numbers.
 
 use crate::builtin_functions::BuiltinFunction;
 use crate::diagnostics::{BuildDiagnostics, SourceLocation, Spanned};
@@ -56,7 +59,9 @@ pub fn lower_shader_effects(
 }
 
 fn lower_shader_effect(elem: &ElementRc, type_loader: &TypeLoader, diag: &mut BuildDiagnostics) {
-    for property in ["uniform-data", "texture-bindings", "sampler-bindings"] {
+    for property in
+        ["uniform-data", "texture-bindings", "sampler-bindings", "image-data", "image-bindings"]
+    {
         if let Some(binding) = elem.borrow_mut().take_binding(property) {
             diag.push_error(
                 format!("'{property}' can't be set; it's filled from the shader"),
@@ -77,9 +82,9 @@ fn lower_shader_effect(elem: &ElementRc, type_loader: &TypeLoader, diag: &mut Bu
         }
     }
 
-    let interface = match lower_fragment_shader(elem, type_loader, diag) {
-        ShaderInterface::NoShader => inherited_interface(elem, type_loader),
-        interface => interface,
+    let (interface, own_shader) = match lower_fragment_shader(elem, type_loader, diag) {
+        ShaderInterface::NoShader => (inherited_interface(elem, type_loader), false),
+        interface => (interface, true),
     };
     if let ShaderInterface::Valid(interface) = &interface
         && interface.textures.iter().any(|t| t.name == "content")
@@ -88,7 +93,57 @@ fn lower_shader_effect(elem: &ElementRc, type_loader: &TypeLoader, diag: &mut Bu
     {
         bind_content(elem, type_loader);
     }
+    if let ShaderInterface::Valid(interface) = &interface
+        && own_shader
+    {
+        bind_images(elem, interface, diag);
+    }
     lower_texture_sources(elem, &interface, diag);
+}
+
+/// Passes the image of each texture that's named after an `image` property in `image-data`, and
+/// the textures' binding numbers in `image-bindings`.
+fn bind_images(elem: &ElementRc, interface: &analyze::Interface, diag: &mut BuildDiagnostics) {
+    let mut images = Vec::new();
+    let mut bindings = Vec::new();
+    for texture in &interface.textures {
+        let name = texture.name.replace('_', "-");
+        let lookup = elem.borrow().lookup_property(&name, PropertyLookupMode::ComponentLocal);
+        if !lookup.is_valid() {
+            continue;
+        }
+        match &lookup.property_type {
+            Type::Image => {}
+            Type::ElementReference => continue,
+            ty => {
+                let message = format!(
+                    "The shader reads '{}' as a texture, but the property '{name}' has type '{ty}'. Use an 'image' property, or bind an element with '{name}: @texture(element-id);'",
+                    texture.name
+                );
+                match elem
+                    .borrow()
+                    .property_declarations
+                    .get(name.as_str())
+                    .and_then(|d| d.node.clone())
+                {
+                    Some(node) => diag.push_error(message, &node),
+                    None => diag.push_error(message, &*elem.borrow()),
+                }
+                continue;
+            }
+        }
+        images.push(Expression::PropertyReference(NamedReference::new(
+            elem,
+            lookup.resolved_name.to_smolstr(),
+        )));
+        bindings.push(Expression::NumberLiteral(texture.binding.into(), Unit::None));
+    }
+    if images.is_empty() {
+        return;
+    }
+    let mut elem = elem.borrow_mut();
+    elem.set_binding("image-data".into(), Expression::PackedImages(images).into());
+    elem.set_binding("image-bindings".into(), Expression::PackedFloats(bindings).into());
 }
 
 /// Moves the children of `elem` into an element that fills it, and binds the texture `content`
@@ -243,9 +298,28 @@ fn analyze_shader(
         return (0, analyze::analyze(source).map(strip_prefix));
     }
 
-    let textures = effect_function::texture_names(source);
+    let calls = effect_function::texture_calls(source);
+    let textures = effect_function::texture_names(&calls);
     let mut globals = Vec::new();
     let mut errors = Vec::new();
+    for call in calls.iter().filter(|c| c.function == "sample_element") {
+        let property_name = call.texture.replace('_', "-");
+        if declares_property(elem, &property_name)
+            && elem
+                .borrow()
+                .lookup_property(&property_name, PropertyLookupMode::ComponentLocal)
+                .property_type
+                == Type::Image
+        {
+            errors.push(analyze::Error {
+                message: format!(
+                    "'sample_element' can't read the image '{0}', which has no position. Use 'sample_texture({0}, uv)' with 'uv' from 0 to 1",
+                    call.texture
+                ),
+                span: Some(call.range.clone()),
+            });
+        }
+    }
     for (name, range) in effect_function::free_identifiers(source) {
         let property_name = name.replace('_', "-");
         if textures.iter().any(|t| t == name) || !declares_property(elem, &property_name) {
@@ -259,6 +333,12 @@ fn analyze_shader(
             Some(wgsl_type) => {
                 globals.push(effect_function::Global { name: name.into(), wgsl_type })
             }
+            None if ty == Type::Image => errors.push(analyze::Error {
+                message: format!(
+                    "The image '{name}' can only be read with 'sample_texture', 'sample_texture_at_level', or 'load'"
+                ),
+                span: Some(range),
+            }),
             None => errors.push(analyze::Error {
                 message: format!(
                     "The property '{property_name}' of type '{ty}' can't be read in the shader. Use a number, 'bool', 'length', 'duration', 'angle', 'color', or 'Point' property"

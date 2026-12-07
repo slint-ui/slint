@@ -2650,13 +2650,16 @@ fn build(l: &mut Loader) {
         @fake in property <[float]> uniform-data;
         @fake in property <[float]> texture-bindings;
         @fake in property <[float]> sampler-bindings;
+        @fake in property <[image]> image-data;
+        @fake in property <[float]> image-bindings;
     } }
 
     element! {
         /// `ShaderEffect` draws the output of a WGSL fragment shader.
         ///
         /// Each `texture_2d<f32>` of the shader samples the element that the property with the
-        /// texture's name refers to, such as `photo: @texture(my-image);`.
+        /// texture's name refers to, such as `photo: @texture(my-image);`, or holds the image of
+        /// the `image` property with that name.
         /// The children of the `ShaderEffect` only show through such a texture.
         /// Each member of the shader's uniform struct gets the value of the property with the same name,
         /// with `_` written as `-`.
