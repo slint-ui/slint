@@ -2653,8 +2653,9 @@ impl WindowAdapter for QtWindow {
                 bool wasVisible = widget_ptr->isVisible();
 
                 widget_ptr->hide();
-                bool wasModal = widget_ptr->windowModality() != Qt::NonModal;
-                if (wasModal) {
+                if (widget_ptr->parentWidget()
+                        && (widget_ptr->windowType() == Qt::Dialog
+                            || widget_ptr->windowType() == Qt::Window)) {
                     widget_ptr->setParent(nullptr);
                     widget_ptr->setWindowModality(Qt::NonModal);
                 }
@@ -3170,6 +3171,17 @@ impl WindowAdapterInternal for QtWindow {
             }
             _ => return Err(PlatformError::Unsupported),
         }
+        self.set_visible(true)
+    }
+
+    fn show_with_parent(&self, parent: &i_slint_core::api::Window) -> Result<(), PlatformError> {
+        let widget_ptr = self.widget_ptr();
+        let parent_widget_ptr =
+            crate::QtWidgetAccessor::qt_widget_ptr(parent).ok_or(PlatformError::Unsupported)?;
+        let is_dialog = WindowInner::from_pub(&self.window).is_dialog();
+        cpp!(unsafe [widget_ptr as "QWidget*", parent_widget_ptr as "QWidget*", is_dialog as "bool"] {
+            widget_ptr->setParent(parent_widget_ptr, is_dialog ? Qt::Dialog : Qt::Window);
+        });
         self.set_visible(true)
     }
 }

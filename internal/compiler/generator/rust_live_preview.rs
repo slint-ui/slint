@@ -187,7 +187,7 @@ fn generate_public_component(
         quote!(
             impl slint::DialogHandle for #public_component_id {
                 fn show_modal(&self, modality: slint::DialogModality<'_>) -> ::core::result::Result<(), slint::PlatformError> {
-                    slint::DialogHandle::show_modal(self.0.borrow().instance(), modality)
+                    sp::WindowInner::from_pub(slint::ComponentHandle::window(self.0.borrow().instance())).show_modal(modality)
                 }
             }
         )

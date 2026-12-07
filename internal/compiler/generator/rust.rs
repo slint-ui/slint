@@ -5075,7 +5075,9 @@ fn compile_builtin_function_call(
                         let _ = dialog_window.show_modal(modality);
                     }
                 }
-                None => quote!(let _ = dialog_window.show();),
+                None => {
+                    quote!(let _ = dialog_window.show_with_parent(parent_window_adapter.window());)
+                }
             };
             ctx.with_reference_scope(*parent_level, &local_reference.sub_component_path, |parent_ctx| {
                 let dialog = &ctx.compilation_unit.sub_components[parent_ctx.sub_component]

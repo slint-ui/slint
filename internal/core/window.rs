@@ -359,6 +359,15 @@ pub trait WindowAdapterInternal: core::any::Any {
     fn show_modal(&self, _: crate::api::DialogModality<'_>) -> Result<(), PlatformError> {
         Err(PlatformError::Unsupported)
     }
+
+    /// Re-implement this to provide an implementation of [`crate::api::Window::show_with_parent`].
+    ///
+    /// Note that [`WindowAdapter::set_visible()`] is not called but this function should also make the window visible.
+    /// Return [`PlatformError::Unsupported`] if the windowing system can't show a window with a parent:
+    /// Slint then shows the window with [`WindowAdapter::set_visible()`].
+    fn show_with_parent(&self, _parent: &crate::api::Window) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported)
+    }
 }
 
 /// This is the parameter from [`WindowAdapterInternal::input_method_request()`] which lets the editable text input field
@@ -2369,6 +2378,27 @@ impl WindowInner {
         {
             pointer_window.window().dispatch_event(crate::platform::WindowEvent::PointerExited);
         }
+        Ok(())
+    }
+
+    /// Shows the window with `parent` as parent window, see [`crate::api::Window::show_with_parent`].
+    pub fn show_with_parent(&self, parent: &crate::api::Window) -> Result<(), PlatformError> {
+        // Platforms decide the parent when the window is mapped.
+        if self.is_visible() {
+            return Err(PlatformError::Unsupported);
+        }
+        let adapter = self.window_adapter();
+        let shown_natively = self.show_with(|| {
+            adapter
+                .internal(crate::InternalToken)
+                .ok_or(PlatformError::Unsupported)?
+                .show_with_parent(parent)
+        });
+        match shown_natively {
+            Err(PlatformError::Unsupported) => self.show()?,
+            result => result?,
+        }
+        self.set_parent(Some(&WindowInner::from_pub(parent).window_adapter()));
         Ok(())
     }
 

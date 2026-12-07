@@ -110,16 +110,28 @@ instance.invoke_close();
 assert!(!dialog.window().is_visible());
 drop(dialog);
 
-// show() shows a non-modal dialog
+// show() shows a non-modal dialog, with the window that declares it as parent
 instance.invoke_open();
 assert_eq!(instance.get_dialog_inits(), 3);
-assert!(child_windows(instance.window()).is_empty(), "a non-modal dialog has no parent");
+let children = child_windows(instance.window());
+assert_eq!(children.len(), 1, "the dialog has the window as parent");
+let dialog = children[0].clone();
+assert!(!slint_testing::access_testing_window(dialog.window(), |w| w.is_modal()));
+assert!(!slint_testing::WindowInner::from_pub(instance.window()).is_blocked_by_modal_window());
 instance.invoke_open();
 assert_eq!(instance.get_dialog_inits(), 3, "it's already shown");
 instance.invoke_close();
+assert!(child_windows(instance.window()).is_empty());
+drop(dialog);
 instance.invoke_open();
 assert_eq!(instance.get_dialog_inits(), 4, "it was hidden");
-instance.invoke_close();
+
+// Hiding the window hides its non-modal dialog
+let dialog = child_windows(instance.window())[0].clone();
+instance.hide().unwrap();
+assert!(!dialog.window().is_visible());
+drop(dialog);
+instance.show().unwrap();
 
 // Closing the window rejects the dialog: it clicks the cancel button and hides the window
 instance.invoke_open_modal();

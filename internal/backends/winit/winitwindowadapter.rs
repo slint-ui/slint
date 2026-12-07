@@ -2319,6 +2319,40 @@ impl WindowAdapter for WinitWindowAdapter {
     }
 }
 
+impl WinitWindowAdapter {
+    /// Shows the window, with `parent` as the parent window if set.
+    fn show_with_parent_window(
+        &self,
+        parent: Option<&corelib::api::Window>,
+    ) -> Result<(), PlatformError> {
+        #[cfg(feature = "raw-window-handle-06")]
+        {
+            let parent_handle = parent
+                .map(|parent| {
+                    raw_window_handle::HasWindowHandle::window_handle(&parent.window_handle())
+                        .map(|handle| handle.as_raw())
+                })
+                .transpose()
+                .map_err(|_| PlatformError::Unsupported)?;
+            // The parent is a window attribute, so the window has to be created again.
+            self.suspend()?;
+            match &*self.winit_window_or_none.borrow() {
+                WinitWindowOrNone::HasWindow { .. } => return Err(PlatformError::Unsupported),
+                WinitWindowOrNone::None(attributes) => {
+                    let new_attributes = attributes.borrow().clone();
+                    // Safety: `parent_handle` comes from a live window.
+                    *attributes.borrow_mut() =
+                        unsafe { new_attributes.with_parent_window(parent_handle) };
+                }
+            }
+            self.has_parent_window.set(parent_handle.is_some());
+        }
+        #[cfg(not(feature = "raw-window-handle-06"))]
+        let _ = parent;
+        self.set_visibility(WindowVisibility::Shown)
+    }
+}
+
 impl WindowAdapterInternal for WinitWindowAdapter {
     fn start_window_move(&self) {
         if let Some(winit_window) = self.winit_window_or_none.borrow().as_window() {
@@ -2488,31 +2522,11 @@ impl WindowAdapterInternal for WinitWindowAdapter {
             i_slint_core::api::DialogModality::WindowModal(parent) => Some(parent),
             _ => return Err(PlatformError::Unsupported),
         };
-        #[cfg(feature = "raw-window-handle-06")]
-        {
-            let parent_handle = parent
-                .map(|parent| {
-                    raw_window_handle::HasWindowHandle::window_handle(&parent.window_handle())
-                        .map(|handle| handle.as_raw())
-                })
-                .transpose()
-                .map_err(|_| PlatformError::Unsupported)?;
-            // The parent is a window attribute, so the window has to be created again.
-            self.suspend()?;
-            match &*self.winit_window_or_none.borrow() {
-                WinitWindowOrNone::HasWindow { .. } => return Err(PlatformError::Unsupported),
-                WinitWindowOrNone::None(attributes) => {
-                    let new_attributes = attributes.borrow().clone();
-                    // Safety: `parent_handle` comes from a live window.
-                    *attributes.borrow_mut() =
-                        unsafe { new_attributes.with_parent_window(parent_handle) };
-                }
-            }
-            self.has_parent_window.set(parent_handle.is_some());
-        }
-        #[cfg(not(feature = "raw-window-handle-06"))]
-        let _ = parent;
-        self.set_visibility(WindowVisibility::Shown)
+        self.show_with_parent_window(parent)
+    }
+
+    fn show_with_parent(&self, parent: &corelib::api::Window) -> Result<(), PlatformError> {
+        self.show_with_parent_window(Some(parent))
     }
 
     #[cfg(muda)]

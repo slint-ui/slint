@@ -4,6 +4,7 @@
 //! `DialogHandle::show_modal`: which windows a modal window blocks,
 //! the fallback for a backend without modal windows,
 //! and that a window that is already up can't be given modality afterwards.
+//! `Window::show_with_parent`: a parent without modality, for a dialog or a normal window.
 
 use i_slint_core::window::{WindowAdapter, WindowAdapterInternal, WindowInner};
 use slint::PhysicalSize;
@@ -120,6 +121,34 @@ fn a_window_modal_dialog_has_the_window_as_parent() {
             .is_some_and(|p| Rc::ptr_eq(&p, &parent_adapter)),
         "the dialog has the window as parent"
     );
+}
+
+#[test]
+fn a_window_shown_with_a_parent_does_not_block_it() {
+    i_slint_backend_testing::init_no_event_loop();
+
+    let main = MainWindow::new().unwrap();
+    main.show().unwrap();
+    let main_adapter = WindowInner::from_pub(main.window()).window_adapter();
+    let dialog = ConfirmDialog::new().unwrap();
+    let other = MainWindow::new().unwrap();
+    for window in [dialog.window(), other.window()] {
+        window.show_with_parent(main.window()).unwrap();
+        assert!(window.is_visible());
+        assert!(
+            WindowInner::from_pub(window)
+                .parent_window_adapter()
+                .is_some_and(|p| Rc::ptr_eq(&p, &main_adapter)),
+            "the window has the main window as parent"
+        );
+        assert!(matches!(window.show_with_parent(main.window()), Err(PlatformError::Unsupported)));
+    }
+    click(main.window());
+    assert_eq!(main.get_clicks(), 1);
+
+    main.hide().unwrap();
+    assert!(!dialog.window().is_visible(), "hiding the parent hides the dialog");
+    assert!(!other.window().is_visible(), "hiding the parent hides the window");
 }
 
 fn click(window: &slint::Window) {

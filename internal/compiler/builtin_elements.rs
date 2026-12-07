@@ -3864,7 +3864,8 @@ fn build(l: &mut Loader) {
         /// \group:window
         @skip_inherited @constant_layout_info(0.)
         Dialog: WindowItem {
-            /// Show the dialog declared within another component in its own window. The dialog doesn't block input to other windows.
+            /// Show the dialog declared within another component in its own window, with the window that declares it as parent.
+            /// The dialog doesn't block input to other windows.
             function show() { BuiltinFunction.ShowDialog }
             /// Show the dialog declared within another component in its own window, with the window that declares it as parent.
             /// `modality` decides whether the dialog blocks only that window or the whole application.

@@ -522,6 +522,17 @@ impl Window {
         self.0.show()
     }
 
+    /// Shows the window on the screen, with `parent` as parent window.
+    ///
+    /// The windowing system keeps the window above its parent, and hiding the parent hides the window.
+    /// Unlike [`DialogHandle::show_modal()`], the window doesn't block input to its parent.
+    /// If the platform doesn't support parent windows, Slint shows it as a normal window.
+    ///
+    /// Returns [`PlatformError::Unsupported`] if the window is already shown.
+    pub fn show_with_parent(&self, parent: &Window) -> Result<(), PlatformError> {
+        self.0.show_with_parent(parent)
+    }
+
     /// Hides the window, so that it is not visible anymore. The additional strong
     /// reference on the associated component, that was created when [`Self::show()`] was called, is
     /// dropped.
