@@ -119,6 +119,12 @@ const headlessTools = [
                     enum: widgetStyles,
                     description: "Widget style for std-widgets.slint.",
                 },
+                colorScheme: {
+                    type: "string",
+                    enum: ["light", "dark"],
+                    description:
+                        "Sets Palette.color-scheme for the check and the preview, such as dark when asked for the dark mode version. Only what reads Palette.color-scheme changes.",
+                },
             },
             oneOf: [{ required: ["path"] }, { required: ["source"] }],
             additionalProperties: false,
@@ -366,6 +372,9 @@ const toolCalls = {
                 -32602,
                 `'style' must be one of: ${widgetStyles.join(", ")}`,
             );
+        }
+        if (args.colorScheme !== undefined && args.colorScheme !== "light" && args.colorScheme !== "dark") {
+            throw rpcError(-32602, "'colorScheme' must be 'light' or 'dark'");
         }
         let checked;
         try {
