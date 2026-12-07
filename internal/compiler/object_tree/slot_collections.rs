@@ -18,7 +18,10 @@ pub(crate) fn validate_assignments(component: &Component, diag: &mut BuildDiagno
         let parent = parent.borrow();
         for child in &parent.children {
             let element = child.borrow();
-            if element.slot_collection || element.slot_expansion.is_some() {
+            if element.from_rejected_slot_assignment
+                || element.slot_collection
+                || element.slot_expansion.is_some()
+            {
                 continue;
             }
             let slot = element
@@ -66,7 +69,8 @@ pub(super) fn mark_inherited_defaults(root: &ElementRc) {
     if default_collection(base).is_some() {
         for child in &root.borrow().children {
             let mut child = child.borrow_mut();
-            if child.slot_target.is_none()
+            if !child.from_rejected_slot_assignment
+                && child.slot_target.is_none()
                 && child.slot_default.is_none()
                 && !child.slot_collection
                 && child.slot_expansion.is_none()

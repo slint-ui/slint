@@ -81,6 +81,7 @@ pub fn ensure_window(
         inline_depth: 0,
         is_legacy_syntax: false,
         slot_target: None,
+        from_rejected_slot_assignment: false,
         slot_default: None,
         empty_slot_assignments: Vec::new(),
         is_typed_slot: false,

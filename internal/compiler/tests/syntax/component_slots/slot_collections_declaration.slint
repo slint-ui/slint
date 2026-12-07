@@ -22,8 +22,9 @@ export component DuplicateAssignment {
     }
 }
 export component MissingList {
-    NamedEntries { entries << Rectangle { } }
-//                 >                      <error{Use 'entries << [...]' to assign a collection slot}
+    InterfaceEntries { entries << recovered := Rectangle { } }
+//                     >                                   <error{Use 'entries << [...]' to assign a collection slot}
+    out property <length> recovered-width: recovered.width;
 }
 export component MissingDefaultList {
     slot <[*]> entries << Rectangle { }

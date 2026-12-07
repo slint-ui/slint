@@ -546,80 +546,81 @@ impl Element {
         diag: &mut BuildDiagnostics,
         tr: &TypeRegister,
     ) {
-        if crate::reject_experimental_feature(
+        let se: syntax_nodes::SlotAssignment = se.into();
+        let name_node = se.DeclaredIdentifier();
+        let name = parser::identifier_text(&name_node).unwrap_or_default();
+        let parent_type = r.borrow().base_type.clone();
+        let list = se.SlotElementList();
+        let slot = if crate::reject_experimental_feature(
             diag,
             tr,
             crate::ExperimentalFeature::NamedSlots,
             "named slots",
             &se,
         ) {
-            return;
-        }
-        let name_node = se.child_node(SyntaxKind::DeclaredIdentifier).unwrap();
-        let name = parser::identifier_text(&name_node).unwrap_or_default();
-        if name == "children" {
+            None
+        } else if name == "children" {
             diag.push_error(
                 format!(
                     "The name '{name}' is reserved for the default slot; add the element as a direct child instead"
                 ),
                 &name_node,
             );
-            return;
-        }
-        if r.borrow().forwarded_slots.iter().any(|f| f.target == name) {
-            diag.push_error(format!("Duplicate assignment to slot '{name}'"), &name_node);
-        }
-        let parent_type = r.borrow().base_type.clone();
-        let slot = match &parent_type {
-            ElementType::Component(component) => {
-                let slot = lookup_slot(component, &name);
-                if slot.is_none() {
-                    diag.push_error(
-                        format!("Unknown slot '{name}' in '{}'", component.id),
-                        &name_node,
-                    );
-                }
-                slot
+            None
+        } else if let ElementType::Component(component) = &parent_type {
+            let slot = lookup_slot(component, &name);
+            if slot.is_none() {
+                diag.push_error(format!("Unknown slot '{name}' in '{}'", component.id), &name_node);
             }
-            _ => {
-                diag.push_error("Slot assignments can only be used on components".to_string(), &se);
-                None
-            }
+            slot
+        } else {
+            diag.push_error("Slot assignments can only be used on components".into(), &se);
+            None
         };
-        let Some(slot) = slot else { return };
-        if !assigned_slots.insert(name.clone()) {
-            diag.push_error(format!("Duplicate assignment to slot '{name}'"), &name_node);
-            return;
-        }
-        let se: syntax_nodes::SlotAssignment = se.into();
-        let children: Vec<syntax_nodes::SubElement> =
-            match (slot.is_collection, se.SlotElementList()) {
-                (true, Some(list)) => list.SubElement().collect(),
+        let slot = slot.filter(|slot| {
+            if r.borrow().forwarded_slots.iter().any(|f| f.target == name)
+                || !assigned_slots.insert(name.clone())
+            {
+                diag.push_error(format!("Duplicate assignment to slot '{name}'"), &name_node);
+                return false;
+            }
+            match (slot.is_collection, &list) {
                 (true, None) => {
                     diag.push_error(
                         format!("Use '{name} << [...]' to assign a collection slot"),
                         &se,
                     );
-                    return;
+                    false
                 }
                 (false, Some(list)) => {
                     diag.push_error(
                         "A list of elements can only be used with a collection slot".into(),
-                        &list,
+                        list,
                     );
-                    return;
+                    false
                 }
-                (false, None) => se.SubElement().into_iter().collect(),
+                _ => true,
+            }
+        });
+        let parent_type =
+            if slot.as_ref().is_some_and(|slot| !slot.is_collection && !slot.is_typed()) {
+                parent_type
+            } else {
+                tr.empty_type()
             };
-        if children.is_empty() {
+        let children: Vec<_> = match list {
+            Some(list) => list.SubElement().collect(),
+            None => se.SubElement().into_iter().collect(),
+        };
+        if let Some(slot) = &slot
+            && children.is_empty()
+        {
             if slot.is_typed() && !slot.is_collection {
-                diag.push_error(missing_typed_slot_message(&slot), &se);
+                diag.push_error(missing_typed_slot_message(slot), &se);
             } else {
                 r.borrow_mut().empty_slot_assignments.push(slot.insertion_name().into());
             }
         }
-        let parent_type =
-            if slot.is_collection || slot.is_typed() { tr.empty_type() } else { parent_type };
         for child in children {
             let element = Element::from_sub_element_node(
                 child,
@@ -630,10 +631,17 @@ impl Element {
                 diag,
                 tr,
             );
-            if is_component_root && (slot.is_collection || !slot.is_typed()) {
-                element.borrow_mut().slot_default = Some(slot.insertion_name().into());
+            {
+                let mut element = element.borrow_mut();
+                if let Some(slot) = &slot {
+                    if is_component_root && (slot.is_collection || !slot.is_typed()) {
+                        element.slot_default = Some(slot.insertion_name().into());
+                    }
+                    element.slot_target = Some(slot.insertion_name().into());
+                } else {
+                    element.from_rejected_slot_assignment = true;
+                }
             }
-            element.borrow_mut().slot_target = Some(slot.insertion_name().into());
             r.borrow_mut().children.push(element);
         }
     }

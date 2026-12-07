@@ -522,6 +522,7 @@ impl Snapshotter {
         target_element.forwarded_slots = elem.forwarded_slots.clone();
         target_element.is_typed_slot = elem.is_typed_slot;
         target_element.slot_collection = elem.slot_collection;
+        target_element.from_rejected_slot_assignment = elem.from_rejected_slot_assignment;
         target_element.slot_expansion = elem.slot_expansion.clone();
         target_element.implement_statements =
             elem.implement_statements.iter().map(|statement| statement.snapshot(self)).collect();

@@ -696,6 +696,7 @@ fn duplicate_element_with_mapping(
         is_legacy_syntax: elem.is_legacy_syntax,
         inline_depth: elem.inline_depth + priority_delta,
         slot_target: elem.slot_target.clone(),
+        from_rejected_slot_assignment: elem.from_rejected_slot_assignment,
         slot_default: elem.slot_default.clone(),
         empty_slot_assignments: elem.empty_slot_assignments.clone(),
         is_typed_slot: elem.is_typed_slot,

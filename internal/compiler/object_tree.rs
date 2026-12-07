@@ -1502,6 +1502,8 @@ pub struct Element {
 
     /// If this element is assigned to a specific slot in its parent component (e.g., `name << ...`)
     pub slot_target: Option<SmolStr>,
+    /// Elements from a rejected assignment participate in name lookup, but cannot fill a slot.
+    pub from_rejected_slot_assignment: bool,
 
     /// If this element is the default content of a slot (e.g., `slot name << ...`), which callers can replace.
     /// Also set on a root-level assignment to an inherited untyped slot (`name << ...`).

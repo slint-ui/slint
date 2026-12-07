@@ -80,6 +80,7 @@ fn create_repeater_components(component: &Rc<Component>) {
                 is_legacy_syntax: original_elem.is_legacy_syntax,
                 inline_depth: 0,
                 slot_target: original_elem.slot_target.clone(),
+                from_rejected_slot_assignment: original_elem.from_rejected_slot_assignment,
                 slot_default: original_elem.slot_default.clone(),
                 empty_slot_assignments: original_elem.empty_slot_assignments.clone(),
                 is_typed_slot: original_elem.is_typed_slot,
