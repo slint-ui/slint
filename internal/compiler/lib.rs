@@ -274,9 +274,9 @@ pub struct CompilerConfiguration {
     /// Specify the Rust module to place the generated code in.
     pub rust_module: Option<String>,
 
-    /// The project directory that a tool was given as input.
-    /// Generated Python code loads it at run time so that run time applies the same project file.
-    pub input_project_directory: Option<std::path::PathBuf>,
+    /// The project directory passed as input, absolute for local files.
+    /// Generated Python code and live preview use it to load the project file at run time.
+    pub input_project_directory: Option<source_path::SourcePath>,
 
     /// Set automatically when the output format is `SlintSc`.
     /// The compiler rejects all features not supported by the

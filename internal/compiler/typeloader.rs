@@ -2355,6 +2355,21 @@ impl TypeLoader {
             .collect()
     }
 
+    /// Returns the active built-in style's color scheme binding and its source hook ID.
+    pub fn style_color_scheme_binding(
+        &self,
+    ) -> Option<(object_tree::ElementRc, object_tree::ElementProperty)> {
+        let path = fileaccess::find_file(&SourcePath::Builtin(smol_str::format_smolstr!(
+            "{}/color-scheme.slint",
+            self.resolved_style
+        )))?;
+        let selector = self.get_document(&path)?.exports.find("ColorSchemeSelector")?.left()?;
+        let element = &selector.root_element;
+        let id = object_tree::ElementLocation::of(&element.borrow().debug.first()?.node)
+            .property("color-scheme");
+        Some((element.clone(), id))
+    }
+
     /// Returns an iterator over all the loaded documents
     pub fn all_documents(&self) -> impl Iterator<Item = &object_tree::Document> + '_ {
         self.all_documents.docs.values().filter_map(|(d, _)| match d {

@@ -551,7 +551,7 @@ impl crate::Surface for WGPUSurface {
         callback(api)
     }
 
-    #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+    #[cfg(feature = "unstable-wgpu-30")]
     fn import_wgpu_texture(
         &self,
         canvas: &skia_safe::Canvas,

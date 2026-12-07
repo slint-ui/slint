@@ -144,8 +144,7 @@ fn wgpu_hal_texture(
             TextureFormat::Bgra8Unorm,
         );
 
-        // UNINITIALIZED is the tracker state wgpu 29 implicitly assigned to hal-imported
-        // textures; it only seeds barrier tracking and does not cause a zero-init clear.
+        // UNINITIALIZED only seeds barrier tracking and does not cause a zero-init clear.
         wgpu_device.create_texture_from_hal::<wgpu::wgc::api::Metal>(
             hal_texture,
             &descriptor,

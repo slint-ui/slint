@@ -7,4 +7,4 @@ Exec=slint-editor %f
 Icon=dev.slint.VisualEditor
 Terminal=false
 Categories=Development;GUIDesigner;
-MimeType=text/x-slint;
+MimeType=text/slint;
