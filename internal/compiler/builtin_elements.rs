@@ -1505,6 +1505,28 @@ fn build(l: &mut Loader) {
         ///
         /// This property has no effect if the `enabled` property is set to false.
         in property <bool> focus-on-tab-navigation: true;
+        /// This function is called during key event handling, *before* `key-pressed` is called. Use this to intercept key press events. The returned <Link type="EventResult" />
+        /// indicates whether to accept or reject the event. Rejected events are forwarded to the parent element.
+        callback capture-key-pressed(event: KeyEvent) -> EventResult;
+        /// This function is called during key event handling, *before* `key-released` is called. Use this to intercept key release events. The returned <Link type="EventResult" />
+        /// indicates whether to accept or reject the event. Rejected events are forwarded to the parent element.
+        callback capture-key-released(event: KeyEvent) -> EventResult;
+        /// Invoked when a key is pressed, the argument is a <Link type="KeyEvent" /> struct. The returned <Link type="EventResult" />
+        /// indicates whether to accept or reject the event. Rejected events are forwarded to the parent element.
+        callback key-pressed(event: KeyEvent) -> EventResult;
+        /// Invoked when a key is released, the argument is a <Link type="KeyEvent" /> struct. The returned <Link type="EventResult" />
+        /// indicates whether to accept or reject the event. Rejected events are forwarded to the parent element.
+        callback key-released(event: KeyEvent) -> EventResult;
+        /// Invoked when the focus on the `FocusScope` has changed. The argument is a a <Link type="FocusReason" /> enum containing the reason for focus change.
+        callback focus-changed-event(reason: FocusReason);
+        /// Invoked when the `FocusScope` gains focus. The argument is a a <Link type="FocusReason" /> enum containing the reason for focus gain.
+        callback focus-gained(reason: FocusReason);
+        /// Invoked when the `FocusScope` loses focus. The argument is a a <Link type="FocusReason" /> enum containing the reason for focus loss.
+        callback focus-lost(reason: FocusReason);
+        /// Called when the input method updates the pre-edit text. Return `accept` if handled.
+        callback composition-update(event: CompositionEvent) -> EventResult;
+        /// Called when the input method commits composed text. Return `accept` if handled.
+        callback composition-commit(event: CompositionEvent) -> EventResult;
         /// When true, this scope acts as an input method client.
         /// Focusing it enables the IME, composition events arrive via
         /// `composition-update`/`composition-commit`, and
@@ -1533,33 +1555,10 @@ fn build(l: &mut Loader) {
         in property <length> ime-cursor-rect-width;
         /// The height of the caret rectangle (see `ime-cursor-rect-x`).
         in property <length> ime-cursor-rect-height;
-        /// The type of input (text, number, password, ...) to show on the input method.
+        /// The type of input (text, number, password, …) to show on the input method.
         in property <InputType> ime-input-type;
         /// Hints about the expected input, such as capitalization and auto-correction.
         in property <InputMethodHints> ime-input-method-hints;
-
-        /// This function is called during key event handling, *before* `key-pressed` is called. Use this to intercept key press events. The returned <Link type="EventResult" />
-        /// indicates whether to accept or reject the event. Rejected events are forwarded to the parent element.
-        callback capture-key-pressed(event: KeyEvent) -> EventResult;
-        /// This function is called during key event handling, *before* `key-released` is called. Use this to intercept key release events. The returned <Link type="EventResult" />
-        /// indicates whether to accept or reject the event. Rejected events are forwarded to the parent element.
-        callback capture-key-released(event: KeyEvent) -> EventResult;
-        /// Invoked when a key is pressed, the argument is a <Link type="KeyEvent" /> struct. The returned <Link type="EventResult" />
-        /// indicates whether to accept or reject the event. Rejected events are forwarded to the parent element.
-        callback key-pressed(event: KeyEvent) -> EventResult;
-        /// Invoked when a key is released, the argument is a <Link type="KeyEvent" /> struct. The returned <Link type="EventResult" />
-        /// indicates whether to accept or reject the event. Rejected events are forwarded to the parent element.
-        callback key-released(event: KeyEvent) -> EventResult;
-        /// Invoked when the focus on the `FocusScope` has changed. The argument is a a <Link type="FocusReason" /> enum containing the reason for focus change.
-        callback focus-changed-event(reason: FocusReason);
-        /// Invoked when the `FocusScope` gains focus. The argument is a a <Link type="FocusReason" /> enum containing the reason for focus gain.
-        callback focus-gained(reason: FocusReason);
-        /// Invoked when the `FocusScope` loses focus. The argument is a a <Link type="FocusReason" /> enum containing the reason for focus loss.
-        callback focus-lost(reason: FocusReason);
-        /// Called when the input method updates the pre-edit text. Return `accept` if handled.
-        callback composition-update(event: CompositionEvent) -> EventResult;
-        /// Called when the input method commits composed text. Return `accept` if handled.
-        callback composition-commit(event: CompositionEvent) -> EventResult;
 
         //! ## Functions
         //!
