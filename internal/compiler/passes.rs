@@ -144,7 +144,12 @@ pub async fn run_passes(
             .any(|diagnostic| diagnostic.level() == crate::diagnostics::DiagnosticLevel::Error)
     };
     let diagnostics_before_slot_collections = diag.iter().count();
-    lower_slot_collections::lower_slot_collections(doc, &symbol_counters, diag);
+    lower_slot_collections::lower_slot_collections(
+        doc,
+        &symbol_counters,
+        &mut forwarded_references,
+        diag,
+    );
     if has_new_errors(diag, diagnostics_before_slot_collections) {
         return raw_type_loader;
     }

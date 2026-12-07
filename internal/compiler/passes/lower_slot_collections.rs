@@ -60,6 +60,7 @@ fn inherits(element: &ElementRc, owner: &Rc<Component>) -> bool {
 pub(super) fn lower_slot_collections(
     doc: &Document,
     symbols: &SymbolCounters,
+    forwarded_references: &mut ForwardedReferenceCache,
     diag: &mut BuildDiagnostics,
 ) {
     let mut contracts = Vec::new();
@@ -148,7 +149,6 @@ pub(super) fn lower_slot_collections(
         });
     });
 
-    let mut forwarded = ForwardedReferenceCache::default();
     for group in groups {
         for contract in contracts
             .iter()
@@ -186,7 +186,15 @@ pub(super) fn lower_slot_collections(
             set_length(&group, contract.length.name(), length);
             for (index, child) in children.iter().enumerate() {
                 let index = Expression::NumberLiteral(index as f64, Unit::None);
-                connect(contract, &group, child, index.clone(), symbols, &mut forwarded, diag);
+                connect(
+                    contract,
+                    &group,
+                    child,
+                    index.clone(),
+                    symbols,
+                    forwarded_references,
+                    diag,
+                );
             }
         }
     }
