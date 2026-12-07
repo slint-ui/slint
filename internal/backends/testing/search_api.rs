@@ -514,6 +514,11 @@ impl ElementHandle {
         self.item.upgrade().map(|item| (item.index(), self.element_index))
     }
 
+    #[cfg(feature = "system-testing")]
+    pub(crate) fn item(&self) -> Option<ItemRc> {
+        self.item.upgrade()
+    }
+
     /// Returns whether the compiler emitted the debug info that type names, ids and
     /// descendant traversal need. See `MISSING_DEBUG_INFO_MESSAGE`.
     #[cfg(any(feature = "system-testing", feature = "mcp"))]
