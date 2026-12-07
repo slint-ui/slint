@@ -3,9 +3,9 @@
 
 use crate::diagnostics::BuildDiagnostics;
 use crate::element_type::{ElementType, PropertyLookupMode};
-use crate::expression_tree::{BindingExpression, Expression, NamedReference};
+use crate::expression_tree::{BindingExpression, Callable, Expression, NamedReference};
 use crate::expression_types::Unit;
-use crate::langtype::Type;
+use crate::langtype::{Function, Type};
 use crate::object_tree::forward_inherited_expression::{
     ForwardedReferenceCache, rebase_expression_to_instance,
 };
@@ -14,6 +14,7 @@ use crate::symbol_counters::SymbolCounters;
 use smol_str::SmolStr;
 use std::collections::{BTreeSet, HashSet};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 
 struct Contract {
     owner: Rc<Component>,
@@ -76,6 +77,9 @@ pub(super) fn lower_slot_collections(
                     template = Some(element.clone());
                 }
             });
+            if let Some(template) = &template {
+                forward_owner_element_calls(component, template, symbols, diag);
+            }
             let metadata = component
                 .root_element
                 .borrow()
@@ -238,6 +242,97 @@ fn set_length(group: &ElementRc, name: &SmolStr, length: Expression) {
         binding.merge_with(&existing);
     }
     group.borrow_mut().set_binding(name.clone(), binding);
+}
+
+/// Keep built-in calls that need private elements on the component that owns those elements.
+fn forward_owner_element_calls(
+    owner: &Rc<Component>,
+    template: &ElementRc,
+    symbols: &SymbolCounters,
+    diag: &mut BuildDiagnostics,
+) {
+    let enclosing = Rc::downgrade(owner);
+    let captured_element = |argument: &Expression| match argument {
+        Expression::ElementReference(element) => element.upgrade().filter(|element| {
+            !Rc::ptr_eq(element, template)
+                && Weak::ptr_eq(&element.borrow().enclosing_component, &enclosing)
+        }),
+        _ => None,
+    };
+    visit_element_expressions(template, |expression, _, _| {
+        expression.visit_recursive_mut(&mut |expression| {
+            let Expression::FunctionCall {
+                function: Callable::Builtin(builtin),
+                arguments,
+                source_location,
+            } = expression
+            else {
+                return;
+            };
+            if !arguments.iter().any(|argument| {
+                captured_element(argument)
+                    .is_some_and(|element| !Rc::ptr_eq(&element, &owner.root_element))
+            }) {
+                return;
+            }
+            if arguments.iter().any(|argument| {
+                argument.ty() == Type::ElementReference && captured_element(argument).is_none()
+            }) {
+                diag.push_error(
+                    "A collection expansion cannot pass its entry to a function on an internal element".into(),
+                    &*source_location,
+                );
+                return;
+            }
+
+            let mut parameter_types = Vec::new();
+            let mut call_arguments = Vec::new();
+            let body_arguments = std::mem::take(arguments)
+                .into_iter()
+                .map(|argument| {
+                    if captured_element(&argument).is_some() {
+                        argument
+                    } else {
+                        let ty = argument.ty();
+                        let index = parameter_types.len();
+                        parameter_types.push(ty.clone());
+                        call_arguments.push(argument);
+                        Expression::FunctionParameterReference { index, ty }
+                    }
+                })
+                .collect();
+            let name = symbols.generate_name("collection_element_call_");
+            let mut root = owner.root_element.borrow_mut();
+            root.property_declarations.insert(
+                name.clone(),
+                PropertyDeclaration {
+                    property_type: Type::Function(Arc::new(Function {
+                        args: parameter_types,
+                        return_type: builtin.ty().return_type.clone(),
+                        arg_names: Vec::new(),
+                    })),
+                    pure: Some(builtin.is_pure()),
+                    synthesized: true,
+                    ..Default::default()
+                },
+            );
+            root.set_binding(
+                name.clone(),
+                Expression::FunctionCall {
+                    function: Callable::Builtin(builtin.clone()),
+                    arguments: body_arguments,
+                    source_location: source_location.clone(),
+                }
+                .into(),
+            );
+            drop(root);
+            *expression = Expression::FunctionCall {
+                function: Callable::Function(NamedReference::new(&owner.root_element, name)),
+                arguments: call_arguments,
+                source_location: source_location.clone(),
+            };
+        });
+    });
 }
 
 fn connect(

@@ -119,6 +119,21 @@ component RectangleChildren {
     HorizontalLayout { for entry in entries: entry { width: 2px; height: 2px; } }
 }
 
+component FocusGroup {
+    default slot <[TouchArea]> items;
+    out property <bool> focused: input.has-focus;
+    out property <int> cursor: input.cursor-position-byte-offset;
+    input := TextInput { text: "abc"; }
+    VerticalLayout {
+        for item[index] in items: item {
+            clicked => {
+                input.focus();
+                input.set-selection-offsets(index, index + 1);
+            }
+        }
+    }
+}
+
 component component { }
 component ComponentNamedComponent {
     default slot <[component]> entries;
@@ -145,7 +160,9 @@ export component TestCase inherits Window {
         && nominal.count == 2 && nominal-first.index == 0 && nominal-second.index == 1
         && nominal-second.length == 2
         && rectangles.count == 2 && literal-name.count == 1
-        && overridden-entry.position == 42 && overridden-entry.factor == 3;
+        && overridden-entry.position == 42 && overridden-entry.factor == 3
+        && !first-focus-group.focused && first-focus-group.cursor == 2
+        && second-focus-group.focused && second-focus-group.cursor == 1;
     out property <int> static-count: static-group.count;
     out property <int> second-factor: second.factor;
     out property <int> observed-factor: static-group.observed-factor;
@@ -157,6 +174,10 @@ export component TestCase inherits Window {
     out property <int> last-index: static-group.last-index;
     public function trigger-second() { second.trigger(); }
     public function set-shared(value: int) { second.shared = value; }
+    init => {
+        first-focus-button.clicked();
+        second-focus-button.clicked();
+    }
     VerticalLayout {
         static-group := EntryGroup {
             first := EntryView { }
@@ -198,6 +219,8 @@ export component TestCase inherits Window {
             ]
         }
         rectangles := RectangleChildren { Rectangle { } RectangleView { } }
+        first-focus-group := FocusGroup { TouchArea { } first-focus-button := TouchArea { } }
+        second-focus-group := FocusGroup { second-focus-button := TouchArea { } }
         literal-name := ComponentNamedComponent { component { } }
         EntryGroup {
             overridden-entry := EntryView { position: 42; factor: 3; }
