@@ -120,4 +120,10 @@ fn image_tracks_source() {
     assert_eq!(sample(), (255, 0, 0));
     component.set_source(solid_image(0, 0, 255));
     assert_eq!(sample(), (0, 0, 255));
+    // #15343
+    for (width, height) in [(0, 0), (0, 4), (4, 0)] {
+        component
+            .set_source(Image::from_rgba8_premultiplied(SharedPixelBuffer::new(width, height)));
+        assert_eq!(sample(), (255, 255, 255), "{width}×{height}");
+    }
 }
