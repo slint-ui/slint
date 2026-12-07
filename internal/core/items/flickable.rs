@@ -1025,7 +1025,19 @@ impl FlickableDataInner {
         )
     }
 
+    /// Moves the content on one axis to the nearest edge at once.
+    fn put_back_in_bounds(flick: Pin<&Flickable>, dimension: Dimension, geo: &LogicalRect) {
+        let current = LogicalPoint::from_lengths(flick.content_x(), flick.content_y());
+        let in_bounds = ensure_in_bound(flick, current, geo, false, false);
+        flick.content(dimension).set(match dimension {
+            Dimension::X => in_bounds.x_length(),
+            Dimension::Y => in_bounds.y_length(),
+        });
+    }
+
     /// Springs the content back on one axis and adds the simulation to the running ones.
+    /// With reduced motion the spring animation will be skipped and the content x/y properties
+    /// are set to be within the bounds
     fn start_spring_back(
         &mut self,
         flick: Pin<&Flickable>,
@@ -1034,12 +1046,7 @@ impl FlickableDataInner {
         geo: &LogicalRect,
     ) {
         if Flickable::reduced_motion(flick_rc) {
-            let current = LogicalPoint::from_lengths(flick.content_x(), flick.content_y());
-            let in_bounds = ensure_in_bound(flick, current, geo, false, false);
-            flick.content(dimension).set(match dimension {
-                Dimension::X => in_bounds.x_length(),
-                Dimension::Y => in_bounds.y_length(),
-            });
+            Self::put_back_in_bounds(flick, dimension, geo);
             return;
         }
         let simulation = Self::spring_back(flick, flick_rc, dimension, geo, 0.);
@@ -1065,15 +1072,6 @@ impl FlickableDataInner {
                 &geo,
             );
             let reduced_motion = Flickable::reduced_motion(flick_rc);
-            if reduced_motion && !(inside_bounds_x && inside_bounds_y) {
-                if !inside_bounds_x {
-                    self.start_spring_back(flick, flick_rc, Dimension::X, &geo);
-                }
-                if !inside_bounds_y {
-                    self.start_spring_back(flick, flick_rc, Dimension::Y, &geo);
-                }
-                self.pending_flicked = true;
-            }
             let estimated_velocity =
                 self.velocity_rb.estimate_velocity(release_time).map(|v| v.velocity);
 
@@ -1083,6 +1081,7 @@ impl FlickableDataInner {
                                       inside_bounds: bool| {
                 if !inside_bounds {
                     if reduced_motion {
+                        Self::put_back_in_bounds(flick, dimension, &geo);
                         return None;
                     }
                     return Some(Self::spring_back(
@@ -1133,7 +1132,10 @@ impl FlickableDataInner {
             let y_simulation =
                 release_simulation(Dimension::Y, estimated_velocity.map(|v| v.y), inside_bounds_y);
 
-            if x_simulation.is_some() || y_simulation.is_some() {
+            if x_simulation.is_some()
+                || y_simulation.is_some()
+                || (reduced_motion && !(inside_bounds_x && inside_bounds_y))
+            {
                 self.pending_flicked = true;
             }
 
