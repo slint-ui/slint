@@ -7,6 +7,10 @@ import { Style, Metrics, SegmentedControlStyle } from "../style.slint";
 component Segment inherits ButtonBase {
     in property <SegmentedControlStyle> style;
     in property <string> tooltip;
+    in property <bool> leading;
+    private property <length> radius: max(0px, root.style.radius - root.style.border-width);
+    private property <length> start-radius: root.leading ? root.radius : 0px;
+    private property <length> end-radius: root.leading ? 0px : root.radius;
     vertical-stretch: 1;
     horizontal-stretch: 1;
     focus-on-click: true;
@@ -15,11 +19,17 @@ component Segment inherits ButtonBase {
     accessible-description: root.tooltip;
 
     background << Rectangle {
-        border-radius: max(0px, root.style.radius - root.style.border-width);
+        border-top-left-radius: root.start-radius;
+        border-bottom-left-radius: root.start-radius;
+        border-top-right-radius: root.end-radius;
+        border-bottom-right-radius: root.end-radius;
         background: root.checked ? root.style.selected-background
             : root.hovered || root.pressed ? root.style.hover-background : transparent;
         if root.focus-visible: Rectangle {
-            border-radius: parent.border-radius;
+            border-top-left-radius: root.start-radius;
+            border-bottom-left-radius: root.start-radius;
+            border-top-right-radius: root.end-radius;
+            border-bottom-right-radius: root.end-radius;
             border-width: Metrics.focus-width;
             border-color: root.style.focus-border;
         }
@@ -72,6 +82,7 @@ export component SegmentedControl inherits FocusScope {
             padding: root.style.border-width;
             first := Segment {
                 style: root.style;
+                leading: true;
                 enabled: root.enabled;
                 icon: root.first-icon;
                 text: root.first-label;
@@ -91,7 +102,7 @@ export component SegmentedControl inherits FocusScope {
                 clicked => { root.chosen(1); }
             }
         }
-        Rectangle {
+        if root.selected-index < 0: Rectangle {
             width: Metrics.hairline-width;
             height: parent.height - 2 * Metrics.space-compact;
             background: root.style.divider;
