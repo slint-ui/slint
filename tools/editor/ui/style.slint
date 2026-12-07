@@ -67,7 +67,6 @@ export struct ShellStyle {
     min-height: length = 680px,
     top-bar-height: length = 54px,
     status-bar-height: length = 26px,
-    titlebar-safe-left: length = 100px,
 }
 
 export struct PanesStyle {
@@ -1505,6 +1504,7 @@ export global Style {
     };
 
     out property <ShellStyle> shell;
+    out property <length> titlebar-safe-left: Platform.os == OperatingSystemType.macos ? 100px : root.sidebar-spacing.padding;
 
     out property <PanesStyle> panes;
     out property <SidebarSpacingStyle> sidebar-spacing;
