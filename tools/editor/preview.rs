@@ -387,8 +387,11 @@ impl PreviewState {
 
     fn reset_preview_overrides(&mut self) {
         self.inspector_edit = None;
-        for property in (*self.debug_hook_overrides).borrow().values() {
-            property.as_ref().set(None);
+        let scheme_hook = document_cache_from(self).and_then(|cache| cache.color_scheme_hook_id());
+        for (id, property) in (*self.debug_hook_overrides).borrow().iter() {
+            if Some(id) != scheme_hook.as_ref() {
+                property.as_ref().set(None);
+            }
         }
         if let Some(instance) = self.component_instance() {
             instance.window().request_redraw();
@@ -3066,6 +3069,25 @@ pub fn get_current_style() -> String {
     })
 }
 
+fn install_color_scheme_override(
+    debug_hook_overrides: &mut HashMap<
+        ElementProperty,
+        Pin<Box<i_slint_core::Property<Option<DebugHookOverride>>>>,
+    >,
+    color_scheme_id: &Option<ElementProperty>,
+    api: slint::Weak<ui::Api<'static>>,
+) {
+    if let Some(id) = color_scheme_id {
+        let property = Box::pin(i_slint_core::Property::new(None));
+        property.as_ref().set_binding(move || {
+            let scheme = api.upgrade()?.get_preview_color_scheme();
+            (scheme != i_slint_core::items::ColorScheme::Unknown)
+                .then(|| DebugHookOverride::from(slint_interpreter::Value::from(scheme)))
+        });
+        debug_hook_overrides.insert(id.clone(), property);
+    }
+}
+
 /// This ensure that the preview window is visible and runs `set_preview_factory`
 fn update_preview_area(
     compiled: Option<Compiled>,
@@ -3084,6 +3106,7 @@ fn update_preview_area(
         let shared_handle = preview_state.handle.clone();
         let shared_document_cache = preview_state.document_cache.clone();
         let shared_overrides = preview_state.debug_hook_overrides.clone();
+        let weak_api = preview_state.api.clone();
 
         if let Some(Compiled { definition, raw_type_loader, resources }) = compiled {
             preview_state.resources = resources;
@@ -3094,6 +3117,7 @@ fn update_preview_area(
                     source_file_versions,
                     format,
                 ));
+            let scheme_hook = document_cache.color_scheme_hook_id();
             api.set_focus_previewed_element(behavior == LoadBehavior::BringWindowToFront);
             // Keep the inspector mounted until reselection, so edits retain keyboard focus.
 
@@ -3103,10 +3127,18 @@ fn update_preview_area(
                 definition,
                 Box::new(move |instance| {
                     shared_document_cache.replace(Some(document_cache.clone()));
-
-                    // Hook ids may point to other elements after a recompile, so drop stale overrides.
-                    (*shared_overrides).borrow_mut().clear();
-                    install_debug_hook_callback(&instance, shared_overrides.clone());
+                    // Hook ids may point to other elements after a recompile,
+                    // so drop stale overrides and reinstall color scheme hook.
+                    {
+                        let mut shared_overrides_mut = (*shared_overrides).borrow_mut();
+                        shared_overrides_mut.clear();
+                        install_color_scheme_override(
+                            &mut shared_overrides_mut,
+                            &scheme_hook,
+                            weak_api.clone(),
+                        );
+                    }
+                    install_debug_hook_callback(&instance, Rc::clone(&shared_overrides));
 
                     inline_text_edit::reseed_mask();
                     shared_handle.replace(Some(instance));
@@ -4946,6 +4978,16 @@ export component Main {
         ));
         assert_ne!(geometry_of(&instance, "inner").transform_rotation, before.transform_rotation);
 
+        let dark = i_slint_core::items::ColorScheme::Dark;
+        editor.global::<ui::Api>().set_preview_color_scheme(dark);
+        let width = node.property("width");
+        PREVIEW_STATE.with_borrow(|state| {
+            let overrides = (*state.debug_hook_overrides).borrow();
+            overrides[&width]
+                .as_ref()
+                .set_binding(|| Some(slint_interpreter::Value::Number(90.).into()));
+        });
+
         apply_availability_test_source(&editor, "export component Main { invalid }", true);
         assert_eq!(
             editor.global::<ui::Diagnostics>().get_preview_availability(),
@@ -4957,11 +4999,13 @@ export component Main {
         assert_eq!(restored.transform_rotation, before.transform_rotation);
         PREVIEW_STATE.with_borrow(|state| {
             assert!(state.inspector_edit.is_none());
+            let scheme_hook = document_cache_from(state).unwrap().color_scheme_hook_id().unwrap();
+            let overrides = (*state.debug_hook_overrides).borrow();
+            assert_eq!(overrides[&scheme_hook].as_ref().get().unwrap().value, dark.into());
             assert!(
-                (*state.debug_hook_overrides)
-                    .borrow()
-                    .values()
-                    .all(|property| property.as_ref().get().is_none())
+                overrides
+                    .iter()
+                    .all(|(id, property)| id == &scheme_hook || property.as_ref().get().is_none())
             );
         });
         inspector::cancel();

@@ -104,6 +104,6 @@ export component PreviewDisplayControls inherits HorizontalLayout {
         second-icon: Icons.moon;
         second-label: @tr("Dark");
         selected-index: Api.preview-color-scheme == ColorScheme.light ? 0 : Api.preview-color-scheme == ColorScheme.dark ? 1 : -1;
-        chosen(index) => { Api.set-preview-color-scheme(index == 0 ? ColorScheme.light : ColorScheme.dark); }
+        chosen(index) => { Api.preview-color-scheme = index == 0 ? ColorScheme.light : ColorScheme.dark; }
     }
 }
