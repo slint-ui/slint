@@ -70,7 +70,7 @@ catalog:
   '@types/node': 24.12.0
   astro: 7.4.13
   astro-embed: 0.14.0
-  cspell: 10.5.2
+  cspell: 10.7.0
   playwright: 1.65.1
   playwright-ctrf-json-reporter: 0.3.0
   rehype-external-links: 3.0.0
