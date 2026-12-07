@@ -23,6 +23,7 @@ pub struct TextureData<'a> {
 }
 
 impl<'a> TextureData<'a> {
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "target_pixel_buffer::new", skip_all))]
     pub fn new(
         data: &'a [u8],
         pixel_format: TexturePixelFormat,
@@ -156,6 +157,7 @@ impl DrawTextureArgs {
         }
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "texture_source_size", skip_all))]
     pub(super) fn source_size(&self) -> PhysicalSize {
         match &self.data {
             TextureDataContainer::Static(data) => {
@@ -220,6 +222,7 @@ impl DrawRectangleArgs {
         }
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "target_pixel_buffer::geometry", skip_all))]
     pub(super) fn geometry(&self) -> euclid::Rect<f32, PhysicalPx> {
         euclid::rect(self.x, self.y, self.width, self.height)
     }
@@ -239,11 +242,13 @@ pub trait TargetPixelBuffer {
     fn num_lines(&self) -> usize;
 
     /// Fill the background of the buffer with the given brush.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "target_pixel_buffer::fill_background", skip_all))]
     fn fill_background(&mut self, _brush: &Brush, _region: &PhysicalRegion) -> bool {
         false
     }
 
     /// Draw a rectangle specified by the DrawRectangleArgs. That rectangle must be clipped to the given region
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "slice_draw_rectangle", skip_all))]
     fn draw_rectangle(&mut self, _: &DrawRectangleArgs, _clip: &PhysicalRegion) -> bool {
         false
     }

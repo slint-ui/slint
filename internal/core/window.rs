@@ -2190,7 +2190,11 @@ impl WindowInner {
                         .evaluate_as_dependency_root(render)
                 })
             });
+        #[cfg(feature = "tracing")]
+        let phase = tracing::info_span!("dc_finish").entered();
         self.has_active_animations.set(has_active_animations);
+        #[cfg(feature = "tracing")]
+        drop(phase);
         Some(result)
     }
 

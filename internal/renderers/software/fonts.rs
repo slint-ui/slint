@@ -29,6 +29,7 @@ enum RegisteredFont {
 }
 
 impl PartialEq for RegisteredFont {
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Static(a), Self::Static(b)) => core::ptr::eq(*a, *b),
@@ -43,12 +44,14 @@ impl PartialEq for RegisteredFont {
 impl RegisteredFont {
     /// How far the weight of the font is from `weight`, when the font is still alive,
     /// of `family`, and `italic` (any, when `None`).
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "fonts::weight_distance", skip_all))]
     fn weight_distance(
         &self,
         family: Option<&str>,
         italic: Option<bool>,
         weight: u16,
     ) -> Option<u16> {
+        #[cfg_attr(feature = "tracing", tracing::instrument(name = "fonts::distance", skip_all))]
         fn distance<S: Storage>(
             font: &BitmapFont<S>,
             family: Option<&str>,
@@ -66,6 +69,7 @@ impl RegisteredFont {
         }
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "fonts::at_pixel_size", skip_all))]
     fn at_pixel_size(&self, pixel_size: PhysicalLength) -> Option<Font> {
         Some(match self {
             Self::Static(font) => Font::Pixel(PixelFont::new(*font, pixel_size)),
@@ -88,6 +92,7 @@ pub enum GlyphAlphaMap {
 }
 
 impl GlyphAlphaMap {
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "fonts::as_slice", skip_all))]
     pub fn as_slice(&self) -> &[u8] {
         match self {
             Self::Static(data) => data,
@@ -112,6 +117,7 @@ pub struct RenderableGlyph {
 }
 
 impl RenderableGlyph {
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "fonts::size", skip_all))]
     pub fn size(&self) -> PhysicalSize {
         PhysicalSize::from_lengths(self.width, self.height)
     }
@@ -142,11 +148,13 @@ pub struct RenderableVectorGlyph {
 
 #[cfg(feature = "systemfonts")]
 impl RenderableVectorGlyph {
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "fonts::size", skip_all))]
     pub fn size(&self) -> PhysicalSize {
         PhysicalSize::from_lengths(self.width, self.height)
     }
 
     /// The number of bytes the glyph's pixels take, for the glyph cache.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "fonts::byte_size", skip_all))]
     pub fn byte_size(&self) -> usize {
         match &self.pixels {
             VectorGlyphPixels::AlphaMap(alpha_map) => alpha_map.len(),
@@ -208,27 +216,33 @@ macro_rules! with_font {
 pub(crate) use with_font;
 
 impl i_slint_core::textlayout::FontMetrics<TextLength> for Font {
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "fonts::ascent", skip_all))]
     fn ascent(&self) -> TextLength {
         with_font!(self, |font| { font.ascent() })
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "fonts::height", skip_all))]
     fn height(&self) -> TextLength {
         with_font!(self, |font| { font.height() })
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "fonts::descent", skip_all))]
     fn descent(&self) -> TextLength {
         with_font!(self, |font| { font.descent() })
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "fonts::x_height", skip_all))]
     fn x_height(&self) -> TextLength {
         with_font!(self, |font| { font.x_height() })
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "fonts::cap_height", skip_all))]
     fn cap_height(&self) -> TextLength {
         with_font!(self, |font| { font.cap_height() })
     }
 }
 
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "fonts::match_font", skip_all))]
 pub fn match_font(
     request: &FontRequest,
     scale_factor: ScaleFactor,
@@ -278,6 +292,7 @@ pub fn match_font(
     )
 }
 
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "fonts::text_layout_for_font", skip_all))]
 pub fn text_layout_for_font<'a, Font>(
     font: &'a Font,
     font_request: &FontRequest,
@@ -298,15 +313,18 @@ where
     TextLayout { font, letter_spacing, line_height }
 }
 
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "fonts::register_bitmap_font", skip_all))]
 pub fn register_bitmap_font(font_data: &'static BitmapFont) {
     register(RegisteredFont::Static(font_data));
 }
 
 #[cfg(feature = "owned-pre-rendered-resources")]
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "fonts::register_shared_bitmap_font", skip_all))]
 pub fn register_shared_bitmap_font(font_data: &SharedPtr<BitmapFont<OwnedStorage>>) {
     register(RegisteredFont::Shared(SharedPtr::downgrade(font_data)));
 }
 
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "fonts::register", skip_all))]
 fn register(font: RegisteredFont) {
     BITMAP_FONTS.with(|fonts| {
         let mut fonts = fonts.borrow_mut();
@@ -330,18 +348,22 @@ mod tests {
     struct TestFont;
 
     impl FontMetrics<TextLength> for TestFont {
+        #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
         fn ascent(&self) -> TextLength {
             TextLength::new(18)
         }
 
+        #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
         fn descent(&self) -> TextLength {
             TextLength::new(-6)
         }
 
+        #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
         fn x_height(&self) -> TextLength {
             TextLength::new(10)
         }
 
+        #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
         fn cap_height(&self) -> TextLength {
             TextLength::new(14)
         }
@@ -351,6 +373,7 @@ mod tests {
         type LengthPrimitive = i32;
         type Length = TextLength;
 
+        #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
         fn shape_text<GlyphStorage: core::iter::Extend<Glyph<Self::Length>>>(
             &self,
             _text: &str,
@@ -358,6 +381,7 @@ mod tests {
         ) {
         }
 
+        #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
         fn glyph_for_char(&self, _ch: char) -> Option<Glyph<Self::Length>> {
             None
         }
@@ -385,6 +409,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "owned-pre-rendered-resources")]
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn a_shared_font_goes_away_with_its_owner() {
         let font = SharedPtr::new(BitmapFont::<OwnedStorage> {
             family_name: b"Shared".to_vec(),

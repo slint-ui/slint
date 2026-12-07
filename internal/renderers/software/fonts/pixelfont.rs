@@ -16,6 +16,7 @@ pub trait FontStorage: Storage {
 
 impl FontStorage for StaticStorage {
     type Font = &'static BitmapFont;
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pixelfont::alpha_map", skip_all))]
     fn alpha_map(font: &Self::Font, glyph_set: usize, glyph: usize) -> GlyphAlphaMap {
         GlyphAlphaMap::Static(&font.glyphs[glyph_set].glyph_data[glyph].data)
     }
@@ -45,6 +46,7 @@ pub struct PixelFont<S: FontStorage = StaticStorage> {
 impl<S: FontStorage> PixelFont<S> {
     /// `font` at `pixel_size`, from the glyph set with the largest pixel size up to it, or
     /// the smallest one.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pixelfont::new", skip_all))]
     pub fn new(font: S::Font, pixel_size: PhysicalLength) -> Self {
         let glyph_set_index = font
             .glyphs
@@ -58,9 +60,11 @@ impl<S: FontStorage> PixelFont<S> {
         Self { font, glyph_set_index, pixel_size }
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pixelfont::glyph_index_to_glyph_id", skip_all))]
     pub fn glyph_index_to_glyph_id(index: usize) -> core::num::NonZeroU16 {
         core::num::NonZeroU16::new(index as u16 + 1).unwrap()
     }
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pixelfont::glyph_id_to_glyph_index", skip_all))]
     pub fn glyph_id_to_glyph_index(id: core::num::NonZeroU16) -> usize {
         id.get() as usize - 1
     }
@@ -69,10 +73,12 @@ impl<S: FontStorage> PixelFont<S> {
         &self.font.glyphs[self.glyph_set_index]
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pixelfont::glyph_index", skip_all))]
     fn glyph_index(&self, ch: char) -> Option<usize> {
         self.font.character_map.binary_search(&ch).ok().map(|index| index + 1)
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pixelfont::x_advance", skip_all))]
     fn x_advance(&self, glyph_index: usize) -> TextLength {
         let glyphs = self.glyph_set();
         let x_advance = glyphs.glyph_data[glyph_index].x_advance;
@@ -82,12 +88,14 @@ impl<S: FontStorage> PixelFont<S> {
     }
 
     /// `metric`, in the design units of the font, at the pixel size.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pixelfont::scaled", skip_all))]
     fn scaled(&self, metric: f32) -> TextLength {
         (self.pixel_size.cast() * metric / self.font.units_per_em).cast()
     }
 }
 
 impl<S: FontStorage> GlyphRenderer for PixelFont<S> {
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pixelfont::render_glyph", skip_all))]
     fn render_glyph(
         &self,
         glyph_id: core::num::NonZeroU16,
@@ -125,6 +133,7 @@ impl<S: FontStorage> GlyphRenderer for PixelFont<S> {
             sdf: self.font.sdf,
         })
     }
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pixelfont::scale_delta", skip_all))]
     fn scale_delta(&self) -> Fixed<u16, 8> {
         Fixed::try_from_fixed(Fixed::<u32, 8>::from_fraction(
             self.glyph_set().pixel_size as u32,
@@ -137,6 +146,7 @@ impl<S: FontStorage> GlyphRenderer for PixelFont<S> {
 impl<S: FontStorage> TextShaper for PixelFont<S> {
     type LengthPrimitive = i32;
     type Length = TextLength;
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pixelfont::shape_text", skip_all))]
     fn shape_text<GlyphStorage: core::iter::Extend<Glyph<TextLength>>>(
         &self,
         text: &str,
@@ -158,6 +168,7 @@ impl<S: FontStorage> TextShaper for PixelFont<S> {
         glyphs.extend(glyphs_iter);
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pixelfont::glyph_for_char", skip_all))]
     fn glyph_for_char(&self, ch: char) -> Option<Glyph<TextLength>> {
         self.glyph_index(ch).map(|glyph_index| Glyph {
             glyph_id: Some(Self::glyph_index_to_glyph_id(glyph_index)),
@@ -169,23 +180,28 @@ impl<S: FontStorage> TextShaper for PixelFont<S> {
 }
 
 impl<S: FontStorage> FontMetrics<TextLength> for PixelFont<S> {
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pixelfont::ascent", skip_all))]
     fn ascent(&self) -> TextLength {
         self.scaled(self.font.ascent)
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pixelfont::descent", skip_all))]
     fn descent(&self) -> TextLength {
         self.scaled(self.font.descent)
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pixelfont::height", skip_all))]
     fn height(&self) -> TextLength {
         // The descent is negative (relative to the baseline)
         self.scaled(self.font.ascent - self.font.descent)
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pixelfont::x_height", skip_all))]
     fn x_height(&self) -> TextLength {
         self.scaled(self.font.x_height)
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pixelfont::cap_height", skip_all))]
     fn cap_height(&self) -> TextLength {
         self.scaled(self.font.cap_height)
     }

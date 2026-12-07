@@ -16,6 +16,7 @@ use zeno::{Cap, Fill, Join, Mask, Stroke, Style};
 pub use zeno::Command;
 
 /// Convert Slint's PathDataIterator to zeno's Command format
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "path::convert_path_data_to_zeno", skip_all))]
 pub fn convert_path_data_to_zeno(
     path_data: i_slint_core::graphics::PathDataIterator,
     rotation: crate::RotationInfo,
@@ -73,6 +74,7 @@ pub enum Paint {
 ///
 /// Rasterizes the path's mask once and draws it into each rectangle of `region`.
 /// `clips` is scratch space for the rounded clips of one rectangle.
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "path::render_path_with_style", skip_all))]
 fn render_path_with_style<T: TargetPixel>(
     commands: &[Command],
     path_geometry: &PhysicalRect,
@@ -113,6 +115,7 @@ fn render_path_with_style<T: TargetPixel>(
 
 /// Draws `mask` within `clip_geometry`.
 /// `mask` is `(x, y, width)`: the screen position of its top left corner and its row length.
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "path::draw_mask", skip_all))]
 fn draw_mask<T: TargetPixel>(
     mask_buffer: &[u8],
     (mask_x_origin, mask_y_origin, mask_width): (isize, isize, usize),
@@ -225,6 +228,7 @@ fn draw_mask<T: TargetPixel>(
 
 /// `coverage(x)` is 0 to 255.
 /// `draw` draws the gradient for a sub-range of `range` into a cleared scratch buffer.
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "path::blend_with_coverage", skip_all))]
 fn blend_with_coverage<T: TargetPixel>(
     buffer: &mut [T],
     range: core::ops::Range<usize>,
@@ -256,6 +260,7 @@ fn blend_with_coverage<T: TargetPixel>(
 /// * `paint` - What to fill the path's coverage with
 /// * `fill_rule` - How overlapping and nested contours determine the inside of the path
 /// * `buffer` - The target pixel buffer
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "path::render_filled_path", skip_all))]
 pub fn render_filled_path<T: TargetPixel>(
     commands: &[Command],
     path_geometry: &PhysicalRect,
@@ -302,6 +307,7 @@ pub struct StrokeStyle {
 /// * `paint` - What to fill the path's coverage with
 /// * `stroke_width` - The width of the stroke
 /// * `buffer` - The target pixel buffer
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "path::render_stroked_path", skip_all))]
 pub fn render_stroked_path<T: TargetPixel>(
     commands: &[Command],
     path_geometry: &PhysicalRect,

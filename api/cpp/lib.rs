@@ -241,6 +241,7 @@ mod allocator {
 
     struct CAlloc;
     unsafe impl core::alloc::GlobalAlloc for CAlloc {
+        #[cfg_attr(feature = "tracing", tracing::instrument(name = "rust_malloc", skip_all))]
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
             unsafe extern "C" {
                 pub fn malloc(size: usize) -> *mut c_void;
@@ -259,6 +260,7 @@ mod allocator {
                 }
             }
         }
+        #[cfg_attr(feature = "tracing", tracing::instrument(name = "rust_free", skip_all))]
         unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
             let align = layout.align();
             unsafe extern "C" {

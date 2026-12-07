@@ -207,7 +207,7 @@ pub type ItemTreeWeak = vtable::VWeak<ItemTreeVTable, Dyn>;
 /// instantiated. Call this before non-rendering tree walks that use
 /// `first_child` / `next_sibling`.
 /// Returns `true` if any instance was created or removed.
-#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
+#[cfg_attr(feature = "tracing", tracing::instrument(name = "ensure_item_tree_instantiated", skip_all))]
 pub fn ensure_item_tree_instantiated(item_tree: &vtable::VRc<ItemTreeVTable>) -> bool {
     vtable::VRc::borrow_pin(item_tree).as_ref().ensure_instantiated()
 }

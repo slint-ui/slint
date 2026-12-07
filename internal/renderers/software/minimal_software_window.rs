@@ -21,6 +21,7 @@ impl MinimalSoftwareWindow {
     /// Instantiate a new MinimalWindowAdaptor
     ///
     /// The `repaint_buffer_type` parameter specify what kind of buffer are passed to the [`SoftwareRenderer`]
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "minimal_software_window::new", skip_all))]
     pub fn new(repaint_buffer_type: RepaintBufferType) -> Rc<Self> {
         Rc::new_cyclic(|w: &Weak<Self>| Self {
             window: Window::new(w.clone()),
@@ -36,6 +37,7 @@ impl MinimalSoftwareWindow {
     /// in that callback.
     ///
     /// Return true if something was redrawn.
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "minimal_software_window::draw_if_needed", skip_all))]
     pub fn draw_if_needed(&self, render_callback: impl FnOnce(&SoftwareRenderer)) -> bool {
         if self.needs_redraw.replace(false)
             || self.renderer.rendering_metrics_collector.as_ref().is_some_and(|m| m.refresh_mode() == i_slint_core::graphics::rendering_metrics_collector::RefreshMode::FullSpeed)
@@ -71,23 +73,28 @@ impl MinimalSoftwareWindow {
     /// Forward to the window through Deref
     /// (Before 1.1, WindowAdapter didn't have set_size, so the one from Deref was used.
     /// But in Slint 1.1, if one had imported the WindowAdapter trait, the other one would be found)
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "minimal_software_window::set_size", skip_all))]
     pub fn set_size(&self, size: impl Into<i_slint_core::api::WindowSize>) {
         self.window.set_size(size);
     }
 }
 
 impl WindowAdapter for MinimalSoftwareWindow {
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "minimal_software_window::window", skip_all))]
     fn window(&self) -> &Window {
         &self.window
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "minimal_software_window::renderer", skip_all))]
     fn renderer(&self) -> &dyn Renderer {
         &self.renderer
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "minimal_software_window::size", skip_all))]
     fn size(&self) -> i_slint_core::api::PhysicalSize {
         self.size.get()
     }
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "minimal_software_window::set_size", skip_all))]
     fn set_size(&self, size: i_slint_core::api::WindowSize) {
         let sf = self.window.scale_factor();
         self.size.set(size.to_physical(sf));
@@ -96,6 +103,7 @@ impl WindowAdapter for MinimalSoftwareWindow {
             .dispatch_event(i_slint_core::platform::WindowEvent::Resized { size: logical_size });
     }
 
+    #[cfg_attr(feature = "tracing", tracing::instrument(name = "minimal_software_window::request_redraw", skip_all))]
     fn request_redraw(&self) {
         self.needs_redraw.set(true);
     }
@@ -103,6 +111,7 @@ impl WindowAdapter for MinimalSoftwareWindow {
 
 impl core::ops::Deref for MinimalSoftwareWindow {
     type Target = Window;
+    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn deref(&self) -> &Self::Target {
         &self.window
     }
