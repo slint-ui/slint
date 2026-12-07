@@ -506,6 +506,13 @@ test("anchors the tools to the plugin viewport and switches the Slint theme", as
     await light.click();
     assert.equal(await light.getAttribute("aria-pressed"), "true");
     assert.equal(await dark.getAttribute("aria-pressed"), "false");
+    assertRendered(await preview({ source: `import { Palette } from "std-widgets.slint";
+        export component Main inherits Window { width: 320px; height: 240px; background: Palette.background; }`, colorScheme: "dark" }));
+    await waitForBackground(true);
+    assert.equal(await dark.getAttribute("aria-pressed"), "true");
+    assert.equal(await light.getAttribute("aria-pressed"), "false");
+    await light.click();
+    await waitForBackground(false);
     assert.equal(await toolbar.isVisible(), true);
     await page.locator("iframe").evaluate((element) => { element.style.width = "800px"; element.style.height = "600px"; });
 });

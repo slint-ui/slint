@@ -830,6 +830,10 @@
         const result = message.params;
         const { previewId, preview: recipe } = publishedPreview(result);
         if (!previewId || !recipe) break;
+        if (recipe.colorScheme === "light" || recipe.colorScheme === "dark") {
+          colorScheme = recipe.colorScheme;
+          applyColorScheme();
+        }
         const startPreview = async (id, inputs) => {
           activePreviewId = id;
           crashEl.hidden = true;
