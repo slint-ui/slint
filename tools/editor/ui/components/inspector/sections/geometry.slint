@@ -5,8 +5,8 @@ import { Properties } from "../../../properties.slint";
 
 import { Style, Metrics, InspectorStyle } from "../../../style.slint";
 
-import { EditorAngles } from "../../index.slint";
-import { InspectorPropertyRow, InspectorRotationKnob, InspectorSection, InspectorValueField } from "../index.slint";
+import { Dial, EditorAngles } from "../../index.slint";
+import { InspectorPropertyRow, InspectorSection, InspectorValueField } from "../index.slint";
 import { InspectorContext } from "context.slint";
 
 export component InspectorGeometrySection inherits InspectorSection {
@@ -67,23 +67,38 @@ export component InspectorGeometrySection inherits InspectorSection {
     if !InspectorContext.is-root-selection() && !InspectorContext.is-layout-selection(): InspectorPropertyRow {
         label: @tr("Rotation");
         height: Metrics.control-large;
-        knob := InspectorRotationKnob {
-            value: Properties.editor-number-property("transform-rotation", 0);
+        dial := Dial {
+            accessible-label: @tr("Rotation dial");
+            value: Properties.editor-number-property("transform-rotation", 0) * 1deg;
             commit-key: InspectorContext.inspector-key;
-            preview(value) => { return InspectorContext.preview-number("transform-rotation", value, "deg"); }
-            accepted(value) => { return InspectorContext.commit-number("transform-rotation", value, "deg"); }
+            preview(value) => { return InspectorContext.preview-number("transform-rotation", value / 1deg, "deg"); }
+            accepted(value) => { InspectorContext.commit-number("transform-rotation", value / 1deg, "deg"); }
             canceled => { Properties.inspector-cancel(); }
         }
         InspectorValueField {
-            width: parent.width - root.style.label-width - 2 * root.style.padding - 2 * root.style.row-gap - knob.width;
+            width: parent.width - root.style.label-width - 2 * root.style.padding - 2 * root.style.row-gap - dial.width;
             accessible-name: @tr("Rotation"); prefix: "°";
-            value: "\{EditorAngles.normalize(knob.visual-value * 1deg) / 1deg}";
+            value: "\{EditorAngles.normalize(dial.visual-value) / 1deg}";
             commit-key: InspectorContext.inspector-key;
-            scrubbable: true; scrub-value: knob.visual-value;
+            scrubbable: true; scrub-value: dial.visual-value / 1deg;
             scrub-preview(value) => { return InspectorContext.preview-number("transform-rotation", value, "deg"); }
             scrub-accepted(value) => { return InspectorContext.commit-number("transform-rotation", value, "deg"); }
             scrub-canceled(value) => { Properties.inspector-cancel(); }
             accepted(text) => { return text.is-float() && InspectorContext.commit-number("transform-rotation", text.to-float(), "deg"); }
+        }
+    }
+    if !InspectorContext.is-root-selection(): InspectorPropertyRow {
+        label: @tr("Order");
+        InspectorValueField {
+            width: parent.width - root.style.label-width - 2 * root.style.padding - root.style.row-gap;
+            accessible-name: @tr("Z order"); prefix: "Z";
+            value: "\{Properties.editor-number-property("z", 0)}";
+            commit-key: InspectorContext.field-key("z");
+            scrubbable: true; scrub-value: Properties.editor-number-property("z", 0);
+            scrub-preview(value) => { return InspectorContext.preview-number("z", value.round(), ""); }
+            scrub-accepted(value) => { return InspectorContext.commit-number("z", value.round(), ""); }
+            scrub-canceled(value) => { Properties.inspector-cancel(); }
+            accepted(text) => { return text.is-float() && InspectorContext.commit-number("z", text.to-float(), ""); }
         }
     }
 }

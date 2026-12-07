@@ -8,12 +8,15 @@ use core::cell::RefCell;
 use core::task::Waker;
 use i_slint_core::api::{ComponentHandle, PlatformError};
 use slint_interpreter::{SetCallbackError, SetPropertyError};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 //re-export for the generated code:
+pub use i_slint_compiler::project_file::Overrides;
+pub use i_slint_compiler::source_path::SourcePath;
+pub use i_slint_core::InternalToken;
 pub use slint_interpreter::{Compiler, ComponentInstance, DefaultTranslationContext, Value};
 
 /// Builds the [`Compiler`] the worker thread compiles with. A `Compiler` is not
@@ -35,6 +38,7 @@ pub struct LiveReloadingComponent {
     callbacks: RefCell<HashMap<String, Rc<dyn Fn(&[Value]) -> Value + 'static>>>,
     post_reload_hook: Option<Box<dyn Fn(&ComponentInstance)>>,
     error_hook: Box<dyn Fn(String)>,
+    warned_properties: RefCell<HashSet<String>>,
     extra_watch_paths: Vec<PathBuf>,
 }
 
@@ -82,6 +86,7 @@ impl LiveReloadingComponent {
                 callbacks: Default::default(),
                 post_reload_hook: None,
                 error_hook: Box::new(|error| panic!("{error}")),
+                warned_properties: Default::default(),
                 extra_watch_paths: Vec::new(),
             })
         });
@@ -132,7 +137,10 @@ impl LiveReloadingComponent {
 
         if let Some(definition) = self.find_component(&result) {
             match definition.create_with_existing_window(self.instance().window()) {
-                Ok(instance) => self.instance.replace(instance),
+                Ok(instance) => {
+                    self.warned_properties.get_mut().clear();
+                    self.instance.replace(instance)
+                }
                 Err(e) => {
                     eprintln!("Error while creating the component: {e}");
                     None
@@ -176,15 +184,11 @@ impl LiveReloadingComponent {
 
     /// Reload the properties and callbacks after a reload()
     pub fn reload_properties_and_callbacks(&self) {
-        // Set the properties
-        for (name, value) in self.properties.borrow_mut().iter() {
-            let result = if let Some((global, prop)) = name.split_once('.') {
-                self.instance().set_global_property(global, prop, value.clone())
-            } else {
-                self.instance().set_property(name, value.clone())
-            };
-            if let Err(e) = result {
-                (self.error_hook)(format!("Cannot set property {name}: {e}"));
+        for (name, value) in self.properties.borrow().iter() {
+            if let Err(error) = self.write_property(name, value.clone()) {
+                self.warn_about_property(name, || {
+                    format!("Cannot restore property '{name}': {error}")
+                });
             }
         }
         for (name, callback) in self.callbacks.borrow_mut().iter() {
@@ -211,10 +215,21 @@ impl LiveReloadingComponent {
         self.post_reload_hook = Some(Box::new(hook));
     }
 
-    /// Set a hook that receives the message for what can't be set again after a reload,
-    /// instead of panicking.
+    /// Set a hook to receive failures when restoring state on reload or accessing Rust properties.
+    /// The default hook panics.
     pub fn set_error_hook(&mut self, hook: impl Fn(String) + 'static) {
         self.error_hook = Box::new(hook);
+    }
+
+    fn warn_about_property(&self, name: &str, message: impl FnOnce() -> String) {
+        {
+            let mut warned_properties = self.warned_properties.borrow_mut();
+            if warned_properties.contains(name) {
+                return;
+            }
+            warned_properties.insert(name.into());
+        }
+        (self.error_hook)(message());
     }
 
     /// Set extra file paths to watch in addition to the .slint file and its imports.
@@ -225,6 +240,56 @@ impl LiveReloadingComponent {
     /// Return the instance
     pub fn instance(&self) -> &ComponentInstance {
         self.instance.as_ref().expect("always set after Self is created from Rc::new_cyclic")
+    }
+
+    fn write_property(&self, name: &str, value: Value) -> Result<(), SetPropertyError> {
+        if let Some((global, property)) = name.split_once('.') {
+            self.instance().set_global_property(global, property, value)
+        } else {
+            self.instance().set_property(name, value)
+        }
+    }
+
+    /// Store a generated Rust setter's value even when the current UI can't accept it.
+    pub fn set_rust_property(&self, name: &str, value: Value) {
+        if let Err(error) = self.write_property(name, value.clone()) {
+            self.warn_about_property(name, || {
+                format!(
+                    "Could not set '{name}': {error}. Keeping the Rust value for a later reload."
+                )
+            });
+        }
+        self.properties.borrow_mut().insert(name.into(), value);
+    }
+
+    /// Read a property using the type of the generated Rust getter.
+    pub fn get_rust_property<T, Error>(
+        &self,
+        name: &str,
+        convert: impl Fn(Value) -> Result<T, Error>,
+        default: impl FnOnce() -> T,
+    ) -> T {
+        let value = if let Some((global, property)) = name.split_once('.') {
+            self.instance().get_global_property(global, property).ok()
+        } else {
+            self.instance().get_property(name).ok()
+        };
+        if let Some(value) = value.and_then(|value| convert(value).ok()) {
+            return value;
+        }
+        let cached = self.properties.borrow().get(name).cloned();
+        if let Some(value) = cached.and_then(|value| convert(value).ok()) {
+            self.warn_about_property(name, || format!(
+                "Could not read '{name}' with the compiled Rust type. Returning the cached Rust value."
+            ));
+            return value;
+        }
+        self.warn_about_property(name, || {
+            format!(
+                "Could not read '{name}' with the compiled Rust type. Returning its default value."
+            )
+        });
+        default()
     }
 
     /// Set a property and remember its value for when the component is reloaded
@@ -329,18 +394,6 @@ impl LiveReloadingComponent {
     }
 }
 
-/// Poll a future that is expected to be immediately ready. The compiler is only
-/// asynchronous when an async file loader is set, which the live preview does
-/// not use.
-pub fn poll_ready<F: std::future::Future>(future: F) -> F::Output {
-    let mut future = core::pin::pin!(future);
-    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-    match std::future::Future::poll(future.as_mut(), &mut cx) {
-        std::task::Poll::Ready(result) => result,
-        std::task::Poll::Pending => unreachable!("Compiler returned Pending"),
-    }
-}
-
 struct Watcher {
     // (wouldn't need to be an option if new_cyclic() could return errors)
     watcher: Option<FileWatcher>,
@@ -432,7 +485,10 @@ impl Watcher {
                 compiler
                     .set_embed_resources(i_slint_compiler::EmbedResourcesKind::ListAllResources);
                 if first_build
-                    .send(poll_ready(compiler.build_from_path(&file_name)).into_send())
+                    .send(
+                        i_slint_compiler::poll_ready(compiler.build_from_path(&file_name))
+                            .into_send(),
+                    )
                     .is_err()
                 {
                     return;
@@ -442,7 +498,8 @@ impl Watcher {
                     while let Ok(g) = rx.try_recv() {
                         generation = g;
                     }
-                    let result = poll_ready(compiler.build_from_path(&file_name)).into_send();
+                    let result = i_slint_compiler::poll_ready(compiler.build_from_path(&file_name))
+                        .into_send();
                     let Some(watcher) = watcher_weak.upgrade() else { return };
                     let mut locked = watcher.lock().unwrap();
                     // A newer change arrived while compiling; the next request is fresher
@@ -487,6 +544,7 @@ mod ffi {
     pub extern "C" fn slint_live_preview_new(
         file_name: Slice<u8>,
         component_name: Slice<u8>,
+        project_root: Slice<u8>,
         include_paths: &SharedVector<SharedString>,
         library_paths: &SharedVector<SharedString>,
         style: Slice<u8>,
@@ -494,6 +552,7 @@ mod ffi {
         no_default_translation_context: bool,
         bundled_translations_path: Slice<u8>,
         edition: Slice<u8>,
+        debug_info: bool,
     ) -> *const LiveReloadingComponentInner {
         // Owned, so that the worker thread can build a Compiler of its own from them
         let include_paths: Vec<PathBuf> =
@@ -513,11 +572,18 @@ mod ffi {
                 std::str::from_utf8(&edition).unwrap().parse().unwrap();
             (edition.major, edition.minor)
         });
+        let project_root = (!project_root.is_empty())
+            .then(|| SourcePath::new(std::str::from_utf8(&project_root).unwrap()));
 
         let compiler_factory = move || {
             let mut compiler = Compiler::default();
+            compiler.set_overrides(
+                Overrides { debug_info: debug_info.then_some(true), ..Default::default() },
+                InternalToken,
+            );
             compiler.set_include_paths(include_paths.clone());
             compiler.set_library_paths(library_paths.clone());
+            compiler.set_project_root(project_root, InternalToken);
             if let Some(style) = &style {
                 compiler.set_style(style.clone());
             }

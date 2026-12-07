@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { EditorCursors } from "cursors/index.slint";
 import { Properties } from "properties.slint";
 
 import { Style, Metrics, Typography, Colors } from "style.slint";
@@ -8,6 +9,7 @@ import "./assets/Inter-VariableFont.ttf";
 
 import { Api, CoordinateSpace, EditorSurfaceMode, ElementKind, Hover, InlineTextEdit, InlineTextEditStart } from "api.slint";
 import { Project } from "project.slint";
+export { Displays, Display, DisplayId } from "display.slint";
 import { Snapping } from "snapping.slint";
 import { Diagnostics } from "diagnostics.slint";
 export { Diagnostics, Diagnostic, DiagnosticLevel, FileDiagnosticSummary, PreviewAvailability } from "diagnostics.slint";
@@ -15,7 +17,7 @@ import { Preview } from "preview.slint";
 import { Springboard } from "@springboard";
 import { FloatingSurface } from "components/floating-surface.slint";
 import { StartupWizard } from "startup-wizard.slint";
-import { AppState, EditorCursors, EditorWindow, SidebarToggleButton, VerticalResizeDivider } from "components/index.slint";
+import { AppState, EditorWindow, SidebarToggleButton, VerticalResizeDivider } from "components/index.slint";
 import { CanvasPanArea } from "components/canvas-pan-area.slint";
 import { CanvasView, ZoomLevel } from "components/canvas-view.slint";
 import { DragPreview } from "components/drag-preview.slint";
@@ -23,20 +25,27 @@ import { EditorCanvas } from "components/editor-canvas.slint";
 import { ElementVisuals } from "components/element-presentation.slint";
 import { GradientOverlay } from "components/gradient-overlay.slint";
 import { ShadowOverlay } from "components/shadow-overlay.slint";
-import { ImageAssetEditor } from "components/image-asset-editor.slint";
+import { ImageAssetEditor } from "views/image-editor/image-asset-editor.slint";
 import { InspectorPane } from "components/inspector-pane.slint";
 import { FillSession, FillSessionRequest, FillSessionTarget, InspectorFillPicker, ShadowSession, ShadowGesture, ShadowValues, InspectorShadowPicker } from "components/inspector/index.slint";
 import { LeftPane } from "components/left-pane.slint";
 import { NewFileErrorPopup } from "components/new-file-error-popup.slint";
 import { EditorTopBar } from "components/top-bar.slint";
 import { ShellTitleBar } from "components/title-bar.slint";
-import { DebuggerUi } from "debugger/debugger-window.slint";
+import {
+    DebuggerUi,
+    DebuggerApi,
+    DebuggerElementRow,
+    DebuggerProperty,
+    DebuggerPropertiesStatus,
+    DebuggerTreeStatus,
+} from "debugger/debugger-window.slint";
 import { UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "components/update-status.slint";
 
 export {
     Api, Properties, CanvasView, EditorCursors, EditorWindow, Style, ElementVisuals, FillSession, FillSessionRequest,
     FillSessionTarget, ShadowSession, ShadowGesture, ShadowValues, Hover, InlineTextEdit, InlineTextEditStart, Preview, Project, Snapping, Springboard,
-    Metrics, DebuggerUi
+    Metrics, DebuggerUi, DebuggerApi, DebuggerElementRow, DebuggerProperty, DebuggerPropertiesStatus, DebuggerTreeStatus
 }
 
 export component EditorUi inherits Window {
@@ -118,6 +127,7 @@ export component EditorUi inherits Window {
     private property <bool> canvas-zoom-enabled: !Api.startup-wizard-visible
         && Api.editor-surface-mode == EditorSurfaceMode.component
         && CanvasView.navigation-enabled && !CanvasView.panning;
+    private property <bool> has-editable-selection: Diagnostics.preview-editable && Api.selection.highlight-index >= 0;
     private property <string> canvas-document: Api.current-element.source-uri;
     changed canvas-document => { CanvasView.manipulating = false; }
 
@@ -209,9 +219,25 @@ export component EditorUi inherits Window {
                 activated => { root.apply-history(true); }
             }
             MenuSeparator { }
+            MenuItem {
+                title: @tr("Cut");
+                enabled: root.has-editable-selection;
+                activated => { Api.selected-element-cut(); }
+            }
+            MenuItem {
+                title: @tr("Copy");
+                enabled: root.has-editable-selection;
+                activated => { Api.selected-element-copy(); }
+            }
+            MenuItem {
+                title: @tr("Paste");
+                enabled: root.has-editable-selection;
+                activated => { Api.paste-element(false, 0px, 0px); }
+            }
+            MenuSeparator { }
             Menu {
                 title: @tr("Wrap in Layout");
-                enabled: Diagnostics.preview-editable && Api.selection.highlight-index >= 0 && Api.selection.is-wrappable;
+                enabled: root.has-editable-selection && Api.selection.is-wrappable;
 
                 for layout in ["HorizontalLayout", "VerticalLayout", "GridLayout", "FlexboxLayout"]: MenuItem {
                     title: layout;
@@ -419,7 +445,7 @@ export component EditorUi inherits Window {
                     return accept;
                 }
                 if (event.text == Key.Delete || event.text == Key.Backspace)
-                    && Diagnostics.preview-editable && Api.selection.highlight-index >= 0 {
+                    && root.has-editable-selection {
                     Api.selected-element-delete();
                     return accept;
                 }
@@ -454,19 +480,19 @@ export component EditorUi inherits Window {
 
             KeyBinding {
                 keys: @keys(Control + C);
-                enabled: Diagnostics.preview-editable && Api.selection.highlight-index >= 0;
+                enabled: root.has-editable-selection;
                 activated => Api.selected-element-copy();
             }
 
             KeyBinding {
                 keys: @keys(Control + X);
-                enabled: Diagnostics.preview-editable && Api.selection.highlight-index >= 0;
+                enabled: root.has-editable-selection;
                 activated => Api.selected-element-cut();
             }
 
             KeyBinding {
                 keys: @keys(Control + V);
-                enabled: Diagnostics.preview-editable && (CanvasView.pointer-inside || Api.selection.highlight-index >= 0);
+                enabled: root.has-editable-selection || (Diagnostics.preview-editable && CanvasView.pointer-inside);
                 activated => Api.paste-element(CanvasView.pointer-inside, CanvasView.pointer.x, CanvasView.pointer.y);
             }
 

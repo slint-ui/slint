@@ -245,6 +245,29 @@ pub use i_slint_core::styled_text::StyledTextFromMarkdownError;
 pub use i_slint_core::timers::{Timer, TimerMode};
 pub use i_slint_core::translations::{SelectBundledTranslationError, select_bundled_translation};
 
+// Applications build these values in other threads and send them to the event loop.
+const _: () = {
+    const fn assert_send_sync<T: Send + Sync>() {}
+    #[cfg(not(all(target_arch = "wasm32", not(target_os = "emscripten"))))]
+    assert_send_sync::<Image>();
+    assert_send_sync::<LoadImageError>();
+    assert_send_sync::<SharedPixelBuffer<Rgba8Pixel>>();
+    assert_send_sync::<SharedString>();
+    assert_send_sync::<SharedVector<SharedString>>();
+    assert_send_sync::<StyledText>();
+    assert_send_sync::<Brush>();
+    assert_send_sync::<Color>();
+    assert_send_sync::<Keys>();
+    assert_send_sync::<StandardListViewItem>();
+    assert_send_sync::<LogicalPosition>();
+    assert_send_sync::<LogicalSize>();
+    assert_send_sync::<PhysicalPosition>();
+    assert_send_sync::<PhysicalSize>();
+    assert_send_sync::<WindowPosition>();
+    assert_send_sync::<WindowSize>();
+    assert_send_sync::<PlatformError>();
+};
+
 pub mod private_unstable_api;
 
 /// Enters the main event loop. This is necessary in order to receive
@@ -457,15 +480,12 @@ pub mod platform {
     /// This module contains the [`femtovg_renderer::FemtoVGRenderer`] and related types.
     ///
     /// It is only enabled when the `renderer-femtovg` Slint feature is enabled.
-    #[cfg(all(
-        not(target_os = "android"),
-        any(feature = "renderer-femtovg", feature = "renderer-femtovg-wgpu")
-    ))]
+    #[cfg(any(feature = "renderer-femtovg", feature = "renderer-femtovg-wgpu"))]
     pub mod femtovg_renderer {
         #[cfg(feature = "renderer-femtovg")]
         pub use i_slint_renderer_femtovg::FemtoVGOpenGLRenderer as FemtoVGRenderer;
         /// Use this type to render to a WGPU texture using FemtoVG.
-        #[cfg(feature = "unstable-wgpu-30")]
+        #[cfg(feature = "unstable-wgpu-31")]
         pub use i_slint_renderer_femtovg::FemtoVGWGPURenderer;
         #[cfg(feature = "renderer-femtovg")]
         pub use i_slint_renderer_femtovg::opengl::OpenGLInterface;
@@ -475,7 +495,7 @@ pub mod platform {
     ///
     /// It is only enabled when the `renderer-skia` Slint feature is enabled.
     #[cfg(all(
-        any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"),
+        any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"),
         any(
             feature = "renderer-skia",
             feature = "renderer-skia-opengl",
@@ -483,10 +503,11 @@ pub mod platform {
         )
     ))]
     pub mod skia_renderer {
-        #[cfg(feature = "unstable-wgpu-29")]
-        pub use i_slint_renderer_skia::SkiaWGPU29Renderer;
         #[cfg(feature = "unstable-wgpu-30")]
         pub use i_slint_renderer_skia::SkiaWGPU30Renderer;
+        #[cfg(feature = "unstable-wgpu-31")]
+        pub use i_slint_renderer_skia::SkiaWGPU31Renderer;
+        #[cfg(feature = "unstable-wgpu-30")]
         #[allow(deprecated)]
         pub use i_slint_renderer_skia::SkiaWGPURenderer;
     }
@@ -553,26 +574,6 @@ mod compile_fail_tests;
 #[cfg(doc)]
 pub mod docs;
 
-#[cfg(feature = "unstable-wgpu-29")]
-pub mod wgpu_29 {
-    //! WGPU 29.x specific types and re-exports.
-    //!
-    //! *Note*: This module is behind a feature flag and may be removed or changed in future minor releases,
-    //!         as new major WGPU releases become available.
-    //!
-    //! This module exists for interoperability with ecosystems that are still on WGPU 29.x, such as bevy 0.19.
-    //!
-    //! See the [`wgpu_30`](crate::wgpu_30) module documentation for usage; the only difference is the
-    //! WGPU major version (29 vs 30) and the corresponding feature/selector/API names (`unstable-wgpu-29`,
-    //! [`slint::BackendSelector::require_wgpu_29()`](i_slint_backend_selector::api::BackendSelector::require_wgpu_29()),
-    //! [`slint::GraphicsAPI::WGPU29`](i_slint_core::api::GraphicsAPI::WGPU29)).
-    //!
-    //! When rendering offscreen with the Skia renderer, use `slint::platform::skia_renderer::SkiaWGPU29Renderer`
-    //! to select the wgpu 29 API explicitly, even if `unstable-wgpu-30` also ends up enabled through
-    //! Cargo feature unification.
-    pub use i_slint_core::graphics::wgpu_29::api::*;
-}
-
 #[cfg(feature = "unstable-wgpu-30")]
 pub mod wgpu_30 {
     //! WGPU 30.x specific types and re-exports.
@@ -582,6 +583,8 @@ pub mod wgpu_30 {
     //!
     //! Use the types in this module in combination with other APIs to integrate external, WGPU-based rendering engines
     //! into a UI with Slint.
+    //! Only the Skia and Vello renderers support WGPU 30,
+    //! so enable the `renderer-skia` or `renderer-vello` feature as well.
     //!
     //! First, ensure that WGPU is used for rendering with Slint by using [`slint::BackendSelector::require_wgpu_30()`](i_slint_backend_selector::api::BackendSelector::require_wgpu_30()).
     //! This function accepts a pre-configured WGPU setup or configuration hints such as required features or memory limits.
@@ -597,7 +600,7 @@ pub mod wgpu_30 {
     //!
     //! `Cargo.toml`:
     //! ```toml
-    //! slint = { version = "~1.20", features = ["unstable-wgpu-30"] }
+    //! slint = { version = "~1.20", features = ["unstable-wgpu-30", "renderer-skia"] }
     //! ```
     //!
     //! `main.rs`:
@@ -669,6 +672,108 @@ pub mod wgpu_30 {
     //!```
     //!
     pub use i_slint_core::graphics::wgpu_30::api::*;
+}
+
+#[cfg(feature = "unstable-wgpu-31")]
+pub mod wgpu_31 {
+    //! WGPU 31.x specific types and re-exports.
+    //!
+    //! *Note*: This module is behind a feature flag and may be removed or changed in future minor releases,
+    //!         as new major WGPU releases become available.
+    //!
+    //! Use the types in this module in combination with other APIs to integrate external, WGPU-based rendering engines
+    //! into a UI with Slint.
+    //! Only the Skia and FemtoVG renderers support WGPU 31,
+    //! so enable the `renderer-skia` or `renderer-femtovg-wgpu` feature as well.
+    //!
+    //! First, ensure that WGPU is used for rendering with Slint by using [`slint::BackendSelector::require_wgpu_31()`](i_slint_backend_selector::api::BackendSelector::require_wgpu_31()).
+    //! This function accepts a pre-configured WGPU setup or configuration hints such as required features or memory limits.
+    //!
+    //! Allocate textures and submit commands with the same [`wgpu::Device`] and [`wgpu::Queue`] as Slint.
+    //! To share them, either pass your own with [`WGPUConfiguration::Manual`],
+    //! or take Slint's from [`slint::GraphicsAPI::WGPU31`](i_slint_core::api::GraphicsAPI::WGPU31)
+    //! in a callback set with [`slint::Window::set_rendering_notifier()`](i_slint_core::api::Window::set_rendering_notifier()).
+    //!
+    //! To integrate rendering content into a scene shared with a Slint UI, use either [`slint::Window::set_rendering_notifier()`](i_slint_core::api::Window::set_rendering_notifier()) to render an underlay
+    //! or overlay, or integrate externally produced [`wgpu::Texture`]s using [`slint::Image::try_from<wgpu::Texture>()`](i_slint_core::graphics::Image::try_from).
+    //!
+    //! The following example allocates a [`wgpu::Texture`] and, for the sake of simplicity in this documentation, fills with green as color, and then proceeds to set it as a `slint::Image` in the scene.
+    //!
+    //! `Cargo.toml`:
+    //! ```toml
+    //! slint = { version = "~1.20", features = ["unstable-wgpu-31", "renderer-skia"] }
+    //! ```
+    //!
+    //! `main.rs`:
+    //!```rust,no_run
+    //!
+    //! use slint::wgpu_31::wgpu;
+    //! use wgpu::util::DeviceExt;
+    //!
+    //!slint::slint!{
+    //!    #[edition = "1.20"]
+    //!    export component HelloWorld inherits Window {
+    //!        preferred-width: 320px;
+    //!        preferred-height: 300px;
+    //!        in-out property <image> app-texture;
+    //!        VerticalLayout {
+    //!            Text {
+    //!                text: "hello world";
+    //!                color: green;
+    //!            }
+    //!            Image { source: root.app-texture; }
+    //!        }
+    //!    }
+    //!}
+    //!fn main() -> Result<(), Box<dyn std::error::Error>> {
+    //!    slint::BackendSelector::new()
+    //!        .require_wgpu_31(slint::wgpu_31::WGPUConfiguration::default())
+    //!        .select()?;
+    //!    let app = HelloWorld::new()?;
+    //!
+    //!    let app_weak = app.as_weak();
+    //!
+    //!    app.window().set_rendering_notifier(move |state, graphics_api| {
+    //!        let (Some(app), slint::RenderingState::RenderingSetup, slint::GraphicsAPI::WGPU31{ device, queue, ..}) = (app_weak.upgrade(), state, graphics_api) else {
+    //!            return;
+    //!        };
+    //!
+    //!        let mut pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(320, 200);
+    //!        pixels.make_mut_slice().fill(slint::Rgba8Pixel {
+    //!            r: 0,
+    //!            g: 255,
+    //!            b :0,
+    //!            a: 255,
+    //!        });
+    //!
+    //!        let texture = device.create_texture_with_data(queue,
+    //!            &wgpu::TextureDescriptor {
+    //!                label: None,
+    //!                size: wgpu::Extent3d { width: 320, height: 200, depth_or_array_layers: 1 },
+    //!                mip_level_count: 1,
+    //!                sample_count: 1,
+    //!                dimension: wgpu::TextureDimension::D2,
+    //!                format: wgpu::TextureFormat::Rgba8Unorm,
+    //!                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+    //!                view_formats: &[],
+    //!                texture_binding_view_dimension: None,
+    //!            },
+    //!            wgpu::util::TextureDataOrder::default(),
+    //!            pixels.as_bytes(),
+    //!        );
+    //!
+    //!        let imported_image = slint::Image::try_from(texture).unwrap();
+    //!
+    //!        app.set_app_texture(imported_image);
+    //!    })?;
+    //!
+    //!    app.run()?;
+    //!
+    //!    Ok(())
+    //!}
+    //!```
+    //!
+    pub use i_slint_core::graphics::wgpu_31::api::*;
 }
 
 #[cfg(feature = "unstable-winit-030")]
@@ -744,9 +849,9 @@ pub mod winit_030 {
     pub type WinitWindowEventResult = EventResult;
 }
 
-#[cfg(feature = "unstable-fontique-012")]
-pub mod fontique_012 {
-    //! Fontique 0.12 specific types and re-exports.
+#[cfg(feature = "unstable-fontique-013")]
+pub mod fontique_013 {
+    //! Fontique 0.13 specific types and re-exports.
     //!
     //! *Note*: This module is behind a feature flag and may be removed or changed in future minor releases,
     //!         as new major Fontique releases become available.
@@ -768,18 +873,18 @@ pub mod fontique_012 {
     ///
     /// `Cargo.toml`:
     /// ```toml
-    /// slint = { version = "~1.20", features = ["unstable-fontique-012"] }
+    /// slint = { version = "~1.20", features = ["unstable-fontique-013"] }
     /// ```
     ///
     /// `main.rs`:
     /// ```rust,no_run
-    /// use slint::fontique_012::fontique;
+    /// use slint::fontique_013::fontique;
     ///
     /// fn main() {
     ///     // ...
     ///     let downloaded_font: Vec<u8> = todo!("Download https://somewebsite.com/font.ttf");
     ///     let blob = fontique::Blob::new(std::sync::Arc::new(downloaded_font));
-    ///     let mut collection = slint::fontique_012::shared_collection();
+    ///     let mut collection = slint::fontique_013::shared_collection();
     ///     let fonts = collection.register_fonts(blob, None);
     ///     collection
     ///         .append_fallbacks(fontique::FallbackKey::new(fontique::Script::from_bytes(*b"Hira"), None), fonts.iter().map(|x| x.0));
@@ -810,7 +915,7 @@ pub mod fontique_012 {
     /// For example, to make a font bundled with your application the default font:
     ///
     /// ```rust,no_run
-    /// use slint::fontique_012::fontique;
+    /// use slint::fontique_013::fontique;
     ///
     /// let mut collection = fontique::Collection::new(fontique::CollectionOptions {
     ///     system_fonts: false,
@@ -823,7 +928,7 @@ pub mod fontique_012 {
     ///     fontique::GenericFamily::SansSerif,
     ///     fonts.iter().map(|(family_id, _)| *family_id),
     /// );
-    /// slint::fontique_012::set_shared_collection(collection)?;
+    /// slint::fontique_013::set_shared_collection(collection)?;
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn set_shared_collection(

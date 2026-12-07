@@ -1,28 +1,17 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { Icons } from "../icons/index.slint";
 import { Style, PaintStyle, Metrics, Colors, Typography, Motion, FieldStyle, SidebarToggleStyle, PaletteRowStyle } from "../style.slint";
 import { EditorInput } from "editor-input.slint";
 import { ElementVisuals } from "element-presentation.slint";
-import { Project } from "../project.slint";
+import { Displays } from "../display.slint";
 import { Api, CanvasCorner, ElementKind } from "../api.slint";
 
-export global EditorCursors {
-    out property <MouseCursor> corner-radius: MouseCursor.custom(
-        @image-url("../assets/cursors/corner-radius.png"),
-        14,
-        14,
-    );
-    pure callback rotation-image(angle) -> image;
-    pure callback resize-image(angle) -> image;
-    pure callback scrub-horizontal-image() -> image;
-    scrub-horizontal-image => { return @image-url("../assets/cursors/scrub-horizontal.svg"); }
-    out property <MouseCursor> canvas-default: MouseCursor.custom(
-        @image-url("../assets/cursors/default-32.png"),
-        14,
-        14,
-    );
-}
+export { Button } from "button.slint";
+export { Dial } from "dial.slint";
+export { Switch } from "switch.slint";
+export { SegmentedControl } from "segmented-control.slint";
 
 export global EditorAngles {
     public pure function rounded(value: angle) -> float {
@@ -35,8 +24,15 @@ export global EditorAngles {
 }
 
 export global PreviewMetrics {
-    out property <length> canvas-width: Project.canvas-size.width + 2 * Style.artboard.padding;
-    out property <length> canvas-height: Project.canvas-size.height + 2 * Style.artboard.padding;
+    in-out property <Size> display-form-size;
+    private property <bool> rotated: Displays.selected-display.rotatable
+        && Displays.landscape != (Displays.selected-display.width > Displays.selected-display.height);
+    private property <Size> display-size: self.display-form-size.width > 0px ? self.display-form-size : {
+        width: (self.rotated ? Displays.selected-display.height : Displays.selected-display.width) * 1px,
+        height: (self.rotated ? Displays.selected-display.width : Displays.selected-display.height) * 1px,
+    };
+    out property <length> canvas-width: self.display-size.width + 2 * Style.artboard.padding;
+    out property <length> canvas-height: self.display-size.height + 2 * Style.artboard.padding;
 }
 
 export global EditorWindow {
@@ -241,21 +237,11 @@ export component SidebarToggleButton inherits Rectangle {
         root.clicked();
     }
 
-    Rectangle {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
+    Image {
         width: Metrics.icon-large;
         height: Metrics.icon-medium;
-        border-radius: Metrics.radius-small;
-        border-width: Metrics.focus-width;
-        border-color: root.active ? root.style.selected.border : root.style.normal.foreground;
-
-        Rectangle {
-            x: 7px;
-            width: 2px;
-            height: parent.height;
-            background: root.active ? root.style.selected.border : root.style.normal.foreground;
-        }
+        source: Icons.sidebar-toggle;
+        colorize: root.active ? root.style.selected.border : root.style.normal.foreground;
     }
 
     touch := TouchArea {

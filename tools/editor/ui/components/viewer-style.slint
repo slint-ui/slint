@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { ButtonBase } from "../../controls/src/headless.slint";
+import { Icons } from "../icons/index.slint";
 import { ViewerStyle, Style, Metrics } from "../style.slint";
 export { ViewerStyle }
 import { FloatingSurface } from "floating-surface.slint";
@@ -34,32 +34,17 @@ export component ViewerPopup inherits PopupWindow {
     }
 }
 
-export component ViewerButton inherits ButtonBase {
-    slot body;
-    in property <bool> ghost;
-    height: Metrics.control-large;
-    background << Rectangle {
-        border-radius: Metrics.radius-medium;
-        border-width: !root.ghost || root.hovered || root.has-focus ? Metrics.border-width : 0px;
-        border-color: root.has-focus ? ViewerStyle.accent : ViewerStyle.field-border;
-        background: root.ghost ? transparent : root.hovered ? ViewerStyle.field-hover : ViewerStyle.field;
-    }
-    content << Rectangle {
-        body { }
-    }
-}
-
 export component Chevron inherits Image {
     width: Metrics.icon-medium;
     height: Metrics.icon-medium;
-    source: @image-url("../assets/lucide/chevron-down.svg");
+    source: Icons.chevron-down;
     colorize: ViewerStyle.icon;
 }
 
 export component Checkmark inherits Image {
     width: Metrics.icon-medium;
     height: Metrics.icon-medium;
-    source: @image-url("../assets/lucide/check.svg");
+    source: Icons.check;
     colorize: ViewerStyle.accent;
 }
 
@@ -68,6 +53,6 @@ export component ViewerIcon inherits Image {
     height: Metrics.icon-medium;
     in property <bool> remote;
     in property <color> ink: ViewerStyle.strong-icon;
-    source: root.remote ? @image-url("../assets/lucide/smartphone.svg") : @image-url("../assets/lucide/monitor.svg");
+    source: root.remote ? Icons.smartphone : Icons.monitor;
     colorize: root.ink;
 }

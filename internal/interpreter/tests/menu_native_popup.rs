@@ -49,7 +49,8 @@ fn context_menu_is_native_popup() {
             }
         }
     "#;
-    let result = spin_on::spin_on(compiler.build_from_source(code.into(), Default::default()));
+    let result =
+        i_slint_compiler::poll_ready(compiler.build_from_source(code.into(), Default::default()));
     assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
     let instance = result.component("TestCase").unwrap().create().unwrap();
     i_slint_backend_testing::access_testing_window(instance.window(), |w| w.use_native_popup(true));
@@ -63,7 +64,8 @@ fn context_menu_is_native_popup() {
     key(menu.window(), Key::UpArrow);
     key(menu.window(), Key::RightArrow);
     let [sub_menu] = &popup_windows(menu.window())[..] else { panic!("one sub-menu") };
-    let parent = sub_menu.internal(i_slint_core::InternalToken).and_then(|i| i.get_parent());
+    let parent =
+        i_slint_core::window::WindowInner::from_pub(sub_menu.window()).parent_window_adapter();
     assert!(parent.is_some_and(|p| Rc::ptr_eq(&p, menu)), "the menu is the sub-menu's parent");
 
     // Escape closes only the sub-menu.

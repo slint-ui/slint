@@ -1059,19 +1059,26 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GlyphRenderer for GLItemRendere
         synthesis: &fontique::Synthesis,
         mut brush: Self::PlatformBrush,
         y_offset: sharedparley::PhysicalLength,
+        _baseline: sharedparley::PhysicalLength,
         glyphs_it: &mut dyn Iterator<Item = parley::layout::Glyph>,
     ) {
         let font_id = font_cache::FONT_CACHE.with(|cache| cache.borrow_mut().font(font));
 
+        // femtovg samples its glyph atlas with nearest-neighbor filtering, which is unstable
+        // when a glyph quad lands at exactly half a pixel (femtovg/femtovg#426).
+        // It only snaps the glyph positions, so move the translation's fraction into them.
+        let (dx, dy) =
+            self.translation_origin().map_or((0., 0.), |(x, y)| (x - x.round(), y - y.round()));
+        let mut canvas = self.canvas.borrow_mut();
+        let restore_alignment = Self::pixel_align_origin(&mut canvas, PhysicalPoint::default());
+
         let mut glyphs_it = glyphs_it
             .map(|glyph| femtovg::PositionedGlyph {
-                x: glyph.x,
-                y: glyph.y + y_offset.get(),
+                x: glyph.x + dx,
+                y: glyph.y + y_offset.get() + dy,
                 glyph_id: glyph.id as u16,
             })
             .peekable();
-
-        let mut canvas = self.canvas.borrow_mut();
 
         // Faux italic for a font without an italic face: lean the glyphs to the right around
         // the baseline.
@@ -1095,6 +1102,9 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GlyphRenderer for GLItemRendere
         }
 
         if skew.is_some() {
+            canvas.restore();
+        }
+        if restore_alignment {
             canvas.restore();
         }
     }
@@ -1669,7 +1679,11 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
                         .push(Texture::adopt(&self.canvas, clipped_image));
                     (clipped_image, Default::default(), texture_size)
                 } else {
-                    (image_id, fit.clip_rect.origin.cast::<f32>(), buf_size)
+                    let origin = euclid::default::Point2D::new(
+                        scale_w * fit.clip_rect.origin.x as f32,
+                        scale_h * fit.clip_rect.origin.y as f32,
+                    );
+                    (image_id, origin, buf_size)
                 };
             let tiled = fit.tiled.unwrap_or_default();
             let fill_paint = femtovg::Paint::image(
@@ -1707,36 +1721,49 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
     /// `size` of the shape's geometry.
     fn brush_to_paint(&self, brush: Brush, size: PhysicalSize) -> Option<femtovg::Paint> {
         let resolved = i_slint_core::graphics::resolve_brush(&brush, size, self.scale_factor)?;
-        let paint = match resolved {
-            ResolvedBrush::SolidColor(color) => femtovg::Paint::color(to_femtovg_color(&color)),
-            ResolvedBrush::LinearGradient(gradient) => femtovg::Paint::linear_gradient_stops(
-                gradient.start.x,
-                gradient.start.y,
-                gradient.end.x,
-                gradient.end.y,
-                to_femtovg_stops(&gradient.stops),
+        let (paint, color_space) = match resolved {
+            ResolvedBrush::SolidColor(color) => {
+                return Some(femtovg::Paint::color(to_femtovg_color(&color)));
+            }
+            ResolvedBrush::LinearGradient(gradient) => (
+                femtovg::Paint::linear_gradient_stops(
+                    gradient.start.x,
+                    gradient.start.y,
+                    gradient.end.x,
+                    gradient.end.y,
+                    to_femtovg_stops(&gradient.stops),
+                ),
+                gradient.color_space,
             ),
-            ResolvedBrush::RadialGradient(gradient) => femtovg::Paint::elliptical_gradient_stops(
-                gradient.center.x,
-                gradient.center.y,
-                0.,
-                0.,
-                gradient.radius_x.get(),
-                gradient.radius_y.get(),
-                to_femtovg_stops(&gradient.stops),
+            ResolvedBrush::RadialGradient(gradient) => (
+                femtovg::Paint::elliptical_gradient_stops(
+                    gradient.center.x,
+                    gradient.center.y,
+                    0.,
+                    0.,
+                    gradient.radius_x.get(),
+                    gradient.radius_y.get(),
+                    to_femtovg_stops(&gradient.stops),
+                ),
+                gradient.color_space,
             ),
-            ResolvedBrush::ConicGradient(gradient) => {
+            ResolvedBrush::ConicGradient(gradient) => (
                 femtovg::Paint::conic_gradient_stops_with_angle(
                     gradient.center.x,
                     gradient.center.y,
                     -core::f32::consts::FRAC_PI_2,
                     to_femtovg_stops(&gradient.stops),
-                )
-            }
+                ),
+                gradient.color_space,
+            ),
         };
         // Slint gradients follow CSS, which interpolates stops premultiplied: a transparent stop
         // fades the other color out instead of mixing in its own (black).
-        Some(paint.with_premultiplied_interpolation(true))
+        Some(
+            paint
+                .with_premultiplied_interpolation(true)
+                .with_interpolation_space(to_femtovg_color_space(color_space)),
+        )
     }
 
     fn current_render_target(&self) -> femtovg::RenderTarget {
@@ -1753,6 +1780,18 @@ fn to_femtovg_stops(
         .filter(|last| last.position != 1.0)
         .map(|last| (1.0, to_femtovg_color(&last.color)));
     stops.iter().map(|stop| (stop.position, to_femtovg_color(&stop.color))).chain(extra)
+}
+
+fn to_femtovg_color_space(
+    color_space: i_slint_core::graphics::GradientColorSpace,
+) -> femtovg::ColorSpace {
+    use i_slint_core::graphics::GradientColorSpace;
+    match color_space {
+        GradientColorSpace::Srgb => femtovg::ColorSpace::Srgb,
+        GradientColorSpace::Oklch => femtovg::ColorSpace::Oklch,
+        GradientColorSpace::Oklab => femtovg::ColorSpace::Oklab,
+        GradientColorSpace::Hsl => femtovg::ColorSpace::Hsl,
+    }
 }
 
 pub fn to_femtovg_color(col: &Color) -> femtovg::Color {

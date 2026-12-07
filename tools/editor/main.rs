@@ -48,7 +48,17 @@ enum EditorToSessionMessage {
     AttachSpringboardUi(slint::Weak<editor_preview::springboard_ui::Springboard<'static>>),
     SwitchProject(Project),
     CloseProject,
+    #[cfg(feature = "debugger")]
+    Debugger {
+        id: u64,
+        message: i_slint_live_preview::protocol::DebuggerToPreviewMessage,
+    },
+    #[cfg(feature = "debugger")]
+    DebuggerNotification(i_slint_live_preview::protocol::DebuggerToPreviewNotification),
 }
+
+type DebuggerEvents =
+    tokio::sync::mpsc::UnboundedReceiver<editor_preview::springboard::DebuggerEvent>;
 
 fn main() -> Result<()> {
     tracing_subscriber::fmt()
@@ -102,9 +112,12 @@ fn main() -> Result<()> {
         let Some(editor_ui) = editor_ui_weak.upgrade() else {
             return false;
         };
-        let session_sender = start_editor_session(&editor_ui, project, startup::load_settings());
+        let (session_sender, debugger_events) =
+            start_editor_session(&editor_ui, project, startup::load_settings());
         #[cfg(feature = "debugger")]
-        debugger::connect(&editor_ui, session_sender.clone(), open_debugger);
+        debugger::connect(&editor_ui, session_sender.clone(), debugger_events, open_debugger);
+        #[cfg(not(feature = "debugger"))]
+        drop(debugger_events);
         *session_slot = Some(session_sender);
         true
     });
@@ -130,7 +143,10 @@ fn main() -> Result<()> {
         start_project(project);
     }
 
-    editor_ui.run()?;
+    let result = editor_ui.run();
+    // Release the preview's Metal resources before Objective-C thread-local cleanup.
+    drop(preview::PREVIEW_STATE.take());
+    result?;
     Ok(())
 }
 
@@ -213,14 +229,16 @@ fn select_backend(headless: bool) -> std::result::Result<(), slint::PlatformErro
     #[cfg(target_os = "macos")]
     let selector =
         selector.with_winit_window_attributes_hook(preview::macos_titlebar::apply_unified_titlebar);
-    selector.select()
+    selector.select()?;
+    // Wayland compositors look up the window icon through the desktop file named after the app id.
+    slint::set_xdg_app_id("dev.slint.VisualEditor")
 }
 
 fn start_editor_session(
     editor_ui: &preview::ui::EditorUi,
     project: Project,
     settings: preview::settings::VisualEditorSettings,
-) -> crossbeam_channel::Sender<EditorToSessionMessage> {
+) -> (crossbeam_channel::Sender<EditorToSessionMessage>, DebuggerEvents) {
     let (to_lsp, from_preview) = crossbeam_channel::unbounded();
     let (to_editor_session, from_editor_preview) = crossbeam_channel::unbounded();
     let preview_global = editor_ui.global::<preview::ui::Preview>();
@@ -238,18 +256,21 @@ fn start_editor_session(
         as Rc<dyn editor_preview::PreviewToLsp + 'static>;
     preview::ui::initialize_editor(editor_ui, &to_lsp, "");
     preview::initialize(editor_ui, to_lsp, settings);
+    let (to_debugger, debugger_events) = tokio::sync::mpsc::unbounded_channel();
     start_lsp_thread(
         vec![from_preview],
         from_editor_preview,
+        to_debugger,
         project,
         preview_window::arguments_provider(editor_ui.as_weak()),
     );
-    to_editor_session
+    (to_editor_session, debugger_events)
 }
 
 fn start_lsp_thread(
     from_previews: Vec<crossbeam_channel::Receiver<PreviewToLspMessage>>,
     from_editor_preview: crossbeam_channel::Receiver<EditorToSessionMessage>,
+    to_debugger: tokio::sync::mpsc::UnboundedSender<editor_preview::springboard::DebuggerEvent>,
     project: Project,
     prepare_arguments: editor_preview::springboard::LocalPreviewArguments,
 ) {
@@ -260,9 +281,10 @@ fn start_lsp_thread(
             .build()
             .unwrap();
         let local_set = tokio::task::LocalSet::new();
-        if let Err(err) = local_set
-            .block_on(&rt, lsp_main(from_previews, from_editor_preview, project, prepare_arguments))
-        {
+        if let Err(err) = local_set.block_on(
+            &rt,
+            lsp_main(from_previews, from_editor_preview, to_debugger, project, prepare_arguments),
+        ) {
             tracing::error!("{err}");
             std::process::exit(1);
         }
@@ -300,6 +322,7 @@ async fn receive_preview_message(
 async fn lsp_main(
     from_previews: Vec<crossbeam_channel::Receiver<PreviewToLspMessage>>,
     from_editor: crossbeam_channel::Receiver<EditorToSessionMessage>,
+    to_debugger: tokio::sync::mpsc::UnboundedSender<editor_preview::springboard::DebuggerEvent>,
     project: Project,
     prepare_arguments: editor_preview::springboard::LocalPreviewArguments,
 ) -> Result<()> {
@@ -327,8 +350,11 @@ async fn lsp_main(
         #[cfg(not(target_os = "macos"))]
         on_started: None,
     };
-    let springboard =
-        editor_preview::springboard::Springboard::new(local_preview, from_run_preview_sender);
+    let springboard = editor_preview::springboard::Springboard::new(
+        local_preview,
+        from_run_preview_sender,
+        to_debugger,
+    );
     let to_previews = vec![
         LspToPreviews::with_one(EditorLspToPreview),
         LspToPreviews::with_one(springboard.clone()),
@@ -404,6 +430,14 @@ async fn lsp_main(
                     }
                     Some(EditorToSessionMessage::CloseProject) => {
                         stop_run_preview(&mut session).await;
+                    }
+                    #[cfg(feature = "debugger")]
+                    Some(EditorToSessionMessage::Debugger { id, message }) => {
+                        springboard.send_debugger_message(id, message);
+                    }
+                    #[cfg(feature = "debugger")]
+                    Some(EditorToSessionMessage::DebuggerNotification(notification)) => {
+                        springboard.send_debugger_notification(notification);
                     }
                     None => break Ok(()),
                 }
@@ -494,7 +528,12 @@ fn sync_file_watcher_if_needed(
                     .component()
                     .and_then(|component| SourcePath::from_url(&component.url).into_native_path())
             }))
-            .chain(session.active_project_file_paths().map(Path::to_path_buf))
+            .chain(
+                session
+                    .active_project_file_paths()
+                    .filter_map(SourcePath::as_native_path)
+                    .map(Path::to_path_buf),
+            )
             // Missing and deleted project files aren't active, but their creation must be observed.
             .chain(std::iter::once(project_root.join(i_slint_compiler::project_file::FILE_NAME))),
     )?;
@@ -614,7 +653,9 @@ async fn handle_preview_message(
         | PairingConfirm { .. }
         | PairingAccepted
         | PairingRejected { .. }
-        | Exited => {
+        | Exited
+        | Debugger { .. }
+        | DebuggerNotification(_) => {
             tracing::debug!("Ignoring message from preview: {message:?}");
         }
         SendWorkspaceEdit { label, edit } => {
@@ -634,7 +675,8 @@ async fn activate_project(
     let mut session = new_editor_session();
 
     *project_root = project.root;
-    session.set_workspace_roots(vec![project_root.clone()]);
+    let root = SourcePath::new(&*project_root);
+    session.set_workspace_roots(vec![root.clone()]);
     let component = project.preview;
     if let Err(error) =
         watcher.update_watched_paths(SourcePath::from_url(&component.url).into_native_path())
@@ -642,13 +684,6 @@ async fn activate_project(
         tracing::warn!("Failed to watch project: {error}");
     }
     while watcher_events.try_recv().is_ok() {}
-    let root = match Url::from_directory_path(project_root.as_path()) {
-        Ok(root) => Some(root),
-        Err(()) => {
-            tracing::warn!("Failed to convert {} to URL", project_root.display());
-            None
-        }
-    };
     if let Err(error) = session.reload_document(component.url.clone()).await {
         tracing::warn!("Failed to load {}: {error}", component.url);
     }
@@ -662,7 +697,7 @@ async fn activate_project(
     // this function returns.
     // This happens either via the initial RequestState from the preview itself.
     // Or manually in switch_project.
-    session.attach_preview(to_previews[PRIMARY_PREVIEW_INDEX].clone(), Some(component), root);
+    session.attach_preview(to_previews[PRIMARY_PREVIEW_INDEX].clone(), Some(component), Some(root));
     session.attach_preview(to_previews[RUN_PREVIEW_INDEX].clone(), None, None);
     if let Err(error) = sync_file_watcher_if_needed(watcher, &session, project_root, &mut None) {
         tracing::warn!("Failed to watch project: {error}");
@@ -707,7 +742,7 @@ async fn open_preview(
     session: &mut editor_preview::EditorSession,
     preview_index: usize,
     component: PreviewComponent,
-    root: Option<Url>,
+    root: Option<SourcePath>,
 ) {
     if let Err(error) = session.reload_document(component.url.clone()).await {
         tracing::warn!("Failed to load {}: {error}", component.url);
@@ -810,6 +845,7 @@ async fn handle_workspace_edit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use i_slint_compiler::poll_ready;
     use std::collections::{HashMap, HashSet};
 
     fn count_file_contents(messages: &[LspToPreviewMessage]) -> HashMap<Url, usize> {
@@ -840,7 +876,7 @@ mod tests {
         let (to_previews, messages) = recording_previews();
         let mut watcher = FileWatcher::start(|_| {}, |_| {}).unwrap();
         let mut root = PathBuf::new();
-        let mut session = spin_on::spin_on(activate_project(
+        let mut session = poll_ready(activate_project(
             &mut watcher,
             &mut tokio::sync::mpsc::unbounded_channel().1,
             &mut root,
@@ -848,9 +884,9 @@ mod tests {
             &to_previews,
         ));
         let request = PreviewToLspMessage::RequestState { files: Vec::new(), settings: Vec::new() };
-        spin_on::spin_on(handle_preview_message(request, PRIMARY_PREVIEW_INDEX, &mut session));
+        poll_ready(handle_preview_message(request, PRIMARY_PREVIEW_INDEX, &mut session));
         for url in std::mem::take(&mut session.pending_recompile) {
-            spin_on::spin_on(session.reload_document(url)).unwrap();
+            poll_ready(session.reload_document(url)).unwrap();
         }
 
         let contents_counts = count_file_contents(&messages[PRIMARY_PREVIEW_INDEX].borrow());
@@ -870,13 +906,13 @@ mod tests {
         .unwrap();
         messages[PRIMARY_PREVIEW_INDEX].borrow_mut().clear();
         let main_url = Url::from_file_path(&main_path).unwrap();
-        spin_on::spin_on(session.trigger_file_watcher(
+        poll_ready(session.trigger_file_watcher(
             main_url.clone(),
             i_slint_live_preview::file_watcher::FileChangeKind::Changed,
         ))
         .unwrap();
         for url in std::mem::take(&mut session.pending_recompile) {
-            spin_on::spin_on(session.reload_document(url)).unwrap();
+            poll_ready(session.reload_document(url)).unwrap();
         }
         let late_import_url = Url::from_file_path(&late_import_path).unwrap();
         assert!(messages[PRIMARY_PREVIEW_INDEX].borrow().iter().any(|message| {
@@ -885,7 +921,7 @@ mod tests {
         }));
 
         messages[PRIMARY_PREVIEW_INDEX].borrow_mut().clear();
-        spin_on::spin_on(handle_preview_message(
+        poll_ready(handle_preview_message(
             PreviewToLspMessage::RequestState { files: Vec::new(), settings: Vec::new() },
             PRIMARY_PREVIEW_INDEX,
             &mut session,
@@ -909,14 +945,14 @@ mod tests {
         let (to_previews, messages) = recording_previews();
         let mut watcher = FileWatcher::start(|_| {}, |_| {}).unwrap();
         let mut root = PathBuf::new();
-        let mut session = spin_on::spin_on(activate_project(
+        let mut session = poll_ready(activate_project(
             &mut watcher,
             &mut tokio::sync::mpsc::unbounded_channel().1,
             &mut root,
             project,
             &to_previews,
         ));
-        spin_on::spin_on(handle_preview_message(
+        poll_ready(handle_preview_message(
             PreviewToLspMessage::RequestState { files: Vec::new(), settings: Vec::new() },
             PRIMARY_PREVIEW_INDEX,
             &mut session,
@@ -951,7 +987,7 @@ mod tests {
         let (to_previews, _) = recording_previews();
         let mut watcher = FileWatcher::start(|_| {}, |_| {}).unwrap();
         let mut root = PathBuf::new();
-        let session = spin_on::spin_on(activate_project(
+        let session = poll_ready(activate_project(
             &mut watcher,
             &mut tokio::sync::mpsc::unbounded_channel().1,
             &mut root,
@@ -1010,7 +1046,7 @@ mod tests {
             .unwrap();
             let url = Url::from_file_path(&path).unwrap();
             let (mut session, _) = session_with_recording_previews();
-            spin_on::spin_on(session.load_document_impl(original.into(), url.clone(), None));
+            poll_ready(session.load_document_impl(original.into(), url.clone(), None));
             session.show_preview(
                 PRIMARY_PREVIEW_INDEX,
                 PreviewComponent { url: url.clone(), component: Some("Main".into()) },
@@ -1027,7 +1063,7 @@ mod tests {
                     new_text: expected.clone(),
                 }],
             );
-            spin_on::spin_on(trigger_editor_file_watcher(
+            poll_ready(trigger_editor_file_watcher(
                 &mut session,
                 WatchEvent {
                     path: root.join(changed_file),
@@ -1042,7 +1078,7 @@ mod tests {
                     .and_then(|document| document.node.as_ref())
                     .is_none()
             );
-            spin_on::spin_on(handle_preview_message(
+            poll_ready(handle_preview_message(
                 PreviewToLspMessage::SendWorkspaceEdit { label: Some("Resize".into()), edit },
                 PRIMARY_PREVIEW_INDEX,
                 &mut session,
@@ -1067,16 +1103,16 @@ mod tests {
             let url = Url::from_file_path(&path).unwrap();
             let contents = r#"{"edition":"1.20","main":"main.slint"}"#;
             let (mut session, messages) = session_with_recording_previews();
-            spin_on::spin_on(session.reload_document(Url::from_file_path(main).unwrap())).unwrap();
+            poll_ready(session.reload_document(Url::from_file_path(main).unwrap())).unwrap();
             std::fs::write(&path, contents).unwrap();
             std::fs::remove_file(&path).unwrap();
-            spin_on::spin_on(trigger_editor_file_watcher(
+            poll_ready(trigger_editor_file_watcher(
                 &mut session,
                 WatchEvent { path: path.clone(), kind },
             ));
             clear_messages(&messages);
             std::fs::write(&path, contents).unwrap();
-            spin_on::spin_on(trigger_editor_file_watcher(&mut session, WatchEvent { path, kind }));
+            poll_ready(trigger_editor_file_watcher(&mut session, WatchEvent { path, kind }));
             assert!(messages[PRIMARY_PREVIEW_INDEX].borrow().iter().any(|message| {
                 matches!(message, LspToPreviewMessage::SetContents { url: received, contents: received_contents }
                     if received.url() == &url && received_contents == contents.as_bytes())
@@ -1094,7 +1130,7 @@ mod tests {
         let path = root.join("slint-project.json");
         let url = Url::from_file_path(&path).unwrap();
         let (mut session, messages) = session_with_recording_previews();
-        spin_on::spin_on(session.reload_document(Url::from_file_path(main).unwrap())).unwrap();
+        poll_ready(session.reload_document(Url::from_file_path(main).unwrap())).unwrap();
         let (sender, receiver) = std::sync::mpsc::channel();
         let mut watcher = FileWatcher::start(
             move |event| {
@@ -1127,7 +1163,7 @@ mod tests {
                     .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
                     .unwrap();
                 if event.path == path && event.kind == expected_kind {
-                    spin_on::spin_on(trigger_editor_file_watcher(&mut session, event));
+                    poll_ready(trigger_editor_file_watcher(&mut session, event));
                     break;
                 }
             }
@@ -1169,7 +1205,7 @@ mod tests {
                     new_text: width.to_string(),
                 }],
             );
-            assert!(spin_on::spin_on(handle_workspace_edit(&mut session, None, &edit)));
+            assert!(poll_ready(handle_workspace_edit(&mut session, None, &edit)));
             assert!(session.document_cache.get_document(&url).is_none());
             assert_eq!(
                 std::fs::read_to_string(&path).unwrap(),
@@ -1182,7 +1218,7 @@ mod tests {
             None,
             vec![lsp_types::TextEdit { range: lsp_types::Range::default(), new_text: "{}".into() }],
         );
-        assert!(!spin_on::spin_on(handle_workspace_edit(&mut session, None, &edit)));
+        assert!(!poll_ready(handle_workspace_edit(&mut session, None, &edit)));
         assert!(!path.exists());
     }
 
@@ -1196,7 +1232,7 @@ mod tests {
         let url = Url::from_file_path(&path).unwrap();
         let missing = Url::from_file_path(root.join("Missing.slint")).unwrap();
         let (mut session, _) = session_with_recording_previews();
-        spin_on::spin_on(session.load_document_impl(original.into(), url.clone(), None));
+        poll_ready(session.load_document_impl(original.into(), url.clone(), None));
         let edit = lsp_types::TextEdit {
             range: lsp_types::Range::new(
                 lsp_types::Position::new(0, 0),
@@ -1208,7 +1244,7 @@ mod tests {
             editor_preview::editing::create_text_document_edit(url, None, vec![edit.clone()]),
             editor_preview::editing::create_text_document_edit(missing, None, vec![edit]),
         ]);
-        assert!(!spin_on::spin_on(handle_workspace_edit(&mut session, Some("Resize"), &edit)));
+        assert!(!poll_ready(handle_workspace_edit(&mut session, Some("Resize"), &edit)));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
     }
 
@@ -1237,7 +1273,7 @@ mod tests {
         let old_project = tempfile::tempdir().unwrap();
         let old_path = old_project.path().join("old.slint");
         let old_url = Url::from_file_path(&old_path).unwrap();
-        spin_on::spin_on(session.load_document_impl(
+        poll_ready(session.load_document_impl(
             "export component Old {}".into(),
             old_url.clone(),
             None,
@@ -1260,7 +1296,7 @@ mod tests {
         let mut project_root = old_project.path().to_path_buf();
         let mut watcher = FileWatcher::start(|_| {}, |_| {}).unwrap();
         clear_messages(&messages);
-        spin_on::spin_on(switch_project(
+        poll_ready(switch_project(
             &mut session,
             &mut watcher,
             &mut tokio::sync::mpsc::unbounded_channel().1,
@@ -1344,7 +1380,7 @@ mod tests {
         let old_project = tempfile::tempdir().unwrap();
         let old_path = old_project.path().join("old.slint");
         let old_url = Url::from_file_path(&old_path).unwrap();
-        spin_on::spin_on(session.load_document_impl(
+        poll_ready(session.load_document_impl(
             "export component Old {}".into(),
             old_url.clone(),
             None,
@@ -1358,7 +1394,7 @@ mod tests {
         let missing_root = old_project.path().join("missing");
         let project = Project {
             root: missing_root.clone(),
-            selected_canvas_preset: 0,
+            selected_display_id: Default::default(),
             preview: PreviewComponent {
                 url: Url::from_file_path(missing_root.join("main.slint")).unwrap(),
                 component: Some("Missing".into()),
@@ -1368,7 +1404,7 @@ mod tests {
         clear_messages(&messages);
 
         let target = project.preview.clone();
-        spin_on::spin_on(switch_project(
+        poll_ready(switch_project(
             &mut session,
             &mut watcher,
             &mut tokio::sync::mpsc::unbounded_channel().1,
@@ -1400,7 +1436,7 @@ mod tests {
             component: Some("Secondary".into()),
         };
 
-        spin_on::spin_on(handle_preview_message(
+        poll_ready(handle_preview_message(
             PreviewToLspMessage::RequestState { files: Vec::new(), settings: Vec::new() },
             1,
             &mut session,
@@ -1416,7 +1452,7 @@ mod tests {
 
         clear_messages(&messages);
 
-        spin_on::spin_on(handle_preview_message(
+        poll_ready(handle_preview_message(
             PreviewToLspMessage::RequestPreview { component: component.clone() },
             1,
             &mut session,
@@ -1503,7 +1539,7 @@ mod tests {
         let path = project.path().join("main.slint");
         let url = Url::from_file_path(&path).unwrap();
         let source = "export component Main {\n    Text {}\n}";
-        spin_on::spin_on(session.load_document_impl(source.into(), url.clone(), None));
+        poll_ready(session.load_document_impl(source.into(), url.clone(), None));
         session.show_preview(
             PRIMARY_PREVIEW_INDEX,
             PreviewComponent { url: url.clone(), component: Some("Main".into()) },
@@ -1519,7 +1555,7 @@ mod tests {
             expected_offset.into(),
             session.document_cache.format,
         );
-        spin_on::spin_on(handle_preview_message(
+        poll_ready(handle_preview_message(
             PreviewToLspMessage::ShowDocument {
                 file: url.clone(),
                 selection: lsp_types::Range::new(position, position),
@@ -1536,7 +1572,7 @@ mod tests {
         }));
 
         clear_messages(&messages);
-        spin_on::spin_on(handle_preview_message(
+        poll_ready(handle_preview_message(
             PreviewToLspMessage::RequestState { files: Vec::new(), settings: Vec::new() },
             RUN_PREVIEW_INDEX,
             &mut session,
@@ -1559,7 +1595,7 @@ mod tests {
         for preview_index in [PRIMARY_PREVIEW_INDEX, RUN_PREVIEW_INDEX] {
             let (mut session, messages) = session_with_recording_previews();
 
-            spin_on::spin_on(handle_preview_message(
+            poll_ready(handle_preview_message(
                 PreviewToLspMessage::ClearHighlight,
                 preview_index,
                 &mut session,
@@ -1584,7 +1620,7 @@ mod tests {
         for preview_index in [PRIMARY_PREVIEW_INDEX, RUN_PREVIEW_INDEX] {
             let (mut session, messages) = session_with_recording_previews();
 
-            spin_on::spin_on(handle_preview_message(
+            poll_ready(handle_preview_message(
                 PreviewToLspMessage::HighlightInRunPreview { url: Some(url.clone()), offset: 42 },
                 preview_index,
                 &mut session,
@@ -1607,7 +1643,7 @@ mod tests {
     fn show_document_from_the_run_preview_is_ignored() {
         let (mut session, messages) = session_with_recording_previews();
 
-        spin_on::spin_on(handle_preview_message(
+        poll_ready(handle_preview_message(
             PreviewToLspMessage::ShowDocument {
                 file: editor_preview::test::test_file_name("run.slint").to_url().unwrap(),
                 selection: Default::default(),
@@ -1635,7 +1671,7 @@ mod tests {
         let main = project.path().join("main.slint");
         let main_source = r#"export component Main { Image { source: @image-url("logo.png"); } }"#;
         std::fs::write(&main, main_source).unwrap();
-        spin_on::spin_on(session.load_document_impl(
+        poll_ready(session.load_document_impl(
             main_source.into(),
             Url::from_file_path(&main).unwrap(),
             None,
@@ -1644,7 +1680,7 @@ mod tests {
         let [inside, unreferenced, outside] =
             [inside, unreferenced, outside].map(|path| Url::from_file_path(path).unwrap());
 
-        spin_on::spin_on(handle_preview_message(
+        poll_ready(handle_preview_message(
             PreviewToLspMessage::RequestState {
                 files: vec![inside.clone(), unreferenced.clone(), outside.clone()],
                 settings: Vec::new(),

@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { EditorCursors } from "../cursors/index.slint";
 import { Properties } from "../properties.slint";
 
 import { CanvasValueTooltip } from "canvas-value-tooltip.slint";
@@ -9,9 +10,30 @@ import { Snapping, SnapGuideLine, SnapGuide, SnapPreview } from "../snapping.sli
 import { Style } from "../style.slint";
 import { FillSession, ShadowSession } from "inspector/index.slint";
 import { Api, Hover, InlineTextEdit, SelectionRectangle } from "../api.slint";
-import { EditorAngles, EditorCursors } from "index.slint";
+import { EditorAngles } from "index.slint";
 import { BorderRadiusFrame } from "border-radius-frame.slint";
 import { MoveResizeFrame } from "move-resize-frame.slint";
+
+component CanvasOutline inherits Rectangle {
+    in property <SelectionRectangle> geometry;
+    x: geometry.x * CanvasView.zoom;
+    y: geometry.y * CanvasView.zoom;
+    width: geometry.width * CanvasView.zoom;
+    height: geometry.height * CanvasView.zoom;
+    accessible-role: AccessibleRole.region;
+    Rectangle {
+        x: -Style.selection-frame.hover-width;
+        y: -Style.selection-frame.hover-width;
+        width: parent.width + 2 * Style.selection-frame.hover-width;
+        height: parent.height + 2 * Style.selection-frame.hover-width;
+        border-width: Style.selection-frame.hover-width;
+        border-color: Style.selection-frame.accent;
+        border-top-left-radius: root.geometry.top-left-radius > 0px ? root.geometry.top-left-radius * CanvasView.zoom + self.border-width : 0px;
+        border-top-right-radius: root.geometry.top-right-radius > 0px ? root.geometry.top-right-radius * CanvasView.zoom + self.border-width : 0px;
+        border-bottom-left-radius: root.geometry.bottom-left-radius > 0px ? root.geometry.bottom-left-radius * CanvasView.zoom + self.border-width : 0px;
+        border-bottom-right-radius: root.geometry.bottom-right-radius > 0px ? root.geometry.bottom-right-radius * CanvasView.zoom + self.border-width : 0px;
+    }
+}
 
 component SelectedCanvasFrame inherits Rectangle {
     in property <SelectionRectangle> selection;
@@ -507,29 +529,13 @@ export component CanvasInteractionLayer inherits TouchArea {
         width: root.content-size.width;
         height: root.content-size.height;
 
-        for geometry in (root.text-editing ? [] : Hover.geometry): Rectangle {
-            x: geometry.x * CanvasView.zoom;
-            y: geometry.y * CanvasView.zoom;
-            width: geometry.width * CanvasView.zoom;
-            height: geometry.height * CanvasView.zoom;
+        for hovered in (root.text-editing ? [] : Hover.geometry): CanvasOutline {
+            geometry: hovered;
             transform-origin: { x: self.width / 2, y: self.height / 2 };
-            transform-rotation: geometry.angle;
+            transform-rotation: hovered.angle;
             visible: !root.hover-selection-active;
-            accessible-role: AccessibleRole.region;
             // HoverCanvasFrame labels canvas hover; tree hover uses only this passive outline.
             accessible-label: Hover.tree-source-uri != "" ? "Hovered " + Hover.tree-type-name : "";
-            Rectangle {
-                x: -Style.selection-frame.hover-width;
-                y: -Style.selection-frame.hover-width;
-                width: parent.width + 2 * Style.selection-frame.hover-width;
-                height: parent.height + 2 * Style.selection-frame.hover-width;
-                border-width: Style.selection-frame.hover-width;
-                border-color: Style.selection-frame.accent;
-                border-top-left-radius: geometry.top-left-radius > 0px ? geometry.top-left-radius * CanvasView.zoom + self.border-width : 0px;
-                border-top-right-radius: geometry.top-right-radius > 0px ? geometry.top-right-radius * CanvasView.zoom + self.border-width : 0px;
-                border-bottom-left-radius: geometry.bottom-left-radius > 0px ? geometry.bottom-left-radius * CanvasView.zoom + self.border-width : 0px;
-                border-bottom-right-radius: geometry.bottom-right-radius > 0px ? geometry.bottom-right-radius * CanvasView.zoom + self.border-width : 0px;
-            }
         }
 
         for guide in root.active-guides: SnapGuideLine {
@@ -605,12 +611,19 @@ export component CanvasInteractionLayer inherits TouchArea {
         }
 
         if root.text-editing: FocusScope {
-            x: root.text-edit-position.x * CanvasView.zoom;
-            y: root.text-edit-position.y * CanvasView.zoom;
-            width: InlineTextEdit.grow-width
-                ? max(root.text-edit-size.width * CanvasView.zoom, input.preferred-width + input.text-cursor-width)
-                : root.text-edit-size.width * CanvasView.zoom;
-            height: root.text-edit-size.height * CanvasView.zoom;
+            private property <length> element-width: root.text-edit-size.width * CanvasView.zoom;
+            private property <length> element-height: root.text-edit-size.height * CanvasView.zoom;
+            pure function sizes-to-content(property-name: string) -> bool {
+                return Api.selection.is-resizable && Properties.source-property-value-data(property-name, {}).code == "";
+            }
+            width: max(element-width, input.preferred-width + input.text-cursor-width);
+            height: max(element-height, input.preferred-height);
+            x: root.text-edit-position.x * CanvasView.zoom + (element-width - self.width) * (
+                self.sizes-to-content("width") ? 0 : input.horizontal-alignment == center ? 0.5 :
+                input.horizontal-alignment == right || input.horizontal-alignment == end ? 1 : 0);
+            y: root.text-edit-position.y * CanvasView.zoom + (element-height - self.height) * (
+                self.sizes-to-content("height") ? 0 : input.vertical-alignment == center ? 0.5 :
+                input.vertical-alignment == bottom ? 1 : 0);
             init => {
                 input.focus();
                 if input.has-focus {
@@ -622,16 +635,26 @@ export component CanvasInteractionLayer inherits TouchArea {
             }
 
             capture-key-pressed(event) => {
-                if event.text == Key.Escape {
+                if event.text == Key.Escape || (event.text == Key.Return && !event.modifiers.shift) {
                     root.commit-text-edit();
                     return accept;
                 }
                 reject
             }
 
+            CanvasOutline {
+                geometry: root.primary-selection;
+                x: root.text-edit-position.x * CanvasView.zoom - parent.x;
+                y: root.text-edit-position.y * CanvasView.zoom - parent.y;
+                width: parent.sizes-to-content("width") ? input.preferred-width : parent.element-width;
+                height: parent.sizes-to-content("height") ? input.preferred-height : parent.element-height;
+                accessible-label: @tr("Edited Text bounds");
+            }
+
             input := TextInput {
                 width: parent.width;
                 height: parent.height;
+                single-line: false;
                 text <=> root.text-edit-value;
                 color: root.text-edit-color;
                 selection-background-color: Style.field.appearance.selection;
@@ -665,7 +688,6 @@ export component CanvasInteractionLayer inherits TouchArea {
                 }
                 accessible-label: @tr("Inline text editor");
 
-                accepted => { root.commit-text-edit(); }
                 changed has-focus => {
                     if self.has-focus {
                         root.text-edit-had-focus = true;

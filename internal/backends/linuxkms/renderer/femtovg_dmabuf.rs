@@ -14,7 +14,7 @@ use i_slint_core::graphics::RequestedGraphicsAPI;
 use i_slint_core::platform::PlatformError;
 use i_slint_core::renderer::DrawOutcome;
 use i_slint_renderer_femtovg::{FemtoVGWGPURenderer, FemtoVGWGPURendererExt};
-use wgpu_30 as wgpu;
+use wgpu_31 as wgpu;
 
 use super::dmabuf::{init_wgpu, wait_for_gpu};
 use crate::display::RenderingRotation;
@@ -75,7 +75,7 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for FemtoVGDmabufRendere
 
         let drawn = self
             .barriers
-            .acquire(index, texture)
+            .acquire(index, texture, false)
             .and_then(|()| {
                 self.renderer.render_to_texture_transformed(
                     texture,

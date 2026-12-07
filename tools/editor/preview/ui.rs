@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::{collections::HashMap, iter::once, rc::Rc};
 
+use i_slint_compiler::object_tree::ElementLocation;
 use i_slint_compiler::parser::TextRange;
 use i_slint_compiler::source_path::SourcePath;
 use i_slint_compiler::{expression_types, langtype};
@@ -86,8 +87,8 @@ pub fn create_ui() -> Result<EditorUi, PlatformError> {
             .borrow_mut()
             .entry(angle)
             .or_insert_with(|| {
-                let svg = include_str!("../ui/assets/cursors/rotate.svg")
-                    .replace("{angle}", &angle.to_string());
+                let svg =
+                    include_str!("../ui/cursors/rotate.svg").replace("{angle}", &angle.to_string());
                 let image = slint::Image::load_from_svg_data(svg.as_bytes())
                     .expect("valid rotation cursor SVG");
                 // Match the fixed-pixel canvas pointer; native SVG cursors scale with the display.
@@ -102,8 +103,8 @@ pub fn create_ui() -> Result<EditorUi, PlatformError> {
             .borrow_mut()
             .entry(angle)
             .or_insert_with(|| {
-                let svg = include_str!("../ui/assets/cursors/resize.svg")
-                    .replace("{angle}", &angle.to_string());
+                let svg =
+                    include_str!("../ui/cursors/resize.svg").replace("{angle}", &angle.to_string());
                 let image = slint::Image::load_from_svg_data(svg.as_bytes())
                     .expect("valid resize cursor SVG");
                 slint::Image::from_rgba8(image.to_rgba8().expect("resize cursor pixels"))
@@ -111,10 +112,9 @@ pub fn create_ui() -> Result<EditorUi, PlatformError> {
             .clone()
     });
     let scrub_horizontal_cursor = {
-        let image = slint::Image::load_from_svg_data(include_bytes!(
-            "../ui/assets/cursors/scrub-horizontal.svg"
-        ))
-        .expect("valid horizontal scrub cursor SVG");
+        let image =
+            slint::Image::load_from_svg_data(include_bytes!("../ui/cursors/scrub-horizontal.svg"))
+                .expect("valid horizontal scrub cursor SVG");
         slint::Image::from_rgba8(image.to_rgba8().expect("horizontal scrub cursor pixels"))
     };
     ui.global::<EditorCursors>().on_scrub_horizontal_image(move || scrub_horizontal_cursor.clone());
@@ -193,8 +193,10 @@ pub fn initialize_editor(
     });
     api.on_select_element(|path, offset, x, y| {
         super::element_selection::select_element_at_source_code_position(
-            SourcePath::new(path.as_str()),
-            preview::TextSize::from(offset as u32),
+            ElementLocation {
+                path: SourcePath::new(path.as_str()),
+                offset: preview::TextSize::from(offset as u32),
+            },
             Some(i_slint_core::lengths::LogicalPoint::new(x, y)),
             SelectionNotification::Now,
         );
@@ -276,6 +278,8 @@ pub fn initialize_editor(
     properties_api.on_set_code_bindings(|url, version, offset, bindings| {
         super::set_code_bindings(url, version, offset, bindings.iter())
     });
+    api.on_normalize_element_id(super::normalize_element_id);
+    api.on_normalized_element_id_cursor(super::normalized_element_id_cursor);
     api.on_set_element_id(super::set_element_id);
     properties_api.on_string_is_single_line(|value| !value.contains('\n') && !value.contains('\r'));
     properties_api.on_property_declaration_ranges(super::property_declaration_ranges);
@@ -468,8 +472,6 @@ fn is_equal_element(c: &ElementInformation, n: &ElementInformation) -> bool {
         && c.source_uri == n.source_uri
         && c.offset == n.offset
 }
-
-pub type PropertyGroupModel = ModelRc<PropertyGroup>;
 
 fn update_grouped_properties(
     cvg: &VecModel<PropertyInformation>,
@@ -1490,17 +1492,19 @@ fn set_json_preview_data(
     }
 }
 
-fn update_properties(
-    current_model: PropertyGroupModel,
-    next_model: PropertyGroupModel,
-) -> PropertyGroupModel {
-    if current_model.row_count() != next_model.row_count() {
-        return next_model;
+fn try_update_properties(
+    current_model: &search_model::SearchModel<PropertyGroup>,
+    next_model: &search_model::SearchModel<PropertyGroup>,
+) -> bool {
+    let current_groups = || i_slint_core::model::ModelIterator::new(current_model.source_model());
+    if current_groups()
+        .map(|group| group.group_name)
+        .ne(next_model.iter().map(|group| group.group_name))
+    {
+        return false;
     }
 
-    for (c, n) in std::iter::zip(current_model.iter(), next_model.iter()) {
-        debug_assert_eq!(c.group_name, n.group_name);
-
+    for (c, n) in current_groups().zip(next_model.iter()) {
         fn extract_inner_model(m: &PropertyGroup) -> &VecModel<PropertyInformation> {
             m.properties
                 .as_any()
@@ -1518,7 +1522,7 @@ fn update_properties(
         update_grouped_properties(cvg, nvg);
     }
 
-    current_model
+    true
 }
 
 pub fn ui_set_properties(
@@ -1539,13 +1543,12 @@ pub fn ui_set_properties(
 
     let current_model = properties_api.get_properties();
 
-    let element = api.get_current_element();
-    if !is_equal_element(&element, &next_element) {
-        let old_search_text = current_model
-            .as_any()
-            .downcast_ref::<search_model::SearchModel<PropertyGroup>>()
-            .map(|x| x.search_text())
-            .filter(|x| !x.is_empty());
+    let current_model =
+        current_model.as_any().downcast_ref::<search_model::SearchModel<PropertyGroup>>();
+    if !is_equal_element(&api.get_current_element(), &next_element)
+        || !current_model.is_some_and(|model| try_update_properties(model, &next_model))
+    {
+        let old_search_text = current_model.map(|x| x.search_text()).filter(|x| !x.is_empty());
         if let Some(search_text) = old_search_text {
             next_model.set_search_text(search_text.clone());
         }
@@ -1554,8 +1557,6 @@ pub fn ui_set_properties(
         properties_api.on_properties_search(move |search_text| {
             next_model.set_search_text(search_text);
         });
-    } else {
-        update_properties(current_model, next_model.into());
     }
     api.set_current_element(next_element);
 
@@ -1653,6 +1654,7 @@ mod tests {
         let editor = super::create_ui().unwrap();
         let api = editor.global::<super::Api>();
         let properties_api = editor.global::<super::Properties>();
+        properties_api.on_has_property(|name| name == "opacity");
         editor
             .global::<super::Diagnostics>()
             .set_preview_availability(super::PreviewAvailability::Current);
@@ -2436,6 +2438,40 @@ mod tests {
             assert_eq!(
                 i_slint_backend_testing::ElementHandle::find_by_accessible_label(
                     &editor, "Enabled"
+                )
+                .next()
+                .is_some(),
+                expected,
+                "{type_name}"
+            );
+        }
+    }
+
+    #[test]
+    fn checkable_row_follows_selected_element_type() {
+        i_slint_backend_testing::init_no_event_loop();
+        let editor = super::EditorUi::new().unwrap();
+        let api = editor.global::<super::Api>();
+        let properties_api = editor.global::<super::Properties>();
+        editor
+            .global::<super::Diagnostics>()
+            .set_preview_availability(super::PreviewAvailability::Current);
+        let mut selection = api.get_selection();
+        selection.highlight_index = 0;
+        api.set_selection(selection);
+        connect_has_property(&properties_api);
+        editor.show().unwrap();
+        editor.window().set_size(slint::LogicalSize::new(1360., 860.));
+        for (type_name, expected) in [("MenuItem", true), ("CheckBox", false)] {
+            let mut element = api.get_current_element();
+            element.type_name = type_name.into();
+            api.set_current_element(element);
+            set_test_properties(&properties_api, &["enabled", "checkable"]);
+            slint::platform::update_timers_and_animations();
+            assert_eq!(
+                i_slint_backend_testing::ElementHandle::find_by_accessible_label(
+                    &editor,
+                    "Checkable"
                 )
                 .next()
                 .is_some(),
@@ -3362,7 +3398,7 @@ mod tests {
         editor.window().set_size(slint::LogicalSize::new(1360., 860.));
         for (type_name, expected) in [
             ("ComboBox", true),
-            ("RadioGroup", true),
+            ("RadioGroup", false),
             ("TabWidget", true),
             ("Slider", false),
             ("Rectangle", false),
@@ -3424,7 +3460,9 @@ mod tests {
         slint::platform::update_timers_and_animations();
         editor.invoke_focus_editor();
         inline.set_active(true);
-        i_slint_core::properties::ChangeTracker::run_change_handlers();
+        i_slint_core::window::WindowInner::from_pub(editor.window())
+            .context()
+            .run_change_handlers();
         let input = find_element(&editor, "Inline text editor");
         assert_eq!(input.accessible_value().unwrap(), "Text");
         for character in "Undo me".chars() {
@@ -3703,7 +3741,7 @@ mod tests {
         });
         editor.show().unwrap();
         editor.window().set_size(slint::LogicalSize::new(1360., 1200.));
-        for (type_name, alignment, line_alignment) in [
+        for (type_name, alignment, flexbox) in [
             ("HorizontalLayout", true, false),
             ("VerticalLayout", true, false),
             ("FlexboxLayout", true, true),
@@ -3714,9 +3752,11 @@ mod tests {
             element.type_name = type_name.into();
             api.set_current_element(element);
             slint::platform::update_timers_and_animations();
-            for (label, expected) in
-                [("Layout Alignment", alignment), ("Cross Axis Line Alignment", line_alignment)]
-            {
+            for (label, expected) in [
+                ("Flex Direction", flexbox),
+                ("Layout Alignment", alignment),
+                ("Cross Axis Line Alignment", flexbox),
+            ] {
                 assert_eq!(
                     i_slint_backend_testing::ElementHandle::find_by_accessible_label(
                         &editor, label
@@ -3846,6 +3886,46 @@ mod tests {
         editor.window().dispatch_event(WindowEvent::KeyReleased { text: "z".into() });
         editor.window().dispatch_event(WindowEvent::KeyReleased { text: Key::Control.into() });
         assert_eq!(undo_count.get(), 1);
+    }
+
+    #[test]
+    fn fill_kind_switch_keeps_the_color_space() {
+        i_slint_backend_testing::init_no_event_loop();
+        let editor = super::EditorUi::new().unwrap();
+        super::brushes::setup(&editor.global::<super::Properties>());
+        let pending = connect_fill_editor(
+            &editor,
+            super::FillData {
+                kind: super::BrushKind::Linear,
+                color_space: "oklch".into(),
+                stops: std::rc::Rc::new(VecModel::from(vec![
+                    super::GradientStop {
+                        position: 0.,
+                        color: slint::Color::from_rgb_u8(255, 0, 0),
+                    },
+                    super::GradientStop {
+                        position: 1.,
+                        color: slint::Color::from_rgb_u8(0, 0, 255),
+                    },
+                ]))
+                .into(),
+                ..Default::default()
+            },
+        );
+        let session = editor.global::<super::FillSession>();
+        session.invoke_begin(super::FillSessionRequest {
+            target: super::FillSessionTarget {
+                property_name: "background".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        for kind in [super::BrushKind::Radial, super::BrushKind::Conic, super::BrushKind::Linear] {
+            assert!(session.invoke_select_kind(kind));
+            let fill = pending.as_ref().get().unwrap();
+            assert_eq!(fill.kind, kind);
+            assert_eq!(fill.color_space, "oklch", "{kind:?}");
+        }
     }
 
     #[test]

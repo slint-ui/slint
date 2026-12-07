@@ -21,7 +21,9 @@ from ui_driver import (
     press_keys,
     press_shortcut,
     query,
+    screenshot,
     select_outline_row,
+    wait_until,
 )
 
 
@@ -180,15 +182,21 @@ def test_file_tree_limits_rename_error_to_edited_row(
         window = first_window(editor)
         file_row(window, source).invoke_accessible_default_action()
         press_key(window, keys.Return if sys.platform == "darwin" else keys.F2)
-        element(
+        input = element(
             window, "Rename Main.slint", role=slint_testing.AccessibleRole.TextInput
         )
+        input_y = input.absolute_position.y
+        row_height = file_row(window, source).size.height
 
         press_key(window, keys.Backspace)
         press_keys(window, "Sibling")
         press_key(window, keys.Return)
 
         expect(query(window, "A file with that name already exists")).to_be_visible()
+        message = element(window, "A file with that name already exists")
+        assert input.absolute_position.y == input_y
+        assert file_row(window, source).size.height > row_height
+        assert message.absolute_position.y >= input_y + input.size.height
 
 
 def test_file_tree_opens_sibling_component(
@@ -207,6 +215,50 @@ def test_file_tree_opens_sibling_component(
         element(window, "sibling-rectangle", role=slint_testing.AccessibleRole.ListItem)
         assert not elements(window, "root-text")
         snapshot.assert_unchanged()
+
+
+def test_file_tree_highlights_only_new_slint_file(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source = fixture_project / "Main.slint"
+    sibling = fixture_project / "Sibling.slint"
+    existing = set(fixture_project.glob("*.slint"))
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, source.read_bytes())
+        window = first_window(editor)
+        file_row(window, source).single_click(slint_testing.PointerEventButton.Left)
+        element(
+            window, "New Slint file", role=slint_testing.AccessibleRole.Button
+        ).single_click(slint_testing.PointerEventButton.Left)
+        created = wait_until(lambda: set(fixture_project.glob("*.slint")) - existing)
+        assert len(created) == 1
+        (created,) = created
+        expect.poll(
+            lambda: file_row(window, created).accessible_item_selected
+        ).to_equal(True)
+
+        def row_background(path: Path) -> tuple[int, ...]:
+            row = file_row(window, path)
+            window.dispatch_event(
+                slint_testing.PointerMoveEvent(slint_testing.LogicalPosition(x=1, y=1))
+            )
+            image = screenshot(window)
+            scale = image.width / window.root_element.size.width
+            pixel = image.getpixel(
+                (
+                    round((row.absolute_position.x + row.size.width - 10) * scale),
+                    round((row.absolute_position.y + row.size.height / 2) * scale),
+                )
+            )
+            assert isinstance(pixel, tuple)
+            return pixel
+
+        selected = row_background(created)
+        assert selected != row_background(sibling)
+        assert row_background(source) != selected
+        assert not file_row(window, source).accessible_item_selected
 
 
 def test_file_tree_switches_image_and_component_surfaces(

@@ -2,15 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { Style, Metrics, InspectorStyle } from "../../../style.slint";
-import { InspectorComboBox, InspectorEnumOptions, InspectorSection } from "../index.slint";
+import {
+    InspectorComboBox,
+    InspectorEnumOptions,
+    InspectorNumericPropertyRow,
+    InspectorSection,
+} from "../index.slint";
 import { InspectorContext } from "context.slint";
 
 export component InspectorTextWrapSection inherits InspectorSection {
     in property <InspectorStyle> style: Style.inspector-layout;
 
-    title: @tr("Text Wrap");
+    title: InspectorContext.is-text-selection() ? @tr("Text Wrap") : @tr("Lines");
 
-    VerticalLayout {
+    if InspectorContext.is-text-selection(): VerticalLayout {
         padding-left: root.style.padding;
         spacing: Metrics.space-compact;
 
@@ -25,5 +30,12 @@ export component InspectorTextWrapSection inherits InspectorSection {
                 return text != "" && InspectorContext.commit-enum("wrap", text);
             }
         }
+    }
+
+    InspectorNumericPropertyRow {
+        label: @tr("Max Lines");
+        accessible-name: @tr("Max lines");
+        property-name: "max-lines";
+        force-integer: true;
     }
 }

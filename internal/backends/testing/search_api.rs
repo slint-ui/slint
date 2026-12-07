@@ -5,10 +5,19 @@ use core::ops::ControlFlow;
 use i_slint_core::SharedString;
 use i_slint_core::accessibility::{AccessibilityAction, AccessibleStringProperty};
 use i_slint_core::api::{ComponentHandle, LogicalPosition};
+#[cfg(feature = "system-testing")]
+use i_slint_core::item_rendering::clip_content_box;
 use i_slint_core::item_tree::{ItemTreeRc, ItemWeak, ParentItemTraversalMode};
+#[cfg(feature = "system-testing")]
+use i_slint_core::items::Clip;
 use i_slint_core::items::{ItemRc, Opacity, PointerEventButton};
+use i_slint_core::lengths::LogicalPoint;
+#[cfg(feature = "system-testing")]
+use i_slint_core::lengths::{LogicalBorderRadius, LogicalRect};
 use i_slint_core::platform::WindowEvent;
-use i_slint_core::window::WindowInner;
+#[cfg(feature = "system-testing")]
+use i_slint_core::window::WindowAdapter;
+use i_slint_core::window::{PopupWindowLocation, WindowInner};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -418,6 +427,206 @@ impl ElementHandle {
         })
     }
 
+    /// Visits the elements one level below this one, including clipped-away ones,
+    /// until the visitor returns [`ControlFlow::Break`].
+    /// The elements of popups it shows come first, then those of its child items.
+    #[cfg(feature = "system-testing")]
+    pub(crate) fn visit_children<R>(
+        &self,
+        mut visitor: impl FnMut(ElementHandle) -> ControlFlow<R>,
+    ) -> Option<R> {
+        if !self.has_debug_info() {
+            return None;
+        }
+        let item = self.item.upgrade()?;
+        match Self::visit_child_items(&item, &self.active_popups(), &mut visitor) {
+            ControlFlow::Break(result) => Some(result),
+            ControlFlow::Continue(()) => None,
+        }
+    }
+
+    /// Visits the first element of each popup and child item of `item`,
+    /// looking through items without element info.
+    #[cfg(feature = "system-testing")]
+    fn visit_child_items<R>(
+        item: &ItemRc,
+        active_popups: &[(ItemRc, ItemTreeRc)],
+        visitor: &mut dyn FnMut(ElementHandle) -> ControlFlow<R>,
+    ) -> ControlFlow<R> {
+        let mut visit_item = |item: &ItemRc| {
+            if !item.has_element_info() {
+                Self::visit_child_items(item, active_popups, visitor)
+            } else {
+                visitor(ElementHandle { item: item.downgrade(), element_index: 0 })
+            }
+        };
+        for (popup_parent, popup) in active_popups {
+            if popup_parent == item {
+                visit_item(&ItemRc::new_root(popup.clone()))?;
+            }
+        }
+        let mut child = item.first_child();
+        while let Some(item) = child {
+            visit_item(&item)?;
+            child = item.next_sibling();
+        }
+        ControlFlow::Continue(())
+    }
+
+    /// Returns the element that [`Self::visit_children`] lists this element under,
+    /// or None for a window's root element, or once the element is gone.
+    #[cfg(feature = "system-testing")]
+    pub(crate) fn parent_element(&self) -> Option<ElementHandle> {
+        let active_popups = self.active_popups();
+        let parent_item = |item: &ItemRc| {
+            active_popups
+                .iter()
+                .find(|(_, popup)| item.is_root_item_of(popup))
+                .map(|(popup_parent, _)| popup_parent.clone())
+                .or_else(|| item.parent_item(ParentItemTraversalMode::StopAtPopups))
+        };
+        let mut parent = parent_item(&self.item.upgrade()?)?;
+        while !parent.has_element_info() {
+            // A window's root item is its root element, even without element info.
+            let Some(grandparent) = parent_item(&parent) else { break };
+            parent = grandparent;
+        }
+        Some(ElementHandle { item: parent.downgrade(), element_index: 0 })
+    }
+
+    /// Returns the elements under `position` in the window of `window_adapter`, topmost first.
+    #[cfg(feature = "system-testing")]
+    pub(crate) fn elements_at_position(
+        window_adapter: &Rc<dyn WindowAdapter>,
+        position: LogicalPosition,
+    ) -> Vec<ElementHandle> {
+        let window = WindowInner::from_pub(window_adapter.window());
+        let position = i_slint_core::lengths::logical_point_from_api(position);
+        let supports_transformations = window_adapter.renderer().supports_transformations();
+        let popups: Vec<_> = listed_popups(window)
+            .into_iter()
+            .filter_map(|(_, popup, location)| Some((popup, location?)))
+            .collect();
+        let mut elements = Vec::new();
+        for (popup, location) in popups.iter().rev() {
+            Self::collect_elements_at(
+                &ItemRc::new_root(popup.clone()),
+                position - location.to_vector(),
+                supports_transformations,
+                &mut elements,
+            );
+        }
+        if let Some(component) = window.try_component() {
+            Self::collect_elements_at(
+                &ItemRc::new_root(component),
+                position,
+                supports_transformations,
+                &mut elements,
+            );
+        }
+        elements
+    }
+
+    /// Pushes the elements under `position` in `item` and its descendants, topmost first,
+    /// with `position` in the coordinates of `item`'s parent.
+    #[cfg(feature = "system-testing")]
+    fn collect_elements_at(
+        item: &ItemRc,
+        position: LogicalPoint,
+        supports_transformations: bool,
+        elements: &mut Vec<ElementHandle>,
+    ) {
+        if item.downcast::<Opacity>().is_some_and(|opacity| opacity.as_pin_ref().opacity() <= 0.) {
+            return;
+        }
+        let geometry = item.geometry();
+        let contains = geometry.contains(position);
+        let reaches_children = match item.downcast::<Clip>() {
+            Some(clip) if clip.as_pin_ref().clip() => {
+                let clip = clip.as_pin_ref();
+                let (rect, radius) = clip_content_box(
+                    geometry.size,
+                    clip.logical_border_radius(),
+                    clip.border_width(),
+                );
+                rounded_rect_contains(rect, radius, position - geometry.origin.to_vector())
+            }
+            _ => contains || !item.borrow().as_ref().clips_children(),
+        };
+        if reaches_children
+            && let Some(children_position) =
+                item.map_to_children(position, supports_transformations)
+        {
+            let mut child = item.last_child();
+            while let Some(current) = child {
+                Self::collect_elements_at(
+                    &current,
+                    children_position,
+                    supports_transformations,
+                    elements,
+                );
+                child = current.previous_sibling();
+            }
+        }
+        if contains && item.has_element_info() {
+            elements.push(ElementHandle { item: item.downgrade(), element_index: 0 });
+        }
+    }
+
+    /// Returns the axis-aligned bounds of the element's rectangle in window coordinates,
+    /// including the location of an enclosing popup that's rendered inside the window.
+    /// Returns an empty rectangle if the element is not valid.
+    #[cfg(feature = "system-testing")]
+    pub(crate) fn absolute_bounds(&self) -> LogicalRect {
+        let Some(item) = self.item.upgrade() else {
+            return LogicalRect::default();
+        };
+        let geometry = item.geometry();
+        let corners = [
+            geometry.min(),
+            geometry.max(),
+            LogicalPoint::new(geometry.min_x(), geometry.max_y()),
+            LogicalPoint::new(geometry.max_x(), geometry.min_y()),
+        ];
+        LogicalRect::from_points(corners.map(|corner| item.map_to_native_window(corner)))
+    }
+
+    /// Instantiates the repeaters and conditionals of the item tree that holds this element,
+    /// so that [`Self::visit_children`] sees the current instances.
+    /// Unlike `WindowInner::ensure_tree_instantiated`, it runs no change handlers,
+    /// so a binding can call it, and then depends on the models.
+    #[cfg(feature = "system-testing")]
+    pub(crate) fn instantiate_item_tree(&self) {
+        if let Some(item) = self.item.upgrade() {
+            i_slint_core::item_tree::ensure_item_tree_instantiated(item.item_tree());
+        }
+    }
+
+    /// Makes the calling binding depend on the repeaters, conditionals and popups that hold
+    /// this element, and instantiates them, so that the binding re-evaluates and
+    /// [`Self::is_valid()`] turns false when they destroy the element.
+    #[cfg(feature = "system-testing")]
+    pub(crate) fn track_existence(&self) {
+        let Some(mut holder) = self.item.upgrade().and_then(|item| {
+            if let Some(window_adapter) = item.window_adapter() {
+                WindowInner::from_pub(window_adapter.window()).popups_generation();
+            }
+            ItemRc::new_root(item.item_tree().clone())
+                .parent_item(ParentItemTraversalMode::FindAllParents)
+        }) else {
+            return;
+        };
+        loop {
+            i_slint_core::item_tree::ensure_item_tree_instantiated(holder.item_tree());
+            let Some(parent) = ItemRc::new_root(holder.item_tree().clone())
+                .parent_item(ParentItemTraversalMode::FindAllParents)
+            else {
+                return;
+            };
+            holder = parent;
+        }
+    }
+
     /// Returns whether both handles refer to the same element of the same item.
     #[cfg(any(feature = "system-testing", feature = "mcp"))]
     pub(crate) fn is_same_element(&self, other: &ElementHandle) -> bool {
@@ -430,6 +639,11 @@ impl ElementHandle {
     #[cfg(any(feature = "system-testing", feature = "mcp"))]
     pub(crate) fn identity_hint(&self) -> Option<(u32, usize)> {
         self.item.upgrade().map(|item| (item.index(), self.element_index))
+    }
+
+    #[cfg(feature = "system-testing")]
+    pub(crate) fn item(&self) -> Option<ItemRc> {
+        self.item.upgrade()
     }
 
     /// Returns whether the compiler emitted the debug info that type names, ids and
@@ -1184,17 +1398,56 @@ impl ElementHandle {
             .upgrade()
             .and_then(|item| item.window_adapter())
             .map(|window_adapter| {
-                let window = WindowInner::from_pub(window_adapter.window());
-                window
-                    .active_popups()
-                    .iter()
-                    .filter_map(|popup| {
-                        Some((popup.parent_item.upgrade()?, popup.component.clone()))
-                    })
+                listed_popups(WindowInner::from_pub(window_adapter.window()))
+                    .into_iter()
+                    .map(|(popup_parent, popup, _)| (popup_parent, popup))
                     .collect()
             })
             .unwrap_or_default()
     }
+}
+
+/// Returns the popups of `window` that the element tree lists, with the item that shows each one.
+/// The location is `None` for a popup in its own native window.
+fn listed_popups(window: &WindowInner) -> Vec<(ItemRc, ItemTreeRc, Option<LogicalPoint>)> {
+    window.popups_generation();
+    window
+        .active_popups()
+        .iter()
+        .filter_map(|popup| {
+            let location = match popup.location {
+                PopupWindowLocation::ChildWindow(location) => Some(location),
+                PopupWindowLocation::TopLevel(_) => None,
+            };
+            Some((popup.parent_item.upgrade()?, popup.component.clone(), location))
+        })
+        .collect()
+}
+
+/// Returns whether `rect`, with its corners rounded by `radius`, contains `point`.
+#[cfg(feature = "system-testing")]
+fn rounded_rect_contains(
+    rect: LogicalRect,
+    radius: LogicalBorderRadius,
+    point: LogicalPoint,
+) -> bool {
+    if !rect.contains(point) {
+        return false;
+    }
+    let (min, max) = (rect.min().cast::<f32>(), rect.max().cast::<f32>());
+    let radius = radius.cast::<f32>();
+    let point = point.cast::<f32>();
+    [
+        (radius.top_left, min.x + radius.top_left, min.y + radius.top_left, -1., -1.),
+        (radius.top_right, max.x - radius.top_right, min.y + radius.top_right, 1., -1.),
+        (radius.bottom_right, max.x - radius.bottom_right, max.y - radius.bottom_right, 1., 1.),
+        (radius.bottom_left, min.x + radius.bottom_left, max.y - radius.bottom_left, -1., 1.),
+    ]
+    .into_iter()
+    .all(|(r, center_x, center_y, dir_x, dir_y)| {
+        let (dx, dy) = (point.x - center_x, point.y - center_y);
+        dx * dir_x <= 0. || dy * dir_y <= 0. || dx.hypot(dy) <= r
+    })
 }
 
 async fn wait_for(duration: std::time::Duration) {

@@ -92,19 +92,18 @@ raw-window-handle-06 = ["i-slint-core/raw-window-handle-06", "i-slint-backend-wi
 system-testing = ["renderer-software", "i-slint-backend-testing/system-testing"]
 mcp = ["renderer-software", "i-slint-backend-testing/mcp"]
 
-unstable-wgpu-29 = [
-  "i-slint-core/unstable-wgpu-29",
-  "i-slint-renderer-skia?/unstable-wgpu-29",
-  "i-slint-backend-winit?/unstable-wgpu-29",
-  "i-slint-backend-linuxkms?/unstable-wgpu-29",
-]
-
 unstable-wgpu-30 = [
   "i-slint-core/unstable-wgpu-30",
   "i-slint-renderer-skia?/unstable-wgpu-30",
-  "i-slint-renderer-femtovg?/unstable-wgpu-30",
   "i-slint-backend-winit?/unstable-wgpu-30",
   "i-slint-backend-linuxkms?/unstable-wgpu-30",
+]
+unstable-wgpu-31 = [
+  "i-slint-core/unstable-wgpu-31",
+  "i-slint-renderer-skia?/unstable-wgpu-31",
+  "i-slint-renderer-femtovg?/unstable-wgpu-31",
+  "i-slint-backend-winit?/unstable-wgpu-31",
+  "i-slint-backend-linuxkms?/unstable-wgpu-31",
 ]
 
 unstable-winit-030 = ["i-slint-backend-winit"]
@@ -120,10 +119,10 @@ i-slint-core = { workspace = true }
 i-slint-backend-testing = { workspace = true, optional = true }
 i-slint-core-macros = { workspace = true }
 i-slint-renderer-skia = { workspace = true, optional = true }
+i-slint-renderer-femtovg = { workspace = true, optional = true }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 i-slint-backend-winit = { workspace = true, features = ["default", "muda"], optional = true }
-i-slint-renderer-femtovg = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 i-slint-backend-android-activity = { workspace = true, optional = true }

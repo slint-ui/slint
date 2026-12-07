@@ -11,8 +11,15 @@ use super::{Fixed, PhysicalLength, PhysicalRect};
 use crate::scene::{
     GradientFactor, GradientPosition, LinearGradientPosition, PremultipliedGradientStop,
 };
+#[cfg(any(test, feature = "image-pixel-format-rgb565"))]
+use crate::target_pixel::Rgb565Pixel;
+use crate::target_pixel::{PremultipliedRgbaColor, RGBA_CHUNK, RgbaTexel, TargetPixel};
+#[cfg(test)]
+use crate::target_pixel::{Rgb565BigEndianPixel, dither_rgb565};
 use derive_more::{Add, Mul, Sub};
-use i_slint_core::graphics::{Rgb8Pixel, TexturePixelFormat};
+#[cfg(test)]
+use i_slint_core::graphics::Rgb8Pixel;
+use i_slint_core::graphics::{Rgba8Pixel, TexturePixelFormat};
 use i_slint_core::lengths::{PointLengths, SizeLengths};
 use i_slint_core::{Color, InternalToken};
 #[allow(unused_imports)]
@@ -23,16 +30,16 @@ use num_traits::Float;
 pub(super) fn draw_texture_line(
     span: &PhysicalRect,
     line: PhysicalLength,
-    texture: &super::SceneTexture,
+    texture: &super::Texture,
     line_buffer: &mut [impl TargetPixel],
     extra_clip_begin: i16,
     extra_clip_end: i16,
 ) {
-    let super::SceneTexture {
+    let super::Texture {
         data,
         format,
         pixel_stride,
-        extra: super::SceneTextureExtra { colorize, alpha, rotation, dx, dy, off_x, off_y },
+        extra: super::TextureExtra { colorize, alpha, rotation, dx, dy, off_x, off_y },
     } = *texture;
 
     let source_size = texture.source_size().cast::<i32>();
@@ -86,11 +93,22 @@ pub(super) fn draw_texture_line(
         end = end.min(len);
         let mut begin = 0;
         let row_fract = row.fract();
-        let contiguous = delta == Fixed::from_integer(1)
-            && alpha == 0xff
-            && has_contiguous_path(format, colorize);
+        let contiguous =
+            delta == Fixed::from_integer(1) && alpha == 0xff && has_contiguous_path(format);
+        let rgba = colorize.alpha() == 0
+            && matches!(format, TexturePixelFormat::Rgba | TexturePixelFormat::RgbaPremultiplied);
         while begin < len {
-            if contiguous {
+            if rgba && delta == Fixed::from_integer(1) {
+                let row = &data.as_chunks::<4>().0[row_offset + pos.truncate() as usize..];
+                let (pixels, row) = (&mut line_buffer[begin..end], &row[..end - begin]);
+                if format == TexturePixelFormat::Rgba {
+                    let row: &[Rgba8Pixel] = bytemuck::cast_slice(row);
+                    TargetPixel::blend_rgba_slice(pixels, row, alpha, InternalToken);
+                } else {
+                    let row: &[PremultipliedRgbaColor] = bytemuck::cast_slice(row);
+                    TargetPixel::blend_rgba_slice(pixels, row, alpha, InternalToken);
+                }
+            } else if contiguous {
                 draw_contiguous_pixels(
                     &mut line_buffer[begin..end],
                     format,
@@ -197,17 +215,32 @@ pub(super) fn draw_texture_line(
         }
     };
 
-    fn has_contiguous_path(format: TexturePixelFormat, colorize: Color) -> bool {
+    /// Blends the texture pixels that `texel` returns one after the other.
+    fn fetch_blend_rgba<S: RgbaTexel>(
+        line_buffer: &mut [impl TargetPixel],
+        alpha: u8,
+        mut texel: impl FnMut() -> S,
+    ) {
+        let mut src = [S::zeroed(); RGBA_CHUNK];
+        for pixels in line_buffer.chunks_mut(RGBA_CHUNK) {
+            for p in &mut src[..pixels.len()] {
+                *p = texel();
+            }
+            TargetPixel::blend_rgba_slice(pixels, &src[..pixels.len()], alpha, InternalToken);
+        }
+    }
+
+    fn has_contiguous_path(format: TexturePixelFormat) -> bool {
         match format {
             TexturePixelFormat::Rgb => true,
             #[cfg(feature = "image-pixel-format-rgb565")]
             TexturePixelFormat::Rgb565 => true,
             #[cfg(feature = "image-pixel-format-gray8")]
             TexturePixelFormat::Gray8 => true,
-            TexturePixelFormat::Rgba | TexturePixelFormat::RgbaPremultiplied => {
-                colorize.alpha() == 0
-            }
-            TexturePixelFormat::AlphaMap | TexturePixelFormat::SignedDistanceField => false,
+            TexturePixelFormat::Rgba
+            | TexturePixelFormat::RgbaPremultiplied
+            | TexturePixelFormat::AlphaMap
+            | TexturePixelFormat::SignedDistanceField => false,
         }
     }
 
@@ -235,40 +268,11 @@ pub(super) fn draw_texture_line(
                     *pix = TargetPixel::from_rgb(v, v, v);
                 }
             }
-            TexturePixelFormat::Rgba => {
-                for (pix, p) in line_buffer.iter_mut().zip(src.as_chunks::<4>().0) {
-                    blend_rgba(pix, p[3], p);
-                }
-            }
-            TexturePixelFormat::RgbaPremultiplied => {
-                for (pix, p) in line_buffer.iter_mut().zip(src.as_chunks::<4>().0) {
-                    blend_premultiplied(pix, p);
-                }
-            }
-            TexturePixelFormat::AlphaMap | TexturePixelFormat::SignedDistanceField => {
+            TexturePixelFormat::Rgba
+            | TexturePixelFormat::RgbaPremultiplied
+            | TexturePixelFormat::AlphaMap
+            | TexturePixelFormat::SignedDistanceField => {
                 unreachable!("rejected by has_contiguous_path")
-            }
-        }
-    }
-
-    #[inline(always)]
-    fn blend_rgba(pix: &mut impl TargetPixel, alpha: u8, p: &[u8]) {
-        match alpha {
-            0 => {}
-            0xff => *pix = TargetPixel::from_rgb(p[0], p[1], p[2]),
-            a => pix.blend(PremultipliedRgbaColor::premultiply(Color::from_argb_u8(
-                a, p[0], p[1], p[2],
-            ))),
-        }
-    }
-
-    #[inline(always)]
-    fn blend_premultiplied(pix: &mut impl TargetPixel, p: &[u8]) {
-        match p[3] {
-            0 => {}
-            0xff => *pix = TargetPixel::from_rgb(p[0], p[1], p[2]),
-            alpha => {
-                pix.blend(PremultipliedRgbaColor { alpha, red: p[0], green: p[1], blue: p[2] })
             }
         }
     }
@@ -284,17 +288,11 @@ pub(super) fn draw_texture_line(
     ) {
         match format {
             TexturePixelFormat::Rgb => {
-                for pix in line_buffer {
-                    let pos = pos(3).0;
-                    let p: &[u8] = &data[pos..pos + 3];
-                    if alpha == 0xff {
-                        *pix = TargetPixel::from_rgb(p[0], p[1], p[2]);
-                    } else {
-                        pix.blend(PremultipliedRgbaColor::premultiply(Color::from_argb_u8(
-                            alpha, p[0], p[1], p[2],
-                        )))
-                    }
-                }
+                let texels = data.as_chunks::<3>().0;
+                fetch_blend_rgba(line_buffer, alpha, || {
+                    let [r, g, b] = texels[pos(3).0 / 3];
+                    Rgba8Pixel::new(r, g, b, 0xff)
+                })
             }
             #[cfg(feature = "image-pixel-format-rgb565")]
             TexturePixelFormat::Rgb565 => {
@@ -317,49 +315,21 @@ pub(super) fn draw_texture_line(
                     }
                 }
             }
-            TexturePixelFormat::Rgba => {
-                if color.alpha() == 0 {
-                    for pix in line_buffer {
-                        let pos = pos(4).0;
-                        let p: &[u8] = &data[pos..pos + 4];
-                        blend_rgba(pix, ((p[3] as u16 * alpha as u16) / 255) as u8, p);
-                    }
-                } else {
-                    let opaque = TargetPixel::from_rgb(color.red(), color.green(), color.blue());
-                    for pix in line_buffer {
-                        let pos = pos(4).0;
-                        let coverage = ((data[pos + 3] as u16 * alpha as u16) / 255) as u8;
-                        blend_coverage(pix, opaque, color, coverage);
-                    }
-                }
+            TexturePixelFormat::Rgba if color.alpha() == 0 => {
+                let texels: &[Rgba8Pixel] = bytemuck::cast_slice(data.as_chunks::<4>().0);
+                fetch_blend_rgba(line_buffer, alpha, || texels[pos(4).0 / 4])
             }
-            TexturePixelFormat::RgbaPremultiplied => {
-                if color.alpha() > 0 {
-                    let opaque = TargetPixel::from_rgb(color.red(), color.green(), color.blue());
-                    for pix in line_buffer {
-                        let pos = pos(4).0;
-                        let coverage = ((data[pos + 3] as u16 * alpha as u16) / 255) as u8;
-                        blend_coverage(pix, opaque, color, coverage);
-                    }
-                } else if alpha == 0xff {
-                    for pix in line_buffer {
-                        let pos = pos(4).0;
-                        blend_premultiplied(pix, &data[pos..pos + 4]);
-                    }
-                } else {
-                    for pix in line_buffer {
-                        let pos = pos(4).0;
-                        if data[pos + 3] == 0 {
-                            continue;
-                        }
-                        let c = PremultipliedRgbaColor {
-                            alpha: (data[pos + 3] as u16 * alpha as u16 / 255) as u8,
-                            red: (data[pos + 0] as u16 * alpha as u16 / 255) as u8,
-                            green: (data[pos + 1] as u16 * alpha as u16 / 255) as u8,
-                            blue: (data[pos + 2] as u16 * alpha as u16 / 255) as u8,
-                        };
-                        pix.blend(c);
-                    }
+            TexturePixelFormat::RgbaPremultiplied if color.alpha() == 0 => {
+                let texels: &[PremultipliedRgbaColor] =
+                    bytemuck::cast_slice(data.as_chunks::<4>().0);
+                fetch_blend_rgba(line_buffer, alpha, || texels[pos(4).0 / 4])
+            }
+            TexturePixelFormat::Rgba | TexturePixelFormat::RgbaPremultiplied => {
+                let opaque = TargetPixel::from_rgb(color.red(), color.green(), color.blue());
+                for pix in line_buffer {
+                    let pos = pos(4).0;
+                    let coverage = ((data[pos + 3] as u16 * alpha as u16) / 255) as u8;
+                    blend_coverage(pix, opaque, color, coverage);
                 }
             }
             TexturePixelFormat::AlphaMap => {
@@ -588,7 +558,6 @@ impl ArcEdge {
 }
 
 /// draw one line of the rounded rectangle in the line buffer
-#[allow(clippy::unnecessary_cast)] // Coord
 pub(super) fn draw_rounded_rectangle_line(
     span: &PhysicalRect,
     line: PhysicalLength,
@@ -597,38 +566,125 @@ pub(super) fn draw_rounded_rectangle_line(
     extra_left_clip: i16,
     extra_right_clip: i16,
 ) {
-    let width = line_buffer.len();
-    let shape = &rr.shape;
-    let ((left_radius, left_y), (right_radius, right_y), y) =
-        corner_radii_on_line(span, line, shape);
-    let border = Shifted::new(rr.width.get());
-    // Everything below works in unclipped coordinates, so a clip through an anti-aliasing ramp
-    // doesn't change the ramp; only `to_buffer` and `for_each_pixel` map to buffer indices.
-    let left_clip = shape.left_clip.get().saturating_add(extra_left_clip) as u32;
-    let to_buffer = |x: u32| x.saturating_sub(left_clip).min(width as u32) as usize;
-    let right = Side::Right(
-        left_clip + width as u32 + shape.right_clip.get().saturating_add(extra_right_clip) as u32,
-    );
-    let corner = |r: i16, y: i16| {
-        if r == 0 {
-            return (ArcEdge::vertical(Shifted::ZERO), ArcEdge::vertical(border));
+    match &rr.border {
+        super::Paint::Solid(color) => {
+            let rl = RoundedLine::new(
+                span,
+                line,
+                rr,
+                line_buffer.len(),
+                extra_left_clip,
+                extra_right_clip,
+            );
+            draw_solid_rounded_line(&rl, rr, *color, line_buffer)
         }
-        let r = Shifted::new(r);
-        let y = r - Shifted::new(y);
-        let outer = ArcEdge::new(r, r, y);
-        if border == Shifted::ZERO {
-            return (outer, outer);
-        }
-        (outer, ArcEdge::new(r, r.saturating_sub(border), y))
-    };
+        super::Paint::Gradient(gradients) => draw_gradient_rounded_line(
+            span,
+            line,
+            rr,
+            gradients,
+            extra_left_clip,
+            extra_right_clip,
+            &mut BorderTarget(line_buffer),
+        ),
+    }
+}
 
-    let (outer_left, inner_left) = corner(left_radius, left_y);
-    let (outer_right, inner_right) = if (right_radius, right_y) == (left_radius, left_y) {
-        (outer_left, inner_left)
-    } else {
-        corner(right_radius, right_y)
-    };
-    let c = if border == Shifted::ZERO { rr.inner_color } else { rr.border_color };
+/// The outer and inner edge of a corner of radius `r`, `y` lines from its horizontal edge.
+#[inline(always)]
+fn corner_edges(r: i16, y: i16, border: Shifted) -> (ArcEdge, ArcEdge) {
+    if r == 0 {
+        return (ArcEdge::vertical(Shifted::ZERO), ArcEdge::vertical(border));
+    }
+    let r = Shifted::new(r);
+    let y = r - Shifted::new(y);
+    let outer = ArcEdge::new(r, r, y);
+    if border == Shifted::ZERO {
+        return (outer, outer);
+    }
+    (outer, ArcEdge::new(r, r.saturating_sub(border), y))
+}
+
+/// Where a rounded rectangle's edges cross one line.
+/// Everything is in unclipped coordinates, so a clip through an anti-aliasing ramp
+/// doesn't change the ramp; only `run`, `pixels`, and `ArcEdge::for_each_pixel` map to buffer indices.
+struct RoundedLine {
+    /// The shape's pixel at the line buffer's first pixel.
+    left_clip: u32,
+    len: usize,
+    right: Side,
+    outer_left: ArcEdge,
+    inner_left: ArcEdge,
+    outer_right: ArcEdge,
+    inner_right: ArcEdge,
+    /// The line crosses the top or bottom border.
+    horizontal_border: bool,
+    has_border: bool,
+}
+
+impl RoundedLine {
+    #[allow(clippy::unnecessary_cast)] // Coord
+    #[inline(always)]
+    fn new(
+        span: &PhysicalRect,
+        line: PhysicalLength,
+        rr: &super::RoundedRectangle,
+        len: usize,
+        extra_left_clip: i16,
+        extra_right_clip: i16,
+    ) -> Self {
+        let shape = &rr.shape;
+        let ((left_radius, left_y), (right_radius, right_y), y) =
+            corner_radii_on_line(span, line, shape);
+        let border = Shifted::new(rr.width.get());
+        let left_clip = shape.left_clip.get().saturating_add(extra_left_clip) as u32;
+        let right = Side::Right(
+            left_clip + len as u32 + shape.right_clip.get().saturating_add(extra_right_clip) as u32,
+        );
+        let (outer_left, inner_left) = corner_edges(left_radius, left_y, border);
+        let (outer_right, inner_right) = if (right_radius, right_y) == (left_radius, left_y) {
+            (outer_left, inner_left)
+        } else {
+            corner_edges(right_radius, right_y, border)
+        };
+        Self {
+            left_clip,
+            len,
+            right,
+            outer_left,
+            inner_left,
+            outer_right,
+            inner_right,
+            horizontal_border: y < rr.width.get(),
+            has_border: border > Shifted::ZERO,
+        }
+    }
+
+    /// The line buffer pixels from shape pixel `begin` to `end`.
+    #[inline(always)]
+    fn run(&self, begin: u32, end: u32) -> core::ops::Range<usize> {
+        let to_buffer = |x: u32| x.saturating_sub(self.left_clip).min(self.len as u32) as usize;
+        let begin = to_buffer(begin);
+        begin..to_buffer(end).max(begin)
+    }
+
+    /// The line buffer pixels that `edge` covers partially.
+    #[inline(always)]
+    fn pixels(&self, edge: &ArcEdge, side: Side) -> core::ops::Range<usize> {
+        let pixels = edge.pixels(side);
+        self.run(pixels.start, pixels.end)
+    }
+}
+
+#[allow(clippy::unnecessary_cast)] // Coord
+fn draw_solid_rounded_line(
+    rl: &RoundedLine,
+    rr: &super::RoundedRectangle,
+    border_color: PremultipliedRgbaColor,
+    line_buffer: &mut [impl TargetPixel],
+) {
+    let (left_clip, width, right) = (rl.left_clip, rl.len, rl.right);
+    let c = if rl.has_border { border_color } else { rr.inner_color };
     let blend_outer = |line_buffer: &mut [_], x: usize, cov: u32| {
         let col = PremultipliedRgbaColor {
             alpha: (((c.alpha as u32) * cov as u32) / 255) as u8,
@@ -639,31 +695,31 @@ pub(super) fn draw_rounded_rectangle_line(
         TargetPixel::blend(&mut line_buffer[x], col);
     };
     let blend_range = |line_buffer: &mut [_], begin: u32, end: u32, color| {
-        let (begin, end) = (to_buffer(begin), to_buffer(end));
-        if begin < end {
-            TargetPixel::blend_slice(&mut line_buffer[begin..end], color)
+        let range = rl.run(begin, end);
+        if !range.is_empty() {
+            TargetPixel::blend_slice(&mut line_buffer[range], color)
         }
     };
     let blend_inner = |line_buffer: &mut [_], x: usize, cov: u32| {
         TargetPixel::blend(
             &mut line_buffer[x],
-            interpolate_color(cov, rr.border_color, rr.inner_color),
+            interpolate_color(cov, border_color, rr.inner_color),
         )
     };
 
-    outer_left
+    rl.outer_left
         .for_each_pixel(Side::Left, left_clip, width, |x, cov| blend_outer(line_buffer, x, cov));
-    let outer_end = outer_left.pixels(Side::Left).end;
-    let outer_start = outer_right.pixels(right).start;
-    if y < rr.width.get() {
-        // up or down border
-        blend_range(line_buffer, outer_end, outer_start, rr.border_color);
+    let outer_end = rl.outer_left.pixels(Side::Left).end;
+    let outer_start = rl.outer_right.pixels(right).start;
+    if rl.horizontal_border {
+        blend_range(line_buffer, outer_end, outer_start, border_color);
     } else {
+        let (inner_left, inner_right) = (&rl.inner_left, &rl.inner_right);
         let (left_pixels, right_pixels) =
             (inner_left.pixels(Side::Left), inner_right.pixels(right));
         if left_pixels.end <= right_pixels.start {
-            if border > Shifted::ZERO {
-                blend_range(line_buffer, outer_end, left_pixels.start, rr.border_color);
+            if rl.has_border {
+                blend_range(line_buffer, outer_end, left_pixels.start, border_color);
                 inner_left.for_each_pixel(Side::Left, left_clip, width, |x, cov| {
                     blend_inner(line_buffer, x, cov)
                 });
@@ -671,39 +727,273 @@ pub(super) fn draw_rounded_rectangle_line(
             if rr.inner_color.alpha > 0 {
                 blend_range(line_buffer, left_pixels.end, right_pixels.start, rr.inner_color);
             }
-            if border > Shifted::ZERO {
+            if rl.has_border {
                 inner_right.for_each_pixel(right, left_clip, width, |x, cov| {
                     blend_inner(line_buffer, x, cov)
                 });
-                blend_range(line_buffer, right_pixels.end, outer_start, rr.border_color);
+                blend_range(line_buffer, right_pixels.end, outer_start, border_color);
             }
         } else {
             // A corner wider than half the rectangle reaches past the opposite side's border,
             // so both inner edges cross the same pixels.
             let begin = left_pixels.start.min(right_pixels.start);
             let end = left_pixels.end.max(right_pixels.end);
-            blend_range(line_buffer, outer_end, begin, rr.border_color);
+            blend_range(line_buffer, outer_end, begin, border_color);
+            let edges =
+                [(*inner_left, Side::Left, left_pixels), (*inner_right, right, right_pixels)];
             for x in begin.max(left_clip)..end.min(left_clip + width as u32) {
-                let coverage = |edge: &ArcEdge, side, pixels: &core::ops::Range<u32>| {
-                    if x < pixels.start {
-                        if matches!(side, Side::Left) { 0 } else { 255 }
-                    } else if x >= pixels.end {
-                        if matches!(side, Side::Left) { 255 } else { 0 }
-                    } else {
-                        edge.shape_coverage(side, x)
-                    }
-                };
-                let cov = coverage(&inner_left, Side::Left, &left_pixels).min(coverage(
-                    &inner_right,
-                    right,
-                    &right_pixels,
-                ));
-                blend_inner(line_buffer, (x - left_clip) as usize, cov);
+                blend_inner(line_buffer, (x - left_clip) as usize, inner_coverage(&edges, x));
             }
-            blend_range(line_buffer, end, outer_start, rr.border_color);
+            blend_range(line_buffer, end, outer_start, border_color);
         }
     }
-    outer_right.for_each_pixel(right, left_clip, width, |x, cov| blend_outer(line_buffer, x, cov));
+    rl.outer_right
+        .for_each_pixel(right, left_clip, width, |x, cov| blend_outer(line_buffer, x, cov));
+}
+
+/// The coverage of shape pixel `x` by the inside of both inner `edges`, each with the pixels it covers partially.
+#[inline(always)]
+fn inner_coverage(edges: &[(ArcEdge, Side, core::ops::Range<u32>); 2], x: u32) -> u32 {
+    let coverage = |(edge, side, pixels): &(ArcEdge, Side, core::ops::Range<u32>)| {
+        let left = matches!(side, Side::Left);
+        if x < pixels.start {
+            if left { 0 } else { 255 }
+        } else if x >= pixels.end {
+            if left { 255 } else { 0 }
+        } else {
+            edge.shape_coverage(*side, x)
+        }
+    };
+    coverage(&edges[0]).min(coverage(&edges[1]))
+}
+
+/// One part of a side of a rounded rectangle's border on a line, in line buffer pixels.
+enum BorderSegment {
+    /// Fully covered by the border.
+    Border(core::ops::Range<usize>),
+    /// The outer edge, from transparent to the border.
+    Outer(core::ops::Range<usize>, ArcEdge, Side),
+    /// The inner edge, from the border to the inner color.
+    Inner(core::ops::Range<usize>, ArcEdge, Side),
+    /// Both inner edges, see [`inner_coverage`].
+    InnerBoth(core::ops::Range<usize>, [(ArcEdge, Side, core::ops::Range<u32>); 2]),
+}
+
+impl BorderSegment {
+    fn range(&self) -> core::ops::Range<usize> {
+        match self {
+            Self::Border(range)
+            | Self::Outer(range, ..)
+            | Self::Inner(range, ..)
+            | Self::InnerBoth(range, _) => range.clone(),
+        }
+    }
+
+    /// The color of shape pixel `x`.
+    fn color(
+        &self,
+        x: u32,
+        border: PremultipliedRgbaColor,
+        inner: PremultipliedRgbaColor,
+    ) -> PremultipliedRgbaColor {
+        let (coverage, from, to) = match self {
+            Self::Border(_) => return border,
+            Self::Outer(_, edge, side) => {
+                (edge.shape_coverage(*side, x), PremultipliedRgbaColor::default(), border)
+            }
+            Self::Inner(_, edge, side) => (edge.shape_coverage(*side, x), border, inner),
+            Self::InnerBoth(_, edges) => (inner_coverage(edges, x), border, inner),
+        };
+        interpolate_color(coverage, from, to)
+    }
+}
+
+/// A border filled with gradient commands, premixed with `inner`.
+struct GradientBorder<'a> {
+    gradients: &'a [(PhysicalRect, super::AnyGradientCommand)],
+    line: PhysicalLength,
+    inner: PremultipliedRgbaColor,
+    /// The x coordinate of the line buffer's first pixel.
+    x: i16,
+    /// See [`RoundedLine::left_clip`].
+    left_clip: u32,
+}
+
+/// What [`draw_gradient_rounded_line`] needs from the line buffer.
+/// It's `dyn`, so the gradient border's code isn't repeated for each target pixel type.
+trait GradientBorderTarget {
+    /// The number of pixels in the line buffer.
+    fn len(&self) -> usize;
+    /// Blends `colors`, dithered with `noise`, into the pixels from `start`.
+    fn blend(&mut self, start: usize, colors: &[PremultipliedRgbaColor], noise: GradientNoise);
+    /// Blends `color` into `range`.
+    fn fill(&mut self, range: core::ops::Range<usize>, color: PremultipliedRgbaColor);
+    /// Draws `gradients` into `range`, which spans `x` on screen.
+    fn draw_gradients(
+        &mut self,
+        range: core::ops::Range<usize>,
+        gradients: &[(PhysicalRect, super::AnyGradientCommand)],
+        line: PhysicalLength,
+        x: core::ops::Range<i16>,
+    );
+}
+
+struct BorderTarget<'a, T>(&'a mut [T]);
+
+impl<T: TargetPixel> GradientBorderTarget for BorderTarget<'_, T> {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn blend(&mut self, start: usize, colors: &[PremultipliedRgbaColor], mut noise: GradientNoise) {
+        for (pixel, color) in self.0[start..start + colors.len()].iter_mut().zip(colors) {
+            pixel.blend_dithered(*color, noise.next(), InternalToken);
+        }
+    }
+
+    fn fill(&mut self, range: core::ops::Range<usize>, color: PremultipliedRgbaColor) {
+        TargetPixel::blend_slice(&mut self.0[range], color)
+    }
+
+    fn draw_gradients(
+        &mut self,
+        range: core::ops::Range<usize>,
+        gradients: &[(PhysicalRect, super::AnyGradientCommand)],
+        line: PhysicalLength,
+        x: core::ops::Range<i16>,
+    ) {
+        draw_gradients_line(gradients, line, &mut self.0[range], x)
+    }
+}
+
+impl GradientBorder<'_> {
+    /// Blends one side's `segments`, in order from left to right.
+    fn blend_side(&self, target: &mut dyn GradientBorderTarget, segments: &[BorderSegment]) {
+        let start = segments.iter().map(|s| s.range().start).min().unwrap_or_default();
+        let end = segments.iter().map(|s| s.range().end).max().unwrap_or_default();
+        let noise = GradientNoise::new(self.x as i32, self.line.get() as i32);
+        // One gradient pass for the side's ramps and the border between them,
+        // since the gradient's setup costs more than the few pixels of a side.
+        for_each_scratch_chunk(start..end.max(start), |scratch, chunk| {
+            self.shade(scratch, chunk.clone(), segments);
+            target.blend(chunk.start, scratch, noise.skip(chunk.start));
+        });
+    }
+
+    /// Blends `segments` into `scratch`, which covers `chunk` of the line buffer.
+    fn shade(
+        &self,
+        scratch: &mut [PremultipliedRgbaColor],
+        chunk: core::ops::Range<usize>,
+        segments: &[BorderSegment],
+    ) {
+        let mut gradient = [PremultipliedRgbaColor::default(); SCRATCH_CHUNK];
+        let gradient = &mut gradient[..chunk.len()];
+        let x = self.x + chunk.start as i16;
+        if let [(rect, super::AnyGradientCommand::Linear(g))] = self.gradients {
+            let colors = g.colors_on_line(rect, self.line);
+            let x = (x - rect.min_x()) as i32;
+            for (i, color) in gradient.iter_mut().enumerate() {
+                *color = colors.at(x + i as i32);
+            }
+        } else {
+            draw_gradients_line(self.gradients, self.line, gradient, x..x + chunk.len() as i16);
+        }
+        let inner = self.inner;
+        for segment in segments {
+            let range = segment.range();
+            for i in range.start.max(chunk.start)..range.end.min(chunk.end) {
+                let mut color = gradient[i - chunk.start];
+                // The background isn't drawn under the border, so the border is blended over it here.
+                if color.alpha < u8::MAX && inner.alpha > 0 {
+                    let mut premixed = inner;
+                    premixed.blend(color);
+                    color = premixed;
+                }
+                let color = segment.color(i as u32 + self.left_clip, color, inner);
+                scratch[i - chunk.start].blend(color);
+            }
+        }
+    }
+
+    /// Blends the border over `range`, for the top and bottom border.
+    fn blend_run(&self, target: &mut dyn GradientBorderTarget, range: core::ops::Range<usize>) {
+        if range.is_empty() {
+            return;
+        }
+        if self.inner.alpha > 0 {
+            target.fill(range.clone(), self.inner);
+        }
+        let x = self.x + range.start as i16..self.x + range.end as i16;
+        target.draw_gradients(range, self.gradients, self.line, x)
+    }
+}
+
+#[inline(never)]
+fn draw_gradient_rounded_line(
+    span: &PhysicalRect,
+    line: PhysicalLength,
+    rr: &super::RoundedRectangle,
+    gradients: &[(PhysicalRect, super::AnyGradientCommand)],
+    extra_left_clip: i16,
+    extra_right_clip: i16,
+    target: &mut dyn GradientBorderTarget,
+) {
+    debug_assert!(rr.width.get() > 0);
+    let rl = &RoundedLine::new(span, line, rr, target.len(), extra_left_clip, extra_right_clip);
+    let border = &GradientBorder {
+        gradients,
+        line,
+        inner: rr.inner_color,
+        x: span.min_x() + extra_left_clip,
+        left_clip: rl.left_clip,
+    };
+    let right = rl.right;
+    let (outer_left, outer_right) = (rl.outer_left, rl.outer_right);
+    let (inner_left, inner_right) = (rl.inner_left, rl.inner_right);
+    let left_edge =
+        BorderSegment::Outer(rl.pixels(&outer_left, Side::Left), outer_left, Side::Left);
+    let right_edge = BorderSegment::Outer(rl.pixels(&outer_right, right), outer_right, right);
+    let outer_end = outer_left.pixels(Side::Left).end;
+    let outer_start = outer_right.pixels(right).start;
+    if rl.horizontal_border {
+        border.blend_side(target, &[left_edge]);
+        border.blend_run(target, rl.run(outer_end, outer_start));
+        border.blend_side(target, &[right_edge]);
+        return;
+    }
+    let (left_pixels, right_pixels) = (inner_left.pixels(Side::Left), inner_right.pixels(right));
+    if left_pixels.end > right_pixels.start {
+        // See `draw_solid_rounded_line`.
+        let begin = left_pixels.start.min(right_pixels.start);
+        let end = left_pixels.end.max(right_pixels.end);
+        let edges = [(inner_left, Side::Left, left_pixels), (inner_right, right, right_pixels)];
+        let segments = [
+            left_edge,
+            BorderSegment::Border(rl.run(outer_end, begin)),
+            BorderSegment::InnerBoth(rl.run(begin, end), edges),
+            BorderSegment::Border(rl.run(end, outer_start)),
+            right_edge,
+        ];
+        border.blend_side(target, &segments);
+        return;
+    }
+    let segments = [
+        left_edge,
+        BorderSegment::Border(rl.run(outer_end, left_pixels.start)),
+        BorderSegment::Inner(rl.pixels(&inner_left, Side::Left), inner_left, Side::Left),
+    ];
+    border.blend_side(target, &segments);
+    let inner = border.inner;
+    if inner.alpha > 0 {
+        target.fill(rl.run(left_pixels.end, right_pixels.start), inner);
+    }
+    let segments = [
+        BorderSegment::Inner(rl.pixels(&inner_right, right), inner_right, right),
+        BorderSegment::Border(rl.run(right_pixels.end, outer_start)),
+        right_edge,
+    ];
+    border.blend_side(target, &segments);
 }
 
 // a is between 0 and 255. When 0, we get color1, when 255 we get color2
@@ -790,7 +1080,7 @@ impl_line_command!(SolidColor, |c, _rect, _line, buffer, _left, _right| {
 impl_line_command!(super::RoundedRectangle, |rr, rect, line, buffer, left, right| {
     draw_rounded_rectangle_line(rect, line, rr, buffer, left, right)
 });
-impl_line_command!(super::SceneTexture<'_>, |texture, rect, line, buffer, left, right| {
+impl_line_command!(super::Texture<'_>, |texture, rect, line, buffer, left, right| {
     draw_texture_line(rect, line, texture, buffer, left, right)
 });
 impl_line_command!(super::LinearGradientCommand, |g, rect, line, buffer, left, _right| {
@@ -1069,7 +1359,6 @@ fn draw_line_with_clips<T: TargetPixel>(
     });
 }
 
-#[cfg(feature = "path")]
 impl super::AnyGradientCommand {
     pub(super) fn as_command<T: TargetPixel>(&self) -> &dyn LineCommand<T> {
         match self {
@@ -1080,10 +1369,105 @@ impl super::AnyGradientCommand {
     }
 }
 
+/// Draws `gradients`, each with the rect it's placed in, into `buffer`, which spans `x`.
+pub(super) fn draw_gradients_line<T: TargetPixel>(
+    gradients: &[(PhysicalRect, super::AnyGradientCommand)],
+    line: PhysicalLength,
+    buffer: &mut [T],
+    x: core::ops::Range<i16>,
+) {
+    for (rect, gradient) in gradients {
+        gradient.as_command::<T>().draw_line(
+            rect,
+            line,
+            buffer,
+            x.start - rect.min_x(),
+            rect.max_x() - x.end,
+        );
+    }
+}
+
+/// Calls `f` with each pixel of `range` and its color,
+/// which `draw` draws for a sub-range of `range` into a cleared scratch buffer.
+#[cfg(feature = "path")]
+pub(super) fn for_each_scratch_pixel(
+    range: core::ops::Range<usize>,
+    mut draw: impl FnMut(&mut [PremultipliedRgbaColor], core::ops::Range<usize>),
+    mut f: impl FnMut(usize, PremultipliedRgbaColor),
+) {
+    for_each_scratch_chunk(range, |scratch, chunk| {
+        draw(scratch, chunk.clone());
+        for (x, color) in chunk.zip(scratch.iter()) {
+            f(x, *color);
+        }
+    });
+}
+
+/// Bounds the stack scratch buffers; long runs take several chunks.
+const SCRATCH_CHUNK: usize = 16;
+
+/// Calls `f` with a cleared scratch buffer for each sub-range of `range`.
+fn for_each_scratch_chunk(
+    range: core::ops::Range<usize>,
+    mut f: impl FnMut(&mut [PremultipliedRgbaColor], core::ops::Range<usize>),
+) {
+    let mut scratch = [PremultipliedRgbaColor::default(); SCRATCH_CHUNK];
+    for start in range.clone().step_by(SCRATCH_CHUNK) {
+        let chunk = start..(start + SCRATCH_CHUNK).min(range.end);
+        let scratch = &mut scratch[..chunk.len()];
+        scratch.fill(PremultipliedRgbaColor::default());
+        f(scratch, chunk);
+    }
+}
+
 impl super::LinearGradientCommand {
     /// Whether [`draw_linear_gradient`] overwrites every pixel of every line.
     pub(super) fn covers_line(&self) -> bool {
         self.stops.iter().all(|s| s.color.alpha == 255)
+    }
+
+    /// The gradient's colors on `line`.
+    fn colors_on_line(&self, rect: &PhysicalRect, line: PhysicalLength) -> LinearGradientLine<'_> {
+        LinearGradientLine {
+            stops: self.stops.as_slice(),
+            position: self.position + self.dy * (line.get() as i32 - rect.min_y() as i32),
+            dx: self.dx,
+        }
+    }
+}
+
+/// A linear gradient's colors along one line.
+struct LinearGradientLine<'a> {
+    stops: &'a [super::LinearGradientStop],
+    /// The position at the rect's left pixel.
+    position: LinearGradientPosition,
+    dx: LinearGradientPosition,
+}
+
+impl LinearGradientLine<'_> {
+    /// The color `x` pixels right of the rect's left edge.
+    #[inline(always)]
+    fn at(&self, x: i32) -> PremultipliedRgbaColor {
+        linear_gradient_color(self.stops, self.position + self.dx * x)
+    }
+}
+
+/// The color at `position`, as [`draw_linear_gradient`] draws it.
+fn linear_gradient_color(
+    stops: &[super::LinearGradientStop],
+    position: LinearGradientPosition,
+) -> PremultipliedRgbaColor {
+    let (Some(first), Some(last)) = (stops.first(), stops.last()) else {
+        return PremultipliedRgbaColor::default();
+    };
+    let segment = stops
+        .windows(2)
+        .find(|w| position >= w[0].position && position < w[1].position)
+        .map(|w| &w[0]);
+    match segment {
+        Some(stop) => color_from_q15(linear_gradient_channels(stop, position)),
+        None if position < first.position => first.color,
+        None => last.color,
     }
 }
 
@@ -1177,7 +1561,9 @@ fn draw_linear_gradient(
     extra_left_clip: i16,
 ) {
     let stops = g.stops.as_slice();
-    let (Some(first), Some(last)) = (stops.first(), stops.last()) else { return };
+    if stops.is_empty() {
+        return;
+    }
     let noise = GradientNoise::new(rect.min_x() as i32 + extra_left_clip as i32, line.get() as i32);
     // Everything below is relative to the rect's left edge rather than the buffer, so drawing a
     // line in pieces gives the same pixels as drawing it whole.
@@ -1187,16 +1573,7 @@ fn draw_linear_gradient(
     let visible = offset..offset + buffer.len();
 
     if g.dx.0 == 0 {
-        let segment = stops
-            .windows(2)
-            .find(|w| position >= w[0].position && position < w[1].position)
-            .map(|w| &w[0]);
-        let color = match segment {
-            Some(stop) => color_from_q15(linear_gradient_channels(stop, position)),
-            None if position < first.position => first.color,
-            None => last.color,
-        };
-        draw_linear_fill(buffer, color, noise);
+        draw_linear_fill(buffer, linear_gradient_color(stops, position), noise);
         return;
     }
 
@@ -1462,17 +1839,6 @@ impl GradientNoise {
     }
 }
 
-/// See [`TargetPixel::blend_dithered`].
-fn dither_rgb565(color: PremultipliedRgbaColor, noise: u8) -> PremultipliedRgbaColor {
-    let dither = |v: u8, bits: u8| v.saturating_add(noise >> bits).min(color.alpha);
-    PremultipliedRgbaColor {
-        red: dither(color.red, 5),
-        green: dither(color.green, 6),
-        blue: dither(color.blue, 5),
-        alpha: color.alpha,
-    }
-}
-
 fn blend_gradient_slice(
     slice: &mut [impl TargetPixel],
     color: PremultipliedRgbaColor,
@@ -1481,293 +1847,6 @@ fn blend_gradient_slice(
     for pix in slice {
         pix.blend_dithered(color, noise.next(), InternalToken);
     }
-}
-
-/// A color whose component have been pre-multiplied by alpha
-///
-/// The renderer operates faster on pre-multiplied color since it
-/// caches the multiplication of its component
-///
-/// PremultipliedRgbaColor can be constructed from a [`Color`] with
-/// the [`From`] trait. This conversion will pre-multiply the color
-/// components
-#[allow(missing_docs)]
-#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-#[repr(C)]
-pub struct PremultipliedRgbaColor {
-    pub red: u8,
-    pub green: u8,
-    pub blue: u8,
-    pub alpha: u8,
-}
-
-/// Convert a non-premultiplied color to a premultiplied one
-impl From<Color> for PremultipliedRgbaColor {
-    fn from(col: Color) -> Self {
-        Self::premultiply(col)
-    }
-}
-
-impl PremultipliedRgbaColor {
-    /// Convert a non premultiplied color to a premultiplied one
-    fn premultiply(col: Color) -> Self {
-        let a = col.alpha() as u16;
-        Self {
-            alpha: col.alpha(),
-            red: (col.red() as u16 * a / 255) as u8,
-            green: (col.green() as u16 * a / 255) as u8,
-            blue: (col.blue() as u16 * a / 255) as u8,
-        }
-    }
-}
-
-/// Trait for the pixels in the buffer
-pub trait TargetPixel: Sized + Copy {
-    /// Blend a single pixel with a color
-    fn blend(&mut self, color: PremultipliedRgbaColor);
-    /// Blend a color to all the pixel in the slice.
-    fn blend_slice(slice: &mut [Self], color: PremultipliedRgbaColor) {
-        if color.alpha == u8::MAX {
-            slice.fill(Self::from_rgb(color.red, color.green, color.blue))
-        } else {
-            for x in slice {
-                Self::blend(x, color);
-            }
-        }
-    }
-    /// Create a pixel from the red, gree, blue component in the range 0..=255
-    fn from_rgb(red: u8, green: u8, blue: u8) -> Self;
-
-    /// Pixel which will be filled as the background in case the slint view has transparency
-    fn background() -> Self {
-        Self::from_rgb(0, 0, 0)
-    }
-
-    /// Like `blend`, with `noise` in 0..=255 (a fraction of one quantization step).
-    /// Formats with less than 8 bits per channel can use it to dither.
-    #[doc(hidden)]
-    #[inline]
-    fn blend_dithered(&mut self, color: PremultipliedRgbaColor, _noise: u8, _: InternalToken) {
-        self.blend(color)
-    }
-}
-
-impl TargetPixel for Rgb8Pixel {
-    fn blend(&mut self, color: PremultipliedRgbaColor) {
-        let a = (u8::MAX - color.alpha) as u16;
-        self.r = (self.r as u16 * a / 255) as u8 + color.red;
-        self.g = (self.g as u16 * a / 255) as u8 + color.green;
-        self.b = (self.b as u16 * a / 255) as u8 + color.blue;
-    }
-
-    fn from_rgb(r: u8, g: u8, b: u8) -> Self {
-        Self::new(r, g, b)
-    }
-}
-
-impl TargetPixel for PremultipliedRgbaColor {
-    fn blend(&mut self, color: PremultipliedRgbaColor) {
-        let a = (u8::MAX - color.alpha) as u16;
-        self.red = (self.red as u16 * a / 255) as u8 + color.red;
-        self.green = (self.green as u16 * a / 255) as u8 + color.green;
-        self.blue = (self.blue as u16 * a / 255) as u8 + color.blue;
-        self.alpha = (self.alpha as u16 + color.alpha as u16
-            - (self.alpha as u16 * color.alpha as u16) / 255) as u8;
-    }
-
-    fn from_rgb(r: u8, g: u8, b: u8) -> Self {
-        Self { red: r, green: g, blue: b, alpha: 255 }
-    }
-
-    fn background() -> Self {
-        Self { red: 0, green: 0, blue: 0, alpha: 0 }
-    }
-}
-
-pub use i_slint_core::graphics::Rgb565Pixel;
-
-const R_MASK: u16 = 0b1111_1000_0000_0000;
-const G_MASK: u16 = 0b0000_0111_1110_0000;
-const B_MASK: u16 = 0b0000_0000_0001_1111;
-
-impl TargetPixel for Rgb565Pixel {
-    fn blend(&mut self, color: PremultipliedRgbaColor) {
-        let a = (u8::MAX - color.alpha) as u32;
-        // convert to 5 bits
-        let a = (a + 4) >> 3;
-
-        // 00000ggg_ggg00000_rrrrr000_000bbbbb
-        let expanded = (self.0 & (R_MASK | B_MASK)) as u32 | (((self.0 & G_MASK) as u32) << 16);
-
-        // gggggggg_000rrrrr_rrr000bb_bbbbbb00
-        let c =
-            ((color.red as u32) << 13) | ((color.green as u32) << 24) | ((color.blue as u32) << 2);
-        // gggggg00_000rrrrr_000000bb_bbb00000
-        let c = c & 0b11111100_00011111_00000011_11100000;
-
-        let res = expanded * a + c;
-
-        self.0 = ((res >> 21) as u16 & G_MASK) | ((res >> 5) as u16 & (R_MASK | B_MASK));
-    }
-
-    fn from_rgb(r: u8, g: u8, b: u8) -> Self {
-        // This calls the inherent from_rgb, not this trait method.
-        Rgb565Pixel::from_rgb(r, g, b)
-    }
-
-    fn blend_dithered(&mut self, color: PremultipliedRgbaColor, noise: u8, _: InternalToken) {
-        self.blend(dither_rgb565(color, noise))
-    }
-}
-
-// cSpell: ignore RRRRRGGG GGGBBBBB bswap
-
-/// A 16bit RGB565 pixel stored in big-endian byte order.
-///
-/// The in-memory byte layout is `[RRRRRGGG, GGGBBBBB]` regardless of
-/// host endianness — the format expected by most SPI display
-/// controllers (ILI9341, ILI9342C, ST7789, etc.) without any
-/// post-render byte swapping.
-#[repr(transparent)]
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Default, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct Rgb565BigEndianPixel(pub u16);
-
-impl Rgb565BigEndianPixel {
-    /// Return the red component as a u8.
-    ///
-    /// The bits are shifted so that the result is between 0 and 255
-    pub fn red(self) -> u8 {
-        Rgb565Pixel(u16::from_be(self.0)).red()
-    }
-    /// Return the green component as a u8.
-    ///
-    /// The bits are shifted so that the result is between 0 and 255
-    pub fn green(self) -> u8 {
-        Rgb565Pixel(u16::from_be(self.0)).green()
-    }
-    /// Return the blue component as a u8.
-    ///
-    /// The bits are shifted so that the result is between 0 and 255
-    pub fn blue(self) -> u8 {
-        Rgb565Pixel(u16::from_be(self.0)).blue()
-    }
-}
-
-impl TargetPixel for Rgb565BigEndianPixel {
-    fn blend(&mut self, color: PremultipliedRgbaColor) {
-        // Reuse the canonical native-endian Rgb565Pixel::blend by decoding
-        // from BE byte order, blending, and re-encoding. On targets with a
-        // byte-swap instruction (ARM REV16, RISC-V Zbb rev8, x86 bswap) each
-        // `to_be`/`from_be` is one cycle on a little-endian host and a no-op
-        // on a big-endian host. Benchmarking this against a direct-BE
-        // bit-reassembly variant on Cortex-M33 showed the swap-around-native
-        // form generates tighter code.
-        let mut native = Rgb565Pixel(u16::from_be(self.0));
-        native.blend(color);
-        self.0 = native.0.to_be();
-    }
-
-    fn blend_dithered(&mut self, color: PremultipliedRgbaColor, noise: u8, _: InternalToken) {
-        self.blend(dither_rgb565(color, noise))
-    }
-
-    fn from_rgb(r: u8, g: u8, b: u8) -> Self {
-        Self(Rgb565Pixel::from_rgb(r, g, b).0.to_be())
-    }
-}
-
-impl From<Rgb8Pixel> for Rgb565BigEndianPixel {
-    fn from(p: Rgb8Pixel) -> Self {
-        Self(Rgb565Pixel::from(p).0.to_be())
-    }
-}
-
-impl From<Rgb565BigEndianPixel> for Rgb8Pixel {
-    fn from(p: Rgb565BigEndianPixel) -> Self {
-        Rgb565Pixel(u16::from_be(p.0)).into()
-    }
-}
-
-#[test]
-fn rgb565() {
-    let pix565 = Rgb565Pixel::from_rgb(0xff, 0x25, 0);
-    let pix888: Rgb8Pixel = pix565.into();
-    assert_eq!(pix565, pix888.into());
-
-    let pix565 = Rgb565Pixel::from_rgb(0x56, 0x42, 0xe3);
-    let pix888: Rgb8Pixel = pix565.into();
-    assert_eq!(pix565, pix888.into());
-}
-
-#[test]
-fn rgb565_full_component_expands_to_255() {
-    // The C++ Rgb565Pixel accessors replicate the high bits the same way, so an RGB565 image
-    // has to reach pure white on every renderer, not #f8fcf8.
-    let white = Rgb565Pixel::from_rgb(0xff, 0xff, 0xff);
-    assert_eq!(white.red(), 0xff);
-    assert_eq!(white.green(), 0xff);
-    assert_eq!(white.blue(), 0xff);
-
-    let black = Rgb565Pixel::from_rgb(0, 0, 0);
-    assert_eq!(black.red(), 0);
-    assert_eq!(black.green(), 0);
-    assert_eq!(black.blue(), 0);
-
-    let white_be = Rgb565BigEndianPixel::from_rgb(0xff, 0xff, 0xff);
-    assert_eq!(white_be.red(), 0xff);
-    assert_eq!(white_be.green(), 0xff);
-    assert_eq!(white_be.blue(), 0xff);
-}
-
-#[test]
-fn rgb565_be() {
-    // BE should be byte-swapped LE for any color
-    for &(r, g, b) in &[(0xff, 0x25, 0u8), (0x56, 0x42, 0xe3), (0, 0xff, 0), (0, 0, 0xff)] {
-        let le = Rgb565Pixel::from_rgb(r, g, b);
-        let be = Rgb565BigEndianPixel::from_rgb(r, g, b);
-        assert_eq!(le.0.swap_bytes(), be.0, "mismatch for ({r}, {g}, {b})");
-    }
-
-    // Round-trip through Rgb8Pixel
-    let pix_be = Rgb565BigEndianPixel::from_rgb(0xff, 0x25, 0);
-    let pix888: Rgb8Pixel = pix_be.into();
-    assert_eq!(pix_be, pix888.into());
-
-    let pix_be = Rgb565BigEndianPixel::from_rgb(0x56, 0x42, 0xe3);
-    let pix888: Rgb8Pixel = pix_be.into();
-    assert_eq!(pix_be, pix888.into());
-}
-
-#[test]
-fn rgb565_round_trips_through_from_rgb() {
-    // Drawing an RGB565 image relies on this to copy pixels unchanged to an RGB565 target.
-    for value in 0..=u16::MAX {
-        let p = Rgb565Pixel(value);
-        assert_eq!(<Rgb565Pixel as TargetPixel>::from_rgb(p.red(), p.green(), p.blue()), p);
-        let be = Rgb565BigEndianPixel::from_rgb(p.red(), p.green(), p.blue());
-        assert_eq!(be.0, value.to_be());
-    }
-}
-
-#[test]
-fn rgb565_be_blend() {
-    // Blending a BE pixel should produce the same visual result as LE
-    let color = PremultipliedRgbaColor { red: 127, green: 0, blue: 0, alpha: 127 };
-
-    let mut le = Rgb565Pixel::from_rgb(0, 0, 255);
-    le.blend(color);
-    let mut be = Rgb565BigEndianPixel::from_rgb(0, 0, 255);
-    be.blend(color);
-    assert_eq!(le.0.swap_bytes(), be.0);
-
-    // Blend with green over a white background
-    let color = PremultipliedRgbaColor { red: 0, green: 200, blue: 0, alpha: 200 };
-
-    let mut le = Rgb565Pixel::from_rgb(255, 255, 255);
-    le.blend(color);
-    let mut be = Rgb565BigEndianPixel::from_rgb(255, 255, 255);
-    be.blend(color);
-    assert_eq!(le.0.swap_bytes(), be.0);
 }
 
 #[test]
@@ -2093,17 +2172,17 @@ fn blend_stops_interpolates_like_float() {
 
 #[test]
 fn unscaled_texture_line_wraps_into_next_tile() {
-    use super::{SceneTexture, SceneTextureExtra};
+    use super::{Texture, TextureExtra};
 
     // A 4×1 source drawn at 1:1 from x = 1.5 into 7 pixels samples these source pixels.
     const SAMPLED: [usize; 7] = [1, 2, 3, 0, 1, 2, 3];
 
     fn draw(format: TexturePixelFormat, data: &[u8]) -> [Rgb8Pixel; 7] {
-        let texture = SceneTexture {
+        let texture = Texture {
             data,
             format,
             pixel_stride: 4,
-            extra: SceneTextureExtra {
+            extra: TextureExtra {
                 dx: Fixed::from_integer(1),
                 dy: Fixed::from_integer(1),
                 off_x: Fixed(24),

@@ -1,0 +1,47 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+component Alias {
+    in-out property <int> backing-value;
+    in-out property <int> value <=> self.backing-value;
+}
+
+component AnimatedAlias inherits Alias {
+    animate value { duration: 200ms; }
+}
+
+export component TestCase inherits Window {
+    inherited := AnimatedAlias { value: 0; }
+    overridden := AnimatedAlias {
+        value: 0;
+        animate value { duration: 400ms; }
+    }
+    instance-animation := Alias {
+        value: 0;
+        animate value { duration: 400ms; }
+    }
+    out property <int> inherited-value: inherited.backing-value;
+    out property <int> overridden-value: overridden.backing-value;
+    out property <int> observed: instance-animation.backing-value;
+    public function write-values() {
+        inherited.value = 100;
+        overridden.value = 100;
+        instance-animation.value = 100;
+    }
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+instance.invoke_write_values();
+slint_testing::mock_elapsed_time(100);
+assert_eq!(instance.get_inherited_value(), 50);
+slint_testing::mock_elapsed_time(100);
+assert_eq!(instance.get_inherited_value(), 100);
+assert_eq!(instance.get_overridden_value(), 50);
+assert_eq!(instance.get_observed(), 50);
+slint_testing::mock_elapsed_time(200);
+assert_eq!(instance.get_overridden_value(), 100);
+assert_eq!(instance.get_observed(), 100);
+```
+*/

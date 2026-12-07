@@ -1,7 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Button, CheckBox, Switch, ComboBox, LineEdit } from "../../../tools/editor/controls/src/basic.slint";
+import { Button, Switch, ComboBox, LineEdit } from "../../../tools/headless/basic.slint";
+import { CheckBoxBase } from "../../../tools/headless/headless.slint";
 
 export component TestCase inherits Window {
     width: 600px;
@@ -60,7 +61,7 @@ export component TestCase inherits Window {
         enabled: root.enabled;
         clicked => { root.activations += 1; }
     }
-    check := CheckBox {
+    check := CheckBoxBase {
         x: 180px;
         y: 230px;
         text: "CheckBox";
@@ -217,7 +218,7 @@ assert_eq!(instance.get_value(), "");
 let instance = TestCase::new().unwrap();
 instance.show().unwrap();
 let combo = slint_testing::ElementHandle::find_by_accessible_label(&instance, "Selection").next().unwrap();
-let arrow = combo.query_descendants().match_type_name("Path").find_first().unwrap();
+let arrow = combo.query_descendants().match_inherits("Path").find_first().unwrap();
 for height in [40., 160.] {
     for width in [8., 16., 32.] {
         instance.set_combo_height(height);
