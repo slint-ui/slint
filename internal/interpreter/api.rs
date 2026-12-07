@@ -2004,6 +2004,18 @@ impl ComponentInstance {
         crate::highlight::component_positions(self.inner.vrc(), location)
     }
 
+    /// Returns the geometry of `item`, an item of this instance or of a component it contains,
+    /// or `None` if `item` is empty.
+    #[doc(hidden)]
+    #[cfg(all(feature = "internal", feature = "internal-highlight"))]
+    pub fn item_position(
+        &self,
+        item: &i_slint_core::items::ItemRc,
+        _: i_slint_core::InternalToken,
+    ) -> Option<crate::highlight::HighlightedRect> {
+        crate::highlight::item_geometry(item, &vtable::VRc::into_dyn(self.inner.vrc().clone()))
+    }
+
     #[doc(hidden)]
     #[cfg(all(feature = "internal", feature = "internal-highlight"))]
     pub fn snapping_geometry(

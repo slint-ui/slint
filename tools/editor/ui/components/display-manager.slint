@@ -247,7 +247,7 @@ component DisplayForm inherits VerticalLayout {
         Button {
             primary: true;
             text: root.editing ? @tr("Save") : @tr("Add display");
-            enabled: root.draft.name != "" && root.valid-size;
+            enabled: !root.draft.name.replace-all(" ", "").is-empty && root.valid-size;
             clicked => {
                 if root.editing ? Displays.update-display(root.display-id, root.draft)
                     : root.personal ? Displays.add-personal-display(root.draft) : Displays.add-project-display(root.draft) {

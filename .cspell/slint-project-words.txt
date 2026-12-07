@@ -388,6 +388,7 @@ librsvg
 libseat
 libslint
 libstdc
+libsystemd
 libudev
 libuv
 libtest

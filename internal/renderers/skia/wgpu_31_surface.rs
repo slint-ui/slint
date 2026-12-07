@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-#[cfg(feature = "unstable-wgpu-29")]
+#[cfg(feature = "unstable-wgpu-31")]
 use i_slint_core::api::GraphicsAPI;
 use i_slint_core::api::{PhysicalSize as PhysicalWindowSize, Window};
 use i_slint_core::graphics::RequestedGraphicsAPI;
@@ -13,7 +13,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use wgpu_29 as wgpu;
+use wgpu_31 as wgpu;
 
 use crate::SkiaSharedContext;
 
@@ -27,15 +27,15 @@ mod vulkan;
 /// See [`crate::attachment_color_space`].
 pub(crate) fn attachment_color_space(texture: &wgpu::Texture) -> skia_safe::ColorSpace {
     crate::attachment_color_space(crate::TextureEncoding::from_format_is_srgb(
-        texture.format().is_srgb(),
+        texture.format().has_srgb_suffix(),
     ))
 }
 
 /// See [`crate::sampled_texture_color_space`].
-#[cfg_attr(not(feature = "unstable-wgpu-29"), allow(dead_code))]
+#[cfg_attr(not(feature = "unstable-wgpu-31"), allow(dead_code))]
 pub(crate) fn sampled_texture_color_space(texture: &wgpu::Texture) -> skia_safe::ColorSpace {
     crate::sampled_texture_color_space(crate::TextureEncoding::from_format_is_srgb(
-        texture.format().is_srgb(),
+        texture.format().has_srgb_suffix(),
     ))
 }
 
@@ -53,30 +53,32 @@ pub struct WGPUSurface {
     alpha_modes: Vec<wgpu::CompositeAlphaMode>,
 }
 
-/// The alpha mode to composite the surface with: a translucent one when the window is
-/// transparent, and `Opaque` when it isn't. Metal (CAMetalLayer) only offers `PostMultiplied`,
-/// so it has to be a fallback. `None` when the surface advertises nothing suitable.
+/// The alpha mode to composite the surface with: `PreMultiplied`, which matches what Skia
+/// renders, when the window is transparent, and `Opaque` when it isn't.
+/// `None` when the surface doesn't advertise that mode.
 fn composite_alpha_mode(
     transparent: bool,
     advertised: &[wgpu::CompositeAlphaMode],
 ) -> Option<wgpu::CompositeAlphaMode> {
-    use wgpu::CompositeAlphaMode::{Opaque, PostMultiplied, PreMultiplied};
-    let wanted: &[wgpu::CompositeAlphaMode] =
-        if transparent { &[PreMultiplied, PostMultiplied] } else { &[Opaque] };
-    wanted.iter().copied().find(|mode| advertised.contains(mode))
+    let wanted = if transparent {
+        wgpu::CompositeAlphaMode::PreMultiplied
+    } else {
+        wgpu::CompositeAlphaMode::Opaque
+    };
+    advertised.contains(&wanted).then_some(wanted)
 }
 
 impl WGPUSurface {
     pub fn new_with_surface(
-        surface_target: impl Into<i_slint_core::graphics::wgpu_29::SurfaceTarget>,
+        surface_target: impl Into<i_slint_core::graphics::wgpu_31::SurfaceTarget>,
         size: PhysicalWindowSize,
         requested_graphics_api: Option<RequestedGraphicsAPI>,
     ) -> Result<Self, PlatformError> {
         let (instance, adapter, device, queue, surface) =
-            i_slint_core::graphics::wgpu_29::init_instance_adapter_device_queue_surface(
+            i_slint_core::graphics::wgpu_31::init_instance_adapter_device_queue_surface(
                 surface_target,
                 requested_graphics_api,
-                i_slint_core::graphics::wgpu_29::default_backends_to_avoid(),
+                i_slint_core::graphics::wgpu_31::default_backends_to_avoid(),
             )?;
         Self::init_with_parts(
             Rc::new(SharedWgpuState { instance, adapter, device, queue }),
@@ -128,7 +130,7 @@ impl WGPUSurface {
 
         let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         surface.configure(device, &surface_config);
-        if let Some(e) = i_slint_core::graphics::wgpu_29::poll_once(error_scope.pop())
+        if let Some(e) = i_slint_core::graphics::wgpu_31::poll_once(error_scope.pop())
             .expect("internal error: wgpu error scopes are not expected to be async")
         {
             return Err(PlatformError::from(format!("Error configuring WGPU surface: {e}")));
@@ -180,11 +182,12 @@ impl WGPUSurface {
         *self.color_target_to_transition.borrow_mut() = Some(texture.clone());
     }
 
-    /// Fails if `texture` lacks a usage that Skia needs to draw into it.
-    pub(crate) fn check_color_target_usage(
-        &self,
-        texture: &wgpu::Texture,
-    ) -> Result<(), PlatformError> {
+    /// Fails if Skia can't draw into all of `texture`:
+    /// if it lacks a usage that Skia needs, or has more than one mip level or array layer.
+    pub(crate) fn check_color_target(&self, texture: &wgpu::Texture) -> Result<(), PlatformError> {
+        if texture.mip_level_count() != 1 || texture.depth_or_array_layers() != 1 {
+            return Err("The texture to render into must have one mip level and one layer".into());
+        }
         let needed = match self.backend {
             #[cfg(target_vendor = "apple")]
             Backend::Metal => wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -267,10 +270,10 @@ pub(crate) struct SharedWgpuState {
 ///
 /// The instance and adapter parts of the settings are covered by
 /// [`adapter_matches_graphics_api_request`].
-#[cfg(feature = "unstable-wgpu-29")]
+#[cfg(feature = "unstable-wgpu-31")]
 fn device_satisfies_settings(
     device: &wgpu::Device,
-    settings: &i_slint_core::graphics::wgpu_29::api::WGPUSettings,
+    settings: &i_slint_core::graphics::wgpu_31::api::WGPUSettings,
 ) -> bool {
     device.features().contains(settings.device_required_features)
         && settings.device_required_limits.check_limits(&device.limits())
@@ -288,9 +291,9 @@ fn adapter_matches_graphics_api_request(
         Some(RequestedGraphicsAPI::Metal) => backend == wgpu::Backend::Metal,
         Some(RequestedGraphicsAPI::Vulkan) => backend == wgpu::Backend::Vulkan,
         Some(RequestedGraphicsAPI::Direct3D) => backend == wgpu::Backend::Dx12,
-        #[cfg(feature = "unstable-wgpu-29")]
-        Some(RequestedGraphicsAPI::WGPU29(
-            i_slint_core::graphics::wgpu_29::api::WGPUConfiguration::Automatic(settings),
+        #[cfg(feature = "unstable-wgpu-31")]
+        Some(RequestedGraphicsAPI::WGPU31(
+            i_slint_core::graphics::wgpu_31::api::WGPUConfiguration::Automatic(settings),
         )) => {
             let backend_bit = match backend {
                 wgpu::Backend::Vulkan => wgpu::Backends::VULKAN,
@@ -319,21 +322,21 @@ impl crate::Surface for WGPUSurface {
             Box::new(WindowAndDisplayHandle(window_handle.clone(), display_handle.clone()))
         };
 
-        #[cfg(feature = "unstable-wgpu-29")]
+        #[cfg(feature = "unstable-wgpu-31")]
         let manual_configuration = matches!(
             &requested_graphics_api,
-            Some(RequestedGraphicsAPI::WGPU29(
-                i_slint_core::graphics::wgpu_29::api::WGPUConfiguration::Manual { .. }
+            Some(RequestedGraphicsAPI::WGPU31(
+                i_slint_core::graphics::wgpu_31::api::WGPUConfiguration::Manual { .. }
             ))
         );
-        #[cfg(not(feature = "unstable-wgpu-29"))]
+        #[cfg(not(feature = "unstable-wgpu-31"))]
         let manual_configuration = false;
 
-        #[cfg(feature = "unstable-wgpu-29")]
+        #[cfg(feature = "unstable-wgpu-31")]
         #[cfg_attr(slint_nightly_test, allow(non_exhaustive_omitted_patterns))]
         let requested_settings = match &requested_graphics_api {
-            Some(RequestedGraphicsAPI::WGPU29(
-                i_slint_core::graphics::wgpu_29::api::WGPUConfiguration::Automatic(settings),
+            Some(RequestedGraphicsAPI::WGPU31(
+                i_slint_core::graphics::wgpu_31::api::WGPUConfiguration::Automatic(settings),
             )) => Some(settings.clone()),
             _ => None,
         };
@@ -341,13 +344,13 @@ impl crate::Surface for WGPUSurface {
         // try to reuse old / shared graphics primitives from previous windows with matching
         // settings
         if !manual_configuration {
-            let shared_state = shared_context.0.wgpu_29_state.borrow().upgrade();
+            let shared_state = shared_context.0.wgpu_31_state.borrow().upgrade();
             if let Some(shared) = shared_state {
-                #[cfg(feature = "unstable-wgpu-29")]
+                #[cfg(feature = "unstable-wgpu-31")]
                 let settings_compatible = requested_settings
                     .as_ref()
                     .is_none_or(|settings| device_satisfies_settings(&shared.device, settings));
-                #[cfg(not(feature = "unstable-wgpu-29"))]
+                #[cfg(not(feature = "unstable-wgpu-31"))]
                 let settings_compatible = true;
                 if settings_compatible
                     && adapter_matches_graphics_api_request(
@@ -364,7 +367,7 @@ impl crate::Surface for WGPUSurface {
                             i_slint_core::debug_log!(
                                 "Failed to reuse the shared WGPU device: {err} . Re-initializing"
                             );
-                            shared_context.0.wgpu_29_state.take();
+                            shared_context.0.wgpu_31_state.take();
                         }
                     }
                 }
@@ -372,15 +375,15 @@ impl crate::Surface for WGPUSurface {
         }
 
         let (instance, adapter, device, queue, surface) =
-            i_slint_core::graphics::wgpu_29::init_instance_adapter_device_queue_surface(
+            i_slint_core::graphics::wgpu_31::init_instance_adapter_device_queue_surface(
                 make_target(),
                 requested_graphics_api,
-                i_slint_core::graphics::wgpu_29::default_backends_to_avoid(),
+                i_slint_core::graphics::wgpu_31::default_backends_to_avoid(),
             )?;
         let wgpu = Rc::new(SharedWgpuState { instance, adapter, device, queue });
         let new_surface = Self::init_with_parts(wgpu.clone(), surface, size, transparent)?;
         if !manual_configuration {
-            *shared_context.0.wgpu_29_state.borrow_mut() = Rc::downgrade(&wgpu);
+            *shared_context.0.wgpu_31_state.borrow_mut() = Rc::downgrade(&wgpu);
         }
         Ok(new_surface)
     }
@@ -446,11 +449,8 @@ impl crate::Surface for WGPUSurface {
             stale @ (wgpu::CurrentSurfaceTexture::Outdated
             | wgpu::CurrentSurfaceTexture::Suboptimal(_)
             | wgpu::CurrentSurfaceTexture::Lost) => {
-                // `Suboptimal` carries a live `SurfaceTexture`; matched with `_` it is not bound,
-                // so the value returned by `get_current_texture()` keeps it alive across the
-                // `surface.configure()` below — which wgpu forbids ("`SurfaceOutput` must be
-                // dropped before a new `Surface` is made"), panicking on the first frame on
-                // Wayland. Drop it first. (`Outdated`/`Lost` carry nothing → no-op.)
+                // Dropping the texture that `Suboptimal` carries discards whichever texture
+                // the surface holds at that point, so it has to happen before acquiring the next.
                 drop(stale);
                 surface.configure(&self.wgpu.device, surface_config);
                 match surface.get_current_texture() {
@@ -460,18 +460,41 @@ impl crate::Surface for WGPUSurface {
             }
         };
 
+        // The first submission that uses the frame waits for the swapchain to hand it out,
+        // which Skia's own submissions through the raw queue can't do.
+        let mut encoder =
+            self.wgpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("Slint frame acquire"),
+            });
+        encoder.transition_resources(
+            std::iter::empty(),
+            std::iter::once(wgpu::TextureTransition {
+                texture: &frame.texture,
+                selector: None,
+                state: wgpu::TextureUses::PRESENT,
+            }),
+        );
+        self.wgpu.queue.submit(Some(encoder.finish()));
+
         let skia_surface = self.backend.make_swapchain_surface(gr_context, &frame.texture);
 
         let mut skia_surface = skia_surface
             .ok_or_else(|| PlatformError::from("Failed to create Skia surface from WGPU"))?;
 
+        skia_surface.canvas().clear(skia_safe::Color::TRANSPARENT);
         callback(skia_surface.canvas(), Some(gr_context), 0)?;
 
         self.backend.release_swapchain_surface(gr_context, &mut skia_surface)?;
 
         self.flush_and_submit(gr_context)?;
 
-        // Skia drew via the raw queue behind wgpu's back; referencing the frame texture in a submission makes the present semaphore wait for that work.
+        // SAFETY: Skia cleared the whole frame before drawing.
+        // Otherwise `Queue::present` would clear it, since wgpu can't see Skia's writes.
+        unsafe { frame.texture.mark_externally_initialized() };
+
+        // `Queue::present` waits for wgpu's last submission that used the frame, not Skia's.
+        // Without this one, that's the acquire submission above, which can complete first.
+        // A submission after Skia's makes the presentation wait for Skia's work.
         let mut encoder =
             self.wgpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("Skia present ordering encoder"),
@@ -490,7 +513,7 @@ impl crate::Surface for WGPUSurface {
             pre_present_callback();
         }
 
-        frame.present();
+        self.wgpu.queue.present(frame);
 
         Ok(DrawOutcome::Success)
     }
@@ -498,10 +521,10 @@ impl crate::Surface for WGPUSurface {
     fn bits_per_pixel(&self) -> Result<u8, PlatformError> {
         if let Some(surface_config) = &*self.surface_config.borrow() {
             Ok(match surface_config.format {
-                wgpu_29::TextureFormat::Rgba8Unorm
-                | wgpu_29::TextureFormat::Rgba8UnormSrgb
-                | wgpu_29::TextureFormat::Bgra8Unorm
-                | wgpu_29::TextureFormat::Bgra8UnormSrgb => 32,
+                wgpu_31::TextureFormat::Rgba8Unorm
+                | wgpu_31::TextureFormat::Rgba8UnormSrgb
+                | wgpu_31::TextureFormat::Bgra8Unorm
+                | wgpu_31::TextureFormat::Bgra8UnormSrgb => 32,
                 fmt => return Err(format!("Unsupported surface format {:#?}", fmt).into()),
             })
         } else {
@@ -510,9 +533,9 @@ impl crate::Surface for WGPUSurface {
         }
     }
 
-    #[cfg(feature = "unstable-wgpu-29")]
+    #[cfg(feature = "unstable-wgpu-31")]
     fn with_graphics_api(&self, callback: &mut dyn FnMut(GraphicsAPI<'_>)) {
-        let api = i_slint_core::graphics::create_graphics_api_wgpu_29(
+        let api = i_slint_core::graphics::create_graphics_api_wgpu_31(
             self.wgpu.instance.clone(),
             self.wgpu.device.clone(),
             self.wgpu.queue.clone(),
@@ -520,15 +543,15 @@ impl crate::Surface for WGPUSurface {
         callback(api)
     }
 
-    #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+    #[cfg(feature = "unstable-wgpu-31")]
     fn import_wgpu_texture(
         &self,
         canvas: &skia_safe::Canvas,
         any_wgpu_texture: &i_slint_core::graphics::WGPUTexture,
     ) -> Option<skia_safe::Image> {
-        let texture: wgpu_29::Texture = match any_wgpu_texture {
-            #[cfg(feature = "unstable-wgpu-29")]
-            i_slint_core::graphics::WGPUTexture::WGPU29Texture(texture) => texture.clone(),
+        let texture: wgpu_31::Texture = match any_wgpu_texture {
+            #[cfg(feature = "unstable-wgpu-31")]
+            i_slint_core::graphics::WGPUTexture::WGPU31Texture(texture) => texture.clone(),
             // The enum's variants follow i-slint-core's `unstable-wgpu-*` features, which
             // another crate can enable without this one's — so a texture of a wgpu version
             // this surface wasn't built for can exist even when no arm above names it.
@@ -544,11 +567,10 @@ impl crate::Surface for WGPUSurface {
     }
 
     fn presentation_may_use_transparency(&self) -> bool {
-        use wgpu::CompositeAlphaMode::{PostMultiplied, PreMultiplied};
         self.surface_config.try_borrow().ok().is_some_and(|config| {
             config
                 .as_ref()
-                .is_some_and(|config| matches!(config.alpha_mode, PreMultiplied | PostMultiplied))
+                .is_some_and(|config| config.alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied)
         })
     }
 
@@ -644,11 +666,11 @@ impl Backend {
         _device: &wgpu::Device,
     ) -> Result<Self, PlatformError> {
         match adapter.get_info().backend {
-            wgpu_29::Backend::Noop => {
+            wgpu_31::Backend::Noop => {
                 Err(PlatformError::from("Cannot use WGPU Noop backend with Skia"))
             }
             #[cfg(skia_wgpu_vulkan)]
-            wgpu_29::Backend::Vulkan => Ok(Self::Vulkan {
+            wgpu_31::Backend::Vulkan => Ok(Self::Vulkan {
                 // SAFETY: `_device` is a Vulkan device, as the adapter's backend just said.
                 queue_family_index: unsafe { vulkan::queue_family_index(_device) }.ok_or_else(
                     || {
@@ -659,9 +681,9 @@ impl Backend {
                 )?,
             }),
             #[cfg(target_vendor = "apple")]
-            wgpu_29::Backend::Metal => Ok(Self::Metal),
+            wgpu_31::Backend::Metal => Ok(Self::Metal),
             #[cfg(target_family = "windows")]
-            wgpu_29::Backend::Dx12 => Ok(Self::Dx12),
+            wgpu_31::Backend::Dx12 => Ok(Self::Dx12),
             other => Err(PlatformError::from(format!(
                 "Unsupported WGPU backend for use with Skia: {}",
                 other
@@ -712,13 +734,9 @@ impl Backend {
     /// Like [`Self::make_surface`], but for the swapchain image handed out by
     /// [`wgpu::Surface::get_current_texture`].
     ///
-    /// Nothing on this path writes the image before Skia does, so a freshly created swapchain
-    /// hands out images that are still in `UNDEFINED`, and naming the `PRESENT` layout wgpu
-    /// leaves them in from the second frame on would make Skia's barrier claim a layout the
-    /// image isn't in yet. `UNDEFINED` is accurate for the first use and legal for every later
-    /// one, at the price of discarding the previous contents, which this path never reads:
-    /// `render()` passes a buffer age of 0, so the scene is repainted in full every frame.
-    /// Pair every call with [`Self::release_swapchain_surface`].
+    /// wgpu returns surface textures to their `PRESENT` state at the end of every submission,
+    /// so that is the layout Skia finds the image in, not the color-attachment one a plain
+    /// render target is left in. Pair every call with [`Self::release_swapchain_surface`].
     pub(crate) fn make_swapchain_surface(
         &self,
         gr_context: &mut skia_safe::gpu::DirectContext,
@@ -734,14 +752,14 @@ impl Backend {
                 vulkan::make_vulkan_surface(
                     gr_context,
                     texture,
-                    skia_safe::gpu::vk::ImageLayout::UNDEFINED,
+                    skia_safe::gpu::vk::ImageLayout::PRESENT_SRC_KHR,
                 )
             },
         }
     }
 
     /// Hands a surface made by [`Self::make_swapchain_surface`] back in the state
-    /// [`wgpu::SurfaceTexture::present`] expects to find it in.
+    /// [`wgpu::Queue::present`] expects to find it in.
     pub(crate) fn release_swapchain_surface(
         &self,
         _gr_context: &mut skia_safe::gpu::DirectContext,
@@ -786,7 +804,7 @@ impl Backend {
         }
     }
 
-    #[cfg_attr(not(feature = "unstable-wgpu-29"), allow(dead_code))]
+    #[cfg_attr(not(feature = "unstable-wgpu-31"), allow(dead_code))]
     pub(crate) fn import_texture(
         &self,
         canvas: &skia_safe::Canvas,

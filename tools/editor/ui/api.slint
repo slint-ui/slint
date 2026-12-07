@@ -258,7 +258,6 @@ export global InlineTextEdit {
     in property <bool> active;
     in property <bool> commit-pending;
     in property <float> scale: 1;
-    in property <bool> grow-width;
 
     callback begin() -> InlineTextEditStart;
     callback commit(text: string) -> bool;
@@ -350,6 +349,7 @@ export global Api {
     in property <[string]> known-styles;
     // The index of the current style within `known-styles`
     in-out property <int> current-style-index;
+    in-out property <ColorScheme> preview-color-scheme;
     // control, but command on macOS
     in-out property <string> control-key-name: "control";
 

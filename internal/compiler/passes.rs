@@ -118,6 +118,7 @@ pub async fn run_passes(
     // is preserved and hooks can be attributed to the correct source location.
     if type_loader.compiler_config.debug_hooks {
         let root_components = doc.exported_roots().collect::<Vec<_>>();
+        inject_debug_hooks::inject_global_debug_hooks(type_loader);
         inject_debug_hooks::inject_debug_hooks(
             &root_components,
             &symbol_counters,

@@ -16,6 +16,10 @@ pub enum DebuggerToPreviewNotification {
     /// The preview answers a selection with
     /// [`PreviewToDebuggerNotification::InspectSelected`] and leaves inspect mode.
     SetInspectMode { enabled: bool },
+    /// Highlights an element, or removes the highlight with `None`.
+    /// Like [`crate::protocol::LspToPreviewMessage::HighlightFromEditor`],
+    /// it replaces the highlight that's shown.
+    HighlightItem { handle: Option<SystemTestHandle> },
 }
 
 /// A message from a preview to the debugger.
@@ -48,6 +52,20 @@ pub enum PreviewToDebuggerNotification {
 pub struct SystemTestHandle {
     pub index: u64,
     pub generation: u64,
+}
+
+#[cfg(feature = "system-testing")]
+impl From<i_slint_backend_testing::systest::proto::Handle> for SystemTestHandle {
+    fn from(handle: i_slint_backend_testing::systest::proto::Handle) -> Self {
+        Self { index: handle.index, generation: handle.generation }
+    }
+}
+
+#[cfg(feature = "system-testing")]
+impl From<SystemTestHandle> for i_slint_backend_testing::systest::proto::Handle {
+    fn from(handle: SystemTestHandle) -> Self {
+        Self { index: handle.index, generation: handle.generation }
+    }
 }
 
 /// A protobuf-encoded message from `slint_systest.proto`.

@@ -225,7 +225,6 @@ fn main() -> std::io::Result<()> {
     proc_macro2::fallback::force(); // avoid a abort if panic=abort is set
     let args = Cli::parse();
     let input = i_slint_compiler::project_file::project_root(&args.path);
-    let input_project_directory = input.is_dir().then(|| input.to_path_buf());
     let mut diag = BuildDiagnostics::default();
     let (root_file, project_file, input_files) = read_input(&args, &mut diag);
     if diag.has_errors() {
@@ -376,10 +375,9 @@ fn main() -> std::io::Result<()> {
         ..Default::default()
     };
     command_line_overrides.apply(project_file.as_ref(), &mut compiler_config);
-    if project_file.is_some()
-        && let Some(project_directory) = input_project_directory
-    {
-        compiler_config.input_project_directory = Some(project_directory);
+    if project_file.is_some() && input.is_dir() {
+        compiler_config.input_project_directory =
+            Some(SourcePath::File(std::path::absolute(input)?));
     }
 
     compiler_config.translation_domain = args.translation_domain;

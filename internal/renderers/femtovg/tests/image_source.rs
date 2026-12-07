@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-#![cfg(feature = "wgpu-30")]
+#![cfg(feature = "wgpu-31")]
 
 use std::rc::Rc;
 
@@ -11,7 +11,7 @@ use i_slint_core::renderer::Renderer;
 use i_slint_core::window::WindowAdapter;
 use i_slint_renderer_femtovg::FemtoVGWGPURenderer;
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
-use wgpu_30 as wgpu;
+use wgpu_31 as wgpu;
 
 slint::slint! {
     #[edition = "1.20"]
@@ -78,9 +78,9 @@ impl WindowAdapter for OffscreenWindow {
 /// Sets up the offscreen platform, or returns `false` when no WGPU adapter is available.
 fn init_offscreen_platform() -> bool {
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
-    descriptor.backends = i_slint_core::graphics::wgpu_30::mask_backends(
+    descriptor.backends = i_slint_core::graphics::wgpu_31::mask_backends(
         descriptor.backends,
-        i_slint_core::graphics::wgpu_30::default_backends_to_avoid(),
+        i_slint_core::graphics::wgpu_31::default_backends_to_avoid(),
     );
     let instance = wgpu::Instance::new(descriptor);
     let Some(Ok(adapter)) =
@@ -120,4 +120,10 @@ fn image_tracks_source() {
     assert_eq!(sample(), (255, 0, 0));
     component.set_source(solid_image(0, 0, 255));
     assert_eq!(sample(), (0, 0, 255));
+    // #15343
+    for (width, height) in [(0, 0), (0, 4), (4, 0)] {
+        component
+            .set_source(Image::from_rgba8_premultiplied(SharedPixelBuffer::new(width, height)));
+        assert_eq!(sample(), (255, 255, 255), "{width}×{height}");
+    }
 }
