@@ -262,6 +262,7 @@ def test_custom_displays_can_be_added_edited_and_deleted_independently(
         expect.poll(lambda: project_displays(display_project)[-1]).to_equal(
             display_data("Operator panel", 640, 360)
         )
+        expect.poll(settings.is_file).to_equal(True)
         expect.poll(
             lambda: json.loads(settings.read_text())["personal_displays"][-1]
         ).to_equal(display_data("Wall panel", 800, 480))
