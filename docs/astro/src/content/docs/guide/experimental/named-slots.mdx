@@ -48,7 +48,7 @@ export component App inherits Rectangle {
 
 Assigning an untyped slot is optional.
 An unassigned untyped slot renders its [default content](#default-content), or nothing if it has none.
-[Scalar typed slots](#typed-slots) require a supplied component.
+[Typed slots](#typed-slots) require a supplied component.
 
 ## Default Content
 
@@ -107,7 +107,7 @@ For shared state, declare a property on the component and bind both the default 
 
 A slot that's forwarded to another component's slot can't have default content.
 Set the default on the target slot instead.
-Scalar typed slots don't support default content yet.
+Use a [collection slot](#collection-defaults) when you need both a type constraint and default content.
 
 ### Filling Inherited Slots
 
@@ -142,7 +142,7 @@ The slot keeps the position its base component gives it.
 
 ## Referencing a slot
 
-The name bound to a scalar slot is a regular element reference, so its properties can be read like any other element.
+For a slot that accepts a single element, use the slot name to read that element's properties.
 
 ```slint no-test
 export component App inherits Rectangle {
@@ -366,4 +366,4 @@ The named slot feature is in its early stages. The following restrictions apply:
 
 - A slot cannot be placed inside a `PopupWindow` or a `ComponentContainer`.
 
-- Slot assignment and forwarding are only valid on components, and each scalar slot may be assigned at most once.
+- Slot assignment and forwarding are only valid on components. Assign a slot at most once.
