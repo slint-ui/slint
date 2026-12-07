@@ -4,6 +4,14 @@
 import { Style, Metrics, Typography, Colors } from "../style.slint";
 import { ShellTitleBar } from "../components/title-bar.slint";
 import { ViewerControls } from "../components/viewer-controls.slint";
+import { Inspector } from "inspector.slint";
+export {
+    DebuggerApi,
+    DebuggerElementRow,
+    DebuggerProperty,
+    DebuggerPropertiesStatus,
+    DebuggerTreeStatus,
+} from "api.slint";
 
 export component DebuggerUi inherits Window {
     in property <bool> can-start;
@@ -45,7 +53,7 @@ export component DebuggerUi inherits Window {
             }
         }
 
-        main-pane := Rectangle {
+        Inspector {
             vertical-stretch: 1;
         }
     }

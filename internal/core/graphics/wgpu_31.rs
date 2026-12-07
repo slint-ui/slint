@@ -1,6 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+// cSpell: ignore surfaceless
+
 #![warn(missing_docs)]
 
 /*!
@@ -10,7 +12,7 @@ in particular the `BackendSelector` type, to configure the WGPU-based renderer(s
 
 use alloc::boxed::Box;
 
-pub use wgpu_29 as wgpu;
+pub use wgpu_31 as wgpu;
 
 /// Get the default backend options given WGPU environment variables. Includes an override
 /// to default to a swapchain type that supports transparency under dx12.
@@ -26,7 +28,7 @@ pub fn default_backend_options() -> wgpu::BackendOptions {
     options
 }
 
-#[cfg(feature = "unstable-wgpu-29")]
+#[cfg(feature = "unstable-wgpu-31")]
 pub mod api {
     /*!
     This module contains types that are public and re-exported in the slint-rs as well as the slint-interpreter crate as public API.
@@ -40,16 +42,16 @@ pub mod api {
     #[non_exhaustive]
     pub struct WGPUSettings {
         /// The backends to use for the WGPU instance.
-        pub backends: wgpu_29::Backends,
+        pub backends: wgpu_31::Backends,
         /// The different options that are given to the selected backends.
-        pub backend_options: wgpu_29::BackendOptions,
+        pub backend_options: wgpu_31::BackendOptions,
         /// The flags to fine-tune behavior of the WGPU instance.
-        pub instance_flags: wgpu_29::InstanceFlags,
+        pub instance_flags: wgpu_31::InstanceFlags,
         /// Memory budget thresholds used by some backends.
-        pub instance_memory_budget_thresholds: wgpu_29::MemoryBudgetThresholds,
+        pub instance_memory_budget_thresholds: wgpu_31::MemoryBudgetThresholds,
 
         /// The power preference is used to influence the WGPU adapter selection.
-        pub power_preference: wgpu_29::PowerPreference,
+        pub power_preference: wgpu_31::PowerPreference,
 
         /// The label for the device. This is used to identify the device in debugging tools.
         pub device_label: Option<std::borrow::Cow<'static, str>>,
@@ -57,32 +59,32 @@ pub mod api {
         /// If the adapter lacks one of them, creating the device fails.
         /// Slint also enables every other non-experimental feature that the adapter supports.
         /// To use an optional feature, check that [`wgpu::Device::features()`] contains it.
-        pub device_required_features: wgpu_29::Features,
+        pub device_required_features: wgpu_31::Features,
         /// The required limits for the device.
-        pub device_required_limits: wgpu_29::Limits,
+        pub device_required_limits: wgpu_31::Limits,
         /// The experimental features for the device.
-        pub device_experimental_features: wgpu_29::ExperimentalFeatures,
+        pub device_experimental_features: wgpu_31::ExperimentalFeatures,
         /// The memory hints for the device.
-        pub device_memory_hints: wgpu_29::MemoryHints,
+        pub device_memory_hints: wgpu_31::MemoryHints,
     }
 
     impl Default for WGPUSettings {
         fn default() -> Self {
-            let backends = wgpu_29::Backends::from_env().unwrap_or_default();
+            let backends = wgpu_31::Backends::from_env().unwrap_or_default();
 
             Self {
                 backends,
                 backend_options: super::default_backend_options(),
-                instance_flags: wgpu_29::InstanceFlags::from_build_config().with_env(),
-                instance_memory_budget_thresholds: wgpu_29::MemoryBudgetThresholds::default(),
+                instance_flags: wgpu_31::InstanceFlags::from_build_config().with_env(),
+                instance_memory_budget_thresholds: wgpu_31::MemoryBudgetThresholds::default(),
 
-                power_preference: wgpu_29::PowerPreference::from_env().unwrap_or_default(),
+                power_preference: wgpu_31::PowerPreference::from_env().unwrap_or_default(),
 
                 device_label: None,
-                device_required_features: wgpu_29::Features::empty(),
-                device_required_limits: wgpu_29::Limits::downlevel_webgl2_defaults(),
-                device_experimental_features: wgpu_29::ExperimentalFeatures::disabled(),
-                device_memory_hints: wgpu_29::MemoryHints::MemoryUsage,
+                device_required_features: wgpu_31::Features::empty(),
+                device_required_limits: wgpu_31::Limits::downlevel_webgl2_defaults(),
+                device_experimental_features: wgpu_31::ExperimentalFeatures::disabled(),
+                device_memory_hints: wgpu_31::MemoryHints::MemoryUsage,
             }
         }
     }
@@ -96,13 +98,13 @@ pub mod api {
         /// device, and queue for use.
         Manual {
             /// The WGPU instance to use.
-            instance: wgpu_29::Instance,
+            instance: wgpu_31::Instance,
             /// The WGPU adapter to use.
-            adapter: wgpu_29::Adapter,
+            adapter: wgpu_31::Adapter,
             /// The WGPU device to use.
-            device: wgpu_29::Device,
+            device: wgpu_31::Device,
             /// The WGPU queue to use.
-            queue: wgpu_29::Queue,
+            queue: wgpu_31::Queue,
         },
         /// Use `Automatic` if you want to let Slint select the WGPU instance, adapter, and
         /// device, but fine-tune aspects such as memory limits or features.
@@ -115,23 +117,23 @@ pub mod api {
         }
     }
 
-    impl TryFrom<wgpu_29::Texture> for super::super::Image {
+    impl TryFrom<wgpu_31::Texture> for super::super::Image {
         type Error = TextureImportError;
 
-        fn try_from(texture: wgpu_29::Texture) -> Result<Self, Self::Error> {
-            if texture.format() != wgpu_29::TextureFormat::Rgba8Unorm
-                && texture.format() != wgpu_29::TextureFormat::Rgba8UnormSrgb
+        fn try_from(texture: wgpu_31::Texture) -> Result<Self, Self::Error> {
+            if texture.format() != wgpu_31::TextureFormat::Rgba8Unorm
+                && texture.format() != wgpu_31::TextureFormat::Rgba8UnormSrgb
             {
                 return Err(Self::Error::InvalidFormat);
             }
             let usages = texture.usage();
-            if !usages.contains(wgpu_29::TextureUsages::TEXTURE_BINDING)
-                || !usages.contains(wgpu_29::TextureUsages::RENDER_ATTACHMENT)
+            if !usages.contains(wgpu_31::TextureUsages::TEXTURE_BINDING)
+                || !usages.contains(wgpu_31::TextureUsages::RENDER_ATTACHMENT)
             {
                 return Err(Self::Error::InvalidUsage);
             }
             Ok(Self(super::super::ImageInner::WGPUTexture(vtable::VRc::new(
-                super::super::WGPUTexture::WGPU29Texture(texture),
+                super::super::WGPUTexture::WGPU31Texture(texture),
             ))))
         }
     }
@@ -206,17 +208,13 @@ fn backends_for_request(
 /// `backends_to_avoid` is subtracted from the instance backends the same way as in
 /// [`init_instance_adapter_device_queue_surface`].
 /// The throwaway probe then does not load stacks the renderer will not use.
-pub fn any_wgpu29_adapters_with_gpu(
+pub fn any_wgpu31_adapters_with_gpu(
     requested_graphics_api: Option<RequestedGraphicsAPI>,
     backends_to_avoid: wgpu::Backends,
 ) -> bool {
-    // On WASM the wgpu init path uses
-    // `wgpu::util::new_instance_with_webgpu_detection`, which probes
-    // `navigator.gpu.requestAdapter()` asynchronously and falls through
-    // to the WebGL backend (compiled in via the wgpu-29 `webgl` feature)
-    // when no WebGPU adapter is reachable. So a hardware-accelerated
-    // adapter is effectively always available; assume yes here and
-    // let the actual init surface a real error if both fail.
+    // On WASM the wgpu init path uses `wgpu::util::new_instance_with_webgpu_detection`,
+    // which probes `navigator.gpu.requestAdapter()` asynchronously.
+    // This check can't wait for that, so assume yes and let the init report the error.
     if cfg!(target_family = "wasm") {
         return true;
     }
@@ -225,19 +223,19 @@ pub fn any_wgpu29_adapters_with_gpu(
         return true;
     }
     let (instance, backends) = match requested_graphics_api {
-        #[cfg(feature = "unstable-wgpu-29")]
-        Some(RequestedGraphicsAPI::WGPU29(api::WGPUConfiguration::Manual { instance, .. })) => {
+        #[cfg(feature = "unstable-wgpu-31")]
+        Some(RequestedGraphicsAPI::WGPU31(api::WGPUConfiguration::Manual { instance, .. })) => {
             (instance, wgpu::Backends::all())
         }
-        #[cfg(feature = "unstable-wgpu-29")]
-        Some(RequestedGraphicsAPI::WGPU29(api::WGPUConfiguration::Automatic(wgpu29_settings))) => {
-            let backends = mask_backends(wgpu29_settings.backends, backends_to_avoid);
+        #[cfg(feature = "unstable-wgpu-31")]
+        Some(RequestedGraphicsAPI::WGPU31(api::WGPUConfiguration::Automatic(wgpu31_settings))) => {
+            let backends = mask_backends(wgpu31_settings.backends, backends_to_avoid);
             (
                 wgpu::Instance::new(wgpu::InstanceDescriptor {
                     backends,
-                    flags: wgpu29_settings.instance_flags,
-                    backend_options: wgpu29_settings.backend_options,
-                    memory_budget_thresholds: wgpu29_settings.instance_memory_budget_thresholds,
+                    flags: wgpu31_settings.instance_flags,
+                    backend_options: wgpu31_settings.backend_options,
+                    memory_budget_thresholds: wgpu31_settings.instance_memory_budget_thresholds,
                     display: None,
                 }),
                 backends,
@@ -287,7 +285,7 @@ impl From<Box<dyn wgpu::DisplayAndWindowHandle + 'static>> for SurfaceTarget {
     }
 }
 
-#[cfg(feature = "unstable-wgpu-29")]
+#[cfg(feature = "unstable-wgpu-31")]
 fn device_descriptor_from_settings<'a>(
     settings: &'a api::WGPUSettings,
     adapter: &wgpu::Adapter,
@@ -298,6 +296,7 @@ fn device_descriptor_from_settings<'a>(
             | (adapter.features() - wgpu::Features::all_experimental_mask()),
         // support images the size of the swapchain
         required_limits: settings.device_required_limits.clone().using_resolution(adapter.limits()),
+        default_queue: wgpu::QueueDescriptor { label: None },
         experimental_features: settings.device_experimental_features,
         memory_hints: settings.device_memory_hints.clone(),
         trace: wgpu::Trace::default(),
@@ -309,9 +308,45 @@ fn default_device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<
         label: None,
         required_features: adapter.features() - wgpu::Features::all_experimental_mask(),
         required_limits: adapter.limits(),
+        default_queue: wgpu::QueueDescriptor { label: None },
         experimental_features: wgpu::ExperimentalFeatures::disabled(),
         memory_hints: wgpu::MemoryHints::MemoryUsage,
         trace: wgpu::Trace::default(),
+    }
+}
+
+/// The device descriptor for a renderer that creates its own device without a surface,
+/// such as the linuxkms renderer that scans out a dma-buf.
+///
+/// It applies [`api::WGPUConfiguration::Automatic`] settings like the surface path does,
+/// so an application configures such a renderer with the same `WGPUSettings`.
+/// Only their device half applies.
+/// The renderer creates the instance and picks the adapter itself, so the backends and the
+/// power preference don't apply, and without a surface, there's no present mode to pick.
+///
+/// [`api::WGPUConfiguration::Manual`] is an error.
+/// Such a renderer needs a device built to its requirements, which a supplied one may not meet.
+pub fn surfaceless_device_descriptor<'a>(
+    requested_graphics_api: Option<&'a RequestedGraphicsAPI>,
+    adapter: &wgpu::Adapter,
+) -> Result<wgpu::DeviceDescriptor<'a>, crate::api::PlatformError> {
+    match requested_graphics_api {
+        None | Some(RequestedGraphicsAPI::Vulkan) => Ok(default_device_descriptor(adapter)),
+        #[cfg(feature = "unstable-wgpu-31")]
+        Some(RequestedGraphicsAPI::WGPU31(api::WGPUConfiguration::Automatic(settings))) => {
+            Ok(device_descriptor_from_settings(settings, adapter))
+        }
+        #[cfg(feature = "unstable-wgpu-31")]
+        Some(RequestedGraphicsAPI::WGPU31(api::WGPUConfiguration::Manual { .. })) => {
+            Err(crate::api::PlatformError::from(
+                "This renderer creates its own WGPU device and cannot use a supplied one; \
+                 configure it with WGPUConfiguration::Automatic instead",
+            ))
+        }
+        Some(api) => Err(crate::api::PlatformError::from(alloc::format!(
+            "This renderer creates its own WGPU device, so the requested graphics API {api:?} \
+             cannot be used"
+        ))),
     }
 }
 
@@ -323,11 +358,11 @@ pub async fn async_init_instance_adapter_device_queue_surface(
     backends_to_avoid: wgpu::Backends,
 ) -> Result<
     (
-        wgpu_29::Instance,
-        wgpu_29::Adapter,
-        wgpu_29::Device,
-        wgpu_29::Queue,
-        wgpu_29::Surface<'static>,
+        wgpu_31::Instance,
+        wgpu_31::Adapter,
+        wgpu_31::Device,
+        wgpu_31::Queue,
+        wgpu_31::Surface<'static>,
     ),
     Box<dyn std::error::Error + Send + Sync + 'static>,
 > {
@@ -353,8 +388,8 @@ pub async fn async_init_instance_adapter_device_queue_surface(
     };
 
     let (instance, adapter, device, queue, surface) = match requested_graphics_api {
-        #[cfg(feature = "unstable-wgpu-29")]
-        Some(RequestedGraphicsAPI::WGPU29(api::WGPUConfiguration::Manual {
+        #[cfg(feature = "unstable-wgpu-31")]
+        Some(RequestedGraphicsAPI::WGPU31(api::WGPUConfiguration::Manual {
             instance,
             adapter,
             device,
@@ -363,14 +398,14 @@ pub async fn async_init_instance_adapter_device_queue_surface(
             let surface = create_surface(&instance)?;
             (instance, adapter, device, queue, surface)
         }
-        #[cfg(feature = "unstable-wgpu-29")]
-        Some(RequestedGraphicsAPI::WGPU29(api::WGPUConfiguration::Automatic(wgpu29_settings))) => {
+        #[cfg(feature = "unstable-wgpu-31")]
+        Some(RequestedGraphicsAPI::WGPU31(api::WGPUConfiguration::Automatic(wgpu31_settings))) => {
             let instance =
                 wgpu::util::new_instance_with_webgpu_detection(wgpu::InstanceDescriptor {
-                    backends: mask_backends(wgpu29_settings.backends, backends_to_avoid),
-                    flags: wgpu29_settings.instance_flags,
-                    backend_options: wgpu29_settings.backend_options.clone(),
-                    memory_budget_thresholds: wgpu29_settings.instance_memory_budget_thresholds,
+                    backends: mask_backends(wgpu31_settings.backends, backends_to_avoid),
+                    flags: wgpu31_settings.instance_flags,
+                    backend_options: wgpu31_settings.backend_options.clone(),
+                    memory_budget_thresholds: wgpu31_settings.instance_memory_budget_thresholds,
                     display: None,
                 })
                 .await;
@@ -384,9 +419,10 @@ pub async fn async_init_instance_adapter_device_queue_surface(
                 Err(_) => {
                     instance
                         .request_adapter(&wgpu::RequestAdapterOptions {
-                            power_preference: wgpu29_settings.power_preference,
+                            power_preference: wgpu31_settings.power_preference,
                             force_fallback_adapter: false,
                             compatible_surface: Some(&surface),
+                            apply_limit_buckets: false,
                         })
                         .await
                 }
@@ -396,7 +432,7 @@ pub async fn async_init_instance_adapter_device_queue_surface(
             })?;
 
             let (device, queue) = adapter
-                .request_device(&device_descriptor_from_settings(&wgpu29_settings, &adapter))
+                .request_device(&device_descriptor_from_settings(&wgpu31_settings, &adapter))
                 .await
                 .map_err(|e| -> Box<dyn std::error::Error + Send + Sync + 'static> {
                     alloc::format!("Failed to create device: {e}").into()
@@ -464,11 +500,11 @@ pub fn init_instance_adapter_device_queue_surface(
     backends_to_avoid: wgpu::Backends,
 ) -> Result<
     (
-        wgpu_29::Instance,
-        wgpu_29::Adapter,
-        wgpu_29::Device,
-        wgpu_29::Queue,
-        wgpu_29::Surface<'static>,
+        wgpu_31::Instance,
+        wgpu_31::Adapter,
+        wgpu_31::Device,
+        wgpu_31::Queue,
+        wgpu_31::Surface<'static>,
     ),
     Box<dyn std::error::Error + Send + Sync + 'static>,
 > {
@@ -492,11 +528,11 @@ pub fn init_instance_adapter_device_queue_surface_then(
     requested_graphics_api: Option<RequestedGraphicsAPI>,
     backends_to_avoid: wgpu::Backends,
     finalize: impl FnOnce(
-        wgpu_29::Instance,
-        wgpu_29::Adapter,
-        wgpu_29::Device,
-        wgpu_29::Queue,
-        wgpu_29::Surface<'static>,
+        wgpu_31::Instance,
+        wgpu_31::Adapter,
+        wgpu_31::Device,
+        wgpu_31::Queue,
+        wgpu_31::Surface<'static>,
     ) -> Result<(), crate::api::PlatformError>
     + 'static,
 ) -> Result<(), crate::api::PlatformError> {
@@ -563,6 +599,17 @@ mod tests {
         assert!(!mask_backends(wgpu::Backends::all(), avoid).contains(wgpu::Backends::GL));
         assert_eq!(mask_backends(wgpu::Backends::empty(), avoid), wgpu::Backends::empty());
         assert_eq!(mask_backends(wgpu::Backends::VULKAN, avoid), wgpu::Backends::VULKAN);
+    }
+
+    #[test]
+    fn backends_for_native_api_request() {
+        let avoid = wgpu::Backends::GL | wgpu::Backends::METAL;
+        let d3d = RequestedGraphicsAPI::Direct3D;
+        assert_eq!(backends_for_request(Some(&d3d), avoid), wgpu::Backends::DX12);
+        let vulkan = RequestedGraphicsAPI::Vulkan;
+        assert_eq!(backends_for_request(Some(&vulkan), avoid), wgpu::Backends::VULKAN);
+        let metal = RequestedGraphicsAPI::Metal;
+        assert_eq!(backends_for_request(Some(&metal), avoid), wgpu::Backends::empty());
     }
 
     #[test]

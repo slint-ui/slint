@@ -7,7 +7,7 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
 };
 
-use wgpu_29 as wgpu;
+use wgpu_31 as wgpu;
 
 /// # Safety
 /// `resource` must be a valid D3D12 resource for the lifetime of the returned Surface.
@@ -81,7 +81,7 @@ pub unsafe fn make_dx12_surface(
     }
 }
 
-#[cfg_attr(not(feature = "unstable-wgpu-29"), allow(dead_code))]
+#[cfg_attr(not(feature = "unstable-wgpu-31"), allow(dead_code))]
 #[allow(non_snake_case)]
 pub unsafe fn import_dx12_texture(
     canvas: &skia_safe::Canvas,

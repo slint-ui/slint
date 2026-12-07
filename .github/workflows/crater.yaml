@@ -985,7 +985,7 @@ jobs:
                       sub_path: "crates/neuron-app"
                       # its optional wgpu-renderer feature names a wgpu version Slint no longer has
                       extra_commands: |
-                          sed -i 's/unstable-wgpu-28/unstable-wgpu-29/' Cargo.toml
+                          sed -i 's/unstable-wgpu-28/unstable-wgpu-30/' Cargo.toml
                           # its build script denies warnings, and it uses the viewport-* properties deprecated in 1.18
                           sed -i '/SLINT_COMPILER_DENY_WARNINGS/d' build.rs
                           cargo update

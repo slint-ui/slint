@@ -1,0 +1,51 @@
+// Copyright © Klarälvdalens Datakonsult AB, a KDAB Group company, info@kdab.com, author Robin Cramer <robin.cramer@kdab.com>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+/// A visible row of the element tree, flattened in display order.
+export struct DebuggerElementRow {
+    type-name: string,
+    id: string,
+    depth: int,
+    has-children: bool,
+    expanded: bool,
+    selected: bool,
+}
+
+export struct DebuggerProperty {
+    name: string,
+    type-name: string,
+    value: string,
+    /// False when the value has no string encoding, such as a struct or model.
+    has-value: bool,
+}
+
+export enum DebuggerTreeStatus {
+    loading,
+    not-running,
+    compile-failed,
+    failed,
+    no-debug-info,
+    loaded,
+}
+
+export enum DebuggerPropertiesStatus {
+    not-selected,
+    loading,
+    /// The preview carries no property information.
+    unavailable,
+    loaded,
+    element-gone,
+    failed,
+}
+
+export global DebuggerApi {
+    in property <[DebuggerElementRow]> elements;
+    in property <DebuggerTreeStatus> tree-status;
+    in property <string> selected-type-name;
+    in property <string> selected-id;
+    in property <[DebuggerProperty]> properties;
+    in property <DebuggerPropertiesStatus> properties-status;
+    callback element-clicked(row: int);
+    /// `row` is -1 when the pointer leaves the rows.
+    callback element-hovered(row: int);
+}
