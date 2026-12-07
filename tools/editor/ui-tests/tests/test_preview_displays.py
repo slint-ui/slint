@@ -252,8 +252,9 @@ def scroll_to_display(
 
 
 def test_custom_displays_can_be_added_edited_and_deleted_independently(
-    open_project, display_project: Path
+    open_project, editor_environment: dict[str, str], display_project: Path
 ) -> None:
+    settings = editor_settings_file(editor_environment)
     with open_project(display_project) as window:
         open_displays(window)
         add_and_rename_display(window, PROJECT, "Operator panel", 640, 360)
@@ -261,6 +262,9 @@ def test_custom_displays_can_be_added_edited_and_deleted_independently(
         expect.poll(lambda: project_displays(display_project)[-1]).to_equal(
             display_data("Operator panel", 640, 360)
         )
+        expect.poll(
+            lambda: json.loads(settings.read_text())["personal_displays"][-1]
+        ).to_equal(display_data("Wall panel", 800, 480))
 
     with open_project(display_project) as window:
         expect_canvas_size(window, 800, 480)
