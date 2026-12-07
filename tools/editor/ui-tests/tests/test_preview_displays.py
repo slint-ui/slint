@@ -159,16 +159,22 @@ def test_color_scheme_changes_canvas_without_changing_files(
     source.write_text(
         'import { Palette } from "std-widgets.slint";\n'
         "export component Main inherits Window {\n"
-        '    Text { text: Palette.color-scheme == ColorScheme.dark ? "Canvas dark" : "Canvas light"; }\n'
+        "    Text {\n"
+        '        text: "Canvas scheme";\n'
+        '        accessible-value: Palette.color-scheme == ColorScheme.dark ? "Dark" : "Light";\n'
+        "    }\n"
         "}\n"
     )
     snapshot = SourceSnapshot.capture(source.parent)
     with open_project(source) as window:
+        canvas = element(window, "Canvas scheme", role=AccessibleRole.Text)
+        initial = canvas.accessible_value
+        expect(element(window, initial, role=AccessibleRole.Button)).to_be_checked()
         for label, other in [("Dark", "Light"), ("Light", "Dark")]:
             button = element(window, label, role=AccessibleRole.Button)
             expect(button).to_be_enabled()
             button.single_click(PointerEventButton.Left)
-            element(window, f"Canvas {label.lower()}", role=AccessibleRole.Text)
+            expect(canvas).to_have_value(label)
             expect(button).to_be_checked()
             expect(element(window, other, role=AccessibleRole.Button)).to_be_checked(
                 False
