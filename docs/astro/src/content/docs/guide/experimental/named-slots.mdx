@@ -276,6 +276,9 @@ Enable both `named-slots` and `interfaces` to run the interface-based examples.
 Wildcard entries expose the standard element properties; typed entries also expose their constraint's public members.
 
 The `default` qualifier routes ordinary children into the collection instead of `@children`.
+Each derived component or instance appends its children after inherited entries.
+Use `if entries.length == 0: ...` next to the expansion to show content when the collection is empty.
+
 Fill a named collection with a single assignment, such as `entries << [EntryView { } EntryView { }]`.
 A component can declare multiple collection slots, including one default collection.
 
@@ -312,11 +315,10 @@ The window shows the two supplied entries and a count of two.
 
 ### Collection Defaults
 
-List the defaults with `<< [...]` in the declaration, for example `slot <[Text]> entries << [Text { } Text { }]`.
+Declare default content for a named collection with `<< [...]`, for example `slot <[Text]> entries << [Text { } Text { }]`.
 Omit the assignment to keep the defaults.
 An assignment replaces the whole list, and `entries << []` clears it.
 Entries supplied by a derived component become defaults that its callers can replace or clear.
-For a default collection, ordinary children in the derived component also form its default list.
 References to default entries must stay inside that default content, as with other named slots.
 
 ### Binding Entry Properties

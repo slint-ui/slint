@@ -324,6 +324,8 @@ fn inline_element(
         }
     }
 
+    let has_default_collection =
+        inlined_component.declared_slots.borrow().iter().any(|slot| slot.is_default);
     let mut removed_defaults = named_slots::RemovedDefaults::default();
     for (insertion_element, mut insertions) in insertions_by_parent.into_values() {
         insertions.sort_by(|a, b| {
@@ -343,6 +345,8 @@ fn inline_element(
         for insertion in insertions {
             let adjusted_index = insertion.insertion_index.checked_add_signed(offset).unwrap();
             let inserted_len = insertion.children.len();
+            let append_collection =
+                has_default_collection && insertion.slot_name == DEFAULT_SLOT_NAME;
             let is_reexported = reexported.contains(&insertion.slot_name);
             let kept_marker = if is_reexported {
                 Some(&insertion.slot_name)
@@ -363,7 +367,8 @@ fn inline_element(
             if is_reexported && let Some(cip) = root_points.get_mut(insertion.slot_name.as_str()) {
                 *cip = ChildrenInsertionPoint {
                     parent: insertion_element.clone(),
-                    insertion_index: adjusted_index,
+                    insertion_index: adjusted_index
+                        + if append_collection { inserted_len } else { 0 },
                     node: insertion.node.clone(),
                 };
             }
@@ -377,7 +382,8 @@ fn inline_element(
                 {
                     *cip = ChildrenInsertionPoint {
                         parent: insertion_element.clone(),
-                        insertion_index: adjusted_index + cip.insertion_index,
+                        insertion_index: adjusted_index
+                            + if append_collection { inserted_len } else { cip.insertion_index },
                         node: insertion.node.clone(),
                     };
                 }

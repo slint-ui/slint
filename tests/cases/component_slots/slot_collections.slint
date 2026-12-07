@@ -91,7 +91,7 @@ component FixedLeading inherits SeveralSlots {
 }
 
 component AnyChildren {
-    default slot <[*]> items << [
+    slot <[*]> items << [
         first := Rectangle { width: 5px; }
         Rectangle { width: first.width; }
     ]
@@ -108,8 +108,26 @@ component ComponentChildren {
         for entry[index] in entries: entry {
             index: index;
             length: entries.length;
+            width: 10px;
         }
     }
+}
+
+component FirstEntries inherits ComponentChildren {
+    first := PositionedView { }
+    out property <int> first-index: first.index;
+    out property <int> first-length: first.length;
+    out property <length> first-x: first.x;
+}
+
+component InheritedEntries inherits FirstEntries { }
+
+component MoreEntries inherits InheritedEntries {
+    @children
+    second := PositionedView { }
+    out property <int> second-index: second.index;
+    out property <int> second-length: second.length;
+    out property <length> second-x: second.x;
 }
 
 component RectangleView inherits Rectangle { }
@@ -147,7 +165,7 @@ export component TestCase inherits Window {
     in-out property <int> factor <=> static-group.factor;
     out property <bool> test: static-group.count == 2
         && first.position == 0 && second.position == 1
-        && inherited.count == 2 && empty.count == 0 && explicit-empty.count == 0
+        && inherited.count == 2 && empty.count == 0
         && empty-named.leading-count == 0 && empty-named.trailing-count == 0
         && fixed-leading.leading-count == 1 && fixed-leading.trailing-count == 0
         && cleared-leading.leading-count == 0 && cleared-leading.trailing-count == 0
@@ -159,6 +177,10 @@ export component TestCase inherits Window {
         && inline-defaults.count == 2 && cleared-defaults.count == 0
         && nominal.count == 2 && nominal-first.index == 0 && nominal-second.index == 1
         && nominal-second.length == 2
+        && inherited-only.count == 2 && inherited-only.first-length == 2 && inherited-only.second-length == 2
+        && appended.count == 3 && appended.first-index == 0 && appended.second-index == 1 && appended-third.index == 2
+        && appended.first-length == 3 && appended.second-length == 3 && appended-third.length == 3
+        && appended.first-x < appended.second-x && appended.second-x < appended-third.x
         && rectangles.count == 2 && literal-name.count == 1
         && overridden-entry.position == 42 && overridden-entry.factor == 3
         && !first-focus-group.focused && first-focus-group.cursor == 2
@@ -185,13 +207,11 @@ export component TestCase inherits Window {
         }
         inherited := FixedGroup { factor: 9; }
         empty := EntryGroup { }
-        explicit-empty := EntryGroup { entries << [] }
         empty-named := SeveralSlots {
             leading << []
-            trailing << []
             action << EntryView { }
         }
-        fixed-leading := FixedLeading { trailing << [] }
+        fixed-leading := FixedLeading { }
         cleared-leading := FixedLeading { leading << [] }
         replaced-leading := FixedLeading {
             leading << [
@@ -205,19 +225,19 @@ export component TestCase inherits Window {
                 leading-second := PositionedView { }
             ]
             action << action := EntryView { }
-            trailing << [trailing-first := PositionedView { }]
+            trailing-first := PositionedView { }
         }
         inline-defaults := AnyChildren { }
         cleared-defaults := AnyChildren { items << [] }
         any := AnyChildren {
-            Text { text: "User content"; }
+            items << [Text { text: "User content"; }]
         }
         nominal := ComponentChildren {
-            entries << [
-                nominal-first := PositionedView { }
-                nominal-second := DerivedPositionedView { }
-            ]
+            nominal-first := PositionedView { }
+            nominal-second := DerivedPositionedView { }
         }
+        inherited-only := MoreEntries { }
+        appended := MoreEntries { appended-third := PositionedView { } }
         rectangles := RectangleChildren { Rectangle { } RectangleView { } }
         first-focus-group := FocusGroup { TouchArea { } first-focus-button := TouchArea { } }
         second-focus-group := FocusGroup { second-focus-button := TouchArea { } }

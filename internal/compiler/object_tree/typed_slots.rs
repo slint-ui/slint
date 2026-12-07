@@ -45,6 +45,13 @@ pub(super) fn declaration(
         }
     });
     let defaults = match (is_collection, node.SlotElementList(), node.SubElement()) {
+        (true, _, _) if is_default && node.child_token(SyntaxKind::DoubleLess).is_some() => {
+            diag.push_error(
+                "Only named collection slots can declare default content".into(),
+                &node,
+            );
+            Vec::new()
+        }
         (true, Some(list), _) => list.SubElement().collect(),
         (true, None, Some(element)) => {
             diag.push_error("Use '[...]' for collection slot defaults".into(), &element);
@@ -365,15 +372,20 @@ impl Element {
             }
             if is_component_root(node)
                 && let ElementType::Component(base) = &r.borrow().base_type
-                && lookup_slot(base, &slot.name).is_some()
+                && let Some(inherited) = lookup_slot(base, &slot.name)
             {
-                diag.push_error(
+                let message = if inherited.is_default {
+                    format!(
+                        "Remove the declaration of default slot '{}' inherited from '{}'",
+                        slot.name, base.id
+                    )
+                } else {
                     format!(
                         "Remove the declaration of slot '{0}' inherited from '{1}'; assign with '{0} << ...' to replace its content",
                         slot.name, base.id
-                    ),
-                    &slot.name_node,
-                );
+                    )
+                };
+                diag.push_error(message, &slot.name_node);
                 continue;
             }
             if slot.is_collection {
@@ -578,6 +590,13 @@ impl Element {
             None
         };
         let slot = slot.filter(|slot| {
+            if slot.is_default {
+                diag.push_error(
+                    format!("Supply ordinary children to fill default collection slot '{name}'"),
+                    &name_node,
+                );
+                return false;
+            }
             if r.borrow().forwarded_slots.iter().any(|f| f.target == name)
                 || !assigned_slots.insert(name.clone())
             {
@@ -650,7 +669,7 @@ impl Element {
         node: &SyntaxNode,
         parent: &ElementRc,
         tr: &TypeRegister,
-    ) -> Option<(SmolStr, SyntaxNode, Rc<Component>)> {
+    ) -> Option<(DeclaredSlot, SyntaxNode, Rc<Component>)> {
         if node.child_token(SyntaxKind::ColonEqual).is_some() {
             return None;
         }
@@ -662,9 +681,10 @@ impl Element {
         let name = parser::identifier_text(&qualified_name)?;
         let parent_type = parent.borrow().base_type.clone();
         let ElementType::Component(base) = &parent_type else { return None };
-        (parent_type.lookup_type_for_child_element(&name, tr).is_err()
-            && lookup_slot(base, &name).is_some())
-        .then(|| (name, qualified_name, base.clone()))
+        if parent_type.lookup_type_for_child_element(&name, tr).is_ok() {
+            return None;
+        }
+        Some((lookup_slot(base, &name)?, qualified_name, base.clone()))
     }
 
     pub(super) fn sub_element_slot_placeholder_name(

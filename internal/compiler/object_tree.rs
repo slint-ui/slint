@@ -1853,9 +1853,12 @@ impl Element {
                     }
                     continue;
                 }
-                if let Some((name, name_node, base)) = Self::component_slot_placeholder(&se, &r, tr)
+                if let Some((slot, name_node, base)) = Self::component_slot_placeholder(&se, &r, tr)
                 {
-                    let message = if is_component_root {
+                    let name = &slot.name;
+                    let message = if slot.is_default {
+                        format!("Supply ordinary children to fill default collection slot '{name}'")
+                    } else if is_component_root {
                         format!("Assign to the inherited slot '{name}' with '{name} << ...'")
                     } else {
                         format!("Assign to slot '{name}' of '{}' with '{name} << ...'", base.id)
@@ -1957,9 +1960,6 @@ impl Element {
             }
         }
 
-        if is_component_root {
-            slot_collections::mark_inherited_defaults(&r);
-        }
         Self::apply_states_and_transitions(&node, &r, is_legacy_syntax, diag, tr);
         Self::check_list_view_children(&node, &r, diag);
         interfaces::apply_child_implement_statements(&r, &child_implements, diag);

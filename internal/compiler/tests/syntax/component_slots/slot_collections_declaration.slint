@@ -22,9 +22,27 @@ export component DuplicateAssignment {
     }
 }
 export component MissingList {
-    InterfaceEntries { entries << recovered := Rectangle { } }
-//                     >                                   <error{Use 'entries << [...]' to assign a collection slot}
+    NamedEntries { entries << recovered := Rectangle { } }
+//                 >                                   <error{Use 'entries << [...]' to assign a collection slot}
     out property <length> recovered-width: recovered.width;
+}
+export component DefaultWithContent {
+    default slot <[*]> items << [Rectangle { }]
+//  >                                         <error{Only named collection slots can declare default content}
+    for item in items: item { }
+}
+export component ExplicitDefaultAssignment {
+    InterfaceEntries {
+        entries << [recovered := Rectangle { }]
+//      >     <error{Supply ordinary children to fill default collection slot 'entries'}
+    }
+    out property <length> recovered-width: recovered.width;
+}
+export component ClearDefaultCollection {
+    InterfaceEntries {
+        entries << []
+//      >     <error{Supply ordinary children to fill default collection slot 'entries'}
+    }
 }
 export component MissingDefaultList {
     slot <[*]> entries << Rectangle { }

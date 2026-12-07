@@ -35,11 +35,11 @@ fn is_member(element: &ElementRc, slot: &DeclaredSlot) -> bool {
 
 fn targets_slot(element: &ElementRc, slot: &DeclaredSlot) -> bool {
     let element = element.borrow();
-    !element.slot_collection
+    !element.from_rejected_slot_assignment
+        && !element.slot_collection
         && element.slot_default.as_deref().is_none_or(|name| name == slot.insertion_name())
         && if slot.is_default {
             element.slot_target.is_none()
-                || element.slot_target.as_deref() == Some(DEFAULT_SLOT_NAME)
         } else {
             element.slot_target.as_ref() == Some(&slot.name)
         }
@@ -180,10 +180,12 @@ pub(super) fn lower_slot_collections(
                 );
                 continue;
             }
-            let length = Expression::NumberLiteral(children.len() as f64, Unit::None);
+            let inherited_count = inherited_entry_count(contract, &group);
+            let length =
+                Expression::NumberLiteral((inherited_count + children.len()) as f64, Unit::None);
             set_length(&group, contract.length.name(), length);
             for (index, child) in children.iter().enumerate() {
-                let index = Expression::NumberLiteral(index as f64, Unit::None);
+                let index = Expression::NumberLiteral((inherited_count + index) as f64, Unit::None);
                 connect(
                     contract,
                     &group,
@@ -240,6 +242,24 @@ fn collection_children(contract: &Contract, group: &ElementRc) -> Vec<ElementRc>
             .cloned()
             .collect()
     }
+}
+
+fn inherited_entry_count(contract: &Contract, group: &ElementRc) -> usize {
+    if !contract.slot.is_default {
+        return 0;
+    }
+
+    let mut count = 0;
+    let mut base_type = group.borrow().base_type.clone();
+    while let ElementType::Component(base) = base_type {
+        if Rc::ptr_eq(&base, &contract.owner) {
+            break;
+        }
+        let root = base.root_element.borrow();
+        count += root.children.iter().filter(|child| is_member(child, &contract.slot)).count();
+        base_type = root.base_type.clone();
+    }
+    count
 }
 
 fn set_length(group: &ElementRc, name: &SmolStr, length: Expression) {

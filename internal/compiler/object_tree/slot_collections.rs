@@ -64,23 +64,6 @@ pub(crate) fn validate_children(
     valid
 }
 
-pub(super) fn mark_inherited_defaults(root: &ElementRc) {
-    let ElementType::Component(base) = &root.borrow().base_type else { return };
-    if default_collection(base).is_some() {
-        for child in &root.borrow().children {
-            let mut child = child.borrow_mut();
-            if !child.from_rejected_slot_assignment
-                && child.slot_target.is_none()
-                && child.slot_default.is_none()
-                && !child.slot_collection
-                && child.slot_expansion.is_none()
-            {
-                child.slot_default = Some(DEFAULT_SLOT_NAME.into());
-            }
-        }
-    }
-}
-
 pub(super) fn declare(slot: &DeclaredSlot, root: &ElementRc, tr: &TypeRegister) {
     let metadata = Element {
         id: slot.name.clone(),
