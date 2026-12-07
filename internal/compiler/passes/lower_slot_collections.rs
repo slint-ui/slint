@@ -19,7 +19,6 @@ use std::sync::Arc;
 struct Contract {
     owner: Rc<Component>,
     template: Option<ElementRc>,
-    metadata: ElementRc,
     slot: DeclaredSlot,
     length: NamedReference,
 }
@@ -94,7 +93,6 @@ pub(super) fn lower_slot_collections(
             contracts.push(Contract {
                 owner: component.clone(),
                 template,
-                metadata,
                 slot: slot.clone(),
                 length,
             });
@@ -140,12 +138,12 @@ pub(super) fn lower_slot_collections(
                 groups.push(element.clone());
             }
         });
-        visit_all_named_references(component, &mut |reference| {
-            if let Some(contract) = contracts.iter().find(|c| {
-                Rc::ptr_eq(&reference.element(), &c.metadata) && reference.name() == "length"
-            }) {
-                *reference = contract.length.clone();
-            }
+        visit_all_expressions(component, |expression, _| {
+            expression.visit_recursive_mut(&mut |expression| {
+                if let Expression::SlotCollectionMetadata(reference) = expression {
+                    *expression = Expression::PropertyReference(reference.clone());
+                }
+            });
         });
     });
 

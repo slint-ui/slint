@@ -3976,7 +3976,7 @@ fn visit_named_references_in_expression_dyn(
 ) {
     expr.visit_mut(|sub| visit_named_references_in_expression_dyn(sub, vis));
     match expr {
-        Expression::PropertyReference(r) => vis(r),
+        Expression::PropertyReference(r) | Expression::SlotCollectionMetadata(r) => vis(r),
         Expression::FunctionCall {
             function: Callable::Callback(r) | Callable::Function(r),
             ..

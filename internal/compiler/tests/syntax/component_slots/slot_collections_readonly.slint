@@ -7,7 +7,11 @@ interface Entry {
 }
 component Group {
     default slot <[Entry]> entries;
+    in-out property <int> count <=> entries.length;
+//                              >                 <error{The expression in a two way binding must be a property reference}
     for entry[index] in entries: entry {
+        value <=> index;
+//      >              <error{The expression in a two way binding must be a property reference}
         clicked => {
             index = 2;
 //          >       <error{Collection metadata is read-only; bind a property on the supplied component instead}

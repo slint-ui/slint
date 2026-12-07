@@ -456,7 +456,7 @@ impl InScopeLookup {
                 if !expansion.index_id.is_empty()
                     && let Some(r) = visit_entry(
                         &expansion.index_id,
-                        Expression::PropertyReference(NamedReference::new(
+                        Expression::SlotCollectionMetadata(NamedReference::new(
                             elem,
                             expansion.index_property.clone(),
                         ))
@@ -612,8 +612,12 @@ impl LookupObject for ElementRc {
     }
 
     fn lookup(&self, ctx: &LookupCtx, name: &SmolStr) -> Option<LookupResult> {
-        if self.borrow().slot_collection && name != "length" {
-            return None;
+        if self.borrow().slot_collection {
+            if name != "length" {
+                return None;
+            }
+            let length = self.borrow().property_declarations[name].is_alias.clone().unwrap();
+            return Some(Expression::SlotCollectionMetadata(length).into());
         }
         let lookup_result = self.borrow().lookup_property(name, PropertyLookupMode::ComponentLocal);
         if lookup_result.property_type != Type::Invalid
