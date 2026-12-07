@@ -2542,6 +2542,11 @@ fn call_builtin_function(
             ))
         })(),
         BuiltinFunction::ShowPopupWindow => crate::popup::show_popup_window(ctx, arguments),
+        BuiltinFunction::ShowDialog
+        | BuiltinFunction::ShowDialogModal
+        | BuiltinFunction::HideDialog => {
+            unimplemented!("interpreter: show(), show-modal() and hide() on a Dialog")
+        }
         BuiltinFunction::ClosePopupWindow => crate::popup::close_popup_window(ctx, arguments),
         BuiltinFunction::SetFocusItem => (|| {
             if let Some(Expression::PropertyReference(mr)) = arguments.first()

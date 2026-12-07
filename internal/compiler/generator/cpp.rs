@@ -1568,7 +1568,7 @@ fn generate_public_component(
     // property on the tray native item, expose no `window()`, and skip
     // `run()` entirely (a tray icon doesn't drive the event loop).
     let (show_body, hide_body) = match component.top_level_type {
-        llr::TopLevelComponentType::Window => {
+        llr::TopLevelComponentType::Window | llr::TopLevelComponentType::Dialog => {
             ("globals->window().show();".to_string(), "globals->window().hide();".to_string())
         }
         llr::TopLevelComponentType::SystemTrayIcon => {
@@ -1608,7 +1608,7 @@ fn generate_public_component(
     ));
 
     match component.top_level_type {
-        llr::TopLevelComponentType::Window => {
+        llr::TopLevelComponentType::Window | llr::TopLevelComponentType::Dialog => {
             component_struct.members.push((
                 Access::Public,
                 Declaration::Function(Function {
@@ -5467,6 +5467,11 @@ fn compile_builtin_function_call(
         BuiltinFunction::TextInputFocused => {
             format!("{}.text_input_focused()", access_window_field(ctx))
         }
+        BuiltinFunction::ShowDialog
+        | BuiltinFunction::ShowDialogModal
+        | BuiltinFunction::HideDialog => {
+            unimplemented!("C++: show(), show-modal() and hide() on a Dialog")
+        }
         BuiltinFunction::ShowPopupWindow => (|| {
             // `owner_ref` is the popup's declaring component (its `popup_id` and scope); `anchor_ref`
             // is the parent item for positioning. A trailing argument may carry the synthesized
@@ -5491,7 +5496,9 @@ fn compile_builtin_function_call(
                 ctx.with_reference_scope(*parent_level, &local_reference.sub_component_path, |parent_ctx| {
                 let popup = &ctx.compilation_unit.sub_components[parent_ctx.sub_component]
                     .sub_windows[*popup_index as usize];
-                let llr::SubWindowKind::Popup { position, is_tooltip } = &popup.kind;
+                let llr::SubWindowKind::Popup { position, is_tooltip } = &popup.kind else {
+                    unimplemented!("C++: ShowPopupWindow on a Dialog")
+                };
                 let popup_window_id =
                     ident(&ctx.compilation_unit.sub_components[popup.item_tree.root].name);
                 let popup_ctx = EvaluationContext::new_sub_component(
