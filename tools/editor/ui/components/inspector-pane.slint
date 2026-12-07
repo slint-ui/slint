@@ -101,6 +101,15 @@ export component InspectorPane inherits Rectangle {
 
                 if InspectorContext.is-interaction-selection(): InspectorInteractionSection { }
 
+                if InspectorContext.is-menubar-selection(): InspectorSection {
+                    title: @tr("InspectorVisibilitySection" => "Visibility");
+
+                    InspectorBooleanPropertyRow {
+                        label: @tr("InspectorVisibilitySection" => "Visible");
+                        property-name: "visible";
+                    }
+                }
+
                 if InspectorContext.is-checked-selection(): InspectorSection {
                     title: @tr("InspectorCheckedSection" => "State");
 

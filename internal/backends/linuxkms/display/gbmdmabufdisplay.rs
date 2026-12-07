@@ -14,11 +14,11 @@
 // cSpell: ignore dmabuf etnaviv SCANOUT subresource
 
 use std::cell::Cell;
-#[cfg(skia_wgpu_30)]
+#[cfg(skia_wgpu_31)]
 use std::os::fd::OwnedFd;
 
 use i_slint_core::platform::PlatformError;
-use wgpu_30 as wgpu;
+use wgpu_31 as wgpu;
 
 use crate::drmoutput::{DrmOutput, OwnedFramebufferHandle, SharedFd};
 
@@ -45,8 +45,9 @@ pub struct GbmDmabufDisplay {
     next: Cell<usize>,
     /// A frame [`Self::present_after`] hasn't posted yet:
     /// its buffer's index, and the submission that finishes drawing it.
-    #[cfg(skia_wgpu_30)]
-    pending: Cell<Option<(usize, wgpu::SubmissionIndex)>>,
+    #[cfg(skia_wgpu_31)]
+    /// No submission index means the submission failed, and posting waits for the latest one.
+    pending: Cell<Option<(usize, Option<wgpu::SubmissionIndex>)>>,
 }
 
 impl GbmDmabufDisplay {
@@ -69,9 +70,11 @@ impl GbmDmabufDisplay {
             let hal_device = crate::renderer::dmabuf::vulkan_device(device)?;
             let properties2 =
                 Properties2::new(hal_device.shared_instance(), hal_device.raw_physical_device())?;
-            // `texture_from_dmabuf_fd` needs the feature, not just the modifier extension.
-            let modifier_import_available =
-                device.features().contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF);
+            // wgpu enables the extensions `texture_from_dmabuf_fd` needs where the driver has them.
+            let enabled = hal_device.enabled_device_extensions();
+            let modifier_import_available = enabled
+                .contains(&ash::ext::external_memory_dma_buf::NAME)
+                && enabled.contains(&ash::ext::image_drm_format_modifier::NAME);
             let (importable_modifiers, modifier_import) = if modifier_import_available {
                 let importable_modifiers =
                     importable_modifiers(&hal_device, &properties2, width, height);
@@ -166,7 +169,7 @@ impl GbmDmabufDisplay {
             drm_output,
             buffers,
             next: Cell::new(0),
-            #[cfg(skia_wgpu_30)]
+            #[cfg(skia_wgpu_31)]
             pending: Cell::new(None),
         })
     }
@@ -290,7 +293,7 @@ impl GbmDmabufDisplay {
     }
 }
 
-#[cfg(skia_wgpu_30)]
+#[cfg(skia_wgpu_31)]
 impl GbmDmabufDisplay {
     /// The textures of the ring's buffers.
     pub fn textures(&self) -> impl Iterator<Item = &wgpu::Texture> {
@@ -312,7 +315,7 @@ impl GbmDmabufDisplay {
     pub fn present_after(
         &self,
         device: &wgpu::Device,
-        submit: impl FnOnce() -> wgpu::SubmissionIndex,
+        submit: impl FnOnce() -> Option<wgpu::SubmissionIndex>,
         sync_file: Option<OwnedFd>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         debug_assert!(self.buffers.len() >= 4, "see the buffers this needs");
@@ -342,14 +345,12 @@ impl GbmDmabufDisplay {
     fn post(
         &self,
         device: &wgpu::Device,
-        (index, submission): &(usize, wgpu::SubmissionIndex),
+        (index, submission): &(usize, Option<wgpu::SubmissionIndex>),
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Why the CPU waits rather than KMS: see "Presentation Paths" in
         // docs/development/window-backend-integration.md.
-        device.poll(wgpu::PollType::Wait {
-            submission_index: Some(submission.clone()),
-            timeout: None,
-        })?;
+        device
+            .poll(wgpu::PollType::Wait { submission_index: submission.clone(), timeout: None })?;
         // A flip can only be queued once the last one landed. That one also took
         // the frame before last off screen, whose buffer is drawn into next.
         self.drm_output.wait_for_page_flip();
@@ -574,6 +575,7 @@ fn import_dmabuf_texture(
             | wgpu::TextureUses::COPY_DST,
         memory_flags: wgpu::hal::MemoryFlags::empty(),
         view_formats: vec![],
+        texture_binding_view_dimension: None,
     };
 
     // Safety: the descriptor describes `bo`, and `texture_from_dmabuf_fd` takes
@@ -612,15 +614,19 @@ fn import_dmabuf_texture(
             | wgpu::TextureUsages::COPY_SRC
             | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     };
 
     // Safety: `hal_texture` was just created from this device and matches the
-    // descriptor. Its contents are undefined until the first frame is drawn.
+    // descriptor. Its layout is undefined until the first frame is drawn.
+    // Its memory holds whatever gbm left there, and wgpu needn't clear it:
+    // the renderers paint a buffer in full before the display first shows it.
     let texture = unsafe {
         device.create_texture_from_hal::<wgpu::hal::api::Vulkan>(
             hal_texture,
             &descriptor,
             wgpu::TextureUses::UNINITIALIZED,
+            true,
         )
     };
     Ok((texture, note))

@@ -55,6 +55,12 @@ fn main() -> Result<(), Box<dyn Error>> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn directory_input_loads_project_features() {
+        i_slint_backend_testing::init_no_event_loop();
+        directory_input::AppWindow::new().unwrap();
+    }
+
     /// Regression for the bug where the compiler treated library-global properties
     /// as constants, inlining their defaults and ignoring external writes.
     #[test]

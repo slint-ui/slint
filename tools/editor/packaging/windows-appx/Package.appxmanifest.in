@@ -86,7 +86,7 @@
             <uap:DisplayName>Slint UI File</uap:DisplayName>
             <uap:Logo>Assets\SlintVisualEditor-Logo-44x44.png</uap:Logo>
             <uap:SupportedFileTypes>
-              <uap:FileType ContentType="text/x-slint">.slint</uap:FileType>
+              <uap:FileType ContentType="text/slint">.slint</uap:FileType>
             </uap:SupportedFileTypes>
           </uap:FileTypeAssociation>
         </uap:Extension>
