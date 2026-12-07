@@ -3,17 +3,15 @@
 
 //! Lets usvg render SVG `<text>` using fontique fonts.
 //!
-//! usvg shapes text against its own `fontdb`, which Slint leaves empty, so SVG glyphs go missing.
-//! [`options`] returns usvg options whose font resolver looks each font up through a
-//! caller-provided query and registers only the used faces into usvg's database.
+//! usvg has no fonts of its own, so without a resolver SVG glyphs go missing.
+//! [`FontResolver`] looks each font up through a caller-provided query.
 //! The caller picks the collection, so the runtime and the compiler share one bridge.
 
 use super::fontique;
 use resvg::usvg;
-use usvg::fontdb;
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 /// Runs a fontique query against the given collection and returns the first match.
 /// When `require_char` is set, only fonts covering that character match (for fallback).
@@ -73,33 +71,23 @@ fn to_fontique_attributes(font: &usvg::Font) -> fontique::Attributes {
     fontique::Attributes { weight: fontique::FontWeight::new(font.weight() as f32), style, width }
 }
 
-/// Faces registered per parse, keyed by the fontique blob id,
-/// so the same font is added to the database only once even when many spans share it.
-type Registered = Mutex<HashMap<u64, Vec<fontdb::ID>>>;
-
-/// Adds the face data behind `font` to `db` (once) and returns the id of that face.
-fn register(
-    db: &mut Arc<fontdb::Database>,
-    font: &fontique::QueryFont,
-    registered: &Registered,
-) -> Option<fontdb::ID> {
-    let mut registered = registered.lock().ok()?;
-    let ids = registered.entry(font.blob.id()).or_insert_with(|| {
-        let source = fontdb::Source::Binary(Arc::new(font.blob.clone()));
-        fontdb::Database::load_font_source(Arc::make_mut(db), source).to_vec()
-    });
-    // fontdb may skip faces it cannot load, so match by face index rather than position.
-    ids.iter()
-        .copied()
-        .find(|id| db.face(*id).is_some_and(|f| f.index == font.index))
-        .or_else(|| ids.first().copied())
-}
-
-/// Builds usvg options whose font resolver resolves `<text>` fonts through `find_font`.
+/// Resolves usvg fonts through a fontique query.
 ///
 /// `find_font(families, attributes, require_char)` returns the chosen fontique font,
 /// and the caller decides which collection to query (see [`query_font`]).
-pub fn options<F>(find_font: F) -> usvg::Options<'static>
+/// Pass it to [`usvg::Tree::from_data`] through [`usvg::Resolvers::font`].
+pub struct FontResolver<F> {
+    find_font: F,
+    faces: Mutex<Faces>,
+}
+
+#[derive(Default)]
+struct Faces {
+    keys: HashMap<(u64, u32), usvg::FontKey>,
+    fonts: Vec<fontique::QueryFont>,
+}
+
+impl<F> FontResolver<F>
 where
     F: Fn(
             &[fontique::QueryFamily],
@@ -107,56 +95,67 @@ where
             Option<char>,
         ) -> Option<fontique::QueryFont>
         + Send
-        + Sync
-        + 'static,
+        + Sync,
 {
-    let find_font = Arc::new(find_font);
-    let registered: Arc<Registered> = Arc::new(Mutex::new(HashMap::new()));
+    pub fn new(find_font: F) -> Self {
+        Self { find_font, faces: Default::default() }
+    }
 
-    let select_font = {
-        let find_font = find_font.clone();
-        let registered = registered.clone();
-        move |font: &usvg::Font, db: &mut Arc<fontdb::Database>| -> Option<fontdb::ID> {
-            // usvg drops a span whose base font stays unresolved (`select_fallback`
-            // below only covers missing glyphs), so chain the generic families
-            // rather than returning None for an unknown named family.
-            let families: Vec<fontique::QueryFamily> = font
-                .families()
-                .iter()
-                .map(to_fontique_family)
-                .chain(super::FALLBACK_FAMILIES.iter().copied().map(fontique::QueryFamily::Generic))
-                .collect();
-            let found = find_font(&families, to_fontique_attributes(font), None)?;
-            register(db, &found, &registered)
-        }
-    };
+    fn key_for(&self, font: fontique::QueryFont) -> Option<usvg::FontKey> {
+        let mut faces = self.faces.lock().ok()?;
+        let Faces { keys, fonts } = &mut *faces;
+        let key = *keys.entry((font.blob.id(), font.index)).or_insert_with(|| {
+            fonts.push(font);
+            usvg::FontKey((fonts.len() - 1) as u64)
+        });
+        Some(key)
+    }
+}
 
-    let select_fallback = {
-        let find_font = find_font.clone();
-        let registered = registered.clone();
-        move |c: char,
-              exclude: &[fontdb::ID],
-              db: &mut Arc<fontdb::Database>|
-              -> Option<fontdb::ID> {
-            // Slint's fallback chain, plus emoji.
-            let families: Vec<fontique::QueryFamily> = super::FALLBACK_FAMILIES
-                .iter()
-                .copied()
-                .chain(std::iter::once(fontique::GenericFamily::Emoji))
-                .map(fontique::QueryFamily::Generic)
-                .collect();
-            let found = find_font(&families, fontique::Attributes::default(), Some(c))?;
-            let id = register(db, &found, &registered)?;
-            // The character may already be served by an excluded font picked above.
-            (!exclude.contains(&id)).then_some(id)
-        }
-    };
+impl<F> usvg::FontResolver for FontResolver<F>
+where
+    F: Fn(
+            &[fontique::QueryFamily],
+            fontique::Attributes,
+            Option<char>,
+        ) -> Option<fontique::QueryFont>
+        + Send
+        + Sync,
+{
+    fn select_font(&self, font: &usvg::Font) -> Option<usvg::FontKey> {
+        // usvg drops a span whose base font stays unresolved (`select_fallback`
+        // below only covers missing glyphs), so chain the generic families
+        // rather than returning None for an unknown named family.
+        let families: Vec<fontique::QueryFamily> = font
+            .families()
+            .iter()
+            .map(to_fontique_family)
+            .chain(super::FALLBACK_FAMILIES.iter().copied().map(fontique::QueryFamily::Generic))
+            .collect();
+        self.key_for((self.find_font)(&families, to_fontique_attributes(font), None)?)
+    }
 
-    usvg::Options {
-        font_resolver: usvg::FontResolver {
-            select_font: Box::new(select_font),
-            select_fallback: Box::new(select_fallback),
-        },
-        ..Default::default()
+    fn select_fallback(
+        &self,
+        c: char,
+        font: &usvg::Font,
+        _used: &[usvg::FontKey],
+    ) -> Option<usvg::FontKey> {
+        // Slint's fallback chain, plus emoji.
+        let families: Vec<fontique::QueryFamily> = super::FALLBACK_FAMILIES
+            .iter()
+            .copied()
+            .chain(std::iter::once(fontique::GenericFamily::Emoji))
+            .map(fontique::QueryFamily::Generic)
+            .collect();
+        // usvg ends the fallback when it gets a face from `used`, none of which supports `c`.
+        // Querying with `Some(c)` only returns faces that support `c`, so `used` can be ignored.
+        self.key_for((self.find_font)(&families, to_fontique_attributes(font), Some(c))?)
+    }
+
+    fn load(&self, key: usvg::FontKey) -> Option<usvg::FontData> {
+        let faces = self.faces.lock().ok()?;
+        let font = faces.fonts.get(usize::try_from(key.0).ok()?)?;
+        Some(usvg::FontData::new(font.blob.clone(), font.index))
     }
 }
