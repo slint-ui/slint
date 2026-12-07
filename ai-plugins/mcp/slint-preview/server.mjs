@@ -74,6 +74,8 @@ const widgetStyles = [
     "native",
 ];
 
+const colorSchemes = ["light", "dark"];
+
 const headlessTools = [
     {
         name: "check_slint",
@@ -121,9 +123,10 @@ const headlessTools = [
                 },
                 colorScheme: {
                     type: "string",
-                    enum: ["light", "dark"],
+                    enum: colorSchemes,
                     description:
-                        "Sets Palette.color-scheme for the check and the preview, such as dark when asked for the dark mode version. Only what reads Palette.color-scheme changes.",
+                        `Sets Palette.color-scheme for the check${headless ? "" : " and the preview"}, such as dark when asked for the dark mode version. ` +
+                        "Only what reads Palette.color-scheme changes.",
                 },
             },
             oneOf: [{ required: ["path"] }, { required: ["source"] }],
@@ -373,8 +376,8 @@ const toolCalls = {
                 `'style' must be one of: ${widgetStyles.join(", ")}`,
             );
         }
-        if (args.colorScheme !== undefined && args.colorScheme !== "light" && args.colorScheme !== "dark") {
-            throw rpcError(-32602, "'colorScheme' must be 'light' or 'dark'");
+        if (args.colorScheme !== undefined && !colorSchemes.includes(args.colorScheme)) {
+            throw rpcError(-32602, `'colorScheme' must be one of: ${colorSchemes.join(", ")}`);
         }
         let checked;
         try {
