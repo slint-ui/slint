@@ -6,7 +6,7 @@ use objc2::runtime::ProtocolObject;
 use objc2_metal::{MTLCommandQueue, MTLTexture};
 use skia_safe::gpu::mtl;
 
-use wgpu_29 as wgpu;
+use wgpu_31 as wgpu;
 
 /// # Safety
 /// `metal_handle` must be a valid Metal texture handle for the lifetime of the returned Surface.
@@ -64,7 +64,7 @@ pub unsafe fn make_metal_surface(
     }
 }
 
-#[cfg_attr(not(feature = "unstable-wgpu-29"), allow(dead_code))]
+#[cfg_attr(not(feature = "unstable-wgpu-31"), allow(dead_code))]
 pub unsafe fn import_metal_texture(
     canvas: &skia_safe::Canvas,
     texture: wgpu::Texture,

@@ -1999,7 +1999,7 @@ fn persist_selected_element_geometry_impl(
                     })
                     .map(|(property, value)| i_slint_editor_preview::editing::PropertyChange::new(
                         property,
-                        format!("{}px", value)
+                        format!("{}px", (value * 4.).round() / 4.)
                     ))
             })
             .collect::<Vec<_>>()

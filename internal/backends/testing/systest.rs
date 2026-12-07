@@ -11,8 +11,11 @@ use prost::Message;
 use std::io::Cursor;
 use std::rc::Rc;
 
-use crate::introspection::{self, IntrospectionState, dispatch, proto, subscriptions};
+use crate::introspection::{self, IntrospectionState, dispatch, subscriptions};
 use introspection::handle_to_index;
+
+/// The messages of `slint_systest.proto`, for clients of [`handle_encoded_request`].
+pub use crate::introspection::proto;
 
 const SERVER_VAR: &str = "SLINT_TEST_SERVER";
 
@@ -275,6 +278,13 @@ pub async fn handle_encoded_request(request: &[u8], sink: NotificationSink) -> V
         proto::aut_response::Msg::Error(proto::ErrorResponse { message })
     });
     proto::AutResponse { msg: Some(response) }.encode_to_vec()
+}
+
+/// Returns the item of the element that `handle` refers to,
+/// a handle from a response of [`handle_encoded_request`].
+pub fn item(handle: proto::Handle) -> Result<i_slint_core::items::ItemRc, String> {
+    let element = introspection::shared_state().element("item", handle_to_index(handle)?)?;
+    element.item().ok_or_else(|| "The element was destroyed".into())
 }
 
 pub fn init() -> Result<(), EventLoopError> {
