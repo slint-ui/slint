@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { ButtonBase } from "../../../headless/headless.slint";
-import { Style, Theme, ThemeKind, Colors, Metrics, SegmentedControlStyle } from "../style.slint";
+import { Style, Metrics, SegmentedControlStyle } from "../style.slint";
 
 component Segment inherits ButtonBase {
     in property <SegmentedControlStyle> style;
     in property <string> tooltip;
-    private property <bool> down: root.checked || root.pressed;
-    private property <bool> dark: Theme.current == ThemeKind.dark;
-    private property <length> offset: root.pressed ? 1px : 0px;
+    in property <bool> leading;
+    private property <length> radius: max(0px, root.style.radius - root.style.border-width);
+    private property <length> start-radius: root.leading ? root.radius : 0px;
+    private property <length> end-radius: root.leading ? 0px : root.radius;
     vertical-stretch: 1;
     horizontal-stretch: 1;
     focus-on-click: true;
@@ -18,42 +19,22 @@ component Segment inherits ButtonBase {
     accessible-description: root.tooltip;
 
     background << Rectangle {
-        background: root.dark ? #16191e : #9aa8b7;
-        Rectangle {
-            y: root.offset;
-            height: parent.height - root.offset;
-            background: root.checked
-                ? @linear-gradient(180deg, Colors.selection.brighter(0.03), Colors.selection)
-                : root.style.selected-background;
-
-            Rectangle {
-                y: 0px;
-                height: 1px;
-                background: root.down ? (root.dark ? #00000055 : #34465a26)
-                    : root.dark ? #ffffff26 : #ffffffe6;
-            }
-            Rectangle {
-                y: parent.height - self.height;
-                height: 1px;
-                background: root.down ? (root.dark ? #ffffff15 : #ffffff99)
-                    : root.dark ? #00000066 : #4c5f7233;
-            }
-            if root.hovered || root.pressed: Rectangle {
-                background: root.pressed ? #00000009 : Colors.foreground.with-alpha(0.025);
-            }
-        }
+        border-top-left-radius: root.start-radius;
+        border-bottom-left-radius: root.start-radius;
+        border-top-right-radius: root.end-radius;
+        border-bottom-right-radius: root.end-radius;
+        background: root.checked ? root.style.selected-background
+            : root.hovered || root.pressed ? root.style.hover-background : transparent;
         if root.focus-visible: Rectangle {
-            x: 2px;
-            y: 2px;
-            width: parent.width - 4px;
-            height: parent.height - 4px;
-            border-radius: max(0px, root.style.radius - 2px);
+            border-top-left-radius: root.start-radius;
+            border-bottom-left-radius: root.start-radius;
+            border-top-right-radius: root.end-radius;
+            border-bottom-right-radius: root.end-radius;
             border-width: Metrics.focus-width;
             border-color: root.style.focus-border;
         }
     }
     content << Image {
-        y: (root.height - self.height) / 2 + root.offset;
         width: Metrics.icon-large;
         height: Metrics.icon-large;
         source: root.icon;
@@ -71,7 +52,6 @@ export component SegmentedControl inherits FocusScope {
     in property <int> selected-index: -1;
     in property <string> tooltip;
     callback chosen(int);
-    private property <length> frame-inset: 0.75px;
     width: 2 * root.style.width;
     height: root.style.height;
     opacity: root.enabled ? 1 : Metrics.disabled-opacity;
@@ -95,38 +75,37 @@ export component SegmentedControl inherits FocusScope {
 
     Rectangle {
         border-radius: root.style.radius;
-        background: root.style.border;
-        Rectangle {
-            x: root.frame-inset;
-            y: root.frame-inset;
-            width: parent.width - 2 * root.frame-inset;
-            height: parent.height - 2 * root.frame-inset;
-            border-radius: max(0px, root.style.radius - root.frame-inset);
-            background: root.style.border;
-            clip: true;
-            HorizontalLayout {
-                spacing: Metrics.hairline-width;
-                first := Segment {
-                    style: root.style;
-                    enabled: root.enabled;
-                    icon: root.first-icon;
-                    text: root.first-label;
-                    tooltip: root.tooltip;
-                    checked: root.selected-index == 0;
-                    focus-on-tab-navigation: root.selected-index != 1;
-                    clicked => { root.chosen(0); }
-                }
-                second := Segment {
-                    style: root.style;
-                    enabled: root.enabled;
-                    icon: root.second-icon;
-                    text: root.second-label;
-                    tooltip: root.tooltip;
-                    checked: root.selected-index == 1;
-                    focus-on-tab-navigation: root.selected-index == 1;
-                    clicked => { root.chosen(1); }
-                }
+        background: root.style.background;
+        border-width: root.style.border-width;
+        border-color: root.style.border;
+        HorizontalLayout {
+            padding: root.style.border-width;
+            first := Segment {
+                style: root.style;
+                leading: true;
+                enabled: root.enabled;
+                icon: root.first-icon;
+                text: root.first-label;
+                tooltip: root.tooltip;
+                checked: root.selected-index == 0;
+                focus-on-tab-navigation: root.selected-index != 1;
+                clicked => { root.chosen(0); }
             }
+            second := Segment {
+                style: root.style;
+                enabled: root.enabled;
+                icon: root.second-icon;
+                text: root.second-label;
+                tooltip: root.tooltip;
+                checked: root.selected-index == 1;
+                focus-on-tab-navigation: root.selected-index == 1;
+                clicked => { root.chosen(1); }
+            }
+        }
+        if root.selected-index < 0: Rectangle {
+            width: Metrics.hairline-width;
+            height: parent.height - 2 * Metrics.space-compact;
+            background: root.style.divider;
         }
     }
 }
