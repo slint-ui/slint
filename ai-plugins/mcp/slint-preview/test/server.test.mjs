@@ -306,11 +306,19 @@ test("check_slint handles the documented widget styles", async (context) => {
 
 test("check_slint renders in the requested color scheme", async () => {
     const source = 'import { Palette } from "std-widgets.slint"; export component Main inherits Window { width: 4px; height: 4px; background: Palette.background; }';
-    // cspell:ignore IDAT IEND
+    // cspell:ignore IDAT
     const redOfFirstPixel = async (colorScheme) => {
         const response = await request("tools/call", { name: "check_slint", arguments: { source, colorScheme } });
         const png = Buffer.from(response.result.content[1].data, "base64");
-        return inflateSync(png.subarray(png.indexOf("IDAT") + 4, png.lastIndexOf("IEND") - 8))[1];
+        const imageData = [];
+        for (let offset = 8; offset < png.length;) {
+            const length = png.readUInt32BE(offset);
+            if (png.toString("latin1", offset + 4, offset + 8) === "IDAT") imageData.push(png.subarray(offset + 8, offset + 8 + length));
+            offset += length + 12;
+        }
+        const rows = inflateSync(Buffer.concat(imageData));
+        assert.equal(rows[0], 0, "the first row is unfiltered");
+        return rows[1];
     };
     assert.ok(await redOfFirstPixel("dark") < 100);
     assert.ok(await redOfFirstPixel("light") > 200);
