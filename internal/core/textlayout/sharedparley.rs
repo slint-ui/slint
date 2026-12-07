@@ -56,11 +56,23 @@ pub struct ResolvedFont {
     pub natural_line_height_ratio: Option<f32>,
 }
 
+/// The position in `face`'s variation space that fontique synthesizes for `font`.
+fn variation_location(
+    face: &skrifa::FontRef,
+    font: &fontique::QueryFont,
+) -> skrifa::instance::Location {
+    face.axes().location(
+        font.synthesis
+            .variation_settings()
+            .map(|(tag, value)| (skrifa::Tag::new(&tag.to_bytes()), value)),
+    )
+}
+
 impl ResolvedFont {
     fn new(font: fontique::QueryFont) -> Self {
         let natural_line_height_ratio =
             skrifa::FontRef::from_index(font.blob.data(), font.index).ok().and_then(|face| {
-                let location = face.axes().location(font.synthesis.variation_settings());
+                let location = variation_location(&face, &font);
                 let metrics = face.metrics(skrifa::instance::Size::unscaled(), &location);
                 let units_per_em = metrics.units_per_em as f32;
                 (units_per_em > 0.0)
@@ -692,7 +704,7 @@ pub fn char_size(
 
     let pixel_size = font_request.pixel_size.unwrap_or(DEFAULT_FONT_SIZE);
 
-    let location = face.axes().location(font.synthesis.variation_settings());
+    let location = variation_location(&face, font);
 
     let glyph_metrics = skrifa::metrics::GlyphMetrics::new(
         &face,
@@ -736,7 +748,7 @@ pub fn font_metrics(
     let font = &font.font;
 
     let face = skrifa::FontRef::from_index(font.blob.data(), font.index).unwrap();
-    let location = face.axes().location(font.synthesis.variation_settings());
+    let location = variation_location(&face, font);
     let metrics = face.metrics(skrifa::instance::Size::unscaled(), &location);
 
     let units_per_em = metrics.units_per_em as f32;
