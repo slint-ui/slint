@@ -104,6 +104,7 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for SkiaDmabufRendererAd
                     age,
                     rotation.degrees(),
                     rotation.translation_after_rotation(self.size),
+                    None,
                 )
             })
             .and_then(|()| {

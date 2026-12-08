@@ -49,6 +49,8 @@ pub struct SkiaItemRenderer<'a> {
     path_cache: &'a ItemCache<Option<(Vector2D<f32, PhysicalPx>, skia_safe::Path)>>,
     text_layout_cache: &'a sharedparley::TextLayoutCache,
     box_shadow_cache: &'a SkiaBoxShadowCache,
+    /// The layers that display planes show, which this renderer leaves out.
+    pub layers_on_planes: &'a [ItemRc],
 }
 
 impl<'a> SkiaItemRenderer<'a> {
@@ -83,6 +85,7 @@ impl<'a> SkiaItemRenderer<'a> {
             path_cache,
             text_layout_cache,
             box_shadow_cache,
+            layers_on_planes: &[],
         }
     }
 
@@ -1160,6 +1163,10 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
         self_rc: &ItemRc,
         _size: LogicalSize,
     ) -> RenderingResult {
+        if self.layers_on_planes.contains(self_rc) {
+            self.layer_cache.release(self_rc);
+            return RenderingResult::ContinueRenderingWithoutChildren;
+        }
         // A cached layer would hide the backdrop from the blur, see `visit_opacity`.
         if layer_item.cache_rendering_hint() && !layer_item.wraps_backdrop_blur() {
             self.render_and_blend_layer(self_rc)

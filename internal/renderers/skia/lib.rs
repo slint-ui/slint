@@ -21,9 +21,10 @@ use i_slint_core::graphics::euclid::{self, Vector2D};
 use i_slint_core::graphics::rendering_metrics_collector::RenderingMetricsCollector;
 use i_slint_core::graphics::{BorderRadius, SharedPixelBuffer};
 use i_slint_core::item_rendering::{ItemCache, ItemRenderer};
-use i_slint_core::item_tree::ItemTreeWeak;
+use i_slint_core::item_tree::{ItemRc, ItemTreeWeak, ItemWeak};
 use i_slint_core::lengths::{LogicalPoint, LogicalRect, PhysicalPx, ScaleFactor};
 use i_slint_core::partial_renderer::{DirtyRegion, PartialRenderingState};
+use i_slint_core::planes::PlaneCandidate;
 use i_slint_core::platform::PlatformError;
 use i_slint_core::renderer::DrawOutcome;
 use i_slint_core::textlayout::sharedparley;
@@ -61,7 +62,10 @@ pub use wgpu_renderer::SkiaWGPURenderer;
 #[cfg(any(feature = "wgpu-30", feature = "wgpu-31"))]
 pub use wgpu_renderer::SkiaWGPURendererGeneric;
 #[cfg(feature = "wgpu-31")]
-pub use wgpu_renderer::{SkiaWGPU31RenderTarget, SkiaWGPU31Renderer, SkiaWGPU31RendererExt};
+pub use wgpu_renderer::{
+    SkiaWGPU31LayerPainter, SkiaWGPU31Planes, SkiaWGPU31RenderTarget, SkiaWGPU31Renderer,
+    SkiaWGPU31RendererExt,
+};
 
 use itemrenderer::to_skia_rect;
 pub use skia_safe;
@@ -424,6 +428,66 @@ pub struct SkiaSharedContext(#[allow(dead_code)] Rc<SkiaSharedContextInner>);
 
 /// Use the SkiaRenderer when implementing a custom Slint platform where you deliver events to
 /// Slint and want the scene to be rendered using Skia as underlying graphics library.
+/// Shows layers on display planes for a frame that a GPU renders.
+///
+/// Given the frame's [`PlaneCandidate`]s, it picks the ones to show,
+/// renders those that need it into their planes' buffers with the [`LayerPainter`],
+/// and returns the picked ones' indices.
+/// The frame leaves them out.
+pub(crate) type PlaneAssigner<'a> = dyn FnMut(
+        &[PlaneCandidate],
+        &LayerPainter,
+        &mut skia_safe::gpu::DirectContext,
+    ) -> Result<Vec<usize>, PlatformError>
+    + 'a;
+
+/// Renders layers for [`PlaneAssigner`].
+#[cfg_attr(not(feature = "wgpu-31"), allow(dead_code))]
+pub(crate) struct LayerPainter<'a> {
+    renderer: &'a SkiaRenderer,
+    window: &'a i_slint_core::api::Window,
+    surface: Option<&'a dyn Surface>,
+}
+
+#[cfg_attr(not(feature = "wgpu-31"), allow(dead_code))]
+impl LayerPainter<'_> {
+    pub(crate) fn scale_factor(&self) -> f32 {
+        self.window.scale_factor()
+    }
+
+    /// Renders the children of `candidate`'s layer onto `canvas`,
+    /// with the window's pixel at `origin` at its top-left corner.
+    pub(crate) fn paint(
+        &self,
+        canvas: &skia_safe::Canvas,
+        candidate: &PlaneCandidate,
+        origin: i_slint_core::api::PhysicalPosition,
+    ) {
+        let renderer = self.renderer;
+        canvas.save();
+        canvas.clear(skia_safe::Color::TRANSPARENT);
+        let mut item_renderer = itemrenderer::SkiaItemRenderer::new(
+            canvas,
+            self.window,
+            self.surface,
+            &renderer.image_cache,
+            &renderer.layer_cache,
+            &renderer.path_cache,
+            &renderer.text_layout_cache,
+            &renderer.box_shadow_cache,
+        );
+        let origin = origin.to_logical(self.scale_factor());
+        item_renderer.translate(candidate.origin - LogicalPoint::new(origin.x, origin.y));
+        i_slint_core::item_rendering::render_item_children(
+            &mut item_renderer,
+            candidate.layer.item_tree(),
+            candidate.layer.index() as isize,
+            &WindowInner::from_pub(self.window).window_adapter(),
+        );
+        canvas.restore();
+    }
+}
+
 pub struct SkiaRenderer {
     maybe_window_adapter: RefCell<Option<Weak<dyn WindowAdapter>>>,
     rendering_notifier: RefCell<Option<Box<dyn RenderingNotifier>>>,
@@ -443,6 +507,8 @@ pub struct SkiaRenderer {
     /// The dirty regions of the last frames, most recent first.
     /// A buffer of age n misses the first n - 1, so ages above 4 get a full repaint.
     dirty_region_history: RefCell<[DirtyRegion; 3]>,
+    /// The layers that display planes showed in the last frame.
+    layers_on_planes: RefCell<Vec<ItemWeak>>,
     shared_context: SkiaSharedContext,
 }
 
@@ -492,6 +558,7 @@ impl SkiaRenderer {
             partial_rendering_state,
             dirty_region_debug_mode: Default::default(),
             dirty_region_history: Default::default(),
+            layers_on_planes: Default::default(),
             shared_context: context.clone(),
         }
     }
@@ -759,6 +826,7 @@ impl SkiaRenderer {
                     Some(surface.as_ref()),
                     window,
                     true,
+                    None,
                 )
             },
             &self.pre_present_callback,
@@ -775,6 +843,7 @@ impl SkiaRenderer {
         surface: Option<&dyn Surface>,
         window: &i_slint_core::api::Window,
         for_display: bool,
+        planes: Option<&mut PlaneAssigner<'_>>,
     ) -> Result<Option<DirtyRegion>, PlatformError> {
         skia_canvas.rotate(rotation_angle_degrees, None);
         skia_canvas.translate(translation);
@@ -790,6 +859,7 @@ impl SkiaRenderer {
                     surface,
                     window,
                     for_display,
+                    planes,
                     components,
                     post_render,
                 )
@@ -815,11 +885,32 @@ impl SkiaRenderer {
         surface: Option<&dyn Surface>,
         window: &i_slint_core::api::Window,
         for_display: bool,
+        planes: Option<&mut PlaneAssigner<'_>>,
         components: &[(ItemTreeWeak, LogicalPoint)],
         post_render: &dyn Fn(&mut dyn ItemRenderer),
     ) -> Result<Option<DirtyRegion>, PlatformError> {
         let window_inner = WindowInner::from_pub(window);
         let window_adapter = window_inner.window_adapter();
+
+        let layers_on_planes = match (planes, gr_context.as_deref_mut()) {
+            (Some(planes), Some(gr_context)) => {
+                let candidates = i_slint_core::planes::plane_candidates(window_inner, components);
+                let painter = LayerPainter { renderer: self, window, surface };
+                planes(&candidates, &painter, gr_context)?
+                    .into_iter()
+                    .map(|index| candidates[index].layer.clone())
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+        let shown: Vec<_> = layers_on_planes.iter().map(ItemRc::downgrade).collect();
+        if *self.layers_on_planes.borrow() != shown {
+            // What the window's buffers show beneath the layers changed.
+            if let Some(partial_rendering_state) = self.partial_rendering_state() {
+                partial_rendering_state.force_screen_refresh();
+            }
+            *self.layers_on_planes.borrow_mut() = shown;
+        }
 
         self.image_cache.clear_cache_if_scale_factor_changed(window);
         self.path_cache.clear_cache_if_scale_factor_changed(window);
@@ -835,6 +926,7 @@ impl SkiaRenderer {
             &self.text_layout_cache,
             &self.box_shadow_cache,
         );
+        skia_item_renderer.layers_on_planes = &layers_on_planes;
 
         let scale_factor = ScaleFactor::new(window_inner.scale_factor());
         let logical_window_size = i_slint_core::lengths::logical_size_from_api(
@@ -1114,6 +1206,7 @@ impl i_slint_core::renderer::RendererSealed for SkiaRenderer {
                     Some(surface),
                     window,
                     false,
+                    None,
                 )
                 .map(|_| ())
             })
@@ -1132,7 +1225,7 @@ impl i_slint_core::renderer::RendererSealed for SkiaRenderer {
         )
         .ok_or_else(|| "Error creating a Skia surface for the snapshot".to_string())?;
 
-        self.render_to_canvas(target.canvas(), 0., (0.0, 0.0), None, 0, None, window, false)?;
+        self.render_to_canvas(target.canvas(), 0., (0.0, 0.0), None, 0, None, window, false, None)?;
 
         read_snapshot_pixels(&mut target, size)
     }

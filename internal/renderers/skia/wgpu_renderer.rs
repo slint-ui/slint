@@ -5,6 +5,7 @@
 use std::pin::Pin;
 use std::rc::Rc;
 
+use i_slint_core::planes::PlaneCandidate;
 use i_slint_core::platform::PlatformError;
 use i_slint_core::renderer::RendererSealed;
 use i_slint_core::window::WindowAdapter;
@@ -129,6 +130,7 @@ impl SkiaWGPU30Renderer {
             Some(&*surface),
             window,
             true,
+            None,
         );
         // Also after a frame that failed, for Skia to know the image's layout in the next one,
         // and to submit Skia's work after the transition it was recorded for.
@@ -179,7 +181,7 @@ impl SkiaWGPU31Renderer {
     /// `Rgba8Unorm` and `Rgba8UnormSrgb` are supported on all backends,
     /// and `Bgra8Unorm` on Metal and Vulkan too.
     pub fn render_to_texture(&self, texture: &wgpu_31::Texture) -> Result<(), PlatformError> {
-        self.render_to_target_transformed(&self.render_target(texture)?, 0, 0., (0., 0.))?;
+        self.render_to_target_transformed(&self.render_target(texture)?, 0, 0., (0., 0.), None)?;
 
         // SAFETY: Skia cleared the whole texture before drawing,
         // since `render_target` only accepts a single mip level and layer.
@@ -199,6 +201,64 @@ pub struct SkiaWGPU31RenderTarget {
     /// Declared before `texture`, whose image it wraps, to be dropped first.
     surface: skia_safe::Surface,
     texture: wgpu_31::Texture,
+}
+
+/// Shows layers on display planes, for [`SkiaWGPU31RendererExt::render_to_target_transformed`].
+#[doc(hidden)]
+#[cfg(feature = "wgpu-31")]
+pub trait SkiaWGPU31Planes {
+    /// Picks the `candidates` to show on planes, and returns their indices in ascending order.
+    /// Renders the layers whose planes need it with `painter`.
+    fn show(
+        &mut self,
+        candidates: &[PlaneCandidate],
+        painter: &mut SkiaWGPU31LayerPainter,
+    ) -> Result<Vec<usize>, PlatformError>;
+}
+
+/// Renders layers for [`SkiaWGPU31Planes::show`].
+#[doc(hidden)]
+#[cfg(feature = "wgpu-31")]
+pub struct SkiaWGPU31LayerPainter<'a> {
+    painter: &'a crate::LayerPainter<'a>,
+    surface: &'a crate::wgpu_31_surface::WGPUSurface,
+    gr_context: &'a mut skia_safe::gpu::DirectContext,
+}
+
+#[cfg(feature = "wgpu-31")]
+impl SkiaWGPU31LayerPainter<'_> {
+    /// Like [`SkiaWGPU31RendererExt::render_target`], for targets to paint layers into.
+    pub fn render_target(
+        &mut self,
+        texture: &wgpu_31::Texture,
+    ) -> Result<SkiaWGPU31RenderTarget, PlatformError> {
+        self.surface.check_color_target(texture)?;
+        let skia_surface =
+            self.surface.backend.make_surface(self.gr_context, texture).ok_or_else(|| {
+                PlatformError::from("Failed to wrap WGPU texture as Skia render target")
+            })?;
+        Ok(SkiaWGPU31RenderTarget { surface: skia_surface, texture: texture.clone() })
+    }
+
+    /// The window's scale factor, which maps the candidates' logical rectangles to pixels.
+    pub fn scale_factor(&self) -> f32 {
+        self.painter.scale_factor()
+    }
+
+    /// Renders the children of `candidate`'s layer into `target`,
+    /// with the window's pixel at `origin` at its top-left corner.
+    /// Skia draws when the frame's rendering submits its work.
+    pub fn paint(
+        &mut self,
+        target: &SkiaWGPU31RenderTarget,
+        candidate: &PlaneCandidate,
+        origin: i_slint_core::api::PhysicalPosition,
+    ) -> Result<(), PlatformError> {
+        self.surface.transition_to_color_target(&target.texture);
+        let mut skia_surface = target.surface.clone();
+        self.painter.paint(skia_surface.canvas(), candidate, origin);
+        self.surface.backend.release_surface(self.gr_context, &mut skia_surface)
+    }
 }
 
 /// Rendering for Slint's own backends.
@@ -224,12 +284,16 @@ pub trait SkiaWGPU31RendererExt {
     /// `back_buffer_age` is how many frames ago the frame that `target` holds was rendered,
     /// or 0 when that's unknown, as in `EGL_EXT_buffer_age`.
     /// With partial rendering enabled, only what changed since then is repainted.
+    ///
+    /// With `planes`, the layers that it shows on display planes
+    /// are left out of `target`.
     fn render_to_target_transformed(
         &self,
         target: &SkiaWGPU31RenderTarget,
         back_buffer_age: u8,
         rotation_angle_degrees: f32,
         translation: (f32, f32),
+        planes: Option<&mut dyn SkiaWGPU31Planes>,
     ) -> Result<(), PlatformError>;
 
     /// Repaints only what changed in each frame,
@@ -259,6 +323,7 @@ impl SkiaWGPU31RendererExt for SkiaWGPU31Renderer {
         back_buffer_age: u8,
         rotation_angle_degrees: f32,
         translation: (f32, f32),
+        planes: Option<&mut dyn SkiaWGPU31Planes>,
     ) -> Result<(), PlatformError> {
         let surface = self.surface();
         self.renderer.invoke_rendering_notifier_setup(&*surface)?;
@@ -280,6 +345,15 @@ impl SkiaWGPU31RendererExt for SkiaWGPU31Renderer {
             canvas.clear(skia_safe::Color::TRANSPARENT);
         }
         canvas.save();
+        let mut assign_planes = planes.map(|planes| {
+            let surface = &*surface;
+            move |candidates: &[PlaneCandidate],
+                  painter: &crate::LayerPainter,
+                  gr_context: &mut skia_safe::gpu::DirectContext| {
+                planes
+                    .show(candidates, &mut SkiaWGPU31LayerPainter { painter, surface, gr_context })
+            }
+        });
         let drawn = self.renderer.render_to_canvas(
             canvas,
             rotation_angle_degrees,
@@ -289,6 +363,7 @@ impl SkiaWGPU31RendererExt for SkiaWGPU31Renderer {
             Some(&*surface),
             window,
             true,
+            assign_planes.as_mut().map(|assign| assign as &mut crate::PlaneAssigner),
         );
         canvas.restore();
         // Also after a frame that failed, for Skia to know the image's layout in the next one,
