@@ -13,13 +13,9 @@ export component EditorGradientStopMarker inherits Rectangle {
     height: root.style.height;
 
     Rectangle {
-        width: root.width;
-        height: root.height;
         transform-origin: { x: self.width / 2, y: self.height / 2 };
         transform-rotation: root.pointer-up ? 180deg : 0deg;
         Path {
-            width: parent.width;
-            height: parent.height;
             viewbox-width: 24;
             viewbox-height: 30;
             commands: "M 7 0.5 L 17 0.5 Q 23.5 0.5 23.5 7 L 23.5 17 Q 23.5 23.5 17 23.5 L 16.5 23.5 L 12 29 L 7.5 23.5 L 7 23.5 Q 0.5 23.5 0.5 17 L 0.5 7 Q 0.5 0.5 7 0.5 Z";

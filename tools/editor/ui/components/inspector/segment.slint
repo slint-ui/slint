@@ -58,7 +58,6 @@ export component InspectorSegment inherits Rectangle {
     }
 
     touch := TouchArea {
-        mouse-cursor: default;
         clicked => {
             segment-focus.focus();
             root.clicked();

@@ -9,6 +9,7 @@ import {
     createConnection,
     BrowserMessageReader,
     BrowserMessageWriter,
+    MessageType,
 } from "vscode-languageserver/browser";
 
 slint_init(slint_wasm_data)
@@ -48,7 +49,12 @@ slint_init(slint_wasm_data)
                 );
 
                 setTimeout(() => {
-                    the_lsp.startup_lsp();
+                    void the_lsp.startup_lsp().catch((error: unknown) => {
+                        send_notification("window/showMessage", {
+                            type: MessageType.Error,
+                            message: `Slint language server setup failed: ${error}`,
+                        });
+                    });
                 }, 0);
 
                 return the_lsp.server_initialize_result(params.capabilities);

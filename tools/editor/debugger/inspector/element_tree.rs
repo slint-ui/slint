@@ -105,6 +105,24 @@ impl ElementTree {
         })
     }
 
+    /// The elements `handle` is listed under, from its root down to its parent.
+    pub fn ancestors(&self, handle: Handle) -> Option<Vec<Handle>> {
+        let state = self.state.borrow();
+        let mut ancestors = Vec::new();
+        let mut current = state.nodes.get(&handle)?.parent;
+        while let Some(parent) = current {
+            ancestors.push(parent);
+            current = state.nodes.get(&parent)?.parent;
+        }
+        ancestors.reverse();
+        Some(ancestors)
+    }
+
+    /// The row that shows `handle`, if it's visible.
+    pub fn row_of(&self, handle: Handle) -> Option<usize> {
+        self.state.borrow().row_of(handle)
+    }
+
     pub fn selected(&self) -> Option<Handle> {
         self.state.borrow().selected
     }
@@ -806,6 +824,23 @@ mod tests {
         mirror.tree.set_children(Some(handle(9)), vec![child(6, false)], false);
         assert_eq!(mirror.changes(), []);
         assert!(!mirror.tree.contains(handle(6)));
+    }
+
+    #[test]
+    fn ancestors_go_from_the_root_down_to_the_parent() {
+        let mirror = loaded();
+        assert_eq!(mirror.tree.ancestors(handle(5)), Some(vec![handle(1), handle(2)]));
+        assert_eq!(mirror.tree.ancestors(handle(1)), Some(vec![]));
+        assert_eq!(mirror.tree.ancestors(handle(9)), None);
+    }
+
+    #[test]
+    fn only_visible_elements_have_a_row() {
+        let mirror = loaded();
+        assert_eq!(mirror.tree.row_of(handle(3)), Some(4));
+        mirror.tree.collapse(handle(2));
+        assert_eq!(mirror.tree.row_of(handle(3)), Some(2));
+        assert_eq!(mirror.tree.row_of(handle(5)), None);
     }
 
     #[test]

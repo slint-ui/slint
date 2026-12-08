@@ -1654,7 +1654,8 @@ pub(crate) fn handle_mouse_grab(
         let g = item.geometry();
         event.translate(-g.origin.to_vector());
         if window_adapter.renderer().supports_transformations()
-            && let Some(inverse_transform) = item.inverse_children_transform()
+            && let Some(inverse_transform) =
+                item.children_transform().and_then(|transform| transform.inverse())
         {
             event.transform(inverse_transform);
         }
@@ -1743,19 +1744,13 @@ pub(crate) fn send_exit_events(
     new_input_state.delayed_exit_items.extend(old_input_state.delayed_exit_items.iter().cloned());
     new_input_state.send_delayed_exit_events(window_adapter);
 
+    let supports_transformations = window_adapter.renderer().supports_transformations();
     let mut clipped = false;
     for (idx, it) in old_input_state.item_stack.iter().enumerate() {
         let Some(item) = it.0.upgrade() else { break };
         let g = item.geometry();
         let contains = pos.is_some_and(|p| g.contains(p));
-        if let Some(p) = pos.as_mut() {
-            *p -= g.origin.to_vector();
-            if window_adapter.renderer().supports_transformations()
-                && let Some(inverse_transform) = item.inverse_children_transform()
-            {
-                *p = inverse_transform.transform_point(p.cast()).cast();
-            }
-        }
+        pos = pos.and_then(|p| item.map_to_children(p, supports_transformations));
         if !contains || clipped {
             if item.borrow().as_ref().clips_children() {
                 clipped = true;
@@ -2027,10 +2022,14 @@ fn send_mouse_event_to_item(
     let mut event_for_children = mouse_event.clone();
     // Unapply the translation to go from 'world' space to local space
     event_for_children.translate(-geom.origin.to_vector());
-    if window_adapter.renderer().supports_transformations() {
-        // Unapply other transforms.
-        if let Some(inverse_transform) = item_rc.inverse_children_transform() {
-            event_for_children.transform(inverse_transform);
+    let mut children_reachable = true;
+    // Unapply other transforms.
+    if window_adapter.renderer().supports_transformations()
+        && let Some(transform) = item_rc.children_transform()
+    {
+        match transform.inverse() {
+            Some(inverse_transform) => event_for_children.transform(inverse_transform),
+            None => children_reachable = false,
         }
     }
 
@@ -2084,7 +2083,7 @@ fn send_mouse_event_to_item(
     };
 
     result.item_stack.push((item_rc.downgrade(), filter_result));
-    if forward_to_children {
+    if forward_to_children && children_reachable {
         let mut actual_visitor =
             |component: &ItemTreeRc, index: u32, _: Pin<ItemRef>| -> VisitChildrenResult {
                 let child = ItemRc::new(component.clone(), index);

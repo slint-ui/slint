@@ -1847,18 +1847,24 @@ fn persist_selected_element_border_radius() {
         "border-bottom-left-radius",
         "border-bottom-right-radius",
     ];
+    let source_properties = properties::get_properties(&element_node, properties::LayoutKind::None);
+    let source_expression = |name: &str| {
+        source_properties.iter().find(|property| property.name == name).and_then(|property| {
+            property
+                .defined_at
+                .as_ref()
+                .map(|definition| definition.code_block_or_expression.to_string().trim().to_owned())
+        })
+    };
     let geometry_changes = PREVIEW_STATE.with_borrow(|preview_state| {
         let overrides = &preview_state.debug_hook_overrides;
 
         properties
             .into_iter()
             .filter_map(|property| {
-                overrides.finite_number(&location.property(property)).map(|value| {
-                    i_slint_editor_preview::editing::PropertyChange::new(
-                        property,
-                        format!("{}px", value),
-                    )
-                })
+                let value = format!("{}px", overrides.finite_number(&location.property(property))?);
+                (source_expression(property).as_deref() != Some(value.as_str()))
+                    .then(|| i_slint_editor_preview::editing::PropertyChange::new(property, value))
             })
             .collect::<Vec<_>>()
     });
@@ -1991,6 +1997,16 @@ fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit:
         })
     });
     let Ok(result) = result else { return false };
+    let unchanged = PREVIEW_STATE.with_borrow(|state| {
+        result.iter().all(|edited| {
+            workspace_edit_source_file(&document_cache, &state.source_code, &edited.url)
+                .is_some_and(|source_file| source_file.source() == Some(edited.contents.as_str()))
+        })
+    });
+    if unchanged {
+        tracing::debug!(%label, "Preview: dropping an edit that changes nothing");
+        return false;
+    }
     let file_hashes = undo_redo::compute_file_hashes(&result);
 
     if test_edit {
@@ -2721,6 +2737,42 @@ pub fn set_remote_connection_state(
     });
 }
 
+fn bring_to_front(window: &slint::Window) -> Result<(), PlatformError> {
+    let window_inner = i_slint_core::window::WindowInner::from_pub(window);
+    if let Some(window_adapter_internal) =
+        window_inner.window_adapter().internal(i_slint_core::InternalToken)
+    {
+        window_adapter_internal.bring_to_front()?;
+    }
+    Ok(())
+}
+
+/// Selects the element at `position` in `url` and brings the editor to the front.
+/// Does nothing when the preview doesn't include `url`.
+#[cfg(feature = "debugger")]
+pub fn show_source_position(url: Url, position: lsp_types::Position) {
+    if !PREVIEW_STATE.with_borrow(|state| state.dependencies.contains(&url)) {
+        return;
+    }
+    let Some(element) =
+        document_cache().and_then(|cache| cache.element_at_position(&url, &position))
+    else {
+        return;
+    };
+    element_selection::select_element_at_source_code_position(
+        element.location(),
+        None,
+        SelectionNotification::Never,
+    );
+    let editor_ui =
+        PREVIEW_STATE.with_borrow(|state| state.editor_ui.as_ref().map(|ui| ui.clone_strong()));
+    if let Some(editor_ui) = editor_ui
+        && let Err(err) = editor_ui.show().and_then(|_| bring_to_front(editor_ui.window()))
+    {
+        tracing::warn!("Failed to bring the editor to the front: {err}");
+    }
+}
+
 pub fn highlight(url: Option<Url>, offset: TextSize) {
     let Some(path) = url.as_ref().map(SourcePath::from_url) else {
         element_selection::unselect_element(SelectionNotification::Never);
@@ -3048,12 +3100,7 @@ fn update_preview_area(
 
     editor_ui.show().and_then(|_| {
         if matches!(behavior, LoadBehavior::BringWindowToFront) {
-            let window_inner = i_slint_core::window::WindowInner::from_pub(editor_ui.window());
-            if let Some(window_adapter_internal) =
-                window_inner.window_adapter().internal(i_slint_core::InternalToken)
-            {
-                window_adapter_internal.bring_to_front()?;
-            }
+            bring_to_front(editor_ui.window())?;
         }
 
         Ok(())
@@ -4027,6 +4074,57 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "debugger")]
+    mod debugger {
+        use super::*;
+
+        const SOURCE_POSITION_TEST: &str = "export component Main inherits Window {
+    width: 200px;
+    height: 100px;
+    Text {
+        text: \"inside\";
+    }
+}
+";
+
+        /// The position of `text: "inside"` in [`SOURCE_POSITION_TEST`].
+        const INSIDE_TEXT: lsp_types::Position = lsp_types::Position { line: 4, character: 8 };
+
+        fn selected_offset(url: &Url) -> Option<u32> {
+            selected_element()
+                .filter(|selection| selection.location.path == SourcePath::from_url(url))
+                .map(|selection| selection.location.offset.into())
+        }
+
+        fn text_offset() -> Option<u32> {
+            SOURCE_POSITION_TEST.find("Text {").map(|offset| offset as u32)
+        }
+
+        #[test]
+        fn a_source_position_in_the_preview_selects_its_element() {
+            let editor = availability_test_editor();
+            apply_availability_test_source(&editor, SOURCE_POSITION_TEST, true);
+            let url = i_slint_editor_preview::test::main_test_file_name().to_url().unwrap();
+
+            show_source_position(url.clone(), INSIDE_TEXT);
+
+            assert_eq!(selected_offset(&url), text_offset());
+            reset_preview_state(Default::default());
+        }
+
+        #[test]
+        fn a_source_position_outside_the_preview_selects_nothing() {
+            let editor = availability_test_editor();
+            apply_availability_test_source(&editor, SOURCE_POSITION_TEST, true);
+            let other = Url::from_file_path(std::env::temp_dir().join("outside.slint")).unwrap();
+
+            show_source_position(other, INSIDE_TEXT);
+
+            assert_eq!(selected_element(), None);
+            reset_preview_state(Default::default());
+        }
+    }
+
     #[test]
     fn root_element_selection_is_not_moveable() {
         let editor = availability_test_editor();
@@ -4796,6 +4894,39 @@ export component Main {
             assert!(!file_edit_pending());
             assert!(messages.as_ref().borrow().is_empty());
         }
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
+    fn unchanged_border_radius_persist_sends_no_edit() {
+        let editor = availability_test_editor();
+        inspector_test_target(
+            &editor,
+            &ROTATED_SOURCE
+                .replace("height: 60px;", "height: 60px; border-top-right-radius: 12px;"),
+        );
+        let messages = inspector_test_messages();
+        override_selected_element_border_radius(ui::CanvasCorner::TopRight, 12., true);
+        persist_selected_element_border_radius();
+        assert!(!file_edit_pending());
+        assert!(messages.as_ref().borrow().is_empty());
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
+    fn unchanged_geometry_persist_sends_no_edit() {
+        let editor = availability_test_editor();
+        inspector_test_target(&editor, ROTATED_SOURCE);
+        let messages = inspector_test_messages();
+        override_selected_element_geometry_impl(
+            &element_node_of("inner"),
+            0,
+            LogicalRect::new(LogicalPoint::new(20.1, 30.), CoreLogicalSize::new(40., 60.)),
+            ui::CoordinateSpace::Parent,
+        );
+        assert!(!persist_selected_element_geometry());
+        assert!(!file_edit_pending());
+        assert!(messages.as_ref().borrow().is_empty());
         reset_preview_state(Default::default());
     }
 
