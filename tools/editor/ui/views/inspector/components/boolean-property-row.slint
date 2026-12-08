@@ -12,9 +12,6 @@ export component InspectorBooleanPropertyRow inherits InspectorPropertyRow {
     private property <bool> value: Properties.editor-property-value-data(root.property-name).value-bool;
     changed value => { toggle.checked = root.value; }
 
-    callback commit(bool);
-    commit(requested) => { InspectorContext.commit-boolean(root.property-name, requested); }
-
     toggle := Switch {
         enabled: Diagnostics.preview-editable;
         dimmed: Diagnostics.preview-status-visible;
@@ -22,9 +19,9 @@ export component InspectorBooleanPropertyRow inherits InspectorPropertyRow {
         checked: root.value;
         toggled => {
             self.focus();
-            let requested = self.checked;
-            self.checked = root.value;
-            root.commit(requested);
+            if !InspectorContext.commit-boolean(root.property-name, self.checked) {
+                self.checked = root.value;
+            }
         }
     }
 }

@@ -103,6 +103,5 @@ export component InspectorAppearanceFields inherits VerticalLayout {
     if InspectorContext.is-rectangle-selection(): InspectorBooleanPropertyRow {
         label: @tr("Clip");
         property-name: "clip";
-        commit(requested) => { InspectorContext.commit-code(self.property-name, requested ? "true" : "false"); }
     }
 }
