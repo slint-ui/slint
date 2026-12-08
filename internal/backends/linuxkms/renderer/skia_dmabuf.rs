@@ -16,23 +16,19 @@ use i_slint_renderer_skia::{
 };
 use wgpu_31 as wgpu;
 
-use super::dmabuf::init_wgpu;
+use super::dmabuf::{BUFFER_COUNT, init_wgpu};
+use super::planes::Planes;
 use crate::display::RenderingRotation;
 use crate::display::gbmdmabufdisplay::GbmDmabufDisplay;
 use crate::display::scanout_barriers::ScanoutBarriers;
 use crate::drmoutput::DrmOutput;
-
-mod planes;
-
-/// The scanout buffers [`GbmDmabufDisplay::present_after`] needs.
-const BUFFER_COUNT: usize = 4;
 
 pub struct SkiaDmabufRendererAdapter {
     /// Dropped first, waiting for the frames still on the GPU,
     /// which use the renderer's resources and draw into the display's buffers.
     barriers: ScanoutBarriers,
     /// Declared before `renderer`, like `targets`.
-    planes: RefCell<planes::Planes>,
+    planes: RefCell<Planes<SkiaWGPU31RenderTarget>>,
     /// One for each of the display's buffers, in the same order.
     /// Declared before `renderer`, so that the Skia surfaces are freed
     /// while the Skia context and the wgpu device still exist.
@@ -81,7 +77,7 @@ impl SkiaDmabufRendererAdapter {
 
         Ok(Box::new(Self {
             renderer,
-            planes: RefCell::new(planes::Planes::new()),
+            planes: RefCell::new(Planes::new()),
             targets,
             held_frames: Default::default(),
             next_drawn_frame: Cell::new(0),

@@ -14,6 +14,9 @@ use i_slint_core::graphics::RequestedGraphicsAPI;
 use i_slint_core::platform::PlatformError;
 use wgpu_31 as wgpu;
 
+/// The scanout buffers [`crate::display::gbmdmabufdisplay::GbmDmabufDisplay::present_after`] needs.
+pub const BUFFER_COUNT: usize = 4;
+
 /// Whether to take the dma-buf path without trying the wgpu DRM surface target first:
 /// where `SLINT_KMS_WGPU_DMABUF` asks for it, or the surface target can't work.
 pub fn prefer_dmabuf() -> bool {

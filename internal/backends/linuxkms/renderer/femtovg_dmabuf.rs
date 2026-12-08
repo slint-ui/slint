@@ -17,14 +17,11 @@ use i_slint_core::renderer::DrawOutcome;
 use i_slint_renderer_femtovg::{FemtoVGWGPURenderer, FemtoVGWGPURendererExt};
 use wgpu_31 as wgpu;
 
-use super::dmabuf::init_wgpu;
+use super::dmabuf::{BUFFER_COUNT, init_wgpu};
 use crate::display::RenderingRotation;
 use crate::display::gbmdmabufdisplay::GbmDmabufDisplay;
 use crate::display::scanout_barriers::ScanoutBarriers;
 use crate::drmoutput::DrmOutput;
-
-/// The scanout buffers [`GbmDmabufDisplay::present_after`] needs.
-const BUFFER_COUNT: usize = 4;
 
 pub struct FemtoVGDmabufRendererAdapter {
     /// Dropped first, see `SkiaDmabufRendererAdapter`.
