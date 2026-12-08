@@ -58,9 +58,108 @@ pub struct DrmOutput {
     crtc: drm::control::crtc::Handle,
     last_buffer: Cell<Option<Box<dyn Buffer>>>,
     page_flip_state: Rc<RefCell<PageFlipState>>,
+    atomic: RefCell<Atomic>,
     /// See [`Self::present_framebuffer_after`].
     #[cfg(skia_wgpu_31)]
     fenced_flips: Cell<FencedFlips>,
+}
+
+/// Whether frames reach the display with atomic commits.
+#[derive(Default)]
+enum Atomic {
+    /// Not looked up yet.
+    #[default]
+    Unknown,
+    /// The driver takes no atomic commits, or failed the first one,
+    /// so frames go through `set_crtc` and `page_flip`.
+    Unsupported,
+    Supported(Rc<AtomicOutput>),
+}
+
+/// The properties of the objects that atomic commits set.
+struct AtomicOutput {
+    connector_crtc: drm::control::property::Handle,
+    crtc_active: drm::control::property::Handle,
+    crtc_mode: drm::control::property::Handle,
+    primary_plane: PlaneProperties,
+    /// The other planes that show on the CRTC, which the first commit turns off.
+    other_planes: Vec<PlaneProperties>,
+}
+
+/// The properties of a plane that atomic commits set.
+struct PlaneProperties {
+    plane: drm::control::plane::Handle,
+    framebuffer: drm::control::property::Handle,
+    crtc: drm::control::property::Handle,
+    src_x: drm::control::property::Handle,
+    src_y: drm::control::property::Handle,
+    src_w: drm::control::property::Handle,
+    src_h: drm::control::property::Handle,
+    crtc_x: drm::control::property::Handle,
+    crtc_y: drm::control::property::Handle,
+    crtc_w: drm::control::property::Handle,
+    crtc_h: drm::control::property::Handle,
+    in_fence: Option<drm::control::property::Handle>,
+}
+
+impl PlaneProperties {
+    fn new(device: &SharedFd, plane: drm::control::plane::Handle) -> Option<Self> {
+        let properties = property_handles(device, plane)?;
+        let get = |name: &str| properties.get(name).copied();
+        Some(Self {
+            plane,
+            framebuffer: get("FB_ID")?,
+            crtc: get("CRTC_ID")?,
+            src_x: get("SRC_X")?,
+            src_y: get("SRC_Y")?,
+            src_w: get("SRC_W")?,
+            src_h: get("SRC_H")?,
+            crtc_x: get("CRTC_X")?,
+            crtc_y: get("CRTC_Y")?,
+            crtc_w: get("CRTC_W")?,
+            crtc_h: get("CRTC_H")?,
+            in_fence: get("IN_FENCE_FD"),
+        })
+    }
+
+    /// Shows all of `framebuffer` on `crtc`, unscaled, from its top-left corner.
+    fn show(
+        &self,
+        request: &mut drm::control::atomic::AtomicModeReq,
+        crtc: drm::control::crtc::Handle,
+        framebuffer: drm::control::framebuffer::Handle,
+        (width, height): (u32, u32),
+    ) {
+        use drm::control::property::Value;
+        let (width, height) = (u64::from(width), u64::from(height));
+        let plane = self.plane;
+        request.add_property(plane, self.framebuffer, Value::Framebuffer(Some(framebuffer)));
+        request.add_property(plane, self.crtc, Value::CRTC(Some(crtc)));
+        // The source rectangle is in 16.16 fixed point.
+        request.add_property(plane, self.src_x, Value::UnsignedRange(0));
+        request.add_property(plane, self.src_y, Value::UnsignedRange(0));
+        request.add_property(plane, self.src_w, Value::UnsignedRange(width << 16));
+        request.add_property(plane, self.src_h, Value::UnsignedRange(height << 16));
+        request.add_property(plane, self.crtc_x, Value::SignedRange(0));
+        request.add_property(plane, self.crtc_y, Value::SignedRange(0));
+        request.add_property(plane, self.crtc_w, Value::UnsignedRange(width));
+        request.add_property(plane, self.crtc_h, Value::UnsignedRange(height));
+    }
+
+    fn hide(&self, request: &mut drm::control::atomic::AtomicModeReq) {
+        use drm::control::property::Value;
+        request.add_property(self.plane, self.framebuffer, Value::Framebuffer(None));
+        request.add_property(self.plane, self.crtc, Value::CRTC(None));
+    }
+}
+
+/// The handles of the properties of the DRM object `handle`, by name.
+fn property_handles(
+    device: &SharedFd,
+    handle: impl drm::control::ResourceHandle,
+) -> Option<std::collections::HashMap<String, drm::control::property::Handle>> {
+    let properties = device.get_properties(handle).ok()?.as_hashmap(device).ok()?;
+    Some(properties.into_iter().map(|(name, info)| (name, info.handle())).collect())
 }
 
 #[cfg(skia_wgpu_31)]
@@ -73,22 +172,12 @@ enum FencedFlips {
     /// or failed to [`FENCED_FLIP_ATTEMPTS`] times in a row.
     Unsupported,
     Supported {
-        flip: FencedFlip,
         failures_in_a_row: u8,
     },
 }
 
 #[cfg(skia_wgpu_31)]
 const FENCED_FLIP_ATTEMPTS: u8 = 3;
-
-/// The primary plane's properties an atomic commit sets to flip once a sync file signaled.
-#[cfg(skia_wgpu_31)]
-#[derive(Clone, Copy)]
-struct FencedFlip {
-    plane: drm::control::plane::Handle,
-    framebuffer: drm::control::property::Handle,
-    in_fence: drm::control::property::Handle,
-}
 
 impl DrmOutput {
     pub fn new(device_opener: &DeviceOpener) -> Result<Self, PlatformError> {
@@ -242,6 +331,7 @@ impl DrmOutput {
             crtc,
             last_buffer: Cell::default(),
             page_flip_state: Default::default(),
+            atomic: Default::default(),
             #[cfg(skia_wgpu_31)]
             fenced_flips: Default::default(),
         })
@@ -284,44 +374,29 @@ impl DrmOutput {
         framebuffer_handle: drm::control::framebuffer::Handle,
         sync_file: &OwnedFd,
     ) -> bool {
-        use std::os::fd::AsRawFd;
         if matches!(*self.page_flip_state.borrow(), PageFlipState::NoFrameBufferPosted) {
             return false;
         }
-        let FencedFlips::Supported { flip, failures_in_a_row } = self.fenced_flips() else {
+        let FencedFlips::Supported { failures_in_a_row } = self.fenced_flips() else {
+            return false;
+        };
+        let Some(atomic) = self.atomic_output() else {
             return false;
         };
         self.wait_for_page_flip();
-        let mut request = drm::control::atomic::AtomicModeReq::new();
-        request.add_property(
-            flip.plane,
-            flip.framebuffer,
-            drm::control::property::Value::Framebuffer(Some(framebuffer_handle)),
-        );
-        // The kernel takes its own reference to the fence.
-        request.add_property(
-            flip.plane,
-            flip.in_fence,
-            drm::control::property::Value::SignedRange(sync_file.as_raw_fd().into()),
-        );
-        if let Err(e) = self.drm_device.atomic_commit(
-            drm::control::AtomicCommitFlags::NONBLOCK
-                | drm::control::AtomicCommitFlags::PAGE_FLIP_EVENT,
-            request,
-        ) {
+        if let Err(e) = self.commit(&atomic, framebuffer_handle, Some(sync_file)) {
             let failures_in_a_row = failures_in_a_row + 1;
             if failures_in_a_row < FENCED_FLIP_ATTEMPTS {
-                self.fenced_flips.set(FencedFlips::Supported { flip, failures_in_a_row });
+                self.fenced_flips.set(FencedFlips::Supported { failures_in_a_row });
             } else {
                 eprintln!(
                     "Error presenting frames with an in-fence, so the CPU waits for the GPU: {e}"
                 );
                 self.fenced_flips.set(FencedFlips::Unsupported);
-                let _ = self.drm_device.set_client_capability(drm::ClientCapability::Atomic, false);
             }
             return false;
         }
-        self.fenced_flips.set(FencedFlips::Supported { flip, failures_in_a_row: 0 });
+        self.fenced_flips.set(FencedFlips::Supported { failures_in_a_row: 0 });
         *self.page_flip_state.borrow_mut() =
             PageFlipState::WaitingForPageFlip { _buffer_to_keep_alive_until_flip: None };
         true
@@ -337,43 +412,114 @@ impl DrmOutput {
     #[cfg(skia_wgpu_31)]
     fn fenced_flips(&self) -> FencedFlips {
         if let FencedFlips::Unknown = self.fenced_flips.get() {
-            self.fenced_flips.set(match self.find_fenced_flip() {
-                Some(flip) => FencedFlips::Supported { flip, failures_in_a_row: 0 },
-                None => FencedFlips::Unsupported,
+            let supported =
+                self.atomic_output().is_some_and(|atomic| atomic.primary_plane.in_fence.is_some());
+            if !supported {
+                eprintln!(
+                    "The display takes no atomic commit with an in-fence, so the CPU waits for the GPU"
+                );
+            }
+            self.fenced_flips.set(if supported {
+                FencedFlips::Supported { failures_in_a_row: 0 }
+            } else {
+                FencedFlips::Unsupported
             });
         }
         self.fenced_flips.get()
     }
 
-    /// The primary plane of the CRTC and its properties for a fenced flip,
-    /// where the driver takes atomic commits.
-    #[cfg(skia_wgpu_31)]
-    fn find_fenced_flip(&self) -> Option<FencedFlip> {
-        let flip = self
+    /// The properties for atomic commits, where the driver takes them.
+    fn atomic_output(&self) -> Option<Rc<AtomicOutput>> {
+        let mut atomic = self.atomic.borrow_mut();
+        if let Atomic::Unknown = *atomic {
+            *atomic = match self.find_atomic_output() {
+                Some(output) => Atomic::Supported(Rc::new(output)),
+                None => {
+                    let _ =
+                        self.drm_device.set_client_capability(drm::ClientCapability::Atomic, false);
+                    Atomic::Unsupported
+                }
+            };
+        }
+        match &*atomic {
+            Atomic::Supported(output) => Some(output.clone()),
+            _ => None,
+        }
+    }
+
+    fn find_atomic_output(&self) -> Option<AtomicOutput> {
+        self.drm_device.set_client_capability(drm::ClientCapability::Atomic, true).ok()?;
+        let primary_plane = self.primary_plane()?;
+        let other_planes = self
             .drm_device
-            .set_client_capability(drm::ClientCapability::Atomic, true)
-            .ok()
-            .and_then(|()| self.primary_plane())
-            .and_then(|plane| {
-                let properties = self
-                    .drm_device
-                    .get_properties(plane.handle())
-                    .ok()?
-                    .as_hashmap(&self.drm_device)
-                    .ok()?;
-                Some(FencedFlip {
-                    plane: plane.handle(),
-                    framebuffer: properties.get("FB_ID")?.handle(),
-                    in_fence: properties.get("IN_FENCE_FD")?.handle(),
-                })
-            });
-        if flip.is_none() {
-            let _ = self.drm_device.set_client_capability(drm::ClientCapability::Atomic, false);
-            eprintln!(
-                "The display takes no atomic commit with an in-fence, so the CPU waits for the GPU"
+            .plane_handles()
+            .ok()?
+            .into_iter()
+            .filter(|&plane| plane != primary_plane.handle())
+            .filter(|&plane| {
+                self.drm_device.get_plane(plane).is_ok_and(|info| info.crtc() == Some(self.crtc))
+            })
+            .map(|plane| PlaneProperties::new(&self.drm_device, plane))
+            .collect::<Option<Vec<_>>>()?;
+        let crtc_properties = property_handles(&self.drm_device, self.crtc)?;
+        Some(AtomicOutput {
+            connector_crtc: *property_handles(&self.drm_device, self.connector.handle())?
+                .get("CRTC_ID")?,
+            crtc_active: *crtc_properties.get("ACTIVE")?,
+            crtc_mode: *crtc_properties.get("MODE_ID")?,
+            primary_plane: PlaneProperties::new(&self.drm_device, primary_plane.handle())?,
+            other_planes,
+        })
+    }
+
+    /// Shows `framebuffer` with an atomic commit.
+    /// The first frame sets the mode and blocks.
+    /// Later frames return right away, and the flip sends an event.
+    fn commit(
+        &self,
+        atomic: &AtomicOutput,
+        framebuffer: drm::control::framebuffer::Handle,
+        in_fence: Option<&OwnedFd>,
+    ) -> std::io::Result<()> {
+        use drm::control::AtomicCommitFlags;
+        use drm::control::property::Value;
+        use std::os::fd::AsRawFd;
+
+        let mut request = drm::control::atomic::AtomicModeReq::new();
+        atomic.primary_plane.show(&mut request, self.crtc, framebuffer, self.size());
+        if let (Some(fence), Some(property)) = (in_fence, atomic.primary_plane.in_fence) {
+            // The kernel takes its own reference to the fence.
+            request.add_property(
+                atomic.primary_plane.plane,
+                property,
+                Value::SignedRange(fence.as_raw_fd().into()),
             );
         }
-        flip
+
+        if !matches!(*self.page_flip_state.borrow(), PageFlipState::NoFrameBufferPosted) {
+            return self.drm_device.atomic_commit(
+                AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT,
+                request,
+            );
+        }
+
+        for plane in &atomic.other_planes {
+            plane.hide(&mut request);
+        }
+        request.add_property(
+            self.connector.handle(),
+            atomic.connector_crtc,
+            Value::CRTC(Some(self.crtc)),
+        );
+        request.add_property(self.crtc, atomic.crtc_active, Value::Boolean(true));
+        let mode = self.drm_device.create_property_blob(&self.mode)?;
+        request.add_property(self.crtc, atomic.crtc_mode, mode);
+        let result = self.drm_device.atomic_commit(AtomicCommitFlags::ALLOW_MODESET, request);
+        // The CRTC keeps its own reference to the mode.
+        if let Value::Blob(blob) = mode {
+            let _ = self.drm_device.destroy_property_blob(blob);
+        }
+        result
     }
 
     fn post(
@@ -381,7 +527,33 @@ impl DrmOutput {
         framebuffer_handle: drm::control::framebuffer::Handle,
         buffer_to_keep_alive: Option<Box<dyn Buffer>>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if !matches!(*self.page_flip_state.borrow(), PageFlipState::NoFrameBufferPosted) {
+        let first_frame =
+            matches!(*self.page_flip_state.borrow(), PageFlipState::NoFrameBufferPosted);
+        if let Some(atomic) = self.atomic_output() {
+            match self.commit(&atomic, framebuffer_handle, None) {
+                Ok(()) => {
+                    *self.page_flip_state.borrow_mut() = if first_frame {
+                        PageFlipState::InitialBufferPosted
+                    } else {
+                        PageFlipState::WaitingForPageFlip {
+                            _buffer_to_keep_alive_until_flip: buffer_to_keep_alive,
+                        }
+                    };
+                    return Ok(());
+                }
+                Err(e) if first_frame => {
+                    eprintln!(
+                        "Error setting the display mode with an atomic commit, falling back to legacy modesetting: {e}"
+                    );
+                    self.atomic.replace(Atomic::Unsupported);
+                    let _ =
+                        self.drm_device.set_client_capability(drm::ClientCapability::Atomic, false);
+                }
+                Err(e) => return Err(format!("Error presenting framebuffer on screen: {e}").into()),
+            }
+        }
+
+        if !first_frame {
             self.drm_device
                 .page_flip(self.crtc, framebuffer_handle, drm::control::PageFlipFlags::EVENT, None)
                 .map_err(|e| format!("Error presenting framebuffer on screen: {e}"))?;

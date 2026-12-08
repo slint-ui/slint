@@ -129,6 +129,7 @@ cpos
 cppbuild
 cppdocs
 cppreference
+crtc
 CSPRNG
 cstyle
 Csvg
@@ -437,6 +438,7 @@ mipidsi
 miscompile
 modalnavigationdrawer
 modelprop
+modesetting
 monomorphizes
 MOSI
 msgctx
