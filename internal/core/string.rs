@@ -395,17 +395,18 @@ fn localize_separator(result: &mut SharedString, separator: char) {
 /// Convert a f64 to a SharedString following a similar logic as JavaScript's Number.toPrecision(),
 /// using `sep` as decimal separator.
 pub fn format_number_precision(sep: char, n: f64, precision: usize) -> SharedString {
-    let exponent = f64::log10(n.abs()).floor() as isize;
     if precision == 0 {
-        format_number(sep, n)
-    } else if exponent < -6 || (exponent >= 0 && exponent as usize >= precision) {
-        crate::format!(
-            "{number:.digits$e}",
-            number = n,
-            digits = precision.saturating_add_signed(-1)
-        )
-    } else {
-        format_number_fixed(sep, n, precision.saturating_add_signed(-(exponent + 1)))
+        return format_number(sep, n);
+    }
+    // Like JavaScript's toPrecision(), use the exponent of the rounded value:
+    // 9.99 with 2 digits gives "10".
+    let scientific = crate::format!("{number:.digits$e}", number = n, digits = precision - 1);
+    let exponent = scientific.rsplit_once('e').and_then(|(_, e)| e.parse::<isize>().ok());
+    match exponent {
+        Some(exponent) if (-6..precision as isize).contains(&exponent) => {
+            format_number_fixed(sep, n, (precision as isize - 1 - exponent) as usize)
+        }
+        _ => scientific,
     }
 }
 
@@ -694,6 +695,21 @@ pub(crate) mod ffi {
 
         assert_eq!(format_number_precision('.', num, 1), "1e-7");
         assert_eq!(format_number_precision('.', num, 10), "1.234500000e-7");
+
+        // Rounding that carries into the next power of ten adds no digit.
+        assert_eq!(format_number_precision('.', 9.99, 2), "10");
+        assert_eq!(format_number_precision('.', 99.99, 3), "100");
+        assert_eq!(format_number_precision('.', 0.0999, 2), "0.10");
+        assert_eq!(format_number_precision('.', -0.996, 2), "-1.0");
+        assert_eq!(format_number_precision('.', 999.7, 3), "1.00e3");
+        assert_eq!(format_number_precision('.', 9.99e-7, 2), "0.0000010");
+
+        assert_eq!(format_number_precision('.', 0.0, 1), "0");
+        assert_eq!(format_number_precision('.', 0.0, 3), "0.00");
+
+        assert_eq!(format_number_precision(',', 9.99, 3), "9,99");
+        assert_eq!(format_number_precision(',', 9.99, 2), "10");
+        assert_eq!(format_number_precision(',', 0.996, 2), "1,0");
     }
 
     /// Append some bytes to an existing shared string
