@@ -28,7 +28,6 @@ export component InspectorRecentFills inherits Rectangle {
             horizontal-alignment: right; vertical-alignment: center;
         }
         if root.fills.length > 0: EditorScrollView {
-            horizontal-stretch: 1;
             content-height: root.style.recent-swatch-size;
             content-width: swatches.preferred-width;
             swatches := HorizontalLayout {

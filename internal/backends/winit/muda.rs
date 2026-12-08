@@ -17,6 +17,7 @@ use itertools::Itertools;
 use muda::ContextMenu;
 use std::collections::HashMap;
 use std::rc::Weak;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use winit::event_loop::EventLoopProxy;
@@ -795,9 +796,9 @@ fn install_event_handler_if_necessary(proxy: EventLoopProxy<SlintEvent>) {
     //
     // Arguably, `set_event_handler()` is unsafe
     if !MUDA_SET_EVENT_HANDLER_INSTALLED.load(Ordering::Relaxed) {
-        muda::MenuEvent::set_event_handler(Some(move |e| {
+        muda::MenuEvent::set_event_handler(Some(Arc::new(move |e| {
             let _ = proxy.send_event(SlintEvent(CustomEvent::Muda(e)));
-        }));
+        })));
 
         MUDA_SET_EVENT_HANDLER_INSTALLED.store(true, Ordering::Relaxed);
     }

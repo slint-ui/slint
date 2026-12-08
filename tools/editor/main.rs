@@ -48,7 +48,17 @@ enum EditorToSessionMessage {
     AttachSpringboardUi(slint::Weak<editor_preview::springboard_ui::Springboard<'static>>),
     SwitchProject(Project),
     CloseProject,
+    #[cfg(feature = "debugger")]
+    Debugger {
+        id: u64,
+        message: i_slint_live_preview::protocol::DebuggerToPreviewMessage,
+    },
+    #[cfg(feature = "debugger")]
+    DebuggerNotification(i_slint_live_preview::protocol::DebuggerToPreviewNotification),
 }
+
+type DebuggerEvents =
+    tokio::sync::mpsc::UnboundedReceiver<editor_preview::springboard::DebuggerEvent>;
 
 fn main() -> Result<()> {
     tracing_subscriber::fmt()
@@ -66,7 +76,7 @@ fn main() -> Result<()> {
 
     let headless = headless_requested();
     // Set up the Slint backend (installing the macOS unified-title-bar hook)
-    select_backend(headless)?;
+    init_native_platform(headless)?;
 
     let editor_ui = preview::ui::create_ui()?;
     editor_ui.on_quit_requested(|| {
@@ -102,9 +112,12 @@ fn main() -> Result<()> {
         let Some(editor_ui) = editor_ui_weak.upgrade() else {
             return false;
         };
-        let session_sender = start_editor_session(&editor_ui, project, startup::load_settings());
+        let (session_sender, debugger_events) =
+            start_editor_session(&editor_ui, project, startup::load_settings());
         #[cfg(feature = "debugger")]
-        debugger::connect(&editor_ui, session_sender.clone(), open_debugger);
+        debugger::connect(&editor_ui, session_sender.clone(), debugger_events, open_debugger);
+        #[cfg(not(feature = "debugger"))]
+        drop(debugger_events);
         *session_slot = Some(session_sender);
         true
     });
@@ -204,7 +217,7 @@ fn headless_requested() -> bool {
     })
 }
 
-fn select_backend(headless: bool) -> std::result::Result<(), slint::PlatformError> {
+fn init_native_platform(headless: bool) -> std::result::Result<(), slint::PlatformError> {
     if headless {
         return i_slint_backend_selector::with_platform(|_| Ok(()));
     }
@@ -225,7 +238,7 @@ fn start_editor_session(
     editor_ui: &preview::ui::EditorUi,
     project: Project,
     settings: preview::settings::VisualEditorSettings,
-) -> crossbeam_channel::Sender<EditorToSessionMessage> {
+) -> (crossbeam_channel::Sender<EditorToSessionMessage>, DebuggerEvents) {
     let (to_lsp, from_preview) = crossbeam_channel::unbounded();
     let (to_editor_session, from_editor_preview) = crossbeam_channel::unbounded();
     let preview_global = editor_ui.global::<preview::ui::Preview>();
@@ -243,18 +256,21 @@ fn start_editor_session(
         as Rc<dyn editor_preview::PreviewToLsp + 'static>;
     preview::ui::initialize_editor(editor_ui, &to_lsp, "");
     preview::initialize(editor_ui, to_lsp, settings);
+    let (to_debugger, debugger_events) = tokio::sync::mpsc::unbounded_channel();
     start_lsp_thread(
         vec![from_preview],
         from_editor_preview,
+        to_debugger,
         project,
         preview_window::arguments_provider(editor_ui.as_weak()),
     );
-    to_editor_session
+    (to_editor_session, debugger_events)
 }
 
 fn start_lsp_thread(
     from_previews: Vec<crossbeam_channel::Receiver<PreviewToLspMessage>>,
     from_editor_preview: crossbeam_channel::Receiver<EditorToSessionMessage>,
+    to_debugger: tokio::sync::mpsc::UnboundedSender<editor_preview::springboard::DebuggerEvent>,
     project: Project,
     prepare_arguments: editor_preview::springboard::LocalPreviewArguments,
 ) {
@@ -265,9 +281,10 @@ fn start_lsp_thread(
             .build()
             .unwrap();
         let local_set = tokio::task::LocalSet::new();
-        if let Err(err) = local_set
-            .block_on(&rt, lsp_main(from_previews, from_editor_preview, project, prepare_arguments))
-        {
+        if let Err(err) = local_set.block_on(
+            &rt,
+            lsp_main(from_previews, from_editor_preview, to_debugger, project, prepare_arguments),
+        ) {
             tracing::error!("{err}");
             std::process::exit(1);
         }
@@ -305,6 +322,7 @@ async fn receive_preview_message(
 async fn lsp_main(
     from_previews: Vec<crossbeam_channel::Receiver<PreviewToLspMessage>>,
     from_editor: crossbeam_channel::Receiver<EditorToSessionMessage>,
+    to_debugger: tokio::sync::mpsc::UnboundedSender<editor_preview::springboard::DebuggerEvent>,
     project: Project,
     prepare_arguments: editor_preview::springboard::LocalPreviewArguments,
 ) -> Result<()> {
@@ -332,8 +350,6 @@ async fn lsp_main(
         #[cfg(not(target_os = "macos"))]
         on_started: None,
     };
-    // TODO: pass the events to `debugger::DebuggerWindow` once it has a tool that sends requests.
-    let (to_debugger, _) = tokio::sync::mpsc::unbounded_channel();
     let springboard = editor_preview::springboard::Springboard::new(
         local_preview,
         from_run_preview_sender,
@@ -414,6 +430,14 @@ async fn lsp_main(
                     }
                     Some(EditorToSessionMessage::CloseProject) => {
                         stop_run_preview(&mut session).await;
+                    }
+                    #[cfg(feature = "debugger")]
+                    Some(EditorToSessionMessage::Debugger { id, message }) => {
+                        springboard.send_debugger_message(id, message);
+                    }
+                    #[cfg(feature = "debugger")]
+                    Some(EditorToSessionMessage::DebuggerNotification(notification)) => {
+                        springboard.send_debugger_notification(notification);
                     }
                     None => break Ok(()),
                 }

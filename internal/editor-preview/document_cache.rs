@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 use i_slint_compiler::diagnostics::{BuildDiagnostics, SourceFile};
-use i_slint_compiler::object_tree::{Component, Document, ElementLocation};
+use i_slint_compiler::object_tree::{Component, Document, ElementLocation, ElementProperty};
 use i_slint_compiler::parser::{TextSize, syntax_nodes};
 use i_slint_compiler::source_path::SourcePath;
 use i_slint_compiler::typeloader::TypeLoader;
@@ -232,6 +232,10 @@ impl DocumentCache {
     /// Returns true if doc_url uses (possibly indirectly) widgets from "std-widgets.slint"
     pub fn uses_widgets(&self, doc_url: &Url) -> bool {
         self.uses_widgets_impl(SourcePath::from_url(doc_url), &mut HashSet::new())
+    }
+
+    pub fn color_scheme_hook_id(&self) -> Option<ElementProperty> {
+        self.type_loader.style_color_scheme_binding().map(|(_, id)| id)
     }
 
     pub fn get_document_by_path<'a>(&'a self, path: &'_ SourcePath) -> Option<&'a Document> {

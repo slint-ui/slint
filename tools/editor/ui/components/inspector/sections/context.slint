@@ -85,6 +85,10 @@ export global InspectorContext {
         return Api.selection.highlight-index >= 0 && InspectorContext.element-information.id == "root";
     }
 
+    public pure function is-menu-item-selection() -> bool {
+        return Api.selection.highlight-index >= 0 && InspectorContext.element-information.type-name == "MenuItem";
+    }
+
     public pure function is-button-selection() -> bool {
         return InspectorContext.has-backend-rect() && InspectorContext.element-information.type-name == "Button";
     }
@@ -103,7 +107,7 @@ export global InspectorContext {
 
     public pure function is-checked-selection() -> bool {
         return InspectorContext.is-checkbox-selection()
-            || (InspectorContext.is-button-selection() && InspectorContext.is-checkable())
+            || ((InspectorContext.is-button-selection() || InspectorContext.is-menu-item-selection()) && InspectorContext.is-checkable())
             || InspectorContext.is-radio-button-selection();
     }
 
@@ -139,6 +143,10 @@ export global InspectorContext {
             && (InspectorContext.element-information.type-name == "Text"
                 || InspectorContext.element-information.type-name == "LineEdit"
                 || InspectorContext.element-information.type-name == "TextEdit");
+    }
+
+    public pure function is-menubar-selection() -> bool {
+        return Api.selection.highlight-index >= 0 && InspectorContext.element-information.type-name == "MenuBar";
     }
 
     public pure function is-title-selection() -> bool {
