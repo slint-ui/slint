@@ -1,15 +1,14 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { FillSession } from "../views/color-picker/fill-session.slint";
-import { Properties } from "../properties.slint";
+import { ShadowSession, ShadowGesture, ShadowValues } from "../shadow-session.slint";
+import { FillSession } from "../../color-picker/fill-session.slint";
+import { Properties } from "../../../properties.slint";
 
-import { Hover } from "../api.slint";
-import { Style, Colors, Metrics, Typography } from "../style.slint";
-import { CanvasView, EditorAngles } from "../canvas-view.slint";
-import { CanvasValueTooltip } from "canvas-value-tooltip.slint";
-
-import { ShadowSession, ShadowGesture, ShadowValues } from "inspector/index.slint";
+import { Hover } from "../../../api.slint";
+import { Style, Colors, Metrics, Typography } from "../../../style.slint";
+import { CanvasView, EditorAngles } from "../../../canvas-view.slint";
+import { CanvasValueTooltip } from "../../../components/canvas-value-tooltip.slint";
 
 component ShadowHandle inherits FocusScope {
     in property <ShadowGesture> kind;
