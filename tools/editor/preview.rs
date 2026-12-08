@@ -1847,18 +1847,24 @@ fn persist_selected_element_border_radius() {
         "border-bottom-left-radius",
         "border-bottom-right-radius",
     ];
+    let source_properties = properties::get_properties(&element_node, properties::LayoutKind::None);
+    let source_expression = |name: &str| {
+        source_properties.iter().find(|property| property.name == name).and_then(|property| {
+            property
+                .defined_at
+                .as_ref()
+                .map(|definition| definition.code_block_or_expression.to_string().trim().to_owned())
+        })
+    };
     let geometry_changes = PREVIEW_STATE.with_borrow(|preview_state| {
         let overrides = &preview_state.debug_hook_overrides;
 
         properties
             .into_iter()
             .filter_map(|property| {
-                overrides.finite_number(&location.property(property)).map(|value| {
-                    i_slint_editor_preview::editing::PropertyChange::new(
-                        property,
-                        format!("{}px", value),
-                    )
-                })
+                let value = format!("{}px", overrides.finite_number(&location.property(property))?);
+                (source_expression(property).as_deref() != Some(value.as_str()))
+                    .then(|| i_slint_editor_preview::editing::PropertyChange::new(property, value))
             })
             .collect::<Vec<_>>()
     });
@@ -1991,6 +1997,16 @@ fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit:
         })
     });
     let Ok(result) = result else { return false };
+    let unchanged = PREVIEW_STATE.with_borrow(|state| {
+        result.iter().all(|edited| {
+            workspace_edit_source_file(&document_cache, &state.source_code, &edited.url)
+                .is_some_and(|source_file| source_file.source() == Some(edited.contents.as_str()))
+        })
+    });
+    if unchanged {
+        tracing::debug!(%label, "Preview: dropping an edit that changes nothing");
+        return false;
+    }
     let file_hashes = undo_redo::compute_file_hashes(&result);
 
     if test_edit {
@@ -4878,6 +4894,39 @@ export component Main {
             assert!(!file_edit_pending());
             assert!(messages.as_ref().borrow().is_empty());
         }
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
+    fn unchanged_border_radius_persist_sends_no_edit() {
+        let editor = availability_test_editor();
+        inspector_test_target(
+            &editor,
+            &ROTATED_SOURCE
+                .replace("height: 60px;", "height: 60px; border-top-right-radius: 12px;"),
+        );
+        let messages = inspector_test_messages();
+        override_selected_element_border_radius(ui::CanvasCorner::TopRight, 12., true);
+        persist_selected_element_border_radius();
+        assert!(!file_edit_pending());
+        assert!(messages.as_ref().borrow().is_empty());
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
+    fn unchanged_geometry_persist_sends_no_edit() {
+        let editor = availability_test_editor();
+        inspector_test_target(&editor, ROTATED_SOURCE);
+        let messages = inspector_test_messages();
+        override_selected_element_geometry_impl(
+            &element_node_of("inner"),
+            0,
+            LogicalRect::new(LogicalPoint::new(20.1, 30.), CoreLogicalSize::new(40., 60.)),
+            ui::CoordinateSpace::Parent,
+        );
+        assert!(!persist_selected_element_geometry());
+        assert!(!file_edit_pending());
+        assert!(messages.as_ref().borrow().is_empty());
         reset_preview_state(Default::default());
     }
 
