@@ -1481,7 +1481,9 @@ pub fn visit_items<State>(
     visit_internal(item_tree, order, &mut visitor, -1, &state)
 }
 
-fn visit_internal<State>(
+/// Visits the descendants of the item at `index` in `item_tree`, or all items with -1,
+/// as [`visit_items`] does.
+pub(crate) fn visit_internal<State>(
     item_tree: &ItemTreeRc,
     order: TraversalOrder,
     visitor: &mut impl FnMut(&ItemTreeRc, Pin<ItemRef>, u32, &State) -> ItemVisitorResult<State>,

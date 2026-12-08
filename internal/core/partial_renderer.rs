@@ -330,6 +330,16 @@ impl DirtyRegion {
         s
     }
 
+    /// The region moved by `by`.
+    #[must_use]
+    pub fn translate(&self, by: LogicalVector) -> DirtyRegion {
+        let mut translated = self.clone();
+        for rectangle in &mut translated.rectangles[..self.count] {
+            *rectangle = rectangle.translate(by);
+        }
+        translated
+    }
+
     /// Bounding rectangle of the region.
     #[must_use]
     pub fn bounding_rect(&self) -> LogicalRect {
@@ -466,6 +476,79 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
         origin: LogicalPoint,
         size: LogicalSize,
     ) {
+        DirtyRegionWalk {
+            cache: self.cache,
+            window_adapter: &self.window_adapter,
+            rendered_elsewhere: self.rendered_elsewhere,
+            dirty_region: &mut self.dirty_region,
+            backdrop_blurs: &mut self.backdrop_blurs,
+        }
+        .visit::<T>(component, -1, origin, LogicalRect::from_size(size));
+    }
+
+    /// Adds everything that each backdrop blur reading from `region` reads,
+    /// because a blur changes as a whole when anything beneath it changes,
+    /// and it must read the same freshly drawn pixels as in a full redraw.
+    fn expand_to_backdrop_blurs(&self, region: DirtyRegion) -> DirtyRegion {
+        expand_to_backdrop_blurs(&self.backdrop_blurs, region)
+    }
+
+    fn do_rendering(
+        cache: &RefCell<PartialRendererCache>,
+        rendering_data: &CachedRenderingData,
+        item_rc: &ItemRc,
+        render_fn: impl FnOnce(),
+    ) {
+        let mut cache = cache.borrow_mut();
+        if let Some(entry) = rendering_data.get_entry(&mut cache) {
+            entry
+                .tracker
+                .get_or_insert_with(|| Box::pin(PropertyTracker::default()))
+                .as_ref()
+                .evaluate(render_fn);
+        } else {
+            // This item was created between the computation of the dirty region and the actual rendering.
+            // Register a dependency to the geometry since this wasn't done before
+            item_rc.geometry();
+            render_fn();
+        }
+    }
+
+    /// Move the actual renderer
+    pub fn into_inner(self) -> T {
+        self.actual_renderer
+    }
+
+    /// Whether an item with this bounding rect is visible in the clip and dirty region.
+    fn item_is_drawn(&self, item_bounding_rect: &LogicalRect) -> bool {
+        self.get_current_clip().intersection(item_bounding_rect).is_some_and(|clipped_geom| {
+            let screen_geom =
+                self.current_transform().outer_transformed_rect(&clipped_geom.cast()).cast();
+            self.dirty_region.draw_intersects(screen_geom)
+        })
+    }
+}
+
+/// What [`PartialRenderer::compute_dirty_regions`] reads and collects while it visits items.
+struct DirtyRegionWalk<'a> {
+    cache: &'a RefCell<PartialRendererCache>,
+    window_adapter: &'a Rc<dyn WindowAdapter>,
+    rendered_elsewhere: &'a [ItemRc],
+    dirty_region: &'a mut DirtyRegion,
+    backdrop_blurs: &'a mut alloc::vec::Vec<LogicalRect>,
+}
+
+impl DirtyRegionWalk<'_> {
+    /// Visits the descendants of the item at `index` in `component`, or all its items with -1,
+    /// and adds what changed to the dirty region.
+    /// The descendants' origin is at `origin`, and only what's within `clip` counts.
+    fn visit<T: ItemRendererFeatures>(
+        &mut self,
+        component: &ItemTreeRc,
+        index: isize,
+        origin: LogicalPoint,
+        clip: LogicalRect,
+    ) {
         #[derive(Clone, Copy)]
         struct ComputeDirtyRegionState {
             transform_to_screen: ItemTransform,
@@ -500,10 +583,13 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
             }
         }
 
-        crate::item_tree::visit_items(
+        crate::item_tree::visit_internal(
             component,
             crate::item_tree::TraversalOrder::BackToFront,
-            |component, item, index, state| {
+            &mut |component: &ItemTreeRc,
+                  item: Pin<ItemRef>,
+                  index: u32,
+                  state: &ComputeDirtyRegionState| {
                 let mut new_state = *state;
                 let item_rc = ItemRc::new(component.clone(), index);
 
@@ -530,7 +616,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
 
                 let new_geom = CachedItemBoundingBoxAndTransform::new::<T>(
                     &item_rc,
-                    &self.window_adapter,
+                    self.window_adapter,
                     my_sibling_index,
                 );
 
@@ -715,29 +801,19 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                     }
                 }
             },
-            {
+            index,
+            &{
                 let initial_transform =
                     euclid::Transform2D::translation(origin.x as f32, origin.y as f32);
                 ComputeDirtyRegionState {
                     transform_to_screen: initial_transform,
                     old_transform_to_screen: initial_transform,
-                    clipped: LogicalRect::from_size(size),
+                    clipped: clip,
                     must_refresh_children: false,
                     depth: 0,
                 }
             },
         );
-    }
-
-    /// Adds everything that each backdrop blur reading from `region` reads,
-    /// because a blur changes as a whole when anything beneath it changes,
-    /// and it must read the same freshly drawn pixels as in a full redraw.
-    fn expand_to_backdrop_blurs(&self, mut region: DirtyRegion) -> DirtyRegion {
-        let mut blurs = self.backdrop_blurs.clone();
-        while let Some(index) = blurs.iter().position(|sampled| region.draw_intersects(*sampled)) {
-            region.add_rect(blurs.swap_remove(index));
-        }
-        region
     }
 
     fn mark_dirty_rect(
@@ -750,41 +826,16 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
             self.dirty_region.add_rect(rect);
         }
     }
+}
 
-    fn do_rendering(
-        cache: &RefCell<PartialRendererCache>,
-        rendering_data: &CachedRenderingData,
-        item_rc: &ItemRc,
-        render_fn: impl FnOnce(),
-    ) {
-        let mut cache = cache.borrow_mut();
-        if let Some(entry) = rendering_data.get_entry(&mut cache) {
-            entry
-                .tracker
-                .get_or_insert_with(|| Box::pin(PropertyTracker::default()))
-                .as_ref()
-                .evaluate(render_fn);
-        } else {
-            // This item was created between the computation of the dirty region and the actual rendering.
-            // Register a dependency to the geometry since this wasn't done before
-            item_rc.geometry();
-            render_fn();
-        }
+/// Adds everything that each backdrop blur in `blurs`, reading from `region`, reads,
+/// see [`PartialRenderer::expand_to_backdrop_blurs`].
+fn expand_to_backdrop_blurs(blurs: &[LogicalRect], mut region: DirtyRegion) -> DirtyRegion {
+    let mut blurs = blurs.to_vec();
+    while let Some(index) = blurs.iter().position(|sampled| region.draw_intersects(*sampled)) {
+        region.add_rect(blurs.swap_remove(index));
     }
-
-    /// Move the actual renderer
-    pub fn into_inner(self) -> T {
-        self.actual_renderer
-    }
-
-    /// Whether an item with this bounding rect is visible in the clip and dirty region.
-    fn item_is_drawn(&self, item_bounding_rect: &LogicalRect) -> bool {
-        self.get_current_clip().intersection(item_bounding_rect).is_some_and(|clipped_geom| {
-            let screen_geom =
-                self.current_transform().outer_transformed_rect(&clipped_geom.cast()).cast();
-            self.dirty_region.draw_intersects(screen_geom)
-        })
-    }
+    region
 }
 
 macro_rules! forward_rendering_call {
@@ -932,6 +983,34 @@ impl<T: ItemRenderer + ItemRendererFeatures> ItemRenderer for PartialRenderer<'_
     }
 }
 
+/// What changed in the children of an item, from [`PartialRenderingState::children_changes`],
+/// in the coordinates of the children.
+pub struct ChildrenChanges {
+    changed: DirtyRegion,
+    backdrop_blurs: alloc::vec::Vec<LogicalRect>,
+    clip: LogicalRect,
+}
+
+impl ChildrenChanges {
+    /// The region that changed.
+    pub fn changed(&self) -> &DirtyRegion {
+        &self.changed
+    }
+
+    /// The region to repaint in a buffer that additionally misses `dirty_region_of_existing_buffer`,
+    /// as for [`PartialRenderingState::apply_dirty_region`].
+    pub fn region_to_repaint(
+        &self,
+        dirty_region_of_existing_buffer: Option<&DirtyRegion>,
+    ) -> DirtyRegion {
+        let region = match dirty_region_of_existing_buffer {
+            Some(dirty_region) => self.changed.union(dirty_region),
+            None => self.changed.clone(),
+        };
+        expand_to_backdrop_blurs(&self.backdrop_blurs, region).intersection(self.clip)
+    }
+}
+
 /// This struct holds the state of the partial renderer between different frames, in particular the cache of the bounding rect
 /// of each item. This permits a more fine-grained computation of the region that needs to be repainted.
 #[derive(Default)]
@@ -995,6 +1074,49 @@ impl PartialRenderingState {
         .intersection(screen_region);
 
         region_to_repaint
+    }
+
+    /// Computes what changed in the children of `item` since they were last rendered,
+    /// for rendering them somewhere else than the window, such as on a display plane.
+    /// `origin` is where their origin is in the window, and only what's within `clip` counts.
+    /// To render them, use a [`PartialRenderer`] from [`Self::create_partial_renderer`],
+    /// with its dirty region from [`ChildrenChanges::region_to_repaint`].
+    ///
+    /// The changes count as rendered afterwards.
+    /// If the children render in the window instead, pass [`ChildrenChanges::changed`],
+    /// moved to the window's coordinates, to [`Self::mark_dirty_region`].
+    /// Otherwise, leave them out of the window's partial renderer, with
+    /// [`PartialRenderer::rendered_elsewhere`].
+    pub fn children_changes<T: ItemRendererFeatures>(
+        &self,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        item: &ItemRc,
+        origin: LogicalPoint,
+        clip: LogicalRect,
+    ) -> ChildrenChanges {
+        let mut changed = DirtyRegion::default();
+        let mut backdrop_blurs = alloc::vec::Vec::new();
+        DirtyRegionWalk {
+            cache: &self.partial_cache,
+            window_adapter,
+            rendered_elsewhere: &[],
+            dirty_region: &mut changed,
+            backdrop_blurs: &mut backdrop_blurs,
+        }
+        .visit::<T>(item.item_tree(), item.index() as isize, origin, clip);
+        // The regions in `force_dirty` are where the window showed things in earlier frames,
+        // which may lie elsewhere in the children's coordinates by now if `item` moved.
+        // Leave them for the window to take.
+        if self.force_screen_refresh.get() || self.force_dirty.borrow().draw_intersects(clip) {
+            changed = clip.into();
+        }
+        let changed = expand_to_backdrop_blurs(&backdrop_blurs, changed).intersection(clip);
+        let to_children = -origin.to_vector();
+        ChildrenChanges {
+            changed: changed.translate(to_children),
+            backdrop_blurs: backdrop_blurs.iter().map(|blur| blur.translate(to_children)).collect(),
+            clip: clip.translate(to_children),
+        }
     }
 
     /// Add the specified region to the list of regions to include in the next rendering.
