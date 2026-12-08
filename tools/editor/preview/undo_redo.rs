@@ -124,7 +124,7 @@ pub fn setup(api: &ui::Api<'_>) {
                 set_undo_redo_enabled(state);
                 return;
             };
-            state.pending_documents.extend(file_hashes.keys().cloned());
+            state.wait_for_documents(file_hashes.keys());
             state.undo_redo_stack.redo_stack.push(EditItem {
                 title: edit.title.clone(),
                 edit: reverse,
@@ -161,7 +161,7 @@ pub fn setup(api: &ui::Api<'_>) {
                 set_undo_redo_enabled(state);
                 return;
             };
-            state.pending_documents.extend(file_hashes.keys().cloned());
+            state.wait_for_documents(file_hashes.keys());
             state.undo_redo_stack.undo_stack.push(EditItem {
                 title: edit.title.clone(),
                 edit: reverse,
