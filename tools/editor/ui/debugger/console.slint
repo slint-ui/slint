@@ -214,7 +214,10 @@ export component Console inherits VerticalLayout {
         }
 
         if DebuggerConsoleApi.rows.length == 0: Text {
-            text: @tr("No output.");
+            text: DebuggerConsoleApi.filter-text != "" || !DebuggerConsoleApi.show-errors
+                || !DebuggerConsoleApi.show-warnings || !DebuggerConsoleApi.show-infos
+                || !DebuggerConsoleApi.show-debug
+                ? @tr("No matching output.") : @tr("No output.");
             color: Colors.muted;
             font-size: Typography.body.size;
             horizontal-alignment: center;

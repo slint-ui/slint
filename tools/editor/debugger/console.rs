@@ -707,6 +707,22 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_console_says_whether_the_filter_hides_the_output() {
+        use i_slint_backend_testing::ElementHandle;
+
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = DebuggerUi::new().unwrap();
+        let pane = Rc::new(RefCell::new(ConsolePane::new(|| None)));
+        attach(&pane, &ui);
+        ui.show().unwrap();
+        let shows = |text| ElementHandle::find_by_accessible_label(&ui, text).next().is_some();
+        assert!(shows("No output."));
+
+        ui.global::<DebuggerConsoleApi>().set_show_debug(false);
+        assert!(shows("No matching output."));
+    }
+
+    #[test]
     fn the_range_starts_at_the_anchor_after_older_rows_go() {
         let mut pane = pane();
         for index in 0..Console::MAX_DEBUG_MESSAGES - 2 {
