@@ -234,7 +234,7 @@ pub fn attach(pane: &Rc<RefCell<ConsolePane>>, ui: &DebuggerUi) {
 struct Entry {
     diagnostic: Diagnostic,
     location: SharedString,
-    lowercase_message_and_location: String,
+    lowercase_message: String,
     /// The file and the zero-based position that clicking the location opens.
     source: Option<(Url, lsp_types::Position)>,
 }
@@ -246,9 +246,8 @@ impl Entry {
         project_root: Option<&Path>,
     ) -> Self {
         let location = diagnostics::format_location(&diagnostic, project_root);
-        let lowercase_message_and_location =
-            format!("{}\n{location}", diagnostic.message).to_lowercase();
-        Self { diagnostic, location, lowercase_message_and_location, source }
+        let lowercase_message = diagnostic.message.to_lowercase();
+        Self { diagnostic, location, lowercase_message, source }
     }
 
     fn diagnostic(
@@ -346,7 +345,7 @@ impl Filter {
             DiagnosticLevel::Info | DiagnosticLevel::Note => self.infos,
             DiagnosticLevel::Debug => self.debug,
         };
-        level && entry.lowercase_message_and_location.contains(&self.lowercase_text)
+        level && entry.lowercase_message.contains(&self.lowercase_text)
     }
 }
 
@@ -638,8 +637,8 @@ mod tests {
         pane.set_filter(Filter { infos: false, debug: false, ..Filter::default() });
         assert_eq!(messages(&pane), ["broken", "odd"]);
 
-        pane.set_filter(Filter { lowercase_text: "a.slint:7".into(), ..Filter::default() });
-        assert_eq!(messages(&pane), ["Hello"]);
+        pane.set_filter(Filter { lowercase_text: "a.slint".into(), ..Filter::default() });
+        assert!(messages(&pane).is_empty());
 
         pane.set_filter(Filter { lowercase_text: "wor".into(), ..Filter::default() });
         assert_eq!(messages(&pane), ["World"]);
