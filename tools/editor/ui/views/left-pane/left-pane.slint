@@ -1,13 +1,13 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Icons } from "../icons/index.slint";
-import { Style, Metrics, Colors, Typography, PaletteCardStyle } from "../style.slint";
-import { Button, BodyLabel, EdgeDivider, HorizontalResizeDivider, MutedLabel, SectionTitle, SidebarToggleButton } from "index.slint";
-import { Api, EditorSurfaceMode } from "../api.slint";
-import { Project } from "../project.slint";
-import { FileTreeView } from "file-tree-view.slint";
-import { ElementPalette } from "element-palette.slint";
+import { Icons } from "../../icons/index.slint";
+import { Style, Metrics, Colors, Typography, PaletteCardStyle } from "../../style.slint";
+import { Button, BodyLabel, EdgeDivider, HorizontalResizeDivider, MutedLabel, SectionTitle, SidebarToggleButton } from "../../components/index.slint";
+import { Api, EditorSurfaceMode } from "../../api.slint";
+import { Project } from "../../project.slint";
+import { FileTreeView } from "components/file-tree-view.slint";
+import { ElementPalette } from "components/element-palette.slint";
 
 component FilesUnavailableNotice inherits Rectangle {
     in property <PaletteCardStyle> style: Style.palette-card;
