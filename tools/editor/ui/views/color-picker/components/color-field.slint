@@ -8,7 +8,7 @@ import { ColorIndicator } from "color-indicator.slint";
 
 import { InspectorColorValueField } from "color-value-field.slint";
 import { InputSurface } from "../../../components/input-surface.slint";
-import { InspectorTextFieldBase } from "../../../components/inspector/text-field-base.slint";
+import { EditorInput } from "../../../components/editor-input.slint";
 import { FillSession } from "../fill-session.slint";
 import { Api } from "../../../api.slint";
 
@@ -89,7 +89,7 @@ export component InspectorColorField inherits Rectangle {
         }
     }
 
-    if !root.is-literal-color && !root.is-gradient: InspectorTextFieldBase {
+    if !root.is-literal-color && !root.is-gradient: EditorInput {
         style: root.style.field;
         accessible-name: root.accessible-name;
         width: parent.width;

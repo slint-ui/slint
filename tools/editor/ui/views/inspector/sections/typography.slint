@@ -7,7 +7,7 @@ import { Api } from "../../../api.slint";
 import { Properties, PropertyEditKind, PropertyValue } from "../../../properties.slint";
 import { Style, Metrics, Colors, Typography, InspectorStyle } from "../../../style.slint";
 import { InspectorComboBox, InspectorSection } from "../../../components/inspector/index.slint";
-import { InspectorTextFieldBase } from "../../../components/inspector/text-field-base.slint";
+import { EditorInput } from "../../../components/editor-input.slint";
 import { InspectorContext } from "context.slint";
 import { InspectorSpinField } from "../../../components/inspector/spin-field.slint";
 
@@ -23,7 +23,7 @@ export component InspectorTypographySection inherits InspectorSection {
         padding-left: root.style.padding;
         spacing: Metrics.space-compact;
 
-        if Properties.has-property("font-family"): InspectorTextFieldBase {
+        if Properties.has-property("font-family"): EditorInput {
             accessible-name: @tr("Font family");
             value: root.font-family-value.code == "" ? @tr("Default font") : root.font-family-value.value-string;
             commit-key: InspectorContext.field-key("font-family");

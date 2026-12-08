@@ -7,7 +7,7 @@ import { Style, Metrics, ColorFieldStyle } from "../../../style.slint";
 import { ColorIndicator } from "color-indicator.slint";
 
 import { InputSurface } from "../../../components/input-surface.slint";
-import { InspectorTextFieldBase } from "../../../components/inspector/text-field-base.slint";
+import { EditorInput } from "../../../components/editor-input.slint";
 import { InspectorValueField } from "../../../components/inspector/value-field.slint";
 
 export component InspectorColorValueField inherits Rectangle {
@@ -62,7 +62,7 @@ export component InspectorColorValueField inherits Rectangle {
         clip: true;
 
         HorizontalLayout {
-            color-input := InspectorTextFieldBase {
+            color-input := EditorInput {
                 style: root.style.field;
                 radius: 0px;
                 show-focus-border: false;

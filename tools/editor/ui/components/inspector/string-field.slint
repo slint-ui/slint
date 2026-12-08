@@ -7,7 +7,7 @@ import { Properties, PropertyEditKind, PropertyValue, PropertyValueKind } from "
 import { Api } from "../../api.slint";
 import { Style, Metrics, Typography, Colors } from "../../style.slint";
 import { FloatingSurface } from "../floating-surface.slint";
-import { InspectorTextFieldBase } from "text-field-base.slint";
+import { EditorInput } from "../editor-input.slint";
 import { InspectorIconButton } from "icon-button.slint";
 
 export component InspectorStringField inherits Rectangle {
@@ -84,7 +84,7 @@ export component InspectorStringField inherits Rectangle {
         spacing: Metrics.space-small;
         cross-axis-alignment: center;
 
-        field := InspectorTextFieldBase {
+        field := EditorInput {
             style: Style.code-field;
             min-width: 0px;
             horizontal-stretch: 1;

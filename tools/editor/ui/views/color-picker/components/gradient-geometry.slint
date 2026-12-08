@@ -6,7 +6,7 @@ import { FillData, BrushKind } from "../../../properties.slint";
 import { Style, Metrics, Colors, Typography, InspectorStyle } from "../../../style.slint";
 
 import { InspectorComboBox } from "../../../components/inspector/combo-box.slint";
-import { InspectorTextFieldBase } from "../../../components/inspector/text-field-base.slint";
+import { EditorInput } from "../../../components/editor-input.slint";
 
 export component InspectorGradientGeometry inherits Rectangle {
     in property <InspectorStyle> style: Style.inspector-layout;
@@ -56,7 +56,7 @@ export component InspectorGradientGeometry inherits Rectangle {
         if root.value.kind != BrushKind.linear && root.value.custom-center && !root.canvas-active: HorizontalLayout {
             spacing: Metrics.space-regular;
             Text { text: "X / Y"; color: Colors.muted; font-size: Typography.caption.size; vertical-alignment: center; width: root.style.gradient-label-width; }
-            InspectorTextFieldBase {
+            EditorInput {
                 accessible-name: @tr("Gradient center X");
                 value: root.value.center-x.to-fixed(1);
                 commit-key: root.session-key;
@@ -69,7 +69,7 @@ export component InspectorGradientGeometry inherits Rectangle {
                     return root.preview(root.draft);
                 }
             }
-            InspectorTextFieldBase {
+            EditorInput {
                 accessible-name: @tr("Gradient center Y");
                 value: root.value.center-y.to-fixed(1);
                 commit-key: root.session-key;
@@ -100,7 +100,7 @@ export component InspectorGradientGeometry inherits Rectangle {
         if root.value.kind == BrushKind.radial && root.value.custom-radius && !root.canvas-active: HorizontalLayout {
             spacing: Metrics.space-regular;
             Text { text: "X / Y"; color: Colors.muted; font-size: Typography.caption.size; vertical-alignment: center; width: root.style.gradient-label-width; }
-            InspectorTextFieldBase {
+            EditorInput {
                 accessible-name: @tr("Gradient radius X");
                 value: root.value.radius.to-fixed(1);
                 commit-key: root.session-key;
@@ -117,7 +117,7 @@ export component InspectorGradientGeometry inherits Rectangle {
                     return root.preview(root.draft);
                 }
             }
-            InspectorTextFieldBase {
+            EditorInput {
                 accessible-name: @tr("Gradient radius Y");
                 value: (root.value.radial-ellipse ? root.value.radius-y : root.value.radius).to-fixed(1);
                 commit-key: root.session-key;

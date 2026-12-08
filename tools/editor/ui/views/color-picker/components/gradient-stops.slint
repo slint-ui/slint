@@ -8,7 +8,7 @@ import { Style, Metrics, Colors, Typography, GradientStopsStyle } from "../../..
 
 import { FillSession } from "../fill-session.slint";
 import { InspectorColorValueField } from "color-value-field.slint";
-import { InspectorTextFieldBase } from "../../../components/inspector/text-field-base.slint";
+import { EditorInput } from "../../../components/editor-input.slint";
 import { InspectorSegment } from "../../../components/inspector/segment.slint";
 import { EditorScrollView } from "../../../components/editor-scroll-view.slint";
 import { EditorGradientStopMarker } from "gradient-stop-marker.slint";
@@ -169,7 +169,7 @@ export component InspectorGradientStops inherits Rectangle {
                         padding: Metrics.space-small;
                         spacing: Metrics.space-compact;
                         cross-axis-alignment: center;
-                        InspectorTextFieldBase {
+                        EditorInput {
                             style: Style.gradient-position-field;
                             width: root.style.position-width;
                             accessible-name: @tr("Stop {} position", index + 1);
