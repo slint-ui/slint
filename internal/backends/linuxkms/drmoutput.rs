@@ -45,7 +45,7 @@ enum PageFlipState {
     InitialBufferPosted,
     WaitingForPageFlip {
         /// `None` when the caller owns the buffers for the lifetime of the
-        /// output, as [`DrmOutput::present_framebuffer`]'s callers do.
+        /// output, as [`DrmOutput::present_frame`]'s callers do.
         _buffer_to_keep_alive_until_flip: Option<Box<dyn Buffer>>,
     },
     ReadyForNextBuffer,
@@ -158,6 +158,7 @@ impl OverlayPlane {
 
 /// An overlay plane that can show a framebuffer above the primary plane.
 #[derive(Clone, Debug)]
+#[cfg_attr(not(gbm_dmabuf), allow(dead_code))]
 pub struct OverlayPlaneInfo {
     pub handle: drm::control::plane::Handle,
     /// Whether the plane takes ARGB8888, the format with alpha that overlays need.
@@ -165,8 +166,6 @@ pub struct OverlayPlaneInfo {
     /// The plane's stacking position, where the driver reports one.
     /// Without it, the plane's index decides, as on VKMS.
     pub zpos: Option<u64>,
-    /// Whether the plane has an `alpha` property, for its opacity as a whole.
-    pub has_alpha: bool,
 }
 
 /// A framebuffer to show on an overlay plane, at `position` on the CRTC.
@@ -461,7 +460,7 @@ impl DrmOutput {
 
     /// Posts `framebuffer_handle` and keeps `front_buffer` alive until the flip completes.
     /// Use this when the buffer is allocated per frame;
-    /// see [`Self::present_framebuffer`] when the caller owns a persistent buffer ring.
+    /// see [`Self::present_frame`] when the caller owns a persistent buffer ring.
     pub fn present(
         &self,
         front_buffer: impl Buffer + 'static,
@@ -473,27 +472,18 @@ impl DrmOutput {
         self.post(framebuffer_handle, &[], last_buffer)
     }
 
-    /// Posts `framebuffer_handle` without taking ownership of its buffer.
-    /// The caller must keep the buffer alive at least until the flip completes.
-    #[cfg(gbm_dmabuf)]
-    pub fn present_framebuffer(
-        &self,
-        framebuffer_handle: drm::control::framebuffer::Handle,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.post(framebuffer_handle, &[], None)
-    }
-
-    /// Posts `framebuffer_handle` once `sync_file` signaled, without waiting for it:
-    /// the display waits instead.
+    /// Posts `framebuffer_handle`, and `overlays` as [`Self::present_frame`] does,
+    /// once `sync_file` signaled, without waiting for it: the display waits instead.
     /// Waits for the last flip to land first.
     /// Returns `false` where it can't, without posting.
-    /// The caller then waits for the GPU and calls [`Self::present_framebuffer`].
+    /// The caller then waits for the GPU and calls [`Self::present_frame`].
     ///
     /// The caller must keep the buffer alive at least until the flip completes.
     #[cfg(skia_wgpu_31)]
     pub fn present_framebuffer_after(
         &self,
         framebuffer_handle: drm::control::framebuffer::Handle,
+        overlays: &[OverlayFrame],
         sync_file: &OwnedFd,
     ) -> bool {
         if matches!(*self.page_flip_state.borrow(), PageFlipState::NoFrameBufferPosted) {
@@ -506,7 +496,7 @@ impl DrmOutput {
             return false;
         };
         self.wait_for_page_flip();
-        if let Err(e) = self.commit(&atomic, framebuffer_handle, &[], Some(sync_file), false) {
+        if let Err(e) = self.commit(&atomic, framebuffer_handle, overlays, Some(sync_file), false) {
             let failures_in_a_row = failures_in_a_row + 1;
             if failures_in_a_row < FENCED_FLIP_ATTEMPTS {
                 self.fenced_flips.set(FencedFlips::Supported { failures_in_a_row });
@@ -595,7 +585,6 @@ impl DrmOutput {
                             .formats()
                             .contains(&(drm::buffer::DrmFourcc::Argb8888 as u32)),
                         zpos: self.property_value(plane, "zpos"),
-                        has_alpha: property_handles(&self.drm_device, plane)?.contains_key("alpha"),
                     },
                 });
             } else if self.plane_type(plane) == Some(drm::control::PlaneType::Cursor)
@@ -682,6 +671,7 @@ impl DrmOutput {
 
     /// Whether the driver takes a frame with `framebuffer` on the primary plane and `overlays`
     /// on theirs, checked with a `TEST_ONLY` commit.
+    #[cfg(gbm_dmabuf)]
     fn takes(
         &self,
         atomic: &AtomicOutput,
@@ -946,6 +936,7 @@ impl DrmOutput {
 
     /// The overlay planes that can show on the CRTC, bottom to top.
     /// Empty where the driver takes no atomic commits.
+    #[cfg(gbm_dmabuf)]
     pub fn overlay_planes(&self) -> Vec<OverlayPlaneInfo> {
         self.atomic_output().map_or_else(Vec::new, |atomic| {
             atomic.overlay_planes.iter().map(|plane| plane.info.clone()).collect()
@@ -955,6 +946,7 @@ impl DrmOutput {
     /// How many of `overlays`, counted from the first, the driver takes in a frame with
     /// `framebuffer` on the primary plane.
     /// Put the overlays that matter most first.
+    #[cfg(gbm_dmabuf)]
     pub fn overlays_taken(
         &self,
         framebuffer: drm::control::framebuffer::Handle,

@@ -22,6 +22,8 @@ use std::os::fd::OwnedFd;
 use i_slint_core::platform::PlatformError;
 use wgpu_31 as wgpu;
 
+#[cfg(skia_wgpu_31)]
+use crate::drmoutput::OverlayFrame;
 use crate::drmoutput::{DrmOutput, OwnedFramebufferHandle, SharedFd};
 
 /// The scanout formats.
@@ -87,6 +89,7 @@ impl ScanoutBuffers {
         self.buffers.len()
     }
 
+    #[cfg(skia_wgpu_31)]
     pub fn textures(&self) -> impl Iterator<Item = &wgpu::Texture> {
         self.buffers.iter().map(|buffer| &buffer.texture)
     }
@@ -323,11 +326,9 @@ pub struct GbmDmabufDisplay {
     pub allocator: ScanoutAllocator,
     /// The buffers of the primary plane.
     buffers: ScanoutBuffers,
-    /// A frame [`Self::present_after`] hasn't posted yet:
-    /// its buffer's index, and the submission that finishes drawing it.
+    /// A frame [`Self::present_after`] hasn't posted yet.
     #[cfg(skia_wgpu_31)]
-    /// No submission index means the submission failed, and posting waits for the latest one.
-    pending: Cell<Option<(usize, Option<wgpu::SubmissionIndex>)>>,
+    pending: Cell<Option<PendingFrame>>,
 }
 
 impl GbmDmabufDisplay {
@@ -372,20 +373,37 @@ impl GbmDmabufDisplay {
         // with the flip still in flight. A flip can only be queued once the last
         // one landed.
         self.drm_output.wait_for_page_flip();
-        self.drm_output.present_framebuffer(self.buffers.framebuffer(index))?;
+        self.drm_output.present_frame(self.buffers.framebuffer(index), &[])?;
         self.buffers.advance();
         Ok(())
     }
 }
 
 #[cfg(skia_wgpu_31)]
+struct PendingFrame {
+    /// The index of its buffer.
+    index: usize,
+    /// The submission that finishes drawing it.
+    /// `None` means the submission failed, and posting waits for the latest one.
+    submission: Option<wgpu::SubmissionIndex>,
+    overlays: Vec<OverlayFrame>,
+}
+
+#[cfg(skia_wgpu_31)]
 impl GbmDmabufDisplay {
+    /// The framebuffer of the back buffer, which the next frame is drawn into.
+    pub fn back_framebuffer(&self) -> drm::control::framebuffer::Handle {
+        self.buffers.framebuffer(self.buffers.back_buffer().0)
+    }
+
     /// The textures of the ring's buffers.
     pub fn textures(&self) -> impl Iterator<Item = &wgpu::Texture> {
         self.buffers.textures()
     }
 
-    /// Posts the back buffer once the GPU finished it, and advances the ring.
+    /// Posts the back buffer, and `overlays` as [`DrmOutput::present_frame`] does,
+    /// once the GPU finished them, and advances the ring.
+    /// The overlays' buffers must stay alive until the next frame's flip completes.
     ///
     /// Where the display can wait for `sync_file`, the frame is posted right away.
     /// Otherwise, it stays pending until the next call or [`Self::flush`] posts it,
@@ -402,16 +420,17 @@ impl GbmDmabufDisplay {
         device: &wgpu::Device,
         submit: impl FnOnce() -> Option<wgpu::SubmissionIndex>,
         sync_file: Option<OwnedFd>,
+        overlays: Vec<OverlayFrame>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         debug_assert!(self.buffers.len() >= 4, "see the buffers this needs");
         self.flush(device)?;
         let (index, _) = self.buffers.back_buffer();
         let framebuffer = self.buffers.framebuffer(index);
         let posted = sync_file.is_some_and(|sync_file| {
-            self.drm_output.present_framebuffer_after(framebuffer, &sync_file)
+            self.drm_output.present_framebuffer_after(framebuffer, &overlays, &sync_file)
         });
         if !posted {
-            self.pending.set(Some((index, submit())));
+            self.pending.set(Some(PendingFrame { index, submission: submit(), overlays }));
         }
         self.buffers.advance();
         Ok(())
@@ -430,16 +449,18 @@ impl GbmDmabufDisplay {
     fn post(
         &self,
         device: &wgpu::Device,
-        (index, submission): &(usize, Option<wgpu::SubmissionIndex>),
+        frame: &PendingFrame,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Why the CPU waits rather than KMS: see "Presentation Paths" in
         // docs/development/window-backend-integration.md.
-        device
-            .poll(wgpu::PollType::Wait { submission_index: submission.clone(), timeout: None })?;
+        device.poll(wgpu::PollType::Wait {
+            submission_index: frame.submission.clone(),
+            timeout: None,
+        })?;
         // A flip can only be queued once the last one landed. That one also took
         // the frame before last off screen, whose buffer is drawn into next.
         self.drm_output.wait_for_page_flip();
-        self.drm_output.present_framebuffer(self.buffers.framebuffer(*index))
+        self.drm_output.present_frame(self.buffers.framebuffer(frame.index), &frame.overlays)
     }
 }
 

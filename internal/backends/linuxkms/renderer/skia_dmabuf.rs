@@ -5,13 +5,15 @@
 
 // cSpell: ignore bufs dmabuf
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use i_slint_core::api::PhysicalSize as PhysicalWindowSize;
 use i_slint_core::graphics::RequestedGraphicsAPI;
 use i_slint_core::platform::PlatformError;
 use i_slint_core::renderer::DrawOutcome;
-use i_slint_renderer_skia::{SkiaWGPU31RenderTarget, SkiaWGPU31Renderer, SkiaWGPU31RendererExt};
+use i_slint_renderer_skia::{
+    SkiaWGPU31Planes, SkiaWGPU31RenderTarget, SkiaWGPU31Renderer, SkiaWGPU31RendererExt,
+};
 use wgpu_31 as wgpu;
 
 use super::dmabuf::init_wgpu;
@@ -20,6 +22,8 @@ use crate::display::gbmdmabufdisplay::GbmDmabufDisplay;
 use crate::display::scanout_barriers::ScanoutBarriers;
 use crate::drmoutput::DrmOutput;
 
+mod planes;
+
 /// The scanout buffers [`GbmDmabufDisplay::present_after`] needs.
 const BUFFER_COUNT: usize = 4;
 
@@ -27,6 +31,8 @@ pub struct SkiaDmabufRendererAdapter {
     /// Dropped first, waiting for the frames still on the GPU,
     /// which use the renderer's resources and draw into the display's buffers.
     barriers: ScanoutBarriers,
+    /// Declared before `renderer`, like `targets`.
+    planes: RefCell<planes::Planes>,
     /// One for each of the display's buffers, in the same order.
     /// Declared before `renderer`, so that the Skia surfaces are freed
     /// while the Skia context and the wgpu device still exist.
@@ -69,6 +75,7 @@ impl SkiaDmabufRendererAdapter {
 
         Ok(Box::new(Self {
             renderer,
+            planes: RefCell::new(planes::Planes::new()),
             targets,
             held_frames: Default::default(),
             next_frame: Cell::new(0),
@@ -94,19 +101,24 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for SkiaDmabufRendererAd
         let frame = self.next_frame.get();
         self.next_frame.set(frame + 1);
         let held_frame = self.held_frames[index].take();
+        let mut planes = self.planes.borrow_mut();
         let drawn = self
             .barriers
             .acquire(index, texture, held_frame.is_some())
             .and_then(|()| {
                 let age = held_frame.map_or(0, |held| u8::try_from(frame - held).unwrap_or(0));
+                let mut frame_planes = planes.begin_frame(&self.display, &self.device, frame);
+                // Planes can't rotate the layers they show.
+                let show_planes = rotation == RenderingRotation::NoRotation;
                 self.renderer.render_to_target_transformed(
                     &self.targets[index],
                     age,
                     rotation.degrees(),
                     rotation.translation_after_rotation(self.size),
-                    None,
+                    show_planes.then_some(&mut frame_planes as &mut dyn SkiaWGPU31Planes),
                 )
             })
+            .and_then(|()| planes.release())
             .and_then(|()| {
                 let export_sync_file = self.barriers.exports_sync_files()
                     && self.display.drm_output.takes_sync_files();
@@ -123,7 +135,9 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for SkiaDmabufRendererAd
                 if self.barriers.has_stopped() {
                     return Err(err);
                 }
-                if let Err(wait_err) = self.barriers.wait_after_failure() {
+                if let Err(wait_err) =
+                    self.barriers.wait_after_failure().and_then(|()| planes.wait_after_failure())
+                {
                     return Err(format!("{err}. {wait_err}").into());
                 }
                 if let Err(e) = self.display.flush(&self.device) {
@@ -137,7 +151,7 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for SkiaDmabufRendererAd
         // is the first one known to wgpu that completes after the frame.
         let submit = || self.queue.submit([]);
         self.display
-            .present_after(&self.device, submit, sync_file)
+            .present_after(&self.device, submit, sync_file, std::mem::take(&mut planes.overlays))
             .map_err(|e| format!("Error presenting dma-buf: {e}"))?;
         Ok(DrawOutcome::Success)
     }
