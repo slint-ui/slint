@@ -46,8 +46,8 @@ unsafe impl i_slint_renderer_femtovg::opengl::OpenGLInterface for OpenGLContext 
         width: NonZeroU32,
         height: NonZeroU32,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.ensure_current()?;
         self.surface.resize(&self.context, width, height);
+        self.ensure_current()?;
 
         Ok(())
     }
