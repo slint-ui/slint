@@ -4,6 +4,7 @@
 import { defineSlintDocsConfig } from "@slint/common-files/src/utils/astro-config";
 import sitemap from "@astrojs/sitemap";
 import starlight from "@astrojs/starlight";
+import mermaid from "astro-mermaid";
 import starlightSidebarTopics from "starlight-sidebar-topics";
 import { slintStarlightFaviconHead } from "@slint/common-files/src/utils/starlight-favicon-head";
 import {
@@ -72,6 +73,7 @@ export default defineSlintDocsConfig({
     },
     integrations: [
         sitemap(),
+        mermaid(),
         starlight({
             title: "Slint Docs",
             logo: {
