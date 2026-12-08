@@ -1,0 +1,11 @@
+[package]
+name = "door-harness"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+slint = { path = "../../api/rs/slint", default-features = false, features = ["std", "compat-1-18", "backend-linuxkms", "renderer-skia-vulkan"] }
+log = "0.4"
+
+[workspace]

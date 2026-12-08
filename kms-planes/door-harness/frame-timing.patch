@@ -1,0 +1,35 @@
+diff --git a/internal/backends/linuxkms/Cargo.toml b/internal/backends/linuxkms/Cargo.toml
+index 456e06b..01aa5ef 100644
+--- a/internal/backends/linuxkms/Cargo.toml
++++ b/internal/backends/linuxkms/Cargo.toml
+@@ -91,7 +91,7 @@ input = { workspace = true, default-features = true, optional = true }
+ xkbcommon = { version = "0.9.0", optional = true }
+ calloop = { version = "0.14.1" }
+ libseat = { version = "0.2.1", optional = true, default-features = false }
+-nix = { version = "0.32.0", features = ["fs", "ioctl"] }
++nix = { version = "0.32.0", features = ["fs", "ioctl", "time"] }
+ # Keep in sync with the drm version used by gbm
+ drm = { version = "0.14.0", optional = true }
+ gbm = { version = "0.18.0", optional = true, default-features = false, features = ["drm-support"] }
+diff --git a/internal/backends/linuxkms/fullscreenwindowadapter.rs b/internal/backends/linuxkms/fullscreenwindowadapter.rs
+index 9a8398a..a359efb 100644
+--- a/internal/backends/linuxkms/fullscreenwindowadapter.rs
++++ b/internal/backends/linuxkms/fullscreenwindowadapter.rs
+@@ -118,7 +118,17 @@ pub fn set_loop_signal(&self, signal: calloop::LoopSignal) {
+ 
+     pub fn render_if_needed(self: Rc<Self>) -> Result<(), PlatformError> {
+         if self.redraw_requested.replace(false) {
++            let start = std::time::Instant::now();
+             let outcome = self.renderer.render_and_present(self.rotation)?;
++            // M0 instrumentation: process CPU time since the last frame includes
++            // lavapipe's rendering threads, and doesn't count waiting for vblank.
++            thread_local!(static LAST_CPU: std::cell::Cell<std::time::Duration> = Default::default());
++            let cpu: std::time::Duration = nix::time::clock_gettime(nix::time::ClockId::CLOCK_PROCESS_CPUTIME_ID).unwrap().into();
++            eprintln!(
++                "M0 frame: {:.1} ms wall, {:.1} ms cpu",
++                start.elapsed().as_secs_f64() * 1e3,
++                (cpu - LAST_CPU.with(|c| c.replace(cpu))).as_secs_f64() * 1e3
++            );
+             if !matches!(outcome, DrawOutcome::Success) {
+                 self.redraw_requested.set(true);
+             }

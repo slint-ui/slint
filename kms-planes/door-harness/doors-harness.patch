@@ -1,0 +1,62 @@
+--- a/demos/home-automation/ui/components/general/doors.slint
++++ b/demos/home-automation/ui/components/general/doors.slint
+@@ -7,6 +7,13 @@
+ 
+ export enum DoorState { closed, open }
+ 
++// Harness: a fixed door position (0 to 1), or -1 for the demo's own animation.
++// Fixed positions also freeze the pulsing light, from the first frame on.
++export global DoorHarness {
++    in property <float> progress: 0;
++    in property <bool> open;
++}
++
+ export component Doors {
+     property <bool> freeze-lights: false;
+     property <int> frozen-volume: 0;
+@@ -21,8 +28,15 @@
+     callback unlockDemo();
+     callback doorsOpened();
+     callback coverage-changed(bool);
++    property <float> progress: DoorHarness.progress >= 0 ? DoorHarness.progress : open-progress;
++    property <bool> harness-open: DoorHarness.open;
++    changed harness-open => {
++        if harness-open {
++            root.unlockDemo();
++        }
++    }
+     property <bool> fully-closed: target-door-state == DoorState.closed
+-        && open-progress == 0;
++        && progress == 0;
+     changed fully-closed => {
+         root.coverage-changed(fully-closed);
+     }
+@@ -64,7 +78,7 @@
+     }
+ 
+     leftDoor := Rectangle {
+-        x: -30px + root.open-progress * (30px - self.width);
++        x: -30px + root.progress * (30px - self.width);
+         width: parent.width / 2 + 70px;
+         height: 100%;
+         background: Palette.doors-background;
+@@ -75,8 +89,8 @@
+ 
+         DialLights {
+             x: parent.width - 125px;
+-            volume: root.freeze-lights ? root.frozen-volume : dial.volume;
+-            frozen: root.freeze-lights;
++            volume: root.freeze-lights || DoorHarness.progress >= 0 ? root.frozen-volume : dial.volume;
++            frozen: root.freeze-lights || DoorHarness.progress >= 0;
+         }
+     }
+ 
+@@ -107,7 +121,7 @@
+         property <length> notch-border: 4px;
+         property <length> notch-indent: 20px;
+ 
+-        x: root.width / 2 + root.open-progress * (root.width / 2 + 85px);
++        x: root.width / 2 + root.progress * (root.width / 2 + 85px);
+         width: root.width / 2 + 30px;
+         height: 100%;
+         Rectangle {
