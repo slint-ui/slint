@@ -4832,6 +4832,23 @@ export component Main {
     }
 
     #[test]
+    fn unchanged_geometry_persist_sends_no_edit() {
+        let editor = availability_test_editor();
+        inspector_test_target(&editor, ROTATED_SOURCE);
+        let messages = inspector_test_messages();
+        override_selected_element_geometry_impl(
+            &element_node_of("inner"),
+            0,
+            LogicalRect::new(LogicalPoint::new(20.1, 30.), CoreLogicalSize::new(40., 60.)),
+            ui::CoordinateSpace::Parent,
+        );
+        assert!(!persist_selected_element_geometry());
+        assert!(!file_edit_pending());
+        assert!(messages.as_ref().borrow().is_empty());
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
     fn inspector_typed_edits_reject_invalid_values_without_changing_the_draft() {
         let editor = availability_test_editor();
         let source = ROTATED_SOURCE
