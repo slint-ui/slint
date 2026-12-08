@@ -659,7 +659,7 @@ async fn handle_preview_message(
             tracing::debug!("Ignoring message from preview: {message:?}");
         }
         SendWorkspaceEdit { label, edit } => {
-            handle_workspace_edit(session, label.as_deref(), edit).await;
+            handle_workspace_edit(session, preview_index, label.as_deref(), edit).await;
         }
     }
 }
@@ -760,11 +760,12 @@ fn canonical_preview_component(
 
 async fn handle_workspace_edit(
     session: &mut editor_preview::EditorSession,
+    preview_index: usize,
     label: Option<&str>,
     edit: &lsp_types::WorkspaceEdit,
 ) {
     if let Some(lsp_types::DocumentChanges::Operations(operations)) = &edit.document_changes {
-        if let Err(error) = apply_file_operations(session, operations).await {
+        if let Err(error) = apply_file_operations(session, preview_index, operations).await {
             tracing::error!("Failed to apply workspace edit: {error}");
         }
     } else {
@@ -774,6 +775,7 @@ async fn handle_workspace_edit(
 
 async fn apply_file_operations(
     session: &mut editor_preview::EditorSession,
+    preview_index: usize,
     operations: &[lsp_types::DocumentChangeOperation],
 ) -> std::result::Result<(), String> {
     use lsp_types::{DocumentChangeOperation::Op, ResourceOp};
@@ -819,6 +821,10 @@ async fn apply_file_operations(
             open_preview(session, PRIMARY_PREVIEW_INDEX, component, Some(SourcePath::new(&root)))
                 .await;
         }
+        session.send_to_preview(
+            preview_index,
+            &LspToPreviewMessage::ForgetFile { url: source.clone() },
+        );
     }
     Ok(())
 }
@@ -953,7 +959,8 @@ mod tests {
             None,
             Some(SourcePath::new(project.path())),
         );
-        poll_ready(apply_file_operations(&mut session, &operations)).unwrap();
+        poll_ready(apply_file_operations(&mut session, PRIMARY_PREVIEW_INDEX, &operations))
+            .unwrap();
         assert!(!source.exists());
         assert!(!target.exists());
     }
