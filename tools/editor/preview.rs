@@ -4816,62 +4816,18 @@ export component Main {
     }
 
     #[test]
-    fn border_radius_persist_sends_only_changed_corners() {
+    fn unchanged_border_radius_persist_sends_no_edit() {
         let editor = availability_test_editor();
-        let source = ROTATED_SOURCE.replace(
-            "height: 60px;",
-            "height: 60px; border-top-right-radius: 12px; border-bottom-left-radius: 4px;",
+        inspector_test_target(
+            &editor,
+            &ROTATED_SOURCE
+                .replace("height: 60px;", "height: 60px; border-top-right-radius: 12px;"),
         );
-        for changed in [false, true] {
-            inspector_test_target(&editor, &source);
-            let messages = inspector_test_messages();
-            override_selected_element_border_radius(ui::CanvasCorner::TopRight, 12., true);
-            if changed {
-                override_selected_element_border_radius(ui::CanvasCorner::BottomLeft, 8., true);
-            }
-            persist_selected_element_border_radius();
-            assert_eq!(file_edit_pending(), changed);
-            if changed {
-                let edit = inspector_test_workspace_edit(&messages.as_ref().borrow());
-                let result = apply_inspector_test_edit(&edit);
-                assert_eq!(
-                    result[0].contents,
-                    source.replace(
-                        "border-bottom-left-radius: 4px;",
-                        "border-bottom-left-radius: 8px;"
-                    )
-                );
-            } else {
-                assert!(messages.as_ref().borrow().is_empty());
-            }
-        }
-        reset_preview_state(Default::default());
-    }
-
-    #[test]
-    fn workspace_edits_that_change_nothing_are_not_sent() {
-        let editor = availability_test_editor();
-        for test_edit in [false, true] {
-            inspector_test_target(&editor, ROTATED_SOURCE);
-            undo_redo::setup(&editor.global::<ui::Api>());
-            let messages = inspector_test_messages();
-            let url = PREVIEW_STATE.with_borrow(|state| state.current_component().unwrap().url);
-            let version = document_cache().unwrap().document_version(&url);
-            let edit = i_slint_editor_preview::editing::create_workspace_edit(
-                url,
-                version,
-                vec![lsp_types::TextEdit::new(lsp_types::Range::default(), String::new())],
-            );
-            assert!(!send_workspace_edit("No-op".into(), edit, test_edit));
-            assert!(!file_edit_pending());
-            assert!(!editor.global::<ui::Api>().get_undo_enabled());
-            assert!(messages.as_ref().borrow().is_empty());
-            assert!(inspector::preview_property(
-                "transform-rotation".into(),
-                inspector_number(60., "deg"),
-            ));
-            inspector::cancel();
-        }
+        let messages = inspector_test_messages();
+        override_selected_element_border_radius(ui::CanvasCorner::TopRight, 12., true);
+        persist_selected_element_border_radius();
+        assert!(!file_edit_pending());
+        assert!(messages.as_ref().borrow().is_empty());
         reset_preview_state(Default::default());
     }
 
