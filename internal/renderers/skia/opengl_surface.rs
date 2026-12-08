@@ -153,11 +153,11 @@ impl super::Surface for OpenGLSurface {
     }
 
     fn resize_event(&self, size: PhysicalWindowSize) -> Result<(), PlatformError> {
-        self.ensure_context_current()?;
-
         if let Some((width, height)) = size.width.try_into().ok().zip(size.height.try_into().ok()) {
             self.glutin_surface.resize(&self.glutin_context, width, height);
         }
+
+        self.ensure_context_current()?;
 
         Ok(())
     }

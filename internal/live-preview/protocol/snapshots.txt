@@ -16,6 +16,9 @@ DebuggerNotification(HighlightItem { handle: None })
 DebuggerNotification(HighlightItem { handle: Some(SystemTestHandle { index: 300, generation: 7 }) })
 0e0101ac0207
 
+DebuggerNotification(InspectModeLeft)
+1b03
+
 DebuggerNotification(InspectSelected { handle: SystemTestHandle { index: 300, generation: 7 }, source: None })
 1b02ac020700
 
