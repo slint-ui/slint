@@ -226,7 +226,6 @@ component DisplayForm inherits VerticalLayout {
             horizontal-stretch: 1;
         }
         rotate := Switch {
-            enabled: true;
             checked: root.original.rotatable;
             accessible-label: @tr("Allow portrait and landscape");
             toggled => { self.focus(); }
@@ -281,7 +280,6 @@ export component DisplayManager inherits FloatingSurface {
             padding: Metrics.space-medium;
             spacing: Metrics.space-small;
             DisplaySection {
-                personal: false;
                 open-form(display-id) => { root.open-form(display-id); }
                 selected => { root.closed(); }
             }

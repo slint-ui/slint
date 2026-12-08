@@ -287,7 +287,6 @@ export component ImageAssetEditor inherits Rectangle {
 
         NineSliceGuide {
             style: root.style.nine-slice;
-            edge: left;
             inset: root.left-display;
             label: @tr("Left abbreviation" => "L");
             moved(edge, inset) => { root.set-inset(edge, inset); }
