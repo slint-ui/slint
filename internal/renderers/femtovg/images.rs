@@ -328,6 +328,10 @@ impl<R: femtovg::Renderer + TextureImporter> TextureCache<R> {
 fn image_buffer_to_image_source(
     buffer: &SharedImageBuffer,
 ) -> Option<(femtovg::ImageSource<'_>, femtovg::ImageFlags)> {
+    if buffer.width() == 0 || buffer.height() == 0 {
+        return None;
+    }
+
     fn image_source<Pixel: Clone>(buffer: &SharedPixelBuffer<Pixel>) -> imgref::ImgRef<'_, Pixel> {
         let pixels = buffer.as_slice();
         let read = buffer.width() as u64 * buffer.height() as u64;
@@ -387,4 +391,18 @@ pub fn base_image_flags(
         ImageTiling::Repeat | ImageTiling::Round => femtovg::ImageFlags::REPEAT_Y,
         ImageTiling::None | _ => femtovg::ImageFlags::empty(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_buffer_returns_no_image_source() {
+        for (width, height) in [(0, 0), (0, 1), (1, 0)] {
+            let buffer =
+                SharedImageBuffer::RGBA8Premultiplied(SharedPixelBuffer::new(width, height));
+            assert!(image_buffer_to_image_source(&buffer).is_none());
+        }
+    }
 }
