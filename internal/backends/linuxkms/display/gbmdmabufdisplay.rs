@@ -580,6 +580,28 @@ impl Properties2 {
     }
 }
 
+/// Exports `bo` as a dma-buf that the importer may also map for writing.
+fn export_dmabuf(bo: &gbm::BufferObject<()>) -> std::io::Result<std::os::fd::OwnedFd> {
+    use std::os::fd::{AsFd, BorrowedFd};
+    struct GbmDeviceFd<'a>(BorrowedFd<'a>);
+    impl AsFd for GbmDeviceFd<'_> {
+        fn as_fd(&self) -> BorrowedFd<'_> {
+            self.0
+        }
+    }
+    impl drm::Device for GbmDeviceFd<'_> {}
+    impl drm::control::Device for GbmDeviceFd<'_> {}
+
+    // Not gbm_bo_get_fd: Mesa's software gbm backend (kms_swrast) exports read-only dma-bufs,
+    // and lavapipe maps the ones it imports for writing.
+    let flags = (nix::fcntl::OFlag::O_CLOEXEC | nix::fcntl::OFlag::O_RDWR).bits() as u32;
+    drm::control::Device::buffer_to_prime_fd(
+        &GbmDeviceFd(bo.device_fd()),
+        drm::buffer::Buffer::handle(bo),
+        flags,
+    )
+}
+
 /// Imports `bo`'s dma-buf as a wgpu texture that renders directly into the
 /// memory the display scans out.
 fn import_dmabuf_texture(
@@ -615,8 +637,7 @@ fn import_dmabuf_texture(
         let texture = match linear {
             Some(texture) => texture,
             None => {
-                let fd = bo
-                    .fd()
+                let fd = export_dmabuf(bo)
                     .map_err(|e| format!("Error exporting gbm buffer object as dma-buf: {e}"))?;
                 hal_device
                     .texture_from_dmabuf_fd(
@@ -889,7 +910,7 @@ impl LinearImport {
             ));
         }
 
-        let fd = bo.fd().map_err(|e| {
+        let fd = export_dmabuf(bo).map_err(|e| {
             destroy_image();
             format!("exporting the buffer as a dma-buf failed: {e}")
         })?;
