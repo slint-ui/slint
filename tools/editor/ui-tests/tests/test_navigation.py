@@ -71,9 +71,10 @@ def test_file_tree_creates_and_deletes_file(
         element(
             window, "New Slint file", role=slint_testing.AccessibleRole.Button
         ).invoke_accessible_default_action()
-        file_row(window, created).single_click(slint_testing.PointerEventButton.Right)
-        assert created.is_file()
-
+        wait_for_source(created, created.read_bytes())
+        row = file_row(window, created)
+        expect(row).to_be_selected()
+        row.single_click(slint_testing.PointerEventButton.Right)
         element(window, "Delete…").single_click(slint_testing.PointerEventButton.Left)
         element(
             window, "Delete", role=slint_testing.AccessibleRole.Button
