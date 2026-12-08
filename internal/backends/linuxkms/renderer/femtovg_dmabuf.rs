@@ -79,11 +79,13 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for FemtoVGDmabufRendere
             .and_then(|()| {
                 self.renderer.render_to_texture_transformed(
                     texture,
+                    0,
                     rotation.degrees(),
                     rotation.translation_after_rotation(self.size),
+                    None,
                 )
             })
-            .and_then(|()| self.barriers.release(index, texture, false).map(drop));
+            .and_then(|_| self.barriers.release(index, texture, false).map(drop));
 
         let waited = match &drawn {
             Ok(()) => wait_for_gpu(&self.device),

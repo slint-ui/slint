@@ -10,7 +10,7 @@ use i_slint_core::{api::PhysicalSize as PhysicalWindowSize, graphics::RequestedG
 
 use i_slint_core::renderer::DrawOutcome;
 
-use crate::{BeginRendering, FemtoVGRenderer, FemtoVGRendererExt, GraphicsBackend, WindowSurface};
+use crate::{BeginRendering, FemtoVGRenderer, GraphicsBackend, WindowSurface};
 
 use wgpu_31 as wgpu;
 
@@ -676,12 +676,26 @@ pub trait FemtoVGWGPURendererExt {
     /// where the translation brings the rotated scene back into the texture.
     ///
     /// Leaves the texture untouched where [`Self::can_draw`] is false.
+    ///
+    /// `back_buffer_age` is how many frames ago the frame that `texture` holds was rendered,
+    /// or 0 when that's unknown, as in `EGL_EXT_buffer_age`.
+    /// With partial rendering enabled, only what changed since then is repainted.
+    ///
+    /// With `ready_target`, the frame leaves `texture` alone when nothing in the window changed
+    /// since the last frame drawn, so that the caller can show that one again.
+    /// Otherwise, it calls `ready_target` before it draws into `texture`.
+    /// Returns whether the frame drew into `texture`.
     fn render_to_texture_transformed(
         &self,
         texture: &wgpu::Texture,
+        back_buffer_age: u8,
         rotation_angle_degrees: f32,
         translation: (f32, f32),
-    ) -> Result<(), PlatformError>;
+        ready_target: Option<&mut dyn FnMut() -> Result<(), PlatformError>>,
+    ) -> Result<bool, PlatformError>;
+
+    /// Repaints only what changed in each frame, given the age of the frame's texture.
+    fn enable_partial_rendering(&mut self);
 
     /// Whether rendering draws anything, which it doesn't for a zero-sized window or without
     /// a component, for example.
@@ -693,9 +707,11 @@ impl FemtoVGWGPURendererExt for FemtoVGWGPURenderer {
     fn render_to_texture_transformed(
         &self,
         texture: &wgpu::Texture,
+        back_buffer_age: u8,
         rotation_angle_degrees: f32,
         translation: (f32, f32),
-    ) -> Result<(), PlatformError> {
+        ready_target: Option<&mut dyn FnMut() -> Result<(), PlatformError>>,
+    ) -> Result<bool, PlatformError> {
         let size = texture.size();
         self.render_to_texture_view_impl(
             &texture.create_view(&wgpu::TextureViewDescriptor::default()),
@@ -704,14 +720,19 @@ impl FemtoVGWGPURendererExt for FemtoVGWGPURenderer {
             texture.format(),
             || {
                 // The texture is the screen, whose size the rotation needs, not the window's.
-                self.0.render_transformed(
+                self.0.internal_render_transformed(
                     rotation_angle_degrees,
                     translation,
                     PhysicalWindowSize::new(size.width, size.height),
+                    crate::TargetFrame { back_buffer_age: Some(back_buffer_age), ready_target },
                 )
             },
         )
-        .map(|_| ())
+        .map(|(_, drawn)| drawn)
+    }
+
+    fn enable_partial_rendering(&mut self) {
+        self.0.partial_rendering_state = Some(Default::default());
     }
 
     fn can_draw(&self) -> Result<bool, PlatformError> {
@@ -770,5 +791,9 @@ impl RendererSealed for FemtoVGWGPURenderer {
 
     fn supports_transformations(&self) -> bool {
         self.0.supports_transformations()
+    }
+
+    fn mark_dirty_region(&self, region: i_slint_core::partial_renderer::DirtyRegion) {
+        self.0.mark_dirty_region(region)
     }
 }

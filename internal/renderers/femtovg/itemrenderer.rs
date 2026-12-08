@@ -22,8 +22,8 @@ use i_slint_core::items::{
     self, Clip, FillRule, ImageRendering, ImageTiling, ItemRc, Layer, Opacity, RenderingResult,
 };
 use i_slint_core::lengths::{
-    LogicalBorderRadius, LogicalPoint, LogicalRect, LogicalSize, LogicalVector, ScaleFactor,
-    logical_size_from_api,
+    ItemTransform, LogicalBorderRadius, LogicalPoint, LogicalRect, LogicalSize, LogicalVector,
+    ScaleFactor, logical_size_from_api,
 };
 use i_slint_core::textlayout::sharedparley::{self, GlyphRenderer, fontique, parley};
 use i_slint_core::{Brush, Color, ImageInner, SharedString};
@@ -79,6 +79,8 @@ pub(super) type LayerCache<R> = ItemCache<Option<(PhysicalPoint, Rc<Texture<R>>)
 #[derive(Clone)]
 struct State {
     scissor: LogicalRect,
+    /// From the item's coordinates to those of the target.
+    transform: ItemTransform,
     global_alpha: f32,
     current_render_target: femtovg::RenderTarget,
 }
@@ -952,13 +954,20 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
     fn translate(&mut self, distance: LogicalVector) {
         let physical_distance = distance * self.scale_factor;
         self.canvas.borrow_mut().translate(physical_distance.x, physical_distance.y);
-        let clip = &mut self.state.last_mut().unwrap().scissor;
-        *clip = clip.translate(-distance)
+        let state = self.state.last_mut().unwrap();
+        state.scissor = state.scissor.translate(-distance);
+        state.transform = state.transform.pre_translate(distance.cast());
+    }
+
+    fn current_transform(&self) -> ItemTransform {
+        self.state.last().unwrap().transform
     }
 
     fn rotate(&mut self, angle_in_degrees: f32) {
         let angle_in_radians = angle_in_degrees.to_radians();
         self.canvas.borrow_mut().rotate(angle_in_radians);
+        let transform = &mut self.state.last_mut().unwrap().transform;
+        *transform = transform.pre_rotate(euclid::Angle::degrees(angle_in_degrees));
         let clip = &mut self.state.last_mut().unwrap().scissor;
         // Compute the bounding box of the rotated rectangle
         let (sin, cos) = (-angle_in_radians).sin_cos();
@@ -984,6 +993,8 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
 
     fn scale(&mut self, x_factor: f32, y_factor: f32) {
         self.canvas.borrow_mut().scale(x_factor, y_factor);
+        let transform = &mut self.state.last_mut().unwrap().transform;
+        *transform = transform.pre_scale(x_factor, y_factor);
         let clip = &mut self.state.last_mut().unwrap().scissor;
         clip.origin.x /= x_factor;
         clip.origin.y /= y_factor;
@@ -1159,6 +1170,13 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GlyphRenderer for GLItemRendere
     }
 }
 
+impl<R: femtovg::Renderer + TextureImporter> i_slint_core::item_rendering::ItemRendererFeatures
+    for GLItemRenderer<'_, R>
+{
+    const SUPPORTS_TRANSFORMATIONS: bool = true;
+    const SUPPORTS_BACKDROP_BLUR: bool = true;
+}
+
 impl<'a, R: femtovg::Renderer + TextureImporter> LayerRenderer<'a> for GLItemRenderer<'a, R> {
     type LayerTarget = Rc<Texture<R>>;
     type Image = Rc<Texture<R>>;
@@ -1206,6 +1224,8 @@ impl<'a, R: femtovg::Renderer + TextureImporter> LayerRenderer<'a> for GLItemRen
         self.save_state();
         *self.state.last_mut().unwrap() = State {
             scissor: bounding_rect,
+            transform: ItemTransform::translation(-bounding_rect.origin.x, -bounding_rect.origin.y)
+                .cast(),
             global_alpha: 1.,
             current_render_target: render_target,
         };
@@ -1242,6 +1262,18 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
         translation_only.then_some((x, y))
     }
 
+    /// Clips what follows to `pixels`, whole pixels in the window's coordinates.
+    pub(super) fn clip_to_pixels(&mut self, pixels: PhysicalRect) {
+        let clip = &mut self.state.last_mut().unwrap().scissor;
+        *clip = clip.intersection(&(pixels / self.scale_factor)).unwrap_or_default();
+        self.canvas.borrow_mut().intersect_scissor(
+            pixels.origin.x,
+            pixels.origin.y,
+            pixels.size.width,
+            pixels.size.height,
+        );
+    }
+
     pub(super) fn new(
         canvas: &CanvasRc<R>,
         graphics_cache: &'a ItemGraphicsCache<R>,
@@ -1270,6 +1302,7 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
                     LogicalPoint::default(),
                     PhysicalSize::new(width as f32, height as f32) / scale_factor,
                 ),
+                transform: ItemTransform::identity(),
                 global_alpha: 1.,
                 current_render_target: render_target,
             }],
