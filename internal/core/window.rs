@@ -2269,6 +2269,23 @@ impl WindowInner {
         Some(ImageOverlay::new(image, position - hotspot))
     }
 
+    /// Asks the window adapter again how to show the current mouse cursor,
+    /// for when its answer to [`WindowAdapterInternal::set_mouse_cursor`] changed.
+    /// Does nothing before the window first asked.
+    pub fn update_mouse_cursor(&self) {
+        if self.mouse_cursor_handling.borrow().is_none() {
+            return;
+        }
+        let mouse_input_state = self.mouse_input_state.take();
+        let cursor = mouse_input_state.cursor.clone();
+        self.mouse_input_state.set(mouse_input_state);
+        let window_adapter = self.window_adapter();
+        let Some(internal) = window_adapter.internal(crate::InternalToken) else { return };
+        let handling = internal.set_mouse_cursor(cursor);
+        self.mouse_cursor_handling.replace(Some(handling));
+        self.set_image_overlay(&self.cursor_image_overlay, self.software_cursor_at_pointer());
+    }
+
     /// Registers the window with the windowing system, in order to render the component's items and react
     /// to input events once the event loop spins.
     pub fn show(&self) -> Result<(), PlatformError> {
