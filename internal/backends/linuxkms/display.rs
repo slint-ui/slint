@@ -8,6 +8,10 @@ use i_slint_core::api::PhysicalSize;
 pub trait Presenter {
     // Present updated front-buffer to the screen
     fn present(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+    /// The display's cursor plane, where the frames reach the display with one.
+    fn cursor_plane(&self) -> Option<&dyn crate::fullscreenwindowadapter::CursorPlane> {
+        None
+    }
 }
 
 #[cfg(any(feature = "renderer-skia-opengl", feature = "renderer-femtovg"))]

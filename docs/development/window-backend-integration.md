@@ -277,7 +277,7 @@ so the GPU finishes one frame while the CPU draws the next.
 When no frame follows right away, the event loop shows the last one through `FullscreenRenderer::flush_pending_frame`.
 The FemtoVG renderer always waits for the GPU right after each frame.
 
-On the dma-buf path, the display's cursor plane shows the mouse cursor,
+On the dumb buffer, GBM surface, and dma-buf paths, the display's cursor plane shows the mouse cursor,
 where the driver has one that takes ARGB8888.
 Moving the pointer then commits the last frame again with the plane at the new position,
 instead of drawing a new frame.
