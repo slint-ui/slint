@@ -16,7 +16,7 @@ use crate::display::gbmdmabufdisplay::{GbmDmabufDisplay, ScanoutBuffers, Scanout
 use crate::display::scanout_barriers::ScanoutBarriers;
 use crate::drmoutput::OverlayFrame;
 
-/// The buffers of a plane, as many as the window's for the same reasons,
+/// The most buffers a plane needs, as many as the window's for the same reasons,
 /// see [`GbmDmabufDisplay::present_after`].
 const BUFFER_COUNT: usize = super::BUFFER_COUNT;
 
@@ -35,11 +35,58 @@ struct LayerPlane {
     barriers: ScanoutBarriers,
     /// One for each buffer, see `SkiaDmabufRendererAdapter::targets`.
     targets: Vec<SkiaWGPU31RenderTarget>,
+    /// Allocated when the layer renders while all others may still show.
     buffers: ScanoutBuffers,
+    /// The number of the last frame that showed each buffer.
+    shown_in: Vec<Option<u64>>,
     /// What rendering the layer read, to render it again once that changes.
     tracker: Pin<Box<PropertyTracker>>,
     /// The buffer that holds the layer's latest rendering.
     rendered: Option<usize>,
+}
+
+impl LayerPlane {
+    /// A buffer that frame number `frame` can render into, allocating one if none is free.
+    fn free_buffer(
+        &mut self,
+        frame: u64,
+        display: &GbmDmabufDisplay,
+        device: &wgpu::Device,
+        painter: &mut SkiaWGPU31LayerPainter,
+    ) -> Result<usize, PlatformError> {
+        // As with the window's buffers, the frames before the last `BUFFER_COUNT` are off screen.
+        let free = self
+            .shown_in
+            .iter()
+            .position(|shown| shown.is_none_or(|shown| frame - shown >= BUFFER_COUNT as u64));
+        if let Some(index) = free {
+            return Ok(index);
+        }
+        let buffer = display.allocator.allocate(
+            &display.drm_output,
+            device,
+            1,
+            self.size,
+            ScanoutFormat::WithAlpha,
+        )?;
+        self.targets.push(painter.render_target(buffer.textures().next().unwrap())?);
+        self.buffers.append(buffer);
+        self.shown_in.push(None);
+        Ok(self.shown_in.len() - 1)
+    }
+}
+
+/// A layer that a frame shows on a plane.
+#[derive(Clone, Copy)]
+struct Shown {
+    /// The index of its candidate.
+    candidate: usize,
+    /// The index into [`Planes::layers`].
+    layer_plane: usize,
+    /// The buffer that the plane shows.
+    buffer: usize,
+    /// Whether the frame renders the layer into `buffer`.
+    renders: bool,
 }
 
 /// The overlay planes of the window's frames.
@@ -114,35 +161,42 @@ pub struct FramePlanes<'a> {
 }
 
 impl FramePlanes<'_> {
+    /// How this frame shows the candidate at index `candidate`, on a plane with buffers of
+    /// `size` pixels.
+    fn show_candidate(
+        &mut self,
+        candidates: &[PlaneCandidate],
+        candidate: usize,
+        size: (u32, u32),
+        painter: &mut SkiaWGPU31LayerPainter,
+    ) -> Result<Shown, PlatformError> {
+        let layer_plane = self.layer_plane(&candidates[candidate], size)?;
+        let plane = &mut self.planes.layers[layer_plane];
+        if let Some(buffer) = plane.rendered.filter(|_| !plane.tracker.is_dirty()) {
+            return Ok(Shown { candidate, layer_plane, buffer, renders: false });
+        }
+        let buffer = plane.free_buffer(self.frame, self.display, self.device, painter)?;
+        Ok(Shown { candidate, layer_plane, buffer, renders: true })
+    }
+
     /// The index into `self.planes.layers` of the plane for `candidate` of `size` pixels.
     fn layer_plane(
         &mut self,
         candidate: &PlaneCandidate,
         size: (u32, u32),
-        painter: &mut SkiaWGPU31LayerPainter,
     ) -> Result<usize, PlatformError> {
         let layer = candidate.layer.downgrade();
         let existing = self.planes.layers.iter().position(|plane| plane.layer == layer);
         if let Some(index) = existing.filter(|index| self.planes.layers[*index].size == size) {
             return Ok(index);
         }
-        let buffers = self.display.allocator.allocate(
-            &self.display.drm_output,
-            self.device,
-            BUFFER_COUNT,
-            size,
-            ScanoutFormat::WithAlpha,
-        )?;
-        let targets = buffers
-            .textures()
-            .map(|texture| painter.render_target(texture))
-            .collect::<Result<_, _>>()?;
         let plane = LayerPlane {
             layer,
             size,
             barriers: ScanoutBarriers::new(self.device, BUFFER_COUNT)?,
-            targets,
-            buffers,
+            targets: Vec::new(),
+            buffers: ScanoutBuffers::empty(),
+            shown_in: Vec::new(),
             tracker: Box::pin(PropertyTracker::default()),
             rendered: None,
         };
@@ -185,10 +239,10 @@ impl SkiaWGPU31Planes for FramePlanes<'_> {
         let mut chosen: Vec<usize> = (0..candidates.len().min(overlay_planes.len())).collect();
         remove_covered(candidates, &mut chosen);
         let mut allocated = Vec::with_capacity(chosen.len());
-        for index in chosen {
-            let candidate = &candidates[index];
-            match self.layer_plane(candidate, placement(candidate).buffer_size, painter) {
-                Ok(layer_plane) => allocated.push((index, layer_plane)),
+        for candidate in chosen {
+            let size = placement(&candidates[candidate]).buffer_size;
+            match self.show_candidate(candidates, candidate, size, painter) {
+                Ok(shown) => allocated.push(shown),
                 Err(e) => {
                     if !std::mem::replace(&mut self.planes.allocation_failed, true) {
                         eprintln!(
@@ -198,23 +252,18 @@ impl SkiaWGPU31Planes for FramePlanes<'_> {
                 }
             }
         }
-        let (mut chosen, mut layer_planes): (Vec<_>, Vec<_>) =
-            retain_uncovered(candidates, allocated).into_iter().unzip();
+        let mut shown = retain_uncovered(candidates, allocated);
 
         let primary_framebuffer = display.back_framebuffer();
-        let overlays = |layers: &[LayerPlane], chosen: &[usize], layer_planes: &[usize]| {
-            chosen
+        let overlays = |layers: &[LayerPlane], shown: &[Shown]| {
+            shown
                 .iter()
-                .zip(layer_planes)
                 .zip(&overlay_planes)
-                .map(|((&index, &layer_plane), overlay_plane)| {
-                    let layer_plane = &layers[layer_plane];
-                    let buffer =
-                        layer_plane.rendered.unwrap_or_else(|| layer_plane.buffers.back_buffer().0);
-                    let placement = placement(&candidates[index]);
+                .map(|(shown, overlay_plane)| {
+                    let placement = placement(&candidates[shown.candidate]);
                     OverlayFrame {
                         plane: overlay_plane.handle,
-                        framebuffer: layer_plane.buffers.framebuffer(buffer),
+                        framebuffer: layers[shown.layer_plane].buffers.framebuffer(shown.buffer),
                         size: placement.size,
                         position: placement.position,
                     }
@@ -222,33 +271,34 @@ impl SkiaWGPU31Planes for FramePlanes<'_> {
                 .collect::<Vec<_>>()
         };
         loop {
-            let frames = overlays(&self.planes.layers, &chosen, &layer_planes);
+            let frames = overlays(&self.planes.layers, &shown);
             let taken = drm_output.overlays_taken(primary_framebuffer, &frames);
-            if taken == chosen.len() {
+            if taken == shown.len() {
                 break;
             }
-            let taken = chosen.into_iter().zip(layer_planes).take(taken).collect();
-            (chosen, layer_planes) = retain_uncovered(candidates, taken).into_iter().unzip();
+            shown.truncate(taken);
+            shown = retain_uncovered(candidates, shown);
         }
 
-        for (&index, &layer_plane) in chosen.iter().zip(&layer_planes) {
-            let plane = &mut self.planes.layers[layer_plane];
-            if plane.rendered.is_some() && !plane.tracker.is_dirty() {
+        for shown in &shown {
+            let plane = &mut self.planes.layers[shown.layer_plane];
+            plane.shown_in[shown.buffer] = Some(frame);
+            if !shown.renders {
                 plane.tracker.as_ref().register_as_dependency_to_current_binding();
                 continue;
             }
-            let (buffer, texture) = plane.buffers.back_buffer();
-            plane.barriers.acquire(buffer, texture, false)?;
-            self.planes.painted.push((layer_plane, buffer));
-            let target = &plane.targets[buffer];
-            let (x, y) = placement(&candidates[index]).position;
+            let texture = plane.buffers.textures().nth(shown.buffer).unwrap();
+            plane.barriers.acquire(shown.buffer, texture, false)?;
+            self.planes.painted.push((shown.layer_plane, shown.buffer));
+            let target = &plane.targets[shown.buffer];
+            let (x, y) = placement(&candidates[shown.candidate]).position;
             let origin = i_slint_core::api::PhysicalPosition::new(x, y);
-            plane.tracker.as_ref().evaluate(|| painter.paint(target, &candidates[index], origin))?;
-            plane.rendered = Some(buffer);
-            plane.buffers.advance();
+            let candidate = &candidates[shown.candidate];
+            plane.tracker.as_ref().evaluate(|| painter.paint(target, candidate, origin))?;
+            plane.rendered = Some(shown.buffer);
         }
-        self.planes.overlays = overlays(&self.planes.layers, &chosen, &layer_planes);
-        Ok(chosen)
+        self.planes.overlays = overlays(&self.planes.layers, &shown);
+        Ok(shown.iter().map(|shown| shown.candidate).collect())
     }
 }
 
@@ -280,13 +330,9 @@ impl Placement {
     }
 }
 
-/// Keeps the pairs of a candidate's index and its layer plane whose candidates
-/// no candidate missing from `chosen` covers.
-fn retain_uncovered(
-    candidates: &[PlaneCandidate],
-    chosen: Vec<(usize, usize)>,
-) -> Vec<(usize, usize)> {
-    let mut indices: Vec<usize> = chosen.iter().map(|(index, _)| *index).collect();
+/// Keeps the layers of `shown` whose candidates no candidate missing from it covers.
+fn retain_uncovered(candidates: &[PlaneCandidate], shown: Vec<Shown>) -> Vec<Shown> {
+    let mut indices: Vec<usize> = shown.iter().map(|shown| shown.candidate).collect();
     remove_covered(candidates, &mut indices);
-    chosen.into_iter().filter(|(index, _)| indices.contains(index)).collect()
+    shown.into_iter().filter(|shown| indices.contains(&shown.candidate)).collect()
 }
