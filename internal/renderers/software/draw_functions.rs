@@ -2321,3 +2321,47 @@ fn clipped_line_does_not_depend_on_split() {
         }
     }
 }
+
+#[test]
+fn semi_transparent_texture_over_white_does_not_overflow() {
+    use super::{Texture, TextureExtra};
+
+    // A 1x1 semi-transparent red source drawn 1:1 over a white line buffer.
+    // Regression test: the blend used to overflow the u8 channel addition
+    // (panic in debug builds, wraparound in release) for alpha < 255 sources.
+    fn draw(format: TexturePixelFormat, data: &[u8]) -> Rgb8Pixel {
+        let texture = Texture {
+            data,
+            format,
+            pixel_stride: 1,
+            extra: TextureExtra {
+                dx: Fixed::from_integer(1),
+                dy: Fixed::from_integer(1),
+                off_x: Fixed(0),
+                off_y: Fixed(0),
+                colorize: Color::default(),
+                alpha: 0xff,
+                rotation: Default::default(),
+            },
+        };
+        let mut line = [Rgb8Pixel::new(255, 255, 255)];
+        draw_texture_line(
+            &PhysicalRect::from_size(euclid::size2(1, 1)),
+            PhysicalLength::new(0),
+            &texture,
+            &mut line,
+            0,
+            0,
+        );
+        line[0]
+    }
+
+    // straight (non-premultiplied) RGBA: 255,0,0 with alpha 127
+    // -> 255*128/255 + 255*127/255 = 128 + 127 = 255 red, 128 green/blue
+    let p = draw(TexturePixelFormat::Rgba, &[255, 0, 0, 127]);
+    assert_eq!((p.r, p.g, p.b), (255, 128, 128), "Rgba: {p:?}");
+
+    // premultiplied RGBA: 127,0,0 with alpha 127 -> same result
+    let p = draw(TexturePixelFormat::RgbaPremultiplied, &[127, 0, 0, 127]);
+    assert_eq!((p.r, p.g, p.b), (255, 128, 128), "RgbaPremultiplied: {p:?}");
+}
