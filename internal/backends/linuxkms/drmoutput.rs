@@ -60,7 +60,6 @@ pub struct DrmOutput {
     page_flip_state: Rc<RefCell<PageFlipState>>,
     atomic: RefCell<Atomic>,
     /// The framebuffer the last commit showed, which [`Self::present_cursor`] shows again.
-    #[cfg_attr(not(gbm_dmabuf), allow(dead_code))]
     last_frame: Cell<Option<drm::control::framebuffer::Handle>>,
     cursor: RefCell<Cursor>,
     /// See [`Self::present_framebuffer_after`].
@@ -89,7 +88,6 @@ struct AtomicOutput {
     /// The cursor plane the CRTC can show, where it takes ARGB8888.
     cursor_plane: Option<PlaneProperties>,
     /// The size of the cursor plane's buffers, which is also the largest cursor it shows.
-    #[cfg_attr(not(gbm_dmabuf), allow(dead_code))]
     cursor_size: (u32, u32),
     /// The planes other than the primary and the cursor that show on the CRTC,
     /// which the first commit turns off.
@@ -680,7 +678,6 @@ impl DrmOutput {
 
     /// The largest cursor image the cursor plane shows, in pixels,
     /// or `None` where the CRTC has no cursor plane that takes ARGB8888, or no atomic commits.
-    #[cfg(gbm_dmabuf)]
     pub fn cursor_size(&self) -> Option<(u32, u32)> {
         self.atomic_output()
             .and_then(|atomic| atomic.cursor_plane.as_ref().map(|_| atomic.cursor_size))
@@ -692,7 +689,6 @@ impl DrmOutput {
     /// or a `TEST_ONLY` commit with the last frame fails.
     /// Before the first frame, that frame's commit tests the image instead.
     /// Once the display rejected the cursor, it takes no image.
-    #[cfg(gbm_dmabuf)]
     pub fn set_cursor_image(&self, image: Option<(&[u32], (u32, u32))>) -> bool {
         if image.is_some() && self.cursor_rejected() {
             self.hide_cursor();
@@ -730,12 +726,10 @@ impl DrmOutput {
     }
 
     /// Whether the display rejected a frame with the cursor.
-    #[cfg(gbm_dmabuf)]
     pub fn cursor_rejected(&self) -> bool {
         self.cursor.borrow().rejected
     }
 
-    #[cfg(gbm_dmabuf)]
     fn hide_cursor(&self) {
         let mut cursor = self.cursor.borrow_mut();
         cursor.buffer = None;
@@ -743,7 +737,6 @@ impl DrmOutput {
     }
 
     /// A buffer of [`Self::cursor_size`] with `pixels` of `size` in its top-left corner.
-    #[cfg(gbm_dmabuf)]
     fn cursor_buffer(&self, pixels: &[u32], size: (u32, u32)) -> Option<CursorBuffer> {
         let buffer_size = self.cursor_size()?;
         if size.0 > buffer_size.0 || size.1 > buffer_size.1 {
@@ -782,7 +775,6 @@ impl DrmOutput {
     /// Moves the top-left corner of the cursor image to `position` on the CRTC,
     /// or hides it with `None`.
     /// The next commit shows the change.
-    #[cfg(gbm_dmabuf)]
     pub fn set_cursor_position(&self, position: Option<(i32, i32)>) {
         let mut cursor = self.cursor.borrow_mut();
         if cursor.position != position {
@@ -795,7 +787,6 @@ impl DrmOutput {
     /// Waits for the last flip to land first.
     /// Logs a failure, and leaves the change to the next frame.
     /// The caller must keep the last frame's buffer alive, as for any other frame.
-    #[cfg(gbm_dmabuf)]
     pub fn present_cursor(&self) {
         if self.cursor.borrow().committed {
             return;
@@ -1145,6 +1136,24 @@ fn select_requested_mode(
                 None => format!("Requested DRM mode {width}x{height} is not available"),
             }
         })
+}
+
+impl crate::fullscreenwindowadapter::CursorPlane for DrmOutput {
+    fn set_image(&self, image: Option<(&[u32], (u32, u32))>) -> bool {
+        self.set_cursor_image(image)
+    }
+
+    fn set_position(&self, position: Option<(i32, i32)>) {
+        self.set_cursor_position(position);
+    }
+
+    fn rejected(&self) -> bool {
+        self.cursor_rejected()
+    }
+
+    fn present(&self) {
+        self.present_cursor();
+    }
 }
 
 #[cfg(test)]
