@@ -448,6 +448,23 @@ impl GbmDmabufDisplay {
         Ok(())
     }
 
+    /// Posts the window's buffer that [`Self::present_after`] posted last again,
+    /// with `overlays` instead of its overlays, as [`Self::present_after`] does without a sync
+    /// file.
+    /// The ring stays the same.
+    pub fn present_again_after(
+        &self,
+        device: &wgpu::Device,
+        submit: impl FnOnce() -> Option<wgpu::SubmissionIndex>,
+        overlays: Vec<OverlayFrame>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.flush(device)?;
+        let (back, _) = self.buffers.back_buffer();
+        let index = (back + self.buffers.len() - 1) % self.buffers.len();
+        self.pending.set(Some(PendingFrame { index, submission: submit(), overlays }));
+        Ok(())
+    }
+
     /// Posts the frame [`Self::present_after`] left pending, if any.
     /// A frame that fails to post stays pending.
     pub fn flush(

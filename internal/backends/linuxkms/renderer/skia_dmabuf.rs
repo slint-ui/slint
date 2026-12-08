@@ -38,10 +38,16 @@ pub struct SkiaDmabufRendererAdapter {
     /// while the Skia context and the wgpu device still exist.
     targets: Vec<SkiaWGPU31RenderTarget>,
     /// The number of the frame each target holds, for the age that partial rendering needs.
+    /// It counts only the frames that drew into a target.
     /// `None` until a frame got through its release, which keeping the contents requires.
     held_frames: [Cell<Option<u64>>; BUFFER_COUNT],
-    /// The number of the next frame.
+    /// The number of the next frame that draws into a target.
+    next_drawn_frame: Cell<u64>,
+    /// The number of the next frame, also counting those that show the last target again.
     next_frame: Cell<u64>,
+    /// Whether the display shows the target drawn last, so that a frame can show it again.
+    /// A failed frame leaves that unknown.
+    shows_last_target: Cell<bool>,
     renderer: SkiaWGPU31Renderer,
     display: GbmDmabufDisplay,
     device: wgpu::Device,
@@ -78,7 +84,9 @@ impl SkiaDmabufRendererAdapter {
             planes: RefCell::new(planes::Planes::new()),
             targets,
             held_frames: Default::default(),
+            next_drawn_frame: Cell::new(0),
             next_frame: Cell::new(0),
+            shows_last_target: Cell::new(false),
             display,
             barriers,
             device,
@@ -100,36 +108,46 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for SkiaDmabufRendererAd
         let (index, texture) = self.display.back_buffer();
         let frame = self.next_frame.get();
         self.next_frame.set(frame + 1);
-        let held_frame = self.held_frames[index].take();
+        let drawn_frame = self.next_drawn_frame.get();
+        let held_frame = self.held_frames[index].get();
+        let acquire = || {
+            self.held_frames[index].set(None);
+            self.next_drawn_frame.set(drawn_frame + 1);
+            self.barriers.acquire(index, texture, held_frame.is_some())
+        };
+        let shows_last_target = self.shows_last_target.replace(false);
         let mut planes = self.planes.borrow_mut();
-        let drawn = self
-            .barriers
-            .acquire(index, texture, held_frame.is_some())
+        let rendered = (if shows_last_target { Ok(()) } else { acquire() })
             .and_then(|()| {
-                let age = held_frame.map_or(0, |held| u8::try_from(frame - held).unwrap_or(0));
+                let age =
+                    held_frame.map_or(0, |held| u8::try_from(drawn_frame - held).unwrap_or(0));
                 let mut frame_planes = planes.begin_frame(&self.display, &self.device, frame);
                 // Planes can't rotate the layers they show.
                 let show_planes = rotation == RenderingRotation::NoRotation;
+                let mut acquire_when_drawn = acquire;
                 self.renderer.render_to_target_transformed(
                     &self.targets[index],
                     age,
                     rotation.degrees(),
                     rotation.translation_after_rotation(self.size),
                     show_planes.then_some(&mut frame_planes as &mut dyn SkiaWGPU31Planes),
+                    shows_last_target.then_some(&mut acquire_when_drawn as &mut dyn FnMut() -> _),
                 )
             })
-            .and_then(|()| planes.release())
-            .and_then(|()| {
+            .and_then(|drawn| planes.release().map(|()| drawn))
+            .and_then(|drawn| {
+                if !drawn {
+                    return Ok(None);
+                }
                 let export_sync_file = self.barriers.exports_sync_files()
                     && self.display.drm_output.takes_sync_files();
-                self.barriers.release(index, texture, export_sync_file)
+                let sync_file = self.barriers.release(index, texture, export_sync_file)?;
+                self.held_frames[index].set(Some(drawn_frame));
+                Ok(Some(sync_file))
             });
-        if drawn.is_ok() {
-            self.held_frames[index].set(Some(frame));
-        }
 
-        let sync_file = match drawn {
-            Ok(sync_file) => sync_file,
+        let drawn = match rendered {
+            Ok(drawn) => drawn,
             Err(err) => {
                 // A stopped renderer posts nothing more, see `ScanoutBarriers::wait_after_failure`.
                 if self.barriers.has_stopped() {
@@ -150,9 +168,15 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for SkiaDmabufRendererAd
         // Skia and the release submit to the queue directly, so an empty submission
         // is the first one known to wgpu that completes after the frame.
         let submit = || self.queue.submit([]);
-        self.display
-            .present_after(&self.device, submit, sync_file, std::mem::take(&mut planes.overlays))
-            .map_err(|e| format!("Error presenting dma-buf: {e}"))?;
+        let overlays = std::mem::take(&mut planes.overlays);
+        match drawn {
+            Some(sync_file) => {
+                self.display.present_after(&self.device, submit, sync_file, overlays)
+            }
+            None => self.display.present_again_after(&self.device, submit, overlays),
+        }
+        .map_err(|e| format!("Error presenting dma-buf: {e}"))?;
+        self.shows_last_target.set(true);
         Ok(DrawOutcome::Success)
     }
 

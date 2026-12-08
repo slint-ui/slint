@@ -441,6 +441,20 @@ pub(crate) type PlaneAssigner<'a> = dyn FnMut(
     ) -> Result<Vec<usize>, PlatformError>
     + 'a;
 
+/// Readies the target that a frame renders into, before the frame draws anything.
+pub(crate) type ReadyTarget<'a> = dyn FnMut(&skia_safe::Canvas) -> Result<(), PlatformError> + 'a;
+
+/// What a frame that renders into one of the backend's targets does besides drawing.
+#[derive(Default)]
+pub(crate) struct TargetFrame<'a, 'b> {
+    /// Picks the layers that display planes show.
+    pub planes: Option<&'a mut PlaneAssigner<'b>>,
+    /// With one, the frame leaves the target alone when nothing in the window changed since the
+    /// last frame drawn, and doesn't count for the age of buffers for partial rendering.
+    /// Otherwise, it calls this one before it draws.
+    pub ready_target: Option<&'a mut ReadyTarget<'b>>,
+}
+
 /// Renders layers for [`PlaneAssigner`].
 #[cfg_attr(not(feature = "wgpu-31"), allow(dead_code))]
 pub(crate) struct LayerPainter<'a> {
@@ -826,7 +840,7 @@ impl SkiaRenderer {
                     Some(surface.as_ref()),
                     window,
                     true,
-                    None,
+                    TargetFrame::default(),
                 )
             },
             &self.pre_present_callback,
@@ -843,7 +857,7 @@ impl SkiaRenderer {
         surface: Option<&dyn Surface>,
         window: &i_slint_core::api::Window,
         for_display: bool,
-        planes: Option<&mut PlaneAssigner<'_>>,
+        target_frame: TargetFrame<'_, '_>,
     ) -> Result<Option<DirtyRegion>, PlatformError> {
         skia_canvas.rotate(rotation_angle_degrees, None);
         skia_canvas.translate(translation);
@@ -859,7 +873,7 @@ impl SkiaRenderer {
                     surface,
                     window,
                     for_display,
-                    planes,
+                    target_frame,
                     components,
                     post_render,
                 )
@@ -885,13 +899,14 @@ impl SkiaRenderer {
         surface: Option<&dyn Surface>,
         window: &i_slint_core::api::Window,
         for_display: bool,
-        planes: Option<&mut PlaneAssigner<'_>>,
+        target_frame: TargetFrame<'_, '_>,
         components: &[(ItemTreeWeak, LogicalPoint)],
         post_render: &dyn Fn(&mut dyn ItemRenderer),
     ) -> Result<Option<DirtyRegion>, PlatformError> {
         let window_inner = WindowInner::from_pub(window);
         let window_adapter = window_inner.window_adapter();
 
+        let TargetFrame { planes, mut ready_target } = target_frame;
         let layers_on_planes = match (planes, gr_context.as_deref_mut()) {
             (Some(planes), Some(gr_context)) => {
                 let candidates = i_slint_core::planes::plane_candidates(window_inner, components);
@@ -969,12 +984,12 @@ impl SkiaRenderer {
                     buffer_dirty_region,
                 );
 
-                if let Some(overlay_rect) = self
+                let overlay_rect = self
                     .rendering_metrics_collector
                     .borrow()
                     .as_ref()
-                    .and_then(|m| m.overlay_rect())
-                {
+                    .and_then(|m| m.overlay_rect());
+                if let Some(overlay_rect) = overlay_rect {
                     partial_renderer.dirty_region.add_rect(overlay_rect);
                 }
 
@@ -985,6 +1000,13 @@ impl SkiaRenderer {
                         partial_renderer.dirty_region.bounding_rect().into();
                 }
 
+                let leaves_target = ready_target.is_some()
+                    && dirty_region_for_this_frame.iter().next().is_none()
+                    && overlay_rect.is_none();
+                if leaves_target {
+                    partial_renderer.dirty_region = DirtyRegion::default();
+                }
+
                 if matches!(self.dirty_region_debug_mode, DirtyRegionDebugMode::Log) {
                     let area_to_repaint: f32 =
                         partial_renderer.dirty_region.iter().map(|b| b.area()).sum();
@@ -992,6 +1014,13 @@ impl SkiaRenderer {
                         "repainting {:.2}%",
                         area_to_repaint * 100. / logical_window_size.area()
                     );
+                }
+
+                if leaves_target {
+                    return Ok(Some(DirtyRegion::default()));
+                }
+                if let Some(ready_target) = ready_target.take() {
+                    ready_target(skia_canvas)?;
                 }
 
                 dirty_region = partial_renderer.dirty_region.clone().into();
@@ -1019,6 +1048,10 @@ impl SkiaRenderer {
                 }
 
                 item_renderer = &mut partial_renderer;
+            }
+
+            if let Some(ready_target) = ready_target.take() {
+                ready_target(skia_canvas)?;
             }
 
             if let Some(window_item_rc) = window_inner.window_item_rc() {
@@ -1207,7 +1240,7 @@ impl i_slint_core::renderer::RendererSealed for SkiaRenderer {
                     Some(surface),
                     window,
                     false,
-                    None,
+                    TargetFrame::default(),
                 )
                 .map(|_| ())
             })
@@ -1226,7 +1259,17 @@ impl i_slint_core::renderer::RendererSealed for SkiaRenderer {
         )
         .ok_or_else(|| "Error creating a Skia surface for the snapshot".to_string())?;
 
-        self.render_to_canvas(target.canvas(), 0., (0.0, 0.0), None, 0, None, window, false, None)?;
+        self.render_to_canvas(
+            target.canvas(),
+            0.,
+            (0.0, 0.0),
+            None,
+            0,
+            None,
+            window,
+            false,
+            TargetFrame::default(),
+        )?;
 
         read_snapshot_pixels(&mut target, size)
     }
