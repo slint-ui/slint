@@ -21,6 +21,14 @@ fn level() -> Level {
     Level::try_detect().unwrap_or(Level::baseline())
 }
 
+/// Whether `simd_dispatch!` at `level()` runs SIMD instructions: not at the fallback level, and
+/// not on x86 targets without SSE2.
+#[inline(always)]
+pub(crate) fn has_simd() -> bool {
+    !cfg!(all(any(target_arch = "x86", target_arch = "x86_64"), not(target_feature = "sse2")))
+        && !level().is_fallback()
+}
+
 /// `dispatch!`, except on x86 targets without SSE2, such as UEFI, where LLVM can't build its
 /// SIMD arms.
 macro_rules! simd_dispatch {
@@ -396,7 +404,7 @@ fn blend_rgb565<S: Simd>(
 mod tests {
     use super::*;
     use crate::Argb8888Pixel;
-    use crate::target_pixel::RgbaTexel;
+    use crate::target_pixel::{RgbaTexel, blend_rgba_slice_in_bulk};
     use alloc::vec::Vec;
     use i_slint_core::InternalToken;
     use i_slint_core::graphics::Rgb8Pixel;
@@ -412,8 +420,8 @@ mod tests {
             .collect()
     }
 
-    /// Compares the trait's `blend_rgba_slice` and `blend_rgba_texels` with blending pixel by
-    /// pixel.
+    /// Compares the trait's `blend_rgba_slice` and `blend_rgba_texels`, and blending opaque chunks
+    /// with `blend_opaque_per_pixel`, with blending pixel by pixel.
     fn rgba_matches_per_pixel<P: TargetPixel + PartialEq + core::fmt::Debug, S: RgbaTexel>(
         dst: &[P],
         src: &[S],
@@ -427,6 +435,18 @@ mod tests {
         let mut a = dst.to_vec();
         let mut texels = src.iter().copied();
         TargetPixel::blend_rgba_texels(&mut a, || texels.next().unwrap(), alpha, InternalToken);
+        assert_eq!(a, expected, "alpha {alpha}");
+        // Without SIMD instructions, `PremultipliedRgbaColor` blends opaque chunks like this.
+        let mut a = dst.to_vec();
+        blend_rgba_slice_in_bulk(
+            &mut a,
+            src,
+            alpha,
+            |slice, src, alpha| blend_opaque_per_pixel(slice, src, alpha),
+            |slice, src, alpha| {
+                slice.iter_mut().zip(src).for_each(|(pix, p)| p.blend_into(pix, alpha))
+            },
+        );
         assert_eq!(a, expected, "alpha {alpha}");
     }
 
