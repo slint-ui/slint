@@ -236,6 +236,16 @@ impl TargetPixel for PremultipliedRgbaColor {
     }
 
     fn blend_rgba_slice<S: RgbaTexel>(slice: &mut [Self], src: &[S], alpha: u8, _: InternalToken) {
+        if !crate::simd::has_simd() {
+            // Each pixel blends on its own, the opaque ones without their alpha.
+            return blend_rgba_slice_in_bulk(
+                slice,
+                src,
+                alpha,
+                blend_opaque_per_pixel,
+                blend_rgba_per_pixel,
+            );
+        }
         // The alpha channel blends differently from the colors, which `blend_opaque` can't do,
         // so opaque chunks, which arrive as `Rgba8Pixel`, blend like the translucent ones.
         blend_rgba_slice_in_bulk(
@@ -247,12 +257,17 @@ impl TargetPixel for PremultipliedRgbaColor {
         )
     }
 
+    #[inline]
     fn blend_rgba_texels<S: RgbaTexel>(
         slice: &mut [Self],
-        texel: impl FnMut() -> S,
+        mut texel: impl FnMut() -> S,
         alpha: u8,
         _: InternalToken,
     ) {
+        // Without SIMD instructions, the pixels blend one by one: gathering them only costs.
+        if !crate::simd::has_simd() {
+            return slice.iter_mut().for_each(|pix| texel().blend_into(pix, alpha));
+        }
         blend_rgba_texels_in_chunks(slice, texel, alpha)
     }
 }
