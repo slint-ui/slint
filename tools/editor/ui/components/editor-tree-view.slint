@@ -203,8 +203,6 @@ component EditorTreeRow {
                 }
 
                 row-drag := DragArea {
-                    width: parent.width;
-                    height: parent.height;
                     enabled: !root.editing-id;
                     data: root.make-drag-data(root.node.uri, root.node.offset);
                     allow-move: true;
@@ -228,8 +226,6 @@ component EditorTreeRow {
                     }
 
                     row-drop := DropArea {
-                        width: parent.width;
-                        height: parent.height;
                         can-drop(event) => {
                             if AppState.drag-cancelled() || row-drag.dragging {
                                 root.drop-allowed = false;

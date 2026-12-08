@@ -94,7 +94,6 @@ export component InspectorGradientStops inherits Rectangle {
                 }
             }
             TouchArea {
-                mouse-cursor: default;
                 pointer-event(event) => {
                     let position = ((self.mouse-x - root.style.ramp.inset) / max(1px, self.width - root.style.marker.size)).clamp(0, 1);
                     if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {

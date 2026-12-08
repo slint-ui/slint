@@ -56,8 +56,6 @@ export component OutlinePane inherits Rectangle {
             clip: true;
 
             tree-drag-tracker := DropArea {
-                width: parent.width;
-                height: parent.height;
                 can-drop(event) => {
                     if AppState.drag-cancelled() {
                         return DragAction.none;
@@ -102,8 +100,6 @@ export component OutlinePane inherits Rectangle {
                         accessible-label: @tr("Outline root drop target");
 
                         root-drop-area := DropArea {
-                            width: parent.width;
-                            height: parent.height;
                             can-drop(event) => {
                                 if AppState.drag-cancelled() {
                                     root-drop-target.drop-allowed = false;
