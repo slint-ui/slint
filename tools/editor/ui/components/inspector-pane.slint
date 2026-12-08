@@ -4,11 +4,13 @@
 import { Style, Colors, Metrics, Typography, InspectorStyle } from "../style.slint";
 import { Api } from "../api.slint";
 import { Diagnostics } from "../diagnostics.slint";
+import { Properties } from "../properties.slint";
 import { EdgeDivider, HorizontalResizeDivider } from "index.slint";
 import { OutlinePane } from "outline-pane.slint";
 import {
-    InspectorAppearanceFields, InspectorBooleanPropertyRow, InspectorCodeField,
+    InspectorAppearanceFields, InspectorBooleanPropertyRow,
     InspectorEnumOptions, InspectorEnumSection, InspectorNumericPropertyRow, InspectorSection,
+    InspectorStringField,
 } from "inspector/index.slint";
 import {
     InspectorBorderSection, InspectorContext,
@@ -196,19 +198,21 @@ export component InspectorPane inherits Rectangle {
                     field-width: root.field-width;
                 }
 
-                if InspectorContext.has-placeholder-selection(): placeholder-section := InspectorSection {
+                if InspectorContext.has-placeholder-selection(): InspectorSection {
                     title: @tr("InspectorPlaceholderSection" => "Placeholder");
 
                     HorizontalLayout {
                         padding-left: Style.inspector-layout.padding;
                         padding-right: Style.inspector-layout.padding;
 
-                        InspectorCodeField {
+                        InspectorStringField {
                             accessible-name: @tr("InspectorPlaceholderSection" => "Placeholder text");
-                            prefix: placeholder-section.title;
                             property-name: "placeholder-text";
-                            fallback: "\"\"";
+                            source-value: Properties.source-property-value-data(self.property-name, {});
+                            default-value: Properties.editor-property-value-data(self.property-name).value-string;
                             commit-key: InspectorContext.field-key(self.property-name);
+                            expandable: !InspectorContext.is-lineedit-selection();
+                            history-key(event) => { return root.history-key(event); }
                         }
                     }
                 }

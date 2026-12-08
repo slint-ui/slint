@@ -14,6 +14,13 @@ export component PlaceholderCases inherits Window {
         placeholder-text: "Name";
     }
 
+    translated-line-edit := LineEdit {
+        x: 320px;
+        y: 32px;
+        width: 240px;
+        placeholder-text: @tr("Search");
+    }
+
     plain-text-edit := TextEdit {
         x: 32px;
         y: 96px;

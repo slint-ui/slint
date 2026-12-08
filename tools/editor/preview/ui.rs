@@ -3001,7 +3001,7 @@ mod tests {
     }
 
     #[test]
-    fn placeholder_field_commits_code_binding() {
+    fn placeholder_field_commits_inspector_edit() {
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::EditorUi::new().unwrap();
         let api = editor.global::<super::Api>();
@@ -3016,11 +3016,17 @@ mod tests {
         let mut selection = api.get_selection();
         selection.highlight_index = 0;
         api.set_selection(selection);
-        properties_api.on_test_code_binding(|_, _, _, _, _| true);
-        let commits = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-        let recorded = commits.clone();
-        properties_api.on_set_code_binding(move |_, _, _, name, value| {
-            recorded.borrow_mut().push((name.to_string(), value.to_string()));
+        properties_api.on_string_to_code(super::string_to_code);
+        let previews = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let recorded = previews.clone();
+        properties_api.on_inspector_preview(move |name, value| {
+            recorded.borrow_mut().push((name.to_string(), value.code.to_string()));
+            true
+        });
+        let committed = std::rc::Rc::new(std::cell::Cell::new(false));
+        let recorded = committed.clone();
+        properties_api.on_inspector_commit(move || {
+            recorded.set(true);
             true
         });
         connect_has_property(&properties_api);
@@ -3036,11 +3042,12 @@ mod tests {
             element.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::TextInput)
         })
         .unwrap();
-        field.set_accessible_value("\"Enter a name\"");
+        field.set_accessible_value("Enter a name");
         assert_eq!(
-            *commits.borrow(),
+            *previews.borrow(),
             [("placeholder-text".to_string(), "\"Enter a name\"".to_string())]
         );
+        assert!(committed.get());
     }
 
     #[test]
