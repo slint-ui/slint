@@ -1,6 +1,7 @@
 // Copyright © 2026 Klarälvdalens Datakonsult AB, a KDAB Group company <info@kdab.com>, author Nathan Collins <nathan.collins@kdab.com>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+mod console;
 mod inspector;
 
 use std::cell::{OnceCell, RefCell};
@@ -11,6 +12,7 @@ use slint::ComponentHandle;
 
 use crate::preview::ui::{DebuggerApi, DebuggerUi, EditorUi, Preview};
 use crate::{DebuggerEvents, EditorToSessionMessage};
+use console::ConsolePane;
 use inspector::Inspector;
 
 pub fn connect(
@@ -21,8 +23,10 @@ pub fn connect(
 ) {
     let debugger = Rc::new(DebuggerWindow::new(session));
     let inspector = debugger.inspector.clone();
+    let console = debugger.console.clone();
     let spawned = slint::spawn_local(async move {
         while let Some(event) = events.recv().await {
+            console.borrow_mut().handle_event(&event);
             if let Some(inspector) = inspector.borrow_mut().as_mut() {
                 inspector.handle_event(event);
             }
@@ -46,12 +50,20 @@ pub fn connect(
 struct DebuggerWindow {
     ui: OnceCell<DebuggerUi>,
     inspector: Rc<RefCell<Option<Inspector>>>,
+    console: Rc<RefCell<ConsolePane>>,
     session: crossbeam_channel::Sender<EditorToSessionMessage>,
 }
 
 impl DebuggerWindow {
     fn new(session: crossbeam_channel::Sender<EditorToSessionMessage>) -> Self {
-        Self { ui: OnceCell::new(), inspector: Default::default(), session }
+        Self {
+            ui: OnceCell::new(),
+            inspector: Default::default(),
+            console: Rc::new(RefCell::new(ConsolePane::new(
+                crate::preview::ui::diagnostics::project_root,
+            ))),
+            session,
+        }
     }
 
     fn show(&self) -> Result<&DebuggerUi, slint::PlatformError> {
@@ -72,6 +84,7 @@ impl DebuggerWindow {
                         .ok();
                 });
                 *self.inspector.borrow_mut() = Some(Inspector::new(&ui, send, notify));
+                console::attach(&self.console, &ui);
                 let inspector = Rc::downgrade(&self.inspector);
                 ui.global::<DebuggerApi>().on_element_clicked(move |row| {
                     let (Some(inspector), Ok(row)) = (inspector.upgrade(), usize::try_from(row))
