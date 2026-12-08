@@ -945,6 +945,7 @@ impl SkiaRenderer {
             {
                 partial_renderer =
                     partial_rendering_state.create_partial_renderer(skia_item_renderer);
+                partial_renderer.rendered_elsewhere = &layers_on_planes;
 
                 let mut dirty_region_history = self.dirty_region_history.borrow_mut();
 

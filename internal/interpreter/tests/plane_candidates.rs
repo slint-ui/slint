@@ -5,14 +5,25 @@
 
 #![cfg(feature = "internal")]
 
+use std::pin::Pin;
+
 use i_slint_backend_testing::ElementRoot;
 use i_slint_compiler::project_file::{Overrides, ProjectFileData};
-use i_slint_core::api::LogicalSize;
-use i_slint_core::item_tree::ItemTreeRc;
-use i_slint_core::lengths::LogicalPoint;
+use i_slint_core::Color;
+use i_slint_core::item_rendering::{
+    CachedRenderingData, ItemRenderer, ItemRendererFeatures, RenderBorderRectangle, RenderImage,
+    RenderRectangle, RenderText, render_component_items,
+};
+use i_slint_core::item_tree::{ItemRc, ItemTreeRc};
+use i_slint_core::items::{BoxShadow, Layer, Path, RenderingResult, TextInput};
+use i_slint_core::lengths::{
+    ItemTransform, LogicalBorderRadius, LogicalPoint, LogicalRect, LogicalSize, LogicalVector,
+    ScaleFactor,
+};
+use i_slint_core::partial_renderer::PartialRenderingState;
 use i_slint_core::planes::{PlaneCandidate, plane_candidates, remove_covered};
 use i_slint_core::window::WindowInner;
-use slint_interpreter::{Compiler, ComponentHandle, ComponentInstance};
+use slint_interpreter::{Compiler, ComponentHandle, ComponentInstance, Value};
 
 fn compile(code: &str) -> ComponentInstance {
     i_slint_backend_testing::init_no_event_loop();
@@ -33,7 +44,7 @@ fn compile(code: &str) -> ComponentInstance {
         i_slint_compiler::poll_ready(compiler.build_from_source(code.into(), Default::default()));
     assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
     let instance = result.component("TestCase").unwrap().create().unwrap();
-    instance.window().set_size(LogicalSize::new(400., 300.));
+    instance.window().set_size(i_slint_core::api::LogicalSize::new(400., 300.));
     instance
 }
 
@@ -253,14 +264,9 @@ fn a_layer_that_is_not_a_candidate_covers_the_ones_below() {
 
 #[test]
 fn removing_a_candidate_removes_the_ones_it_covers() {
-    let rect = |x: f32| {
-        i_slint_core::lengths::LogicalRect::new(
-            LogicalPoint::new(x, 0.),
-            i_slint_core::lengths::LogicalSize::new(100., 100.),
-        )
-    };
+    let rect = |x: f32| LogicalRect::new(LogicalPoint::new(x, 0.), LogicalSize::new(100., 100.));
     let instance = compile("export component TestCase inherits Window { }");
-    let layer = i_slint_core::items::ItemRc::new_root(instance.item_tree());
+    let layer = ItemRc::new_root(instance.item_tree());
     let candidate = |x, covered_by: Vec<usize>| PlaneCandidate {
         layer: layer.clone(),
         rect: rect(x),
@@ -286,4 +292,177 @@ fn removing_a_candidate_removes_the_ones_it_covers() {
     let mut chosen = vec![0, 2];
     remove_covered(&candidates, &mut chosen);
     assert_eq!(chosen, [2]);
+}
+
+/// An item renderer that draws nothing, but reads what the rectangles draw,
+/// so that the partial renderer notices when that changes.
+struct ReadingRenderer<'a> {
+    window: &'a WindowInner,
+    rendered_elsewhere: &'a [ItemRc],
+    translation: LogicalVector,
+    saved: Vec<LogicalVector>,
+}
+
+impl ItemRenderer for ReadingRenderer<'_> {
+    fn draw_rectangle(
+        &mut self,
+        rect: Pin<&dyn RenderRectangle>,
+        _: &ItemRc,
+        _: LogicalSize,
+        _: &CachedRenderingData,
+    ) {
+        rect.background();
+    }
+    fn draw_border_rectangle(
+        &mut self,
+        rect: Pin<&dyn RenderBorderRectangle>,
+        _: &ItemRc,
+        _: LogicalSize,
+        _: &CachedRenderingData,
+    ) {
+        rect.background();
+    }
+    fn draw_window_background(
+        &mut self,
+        rect: Pin<&dyn RenderRectangle>,
+        _: &ItemRc,
+        _: LogicalSize,
+        _: &CachedRenderingData,
+    ) {
+        rect.background();
+    }
+    fn draw_image(
+        &mut self,
+        _: Pin<&dyn RenderImage>,
+        _: &ItemRc,
+        _: LogicalSize,
+        _: &CachedRenderingData,
+    ) {
+    }
+    fn draw_text(
+        &mut self,
+        _: Pin<&dyn RenderText>,
+        _: &ItemRc,
+        _: LogicalSize,
+        _: &CachedRenderingData,
+    ) {
+    }
+    fn draw_text_input(&mut self, _: Pin<&TextInput>, _: &ItemRc, _: LogicalSize) {}
+    fn draw_path(&mut self, _: Pin<&Path>, _: &ItemRc, _: LogicalSize) {}
+    fn draw_box_shadow(&mut self, _: Pin<&BoxShadow>, _: &ItemRc, _: LogicalSize) {}
+    fn visit_layer(&mut self, _: Pin<&Layer>, item_rc: &ItemRc, _: LogicalSize) -> RenderingResult {
+        if self.rendered_elsewhere.contains(item_rc) {
+            RenderingResult::ContinueRenderingWithoutChildren
+        } else {
+            RenderingResult::ContinueRenderingChildren
+        }
+    }
+    fn combine_clip(&mut self, _: LogicalRect, _: LogicalBorderRadius) -> bool {
+        true
+    }
+    fn get_current_clip(&self) -> LogicalRect {
+        LogicalRect::new(LogicalPoint::default(), LogicalSize::new(1000., 1000.))
+    }
+    fn translate(&mut self, distance: LogicalVector) {
+        self.translation += distance;
+    }
+    fn current_transform(&self) -> ItemTransform {
+        ItemTransform::translation(self.translation.x, self.translation.y)
+    }
+    fn rotate(&mut self, _: f32) {}
+    fn scale(&mut self, _: f32, _: f32) {}
+    fn apply_opacity(&mut self, _: f32) {}
+    fn save_state(&mut self) {
+        self.saved.push(self.translation);
+    }
+    fn restore_state(&mut self) {
+        self.translation = self.saved.pop().unwrap();
+    }
+    fn scale_factor(&self) -> ScaleFactor {
+        ScaleFactor::new(1.)
+    }
+    fn draw_cached_pixmap(&mut self, _: &ItemRc, _: &dyn Fn(&mut dyn FnMut(u32, u32, &[u8]))) {}
+    fn draw_string(&mut self, _: &str, _: i_slint_core::Color) {}
+    fn draw_image_direct(&mut self, _: i_slint_core::graphics::Image) {}
+    fn window(&self) -> &WindowInner {
+        self.window
+    }
+    fn as_any(&mut self) -> Option<&mut dyn core::any::Any> {
+        None
+    }
+}
+
+impl ItemRendererFeatures for ReadingRenderer<'_> {
+    const SUPPORTS_TRANSFORMATIONS: bool = false;
+}
+
+/// Renders a frame with the layers in `rendered_elsewhere` left out,
+/// and returns the bounding rectangle of what it repainted as `(x, y, width, height)`.
+fn render_frame(
+    instance: &ComponentInstance,
+    state: &PartialRenderingState,
+    rendered_elsewhere: &[ItemRc],
+) -> (f32, f32, f32, f32) {
+    let window = WindowInner::from_pub(instance.window());
+    let item_tree = instance.item_tree();
+    let mut renderer = state.create_partial_renderer(ReadingRenderer {
+        window,
+        rendered_elsewhere,
+        translation: Default::default(),
+        saved: Vec::new(),
+    });
+    renderer.rendered_elsewhere = rendered_elsewhere;
+    let dirty_region = state.apply_dirty_region(
+        &mut renderer,
+        &[(ItemTreeRc::downgrade(&item_tree), LogicalPoint::default())],
+        LogicalSize::new(400., 300.),
+        None,
+    );
+    render_component_items(
+        &item_tree,
+        &mut renderer,
+        LogicalPoint::default(),
+        &window.window_adapter(),
+    );
+    let rect = dirty_region.bounding_rect().round();
+    (rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
+}
+
+#[test]
+fn layers_rendered_elsewhere_leave_the_window_clean() {
+    let instance = compile(
+        r#"
+        export component TestCase inherits Window {
+            in property <length> layer-x: 10px;
+            in property <color> layer-color: red;
+            Rectangle { x: 0; y: 0; width: 400px; height: 300px; background: blue; }
+            Rectangle {
+                x: layer-x;
+                y: 10px;
+                width: 50px;
+                height: 50px;
+                animates-position: true;
+                background: layer-color;
+            }
+            Rectangle { x: 200px; y: 200px; width: 10px; height: 10px; background: green; }
+        }
+        "#,
+    );
+    let on_plane = [candidates(&instance).remove(0).layer];
+    let state = PartialRenderingState::default();
+    let clean = (0., 0., 0., 0.);
+
+    assert_eq!(render_frame(&instance, &state, &[]), (0., 0., 400., 300.));
+    assert_eq!(render_frame(&instance, &state, &on_plane), clean);
+
+    instance.set_property("layer-x", Value::Number(100.)).unwrap();
+    instance
+        .set_property("layer-color", Value::Brush(Color::from_rgb_u8(0, 255, 0).into()))
+        .unwrap();
+    assert_eq!(render_frame(&instance, &state, &on_plane), clean);
+    assert_eq!(render_frame(&instance, &state, &on_plane), clean);
+
+    // Back in the window, the layer repaints where it was and where it is.
+    assert_eq!(render_frame(&instance, &state, &[]), (10., 10., 140., 50.));
+    assert_eq!(render_frame(&instance, &state, &[]), clean);
 }

@@ -435,6 +435,10 @@ pub struct PartialRenderer<'a, T> {
     /// What each `BackdropBlur` item reads, including the parts outside of its clip,
     /// see [`Self::expand_to_backdrop_blurs`].
     backdrop_blurs: alloc::vec::Vec<LogicalRect>,
+    /// Items whose sub-trees render somewhere else than the window, such as on display planes.
+    /// Their changes don't dirty the window.
+    /// Force a screen refresh when this changes, since the window shows what's beneath them.
+    pub rendered_elsewhere: &'a [ItemRc],
 }
 
 impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
@@ -451,6 +455,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
             actual_renderer,
             window_adapter,
             backdrop_blurs: Default::default(),
+            rendered_elsewhere: &[],
         }
     }
 
@@ -514,6 +519,14 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                     idx
                 };
                 new_state.depth = state.depth + 1;
+
+                if self.rendered_elsewhere.contains(&item_rc) {
+                    // Count it as an item with a cache entry, so that the siblings after it
+                    // keep their ranks while it moves on and off a plane.
+                    let mut counters = sibling_counters.borrow_mut();
+                    counters[state.depth].1 = counters[state.depth].1.saturating_add(1);
+                    return ItemVisitorResult::SkipChildren;
+                }
 
                 let new_geom = CachedItemBoundingBoxAndTransform::new::<T>(
                     &item_rc,
