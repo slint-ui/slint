@@ -85,7 +85,7 @@ impl OpenGLContext {
                 )
                 .map_err(|fallback_error| {
                     format!(
-                        "{egl_error}; retrying with the native OpenGL API first: {fallback_error}"
+                        "{egl_error}; retrying with the native OpenGL API first also failed: {fallback_error}"
                     )
                     .into()
                 })
