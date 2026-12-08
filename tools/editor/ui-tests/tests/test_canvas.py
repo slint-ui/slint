@@ -1719,7 +1719,7 @@ def test_explicit_corner_radius_makes_every_handle_independent(
         window.dispatch_event(slint_testing.PointerReleaseEvent(end, button))
 
 
-def test_radius_drag_back_restores_the_adjacent_corner(
+def test_radius_drag_stops_at_room_left_by_the_adjacent_corner(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
@@ -1740,13 +1740,8 @@ def test_radius_drag_back_restores_the_adjacent_corner(
         button = slint_testing.PointerEventButton.Left
         window.dispatch_event(slint_testing.PointerPressEvent(start, button))
         window.dispatch_event(slint_testing.PointerMoveEvent(end))
-        wait_for_radius_tooltip(window, 100)
-        assert (
-            position_distance(
-                radius_handle_positions(window)["bottom-left"], positions["bottom-left"]
-            )
-            > 70
-        )
+        wait_for_radius_tooltip(window, 20)
+        assert_radius_handle_positions(window, positions, "top-left", 8, True)
         snapshot.assert_unchanged_now()
         window.dispatch_event(slint_testing.PointerMoveEvent(start))
         wait_for_radius_tooltip(window, 12)
