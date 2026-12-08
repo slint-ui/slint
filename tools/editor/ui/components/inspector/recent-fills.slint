@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { ButtonBase } from "../../../../headless/headless.slint";
 import { Properties, FillData } from "../../properties.slint";
 
 import { Style, Metrics, Colors, Typography, FillPickerStyle } from "../../style.slint";
@@ -32,27 +33,19 @@ export component InspectorRecentFills inherits Rectangle {
             content-width: swatches.preferred-width;
             swatches := HorizontalLayout {
                 spacing: Metrics.space-small;
-                for fill in root.fills: FocusScope {
+                for fill in root.fills: swatch := ButtonBase {
                     width: root.style.recent-swatch-size;
                     height: root.style.recent-swatch-size;
-                    key-pressed(event) => {
-                        if root.editable && (event.text == Key.Return || event.text == Key.Space) {
-                            root.chosen(fill); return accept;
-                        }
-                        return reject;
-                    }
-                    Rectangle {
+                    enabled: root.editable;
+                    text: @tr("Recent fill {}", Properties.fill-expression(fill));
+                    focus-on-click: true;
+                    clicked => { root.chosen(fill); }
+
+                    background << Rectangle {
                         border-radius: Metrics.radius-small;
                         border-width: Metrics.border-width;
-                        border-color: parent.has-focus ? Colors.accent : Style.inspector-layout.divider;
+                        border-color: swatch.has-focus ? Colors.accent : Style.inspector-layout.divider;
                         background: Properties.fill-brush(fill);
-                    }
-                    TouchArea {
-                        enabled: root.editable;
-                        accessible-role: button;
-                        accessible-label: @tr("Recent fill {}", Properties.fill-expression(fill));
-                        clicked => { parent.focus(); root.chosen(fill); }
-                        accessible-action-default => { if root.editable { root.chosen(fill); } }
                     }
                 }
             }

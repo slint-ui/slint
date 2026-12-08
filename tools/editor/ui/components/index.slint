@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { Icons } from "../icons/index.slint";
+import { ButtonBase } from "../../../headless/headless.slint";
 import { Style, PaintStyle, Metrics, Colors, Typography, Motion, FieldStyle, SidebarToggleStyle, PaletteRowStyle } from "../style.slint";
 import { EditorInput } from "editor-input.slint";
 import { ElementVisuals } from "element-presentation.slint";
@@ -220,34 +221,25 @@ export component PrimerTextInput inherits EditorInput {
     }
 }
 
-export component SidebarToggleButton inherits Rectangle {
+export component SidebarToggleButton inherits ButtonBase {
     in property <SidebarToggleStyle> style: Style.sidebar-toggle;
     in property <bool> active: false;
-    callback clicked;
-
     width: root.style.width;
     height: root.style.height;
-    border-radius: root.style.radius;
-    border-width: Metrics.border-width;
-    border-color: active ? root.style.selected.border : root.style.normal.border;
-    background: active ? root.style.selected.background : touch.has-hover ? root.style.hover.background : root.style.normal.background;
-    animate background, border-color { duration: Motion.fast; }
 
-    accessible-action-default => {
-        root.clicked();
+    background << Rectangle {
+        border-radius: root.style.radius;
+        border-width: root.focus-visible ? Metrics.focus-width : Metrics.border-width;
+        border-color: root.focus-visible ? Colors.focus : root.active ? root.style.selected.border : root.style.normal.border;
+        background: root.active ? root.style.selected.background : root.hovered ? root.style.hover.background : root.style.normal.background;
+        animate background, border-color { duration: Motion.fast; }
     }
 
-    Image {
+    content << Image {
         width: Metrics.icon-large;
         height: Metrics.icon-medium;
         source: Icons.sidebar-toggle;
         colorize: root.active ? root.style.selected.border : root.style.normal.foreground;
-    }
-
-    touch := TouchArea {
-        clicked => {
-            root.clicked();
-        }
     }
 }
 

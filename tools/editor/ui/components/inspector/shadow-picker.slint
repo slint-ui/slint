@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { Properties } from "../../properties.slint";
+import { ButtonBase } from "../../../../headless/headless.slint";
 
 import { Api } from "../../api.slint";
 import { Style, Colors, Metrics, Typography } from "../../style.slint";
@@ -29,21 +30,19 @@ export component InspectorShadowControl inherits Rectangle {
     HorizontalLayout {
         spacing: Metrics.space-small;
         cross-axis-alignment: center;
-        control := FocusScope {
+        control := ButtonBase {
             enabled: root.effect-enabled && Diagnostics.preview-editable;
             opacity: root.effect-enabled ? 1 : Metrics.disabled-opacity;
             horizontal-stretch: 1;
             height: Style.inspector-field.height;
-            key-pressed(event) => {
-                if event.text == Key.Return || event.text == Key.Space { root.activate(); return accept; }
-                return reject;
-            }
-            InputSurface {
-                width: parent.width;
-                height: parent.height;
+            text: root.title;
+            clicked => { root.activate(); }
+
+            content << InputSurface {
+                height: control.height;
                 enabled: control.enabled;
                 focused: control.has-focus;
-                hovered: touch.has-hover || (ShadowSession.open && ShadowSession.inner == root.inner);
+                hovered: control.hovered || (ShadowSession.open && ShadowSession.inner == root.inner);
                 HorizontalLayout {
                     padding-left: Style.inspector-field.padding-inline;
                     padding-right: Style.inspector-field.padding-inline;
@@ -66,15 +65,6 @@ export component InspectorShadowControl inherits Rectangle {
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                     }
-                }
-                touch := TouchArea {
-                    enabled: control.enabled;
-                    mouse-cursor: default;
-                    accessible-role: button;
-                    accessible-label: root.title;
-                    accessible-enabled: control.enabled;
-                    accessible-action-default => { root.activate(); }
-                    clicked => { root.activate(); }
                 }
             }
         }
