@@ -2324,6 +2324,23 @@ mod tests {
     }
 
     #[test]
+    fn corner_radius_drag_stops_at_room_left_by_an_oversized_adjacent_corner() {
+        use super::CanvasCorner::*;
+        let steps = drag_corner_radius(
+            TopLeft,
+            &[
+                ("border-top-left-radius", 10.),
+                ("border-top-right-radius", 300.),
+                ("border-bottom-right-radius", 0.),
+                ("border-bottom-left-radius", 0.),
+            ],
+            true,
+            &[100.],
+        );
+        assert_eq!(steps, [vec![(TopLeft, 60.)]]);
+    }
+
+    #[test]
     fn oversized_corner_radius_handles_stay_inside_the_frame() {
         let editor = radius_editor(&[
             ("border-top-left-radius", 10.),
