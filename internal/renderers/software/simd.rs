@@ -269,7 +269,26 @@ mod tests {
             .collect()
     }
 
-    /// Compares the trait's `blend_slice` and `blend_rgba_slice` with blending pixel by pixel.
+    /// Compares the trait's `blend_rgba_slice` and `blend_rgba_texels` with blending pixel by
+    /// pixel.
+    fn rgba_matches_per_pixel<P: TargetPixel + PartialEq + core::fmt::Debug, S: RgbaTexel>(
+        dst: &[P],
+        src: &[S],
+        alpha: u8,
+    ) {
+        let mut expected = dst.to_vec();
+        expected.iter_mut().zip(src).for_each(|(pix, p)| p.blend_into(pix, alpha));
+        let mut a = dst.to_vec();
+        TargetPixel::blend_rgba_slice(&mut a, src, alpha, InternalToken);
+        assert_eq!(a, expected, "alpha {alpha}");
+        let mut a = dst.to_vec();
+        let mut texels = src.iter().copied();
+        TargetPixel::blend_rgba_texels(&mut a, || texels.next().unwrap(), alpha, InternalToken);
+        assert_eq!(a, expected, "alpha {alpha}");
+    }
+
+    /// Compares the trait's `blend_slice`, `blend_rgba_slice` and `blend_rgba_texels` with
+    /// blending pixel by pixel.
     fn matches_per_pixel<P: TargetPixel + PartialEq + core::fmt::Debug>(pixel: impl Fn(u32) -> P) {
         let mut seed = 1;
         for len in [0, 1, 7, 8, 9, 15, 16, 17, 33, 50] {
@@ -302,10 +321,7 @@ mod tests {
                         .iter()
                         .map(|p| Rgba8Pixel { a: src_alpha.unwrap_or(p.a), ..*p })
                         .collect();
-                    let (mut a, mut b) = (dst.clone(), dst.clone());
-                    TargetPixel::blend_rgba_slice(&mut a, &src, alpha, InternalToken);
-                    b.iter_mut().zip(&src).for_each(|(pix, p)| p.blend_into(pix, alpha));
-                    assert_eq!(a, b);
+                    rgba_matches_per_pixel(&dst, &src, alpha);
                 }
             }
         }

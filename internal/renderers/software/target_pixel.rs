@@ -82,10 +82,43 @@ pub trait TargetPixel: Sized + Copy {
             p.blend_into(pix, alpha);
         }
     }
+
+    /// Blends the pixels of an RGBA texture that `texel` returns one after the other, at opacity
+    /// `alpha`.
+    #[doc(hidden)]
+    #[inline]
+    fn blend_rgba_texels<S: RgbaTexel>(
+        slice: &mut [Self],
+        mut texel: impl FnMut() -> S,
+        alpha: u8,
+        _: InternalToken,
+    ) {
+        for pix in slice {
+            texel().blend_into(pix, alpha);
+        }
+    }
 }
 
 /// The number of pixels [`blend_rgba_slice_in_bulk`] classifies at a time.
 pub(crate) const RGBA_CHUNK: usize = 128;
+
+/// [`TargetPixel::blend_rgba_texels`] for the pixel types that implement
+/// [`TargetPixel::blend_rgba_slice`] with [`blend_rgba_slice_in_bulk`]: the texels are gathered in
+/// chunks, and each chunk blended in one call.
+#[inline(always)]
+pub(crate) fn blend_rgba_texels_in_chunks<T: TargetPixel, S: RgbaTexel>(
+    slice: &mut [T],
+    mut texel: impl FnMut() -> S,
+    alpha: u8,
+) {
+    let mut src = [S::zeroed(); RGBA_CHUNK];
+    for pixels in slice.chunks_mut(RGBA_CHUNK) {
+        for p in &mut src[..pixels.len()] {
+            *p = texel();
+        }
+        T::blend_rgba_slice(pixels, &src[..pixels.len()], alpha, InternalToken);
+    }
+}
 
 /// [`TargetPixel::blend_rgba_slice`] for the pixel types that blend opaque pixels faster in bulk,
 /// with `blend_opaque`: chunks that are all transparent are skipped, and those that are all opaque
@@ -165,6 +198,15 @@ impl TargetPixel for Rgb8Pixel {
     fn blend_rgba_slice<S: RgbaTexel>(slice: &mut [Self], src: &[S], alpha: u8, _: InternalToken) {
         blend_rgba_slice_in_bulk(slice, src, alpha, crate::simd::blend_opaque)
     }
+
+    fn blend_rgba_texels<S: RgbaTexel>(
+        slice: &mut [Self],
+        texel: impl FnMut() -> S,
+        alpha: u8,
+        _: InternalToken,
+    ) {
+        blend_rgba_texels_in_chunks(slice, texel, alpha)
+    }
 }
 
 impl TargetPixel for PremultipliedRgbaColor {
@@ -233,6 +275,15 @@ impl TargetPixel for Rgb565Pixel {
 
     fn blend_rgba_slice<S: RgbaTexel>(slice: &mut [Self], src: &[S], alpha: u8, _: InternalToken) {
         blend_rgba_slice_in_bulk(slice, src, alpha, crate::simd::rgb565_blend_opaque)
+    }
+
+    fn blend_rgba_texels<S: RgbaTexel>(
+        slice: &mut [Self],
+        texel: impl FnMut() -> S,
+        alpha: u8,
+        _: InternalToken,
+    ) {
+        blend_rgba_texels_in_chunks(slice, texel, alpha)
     }
 }
 
@@ -387,6 +438,15 @@ impl TargetPixel for Argb8888Pixel {
     fn blend_rgba_slice<S: RgbaTexel>(slice: &mut [Self], src: &[S], alpha: u8, _: InternalToken) {
         blend_rgba_slice_in_bulk(slice, src, alpha, crate::simd::blend_opaque)
     }
+
+    fn blend_rgba_texels<S: RgbaTexel>(
+        slice: &mut [Self],
+        texel: impl FnMut() -> S,
+        alpha: u8,
+        _: InternalToken,
+    ) {
+        blend_rgba_texels_in_chunks(slice, texel, alpha)
+    }
 }
 
 /// A pixel of an RGBA texture, with straight or premultiplied alpha.
@@ -399,7 +459,8 @@ pub trait RgbaTexel: bytemuck::Pod {
 impl RgbaTexel for Rgba8Pixel {
     #[inline(always)]
     fn blend_into(&self, pix: &mut impl TargetPixel, alpha: u8) {
-        blend_rgba(pix, ((self.a as u16 * alpha as u16) / 255) as u8, *self);
+        let alpha = if alpha == 0xff { self.a } else { (self.a as u16 * alpha as u16 / 255) as u8 };
+        blend_rgba(pix, alpha, *self);
     }
 }
 
