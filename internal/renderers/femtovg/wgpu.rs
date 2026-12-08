@@ -8,6 +8,8 @@ use i_slint_core::platform::PlatformError;
 use i_slint_core::renderer::RendererSealed;
 use i_slint_core::{api::PhysicalSize as PhysicalWindowSize, graphics::RequestedGraphicsAPI};
 
+use i_slint_core::partial_renderer::{ChildrenChanges, DirtyRegion};
+use i_slint_core::planes::PlaneCandidate;
 use i_slint_core::renderer::DrawOutcome;
 
 use crate::{BeginRendering, FemtoVGRenderer, GraphicsBackend, WindowSurface};
@@ -665,6 +667,60 @@ impl FemtoVGWGPURenderer {
     }
 }
 
+/// Shows layers on display planes, for [`FemtoVGWGPURendererExt::render_to_texture_transformed`].
+#[doc(hidden)]
+pub trait FemtoVGWGPUPlanes {
+    /// Picks the `candidates` to show on planes, and returns their indices in ascending order.
+    /// Renders the layers whose planes need it with `painter`.
+    fn show(
+        &mut self,
+        candidates: &[PlaneCandidate],
+        painter: &mut FemtoVGWGPULayerPainter,
+    ) -> Result<Vec<usize>, PlatformError>;
+}
+
+/// Renders layers for [`FemtoVGWGPUPlanes::show`].
+#[doc(hidden)]
+pub struct FemtoVGWGPULayerPainter<'a> {
+    painter: &'a crate::LayerPainter<'a, WgpuTextureBackend>,
+}
+
+impl FemtoVGWGPULayerPainter<'_> {
+    /// The window's scale factor, which maps the candidates' logical rectangles to pixels.
+    pub fn scale_factor(&self) -> f32 {
+        self.painter.scale_factor()
+    }
+
+    /// What changed in the children of `candidate`'s layer since they last rendered.
+    /// Once asked, the changes count as rendered:
+    /// repaint them if the layer shows on a plane in this frame.
+    pub fn changes(&mut self, candidate: &PlaneCandidate) -> ChildrenChanges {
+        self.painter.changes(candidate)
+    }
+
+    /// Renders the children of `candidate`'s layer into `target`,
+    /// with the window's pixel at `origin` at its top-left corner.
+    /// With `region`, from [`ChildrenChanges::region_to_repaint`], it repaints only that,
+    /// and keeps the rest of `target`.
+    /// The rendering is submitted to the queue before this returns.
+    pub fn paint(
+        &mut self,
+        target: &wgpu::Texture,
+        candidate: &PlaneCandidate,
+        origin: i_slint_core::api::PhysicalPosition,
+        region: Option<&DirtyRegion>,
+    ) {
+        let size = target.size();
+        self.painter.paint(
+            target,
+            PhysicalWindowSize::new(size.width, size.height),
+            candidate,
+            origin,
+            region,
+        );
+    }
+}
+
 /// Rendering for Slint's own backends.
 /// `slint` doesn't re-export this trait, so it isn't part of the public API.
 #[doc(hidden)]
@@ -685,12 +741,17 @@ pub trait FemtoVGWGPURendererExt {
     /// since the last frame drawn, so that the caller can show that one again.
     /// Otherwise, it calls `ready_target` before it draws into `texture`.
     /// Returns whether the frame drew into `texture`.
+    ///
+    /// With `planes`, the layers that it shows on display planes
+    /// are left out of `texture`.
+    /// Layers show on planes only with partial rendering enabled.
     fn render_to_texture_transformed(
         &self,
         texture: &wgpu::Texture,
         back_buffer_age: u8,
         rotation_angle_degrees: f32,
         translation: (f32, f32),
+        planes: Option<&mut dyn FemtoVGWGPUPlanes>,
         ready_target: Option<&mut dyn FnMut() -> Result<(), PlatformError>>,
     ) -> Result<bool, PlatformError>;
 
@@ -710,9 +771,16 @@ impl FemtoVGWGPURendererExt for FemtoVGWGPURenderer {
         back_buffer_age: u8,
         rotation_angle_degrees: f32,
         translation: (f32, f32),
+        planes: Option<&mut dyn FemtoVGWGPUPlanes>,
         ready_target: Option<&mut dyn FnMut() -> Result<(), PlatformError>>,
     ) -> Result<bool, PlatformError> {
         let size = texture.size();
+        let mut assign_planes = planes.map(|planes| {
+            move |candidates: &[PlaneCandidate],
+                  painter: &crate::LayerPainter<'_, WgpuTextureBackend>| {
+                planes.show(candidates, &mut FemtoVGWGPULayerPainter { painter })
+            }
+        });
         self.render_to_texture_view_impl(
             &texture.create_view(&wgpu::TextureViewDescriptor::default()),
             size.width,
@@ -724,7 +792,14 @@ impl FemtoVGWGPURendererExt for FemtoVGWGPURenderer {
                     rotation_angle_degrees,
                     translation,
                     PhysicalWindowSize::new(size.width, size.height),
-                    crate::TargetFrame { back_buffer_age: Some(back_buffer_age), ready_target },
+                    crate::TargetFrame {
+                        back_buffer_age: Some(back_buffer_age),
+                        ready_target: ready_target
+                            .map(|ready| ready as &mut dyn FnMut() -> Result<(), PlatformError>),
+                        planes: assign_planes
+                            .as_mut()
+                            .map(|assign| assign as &mut crate::PlaneAssigner<_>),
+                    },
                 )
             },
         )

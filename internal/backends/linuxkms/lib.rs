@@ -81,7 +81,7 @@ mod renderer {
     pub mod femtovg_dmabuf;
     #[cfg(feature = "renderer-femtovg-wgpu")]
     pub mod femtovg_wgpu;
-    #[cfg(skia_wgpu_31)]
+    #[cfg(gbm_dmabuf)]
     mod planes;
     #[cfg(skia_wgpu_31)]
     pub mod skia_dmabuf;

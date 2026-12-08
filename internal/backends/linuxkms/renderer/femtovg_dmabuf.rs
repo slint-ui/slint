@@ -8,16 +8,17 @@
 
 // cSpell: ignore bufs dmabuf
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use i_slint_core::api::PhysicalSize as PhysicalWindowSize;
 use i_slint_core::graphics::RequestedGraphicsAPI;
 use i_slint_core::platform::PlatformError;
 use i_slint_core::renderer::DrawOutcome;
-use i_slint_renderer_femtovg::{FemtoVGWGPURenderer, FemtoVGWGPURendererExt};
+use i_slint_renderer_femtovg::{FemtoVGWGPUPlanes, FemtoVGWGPURenderer, FemtoVGWGPURendererExt};
 use wgpu_31 as wgpu;
 
 use super::dmabuf::{BUFFER_COUNT, init_wgpu};
+use super::planes::Planes;
 use crate::display::RenderingRotation;
 use crate::display::gbmdmabufdisplay::GbmDmabufDisplay;
 use crate::display::scanout_barriers::ScanoutBarriers;
@@ -27,8 +28,10 @@ pub struct FemtoVGDmabufRendererAdapter {
     /// Dropped first, see `SkiaDmabufRendererAdapter`.
     barriers: ScanoutBarriers,
     /// See `SkiaDmabufRendererAdapter`, like the other fields up to `shows_last_target`.
+    planes: RefCell<Planes<wgpu::Texture>>,
     held_frames: [Cell<Option<u64>>; BUFFER_COUNT],
     next_drawn_frame: Cell<u64>,
+    next_frame: Cell<u64>,
     shows_last_target: Cell<bool>,
     renderer: FemtoVGWGPURenderer,
     display: GbmDmabufDisplay,
@@ -57,8 +60,10 @@ impl FemtoVGDmabufRendererAdapter {
         eprintln!("Using FemtoVG wgpu renderer, presenting dma-bufs on a DRM plane");
 
         Ok(Box::new(Self {
+            planes: RefCell::new(Planes::new()),
             held_frames: Default::default(),
             next_drawn_frame: Cell::new(0),
+            next_frame: Cell::new(0),
             shows_last_target: Cell::new(false),
             renderer,
             display,
@@ -85,6 +90,8 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for FemtoVGDmabufRendere
         }
 
         let (index, texture) = self.display.back_buffer();
+        let frame = self.next_frame.get();
+        self.next_frame.set(frame + 1);
         let drawn_frame = self.next_drawn_frame.get();
         let held_frame = self.held_frames[index].get();
         let acquire = || {
@@ -93,19 +100,25 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for FemtoVGDmabufRendere
             self.barriers.acquire(index, texture, held_frame.is_some())
         };
         let shows_last_target = self.shows_last_target.replace(false);
+        let mut planes = self.planes.borrow_mut();
         let rendered = (if shows_last_target { Ok(()) } else { acquire() })
             .and_then(|()| {
                 let age =
                     held_frame.map_or(0, |held| u8::try_from(drawn_frame - held).unwrap_or(0));
+                let mut frame_planes = planes.begin_frame(&self.display, &self.device, frame);
+                // Planes can't rotate the layers they show.
+                let show_planes = rotation == RenderingRotation::NoRotation;
                 let mut acquire_when_drawn = acquire;
                 self.renderer.render_to_texture_transformed(
                     texture,
                     age,
                     rotation.degrees(),
                     rotation.translation_after_rotation(self.size),
+                    show_planes.then_some(&mut frame_planes as &mut dyn FemtoVGWGPUPlanes),
                     shows_last_target.then_some(&mut acquire_when_drawn as &mut dyn FnMut() -> _),
                 )
             })
+            .and_then(|drawn| planes.release().map(|()| drawn))
             .and_then(|drawn| {
                 if !drawn {
                     return Ok(None);
@@ -124,7 +137,9 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for FemtoVGDmabufRendere
                 if self.barriers.has_stopped() {
                     return Err(err);
                 }
-                if let Err(wait_err) = self.barriers.wait_after_failure() {
+                if let Err(wait_err) =
+                    self.barriers.wait_after_failure().and_then(|()| planes.wait_after_failure())
+                {
                     return Err(format!("{err}. {wait_err}").into());
                 }
                 if let Err(e) = self.display.flush(&self.device) {
@@ -137,11 +152,12 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for FemtoVGDmabufRendere
         // The release submits to the queue directly, so an empty submission
         // is the first one known to wgpu that completes after the frame.
         let submit = || self.queue.submit([]);
+        let overlays = std::mem::take(&mut planes.overlays);
         match drawn {
             Some(sync_file) => {
-                self.display.present_after(&self.device, submit, sync_file, Vec::new())
+                self.display.present_after(&self.device, submit, sync_file, overlays)
             }
-            None => self.display.present_again_after(&self.device, submit, Vec::new()),
+            None => self.display.present_again_after(&self.device, submit, overlays),
         }
         .map_err(|e| format!("Error presenting dma-buf: {e}"))?;
         self.shows_last_target.set(true);

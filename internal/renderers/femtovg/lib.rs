@@ -17,9 +17,12 @@ use i_slint_core::graphics::SharedPixelBuffer;
 use i_slint_core::graphics::{BorderRadius, Rgba8Pixel};
 use i_slint_core::graphics::{euclid, rendering_metrics_collector::RenderingMetricsCollector};
 use i_slint_core::item_rendering::ItemRenderer;
-use i_slint_core::item_tree::ItemTreeWeak;
-use i_slint_core::lengths::{LogicalRect, PhysicalPx, ScaleFactor};
-use i_slint_core::partial_renderer::{DirtyRegion, PartialRenderer, PartialRenderingState};
+use i_slint_core::item_tree::{ItemRc, ItemTreeWeak, ItemWeak};
+use i_slint_core::lengths::{LogicalPoint, LogicalRect, PhysicalPx, ScaleFactor};
+use i_slint_core::partial_renderer::{
+    ChildrenChanges, DirtyRegion, PartialRenderer, PartialRenderingState,
+};
+use i_slint_core::planes::PlaneCandidate;
 use i_slint_core::platform::PlatformError;
 use i_slint_core::renderer::{DrawOutcome, RendererSealed};
 use i_slint_core::textlayout::sharedparley;
@@ -42,7 +45,9 @@ pub mod opengl;
 #[cfg(feature = "wgpu-31")]
 pub mod wgpu;
 #[cfg(feature = "wgpu-31")]
-pub use wgpu::{FemtoVGWGPURenderer, FemtoVGWGPURendererExt};
+pub use wgpu::{
+    FemtoVGWGPULayerPainter, FemtoVGWGPUPlanes, FemtoVGWGPURenderer, FemtoVGWGPURendererExt,
+};
 
 pub trait WindowSurface<R: femtovg::Renderer> {
     fn render_output(&self) -> impl Into<R::RenderOutput>;
@@ -76,9 +81,17 @@ pub enum BeginRendering<S> {
     Skipped(DrawOutcome),
 }
 
+/// Shows layers on display planes for a frame.
+///
+/// Given the frame's [`PlaneCandidate`]s, it picks the ones to show,
+/// renders those that need it into their planes' buffers with the [`LayerPainter`],
+/// and returns the picked ones' indices.
+/// The frame leaves them out.
+pub(crate) type PlaneAssigner<'a, B> =
+    dyn FnMut(&[PlaneCandidate], &LayerPainter<'_, B>) -> Result<Vec<usize>, PlatformError> + 'a;
+
 /// What a frame that renders into one of a backend's targets does besides drawing.
-#[derive(Default)]
-pub(crate) struct TargetFrame<'a> {
+pub(crate) struct TargetFrame<'a, B: GraphicsBackend> {
     /// How many frames ago the target's contents were drawn, or 0 when that's unknown.
     /// With one, the frame repaints only what changed, if partial rendering is enabled.
     pub back_buffer_age: Option<u8>,
@@ -86,6 +99,103 @@ pub(crate) struct TargetFrame<'a> {
     /// drawn, and doesn't count for the age of buffers.
     /// Otherwise, it calls this one before it draws.
     pub ready_target: Option<&'a mut dyn FnMut() -> Result<(), PlatformError>>,
+    /// Picks the layers that display planes show, for frames that repaint only what changed.
+    pub planes: Option<&'a mut PlaneAssigner<'a, B>>,
+}
+
+impl<B: GraphicsBackend> Default for TargetFrame<'_, B> {
+    fn default() -> Self {
+        Self { back_buffer_age: None, ready_target: None, planes: None }
+    }
+}
+
+/// Renders layers for [`PlaneAssigner`].
+#[cfg_attr(not(feature = "wgpu-31"), allow(dead_code))]
+pub(crate) struct LayerPainter<'a, B: GraphicsBackend> {
+    renderer: &'a FemtoVGRenderer<B>,
+    canvas: &'a CanvasRc<B::Renderer>,
+    window: &'a i_slint_core::api::Window,
+    partial_rendering_state: &'a PartialRenderingState,
+    /// The layers that [`Self::changes`] walked, with what changed in them.
+    walked: RefCell<Vec<(ItemRc, DirtyRegion)>>,
+}
+
+#[cfg_attr(not(feature = "wgpu-31"), allow(dead_code))]
+impl<B: GraphicsBackend> LayerPainter<'_, B> {
+    pub(crate) fn scale_factor(&self) -> f32 {
+        self.window.scale_factor()
+    }
+
+    /// What changed in the children of `candidate`'s layer since they last rendered.
+    pub(crate) fn changes(&self, candidate: &PlaneCandidate) -> ChildrenChanges {
+        let changes = self
+            .partial_rendering_state
+            .children_changes::<itemrenderer::GLItemRenderer<'_, B::Renderer>>(
+                &WindowInner::from_pub(self.window).window_adapter(),
+                &candidate.layer,
+                candidate.origin,
+                candidate.rect,
+            );
+        let changed = changes.changed().translate(candidate.origin.to_vector());
+        self.walked.borrow_mut().push((candidate.layer.clone(), changed));
+        changes
+    }
+
+    /// Renders the children of `candidate`'s layer into `output` of `size` pixels,
+    /// with the window's pixel at `origin` at its top-left corner.
+    /// With `region`, in the children's coordinates, it repaints only that.
+    pub(crate) fn paint(
+        &self,
+        output: impl Into<<B::Renderer as femtovg::Renderer>::RenderOutput>,
+        size: i_slint_core::api::PhysicalSize,
+        candidate: &PlaneCandidate,
+        origin: i_slint_core::api::PhysicalPosition,
+        region: Option<&DirtyRegion>,
+    ) {
+        let renderer = self.renderer;
+        let scale_factor = ScaleFactor::new(self.scale_factor());
+        let origin = origin.to_logical(scale_factor.get());
+        let offset = candidate.origin - LogicalPoint::new(origin.x, origin.y);
+        let pixels = match region {
+            Some(region) => (region.bounding_rect().translate(offset) * scale_factor).round_out(),
+            None => {
+                PhysicalRect::from_size(PhysicalSize::new(size.width as f32, size.height as f32))
+            }
+        };
+        {
+            let mut canvas = self.canvas.borrow_mut();
+            canvas.set_size(size.width, size.height, scale_factor.get().ceil());
+            canvas.reset();
+            let (x, y, width, height) = device_rect(&canvas.transform(), pixels, size);
+            canvas.clear_rect(x, y, width, height, femtovg::Color::rgba(0, 0, 0, 0));
+        }
+        let item_renderer = itemrenderer::GLItemRenderer::new(
+            self.canvas,
+            &renderer.graphics_cache,
+            &renderer.layer_cache,
+            &renderer.texture_cache,
+            &renderer.box_shadow_cache,
+            &renderer.text_layout_cache,
+            self.window,
+            size.width,
+            size.height,
+            femtovg::RenderTarget::Screen,
+        );
+        let mut partial_renderer =
+            self.partial_rendering_state.create_partial_renderer(item_renderer);
+        partial_renderer.dirty_region = (pixels / scale_factor).into();
+        partial_renderer.actual_renderer.clip_to_pixels(pixels);
+        partial_renderer.translate(offset);
+        i_slint_core::item_rendering::render_item_children(
+            &mut partial_renderer,
+            candidate.layer.item_tree(),
+            candidate.layer.index() as isize,
+            &WindowInner::from_pub(self.window).window_adapter(),
+        );
+        let commands = self.canvas.borrow_mut().flush_to_output(output);
+        renderer.graphics_backend.submit_commands(commands);
+        drop(partial_renderer);
+    }
 }
 
 /// The item renderer of a frame, which repaints everything or only what changed.
@@ -197,6 +307,8 @@ pub struct FemtoVGRenderer<B: GraphicsBackend> {
     /// The dirty regions of the last frames, most recent first.
     /// A buffer of age n misses the first n - 1, so ages above 4 get a full repaint.
     dirty_region_history: RefCell<[DirtyRegion; 3]>,
+    /// The layers that display planes showed in the last frame.
+    layers_on_planes: RefCell<Vec<ItemWeak>>,
     // Last field, so that it's dropped last and for example the OpenGL context exists and is current when destroying the FemtoVG canvas
     graphics_backend: B,
 }
@@ -217,6 +329,7 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
             rendering_first_time: Cell::new(true),
             partial_rendering_state: None,
             dirty_region_history: Default::default(),
+            layers_on_planes: Default::default(),
             graphics_backend,
         }
     }
@@ -241,7 +354,7 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
         rotation_angle_degrees: f32,
         translation: (f32, f32),
         surface_size: i_slint_core::api::PhysicalSize,
-        target_frame: TargetFrame<'_>,
+        target_frame: TargetFrame<'_, B>,
     ) -> Result<(DrawOutcome, bool), i_slint_core::platform::PlatformError> {
         let surface = match self.graphics_backend.begin_surface_rendering()? {
             BeginRendering::Acquired(s) => s,
@@ -271,7 +384,7 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
 
         let window_inner = WindowInner::from_pub(window);
         let scale = window_inner.scale_factor().ceil();
-        let TargetFrame { back_buffer_age, mut ready_target } = target_frame;
+        let TargetFrame { back_buffer_age, mut ready_target, planes } = target_frame;
 
         let drawn = window_inner
             .draw_contents(|components, post_render| -> Result<bool, PlatformError> {
@@ -280,6 +393,46 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
 
                 let window_background_brush =
                     window_inner.window_item().map(|w| w.as_pin_ref().background());
+
+                self.graphics_cache.clear_cache_if_scale_factor_changed(window);
+                self.layer_cache.clear_cache_if_scale_factor_changed(window);
+                self.box_shadow_cache.clear_cache_if_scale_factor_changed(window);
+
+                let partial_rendering_state =
+                    back_buffer_age.and_then(|_| self.partial_rendering_state());
+                let layers_on_planes: Vec<ItemRc> = match (planes, partial_rendering_state) {
+                    (Some(planes), Some(partial_rendering_state)) => {
+                        let candidates =
+                            i_slint_core::planes::plane_candidates(window_inner, components);
+                        let painter = LayerPainter {
+                            renderer: self,
+                            canvas: &canvas,
+                            window,
+                            partial_rendering_state,
+                            walked: Default::default(),
+                        };
+                        let shown: Vec<_> = planes(&candidates, &painter)?
+                            .into_iter()
+                            .map(|index| candidates[index].layer.clone())
+                            .collect();
+                        // The window renders what no plane shows, so it repaints what changed there.
+                        for (layer, changed) in painter.walked.take() {
+                            if !shown.contains(&layer) {
+                                partial_rendering_state.mark_dirty_region(changed);
+                            }
+                        }
+                        shown
+                    }
+                    _ => Vec::new(),
+                };
+                if let Some(partial_rendering_state) = partial_rendering_state {
+                    let shown: Vec<_> = layers_on_planes.iter().map(ItemRc::downgrade).collect();
+                    if *self.layers_on_planes.borrow() != shown {
+                        // What the window's buffers show beneath the layers changed.
+                        partial_rendering_state.force_screen_refresh();
+                        *self.layers_on_planes.borrow_mut() = shown;
+                    }
+                }
 
                 {
                     let mut femtovg_canvas = canvas.borrow_mut();
@@ -293,11 +446,7 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
                     femtovg_canvas.translate(translation.0, translation.1);
                 }
 
-                self.graphics_cache.clear_cache_if_scale_factor_changed(window);
-                self.layer_cache.clear_cache_if_scale_factor_changed(window);
-                self.box_shadow_cache.clear_cache_if_scale_factor_changed(window);
-
-                let item_renderer = self::itemrenderer::GLItemRenderer::new(
+                let mut item_renderer = self::itemrenderer::GLItemRenderer::new(
                     &canvas,
                     &self.graphics_cache,
                     &self.layer_cache,
@@ -309,16 +458,16 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
                     window_size.height,
                     render_target,
                 );
+                item_renderer.layers_on_planes = &layers_on_planes;
 
                 let logical_window_size = i_slint_core::lengths::logical_size_from_api(
                     window.size().to_logical(window_inner.scale_factor()),
                 );
-                let partial_rendering_state =
-                    back_buffer_age.and_then(|_| self.partial_rendering_state());
                 let mut renderer = match partial_rendering_state {
                     Some(partial_rendering_state) => {
                         let mut partial_renderer =
                             partial_rendering_state.create_partial_renderer(item_renderer);
+                        partial_renderer.rendered_elsewhere = &layers_on_planes;
                         let mut dirty_region_history = self.dirty_region_history.borrow_mut();
                         let back_buffer_age = back_buffer_age.unwrap_or(0) as usize;
                         let buffer_dirty_region = if back_buffer_age > 0
@@ -638,6 +787,7 @@ impl<B: GraphicsBackend> FemtoVGRendererExt for FemtoVGRenderer<B> {
             rendering_first_time: Cell::new(true),
             partial_rendering_state: None,
             dirty_region_history: Default::default(),
+            layers_on_planes: Default::default(),
             graphics_backend: B::new_suspended(),
         }
     }

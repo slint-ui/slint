@@ -101,6 +101,8 @@ pub struct GLItemRenderer<'a, R: femtovg::Renderer + TextureImporter> {
     /// track the state manually since femtovg don't have accessor for its state
     state: Vec<State>,
     metrics: RenderingMetrics,
+    /// The layers that display planes show, which the window leaves out.
+    pub layers_on_planes: &'a [ItemRc],
 }
 
 fn append_rect_with_radius_to_path(
@@ -708,6 +710,10 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
         self_rc: &ItemRc,
         _size: LogicalSize,
     ) -> RenderingResult {
+        if self.layers_on_planes.contains(self_rc) {
+            self.layer_cache.release(self_rc);
+            return RenderingResult::ContinueRenderingWithoutChildren;
+        }
         // A cached layer would hide the backdrop from the blur, see `draw_wrapped_backdrop_blur`.
         if layer_item.cache_rendering_hint() && !layer_item.wraps_backdrop_blur() {
             self.render_and_blend_layer(1.0, self_rc)
@@ -1307,6 +1313,7 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
                 current_render_target: render_target,
             }],
             metrics: RenderingMetrics { layers_created: Some(0), ..Default::default() },
+            layers_on_planes: &[],
         }
     }
 

@@ -87,19 +87,16 @@ impl ScanoutBuffers {
         self.buffers.len()
     }
 
-    #[cfg(skia_wgpu_31)]
     pub fn textures(&self) -> impl Iterator<Item = &wgpu::Texture> {
         self.buffers.iter().map(|buffer| &buffer.texture)
     }
 
     /// An empty ring, to grow with [`Self::append`].
-    #[cfg(skia_wgpu_31)]
     pub fn empty() -> Self {
         Self { buffers: Vec::new(), next: Cell::new(0) }
     }
 
     /// Adds the buffers of `other` at the end of the ring.
-    #[cfg(skia_wgpu_31)]
     pub fn append(&mut self, other: Self) {
         self.buffers.extend(other.buffers);
     }
@@ -376,7 +373,6 @@ struct PendingFrame {
 
 impl GbmDmabufDisplay {
     /// The framebuffer of the back buffer, which the next frame is drawn into.
-    #[cfg(skia_wgpu_31)]
     pub fn back_framebuffer(&self) -> drm::control::framebuffer::Handle {
         self.buffers.framebuffer(self.buffers.back_buffer().0)
     }

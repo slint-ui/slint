@@ -9,6 +9,8 @@ use i_slint_core::lengths::LogicalVector;
 use i_slint_core::partial_renderer::{ChildrenChanges, DirtyRegion};
 use i_slint_core::planes::{PlaneCandidate, remove_covered};
 use i_slint_core::platform::PlatformError;
+#[cfg(feature = "renderer-femtovg-wgpu")]
+use i_slint_renderer_femtovg::{FemtoVGWGPULayerPainter, FemtoVGWGPUPlanes};
 #[cfg(skia_wgpu_31)]
 use i_slint_renderer_skia::{SkiaWGPU31LayerPainter, SkiaWGPU31Planes, SkiaWGPU31RenderTarget};
 use wgpu_31 as wgpu;
@@ -64,6 +66,34 @@ impl LayerPainter for SkiaWGPU31LayerPainter<'_> {
         region: Option<&DirtyRegion>,
     ) -> Result<(), PlatformError> {
         self.paint(target, candidate, origin, region)
+    }
+}
+
+#[cfg(feature = "renderer-femtovg-wgpu")]
+impl LayerPainter for FemtoVGWGPULayerPainter<'_> {
+    type Target = wgpu::Texture;
+
+    fn render_target(&mut self, texture: &wgpu::Texture) -> Result<Self::Target, PlatformError> {
+        Ok(texture.clone())
+    }
+
+    fn scale_factor(&self) -> f32 {
+        self.scale_factor()
+    }
+
+    fn changes(&mut self, candidate: &PlaneCandidate) -> ChildrenChanges {
+        self.changes(candidate)
+    }
+
+    fn paint(
+        &mut self,
+        target: &Self::Target,
+        candidate: &PlaneCandidate,
+        origin: i_slint_core::api::PhysicalPosition,
+        region: Option<&DirtyRegion>,
+    ) -> Result<(), PlatformError> {
+        self.paint(target, candidate, origin, region);
+        Ok(())
     }
 }
 
@@ -424,6 +454,17 @@ impl SkiaWGPU31Planes for FramePlanes<'_, SkiaWGPU31RenderTarget> {
         &mut self,
         candidates: &[PlaneCandidate],
         painter: &mut SkiaWGPU31LayerPainter,
+    ) -> Result<Vec<usize>, PlatformError> {
+        FramePlanes::show(self, candidates, painter)
+    }
+}
+
+#[cfg(feature = "renderer-femtovg-wgpu")]
+impl FemtoVGWGPUPlanes for FramePlanes<'_, wgpu::Texture> {
+    fn show(
+        &mut self,
+        candidates: &[PlaneCandidate],
+        painter: &mut FemtoVGWGPULayerPainter,
     ) -> Result<Vec<usize>, PlatformError> {
         FramePlanes::show(self, candidates, painter)
     }
