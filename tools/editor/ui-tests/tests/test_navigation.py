@@ -289,6 +289,50 @@ def test_file_tree_highlights_only_new_slint_file(
         assert not file_row(window, source).accessible_item_selected
 
 
+def test_file_tree_follows_unused_image_rename_and_delete(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source = fixture_project / "Main.slint"
+    image = fixture_project / "Unused.svg"
+    target = fixture_project / "Renamed.svg"
+    image.write_bytes((fixture_project / "assets" / "checker.svg").read_bytes())
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, source.read_bytes())
+        window = first_window(editor)
+        file_row(window, image).invoke_accessible_default_action()
+        file_row(window, image).single_click(slint_testing.PointerEventButton.Right)
+        element(window, "Rename").single_click(slint_testing.PointerEventButton.Left)
+        element(
+            window, "Rename Unused.svg", role=slint_testing.AccessibleRole.TextInput
+        )
+        press_key(window, keys.Backspace)
+        press_keys(window, "Renamed")
+        press_key(window, keys.Return)
+
+        expect.poll(
+            lambda: target.is_file() and not image.exists(), message="image renamed"
+        ).to_equal(True)
+        expect(file_row(window, target)).to_be_selected()
+        image_editor = element(
+            window, "Image asset editor", role=slint_testing.AccessibleRole.Main
+        )
+        expect.poll(
+            lambda: image_editor.accessible_description, message="renamed image is open"
+        ).to_equal("Renamed.svg")
+        file_row(window, target).single_click(slint_testing.PointerEventButton.Right)
+        element(window, "Delete…").single_click(slint_testing.PointerEventButton.Left)
+        element(
+            window, "Delete", role=slint_testing.AccessibleRole.Button
+        ).invoke_accessible_default_action()
+
+        expect(
+            query(window, str(target), role=slint_testing.AccessibleRole.ListItem)
+        ).to_be_hidden()
+        assert not target.exists()
+
+
 def test_file_tree_switches_image_and_component_surfaces(
     editor_binary: Path,
     editor_environment: dict[str, str],

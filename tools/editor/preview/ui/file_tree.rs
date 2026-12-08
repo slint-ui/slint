@@ -91,16 +91,27 @@ pub fn setup(
     let controller_for_rename = controller.clone();
     api.on_file_tree_rename(move |path, name| {
         let path = Path::new(path.as_str());
-        let controller = controller_for_rename.borrow();
-        let Some(tree) = controller.as_ref() else { return tr::tr!("No project available").into() };
+        let mut controller = controller_for_rename.borrow_mut();
+        let Some(tree) = controller.as_mut() else { return tr::tr!("No project available").into() };
         tree.rename_target(path, name.as_str())
             .and_then(|target| {
-                super::super::send_file_edit(lsp_types::ResourceOp::Rename(lsp_types::RenameFile {
-                    old_uri: Url::from_file_path(path).unwrap(),
-                    new_uri: Url::from_file_path(target).unwrap(),
+                let follow_image =
+                    tree.selected_path.as_deref() == Some(path) && is_image_file(path);
+                let destination_available = follow_image && !target.exists();
+                let local_uri = |path: &Path| {
+                    Url::from_file_path(path).map_err(|_| tr::tr!("Expected a local file"))
+                };
+                let rename = lsp_types::RenameFile {
+                    old_uri: local_uri(path)?,
+                    new_uri: local_uri(&target)?,
                     options: None,
                     annotation_id: None,
-                }))
+                };
+                super::super::send_file_edit(lsp_types::ResourceOp::Rename(rename))?;
+                if follow_image {
+                    tree.pending_image_rename = destination_available.then_some(target);
+                }
+                Ok(())
             })
             .err()
             .unwrap_or_default()
@@ -244,6 +255,7 @@ pub(in crate::preview) struct FileTreeController {
     root: PathBuf,
     expanded: HashSet<PathBuf>,
     selected_path: Option<PathBuf>,
+    pending_image_rename: Option<PathBuf>,
     active_folder_path: PathBuf,
 }
 
@@ -262,7 +274,7 @@ impl FileTreeController {
             .unwrap_or(&root)
             .to_path_buf();
 
-        Self { root, expanded, selected_path, active_folder_path }
+        Self { root, expanded, selected_path, pending_image_rename: None, active_folder_path }
     }
 
     fn open_from_file_tree(&mut self, path: &Path, api: &Api<'_>, project: &Project<'_>) {
@@ -296,6 +308,7 @@ impl FileTreeController {
     }
 
     fn select(&mut self, path: &Path) {
+        self.pending_image_rename = None;
         self.selected_path = Some(path.to_path_buf());
         self.active_folder_path = active_folder_for_path(path).unwrap_or(&self.root).to_path_buf();
     }
@@ -405,8 +418,13 @@ pub(in crate::preview) fn refresh_parent(url: &Url) {
             return;
         }
         if tree.selected_path.as_deref() == Some(&path) && !path.is_file() {
-            tree.selected_path = None;
             let api = editor.global::<Api>();
+            if let Some(target) = tree.pending_image_rename.take().filter(|target| target.is_file())
+            {
+                tree.open_from_file_tree(&target, &api, &editor.global::<Project>());
+                return;
+            }
+            tree.selected_path = None;
             api.set_selected_image_asset(Default::default());
             api.set_editor_surface_mode(EditorSurfaceMode::Component);
         }
