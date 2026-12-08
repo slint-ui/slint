@@ -5,8 +5,9 @@
 //!
 //! Vulkan never sees the display here.
 //! GBM allocates a ring of scanout buffers, and wgpu imports each as a texture via dma-buf.
-//! The frame reaches the screen through the DRM page flip the OpenGL and software paths use,
-//! or, where the display can wait for the GPU, an atomic commit with an in-fence.
+//! The frame reaches the screen with an atomic commit, as on the DRM dumb buffer and GBM paths,
+//! with an in-fence where the display can wait for the GPU.
+//! Drivers without atomic modesetting get a page flip instead.
 //!
 //! See the presentation paths in `docs/development/window-backend-integration.md`
 //! for how this fits the rest of the linuxkms backend.
