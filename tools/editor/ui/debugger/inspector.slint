@@ -26,6 +26,8 @@ component ElementRow inherits Rectangle {
     out property <bool> has-hover: touch.has-hover;
     callback clicked();
 
+    property <string> truncated-text: @tr("Only some children shown, not updated");
+
     height: Style.tree.row.height;
     border-radius: Style.tree.row.radius;
     background: root.element.selected ? Style.tree.row.selected-background
@@ -36,7 +38,7 @@ component ElementRow inherits Rectangle {
     accessible-item-selected: root.element.selected;
     accessible-expandable: root.element.expansion != DebuggerElementExpansion.leaf;
     accessible-expanded: root.element.expansion == DebuggerElementExpansion.expanded;
-    accessible-description: root.element.truncated ? @tr("Only some children shown, not updated") : "";
+    accessible-description: root.element.truncated ? root.truncated-text : "";
 
     touch := TouchArea {
         clicked => { root.clicked(); }
@@ -76,11 +78,13 @@ component ElementRow inherits Rectangle {
         }
 
         if root.element.truncated: Text {
-            text: @tr("Only some children shown, not updated");
+            text: root.truncated-text;
             color: Style.tree.row.muted;
             font-size: Style.tree.row.font-size;
             font-italic: true;
             vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
         }
     }
 }
