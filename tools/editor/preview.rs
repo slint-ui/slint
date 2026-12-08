@@ -1847,18 +1847,24 @@ fn persist_selected_element_border_radius() {
         "border-bottom-left-radius",
         "border-bottom-right-radius",
     ];
+    let source_properties = properties::get_properties(&element_node, properties::LayoutKind::None);
+    let source_expression = |name: &str| {
+        source_properties.iter().find(|property| property.name == name).and_then(|property| {
+            property
+                .defined_at
+                .as_ref()
+                .map(|definition| definition.code_block_or_expression.to_string().trim().to_owned())
+        })
+    };
     let geometry_changes = PREVIEW_STATE.with_borrow(|preview_state| {
         let overrides = &preview_state.debug_hook_overrides;
 
         properties
             .into_iter()
             .filter_map(|property| {
-                overrides.finite_number(&location.property(property)).map(|value| {
-                    i_slint_editor_preview::editing::PropertyChange::new(
-                        property,
-                        format!("{}px", value),
-                    )
-                })
+                let value = format!("{}px", overrides.finite_number(&location.property(property))?);
+                (source_expression(property).as_deref() != Some(value.as_str()))
+                    .then(|| i_slint_editor_preview::editing::PropertyChange::new(property, value))
             })
             .collect::<Vec<_>>()
     });
@@ -1991,6 +1997,16 @@ fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit:
         })
     });
     let Ok(result) = result else { return false };
+    let unchanged = PREVIEW_STATE.with_borrow(|state| {
+        result.iter().all(|edited| {
+            workspace_edit_source_file(&document_cache, &state.source_code, &edited.url)
+                .is_some_and(|source_file| source_file.source() == Some(edited.contents.as_str()))
+        })
+    });
+    if unchanged {
+        tracing::debug!(%label, "Preview: dropping an edit that changes nothing");
+        return false;
+    }
     let file_hashes = undo_redo::compute_file_hashes(&result);
 
     if test_edit {
@@ -4795,6 +4811,66 @@ export component Main {
             PREVIEW_STATE.with_borrow(|state| assert!(state.inspector_edit.is_none()));
             assert!(!file_edit_pending());
             assert!(messages.as_ref().borrow().is_empty());
+        }
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
+    fn border_radius_persist_sends_only_changed_corners() {
+        let editor = availability_test_editor();
+        let source = ROTATED_SOURCE.replace(
+            "height: 60px;",
+            "height: 60px; border-top-right-radius: 12px; border-bottom-left-radius: 4px;",
+        );
+        for changed in [false, true] {
+            inspector_test_target(&editor, &source);
+            let messages = inspector_test_messages();
+            override_selected_element_border_radius(ui::CanvasCorner::TopRight, 12., true);
+            if changed {
+                override_selected_element_border_radius(ui::CanvasCorner::BottomLeft, 8., true);
+            }
+            persist_selected_element_border_radius();
+            assert_eq!(file_edit_pending(), changed);
+            if changed {
+                let edit = inspector_test_workspace_edit(&messages.as_ref().borrow());
+                let result = apply_inspector_test_edit(&edit);
+                assert_eq!(
+                    result[0].contents,
+                    source.replace(
+                        "border-bottom-left-radius: 4px;",
+                        "border-bottom-left-radius: 8px;"
+                    )
+                );
+            } else {
+                assert!(messages.as_ref().borrow().is_empty());
+            }
+        }
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
+    fn workspace_edits_that_change_nothing_are_not_sent() {
+        let editor = availability_test_editor();
+        for test_edit in [false, true] {
+            inspector_test_target(&editor, ROTATED_SOURCE);
+            undo_redo::setup(&editor.global::<ui::Api>());
+            let messages = inspector_test_messages();
+            let url = PREVIEW_STATE.with_borrow(|state| state.current_component().unwrap().url);
+            let version = document_cache().unwrap().document_version(&url);
+            let edit = i_slint_editor_preview::editing::create_workspace_edit(
+                url,
+                version,
+                vec![lsp_types::TextEdit::new(lsp_types::Range::default(), String::new())],
+            );
+            assert!(!send_workspace_edit("No-op".into(), edit, test_edit));
+            assert!(!file_edit_pending());
+            assert!(!editor.global::<ui::Api>().get_undo_enabled());
+            assert!(messages.as_ref().borrow().is_empty());
+            assert!(inspector::preview_property(
+                "transform-rotation".into(),
+                inspector_number(60., "deg"),
+            ));
+            inspector::cancel();
         }
         reset_preview_state(Default::default());
     }
