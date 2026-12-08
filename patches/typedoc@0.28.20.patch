@@ -15,7 +15,7 @@ index 96a483d44c9ca066a5128dc40abcffdb8a3aee4b..2e6a2c12c516b433816216d391eb67d0
 -        /* partial */
 -        true
 -      ));
-+      return mini.match(childPath.join("/"), true);
++      return mini.match(childPath.join("/"), true) !== mini.negate;
      },
      matchDirectories: options.includeDirectories,
      followSymlinks: options.followSymlinks
