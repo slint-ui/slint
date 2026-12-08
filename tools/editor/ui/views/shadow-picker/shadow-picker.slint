@@ -5,14 +5,11 @@ import { Properties } from "../../properties.slint";
 
 import { Api } from "../../api.slint";
 import { Style, Colors, Metrics, Typography } from "../../style.slint";
-import { ColorIndicator } from "../color-picker/components/color-indicator.slint";
+import { ColorIndicator, InspectorPickerPanel, InspectorColorField } from "../color-picker/index.slint";
 import { ShadowSession, ShadowGesture } from "shadow-session.slint";
-import { InspectorPickerPanel } from "../color-picker/components/picker-panel.slint";
-import { InspectorColorField } from "../color-picker/components/color-field.slint";
 import { Diagnostics } from "../../diagnostics.slint";
-import { InspectorEffectSlider } from "../../components/inspector/effect-slider.slint";
-import { InputSurface } from "../../components/input-surface.slint";
-import { Switch } from "../../components/index.slint";
+import { InspectorEffectSlider } from "../../components/inspector/index.slint";
+import { InputSurface, Switch } from "../../components/index.slint";
 
 export component InspectorShadowControl inherits Rectangle {
     in property <bool> inner;

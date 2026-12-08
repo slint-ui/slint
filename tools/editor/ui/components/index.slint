@@ -1,14 +1,22 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+export { Button } from "button.slint";
+export { CanvasValueTooltip } from "canvas-value-tooltip.slint";
+export { Dial } from "dial.slint";
+export { EditorGrid } from "editor-grid.slint";
+export { EditorInput } from "editor-input.slint";
+export { EditorScrollIndicators, EditorScrollView } from "editor-scroll-view.slint";
+export { ErrorNotice } from "error-notice.slint";
+export { FloatingSurface } from "floating-surface.slint";
+export { InputSurface } from "input-surface.slint";
+export { SegmentedControl } from "segmented-control.slint";
+export { Switch } from "switch.slint";
+export { ShellTitleBar } from "title-bar.slint";
+
 import { Icons } from "../icons/index.slint";
 import { Style, Metrics, Colors, Typography, Motion, SidebarToggleStyle } from "../style.slint";
 import { EditorInput } from "editor-input.slint";
-
-export { Button } from "button.slint";
-export { Dial } from "dial.slint";
-export { Switch } from "switch.slint";
-export { SegmentedControl } from "segmented-control.slint";
 
 export component EdgeDivider inherits Rectangle {
     width: Metrics.border-width;

@@ -2,15 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { Style, Colors, Metrics, TreeStyle } from "../../../style.slint";
-import { EditorInput } from "../../../components/editor-input.slint";
-import { ErrorNotice } from "../../../components/error-notice.slint";
+import { EditorInput, ErrorNotice, EditorScrollIndicators } from "../../../components/index.slint";
 import { FileTreeIcons, Icons, DiagnosticBadge } from "../../../icons/index.slint";
 
 import { Api, FileTreeNode, FileTreeNodeKind } from "../../../api.slint";
 import { Project } from "../../../project.slint";
 import { Diagnostics, FileDiagnosticSummary } from "../../../diagnostics.slint";
 import { ListView } from "std-widgets.slint";
-import { EditorScrollIndicators } from "../../../components/editor-scroll-view.slint";
 
 component FileTreeRow inherits Rectangle {
     in property <TreeStyle> style: Style.tree;

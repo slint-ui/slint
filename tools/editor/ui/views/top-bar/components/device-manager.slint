@@ -3,9 +3,8 @@
 
 import { Icons } from "../../../icons/index.slint";
 import { Style, Theme, Metrics, Typography } from "../../../style.slint";
-import { EditorInput } from "../../../components/editor-input.slint";
+import { EditorInput, Button, EditorScrollView, ErrorNotice } from "../../../components/index.slint";
 import { DeviceAction } from "device-action.slint";
-import { Button } from "../../../components/index.slint";
 import {
     Springboard,
     ConnectionState,
@@ -14,8 +13,6 @@ import {
 } from "@springboard";
 import { Preview } from "../../../preview.slint";
 import { ViewerStyle, Chevron, ViewerIcon } from "viewer-style.slint";
-import { EditorScrollView } from "../../../components/editor-scroll-view.slint";
-import { ErrorNotice } from "../../../components/error-notice.slint";
 
 enum DeviceManagerPage {
     SavedDevices,

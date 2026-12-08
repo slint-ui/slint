@@ -6,9 +6,8 @@ import { Properties, ColorFieldEdit, ColorValueData } from "../../../properties.
 import { Style, Metrics, ColorFieldStyle } from "../../../style.slint";
 import { ColorIndicator } from "color-indicator.slint";
 
-import { InputSurface } from "../../../components/input-surface.slint";
-import { EditorInput } from "../../../components/editor-input.slint";
-import { InspectorValueField } from "../../../components/inspector/value-field.slint";
+import { InputSurface, EditorInput } from "../../../components/index.slint";
+import { InspectorValueField } from "../../../components/inspector/index.slint";
 
 export component InspectorColorValueField inherits Rectangle {
     in property <ColorFieldStyle> style: Style.color-field;

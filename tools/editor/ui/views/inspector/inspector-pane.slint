@@ -8,18 +8,18 @@ import { InspectorEnumSection } from "components/enum-section.slint";
 import { InspectorNumericPropertyRow } from "components/numeric-property-row.slint";
 import { Style, Colors, Metrics, Typography, InspectorStyle } from "../../style.slint";
 import { Diagnostics } from "../../diagnostics.slint";
-import { EdgeDivider, HorizontalResizeDivider } from "../../components/index.slint";
-import { OutlinePane } from "../outline/outline-pane.slint";
+import { InspectorContext } from "context.slint";
+import { EdgeDivider, HorizontalResizeDivider, EditorScrollView } from "../../components/index.slint";
+import { OutlinePane } from "../outline/index.slint";
 import { InspectorCodeField, InspectorSection } from "../../components/inspector/index.slint";
 import {
-    InspectorBorderSection, InspectorContext,
+    InspectorBorderSection,
     InspectorEffectsSection, InspectorGeometrySection, InspectorImageSection, InspectorInteractionSection,
     InspectorLayoutAlignmentSection, InspectorLayoutSection,
     InspectorProgressSection, InspectorRangeSection, InspectorScrollBarPolicySection,
     InspectorTextAlignmentSection, InspectorTextContentSection, InspectorTextWrapSection, InspectorTitleSection,
     InspectorTypographySection,
 } from "sections/index.slint";
-import { EditorScrollView } from "../../components/editor-scroll-view.slint";
 
 export component InspectorPane inherits Rectangle {
     in property <InspectorStyle> style: Style.inspector-layout;

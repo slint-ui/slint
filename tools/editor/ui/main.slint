@@ -1,10 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { ShadowSession, ShadowGesture, ShadowValues } from "views/shadow-picker/shadow-session.slint";
-import { InspectorShadowPicker } from "views/shadow-picker/shadow-picker.slint";
-import { FillSession, FillSessionRequest, FillSessionTarget } from "views/color-picker/fill-session.slint";
-import { InspectorFillPicker } from "views/color-picker/fill-picker.slint";
+import { ShadowSession, ShadowGesture, ShadowValues, InspectorShadowPicker, ShadowOverlay } from "views/shadow-picker/index.slint";
+import { FillSession, FillSessionRequest, FillSessionTarget, InspectorFillPicker, GradientOverlay } from "views/color-picker/index.slint";
 import { AppState, EditorWindow } from "app-state.slint";
 import { EditorCursors } from "cursors/index.slint";
 import { Properties } from "properties.slint";
@@ -20,23 +18,17 @@ import { Diagnostics } from "diagnostics.slint";
 export { Diagnostics, Diagnostic, DiagnosticLevel, FileDiagnosticSummary, PreviewAvailability } from "diagnostics.slint";
 import { Preview } from "preview.slint";
 import { Springboard } from "@springboard";
-import { FloatingSurface } from "components/floating-surface.slint";
+import { FloatingSurface, SidebarToggleButton, VerticalResizeDivider, ShellTitleBar } from "components/index.slint";
 import { StartupWizard } from "startup-wizard.slint";
-import { SidebarToggleButton, VerticalResizeDivider } from "components/index.slint";
-import { CanvasPanArea } from "views/canvas/components/canvas-pan-area.slint";
+import { CanvasPanArea, EditorCanvas } from "views/canvas/index.slint";
 import { CanvasView, ZoomLevel } from "canvas-view.slint";
-import { DragPreview } from "views/shell/drag-preview.slint";
-import { EditorCanvas } from "views/canvas/editor-canvas.slint";
+import { DragPreview, NewFileErrorPopup, UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "views/shell/index.slint";
 import { ElementVisuals } from "element-visuals.slint";
-import { GradientOverlay } from "views/color-picker/components/gradient-overlay.slint";
-import { ShadowOverlay } from "views/shadow-picker/components/shadow-overlay.slint";
-import { ImageAssetEditor } from "views/image-editor/image-asset-editor.slint";
-import { InspectorPane } from "views/inspector/inspector-pane.slint";
+import { ImageAssetEditor } from "views/image-editor/index.slint";
+import { InspectorPane } from "views/inspector/index.slint";
 
-import { LeftPane } from "views/left-pane/left-pane.slint";
-import { NewFileErrorPopup } from "views/shell/new-file-error-popup.slint";
-import { EditorTopBar } from "views/top-bar/top-bar.slint";
-import { ShellTitleBar } from "components/title-bar.slint";
+import { LeftPane } from "views/left-pane/index.slint";
+import { EditorTopBar } from "views/top-bar/index.slint";
 import {
     DebuggerUi,
     DebuggerApi,
@@ -47,7 +39,6 @@ import {
     DebuggerPropertiesStatus,
     DebuggerTreeStatus,
 } from "debugger/debugger-window.slint";
-import { UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "views/shell/update-status.slint";
 
 export {
     Api, Properties, CanvasView, EditorCursors, EditorWindow, Style, ElementVisuals, FillSession, FillSessionRequest,

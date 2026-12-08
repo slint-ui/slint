@@ -12,8 +12,8 @@ use slint::{
 
 slint::slint! {
     #[edition = "1.20"]
-    import { EditorInput } from "../ui/components/editor-input.slint";
-    import { InspectorComboBox } from "../ui/components/inspector/combo-box.slint";
+    import { EditorInput } from "../ui/components/index.slint";
+    import { InspectorComboBox } from "../ui/components/inspector/index.slint";
     import { EditorWindow } from "../ui/app-state.slint";
     import { Style, FieldStyle } from "../ui/style.slint";
 

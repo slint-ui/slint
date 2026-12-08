@@ -6,10 +6,9 @@ import { InspectorEnumOptions } from "../components/enum-options.slint";
 import { Api } from "../../../api.slint";
 import { Properties, PropertyEditKind, PropertyValue } from "../../../properties.slint";
 import { Style, Metrics, Colors, Typography, InspectorStyle } from "../../../style.slint";
-import { InspectorComboBox, InspectorSection } from "../../../components/inspector/index.slint";
-import { EditorInput } from "../../../components/editor-input.slint";
-import { InspectorContext } from "context.slint";
-import { InspectorSpinField } from "../../../components/inspector/spin-field.slint";
+import { InspectorComboBox, InspectorSection, InspectorSpinField } from "../../../components/inspector/index.slint";
+import { EditorInput } from "../../../components/index.slint";
+import { InspectorContext } from "../context.slint";
 
 export component InspectorTypographySection inherits InspectorSection {
     in property <InspectorStyle> style: Style.inspector-layout;
