@@ -353,6 +353,19 @@ fn commit(text: SharedString) -> bool {
     submitted
 }
 
+pub(super) fn release_for_retry() {
+    let was_submitted = PREVIEW_STATE.with_borrow_mut(|state| {
+        state
+            .text_edit_session
+            .as_mut()
+            .is_some_and(|session| std::mem::take(&mut session.submitted))
+    });
+    if was_submitted {
+        refresh();
+        notify_finished(false);
+    }
+}
+
 pub(super) fn discard() {
     finish(false);
 }
@@ -569,8 +582,15 @@ export component Win inherits Window {
         assert!(commit("Edited".into()));
         assert!(editor.global::<ui::InlineTextEdit>().get_active());
         assert!(editor.global::<ui::InlineTextEdit>().get_commit_pending());
-        assert!(commit("Edited".into()));
+        i_slint_backend_testing::mock_elapsed_time(WORKSPACE_EDIT_TIMEOUT_MS - 1);
+        assert!(file_edit_pending());
+        i_slint_backend_testing::mock_elapsed_time(1);
+        assert!(!file_edit_pending());
+        assert!(editor.global::<ui::InlineTextEdit>().get_active());
+        assert!(!editor.global::<ui::InlineTextEdit>().get_commit_pending());
         assert_eq!(to_lsp.0.borrow().len(), 1);
+        assert!(commit("Edited".into()));
+        assert_eq!(to_lsp.0.borrow().len(), 2);
         set_contents(&VersionedUrl::new(path.to_url().unwrap(), None), reloaded_source.clone());
         assert_eq!(runtime_property(&item, "stroke"), Some(original_stroke.clone()));
         assert_eq!(

@@ -257,6 +257,8 @@ struct SourceCodeCacheEntry {
 }
 type SourceCodeCache = HashMap<Url, SourceCodeCacheEntry>;
 
+const WORKSPACE_EDIT_TIMEOUT_MS: u64 = 5_000;
+
 #[derive(Default)]
 pub struct PreviewState {
     pub editor_ui: Option<ui::EditorUi>,
@@ -270,6 +272,7 @@ pub struct PreviewState {
     selected: Option<element_selection::ElementSelection>,
     notify_editor_about_selection_after_update: bool,
     pending_documents: HashSet<Url>,
+    workspace_edit_timeout: slint::Timer,
     known_components: Vec<ComponentInformation>,
     preview_loading_delay_timer: Option<slint::Timer>,
     initial_live_data: preview_data::PreviewDataMap,
@@ -380,6 +383,23 @@ impl PreviewState {
         }
     }
 
+    fn wait_for_documents<'a>(&mut self, documents: impl Iterator<Item = &'a Url>) {
+        self.pending_documents.extend(documents.cloned());
+        self.workspace_edit_timeout.start(
+            slint::TimerMode::SingleShot,
+            std::time::Duration::from_millis(WORKSPACE_EDIT_TIMEOUT_MS),
+            || {
+                PREVIEW_STATE.with_borrow_mut(|state| state.pending_documents.clear());
+                inline_text_edit::release_for_retry();
+                if PREVIEW_STATE
+                    .with_borrow(|state| state.loading_state == PreviewFutureState::Pending)
+                {
+                    undo_redo::apply_pending();
+                }
+            },
+        );
+    }
+
     pub fn format(&self) -> i_slint_editor_preview::ByteFormat {
         self.document_cache
             .borrow()
@@ -482,6 +502,7 @@ fn reset_project_state(root: Option<Url>) {
         );
         state.clear_preview();
         state.pending_documents.clear();
+        state.workspace_edit_timeout.stop();
         state.undo_redo_stack.clear();
         state.pending_history.clear();
         state.text_edit_session = None;
@@ -729,7 +750,15 @@ fn set_contents(url: &VersionedUrl, content: String) {
         let invalidate =
             (selected_document && (changed || version_changed)) || (dependency && changed);
         let reload = (dependency && changed).then(|| preview_state.current_component()).flatten();
-        (reload, invalidate, preview_state.pending_documents.remove(url.url()))
+        let received_pending = preview_state.pending_documents.remove(url.url());
+        if received_pending {
+            if preview_state.pending_documents.is_empty() {
+                preview_state.workspace_edit_timeout.stop();
+            } else {
+                preview_state.workspace_edit_timeout.restart();
+            }
+        }
+        (reload, invalidate, received_pending)
     });
     project_file::refresh(url.url());
     if invalidate {
@@ -2045,7 +2074,7 @@ fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit:
             tracing::debug!(%label, "Preview: waiting for current source before editing");
             return false;
         }
-        preview_state.pending_documents.extend(file_hashes.keys().cloned());
+        preview_state.wait_for_documents(file_hashes.keys());
         preview_state.undo_redo_stack.push(label.clone(), reverse_edit, file_hashes);
         undo_redo::set_undo_redo_enabled(preview_state);
         preview_state
