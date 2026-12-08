@@ -3,12 +3,11 @@
 
 //! Shows layers on overlay planes, for [`super::SkiaDmabufRendererAdapter`].
 
-use std::pin::Pin;
-
 use i_slint_core::item_tree::ItemWeak;
+use i_slint_core::lengths::LogicalVector;
+use i_slint_core::partial_renderer::{ChildrenChanges, DirtyRegion};
 use i_slint_core::planes::{PlaneCandidate, remove_covered};
 use i_slint_core::platform::PlatformError;
-use i_slint_core::properties::PropertyTracker;
 use i_slint_renderer_skia::{SkiaWGPU31LayerPainter, SkiaWGPU31Planes, SkiaWGPU31RenderTarget};
 use wgpu_31 as wgpu;
 
@@ -39,10 +38,27 @@ struct LayerPlane {
     buffers: ScanoutBuffers,
     /// The number of the last frame that showed each buffer.
     shown_in: Vec<Option<u64>>,
-    /// What rendering the layer read, to render it again once that changes.
-    tracker: Pin<Box<PropertyTracker>>,
+    /// What each buffer holds, if anything.
+    contents: Vec<Option<Contents>>,
+    /// How many times the layer rendered.
+    renders: u64,
+    /// What changed in the layer's latest renderings, most recent first,
+    /// in the coordinates of its children.
+    /// A buffer that holds an older rendering misses those changes.
+    history: [DirtyRegion; BUFFER_COUNT],
     /// The buffer that holds the layer's latest rendering.
     rendered: Option<usize>,
+    /// The number of the last frame that showed the layer.
+    last_shown: Option<u64>,
+}
+
+/// The rendering that a buffer holds.
+#[derive(Clone, Copy)]
+struct Contents {
+    /// The value of [`LayerPlane::renders`] once it rendered.
+    render: u64,
+    /// Where the layer's children were in the buffer, in logical pixels.
+    offset: LogicalVector,
 }
 
 impl LayerPlane {
@@ -72,12 +88,33 @@ impl LayerPlane {
         self.targets.push(painter.render_target(buffer.textures().next().unwrap())?);
         self.buffers.append(buffer);
         self.shown_in.push(None);
+        self.contents.push(None);
         Ok(self.shown_in.len() - 1)
+    }
+
+    /// What to repaint in `buffer` for the layer's children to show at `offset`,
+    /// or `None` for everything.
+    fn region_to_repaint(
+        &self,
+        buffer: usize,
+        offset: LogicalVector,
+        changes: &ChildrenChanges,
+    ) -> Option<DirtyRegion> {
+        let contents = self.contents[buffer].filter(|contents| contents.offset == offset)?;
+        let missed = self.history.get(..(self.renders - contents.render) as usize)?;
+        let missed =
+            missed.iter().fold(DirtyRegion::default(), |missed, region| missed.union(region));
+        Some(changes.region_to_repaint(Some(&missed)))
+    }
+
+    /// Forgets what the buffers hold, for when the layer's changes went elsewhere.
+    fn invalidate(&mut self) {
+        self.contents.fill(None);
+        self.rendered = None;
     }
 }
 
 /// A layer that a frame shows on a plane.
-#[derive(Clone, Copy)]
 struct Shown {
     /// The index of its candidate.
     candidate: usize,
@@ -85,8 +122,18 @@ struct Shown {
     layer_plane: usize,
     /// The buffer that the plane shows.
     buffer: usize,
-    /// Whether the frame renders the layer into `buffer`.
-    renders: bool,
+    /// What the frame renders into `buffer`, if anything.
+    render: Option<Render>,
+}
+
+/// How a frame renders a layer into a buffer.
+struct Render {
+    /// What changed since the layer's previous rendering.
+    changed: DirtyRegion,
+    /// What to repaint, or `None` for everything.
+    region: Option<DirtyRegion>,
+    /// Where the layer's children are in the buffer, in logical pixels.
+    offset: LogicalVector,
 }
 
 /// The overlay planes of the window's frames.
@@ -140,12 +187,12 @@ impl Planes {
     }
 
     /// Waits for the GPU after a frame failed, see [`ScanoutBarriers::wait_after_failure`].
-    /// The painted buffers count as empty afterwards.
+    /// The painted layers render in full afterwards.
     pub fn wait_after_failure(&mut self) -> Result<(), PlatformError> {
         self.overlays.clear();
         for (layer, _) in self.painted.drain(..) {
             let layer = &mut self.layers[layer];
-            layer.rendered = None;
+            layer.invalidate();
             layer.barriers.wait_after_failure()?;
         }
         Ok(())
@@ -161,22 +208,37 @@ pub struct FramePlanes<'a> {
 }
 
 impl FramePlanes<'_> {
-    /// How this frame shows the candidate at index `candidate`, on a plane with buffers of
-    /// `size` pixels.
+    /// How this frame shows the candidate at index `candidate` at `placement`.
     fn show_candidate(
         &mut self,
         candidates: &[PlaneCandidate],
         candidate: usize,
-        size: (u32, u32),
+        placement: &Placement,
         painter: &mut SkiaWGPU31LayerPainter,
     ) -> Result<Shown, PlatformError> {
-        let layer_plane = self.layer_plane(&candidates[candidate], size)?;
+        let layer_plane = self.layer_plane(&candidates[candidate], placement.buffer_size)?;
+        let changes = painter.changes(&candidates[candidate]);
         let plane = &mut self.planes.layers[layer_plane];
-        if let Some(buffer) = plane.rendered.filter(|_| !plane.tracker.is_dirty()) {
-            return Ok(Shown { candidate, layer_plane, buffer, renders: false });
+        // The window rendered the layer while no plane showed it.
+        if plane.last_shown.is_none_or(|shown| shown + 1 != self.frame) {
+            plane.invalidate();
+        }
+        let changed = changes.changed().clone();
+        if let Some(buffer) = plane.rendered.filter(|_| changed.iter().next().is_none()) {
+            return Ok(Shown { candidate, layer_plane, buffer, render: None });
         }
         let buffer = plane.free_buffer(self.frame, self.display, self.device, painter)?;
-        Ok(Shown { candidate, layer_plane, buffer, renders: true })
+        let scale_factor = painter.scale_factor();
+        let (x, y) = placement.position;
+        let offset = candidates[candidate].origin.to_vector()
+            - LogicalVector::new(x as f32 / scale_factor, y as f32 / scale_factor);
+        let region = plane.region_to_repaint(buffer, offset, &changes);
+        Ok(Shown {
+            candidate,
+            layer_plane,
+            buffer,
+            render: Some(Render { changed, region, offset }),
+        })
     }
 
     /// The index into `self.planes.layers` of the plane for `candidate` of `size` pixels.
@@ -197,8 +259,11 @@ impl FramePlanes<'_> {
             targets: Vec::new(),
             buffers: ScanoutBuffers::empty(),
             shown_in: Vec::new(),
-            tracker: Box::pin(PropertyTracker::default()),
+            contents: Vec::new(),
+            renders: 0,
+            history: Default::default(),
             rendered: None,
+            last_shown: None,
         };
         let layers = &mut self.planes.layers;
         Ok(match existing {
@@ -240,8 +305,8 @@ impl SkiaWGPU31Planes for FramePlanes<'_> {
         remove_covered(candidates, &mut chosen);
         let mut allocated = Vec::with_capacity(chosen.len());
         for candidate in chosen {
-            let size = placement(&candidates[candidate]).buffer_size;
-            match self.show_candidate(candidates, candidate, size, painter) {
+            let placement = placement(&candidates[candidate]);
+            match self.show_candidate(candidates, candidate, &placement, painter) {
                 Ok(shown) => allocated.push(shown),
                 Err(e) => {
                     if !std::mem::replace(&mut self.planes.allocation_failed, true) {
@@ -283,10 +348,8 @@ impl SkiaWGPU31Planes for FramePlanes<'_> {
         for shown in &shown {
             let plane = &mut self.planes.layers[shown.layer_plane];
             plane.shown_in[shown.buffer] = Some(frame);
-            if !shown.renders {
-                plane.tracker.as_ref().register_as_dependency_to_current_binding();
-                continue;
-            }
+            plane.last_shown = Some(frame);
+            let Some(render) = &shown.render else { continue };
             let texture = plane.buffers.textures().nth(shown.buffer).unwrap();
             plane.barriers.acquire(shown.buffer, texture, false)?;
             self.planes.painted.push((shown.layer_plane, shown.buffer));
@@ -294,7 +357,12 @@ impl SkiaWGPU31Planes for FramePlanes<'_> {
             let (x, y) = placement(&candidates[shown.candidate]).position;
             let origin = i_slint_core::api::PhysicalPosition::new(x, y);
             let candidate = &candidates[shown.candidate];
-            plane.tracker.as_ref().evaluate(|| painter.paint(target, candidate, origin))?;
+            painter.paint(target, candidate, origin, render.region.as_ref())?;
+            plane.renders += 1;
+            plane.history.rotate_right(1);
+            plane.history[0] = render.changed.clone();
+            plane.contents[shown.buffer] =
+                Some(Contents { render: plane.renders, offset: render.offset });
             plane.rendered = Some(shown.buffer);
         }
         self.planes.overlays = overlays(&self.planes.layers, &shown);

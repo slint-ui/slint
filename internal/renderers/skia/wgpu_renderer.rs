@@ -5,6 +5,8 @@
 use std::pin::Pin;
 use std::rc::Rc;
 
+#[cfg(feature = "wgpu-31")]
+use i_slint_core::partial_renderer::{ChildrenChanges, DirtyRegion};
 use i_slint_core::planes::PlaneCandidate;
 use i_slint_core::platform::PlatformError;
 use i_slint_core::renderer::RendererSealed;
@@ -252,18 +254,27 @@ impl SkiaWGPU31LayerPainter<'_> {
         self.painter.scale_factor()
     }
 
+    /// What changed in the children of `candidate`'s layer since they last rendered.
+    /// Once asked, the changes count as rendered:
+    /// repaint them if the layer shows on a plane in this frame.
+    pub fn changes(&mut self, candidate: &PlaneCandidate) -> ChildrenChanges {
+        self.painter.changes(candidate)
+    }
+
     /// Renders the children of `candidate`'s layer into `target`,
     /// with the window's pixel at `origin` at its top-left corner.
+    /// With `region`, from [`ChildrenChanges::region_to_repaint`], it repaints only that.
     /// Skia draws when the frame's rendering submits its work.
     pub fn paint(
         &mut self,
         target: &SkiaWGPU31RenderTarget,
         candidate: &PlaneCandidate,
         origin: i_slint_core::api::PhysicalPosition,
+        region: Option<&DirtyRegion>,
     ) -> Result<(), PlatformError> {
         self.surface.transition_to_color_target(&target.texture);
         let mut skia_surface = target.surface.clone();
-        self.painter.paint(skia_surface.canvas(), candidate, origin);
+        self.painter.paint(skia_surface.canvas(), candidate, origin, region);
         self.surface.backend.release_surface(self.gr_context, &mut skia_surface)
     }
 }
@@ -294,6 +305,7 @@ pub trait SkiaWGPU31RendererExt {
     ///
     /// With `planes`, the layers that it shows on display planes
     /// are left out of `target`.
+    /// Layers show on planes only with partial rendering enabled.
     ///
     /// With `ready_target`, the frame leaves `target` alone when nothing in the window changed
     /// since the last frame drawn, so that the caller can show that one again.

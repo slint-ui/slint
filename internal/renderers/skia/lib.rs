@@ -461,6 +461,9 @@ pub(crate) struct LayerPainter<'a> {
     renderer: &'a SkiaRenderer,
     window: &'a i_slint_core::api::Window,
     surface: Option<&'a dyn Surface>,
+    partial_rendering_state: &'a PartialRenderingState,
+    /// The layers that [`Self::changes`] walked, with what changed in them.
+    walked: RefCell<Vec<(ItemRc, DirtyRegion)>>,
 }
 
 #[cfg_attr(not(feature = "wgpu-31"), allow(dead_code))]
@@ -469,18 +472,49 @@ impl LayerPainter<'_> {
         self.window.scale_factor()
     }
 
+    /// What changed in the children of `candidate`'s layer since they last rendered.
+    pub(crate) fn changes(
+        &self,
+        candidate: &PlaneCandidate,
+    ) -> i_slint_core::partial_renderer::ChildrenChanges {
+        let changes =
+            self.partial_rendering_state.children_changes::<itemrenderer::SkiaItemRenderer>(
+                &WindowInner::from_pub(self.window).window_adapter(),
+                &candidate.layer,
+                candidate.origin,
+                candidate.rect,
+            );
+        let changed = changes.changed().translate(candidate.origin.to_vector());
+        self.walked.borrow_mut().push((candidate.layer.clone(), changed));
+        changes
+    }
+
     /// Renders the children of `candidate`'s layer onto `canvas`,
     /// with the window's pixel at `origin` at its top-left corner.
+    /// With `region`, in the children's coordinates, it repaints only that.
     pub(crate) fn paint(
         &self,
         canvas: &skia_safe::Canvas,
         candidate: &PlaneCandidate,
         origin: i_slint_core::api::PhysicalPosition,
+        region: Option<&DirtyRegion>,
     ) {
         let renderer = self.renderer;
+        let scale_factor = ScaleFactor::new(self.scale_factor());
+        let origin = origin.to_logical(scale_factor.get());
+        let origin = LogicalPoint::new(origin.x, origin.y);
+        let offset = candidate.origin - origin;
         canvas.save();
+        let dirty_region = match region {
+            Some(region) => {
+                let pixels = (region.bounding_rect().translate(offset) * scale_factor).round_out();
+                canvas.clip_rect(to_skia_rect(&pixels), None, false);
+                pixels / scale_factor
+            }
+            None => candidate.rect.translate(-origin.to_vector()),
+        };
         canvas.clear(skia_safe::Color::TRANSPARENT);
-        let mut item_renderer = itemrenderer::SkiaItemRenderer::new(
+        let item_renderer = itemrenderer::SkiaItemRenderer::new(
             canvas,
             self.window,
             self.surface,
@@ -490,10 +524,12 @@ impl LayerPainter<'_> {
             &renderer.text_layout_cache,
             &renderer.box_shadow_cache,
         );
-        let origin = origin.to_logical(self.scale_factor());
-        item_renderer.translate(candidate.origin - LogicalPoint::new(origin.x, origin.y));
+        let mut partial_renderer =
+            self.partial_rendering_state.create_partial_renderer(item_renderer);
+        partial_renderer.dirty_region = dirty_region.into();
+        partial_renderer.translate(offset);
         i_slint_core::item_rendering::render_item_children(
-            &mut item_renderer,
+            &mut partial_renderer,
             candidate.layer.item_tree(),
             candidate.layer.index() as isize,
             &WindowInner::from_pub(self.window).window_adapter(),
@@ -907,17 +943,32 @@ impl SkiaRenderer {
         let window_adapter = window_inner.window_adapter();
 
         let TargetFrame { planes, mut ready_target } = target_frame;
-        let layers_on_planes = match (planes, gr_context.as_deref_mut()) {
-            (Some(planes), Some(gr_context)) => {
-                let candidates = i_slint_core::planes::plane_candidates(window_inner, components);
-                let painter = LayerPainter { renderer: self, window, surface };
-                planes(&candidates, &painter, gr_context)?
-                    .into_iter()
-                    .map(|index| candidates[index].layer.clone())
-                    .collect()
-            }
-            _ => Vec::new(),
-        };
+        let layers_on_planes: Vec<ItemRc> =
+            match (planes, gr_context.as_deref_mut(), self.partial_rendering_state()) {
+                (Some(planes), Some(gr_context), Some(partial_rendering_state)) => {
+                    let candidates =
+                        i_slint_core::planes::plane_candidates(window_inner, components);
+                    let painter = LayerPainter {
+                        renderer: self,
+                        window,
+                        surface,
+                        partial_rendering_state,
+                        walked: Default::default(),
+                    };
+                    let shown: Vec<_> = planes(&candidates, &painter, gr_context)?
+                        .into_iter()
+                        .map(|index| candidates[index].layer.clone())
+                        .collect();
+                    // The window renders what no plane shows, so it repaints what changed there.
+                    for (layer, changed) in painter.walked.take() {
+                        if !shown.contains(&layer) {
+                            partial_rendering_state.mark_dirty_region(changed);
+                        }
+                    }
+                    shown
+                }
+                _ => Vec::new(),
+            };
         let shown: Vec<_> = layers_on_planes.iter().map(ItemRc::downgrade).collect();
         if *self.layers_on_planes.borrow() != shown {
             // What the window's buffers show beneath the layers changed.
