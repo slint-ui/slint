@@ -149,7 +149,6 @@ export component InspectorShadowPicker inherits FocusScope {
             accessible-name: @tr("Shadow blur");
             label: @tr("Blur");
             value: ShadowSession.values.blur;
-            minimum: 0;
             maximum: ShadowSession.maximum-blur;
             commit-key: ShadowSession.key + ":blur";
             started => { ShadowSession.start(ShadowGesture.blur, false); }
