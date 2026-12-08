@@ -309,6 +309,15 @@ pub(super) fn update(displays: &[Display]) -> Result<(), String> {
     let format = super::document_cache()
         .map_or(i_slint_editor_preview::ByteFormat::Utf8, |cache| cache.format);
     let edit = update_displays_edit(&source_file, version, displays, format)?;
+    let edited = i_slint_editor_preview::editing::text_edit::apply_workspace_edit_with_source(
+        &edit,
+        format,
+        |_| Some(source_file.clone()),
+    )
+    .map_err(|error| error.to_string())?;
+    if edited.iter().all(|edited| source_file.source() == Some(edited.contents.as_str())) {
+        return Ok(());
+    }
     if !super::send_workspace_edit("Update displays".into(), edit, true) {
         return Err("Could not submit display changes".into());
     }
