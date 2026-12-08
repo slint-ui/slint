@@ -707,6 +707,57 @@ mod tests {
     }
 
     #[test]
+    fn modified_clicks_select_and_ctrl_c_copies() {
+        use i_slint_backend_testing::ElementHandle;
+        use slint::platform::{Key, PointerEventButton, WindowEvent};
+
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = DebuggerUi::new().unwrap();
+        ui.window().set_size(slint::LogicalSize::new(800., 600.));
+        let pane = Rc::new(RefCell::new(pane()));
+        attach(&pane, &ui);
+        ui.show().unwrap();
+
+        let press = |text: slint::SharedString| {
+            ui.window().dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        };
+        let release = |text: slint::SharedString| {
+            ui.window().dispatch_event(WindowEvent::KeyReleased { text });
+        };
+        let click = |row: usize, modifier: Option<Key>| {
+            let row = ElementHandle::find_by_element_type_name(&ui, "ConsoleRow").nth(row).unwrap();
+            let mut position = row.absolute_position();
+            position.x += row.size().width / 2.;
+            position.y += row.size().height / 2.;
+            if let Some(key) = modifier {
+                press(key.into());
+            }
+            let button = PointerEventButton::Left;
+            ui.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+            ui.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+            if let Some(key) = modifier {
+                release(key.into());
+            }
+        };
+
+        click(1, None);
+        assert_eq!(selected(&pane.borrow()), [1]);
+        click(3, Some(Key::Shift));
+        assert_eq!(selected(&pane.borrow()), [1, 2, 3]);
+        click(2, Some(Key::Control));
+        assert_eq!(selected(&pane.borrow()), [1, 3]);
+
+        press(Key::Control.into());
+        press("c".into());
+        release("c".into());
+        release(Key::Control.into());
+        let copied = i_slint_backend_selector::with_platform(|platform| {
+            Ok(platform.clipboard_text(slint::platform::Clipboard::DefaultClipboard))
+        });
+        assert_eq!(copied.unwrap().as_deref(), Some("a.slint:3:5: warning: odd\ndebug: World"));
+    }
+
+    #[test]
     fn an_empty_console_says_whether_the_filter_hides_the_output() {
         use i_slint_backend_testing::ElementHandle;
 
