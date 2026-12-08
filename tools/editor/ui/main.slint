@@ -1,6 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { FillSession, FillSessionRequest, FillSessionTarget } from "views/color-picker/fill-session.slint";
+import { InspectorFillPicker } from "views/color-picker/fill-picker.slint";
 import { AppState, EditorWindow } from "app-state.slint";
 import { EditorCursors } from "cursors/index.slint";
 import { Properties } from "properties.slint";
@@ -24,11 +26,11 @@ import { CanvasView, ZoomLevel } from "canvas-view.slint";
 import { DragPreview } from "components/drag-preview.slint";
 import { EditorCanvas } from "components/editor-canvas.slint";
 import { ElementVisuals } from "element-visuals.slint";
-import { GradientOverlay } from "components/gradient-overlay.slint";
+import { GradientOverlay } from "views/color-picker/components/gradient-overlay.slint";
 import { ShadowOverlay } from "components/shadow-overlay.slint";
 import { ImageAssetEditor } from "views/image-editor/image-asset-editor.slint";
 import { InspectorPane } from "components/inspector-pane.slint";
-import { FillSession, FillSessionRequest, FillSessionTarget, InspectorFillPicker, ShadowSession, ShadowGesture, ShadowValues, InspectorShadowPicker } from "components/inspector/index.slint";
+import { ShadowSession, ShadowGesture, ShadowValues, InspectorShadowPicker } from "components/inspector/index.slint";
 import { LeftPane } from "components/left-pane.slint";
 import { NewFileErrorPopup } from "components/new-file-error-popup.slint";
 import { EditorTopBar } from "components/top-bar.slint";

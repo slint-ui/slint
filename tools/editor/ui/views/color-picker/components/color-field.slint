@@ -1,16 +1,16 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Properties, PropertyValue, PropertyEditKind, BrushKind, ColorFieldData, ColorFieldMode, FillData } from "../../properties.slint";
+import { Properties, PropertyValue, PropertyEditKind, BrushKind, ColorFieldData, ColorFieldMode, FillData } from "../../../properties.slint";
 
-import { Style, Metrics, ColorFieldStyle } from "../../style.slint";
-import { ColorIndicator } from "../color-indicator.slint";
+import { Style, Metrics, ColorFieldStyle } from "../../../style.slint";
+import { ColorIndicator } from "color-indicator.slint";
 
 import { InspectorColorValueField } from "color-value-field.slint";
-import { InputSurface } from "../input-surface.slint";
-import { InspectorTextFieldBase } from "text-field-base.slint";
-import { FillSession } from "fill-session.slint";
-import { Api } from "../../api.slint";
+import { InputSurface } from "../../../components/input-surface.slint";
+import { InspectorTextFieldBase } from "../../../components/inspector/text-field-base.slint";
+import { FillSession } from "../fill-session.slint";
+import { Api } from "../../../api.slint";
 
 export component InspectorColorField inherits Rectangle {
     in property <ColorFieldStyle> style: Style.color-field;

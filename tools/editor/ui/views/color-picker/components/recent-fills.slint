@@ -1,10 +1,10 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Properties, FillData } from "../../properties.slint";
+import { Properties, FillData } from "../../../properties.slint";
 
-import { Style, Metrics, Colors, Typography, FillPickerStyle } from "../../style.slint";
-import { EditorScrollView } from "../editor-scroll-view.slint";
+import { Style, Metrics, Colors, Typography, FillPickerStyle } from "../../../style.slint";
+import { EditorScrollView } from "../../../components/editor-scroll-view.slint";
 
 export component InspectorRecentFills inherits Rectangle {
     in property <FillPickerStyle> style: Style.fill-picker;

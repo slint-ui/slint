@@ -1,16 +1,16 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { EditorWindow } from "../../app-state.slint";
-import { Icons } from "../../icons/index.slint";
-import { Style, Colors, Metrics, Typography, FillPickerStyle } from "../../style.slint";
+import { EditorWindow } from "../../../app-state.slint";
+import { Icons } from "../../../icons/index.slint";
+import { Style, Colors, Metrics, Typography, FillPickerStyle } from "../../../style.slint";
 
-import { EditorScrollView } from "../editor-scroll-view.slint";
-import { InspectorIconButton } from "icon-button.slint";
+import { EditorScrollView } from "../../../components/editor-scroll-view.slint";
+import { InspectorIconButton } from "../../../components/inspector/icon-button.slint";
 
-import { InspectorSegment } from "segment.slint";
+import { InspectorSegment } from "../../../components/inspector/segment.slint";
 
-import { FloatingSurface } from "../floating-surface.slint";
+import { FloatingSurface } from "../../../components/floating-surface.slint";
 
 export component InspectorPickerPanel inherits FloatingSurface {
     in property <FillPickerStyle> style: Style.fill-picker;

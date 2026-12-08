@@ -1,12 +1,12 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { FillData, BrushKind } from "../../properties.slint";
+import { FillData, BrushKind } from "../../../properties.slint";
 
-import { Style, Metrics, Colors, Typography, InspectorStyle } from "../../style.slint";
+import { Style, Metrics, Colors, Typography, InspectorStyle } from "../../../style.slint";
 
-import { InspectorComboBox } from "combo-box.slint";
-import { InspectorTextFieldBase } from "text-field-base.slint";
+import { InspectorComboBox } from "../../../components/inspector/combo-box.slint";
+import { InspectorTextFieldBase } from "../../../components/inspector/text-field-base.slint";
 
 export component InspectorGradientGeometry inherits Rectangle {
     in property <InspectorStyle> style: Style.inspector-layout;

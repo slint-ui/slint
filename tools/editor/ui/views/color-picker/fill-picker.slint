@@ -6,12 +6,12 @@ import { BrushKind } from "../../properties.slint";
 import { Style, Metrics, Colors, Typography, FillPickerStyle } from "../../style.slint";
 import { FillSession } from "fill-session.slint";
 
-import { InspectorColorControls } from "color-controls.slint";
+import { InspectorColorControls } from "components/color-controls.slint";
 
-import { InspectorGradientGeometry } from "gradient-geometry.slint";
-import { InspectorGradientStops } from "gradient-stops.slint";
-import { InspectorRecentFills } from "recent-fills.slint";
-import { InspectorPickerPanel } from "picker-panel.slint";
+import { InspectorGradientGeometry } from "components/gradient-geometry.slint";
+import { InspectorGradientStops } from "components/gradient-stops.slint";
+import { InspectorRecentFills } from "components/recent-fills.slint";
+import { InspectorPickerPanel } from "components/picker-panel.slint";
 
 export component InspectorFillPicker inherits Rectangle {
     in property <FillPickerStyle> style: Style.fill-picker;
