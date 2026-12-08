@@ -1,17 +1,17 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { PreviewMetrics } from "../canvas-view.slint";
-import { Icons } from "../icons/index.slint";
-import { Colors, Metrics, Typography, ViewerStyle } from "../style.slint";
-import { Displays, Display, DisplayId } from "../display.slint";
-import { Project, ProjectFileState } from "../project.slint";
-import { FloatingSurface } from "floating-surface.slint";
-import { Button, Switch } from "index.slint";
+import { PreviewMetrics } from "../../../canvas-view.slint";
+import { Icons } from "../../../icons/index.slint";
+import { Colors, Metrics, Typography, ViewerStyle } from "../../../style.slint";
+import { Displays, Display, DisplayId } from "../../../display.slint";
+import { Project, ProjectFileState } from "../../../project.slint";
+import { FloatingSurface } from "../../../components/floating-surface.slint";
+import { Button, Switch } from "../../../components/index.slint";
 import { DeviceField } from "device-manager.slint";
 import { DeviceAction } from "device-action.slint";
-import { EditorScrollView } from "editor-scroll-view.slint";
-import { InspectorIconButton } from "inspector/icon-button.slint";
+import { EditorScrollView } from "../../../components/editor-scroll-view.slint";
+import { InspectorIconButton } from "../../../components/inspector/icon-button.slint";
 
 component DisplayRow inherits DeviceAction {
     in property <Size> display-size: { width: 600px, height: 300px };

@@ -1,16 +1,16 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { PreviewMetrics } from "../canvas-view.slint";
+import { PreviewMetrics } from "../../../canvas-view.slint";
 import { Palette } from "std-widgets.slint";
-import { Icons } from "../icons/index.slint";
-import { Displays } from "../display.slint";
-import { Metrics } from "../style.slint";
-import { Api } from "../api.slint";
-import { InputSurface } from "input-surface.slint";
+import { Icons } from "../../../icons/index.slint";
+import { Displays } from "../../../display.slint";
+import { Metrics } from "../../../style.slint";
+import { Api } from "../../../api.slint";
+import { InputSurface } from "../../../components/input-surface.slint";
 import { DisplayManager } from "display-manager.slint";
-import { SegmentedControl } from "index.slint";
-import { ButtonBase } from "../../../headless/headless.slint";
+import { SegmentedControl } from "../../../components/index.slint";
+import { ButtonBase } from "../../../../../headless/headless.slint";
 
 export component PreviewDisplayControls inherits HorizontalLayout {
     in property <bool> enabled: true;

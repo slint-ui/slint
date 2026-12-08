@@ -1,21 +1,21 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Icons } from "../icons/index.slint";
-import { Style, Theme, Metrics, Typography } from "../style.slint";
-import { EditorInput } from "editor-input.slint";
+import { Icons } from "../../../icons/index.slint";
+import { Style, Theme, Metrics, Typography } from "../../../style.slint";
+import { EditorInput } from "../../../components/editor-input.slint";
 import { DeviceAction } from "device-action.slint";
-import { Button } from "index.slint";
+import { Button } from "../../../components/index.slint";
 import {
     Springboard,
     ConnectionState,
     ManualEndpointState,
     PreviewEndpointKind,
 } from "@springboard";
-import { Preview } from "../preview.slint";
+import { Preview } from "../../../preview.slint";
 import { ViewerStyle, Chevron, ViewerIcon } from "viewer-style.slint";
-import { EditorScrollView } from "editor-scroll-view.slint";
-import { ErrorNotice } from "error-notice.slint";
+import { EditorScrollView } from "../../../components/editor-scroll-view.slint";
+import { ErrorNotice } from "../../../components/error-notice.slint";
 
 enum DeviceManagerPage {
     SavedDevices,
