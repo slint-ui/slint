@@ -28,6 +28,8 @@ pub struct PlaneCandidate {
     pub rect: LogicalRect,
     /// The origin of the children's coordinates, in window coordinates.
     pub origin: LogicalPoint,
+    /// The `opacity` of the element with `animates-position`, which the plane applies to the whole layer.
+    pub opacity: f32,
     /// The later candidates that overlap this one, by index.
     /// This one can only be on a plane if they're on planes above it too.
     pub covered_by: Vec<usize>,
@@ -40,6 +42,7 @@ pub struct PlaneCandidate {
 /// A layer qualifies when only translations apply to it, no ancestor clips it,
 /// lowers its opacity, or caches it, and nothing paints over it afterwards,
 /// other than later candidates.
+/// An `opacity` on the element with `animates-position` doesn't count, see [`PlaneCandidate::opacity`].
 /// A layer whose element blurs its backdrop doesn't qualify,
 /// since the blur reads what the window renders beneath it.
 pub fn plane_candidates(
@@ -57,6 +60,7 @@ pub fn plane_candidates(
             transform: ItemTransform::translation(origin.x as f32, origin.y as f32),
             translation_only: true,
             plain: true,
+            layer_opacity: 1.,
             clip: window_rect,
             inner_clip: None,
         };
@@ -90,6 +94,7 @@ struct Hinted {
     layer: ItemRc,
     rect: LogicalRect,
     origin: LogicalPoint,
+    opacity: f32,
     /// Whether something that isn't a candidate paints over it.
     covered: bool,
 }
@@ -102,6 +107,8 @@ struct Scope {
     translation_only: bool,
     /// No ancestor lowers the opacity or caches the rendering.
     plain: bool,
+    /// The opacity that a hinted layer child carries along, see [`PlaneCandidate::opacity`].
+    layer_opacity: f32,
     /// What the ancestors' clips let through, in window coordinates.
     clip: LogicalRect,
     /// The part of `clip` that its rounded corners don't cut, or `None` while nothing clips.
@@ -163,7 +170,13 @@ fn visit(
             let unclipped = scope.inner_clip.is_none_or(|clip| clip.contains_rect(&rect));
             if scope.translation_only && scope.plain && unclipped && !layer.wraps_backdrop_blur() {
                 let origin = children_transform.transform_point(Default::default()).cast();
-                hinted.push(Hinted { layer: item_rc.clone(), rect, origin, covered: false });
+                hinted.push(Hinted {
+                    layer: item_rc.clone(),
+                    rect,
+                    origin,
+                    opacity: scope.layer_opacity,
+                    covered: false,
+                });
             } else if let Some(rect) = rect.intersection(&scope.clip) {
                 // Its children render with the window.
                 paint(hinted, rect);
@@ -180,7 +193,12 @@ fn visit(
             return;
         }
         if opacity < 1. {
-            scope.plain = false;
+            // The compiler puts the `Opacity` for an element's `opacity` around its `Layer`.
+            if wraps_hinted_layer(item_rc) {
+                scope.layer_opacity = opacity;
+            } else {
+                scope.plain = false;
+            }
         }
     }
     if ItemRef::downcast_pin::<Transform>(item).is_some() {
@@ -238,6 +256,14 @@ fn paints_itself(item: Pin<ItemRef>) -> bool {
     true
 }
 
+/// Whether the only child of `item_rc` is a layer with `animates-position`.
+fn wraps_hinted_layer(item_rc: &ItemRc) -> bool {
+    item_rc.first_child().is_some_and(|child| {
+        child.next_sibling().is_none()
+            && child.downcast::<Layer>().is_some_and(|layer| layer.as_pin_ref().animates_position())
+    })
+}
+
 fn is_translation(transform: &ItemTransform) -> bool {
     transform.m11 == 1. && transform.m12 == 0. && transform.m21 == 0. && transform.m22 == 1.
 }
@@ -266,6 +292,7 @@ fn choose(mut hinted: Vec<Hinted>) -> Vec<PlaneCandidate> {
             layer: layer.layer,
             rect: layer.rect,
             origin: layer.origin,
+            opacity: layer.opacity,
         })
         .collect()
 }

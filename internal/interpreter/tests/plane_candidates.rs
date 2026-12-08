@@ -163,7 +163,6 @@ fn layers_under_transforms_opacity_caching_or_blurs_are_not_candidates() {
                 opacity: 0.5;
                 Rectangle { animates-position: true; background: red; }
             }
-            Rectangle { x: 120px; y: 0; width: 50px; height: 50px; animates-position: true; opacity: 0.5; }
             Rectangle {
                 x: 180px;
                 y: 0;
@@ -196,6 +195,39 @@ fn layers_under_transforms_opacity_caching_or_blurs_are_not_candidates() {
         "#,
     );
     assert_eq!(summary(&candidates(&instance)), [((240., 0., 50., 50.), vec![])]);
+}
+
+#[test]
+fn the_opacity_of_the_hinted_element_goes_with_its_candidate() {
+    let instance = compile(
+        r#"
+        export component TestCase inherits Window {
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: 50px;
+                height: 50px;
+                animates-position: true;
+                opacity: 0.5;
+                background: red;
+            }
+            Rectangle { x: 60px; y: 0; width: 50px; height: 50px; animates-position: true; background: red; }
+            Rectangle {
+                x: 120px;
+                y: 0;
+                width: 50px;
+                height: 50px;
+                animates-position: true;
+                opacity: 0;
+                background: red;
+            }
+        }
+        "#,
+    );
+    let candidates = candidates(&instance);
+    assert_eq!(summary(&candidates), [((0., 0., 50., 50.), vec![]), ((60., 0., 50., 50.), vec![])]);
+    let opacities: Vec<_> = candidates.iter().map(|candidate| candidate.opacity).collect();
+    assert_eq!(opacities, [0.5, 1.]);
 }
 
 #[test]
@@ -271,6 +303,7 @@ fn removing_a_candidate_removes_the_ones_it_covers() {
         layer: layer.clone(),
         rect: rect(x),
         origin: LogicalPoint::new(x, 0.),
+        opacity: 1.,
         covered_by,
     };
     // 0 is covered by 1, which is covered by 2. 3 overlaps none of them.
@@ -460,6 +493,43 @@ fn layers_rendered_elsewhere_leave_the_window_clean() {
         .set_property("layer-color", Value::Brush(Color::from_rgb_u8(0, 255, 0).into()))
         .unwrap();
     assert_eq!(render_frame(&instance, &state, &on_plane), clean);
+    assert_eq!(render_frame(&instance, &state, &on_plane), clean);
+
+    // Back in the window, the layer repaints where it was and where it is.
+    assert_eq!(render_frame(&instance, &state, &[]), (10., 10., 140., 50.));
+    assert_eq!(render_frame(&instance, &state, &[]), clean);
+}
+
+#[test]
+fn fading_layers_rendered_elsewhere_leave_the_window_clean() {
+    let instance = compile(
+        r#"
+        export component TestCase inherits Window {
+            in property <length> layer-x: 10px;
+            in property <float> layer-opacity: 0.5;
+            Rectangle { x: 0; y: 0; width: 400px; height: 300px; background: blue; }
+            Rectangle {
+                x: layer-x;
+                y: 10px;
+                width: 50px;
+                height: 50px;
+                animates-position: true;
+                opacity: layer-opacity;
+                background: red;
+            }
+        }
+        "#,
+    );
+    let on_plane = [candidates(&instance).remove(0).layer];
+    let state = PartialRenderingState::default();
+    let clean = (0., 0., 0., 0.);
+
+    assert_eq!(render_frame(&instance, &state, &[]), (0., 0., 400., 300.));
+    assert_eq!(render_frame(&instance, &state, &on_plane), clean);
+
+    instance.set_property("layer-opacity", Value::Number(0.25)).unwrap();
+    assert_eq!(render_frame(&instance, &state, &on_plane), clean);
+    instance.set_property("layer-x", Value::Number(100.)).unwrap();
     assert_eq!(render_frame(&instance, &state, &on_plane), clean);
 
     // Back in the window, the layer repaints where it was and where it is.

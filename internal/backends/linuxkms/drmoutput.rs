@@ -163,6 +163,9 @@ pub struct OverlayPlaneInfo {
     pub handle: drm::control::plane::Handle,
     /// Whether the plane takes ARGB8888, the format with alpha that overlays need.
     pub takes_argb8888: bool,
+    /// Whether the plane has an `alpha` property, which fades what it shows,
+    /// see [`OverlayFrame::alpha`].
+    pub has_alpha: bool,
     /// The plane's stacking position, where the driver reports one.
     /// Without it, the plane's index decides, as on VKMS.
     pub zpos: Option<u64>,
@@ -176,6 +179,9 @@ pub struct OverlayFrame {
     pub framebuffer: drm::control::framebuffer::Handle,
     pub size: (u32, u32),
     pub position: (i32, i32),
+    /// The opacity of the whole plane, up to `u16::MAX` for opaque, as the `alpha` property takes it.
+    /// Only a plane with [`OverlayPlaneInfo::has_alpha`] takes less.
+    pub alpha: u16,
 }
 
 /// A rectangle in pixels.
@@ -216,6 +222,7 @@ struct PlaneProperties {
     crtc_w: drm::control::property::Handle,
     crtc_h: drm::control::property::Handle,
     in_fence: Option<drm::control::property::Handle>,
+    alpha: Option<drm::control::property::Handle>,
 }
 
 impl PlaneProperties {
@@ -235,6 +242,7 @@ impl PlaneProperties {
             crtc_w: get("CRTC_W")?,
             crtc_h: get("CRTC_H")?,
             in_fence: get("IN_FENCE_FD"),
+            alpha: get("alpha"),
         })
     }
 
@@ -577,16 +585,16 @@ impl DrmOutput {
             if self.plane_type(plane) == Some(drm::control::PlaneType::Overlay)
                 && (shows_here || free_here)
             {
-                overlay_planes.push(OverlayPlane {
-                    properties: PlaneProperties::new(&self.drm_device, plane)?,
-                    info: OverlayPlaneInfo {
-                        handle: plane,
-                        takes_argb8888: info
-                            .formats()
-                            .contains(&(drm::buffer::DrmFourcc::Argb8888 as u32)),
-                        zpos: self.property_value(plane, "zpos"),
-                    },
-                });
+                let properties = PlaneProperties::new(&self.drm_device, plane)?;
+                let info = OverlayPlaneInfo {
+                    handle: plane,
+                    takes_argb8888: info
+                        .formats()
+                        .contains(&(drm::buffer::DrmFourcc::Argb8888 as u32)),
+                    has_alpha: properties.alpha.is_some(),
+                    zpos: self.property_value(plane, "zpos"),
+                };
+                overlay_planes.push(OverlayPlane { properties, info });
             } else if self.plane_type(plane) == Some(drm::control::PlaneType::Cursor)
                 && (shows_here || free_here)
                 && cursor_plane.is_none()
@@ -752,6 +760,18 @@ impl DrmOutput {
                     source,
                     (destination.x as i32, destination.y as i32),
                 );
+                match plane.properties.alpha {
+                    // Also when opaque, since the plane keeps the last value it got.
+                    Some(property) => request.add_property(
+                        overlay.plane,
+                        property,
+                        Value::UnsignedRange(overlay.alpha.into()),
+                    ),
+                    None if overlay.alpha < u16::MAX => {
+                        return Err(std::io::Error::other("the overlay plane can't fade"));
+                    }
+                    None => {}
+                }
                 fenced_planes.push(&plane.properties);
                 shown.push(overlay.plane);
             }

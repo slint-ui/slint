@@ -1168,12 +1168,14 @@ mod tests {
                 framebuffer: red.framebuffer(0),
                 size,
                 position: (-128, 64),
+                alpha: u16::MAX,
             },
             OverlayFrame {
                 plane: planes[1].handle,
                 framebuffer: green.framebuffer(0),
                 size,
                 position: (width as i32 - 128, height as i32 - 128),
+                alpha: u16::MAX,
             },
         ];
         let primary = display.buffers.framebuffer(primary_index);
@@ -1181,6 +1183,9 @@ mod tests {
         // The display rejects a source rectangle larger than the framebuffer.
         let too_large = OverlayFrame { size: (512, 512), position: (300, 100), ..overlays[1] };
         assert_eq!(drm_output.overlays_taken(primary, &[overlays[0], too_large]), 1);
+        // Only a plane with an `alpha` property fades.
+        let faded = OverlayFrame { alpha: u16::MAX / 2, ..overlays[0] };
+        assert_eq!(drm_output.overlays_taken(primary, &[faded]), usize::from(planes[0].has_alpha));
         drm_output.present_frame(primary, &overlays).expect("the first frame");
 
         if let Ok(seconds) = std::env::var("SLINT_KMS_TEST_HOLD_SECS") {

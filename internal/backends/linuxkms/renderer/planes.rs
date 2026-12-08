@@ -379,7 +379,13 @@ impl<T> FramePlanes<'_, T> {
         let scale_factor = painter.scale_factor();
         let placement = |candidate: &PlaneCandidate| Placement::new(candidate, scale_factor);
 
-        let mut chosen: Vec<usize> = (0..candidates.len().min(overlay_planes.len())).collect();
+        // A faded candidate on a plane that can't fade fails the test commit below,
+        // with the candidates after it.
+        let fades = overlay_planes.iter().any(|plane| plane.has_alpha);
+        let mut chosen: Vec<usize> = (0..candidates.len())
+            .filter(|index| fades || candidates[*index].opacity >= 1.)
+            .take(overlay_planes.len())
+            .collect();
         remove_covered(candidates, &mut chosen);
         let mut allocated = Vec::with_capacity(chosen.len());
         for candidate in chosen {
@@ -403,12 +409,15 @@ impl<T> FramePlanes<'_, T> {
                 .iter()
                 .zip(&overlay_planes)
                 .map(|(shown, overlay_plane)| {
-                    let placement = placement(&candidates[shown.candidate]);
+                    let candidate = &candidates[shown.candidate];
+                    let placement = placement(candidate);
                     OverlayFrame {
                         plane: overlay_plane.handle,
                         framebuffer: layers[shown.layer_plane].buffers.framebuffer(shown.buffer),
                         size: placement.size,
                         position: placement.position,
+                        alpha: (candidate.opacity.clamp(0., 1.) * f32::from(u16::MAX)).round()
+                            as u16,
                     }
                 })
                 .collect::<Vec<_>>()

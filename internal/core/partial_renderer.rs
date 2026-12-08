@@ -446,7 +446,8 @@ pub struct PartialRenderer<'a, T> {
     /// see [`Self::expand_to_backdrop_blurs`].
     backdrop_blurs: alloc::vec::Vec<LogicalRect>,
     /// Items whose sub-trees render somewhere else than the window, such as on display planes.
-    /// Their changes don't dirty the window.
+    /// Their changes don't dirty the window,
+    /// nor do those of an `Opacity` item around nothing but one of them.
     /// Force a screen refresh when this changes, since the window shows what's beneath them.
     pub rendered_elsewhere: &'a [ItemRc],
 }
@@ -529,6 +530,20 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
     }
 }
 
+/// Whether `item` is an `Opacity` around nothing but an item in `rendered_elsewhere`,
+/// which takes the opacity along, such as a display plane.
+fn wraps_rendered_elsewhere(
+    item: Pin<ItemRef>,
+    item_rc: &ItemRc,
+    rendered_elsewhere: &[ItemRc],
+) -> bool {
+    !rendered_elsewhere.is_empty()
+        && ItemRef::downcast_pin::<Opacity>(item).is_some()
+        && item_rc.first_child().is_some_and(|child| {
+            child.next_sibling().is_none() && rendered_elsewhere.contains(&child)
+        })
+}
+
 /// What [`PartialRenderer::compute_dirty_regions`] reads and collects while it visits items.
 struct DirtyRegionWalk<'a> {
     cache: &'a RefCell<PartialRendererCache>,
@@ -606,7 +621,9 @@ impl DirtyRegionWalk<'_> {
                 };
                 new_state.depth = state.depth + 1;
 
-                if self.rendered_elsewhere.contains(&item_rc) {
+                if self.rendered_elsewhere.contains(&item_rc)
+                    || wraps_rendered_elsewhere(item, &item_rc, self.rendered_elsewhere)
+                {
                     // Count it as an item with a cache entry, so that the siblings after it
                     // keep their ranks while it moves on and off a plane.
                     let mut counters = sibling_counters.borrow_mut();
