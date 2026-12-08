@@ -2,14 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { Properties } from "../../properties.slint";
-
 import { Api } from "../../api.slint";
 import { Style, Colors, Metrics, Typography } from "../../style.slint";
-import { ColorIndicator, InspectorPickerPanel, InspectorColorField } from "../color-picker/index.slint";
-import { ShadowSession, ShadowGesture } from "shadow-session.slint";
 import { Diagnostics } from "../../diagnostics.slint";
 import { InspectorEffectSlider } from "../../components/inspector/index.slint";
 import { InputSurface, Switch } from "../../components/index.slint";
+import { ColorIndicator, InspectorPickerPanel, InspectorColorField } from "../color-picker/index.slint";
+import { ShadowSession, ShadowGesture } from "shadow-session.slint";
 
 export component InspectorShadowControl inherits Rectangle {
     in property <bool> inner;

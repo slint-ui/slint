@@ -1,15 +1,12 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { FillSession } from "../fill-session.slint";
 import { Properties, FillData, LinearGradientAxis } from "../../../properties.slint";
-
-import { CanvasValueTooltip } from "../../../components/index.slint";
-
 import { CanvasView, EditorAngles } from "../../../canvas-view.slint";
 import { Style, Metrics, Colors, GradientOverlayStyle } from "../../../style.slint";
 import { SelectionRectangle } from "../../../api.slint";
-
+import { CanvasValueTooltip } from "../../../components/index.slint";
+import { FillSession } from "../fill-session.slint";
 import { EditorGradientStopMarker } from "gradient-stop-marker.slint";
 
 enum GradientGestureKind {

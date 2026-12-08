@@ -2,14 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { Properties, PropertyValue, PropertyEditKind, BrushKind, ColorFieldData, ColorFieldMode, FillData } from "../../../properties.slint";
-
 import { Style, Metrics, ColorFieldStyle } from "../../../style.slint";
-import { ColorIndicator } from "color-indicator.slint";
-
-import { InspectorColorValueField } from "color-value-field.slint";
-import { InputSurface, EditorInput } from "../../../components/index.slint";
-import { FillSession } from "../fill-session.slint";
 import { Api } from "../../../api.slint";
+import { InputSurface, EditorInput } from "../../../components/index.slint";
+import { ColorIndicator } from "color-indicator.slint";
+import { InspectorColorValueField } from "color-value-field.slint";
+import { FillSession } from "../fill-session.slint";
 
 export component InspectorColorField inherits Rectangle {
     in property <ColorFieldStyle> style: Style.color-field;

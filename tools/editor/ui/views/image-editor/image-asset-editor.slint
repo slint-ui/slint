@@ -1,15 +1,14 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { Style, Metrics, Typography, Colors, ImageAssetEditorStyle } from "../../style.slint";
+// cspell:ignore nesw
+import { Api, CanvasCorner } from "../../api.slint";
+import { EditorGrid, FloatingSurface, ErrorNotice } from "../../components/index.slint";
 import { ImageAssetFrame } from "components/image-asset-frame.slint";
 import { ImageEditorTab } from "components/image-editor-tab.slint";
 import { FloatingImageDetailsPanel } from "components/image-details-panel.slint";
 import { NineSliceEdge, NineSliceGuide } from "components/nine-slice-guide.slint";
-import { EditorGrid, FloatingSurface, ErrorNotice } from "../../components/index.slint";
-import { Style, Metrics, Typography, Colors, ImageAssetEditorStyle } from "../../style.slint";
-// cspell:ignore nesw
-
-import { Api, CanvasCorner } from "../../api.slint";
 
 enum ImageAssetEditorMode {
     preview,

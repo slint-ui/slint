@@ -7,9 +7,9 @@ import { Colors, Metrics, Typography, ViewerStyle } from "../../../style.slint";
 import { Displays, Display, DisplayId } from "../../../display.slint";
 import { Project, ProjectFileState } from "../../../project.slint";
 import { FloatingSurface, Button, Switch, EditorScrollView } from "../../../components/index.slint";
+import { InspectorIconButton } from "../../../components/inspector/index.slint";
 import { DeviceField } from "device-manager.slint";
 import { DeviceAction } from "device-action.slint";
-import { InspectorIconButton } from "../../../components/inspector/index.slint";
 
 component DisplayRow inherits DeviceAction {
     in property <Size> display-size: { width: 600px, height: 300px };

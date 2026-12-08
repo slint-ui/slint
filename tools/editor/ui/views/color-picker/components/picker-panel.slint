@@ -4,11 +4,8 @@
 import { EditorWindow } from "../../../app-state.slint";
 import { Icons } from "../../../icons/index.slint";
 import { Style, Colors, Metrics, Typography, FillPickerStyle } from "../../../style.slint";
-
 import { EditorScrollView, FloatingSurface } from "../../../components/index.slint";
 import { InspectorIconButton, InspectorSegment } from "../../../components/inspector/index.slint";
-
-
 
 export component InspectorPickerPanel inherits FloatingSurface {
     in property <FillPickerStyle> style: Style.fill-picker;

@@ -4,10 +4,9 @@
 import { AppState } from "../../app-state.slint";
 import { Style, Metrics, Colors, Typography, TreeStyle } from "../../style.slint";
 import { Api, Hover, DropLocation, EditorSurfaceMode, ElementKind, OutlineTreeNode } from "../../api.slint";
+import { SectionTitle } from "../../components/index.slint";
 import { DragPreview } from "../shell/index.slint";
 import { EditorTreeView } from "components/editor-tree-view.slint";
-
-import { SectionTitle } from "../../components/index.slint";
 
 export component OutlinePane inherits Rectangle {
     in property <TreeStyle> style: Style.tree;
