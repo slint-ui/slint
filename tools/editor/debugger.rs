@@ -1,6 +1,7 @@
 // Copyright © 2026 Klarälvdalens Datakonsult AB, a KDAB Group company <info@kdab.com>, author Nathan Collins <nathan.collins@kdab.com>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+mod console;
 mod inspector;
 
 use std::cell::{OnceCell, RefCell};
@@ -11,6 +12,7 @@ use slint::ComponentHandle;
 
 use crate::preview::ui::{DebuggerApi, DebuggerUi, EditorUi, Preview};
 use crate::{DebuggerEvents, EditorToSessionMessage};
+use console::ConsolePane;
 use inspector::Inspector;
 
 pub fn connect(
@@ -21,8 +23,10 @@ pub fn connect(
 ) {
     let debugger = Rc::new(DebuggerWindow::new(session));
     let inspector = debugger.inspector.clone();
+    let console = debugger.console.clone();
     let spawned = slint::spawn_local(async move {
         while let Some(event) = events.recv().await {
+            console.borrow_mut().handle_event(&event);
             if let Some(inspector) = inspector.borrow_mut().as_mut() {
                 inspector.handle_event(event);
             }
@@ -46,12 +50,20 @@ pub fn connect(
 struct DebuggerWindow {
     ui: OnceCell<DebuggerUi>,
     inspector: Rc<RefCell<Option<Inspector>>>,
+    console: Rc<RefCell<ConsolePane>>,
     session: crossbeam_channel::Sender<EditorToSessionMessage>,
 }
 
 impl DebuggerWindow {
     fn new(session: crossbeam_channel::Sender<EditorToSessionMessage>) -> Self {
-        Self { ui: OnceCell::new(), inspector: Default::default(), session }
+        Self {
+            ui: OnceCell::new(),
+            inspector: Default::default(),
+            console: Rc::new(RefCell::new(ConsolePane::new(
+                crate::preview::ui::diagnostics::project_root,
+            ))),
+            session,
+        }
     }
 
     fn show(&self) -> Result<&DebuggerUi, slint::PlatformError> {
@@ -72,6 +84,7 @@ impl DebuggerWindow {
                         .ok();
                 });
                 *self.inspector.borrow_mut() = Some(Inspector::new(&ui, send, notify));
+                console::attach(&self.console, &ui);
                 let inspector = Rc::downgrade(&self.inspector);
                 ui.global::<DebuggerApi>().on_element_clicked(move |row| {
                     let (Some(inspector), Ok(row)) = (inspector.upgrade(), usize::try_from(row))
@@ -80,6 +93,13 @@ impl DebuggerWindow {
                     };
                     if let Some(inspector) = inspector.borrow_mut().as_mut() {
                         inspector.element_clicked(row);
+                    }
+                });
+                let inspector = Rc::downgrade(&self.inspector);
+                ui.global::<DebuggerApi>().on_inspect_toggled(move || {
+                    let Some(inspector) = inspector.upgrade() else { return };
+                    if let Some(inspector) = inspector.borrow_mut().as_mut() {
+                        inspector.inspect_toggled();
                     }
                 });
                 let inspector = Rc::downgrade(&self.inspector);
@@ -201,6 +221,37 @@ mod tests {
 
         editor_ui.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
         assert!(!debugger_ui.upgrade().unwrap().window().is_visible());
+    }
+
+    #[test]
+    fn scrolling_to_a_row_shows_it() {
+        use crate::preview::ui::DebuggerElementRow;
+
+        i_slint_backend_testing::init_no_event_loop();
+        let (sender, _receiver) = crossbeam_channel::unbounded();
+        let ui = create(&sender).unwrap();
+        ui.window().set_size(slint::LogicalSize::new(800., 600.));
+        ui.show().unwrap();
+        let rows: Vec<_> = (0..100)
+            .map(|row| DebuggerElementRow {
+                type_name: "Row".into(),
+                id: row.to_string().into(),
+                ..Default::default()
+            })
+            .collect();
+        ui.global::<DebuggerApi>().set_elements(Rc::new(slint::VecModel::from(rows)).into());
+        let row_visible = |label: &str| {
+            i_slint_backend_testing::ElementHandle::find_by_accessible_label(&ui, label)
+                .next()
+                .is_some_and(|row| {
+                    let y = row.absolute_position().y;
+                    y >= 0. && y + row.size().height <= 600.
+                })
+        };
+        assert!(!row_visible("Row 90"));
+
+        ui.invoke_scroll_to_row(90);
+        assert!(row_visible("Row 90"));
     }
 
     #[test]

@@ -511,6 +511,6 @@ fn main() -> std::io::Result<()> {
         writeln!(cursor)?;
         fileaccess::write_file_if_changed(&depfile, &cursor.into_inner())?;
     }
-    diag.print_warnings_and_exit_on_error();
+    diag.print_styled_if_terminal();
     Ok(())
 }

@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { Palette } from "std-widgets.slint";
 import { Icons } from "../icons/index.slint";
 import { Displays } from "../display.slint";
 import { Metrics } from "../style.slint";
@@ -103,7 +104,8 @@ export component PreviewDisplayControls inherits HorizontalLayout {
         first-label: @tr("Light");
         second-icon: Icons.moon;
         second-label: @tr("Dark");
-        selected-index: Api.preview-color-scheme == ColorScheme.light ? 0 : Api.preview-color-scheme == ColorScheme.dark ? 1 : -1;
+        private property <ColorScheme> scheme: Api.preview-color-scheme == ColorScheme.unknown ? Palette.color-scheme : Api.preview-color-scheme;
+        selected-index: self.scheme == ColorScheme.dark ? 1 : 0;
         chosen(index) => { Api.preview-color-scheme = index == 0 ? ColorScheme.light : ColorScheme.dark; }
     }
 }
