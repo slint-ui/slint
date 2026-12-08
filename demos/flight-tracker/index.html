@@ -167,8 +167,12 @@
                 // the first frames are held up, and the canvas stays black.
                 window.flightTrackerReady = () => loading.classList.add("hidden");
                 // Slint ends its start-up with an exception that only hands control to the browser.
+                // Skia's setjmp makes the module use WebAssembly exceptions, and then wasm-bindgen
+                // 0.2.130 leaves that exception wrapped in a WebAssembly.Exception whose tag it
+                // keeps private. A panic rejects with a RuntimeError instead.
                 await init({ module_or_path: bytes }).catch((error) => {
-                    if (!String(error).includes("Using exceptions for control flow")) {
+                    if (!(error instanceof WebAssembly.Exception) &&
+                        !String(error).includes("Using exceptions for control flow")) {
                         throw error;
                     }
                 });
