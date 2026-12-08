@@ -68,6 +68,7 @@ component ElementRow inherits Rectangle {
             color: Style.tree.row.foreground;
             font-size: Style.tree.row.font-size;
             vertical-alignment: center;
+            accessible-role: none;
         }
 
         Text {
@@ -77,6 +78,7 @@ component ElementRow inherits Rectangle {
             font-size: Style.tree.row.font-size;
             vertical-alignment: center;
             overflow: elide;
+            accessible-role: none;
         }
 
         if root.element.truncated: Text {
