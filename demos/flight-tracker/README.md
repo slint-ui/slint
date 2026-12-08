@@ -35,18 +35,17 @@ cargo run --release -p flight-tracker --manifest-path demos/Cargo.toml
 ## Running in a Browser
 
 The web build renders Slint's UI with Skia's Graphite on the browser's WebGPU, through wgpu.
-This is experimental, and builds Skia from source with the [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html).
-Bindgen also needs libclang 20 or later.
+This is experimental, and builds Skia from source with release 33 of the [WASI SDK](https://github.com/WebAssembly/wasi-sdk/releases).
 
-Uncomment the `#wasm#` lines in `Cargo.toml`, point `EMSDK` at the Emscripten SDK, then build and serve this directory:
+Uncomment the `#wasm#` lines in `Cargo.toml`, point `WASI_SDK_PATH` at the WASI SDK, then build and serve this directory:
 
 ```sh
-export EMSDK=~/emsdk
+export WASI_SDK_PATH=/opt/wasi-sdk
 wasm-pack build --release --target web
 python3 -m http.server
 ```
 
-If your default libclang is older, set `LIBCLANG_PATH`, for example to `/usr/lib/llvm-20/lib`.
+Without `WASI_SDK_PATH`, the build looks for the SDK in `/opt/wasi-sdk`.
 Open <http://localhost:8000> in a browser with WebGPU.
 
 ## Imagery From the Network

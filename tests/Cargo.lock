@@ -4767,7 +4767,7 @@ dependencies = [
 [[package]]
 name = "skia-bindings"
 version = "0.158.0"
-source = "git+https://github.com/slint-ui/rust-skia?rev=75805f06f957cb61d597b14664869c65f73e2a8f#75805f06f957cb61d597b14664869c65f73e2a8f"
+source = "git+https://github.com/rust-skia/rust-skia?rev=6397e6eaacdeffa25a3e53169df163cfd450ffe4#6397e6eaacdeffa25a3e53169df163cfd450ffe4"
 dependencies = [
  "bindgen",
  "cc",
@@ -4784,7 +4784,7 @@ dependencies = [
 [[package]]
 name = "skia-safe"
 version = "0.158.0"
-source = "git+https://github.com/slint-ui/rust-skia?rev=75805f06f957cb61d597b14664869c65f73e2a8f#75805f06f957cb61d597b14664869c65f73e2a8f"
+source = "git+https://github.com/rust-skia/rust-skia?rev=6397e6eaacdeffa25a3e53169df163cfd450ffe4#6397e6eaacdeffa25a3e53169df163cfd450ffe4"
 dependencies = [
  "bitflags 2.13.2",
  "skia-bindings",

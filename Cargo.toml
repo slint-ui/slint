@@ -131,7 +131,7 @@ send_wrapper = { version = "0.6.0" }
 serde = { version = "1.0.163", default-features = false, features = ["derive"] }
 serde_json = { version = "1.0.96" }
 # Experimental: rust-skia's branch for Skia on wasm32-unknown-unknown with Graphite on WebGPU.
-skia-safe = { version = "0.158.0", git = "https://github.com/slint-ui/rust-skia", rev = "75805f06f957cb61d597b14664869c65f73e2a8f", default-features = false }
+skia-safe = { version = "0.158.0", git = "https://github.com/rust-skia/rust-skia", rev = "6397e6eaacdeffa25a3e53169df163cfd450ffe4", default-features = false }
 softbuffer = { version = "0.4.4", default-features = false }
 strum = { version = "0.28", default-features = false, features = ["derive"] }
 toml_edit = { version = "0.25.0" }
