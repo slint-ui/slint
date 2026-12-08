@@ -8,16 +8,21 @@
 //! has them, and elsewhere in the bytes of a `usize`.
 //! `Rgb565Pixel` blends 16 pixels at a time where the CPU has SIMD instructions.
 //! Translucent images blend into `PremultipliedRgbaColor` and `Argb8888Pixel` 8 pixels at a time,
-//! and into `Rgb565Pixel` 16 at a time, only where the CPU has SIMD instructions.
+//! into `Rgb565Pixel` 16 and into `Rgb8Pixel` 32 at a time, only where the CPU has SIMD
+//! instructions.
 
 use crate::target_pixel::{PremultipliedRgbaColor, RgbaTexel, TargetPixel, blend_opaque_per_pixel};
-use fearless_simd::{Level, Simd, SimdBase, u8x32, u16x16};
-use i_slint_core::graphics::{Rgb565Pixel, Rgba8Pixel};
+use fearless_simd::{Level, Simd, SimdBase, u8x16, u8x32, u16x16};
+use i_slint_core::graphics::{Rgb8Pixel, Rgb565Pixel, Rgba8Pixel};
 
 const GROUP: usize = 32;
 
 #[inline(always)]
 fn level() -> Level {
+    #[cfg(all(test, feature = "std"))]
+    if tests::FALLBACK.get() {
+        return Level::fallback();
+    }
     Level::try_detect().unwrap_or(Level::baseline())
 }
 
@@ -225,23 +230,90 @@ fn translucent<S: Simd, P: bytemuck::Pod, T: RgbaTexel>(
         let pixels: &mut [u8; 32] = bytemuck::cast_mut(pixels);
         let texels = u8x32::from_slice(simd, bytemuck::cast_ref::<_, [u8; 32]>(src));
         let texel_alpha = simd.swizzle_dyn_within_blocks_u8x32(texels, to_alpha);
-        let mut color = simd.swizzle_dyn_within_blocks_u8x32(texels, to_pixel) | opaque;
-        if T::PREMULTIPLIED {
-            // Skipped by `blend_into`, whatever the color.
-            let transparent = simd.simd_eq_u8x32(texel_alpha, simd.splat_u8x32(0));
-            color = simd.select_u8x32(transparent, simd.splat_u8x32(0), color);
-        }
-        let (a, color, dst) = (
-            simd.widen_u8x32(texel_alpha),
-            simd.widen_u8x32(color),
-            simd.widen_u8x32(u8x32::from_slice(simd, pixels)),
-        );
-        let out = simd.narrow_u16x16(
-            blend_lanes::<S, T>(a.0, color.0, dst.0, alpha, bias),
-            blend_lanes::<S, T>(a.1, color.1, dst.1, alpha, bias),
-        );
-        out.store_slice(pixels);
+        let color = simd.swizzle_dyn_within_blocks_u8x32(texels, to_pixel) | opaque;
+        let dst = u8x32::from_slice(simd, pixels);
+        blend_bytes::<S, T>(simd, texel_alpha, color, dst, alpha, bias).store_slice(pixels);
     }
+}
+
+/// [`TargetPixel::blend_rgba_slice`] for `Rgb8Pixel` and texels of any alpha.
+pub(crate) fn rgb8_blend_translucent<T: RgbaTexel>(slice: &mut [Rgb8Pixel], src: &[T], alpha: u8) {
+    let level = level();
+    let (groups, rest) =
+        if level.is_fallback() { (&mut [][..], slice) } else { slice.as_chunks_mut::<GROUP>() };
+    let (src_groups, _) = src.as_chunks::<GROUP>();
+    let src_rest = &src[groups.len() * GROUP..];
+    if !groups.is_empty() {
+        simd_dispatch!(level, simd => rgb8_translucent(simd, groups, src_groups, alpha));
+    }
+    for (pix, p) in rest.iter_mut().zip(src_rest) {
+        p.blend_into(pix, alpha);
+    }
+}
+
+/// [`translucent`] for `Rgb8Pixel`: the 96 bytes of 32 pixels fill 6 blocks of 16 bytes, each
+/// made of the bytes of two blocks of the texels.
+#[inline(always)]
+fn rgb8_translucent<S: Simd, T: RgbaTexel>(
+    simd: S,
+    groups: &mut [[Rgb8Pixel; GROUP]],
+    src_groups: &[[T; GROUP]],
+    alpha: u8,
+) {
+    // The first of the two texel blocks that each block of pixels takes its bytes from, and
+    // within those, the texel byte that makes each byte of a pixel, and the texel alpha for each
+    // byte.
+    let first = |block: usize| block + block / 3;
+    let shuffle = |block: usize, of: fn(usize) -> usize| {
+        let indices: [u8; 16] =
+            core::array::from_fn(|i| (of(block * 16 + i) - first(block) * 16) as u8);
+        u8x16::from_slice(simd, &indices)
+    };
+    let to_pixel: [_; 6] = core::array::from_fn(|block| shuffle(block, |i| i / 3 * 4 + i % 3));
+    let to_alpha: [_; 6] = core::array::from_fn(|block| shuffle(block, |i| i / 3 * 4 + 3));
+    let bias = simd.splat_u16x16(0);
+    for (pixels, src) in groups.iter_mut().zip(src_groups) {
+        let texels = bytemuck::cast_ref::<_, [u8; GROUP * 4]>(src).as_chunks::<16>().0;
+        let texels: [_; 8] = core::array::from_fn(|i| u8x16::from_slice(simd, &texels[i]));
+        // Two blocks of pixel bytes, each picked by `to` from two blocks of texels.
+        let pick = |block: usize, to: &[u8x16<S>; 6]| {
+            let pick = |block: usize| {
+                let first = first(block);
+                simd.concat_swizzle_dyn_u8x16(texels[first], texels[first + 1], to[block])
+            };
+            simd.combine_u8x16(pick(block), pick(block + 1))
+        };
+        let pixels = bytemuck::cast_mut::<_, [u8; GROUP * 3]>(pixels).as_chunks_mut::<32>().0;
+        for (half, pixels) in pixels.iter_mut().enumerate() {
+            let (texel_alpha, color) = (pick(half * 2, &to_alpha), pick(half * 2, &to_pixel));
+            let dst = u8x32::from_slice(simd, pixels);
+            blend_bytes::<S, T>(simd, texel_alpha, color, dst, alpha, bias).store_slice(pixels);
+        }
+    }
+}
+
+/// `dst` blended with the texels whose alpha and color `texel_alpha` and `color` hold for each
+/// byte, with [`blend_lanes`].
+#[inline(always)]
+fn blend_bytes<S: Simd, T: RgbaTexel>(
+    simd: S,
+    texel_alpha: u8x32<S>,
+    mut color: u8x32<S>,
+    dst: u8x32<S>,
+    alpha: u8,
+    bias: u16x16<S>,
+) -> u8x32<S> {
+    if T::PREMULTIPLIED {
+        // Skipped by `blend_into`, whatever the color.
+        let transparent = simd.simd_eq_u8x32(texel_alpha, simd.splat_u8x32(0));
+        color = simd.select_u8x32(transparent, simd.splat_u8x32(0), color);
+    }
+    let (a, color, dst) =
+        (simd.widen_u8x32(texel_alpha), simd.widen_u8x32(color), simd.widen_u8x32(dst));
+    simd.narrow_u16x16(
+        blend_lanes::<S, T>(a.0, color.0, dst.0, alpha, bias),
+        blend_lanes::<S, T>(a.1, color.1, dst.1, alpha, bias),
+    )
 }
 
 /// [`translucent`] with a byte per 16-bit lane: `(dst * (255 - a) + bias) / 255 + color`, `a` and
@@ -407,7 +479,12 @@ mod tests {
     use crate::target_pixel::{RgbaTexel, blend_rgba_slice_in_bulk};
     use alloc::vec::Vec;
     use i_slint_core::InternalToken;
-    use i_slint_core::graphics::Rgb8Pixel;
+
+    #[cfg(feature = "std")]
+    std::thread_local! {
+        /// Whether [`level`] is the fallback, as on targets without SIMD instructions.
+        pub(super) static FALLBACK: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+    }
 
     fn random(len: usize, seed: &mut u32) -> Vec<u32> {
         (0..len)
@@ -451,8 +528,21 @@ mod tests {
     }
 
     /// Compares the trait's `blend_slice`, `blend_rgba_slice` and `blend_rgba_texels` with
-    /// blending pixel by pixel.
+    /// blending pixel by pixel, with SIMD instructions where the CPU has them and at the fallback
+    /// level.
     fn matches_per_pixel<P: TargetPixel + PartialEq + core::fmt::Debug>(pixel: impl Fn(u32) -> P) {
+        matches_per_pixel_at_level(&pixel);
+        #[cfg(feature = "std")]
+        {
+            FALLBACK.set(true);
+            matches_per_pixel_at_level(&pixel);
+            FALLBACK.set(false);
+        }
+    }
+
+    fn matches_per_pixel_at_level<P: TargetPixel + PartialEq + core::fmt::Debug>(
+        pixel: impl Fn(u32) -> P,
+    ) {
         let mut seed = 1;
         for len in [0, 1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 50, 63, 64, 65, 129] {
             let dst: Vec<P> = random(len, &mut seed).into_iter().map(&pixel).collect();
