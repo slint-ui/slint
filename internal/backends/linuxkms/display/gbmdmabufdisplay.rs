@@ -15,7 +15,7 @@
 
 // cSpell: ignore dmabuf etnaviv SCANOUT subresource
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 #[cfg(skia_wgpu_31)]
 use std::os::fd::OwnedFd;
 
@@ -24,14 +24,33 @@ use wgpu_31 as wgpu;
 
 use crate::drmoutput::{DrmOutput, OwnedFramebufferHandle, SharedFd};
 
-/// The scanout format.
+/// The scanout formats.
 /// `Xrgb8888` is the one format every DRM plane is required to support,
-/// and its byte order matches wgpu's `Bgra8Unorm`.
-const FORMAT: gbm::Format = gbm::Format::Xrgb8888;
+/// and its byte order matches wgpu's `Bgra8Unorm`, as does `Argb8888`'s.
+const OPAQUE_FORMAT: gbm::Format = gbm::Format::Xrgb8888;
+const ALPHA_FORMAT: gbm::Format = gbm::Format::Argb8888;
 const WGPU_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
-/// The same format again, for the modifier query, which goes through Vulkan directly.
+/// The same byte order again, for the modifier query, which goes through Vulkan directly.
 /// Keep the three in step.
 const VK_FORMAT: ash::vk::Format = ash::vk::Format::B8G8R8A8_UNORM;
+
+/// The pixel format of a ring of scanout buffers.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ScanoutFormat {
+    /// For the primary plane: the display ignores the alpha channel.
+    Opaque,
+    /// For overlay planes, which blend over the planes beneath them.
+    WithAlpha,
+}
+
+impl ScanoutFormat {
+    fn gbm_format(self) -> gbm::Format {
+        match self {
+            Self::Opaque => OPAQUE_FORMAT,
+            Self::WithAlpha => ALPHA_FORMAT,
+        }
+    }
+}
 
 struct Buffer {
     framebuffer: OwnedFramebufferHandle,
@@ -40,31 +59,66 @@ struct Buffer {
     _bo: gbm::BufferObject<()>,
 }
 
-pub struct GbmDmabufDisplay {
-    pub drm_output: DrmOutput,
+/// A ring of scanout buffers of one size and format, each imported into wgpu.
+pub struct ScanoutBuffers {
     buffers: Vec<Buffer>,
     /// Index into `buffers` of the buffer to render the next frame into.
     next: Cell<usize>,
-    /// A frame [`Self::present_after`] hasn't posted yet:
-    /// its buffer's index, and the submission that finishes drawing it.
-    #[cfg(skia_wgpu_31)]
-    /// No submission index means the submission failed, and posting waits for the latest one.
-    pending: Cell<Option<(usize, Option<wgpu::SubmissionIndex>)>>,
 }
 
-impl GbmDmabufDisplay {
-    /// A display with a ring of `buffer_count` scanout buffers.
-    /// [`Self::present`] and [`Self::present_after`] each say how many they need.
-    pub fn new(
-        drm_output: DrmOutput,
+impl ScanoutBuffers {
+    /// The texture to render the next frame into, and its index in the ring.
+    pub fn back_buffer(&self) -> (usize, &wgpu::Texture) {
+        let index = self.next.get();
+        (index, &self.buffers[index].texture)
+    }
+
+    /// The framebuffer of the buffer at `index`, to post on a plane.
+    pub fn framebuffer(&self, index: usize) -> drm::control::framebuffer::Handle {
+        self.buffers[index].framebuffer.handle
+    }
+
+    /// Makes the buffer after the back buffer the next back buffer.
+    pub fn advance(&self) {
+        self.next.set((self.next.get() + 1) % self.buffers.len());
+    }
+
+    pub fn len(&self) -> usize {
+        self.buffers.len()
+    }
+
+    pub fn textures(&self) -> impl Iterator<Item = &wgpu::Texture> {
+        self.buffers.iter().map(|buffer| &buffer.texture)
+    }
+}
+
+/// Allocates rings of scanout buffers with GBM and imports them into wgpu.
+pub struct ScanoutAllocator {
+    gbm_device: gbm::Device<SharedFd>,
+    display_takes_modifiers: bool,
+    /// Notes on slower or riskier paths taken, each printed once.
+    notes: RefCell<Vec<String>>,
+}
+
+impl ScanoutAllocator {
+    pub fn new(drm_output: &DrmOutput) -> Result<Self, PlatformError> {
+        Ok(Self {
+            gbm_device: drm_output.create_gbm_device()?,
+            display_takes_modifiers: drm_output.takes_modifiers(),
+            notes: Default::default(),
+        })
+    }
+
+    /// A ring of `buffer_count` scanout buffers of `width` x `height` pixels in `format`.
+    pub fn allocate(
+        &self,
+        drm_output: &DrmOutput,
         device: &wgpu::Device,
         buffer_count: usize,
-    ) -> Result<Self, PlatformError> {
-        let gbm_device = drm_output.create_gbm_device()?;
-
-        let (width, height) = drm_output.size();
-
-        let display_takes_modifiers = drm_output.takes_modifiers();
+        (width, height): (u32, u32),
+        format: ScanoutFormat,
+    ) -> Result<ScanoutBuffers, PlatformError> {
+        let display_takes_modifiers = self.display_takes_modifiers;
 
         // Safety: the Vulkan handles are only used for queries and for loading functions,
         // neither of which has side effects, and `properties2` comes from `hal_device`'s instance.
@@ -93,7 +147,7 @@ impl GbmDmabufDisplay {
                 (
                     Err(PlatformError::Other(
                         "Vulkan can't import a scanout buffer by DRM format modifier without \
-                         VK_EXT_image_drm_format_modifier"
+                             VK_EXT_image_drm_format_modifier"
                             .into(),
                     )),
                     ModifierImport::Unavailable,
@@ -129,26 +183,23 @@ impl GbmDmabufDisplay {
                     let modifier_reason = match importable_modifiers {
                         Ok(importable_modifiers) => format!(
                             "By DRM format modifier, it imports the scanout format only with \
-                             {importable_modifiers:?}"
+                                 {importable_modifiers:?}"
                         ),
                         Err(e) => e.to_string(),
                     };
                     format!(
                         "The display only scans out linear buffers, which Vulkan can't render \
-                         into: {tiling_failure}. {modifier_reason}"
+                             into: {tiling_failure}. {modifier_reason}"
                     )
                 }
             }));
         }
 
-        // Notes on slower or riskier paths taken, each printed once.
-        let mut notes: Vec<String> = Vec::new();
-
         let mut buffers = Vec::with_capacity(buffer_count);
         for _ in 0..buffer_count {
             let (buffer, buffer_notes) = Self::allocate_buffer(
-                &gbm_device,
-                &drm_output,
+                &self.gbm_device,
+                drm_output,
                 device,
                 &modifiers,
                 display_takes_modifiers,
@@ -156,24 +207,18 @@ impl GbmDmabufDisplay {
                 &linear_reason,
                 width,
                 height,
+                format.gbm_format(),
             )?;
             buffers.push(buffer);
+            let mut notes = self.notes.borrow_mut();
             for note in buffer_notes {
                 if !notes.contains(&note) {
+                    eprintln!("{note}");
                     notes.push(note);
                 }
             }
         }
-        for note in notes {
-            eprintln!("{note}");
-        }
-        Ok(Self {
-            drm_output,
-            buffers,
-            next: Cell::new(0),
-            #[cfg(skia_wgpu_31)]
-            pending: Cell::new(None),
-        })
+        Ok(ScanoutBuffers { buffers, next: Cell::new(0) })
     }
 
     fn allocate_buffer(
@@ -186,6 +231,7 @@ impl GbmDmabufDisplay {
         linear_reason: &str,
         width: u32,
         height: u32,
+        format: gbm::Format,
     ) -> Result<(Buffer, Vec<String>), PlatformError> {
         let mut notes = Vec::new();
         // Allocating from the modifiers Vulkan can render into lets gbm pick one that
@@ -193,7 +239,7 @@ impl GbmDmabufDisplay {
         let with_modifiers = gbm_device.create_buffer_object_with_modifiers2::<()>(
             width,
             height,
-            FORMAT,
+            format,
             modifiers.iter().copied(),
             gbm::BufferObjectFlags::SCANOUT | gbm::BufferObjectFlags::RENDERING,
         );
@@ -213,7 +259,7 @@ impl GbmDmabufDisplay {
                     .create_buffer_object::<()>(
                         width,
                         height,
-                        FORMAT,
+                        format,
                         gbm::BufferObjectFlags::SCANOUT
                             | gbm::BufferObjectFlags::RENDERING
                             | gbm::BufferObjectFlags::LINEAR,
@@ -270,11 +316,48 @@ impl GbmDmabufDisplay {
 
         Ok((Buffer { framebuffer, texture, _bo: bo }, notes))
     }
+}
+
+pub struct GbmDmabufDisplay {
+    pub drm_output: DrmOutput,
+    pub allocator: ScanoutAllocator,
+    /// The buffers of the primary plane.
+    buffers: ScanoutBuffers,
+    /// A frame [`Self::present_after`] hasn't posted yet:
+    /// its buffer's index, and the submission that finishes drawing it.
+    #[cfg(skia_wgpu_31)]
+    /// No submission index means the submission failed, and posting waits for the latest one.
+    pending: Cell<Option<(usize, Option<wgpu::SubmissionIndex>)>>,
+}
+
+impl GbmDmabufDisplay {
+    /// A display with a ring of `buffer_count` scanout buffers.
+    /// [`Self::present`] and [`Self::present_after`] each say how many they need.
+    pub fn new(
+        drm_output: DrmOutput,
+        device: &wgpu::Device,
+        buffer_count: usize,
+    ) -> Result<Self, PlatformError> {
+        let allocator = ScanoutAllocator::new(&drm_output)?;
+        let buffers = allocator.allocate(
+            &drm_output,
+            device,
+            buffer_count,
+            drm_output.size(),
+            ScanoutFormat::Opaque,
+        )?;
+        Ok(Self {
+            drm_output,
+            allocator,
+            buffers,
+            #[cfg(skia_wgpu_31)]
+            pending: Cell::new(None),
+        })
+    }
 
     /// The texture to render the next frame into, and its index in the ring.
     pub fn back_buffer(&self) -> (usize, &wgpu::Texture) {
-        let index = self.next.get();
-        (index, &self.buffers[index].texture)
+        self.buffers.back_buffer()
     }
 
     /// Posts the back buffer and advances the ring.
@@ -284,13 +367,13 @@ impl GbmDmabufDisplay {
     #[cfg(feature = "renderer-femtovg-wgpu")]
     pub fn present(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         debug_assert!(self.buffers.len() >= 3, "see the buffers this needs");
-        let index = self.next.get();
+        let (index, _) = self.buffers.back_buffer();
         // Waiting here rather than before the frame was drawn overlaps rendering
         // with the flip still in flight. A flip can only be queued once the last
         // one landed.
         self.drm_output.wait_for_page_flip();
-        self.drm_output.present_framebuffer(self.buffers[index].framebuffer.handle)?;
-        self.next.set((index + 1) % self.buffers.len());
+        self.drm_output.present_framebuffer(self.buffers.framebuffer(index))?;
+        self.buffers.advance();
         Ok(())
     }
 }
@@ -299,7 +382,7 @@ impl GbmDmabufDisplay {
 impl GbmDmabufDisplay {
     /// The textures of the ring's buffers.
     pub fn textures(&self) -> impl Iterator<Item = &wgpu::Texture> {
-        self.buffers.iter().map(|buffer| &buffer.texture)
+        self.buffers.textures()
     }
 
     /// Posts the back buffer once the GPU finished it, and advances the ring.
@@ -322,15 +405,15 @@ impl GbmDmabufDisplay {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         debug_assert!(self.buffers.len() >= 4, "see the buffers this needs");
         self.flush(device)?;
-        let index = self.next.get();
-        let framebuffer = self.buffers[index].framebuffer.handle;
+        let (index, _) = self.buffers.back_buffer();
+        let framebuffer = self.buffers.framebuffer(index);
         let posted = sync_file.is_some_and(|sync_file| {
             self.drm_output.present_framebuffer_after(framebuffer, &sync_file)
         });
         if !posted {
             self.pending.set(Some((index, submit())));
         }
-        self.next.set((index + 1) % self.buffers.len());
+        self.buffers.advance();
         Ok(())
     }
 
@@ -356,7 +439,7 @@ impl GbmDmabufDisplay {
         // A flip can only be queued once the last one landed. That one also took
         // the frame before last off screen, whose buffer is drawn into next.
         self.drm_output.wait_for_page_flip();
-        self.drm_output.present_framebuffer(self.buffers[*index].framebuffer.handle)
+        self.drm_output.present_framebuffer(self.buffers.framebuffer(*index))
     }
 }
 
@@ -397,7 +480,7 @@ fn unlisted_modifier(modifier: gbm::Modifier) -> String {
 }
 
 /// The DRM format modifiers this Vulkan device can import a dma-buf of
-/// [`FORMAT`] with, as a scanout buffer of `width` x `height`.
+/// [`VK_FORMAT`] with, as a scanout buffer of `width` x `height`.
 ///
 /// Handing these to gbm is what makes the two sides agree: gbm knows which
 /// modifiers the display can scan out, Vulkan knows which it can import, and only
@@ -981,5 +1064,117 @@ impl LinearImport {
                 wgpu::hal::vulkan::TextureMemory::Dedicated(memory),
             )
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::drmoutput::OverlayFrame;
+    use crate::renderer::dmabuf::{init_wgpu, wait_for_gpu};
+
+    fn clear(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        texture: &wgpu::Texture,
+        color: wgpu::Color,
+    ) {
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("clear"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(color),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        queue.submit(Some(encoder.finish()));
+    }
+
+    /// Shows a blue primary plane, with a translucent red overlay cut off by the left edge
+    /// and a translucent green one cut off by the bottom right corner.
+    /// Run it as root with VKMS loaded and, for lavapipe, `SLINT_WGPU_CPU=1`.
+    /// `SLINT_KMS_TEST_HOLD_SECS` keeps the frame on screen for that long, to capture it.
+    #[test]
+    #[ignore = "needs a KMS device that no display server uses, such as VKMS"]
+    fn overlays_show_above_the_primary_plane() {
+        let opener = crate::DeviceOpener::new(
+            |path| {
+                let file = std::fs::OpenOptions::new().read(true).write(true).open(path);
+                Ok(std::rc::Rc::new(file.map_err(|e| format!("{}: {e}", path.display()))?.into()))
+            },
+            None,
+        );
+        let drm_output = DrmOutput::new(&opener).expect("a KMS device");
+        let (_instance, _adapter, device, queue) = init_wgpu(None).expect("a Vulkan device");
+        let display = GbmDmabufDisplay::new(drm_output, &device, 3).expect("the display");
+        let drm_output = &display.drm_output;
+
+        let planes: Vec<_> = drm_output
+            .overlay_planes()
+            .into_iter()
+            .filter(|plane| plane.takes_argb8888)
+            .take(2)
+            .collect();
+        assert_eq!(planes.len(), 2, "two overlay planes that take ARGB8888");
+
+        let size = (256, 256);
+        let red = display
+            .allocator
+            .allocate(drm_output, &device, 2, size, ScanoutFormat::WithAlpha)
+            .expect("buffers for the red overlay");
+        let green = display
+            .allocator
+            .allocate(drm_output, &device, 2, size, ScanoutFormat::WithAlpha)
+            .expect("buffers for the green overlay");
+
+        let (primary_index, primary) = display.back_buffer();
+        clear(&device, &queue, primary, wgpu::Color::BLUE);
+        // The display blends premultiplied alpha.
+        clear(&device, &queue, red.back_buffer().1, wgpu::Color { r: 0.5, g: 0., b: 0., a: 0.5 });
+        clear(&device, &queue, green.back_buffer().1, wgpu::Color { r: 0., g: 0.5, b: 0., a: 0.5 });
+        wait_for_gpu(&device).expect("the GPU");
+
+        let (width, height) = drm_output.size();
+        let overlays = [
+            OverlayFrame {
+                plane: planes[0].handle,
+                framebuffer: red.framebuffer(0),
+                size,
+                position: (-128, 64),
+            },
+            OverlayFrame {
+                plane: planes[1].handle,
+                framebuffer: green.framebuffer(0),
+                size,
+                position: (width as i32 - 128, height as i32 - 128),
+            },
+        ];
+        let primary = display.buffers.framebuffer(primary_index);
+        assert_eq!(drm_output.overlays_taken(primary, &overlays), 2);
+        // The display rejects a source rectangle larger than the framebuffer.
+        let too_large = OverlayFrame { size: (512, 512), position: (300, 100), ..overlays[1] };
+        assert_eq!(drm_output.overlays_taken(primary, &[overlays[0], too_large]), 1);
+        drm_output.present_frame(primary, &overlays).expect("the first frame");
+
+        if let Ok(seconds) = std::env::var("SLINT_KMS_TEST_HOLD_SECS") {
+            std::thread::sleep(std::time::Duration::from_secs(seconds.parse().unwrap()));
+        }
+
+        // Off screen, and then gone.
+        let off_screen = [OverlayFrame { position: (-256, 64), ..overlays[0] }, overlays[1]];
+        drm_output.present_frame(primary, &off_screen).expect("the overlay off screen");
+        drm_output.wait_for_page_flip();
+        drm_output.present_frame(primary, &[]).expect("no overlays");
+        drm_output.wait_for_page_flip();
     }
 }

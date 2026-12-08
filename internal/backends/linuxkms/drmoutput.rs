@@ -59,8 +59,10 @@ pub struct DrmOutput {
     last_buffer: Cell<Option<Box<dyn Buffer>>>,
     page_flip_state: Rc<RefCell<PageFlipState>>,
     atomic: RefCell<Atomic>,
-    /// The framebuffer the last commit showed, which [`Self::present_cursor`] shows again.
-    last_frame: Cell<Option<drm::control::framebuffer::Handle>>,
+    /// The overlay planes the last commit showed a framebuffer on.
+    shown_overlays: RefCell<Vec<drm::control::plane::Handle>>,
+    /// The frame the last commit showed, which [`Self::present_cursor`] shows again.
+    last_frame: RefCell<Option<LastFrame>>,
     cursor: RefCell<Cursor>,
     /// See [`Self::present_framebuffer_after`].
     #[cfg(skia_wgpu_31)]
@@ -85,11 +87,13 @@ struct AtomicOutput {
     crtc_active: drm::control::property::Handle,
     crtc_mode: drm::control::property::Handle,
     primary_plane: PlaneProperties,
+    /// The overlay planes the CRTC can show and no other CRTC uses, bottom to top.
+    overlay_planes: Vec<OverlayPlane>,
     /// The cursor plane the CRTC can show, where it takes ARGB8888.
     cursor_plane: Option<PlaneProperties>,
     /// The size of the cursor plane's buffers, which is also the largest cursor it shows.
     cursor_size: (u32, u32),
-    /// The planes other than the primary and the cursor that show on the CRTC,
+    /// The planes other than the primary, the overlays and the cursor that show on the CRTC,
     /// which the first commit turns off.
     other_planes: Vec<PlaneProperties>,
 }
@@ -114,12 +118,7 @@ impl Cursor {
     fn visible(&self, crtc_size: (u32, u32)) -> Option<(&Rc<CursorBuffer>, (i32, i32))> {
         let buffer = self.buffer.as_ref()?;
         let position = self.position?;
-        let overlaps = |position: i32, size: u32, crtc_size: u32| {
-            i64::from(position) < i64::from(crtc_size) && i64::from(position) + i64::from(size) > 0
-        };
-        (overlaps(position.0, buffer.size.0, crtc_size.0)
-            && overlaps(position.1, buffer.size.1, crtc_size.1))
-        .then_some((buffer, position))
+        crop(position, buffer.size, crtc_size).map(|_| (buffer, position))
     }
 }
 
@@ -138,6 +137,70 @@ impl Drop for CursorBuffer {
             self.device.destroy_dumb_buffer(buffer).ok();
         }
     }
+}
+
+#[derive(Clone)]
+struct LastFrame {
+    framebuffer: drm::control::framebuffer::Handle,
+    overlays: Vec<OverlayFrame>,
+}
+
+struct OverlayPlane {
+    properties: PlaneProperties,
+    info: OverlayPlaneInfo,
+}
+
+impl OverlayPlane {
+    fn handle(&self) -> drm::control::plane::Handle {
+        self.properties.plane
+    }
+}
+
+/// An overlay plane that can show a framebuffer above the primary plane.
+#[derive(Clone, Debug)]
+pub struct OverlayPlaneInfo {
+    pub handle: drm::control::plane::Handle,
+    /// Whether the plane takes ARGB8888, the format with alpha that overlays need.
+    pub takes_argb8888: bool,
+    /// The plane's stacking position, where the driver reports one.
+    /// Without it, the plane's index decides, as on VKMS.
+    pub zpos: Option<u64>,
+    /// Whether the plane has an `alpha` property, for its opacity as a whole.
+    pub has_alpha: bool,
+}
+
+/// A framebuffer to show on an overlay plane, at `position` on the CRTC.
+/// The part outside the CRTC is cropped off.
+#[derive(Clone, Copy, Debug)]
+pub struct OverlayFrame {
+    pub plane: drm::control::plane::Handle,
+    pub framebuffer: drm::control::framebuffer::Handle,
+    pub size: (u32, u32),
+    pub position: (i32, i32),
+}
+
+/// A rectangle in pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Rect {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+/// The part of a `size` buffer at `position` that falls on a `crtc_size` CRTC:
+/// its rectangle in the buffer, and its rectangle on the CRTC.
+/// `None` where no part of it does.
+fn crop(position: (i32, i32), size: (u32, u32), crtc_size: (u32, u32)) -> Option<(Rect, Rect)> {
+    let axis = |position: i32, size: u32, crtc_size: u32| -> Option<(u32, u32, u32)> {
+        let start = i64::from(position).max(0);
+        let end = (i64::from(position) + i64::from(size)).min(i64::from(crtc_size));
+        (start < end)
+            .then(|| ((start - i64::from(position)) as u32, start as u32, (end - start) as u32))
+    };
+    let (src_x, x, width) = axis(position.0, size.0, crtc_size.0)?;
+    let (src_y, y, height) = axis(position.1, size.1, crtc_size.1)?;
+    Some((Rect { x: src_x, y: src_y, width, height }, Rect { x, y, width, height }))
 }
 
 /// The properties of a plane that atomic commits set.
@@ -176,30 +239,30 @@ impl PlaneProperties {
         })
     }
 
-    /// Shows all of the `size` `framebuffer` on `crtc`, unscaled,
+    /// Shows the `source` part of `framebuffer` on `crtc`, unscaled,
     /// with its top-left corner at `position`.
     fn show(
         &self,
         request: &mut drm::control::atomic::AtomicModeReq,
         crtc: drm::control::crtc::Handle,
         framebuffer: drm::control::framebuffer::Handle,
-        (width, height): (u32, u32),
-        (x, y): (i32, i32),
+        source: Rect,
+        position: (i32, i32),
     ) {
         use drm::control::property::Value;
-        let (width, height) = (u64::from(width), u64::from(height));
         let plane = self.plane;
         request.add_property(plane, self.framebuffer, Value::Framebuffer(Some(framebuffer)));
         request.add_property(plane, self.crtc, Value::CRTC(Some(crtc)));
         // The source rectangle is in 16.16 fixed point.
-        request.add_property(plane, self.src_x, Value::UnsignedRange(0));
-        request.add_property(plane, self.src_y, Value::UnsignedRange(0));
-        request.add_property(plane, self.src_w, Value::UnsignedRange(width << 16));
-        request.add_property(plane, self.src_h, Value::UnsignedRange(height << 16));
-        request.add_property(plane, self.crtc_x, Value::SignedRange(x.into()));
-        request.add_property(plane, self.crtc_y, Value::SignedRange(y.into()));
-        request.add_property(plane, self.crtc_w, Value::UnsignedRange(width));
-        request.add_property(plane, self.crtc_h, Value::UnsignedRange(height));
+        let fixed = |value: u32| Value::UnsignedRange(u64::from(value) << 16);
+        request.add_property(plane, self.src_x, fixed(source.x));
+        request.add_property(plane, self.src_y, fixed(source.y));
+        request.add_property(plane, self.src_w, fixed(source.width));
+        request.add_property(plane, self.src_h, fixed(source.height));
+        request.add_property(plane, self.crtc_x, Value::SignedRange(position.0.into()));
+        request.add_property(plane, self.crtc_y, Value::SignedRange(position.1.into()));
+        request.add_property(plane, self.crtc_w, Value::UnsignedRange(source.width.into()));
+        request.add_property(plane, self.crtc_h, Value::UnsignedRange(source.height.into()));
     }
 
     fn hide(&self, request: &mut drm::control::atomic::AtomicModeReq) {
@@ -388,6 +451,7 @@ impl DrmOutput {
             last_buffer: Cell::default(),
             page_flip_state: Default::default(),
             atomic: Default::default(),
+            shown_overlays: Default::default(),
             last_frame: Default::default(),
             cursor: Default::default(),
             #[cfg(skia_wgpu_31)]
@@ -406,7 +470,7 @@ impl DrmOutput {
         // The buffer this one replaces is the one still on screen until the flip
         // completes, so that is the one to keep alive.
         let last_buffer = self.last_buffer.replace(Some(Box::new(front_buffer)));
-        self.post(framebuffer_handle, last_buffer)
+        self.post(framebuffer_handle, &[], last_buffer)
     }
 
     /// Posts `framebuffer_handle` without taking ownership of its buffer.
@@ -416,7 +480,7 @@ impl DrmOutput {
         &self,
         framebuffer_handle: drm::control::framebuffer::Handle,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.post(framebuffer_handle, None)
+        self.post(framebuffer_handle, &[], None)
     }
 
     /// Posts `framebuffer_handle` once `sync_file` signaled, without waiting for it:
@@ -442,7 +506,7 @@ impl DrmOutput {
             return false;
         };
         self.wait_for_page_flip();
-        if let Err(e) = self.commit(&atomic, framebuffer_handle, Some(sync_file), false) {
+        if let Err(e) = self.commit(&atomic, framebuffer_handle, &[], Some(sync_file), false) {
             let failures_in_a_row = failures_in_a_row + 1;
             if failures_in_a_row < FENCED_FLIP_ATTEMPTS {
                 self.fenced_flips.set(FencedFlips::Supported { failures_in_a_row });
@@ -509,6 +573,7 @@ impl DrmOutput {
         self.drm_device.set_client_capability(drm::ClientCapability::Atomic, true).ok()?;
         let primary_plane = self.primary_plane()?;
         let resources = self.drm_device.resource_handles().ok()?;
+        let mut overlay_planes = Vec::new();
         let mut cursor_plane = None;
         let mut other_planes = Vec::new();
         for plane in self.drm_device.plane_handles().ok()? {
@@ -519,7 +584,21 @@ impl DrmOutput {
             let shows_here = info.crtc() == Some(self.crtc);
             let free_here = info.crtc().is_none()
                 && resources.filter_crtcs(info.possible_crtcs()).contains(&self.crtc);
-            if self.plane_type(plane) == Some(drm::control::PlaneType::Cursor)
+            if self.plane_type(plane) == Some(drm::control::PlaneType::Overlay)
+                && (shows_here || free_here)
+            {
+                overlay_planes.push(OverlayPlane {
+                    properties: PlaneProperties::new(&self.drm_device, plane)?,
+                    info: OverlayPlaneInfo {
+                        handle: plane,
+                        takes_argb8888: info
+                            .formats()
+                            .contains(&(drm::buffer::DrmFourcc::Argb8888 as u32)),
+                        zpos: self.property_value(plane, "zpos"),
+                        has_alpha: property_handles(&self.drm_device, plane)?.contains_key("alpha"),
+                    },
+                });
+            } else if self.plane_type(plane) == Some(drm::control::PlaneType::Cursor)
                 && (shows_here || free_here)
                 && cursor_plane.is_none()
                 && info.formats().contains(&(drm::buffer::DrmFourcc::Argb8888 as u32))
@@ -530,6 +609,7 @@ impl DrmOutput {
                 other_planes.push(PlaneProperties::new(&self.drm_device, plane)?);
             }
         }
+        overlay_planes.sort_by_key(|overlay| (overlay.info.zpos, u32::from(overlay.handle())));
         let crtc_properties = property_handles(&self.drm_device, self.crtc)?;
         let cursor_size = |capability| {
             // Without the capability, drivers take 64x64, as the kernel's own default.
@@ -541,6 +621,7 @@ impl DrmOutput {
             crtc_active: *crtc_properties.get("ACTIVE")?,
             crtc_mode: *crtc_properties.get("MODE_ID")?,
             primary_plane: PlaneProperties::new(&self.drm_device, primary_plane.handle())?,
+            overlay_planes,
             cursor_plane,
             cursor_size: (
                 cursor_size(drm::DriverCapability::CursorWidth),
@@ -550,17 +631,19 @@ impl DrmOutput {
         })
     }
 
-    /// Shows `framebuffer` with an atomic commit.
+    /// Shows `framebuffer` on the primary plane and `overlays` on theirs, with an atomic commit.
     /// The `first_frame` sets the mode and blocks.
     /// Later frames return right away, and the flip sends an event.
     fn commit(
         &self,
         atomic: &AtomicOutput,
         framebuffer: drm::control::framebuffer::Handle,
+        overlays: &[OverlayFrame],
         in_fence: Option<&OwnedFd>,
         first_frame: bool,
     ) -> std::io::Result<()> {
-        self.send(atomic, framebuffer, in_fence, first_frame, false).or_else(|error| {
+        let shown =
+            self.send(atomic, framebuffer, overlays, in_fence, first_frame, false).or_else(|error| {
             // The `TEST_ONLY` commit of a new cursor image only tried one position,
             // and drivers may reject others, such as partly off the CRTC.
             // They reject a plane with EINVAL or ERANGE.
@@ -572,13 +655,13 @@ impl DrmOutput {
                 return Err(error);
             }
             let buffer = self.cursor.borrow_mut().buffer.take();
-            match self.send(atomic, framebuffer, in_fence, first_frame, false) {
-                Ok(()) => {
+            match self.send(atomic, framebuffer, overlays, in_fence, first_frame, false) {
+                Ok(shown) => {
                     eprintln!(
                         "The display rejected the mouse cursor on its cursor plane, so the window draws it: {error}"
                     );
                     self.cursor.borrow_mut().rejected = true;
-                    Ok(())
+                    Ok(shown)
                 }
                 Err(_) => {
                     self.cursor.borrow_mut().buffer = buffer;
@@ -586,7 +669,9 @@ impl DrmOutput {
                 }
             }
         })?;
-        self.last_frame.set(Some(framebuffer));
+        *self.shown_overlays.borrow_mut() = shown;
+        *self.last_frame.borrow_mut() =
+            Some(LastFrame { framebuffer, overlays: overlays.to_vec() });
         let mut cursor = self.cursor.borrow_mut();
         let shown = cursor.visible(self.size()).map(|(buffer, _)| buffer.clone());
         let [newer, _] = std::mem::take(&mut cursor.shown);
@@ -595,17 +680,33 @@ impl DrmOutput {
         Ok(())
     }
 
-    /// Sends the atomic commit for a frame, which sets the mode for the `first_frame`.
+    /// Whether the driver takes a frame with `framebuffer` on the primary plane and `overlays`
+    /// on theirs, checked with a `TEST_ONLY` commit.
+    fn takes(
+        &self,
+        atomic: &AtomicOutput,
+        framebuffer: drm::control::framebuffer::Handle,
+        overlays: &[OverlayFrame],
+    ) -> bool {
+        let first_frame =
+            matches!(*self.page_flip_state.borrow(), PageFlipState::NoFrameBufferPosted);
+        self.send(atomic, framebuffer, overlays, None, first_frame, true).is_ok()
+    }
+
+    /// Sends the atomic commit for a frame, which sets the mode for the `first_frame`,
+    /// and returns the overlay planes it shows.
     fn send(
         &self,
         atomic: &AtomicOutput,
         framebuffer: drm::control::framebuffer::Handle,
+        overlays: &[OverlayFrame],
         in_fence: Option<&OwnedFd>,
         first_frame: bool,
         test_only: bool,
-    ) -> std::io::Result<()> {
+    ) -> std::io::Result<Vec<drm::control::plane::Handle>> {
         use drm::control::AtomicCommitFlags;
-        let (request, mode) = self.request(atomic, framebuffer, in_fence, first_frame)?;
+        let (request, shown, mode) =
+            self.request(atomic, framebuffer, overlays, in_fence, first_frame)?;
         let mut flags = if first_frame {
             AtomicCommitFlags::ALLOW_MODESET
         } else {
@@ -619,31 +720,57 @@ impl DrmOutput {
         if let Some(mode) = mode {
             let _ = self.drm_device.destroy_property_blob(mode);
         }
-        result
+        result.map(|()| shown)
     }
 
-    /// The request for a frame, and on the first frame, the mode blob it refers to,
-    /// which the caller destroys after the commit.
+    /// The request for a frame, the overlay planes it shows, and on the first frame,
+    /// the mode blob it refers to, which the caller destroys after the commit.
+    #[allow(clippy::type_complexity)]
     fn request(
         &self,
         atomic: &AtomicOutput,
         framebuffer: drm::control::framebuffer::Handle,
+        overlays: &[OverlayFrame],
         in_fence: Option<&OwnedFd>,
         first_frame: bool,
-    ) -> std::io::Result<(drm::control::atomic::AtomicModeReq, Option<u64>)> {
+    ) -> std::io::Result<(
+        drm::control::atomic::AtomicModeReq,
+        Vec<drm::control::plane::Handle>,
+        Option<u64>,
+    )> {
         use drm::control::property::Value;
         use std::os::fd::AsRawFd;
 
         let size = self.size();
+        let full_screen = Rect { x: 0, y: 0, width: size.0, height: size.1 };
         let mut request = drm::control::atomic::AtomicModeReq::new();
-        atomic.primary_plane.show(&mut request, self.crtc, framebuffer, size, (0, 0));
-        if let (Some(fence), Some(property)) = (in_fence, atomic.primary_plane.in_fence) {
-            // The kernel takes its own reference to the fence.
-            request.add_property(
-                atomic.primary_plane.plane,
-                property,
-                Value::SignedRange(fence.as_raw_fd().into()),
-            );
+        atomic.primary_plane.show(&mut request, self.crtc, framebuffer, full_screen, (0, 0));
+
+        let mut fenced_planes = vec![&atomic.primary_plane];
+        let mut shown = Vec::new();
+        for overlay in overlays {
+            let plane = atomic
+                .overlay_planes
+                .iter()
+                .find(|plane| plane.handle() == overlay.plane)
+                .ok_or_else(|| std::io::Error::other("not an overlay plane of the CRTC"))?;
+            if let Some((source, destination)) = crop(overlay.position, overlay.size, size) {
+                plane.properties.show(
+                    &mut request,
+                    self.crtc,
+                    overlay.framebuffer,
+                    source,
+                    (destination.x as i32, destination.y as i32),
+                );
+                fenced_planes.push(&plane.properties);
+                shown.push(overlay.plane);
+            }
+        }
+        for plane in &atomic.overlay_planes {
+            let was_shown = first_frame || self.shown_overlays.borrow().contains(&plane.handle());
+            if was_shown && !shown.contains(&plane.handle()) {
+                plane.properties.hide(&mut request);
+            }
         }
 
         if let Some(plane) = &atomic.cursor_plane {
@@ -652,15 +779,30 @@ impl DrmOutput {
                 // The whole buffer, also past the CRTC's edges: drivers clip cursors themselves,
                 // and some take no source rectangle other than the whole buffer.
                 Some((buffer, position)) => {
-                    plane.show(&mut request, self.crtc, buffer.framebuffer, buffer.size, position);
+                    let (width, height) = buffer.size;
+                    let source = Rect { x: 0, y: 0, width, height };
+                    plane.show(&mut request, self.crtc, buffer.framebuffer, source, position);
                 }
                 None if first_frame || cursor.shown[0].is_some() => plane.hide(&mut request),
                 None => {}
             }
         }
 
+        if let Some(fence) = in_fence {
+            for plane in fenced_planes {
+                // The kernel takes its own reference to the fence.
+                if let Some(property) = plane.in_fence {
+                    request.add_property(
+                        plane.plane,
+                        property,
+                        Value::SignedRange(fence.as_raw_fd().into()),
+                    );
+                }
+            }
+        }
+
         if !first_frame {
-            return Ok((request, None));
+            return Ok((request, shown, None));
         }
         for plane in &atomic.other_planes {
             plane.hide(&mut request);
@@ -674,7 +816,7 @@ impl DrmOutput {
         let mode = self.drm_device.create_property_blob(&self.mode)?;
         request.add_property(self.crtc, atomic.crtc_mode, mode);
         let Value::Blob(mode) = mode else { unreachable!("create_property_blob makes a blob") };
-        Ok((request, Some(mode)))
+        Ok((request, shown, Some(mode)))
     }
 
     /// The largest cursor image the cursor plane shows, in pixels,
@@ -714,8 +856,10 @@ impl DrmOutput {
             cursor.position.replace((0, 0))
         };
         let takes = !shows
-            || match (self.atomic_output(), self.last_frame.get()) {
-                (Some(atomic), Some(last)) => self.send(&atomic, last, None, false, true).is_ok(),
+            || match (self.atomic_output(), self.last_frame.borrow().as_ref()) {
+                (Some(atomic), Some(last)) => {
+                    self.send(&atomic, last.framebuffer, &last.overlays, None, false, true).is_ok()
+                }
                 (Some(_), None) => true,
                 (None, _) => false,
             };
@@ -787,39 +931,81 @@ impl DrmOutput {
     /// Shows the last frame again where the cursor changed since it was posted.
     /// Waits for the last flip to land first.
     /// Logs a failure, and leaves the change to the next frame.
-    /// The caller must keep the last frame's buffer alive, as for any other frame.
+    /// The caller must keep the last frame's buffers alive, as for any other frame.
     pub fn present_cursor(&self) {
         if self.cursor.borrow().committed {
             return;
         }
-        let Some(last) = self.last_frame.get() else { return };
+        let Some(last) = self.last_frame.borrow().clone() else { return };
         self.wait_for_page_flip();
-        if let Err(e) = self.post(last, None) {
+        if let Err(e) = self.post(last.framebuffer, &last.overlays, None) {
             eprintln!("Error moving the mouse cursor: {e}");
             self.cursor.borrow_mut().committed = true;
         }
     }
 
+    /// The overlay planes that can show on the CRTC, bottom to top.
+    /// Empty where the driver takes no atomic commits.
+    pub fn overlay_planes(&self) -> Vec<OverlayPlaneInfo> {
+        self.atomic_output().map_or_else(Vec::new, |atomic| {
+            atomic.overlay_planes.iter().map(|plane| plane.info.clone()).collect()
+        })
+    }
+
+    /// How many of `overlays`, counted from the first, the driver takes in a frame with
+    /// `framebuffer` on the primary plane.
+    /// Put the overlays that matter most first.
+    pub fn overlays_taken(
+        &self,
+        framebuffer: drm::control::framebuffer::Handle,
+        overlays: &[OverlayFrame],
+    ) -> usize {
+        let Some(atomic) = self.atomic_output() else { return 0 };
+        (0..=overlays.len())
+            .rev()
+            .find(|&count| count == 0 || self.takes(&atomic, framebuffer, &overlays[..count]))
+            .unwrap_or(0)
+    }
+
+    /// Posts `framebuffer` on the primary plane and `overlays` on theirs,
+    /// without taking ownership of their buffers.
+    /// The caller must keep the buffers alive at least until the flip completes.
+    /// Overlays need atomic commits, see [`Self::overlay_planes`].
+    #[cfg(gbm_dmabuf)]
+    pub fn present_frame(
+        &self,
+        framebuffer: drm::control::framebuffer::Handle,
+        overlays: &[OverlayFrame],
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.post(framebuffer, overlays, None)
+    }
+
     /// The type of `plane`.
     fn plane_type(&self, plane: drm::control::plane::Handle) -> Option<drm::control::PlaneType> {
         use drm::control::PlaneType;
-        let values = self.drm_device.get_properties(plane).ok()?;
-        let property = values.as_hashmap(&self.drm_device).ok()?.get("type")?.handle();
-        let (_, &value) = values.iter().find(|(handle, _)| **handle == property)?;
+        let value = self.property_value(plane, "type")?;
         [PlaneType::Overlay, PlaneType::Primary, PlaneType::Cursor]
             .into_iter()
             .find(|plane_type| *plane_type as u32 as u64 == value)
     }
 
+    /// The current value of the property `name` of the DRM object `handle`.
+    fn property_value(&self, handle: impl drm::control::ResourceHandle, name: &str) -> Option<u64> {
+        let values = self.drm_device.get_properties(handle).ok()?;
+        let property = values.as_hashmap(&self.drm_device).ok()?.get(name)?.handle();
+        values.iter().find(|(handle, _)| **handle == property).map(|(_, value)| *value)
+    }
+
     fn post(
         &self,
         framebuffer_handle: drm::control::framebuffer::Handle,
+        overlays: &[OverlayFrame],
         buffer_to_keep_alive: Option<Box<dyn Buffer>>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let first_frame =
             matches!(*self.page_flip_state.borrow(), PageFlipState::NoFrameBufferPosted);
         if let Some(atomic) = self.atomic_output() {
-            match self.commit(&atomic, framebuffer_handle, None, first_frame) {
+            match self.commit(&atomic, framebuffer_handle, overlays, None, first_frame) {
                 Ok(()) => {
                     *self.page_flip_state.borrow_mut() = if first_frame {
                         PageFlipState::InitialBufferPosted
@@ -830,7 +1016,7 @@ impl DrmOutput {
                     };
                     return Ok(());
                 }
-                Err(e) if first_frame => {
+                Err(e) if first_frame && overlays.is_empty() => {
                     eprintln!(
                         "Error setting the display mode with an atomic commit, falling back to legacy modesetting: {e}"
                     );
@@ -842,6 +1028,9 @@ impl DrmOutput {
             }
         }
 
+        if !overlays.is_empty() {
+            return Err("Overlay planes need atomic commits".into());
+        }
         if !first_frame {
             self.drm_device
                 .page_flip(self.crtc, framebuffer_handle, drm::control::PageFlipFlags::EVENT, None)
@@ -1159,3 +1348,60 @@ impl crate::fullscreenwindowadapter::CursorPlane for DrmOutput {
 
 #[cfg(test)]
 mod mode_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::{Rect, crop};
+
+    const CRTC: (u32, u32) = (1024, 768);
+
+    #[test]
+    fn a_buffer_inside_the_crtc_shows_whole() {
+        let whole = Rect { x: 0, y: 0, width: 200, height: 100 };
+        assert_eq!(
+            crop((10, 20), (200, 100), CRTC),
+            Some((whole, Rect { x: 10, y: 20, width: 200, height: 100 }))
+        );
+    }
+
+    #[test]
+    fn a_buffer_past_the_top_left_corner_loses_its_top_left() {
+        assert_eq!(
+            crop((-50, -30), (200, 100), CRTC),
+            Some((
+                Rect { x: 50, y: 30, width: 150, height: 70 },
+                Rect { x: 0, y: 0, width: 150, height: 70 }
+            ))
+        );
+    }
+
+    #[test]
+    fn a_buffer_past_the_bottom_right_corner_loses_its_bottom_right() {
+        assert_eq!(
+            crop((1000, 700), (200, 100), CRTC),
+            Some((
+                Rect { x: 0, y: 0, width: 24, height: 68 },
+                Rect { x: 1000, y: 700, width: 24, height: 68 }
+            ))
+        );
+    }
+
+    #[test]
+    fn a_buffer_larger_than_the_crtc_shows_its_middle() {
+        assert_eq!(
+            crop((-10, -10), (2000, 2000), CRTC),
+            Some((
+                Rect { x: 10, y: 10, width: 1024, height: 768 },
+                Rect { x: 0, y: 0, width: 1024, height: 768 }
+            ))
+        );
+    }
+
+    #[test]
+    fn a_buffer_off_the_crtc_shows_nothing() {
+        assert_eq!(crop((-200, 0), (200, 100), CRTC), None);
+        assert_eq!(crop((1024, 0), (200, 100), CRTC), None);
+        assert_eq!(crop((0, 768), (200, 100), CRTC), None);
+        assert_eq!(crop((i32::MIN, i32::MIN), (u32::MAX, 100), CRTC), None);
+    }
+}
