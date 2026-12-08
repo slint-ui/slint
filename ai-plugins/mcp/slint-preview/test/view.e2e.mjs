@@ -452,7 +452,7 @@ test("keeps a refused annotation editable and cancels without sending", async ()
     await page.evaluate(() => { delete window.messageError; });
 });
 
-test("anchors the tools to the plugin viewport and switches the Slint theme", async () => {
+test("anchors the tools to the plugin viewport and switches the color scheme", async () => {
     assertRendered(await preview({ source: `import { Palette } from "std-widgets.slint";
         export component Main inherits Window { width: 320px; height: 240px; background: Palette.background; }` }));
     const frame = page.frameLocator("iframe");

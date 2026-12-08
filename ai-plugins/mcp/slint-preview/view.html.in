@@ -74,10 +74,10 @@
   #annotate[aria-pressed="true"] { background: var(--selected); }
   #annotate { min-width: 102px; }
   #annotate[aria-pressed="true"] { color: var(--accent); }
-  #preview-theme { display: flex; gap: 3px; }
-  #preview-theme button { width: 26px; padding: 0; }
-  #preview-theme button[aria-pressed="false"] { border-color: transparent; background: transparent; }
-  #annotate:not([hidden]) + #preview-theme { padding-left: 5px; border-left: 1px solid var(--border); }
+  #preview-color-scheme { display: flex; gap: 3px; }
+  #preview-color-scheme button { width: 26px; padding: 0; }
+  #preview-color-scheme button[aria-pressed="false"] { border-color: transparent; background: transparent; }
+  #annotate:not([hidden]) + #preview-color-scheme { padding-left: 5px; border-left: 1px solid var(--border); }
   #annotation-layer {
     position: absolute;
     inset: 0;
@@ -174,7 +174,7 @@
 </div>
 <div id="preview-tools" role="toolbar" aria-label="Preview tools" hidden>
   <button id="annotate" type="button" aria-pressed="false" hidden>__ICON_message-square-plus__Annotate</button>
-  <div id="preview-theme" role="group" aria-label="Appearance">
+  <div id="preview-color-scheme" role="group" aria-label="Appearance">
     <button id="preview-light" type="button" aria-label="Light" title="Light" aria-pressed="false">__ICON_sun__</button>
     <button id="preview-dark" type="button" aria-label="Dark" title="Dark" aria-pressed="false">__ICON_moon__</button>
   </div>
@@ -216,8 +216,8 @@
   let renderedInput = null;
   let colorScheme = null;
 
-  function initialColorScheme(hostTheme) {
-    if (hostTheme === "light" || hostTheme === "dark") return hostTheme;
+  function initialColorScheme(hostColorScheme) {
+    if (hostColorScheme === "light" || hostColorScheme === "dark") return hostColorScheme;
     return nativeMatchMedia(DARK_QUERY).matches ? "dark" : "light";
   }
 
