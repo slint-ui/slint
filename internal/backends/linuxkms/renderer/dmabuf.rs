@@ -197,8 +197,7 @@ fn open_device_with_extensions(
         let capabilities = hal_adapter.physical_device_capabilities();
         let foreign =
             capabilities.supports_extension(QUEUE_FAMILY_FOREIGN).then_some(QUEUE_FAMILY_FOREIGN);
-        let sync_files = (cfg!(skia_wgpu_31)
-            && capabilities.supports_extension(EXTERNAL_SEMAPHORE_FD)
+        let sync_files = (capabilities.supports_extension(EXTERNAL_SEMAPHORE_FD)
             && exports_sync_file_semaphores(&hal_adapter))
         .then_some(EXTERNAL_SEMAPHORE_FD);
         let open = |extensions: Vec<&'static std::ffi::CStr>| {

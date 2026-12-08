@@ -4,10 +4,11 @@
 //! FemtoVG on wgpu for drivers without `VK_EXT_acquire_drm_display`.
 //!
 //! It works like the Skia adapter in `skia_dmabuf.rs`,
-//! except that FemtoVG draws through wgpu, see [`ScanoutBarriers`],
-//! and waits for the GPU after each frame.
+//! except that FemtoVG draws through wgpu, see [`ScanoutBarriers`].
 
 // cSpell: ignore bufs dmabuf
+
+use std::cell::Cell;
 
 use i_slint_core::api::PhysicalSize as PhysicalWindowSize;
 use i_slint_core::graphics::RequestedGraphicsAPI;
@@ -16,21 +17,26 @@ use i_slint_core::renderer::DrawOutcome;
 use i_slint_renderer_femtovg::{FemtoVGWGPURenderer, FemtoVGWGPURendererExt};
 use wgpu_31 as wgpu;
 
-use super::dmabuf::{init_wgpu, wait_for_gpu};
+use super::dmabuf::init_wgpu;
 use crate::display::RenderingRotation;
 use crate::display::gbmdmabufdisplay::GbmDmabufDisplay;
 use crate::display::scanout_barriers::ScanoutBarriers;
 use crate::drmoutput::DrmOutput;
 
-/// The scanout buffers [`GbmDmabufDisplay::present`] needs.
-const BUFFER_COUNT: usize = 3;
+/// The scanout buffers [`GbmDmabufDisplay::present_after`] needs.
+const BUFFER_COUNT: usize = 4;
 
 pub struct FemtoVGDmabufRendererAdapter {
     /// Dropped first, see `SkiaDmabufRendererAdapter`.
     barriers: ScanoutBarriers,
+    /// See `SkiaDmabufRendererAdapter`, like the other fields up to `shows_last_target`.
+    held_frames: [Cell<Option<u64>>; BUFFER_COUNT],
+    next_drawn_frame: Cell<u64>,
+    shows_last_target: Cell<bool>,
     renderer: FemtoVGWGPURenderer,
     display: GbmDmabufDisplay,
     device: wgpu::Device,
+    queue: wgpu::Queue,
     size: PhysicalWindowSize,
 }
 
@@ -48,11 +54,22 @@ impl FemtoVGDmabufRendererAdapter {
         let display = GbmDmabufDisplay::new(drm_output, &device, BUFFER_COUNT)?;
         let barriers = ScanoutBarriers::new(&device, BUFFER_COUNT)?;
 
-        let renderer = FemtoVGWGPURenderer::new(instance, device.clone(), queue)?;
+        let mut renderer = FemtoVGWGPURenderer::new(instance, device.clone(), queue.clone())?;
+        renderer.enable_partial_rendering();
 
         eprintln!("Using FemtoVG wgpu renderer, presenting dma-bufs on a DRM plane");
 
-        Ok(Box::new(Self { renderer, display, barriers, device, size }))
+        Ok(Box::new(Self {
+            held_frames: Default::default(),
+            next_drawn_frame: Cell::new(0),
+            shows_last_target: Cell::new(false),
+            renderer,
+            display,
+            barriers,
+            device,
+            queue,
+            size,
+        }))
     }
 }
 
@@ -70,32 +87,78 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for FemtoVGDmabufRendere
             return Ok(DrawOutcome::Success);
         }
 
-        // Drawing starts before the last flip finished, see `GbmDmabufDisplay::present`.
         let (index, texture) = self.display.back_buffer();
-
-        let drawn = self
-            .barriers
-            .acquire(index, texture, false)
+        let drawn_frame = self.next_drawn_frame.get();
+        let held_frame = self.held_frames[index].get();
+        let acquire = || {
+            self.held_frames[index].set(None);
+            self.next_drawn_frame.set(drawn_frame + 1);
+            self.barriers.acquire(index, texture, held_frame.is_some())
+        };
+        let shows_last_target = self.shows_last_target.replace(false);
+        let rendered = (if shows_last_target { Ok(()) } else { acquire() })
             .and_then(|()| {
+                let age =
+                    held_frame.map_or(0, |held| u8::try_from(drawn_frame - held).unwrap_or(0));
+                let mut acquire_when_drawn = acquire;
                 self.renderer.render_to_texture_transformed(
                     texture,
-                    0,
+                    age,
                     rotation.degrees(),
                     rotation.translation_after_rotation(self.size),
-                    None,
+                    shows_last_target.then_some(&mut acquire_when_drawn as &mut dyn FnMut() -> _),
                 )
             })
-            .and_then(|_| self.barriers.release(index, texture, false).map(drop));
+            .and_then(|drawn| {
+                if !drawn {
+                    return Ok(None);
+                }
+                let export_sync_file = self.barriers.exports_sync_files()
+                    && self.display.drm_output.takes_sync_files();
+                let sync_file = self.barriers.release(index, texture, export_sync_file)?;
+                self.held_frames[index].set(Some(drawn_frame));
+                Ok(Some(sync_file))
+            });
 
-        let waited = match &drawn {
-            Ok(()) => wait_for_gpu(&self.device),
-            Err(_) => self.barriers.wait_after_failure(),
+        let drawn = match rendered {
+            Ok(drawn) => drawn,
+            Err(err) => {
+                // A stopped renderer posts nothing more, see `ScanoutBarriers::wait_after_failure`.
+                if self.barriers.has_stopped() {
+                    return Err(err);
+                }
+                if let Err(wait_err) = self.barriers.wait_after_failure() {
+                    return Err(format!("{err}. {wait_err}").into());
+                }
+                if let Err(e) = self.display.flush(&self.device) {
+                    eprintln!("Error presenting the frame before a failed one: {e}");
+                }
+                return Err(err);
+            }
         };
-        drawn?;
-        waited?;
 
-        self.display.present().map_err(|e| format!("Error presenting dma-buf: {e}"))?;
+        // The release submits to the queue directly, so an empty submission
+        // is the first one known to wgpu that completes after the frame.
+        let submit = || self.queue.submit([]);
+        match drawn {
+            Some(sync_file) => {
+                self.display.present_after(&self.device, submit, sync_file, Vec::new())
+            }
+            None => self.display.present_again_after(&self.device, submit, Vec::new()),
+        }
+        .map_err(|e| format!("Error presenting dma-buf: {e}"))?;
+        self.shows_last_target.set(true);
         Ok(DrawOutcome::Success)
+    }
+
+    fn flush_pending_frame(&self) -> Result<(), PlatformError> {
+        // See `ScanoutBarriers::wait_after_failure`.
+        if self.barriers.has_stopped() {
+            return Ok(());
+        }
+        self.display
+            .flush(&self.device)
+            .map_err(|e| format!("Error presenting dma-buf: {e}").into())
     }
 
     fn size(&self) -> PhysicalWindowSize {

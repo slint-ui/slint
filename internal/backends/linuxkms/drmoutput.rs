@@ -65,7 +65,7 @@ pub struct DrmOutput {
     last_frame: RefCell<Option<LastFrame>>,
     cursor: RefCell<Cursor>,
     /// See [`Self::present_framebuffer_after`].
-    #[cfg(skia_wgpu_31)]
+    #[cfg(gbm_dmabuf)]
     fenced_flips: Cell<FencedFlips>,
 }
 
@@ -280,7 +280,7 @@ fn property_handles(
     Some(properties.into_iter().map(|(name, info)| (name, info.handle())).collect())
 }
 
-#[cfg(skia_wgpu_31)]
+#[cfg(gbm_dmabuf)]
 #[derive(Clone, Copy, Default)]
 enum FencedFlips {
     /// Not looked up yet.
@@ -294,7 +294,7 @@ enum FencedFlips {
     },
 }
 
-#[cfg(skia_wgpu_31)]
+#[cfg(gbm_dmabuf)]
 const FENCED_FLIP_ATTEMPTS: u8 = 3;
 
 impl DrmOutput {
@@ -453,7 +453,7 @@ impl DrmOutput {
             shown_overlays: Default::default(),
             last_frame: Default::default(),
             cursor: Default::default(),
-            #[cfg(skia_wgpu_31)]
+            #[cfg(gbm_dmabuf)]
             fenced_flips: Default::default(),
         })
     }
@@ -479,7 +479,7 @@ impl DrmOutput {
     /// The caller then waits for the GPU and calls [`Self::present_frame`].
     ///
     /// The caller must keep the buffer alive at least until the flip completes.
-    #[cfg(skia_wgpu_31)]
+    #[cfg(gbm_dmabuf)]
     pub fn present_framebuffer_after(
         &self,
         framebuffer_handle: drm::control::framebuffer::Handle,
@@ -514,14 +514,14 @@ impl DrmOutput {
         true
     }
 
-    #[cfg(skia_wgpu_31)]
+    #[cfg(gbm_dmabuf)]
     pub fn takes_sync_files(&self) -> bool {
         // The first frame sets the mode, see `post`.
         !matches!(*self.page_flip_state.borrow(), PageFlipState::NoFrameBufferPosted)
             && matches!(self.fenced_flips(), FencedFlips::Supported { .. })
     }
 
-    #[cfg(skia_wgpu_31)]
+    #[cfg(gbm_dmabuf)]
     fn fenced_flips(&self) -> FencedFlips {
         if let FencedFlips::Unknown = self.fenced_flips.get() {
             let supported =

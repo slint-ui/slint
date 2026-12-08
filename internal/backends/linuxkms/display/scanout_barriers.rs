@@ -299,7 +299,6 @@ impl ScanoutBarriers {
     }
 
     /// Whether rendering has stopped, see [`Self::wait_after_failure`].
-    #[cfg(skia_wgpu_31)]
     pub fn has_stopped(&self) -> bool {
         self.stopped.get().is_some()
     }

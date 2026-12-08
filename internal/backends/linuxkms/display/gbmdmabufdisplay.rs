@@ -16,13 +16,11 @@
 // cSpell: ignore dmabuf etnaviv SCANOUT subresource
 
 use std::cell::{Cell, RefCell};
-#[cfg(skia_wgpu_31)]
 use std::os::fd::OwnedFd;
 
 use i_slint_core::platform::PlatformError;
 use wgpu_31 as wgpu;
 
-#[cfg(skia_wgpu_31)]
 use crate::drmoutput::OverlayFrame;
 use crate::drmoutput::{DrmOutput, OwnedFramebufferHandle, SharedFd};
 
@@ -339,13 +337,12 @@ pub struct GbmDmabufDisplay {
     /// The buffers of the primary plane.
     buffers: ScanoutBuffers,
     /// A frame [`Self::present_after`] hasn't posted yet.
-    #[cfg(skia_wgpu_31)]
     pending: Cell<Option<PendingFrame>>,
 }
 
 impl GbmDmabufDisplay {
     /// A display with a ring of `buffer_count` scanout buffers.
-    /// [`Self::present`] and [`Self::present_after`] each say how many they need.
+    /// [`Self::present_after`] says how many it needs.
     pub fn new(
         drm_output: DrmOutput,
         device: &wgpu::Device,
@@ -359,39 +356,15 @@ impl GbmDmabufDisplay {
             drm_output.size(),
             ScanoutFormat::Opaque,
         )?;
-        Ok(Self {
-            drm_output,
-            allocator,
-            buffers,
-            #[cfg(skia_wgpu_31)]
-            pending: Cell::new(None),
-        })
+        Ok(Self { drm_output, allocator, buffers, pending: Cell::new(None) })
     }
 
     /// The texture to render the next frame into, and its index in the ring.
     pub fn back_buffer(&self) -> (usize, &wgpu::Texture) {
         self.buffers.back_buffer()
     }
-
-    /// Posts the back buffer and advances the ring.
-    /// The caller must have waited for the GPU work writing it to complete.
-    ///
-    /// This needs three buffers: one being drawn into, one mid-flip, and one on screen.
-    #[cfg(feature = "renderer-femtovg-wgpu")]
-    pub fn present(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        debug_assert!(self.buffers.len() >= 3, "see the buffers this needs");
-        let (index, _) = self.buffers.back_buffer();
-        // Waiting here rather than before the frame was drawn overlaps rendering
-        // with the flip still in flight. A flip can only be queued once the last
-        // one landed.
-        self.drm_output.wait_for_page_flip();
-        self.drm_output.present_frame(self.buffers.framebuffer(index), &[])?;
-        self.buffers.advance();
-        Ok(())
-    }
 }
 
-#[cfg(skia_wgpu_31)]
 struct PendingFrame {
     /// The index of its buffer.
     index: usize,
@@ -401,14 +374,15 @@ struct PendingFrame {
     overlays: Vec<OverlayFrame>,
 }
 
-#[cfg(skia_wgpu_31)]
 impl GbmDmabufDisplay {
     /// The framebuffer of the back buffer, which the next frame is drawn into.
+    #[cfg(skia_wgpu_31)]
     pub fn back_framebuffer(&self) -> drm::control::framebuffer::Handle {
         self.buffers.framebuffer(self.buffers.back_buffer().0)
     }
 
     /// The textures of the ring's buffers.
+    #[cfg(skia_wgpu_31)]
     pub fn textures(&self) -> impl Iterator<Item = &wgpu::Texture> {
         self.buffers.textures()
     }
@@ -507,14 +481,11 @@ impl crate::fullscreenwindowadapter::CursorPlane for GbmDmabufDisplay {
     }
 
     fn present(&self) {
-        #[cfg(skia_wgpu_31)]
-        {
-            let pending = self.pending.take();
-            let is_pending = pending.is_some();
-            self.pending.set(pending);
-            if is_pending {
-                return;
-            }
+        let pending = self.pending.take();
+        let is_pending = pending.is_some();
+        self.pending.set(pending);
+        if is_pending {
+            return;
         }
         self.drm_output.present_cursor();
     }
