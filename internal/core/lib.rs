@@ -62,6 +62,8 @@ pub mod menus;
 pub mod model;
 pub mod once_box;
 pub mod partial_renderer;
+#[cfg(feature = "std")]
+pub mod planes;
 pub mod platform;
 pub mod properties;
 pub mod renderer;

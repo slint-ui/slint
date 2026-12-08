@@ -2224,6 +2224,15 @@ impl WindowInner {
         window_adapter.request_redraw();
     }
 
+    /// Where the images that [`Self::draw_contents`] draws over all item trees go,
+    /// such as the mouse cursor's that platforms without one of their own draw.
+    pub fn image_overlay_rects(&self) -> impl Iterator<Item = LogicalRect> {
+        [&self.drag_image_overlay, &self.cursor_image_overlay]
+            .map(|overlay| overlay.borrow().as_ref().map(|overlay| overlay.rect))
+            .into_iter()
+            .flatten()
+    }
+
     fn render_image_overlay(
         overlay: &RefCell<Option<ImageOverlay>>,
         item_renderer: &mut dyn crate::item_rendering::ItemRenderer,

@@ -1,0 +1,271 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+//! The layers with `animates-position` that display planes can show.
+//!
+//! A display plane shows its buffer above the window's own,
+//! so whatever paints after a layer and overlaps it must be on a plane above it too.
+
+use crate::item_rendering::RenderBorderRectangle;
+use crate::item_tree::{
+    ItemRc, ItemTreeRc, ItemTreeWeak, ItemVisitor, ItemVisitorVTable, VisitChildrenResult,
+};
+use crate::items::{
+    BasicBorderRectangle, BorderRectangle, Clip, ItemRef, Layer, Opacity, Rectangle, Transform,
+};
+use crate::lengths::{ItemTransform, LogicalPoint, LogicalRect};
+use crate::window::{WindowAdapterRc, WindowInner};
+use alloc::vec::Vec;
+use core::pin::Pin;
+use vtable::VRc;
+
+/// A layer with `animates-position` that a display plane can show.
+#[derive(Debug, Clone)]
+pub struct PlaneCandidate {
+    /// The [`Layer`] item, whose children the plane shows.
+    pub layer: ItemRc,
+    /// Where the children paint, in window coordinates.
+    pub rect: LogicalRect,
+    /// The origin of the children's coordinates, in window coordinates.
+    pub origin: LogicalPoint,
+    /// The later candidates that overlap this one, by index.
+    /// This one can only be on a plane if they're on planes above it too.
+    pub covered_by: Vec<usize>,
+}
+
+/// Returns the layers with `animates-position` in `item_trees` that display planes can show, in paint order.
+///
+/// `item_trees` holds the window's item trees with their origins, in paint order,
+/// as [`WindowInner::draw_contents`] passes them.
+/// A layer qualifies when only translations apply to it, no ancestor clips it,
+/// lowers its opacity, or caches it, and nothing paints over it afterwards,
+/// other than later candidates.
+/// A layer whose element blurs its backdrop doesn't qualify,
+/// since the blur reads what the window renders beneath it.
+pub fn plane_candidates(
+    window: &WindowInner,
+    item_trees: &[(ItemTreeWeak, LogicalPoint)],
+) -> Vec<PlaneCandidate> {
+    let window_adapter = window.window_adapter();
+    let window_rect = LogicalRect::from_size(crate::lengths::logical_size_from_api(
+        window_adapter.size().to_logical(window.scale_factor()),
+    ));
+    let mut hinted = Vec::new();
+    for (item_tree, origin) in item_trees {
+        let Some(item_tree) = item_tree.upgrade() else { continue };
+        let scope = Scope {
+            transform: ItemTransform::translation(origin.x as f32, origin.y as f32),
+            translation_only: true,
+            plain: true,
+            clip: window_rect,
+            inner_clip: None,
+        };
+        visit_children(&item_tree, -1, scope, &window_adapter, &mut hinted);
+    }
+    for rect in window.image_overlay_rects() {
+        paint(&mut hinted, rect);
+    }
+    choose(hinted)
+}
+
+/// Removes the candidates from `chosen` that an unchosen candidate covers.
+///
+/// `chosen` holds indices into `candidates` in ascending order,
+/// such as the candidates that the display can show.
+pub fn remove_covered(candidates: &[PlaneCandidate], chosen: &mut Vec<usize>) {
+    // A removed candidate only uncovers the ones below it, so go top to bottom.
+    for position in (0..chosen.len()).rev() {
+        let covered = candidates[chosen[position]]
+            .covered_by
+            .iter()
+            .any(|above| chosen.binary_search(above).is_err());
+        if covered {
+            chosen.remove(position);
+        }
+    }
+}
+
+/// A layer with `animates-position` that qualifies so far.
+struct Hinted {
+    layer: ItemRc,
+    rect: LogicalRect,
+    origin: LogicalPoint,
+    /// Whether something that isn't a candidate paints over it.
+    covered: bool,
+}
+
+/// What applies to the children of an item.
+#[derive(Clone, Copy)]
+struct Scope {
+    /// Maps the coordinates of the item's geometry to window coordinates.
+    transform: ItemTransform,
+    translation_only: bool,
+    /// No ancestor lowers the opacity or caches the rendering.
+    plain: bool,
+    /// What the ancestors' clips let through, in window coordinates.
+    clip: LogicalRect,
+    /// The part of `clip` that its rounded corners don't cut, or `None` while nothing clips.
+    inner_clip: Option<LogicalRect>,
+}
+
+fn visit_children(
+    item_tree: &ItemTreeRc,
+    index: isize,
+    scope: Scope,
+    window_adapter: &WindowAdapterRc,
+    hinted: &mut Vec<Hinted>,
+) {
+    let mut visitor =
+        |item_tree: &ItemTreeRc, index: u32, item: Pin<ItemRef>| -> VisitChildrenResult {
+            visit(&ItemRc::new(item_tree.clone(), index), item, scope, window_adapter, hinted);
+            VisitChildrenResult::CONTINUE
+        };
+    vtable::new_vref!(let mut visitor : VRefMut<ItemVisitorVTable> for ItemVisitor = &mut visitor);
+    VRc::borrow_pin(item_tree).as_ref().visit_children_item(
+        index,
+        crate::item_tree::TraversalOrder::BackToFront,
+        visitor,
+    );
+}
+
+fn visit(
+    item_rc: &ItemRc,
+    item: Pin<ItemRef>,
+    mut scope: Scope,
+    window_adapter: &WindowAdapterRc,
+    hinted: &mut Vec<Hinted>,
+) {
+    let geometry = item_rc.geometry();
+
+    if paints_itself(item) {
+        let bounding_rect = item_rc.bounding_rect(&geometry, window_adapter);
+        let rect = scope.transform.outer_transformed_rect(&bounding_rect.cast()).cast();
+        if let Some(rect) = rect.intersection(&scope.clip) {
+            paint(hinted, rect);
+        }
+    }
+
+    let children_transform = item_rc
+        .children_transform()
+        .unwrap_or_default()
+        .then_translate(geometry.origin.to_vector().cast())
+        .then(&scope.transform);
+
+    if let Some(layer) = ItemRef::downcast_pin::<Layer>(item) {
+        if layer.animates_position() {
+            let children_rect =
+                crate::item_rendering::item_children_bounding_rect(item_rc, window_adapter);
+            let rect: LogicalRect =
+                children_transform.outer_transformed_rect(&children_rect.cast()).cast();
+            if !rect.intersects(&scope.clip) {
+                return;
+            }
+            let unclipped = scope.inner_clip.is_none_or(|clip| clip.contains_rect(&rect));
+            if scope.translation_only && scope.plain && unclipped && !layer.wraps_backdrop_blur() {
+                let origin = children_transform.transform_point(Default::default()).cast();
+                hinted.push(Hinted { layer: item_rc.clone(), rect, origin, covered: false });
+            } else if let Some(rect) = rect.intersection(&scope.clip) {
+                // Its children render with the window.
+                paint(hinted, rect);
+            }
+            return;
+        }
+        if layer.cache_rendering_hint() {
+            scope.plain = false;
+        }
+    }
+    if let Some(opacity) = ItemRef::downcast_pin::<Opacity>(item) {
+        let opacity = opacity.opacity();
+        if opacity <= 0. {
+            return;
+        }
+        if opacity < 1. {
+            scope.plain = false;
+        }
+    }
+    if ItemRef::downcast_pin::<Transform>(item).is_some() {
+        scope.translation_only &= is_translation(&children_transform);
+    }
+    if item.as_ref().clips_children() {
+        let clip_rect: LogicalRect =
+            scope.transform.outer_transformed_rect(&geometry.cast()).cast();
+        scope.clip = scope.clip.intersection(&clip_rect).unwrap_or_default();
+        let corner = ItemRef::downcast_pin::<Clip>(item).map_or(0., |clip| {
+            let radius = clip.logical_border_radius();
+            radius.top_left.max(radius.top_right).max(radius.bottom_right).max(radius.bottom_left)
+        });
+        let inner = clip_rect.inflate(-corner, -corner);
+        scope.inner_clip = Some(match scope.inner_clip {
+            Some(outer) => outer.intersection(&inner).unwrap_or_default(),
+            None => inner,
+        });
+    }
+
+    scope.transform = children_transform;
+    visit_children(item_rc.item_tree(), item_rc.index() as isize, scope, window_adapter, hinted);
+}
+
+/// Something that isn't a candidate paints `rect`, in window coordinates.
+fn paint(hinted: &mut [Hinted], rect: LogicalRect) {
+    for layer in hinted.iter_mut().filter(|layer| layer.rect.intersects(&rect)) {
+        layer.covered = true;
+    }
+}
+
+/// Whether the item draws anything itself, as opposed to only affecting how its children draw.
+/// Items that draw nothing have an empty bounding rectangle.
+fn paints_itself(item: Pin<ItemRef>) -> bool {
+    if ItemRef::downcast_pin::<Clip>(item).is_some()
+        || ItemRef::downcast_pin::<Opacity>(item).is_some()
+        || ItemRef::downcast_pin::<Layer>(item).is_some()
+        || ItemRef::downcast_pin::<Transform>(item).is_some()
+    {
+        return false;
+    }
+    if let Some(rectangle) = ItemRef::downcast_pin::<Rectangle>(item) {
+        return !rectangle.background().is_transparent();
+    }
+    let border_rectangle_paints = |item: Pin<&dyn RenderBorderRectangle>| {
+        !item.background().is_transparent()
+            || (item.border_width().get() > 0. && !item.border_color().is_transparent())
+    };
+    if let Some(rectangle) = ItemRef::downcast_pin::<BasicBorderRectangle>(item) {
+        return border_rectangle_paints(rectangle);
+    }
+    if let Some(rectangle) = ItemRef::downcast_pin::<BorderRectangle>(item) {
+        return border_rectangle_paints(rectangle);
+    }
+    true
+}
+
+fn is_translation(transform: &ItemTransform) -> bool {
+    transform.m11 == 1. && transform.m12 == 0. && transform.m21 == 0. && transform.m22 == 1.
+}
+
+/// Turns the layers that qualify so far into candidates.
+/// A layer that doesn't qualify paints over the ones below it.
+fn choose(mut hinted: Vec<Hinted>) -> Vec<PlaneCandidate> {
+    for above in (0..hinted.len()).rev() {
+        if !hinted[above].covered {
+            continue;
+        }
+        let rect = hinted[above].rect;
+        for below in hinted[..above].iter_mut().filter(|below| below.rect.intersects(&rect)) {
+            below.covered = true;
+        }
+    }
+    let qualified: Vec<_> = hinted.into_iter().filter(|layer| !layer.covered).collect();
+    let rects: Vec<_> = qualified.iter().map(|layer| layer.rect).collect();
+    qualified
+        .into_iter()
+        .enumerate()
+        .map(|(index, layer)| PlaneCandidate {
+            covered_by: (index + 1..rects.len())
+                .filter(|above| rects[*above].intersects(&layer.rect))
+                .collect(),
+            layer: layer.layer,
+            rect: layer.rect,
+            origin: layer.origin,
+        })
+        .collect()
+}
