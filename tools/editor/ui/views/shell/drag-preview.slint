@@ -1,11 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { AppState } from "../app-state.slint";
-import { Style, Metrics, Typography, TreeRowStyle, DragPreviewStyle } from "../style.slint";
-import { Api, ElementKind } from "../api.slint";
+import { AppState } from "../../app-state.slint";
+import { Style, Metrics, Typography, TreeRowStyle, DragPreviewStyle } from "../../style.slint";
+import { Api, ElementKind } from "../../api.slint";
 
-import { ElementPresentation, ElementVisuals } from "../element-visuals.slint";
+import { ElementPresentation, ElementVisuals } from "../../element-visuals.slint";
 
 component PalettePlaceholderDragPreview inherits Rectangle {
     in property <DragPreviewStyle> style: Style.drag-preview;

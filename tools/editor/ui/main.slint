@@ -25,7 +25,7 @@ import { StartupWizard } from "startup-wizard.slint";
 import { SidebarToggleButton, VerticalResizeDivider } from "components/index.slint";
 import { CanvasPanArea } from "views/canvas/components/canvas-pan-area.slint";
 import { CanvasView, ZoomLevel } from "canvas-view.slint";
-import { DragPreview } from "components/drag-preview.slint";
+import { DragPreview } from "views/shell/drag-preview.slint";
 import { EditorCanvas } from "views/canvas/editor-canvas.slint";
 import { ElementVisuals } from "element-visuals.slint";
 import { GradientOverlay } from "views/color-picker/components/gradient-overlay.slint";
@@ -34,7 +34,7 @@ import { ImageAssetEditor } from "views/image-editor/image-asset-editor.slint";
 import { InspectorPane } from "views/inspector/inspector-pane.slint";
 
 import { LeftPane } from "views/left-pane/left-pane.slint";
-import { NewFileErrorPopup } from "components/new-file-error-popup.slint";
+import { NewFileErrorPopup } from "views/shell/new-file-error-popup.slint";
 import { EditorTopBar } from "views/top-bar/top-bar.slint";
 import { ShellTitleBar } from "components/title-bar.slint";
 import {
@@ -47,7 +47,7 @@ import {
     DebuggerPropertiesStatus,
     DebuggerTreeStatus,
 } from "debugger/debugger-window.slint";
-import { UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "components/update-status.slint";
+import { UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "views/shell/update-status.slint";
 
 export {
     Api, Properties, CanvasView, EditorCursors, EditorWindow, Style, ElementVisuals, FillSession, FillSessionRequest,
