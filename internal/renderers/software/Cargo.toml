@@ -65,6 +65,10 @@ zeno = { version = "0.3.3", optional = true, default-features = false, features 
 lyon_path = { workspace = true, optional = true }
 fearless_simd = { version = "1.2", default-features = false, features = ["libm"] }
 
+[dev-dependencies]
+# `Level::fallback`, to test blending without SIMD instructions on any CPU.
+fearless_simd = { version = "1.2", default-features = false, features = ["libm", "force_support_fallback"] }
+
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(cbindgen)", "cfg(slint_nightly_test)"] }
 

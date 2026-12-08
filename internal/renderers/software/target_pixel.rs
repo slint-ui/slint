@@ -202,7 +202,13 @@ impl TargetPixel for Rgb8Pixel {
     }
 
     fn blend_rgba_slice<S: RgbaTexel>(slice: &mut [Self], src: &[S], alpha: u8, _: InternalToken) {
-        blend_rgba_slice_in_bulk(slice, src, alpha, crate::simd::blend_opaque, blend_rgba_per_pixel)
+        blend_rgba_slice_in_bulk(
+            slice,
+            src,
+            alpha,
+            crate::simd::blend_opaque,
+            crate::simd::rgb8_blend_translucent,
+        )
     }
 
     fn blend_rgba_texels<S: RgbaTexel>(
