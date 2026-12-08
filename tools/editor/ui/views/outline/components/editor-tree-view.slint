@@ -90,12 +90,16 @@ component EditorTreeRow {
     property <string> add-child-label: !root.current ? ""
         : root.node.element-type == "TabWidget" ? @tr("Add Tab")
         : root.node.element-type == "RadioGroup" ? @tr("Add Radio Button")
+        : root.node.element-type == "MenuBar" ? @tr("Add Menu")
         : "";
     property <bool> show-add-child: root.add-child-label != "";
 
     property <string> remove-child-label: !root.current ? ""
         : root.node.element-type == "Tab" ? @tr("Remove Tab")
         : root.node.element-type == "RadioButton" ? @tr("Remove Radio Button")
+        : root.node.element-type == "Menu" ? @tr("Remove Menu")
+        : root.node.element-type == "MenuSeparator" ? @tr("Remove Separator")
+        : root.node.element-type == "MenuItem" ? @tr("Remove Menu Item")
         : "";
     property <bool> show-remove-child: root.remove-child-label != "";
 

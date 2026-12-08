@@ -336,6 +336,9 @@ struct ChildTemplate {
 
 fn child_template(container_type: &str) -> Option<ChildTemplate> {
     match container_type {
+        "MenuBar" => {
+            Some(ChildTemplate { element: "Menu", label_property: "title", label_prefix: "Menu" })
+        }
         "TabWidget" => {
             Some(ChildTemplate { element: "Tab", label_property: "title", label_prefix: "Tab" })
         }
@@ -373,7 +376,7 @@ fn add_child_edit(
         drop_mark: None,
         child_index: child_count,
     };
-    // `Tab` and `RadioButton` only exist inside their container, so they aren't in the component catalog.
+    // `Tab`, `RadioButton`, and `Menu` only exist inside their container, so they aren't in the component catalog.
     let child = i_slint_editor_preview::component_catalog::ComponentInformation {
         name: template.element.to_string(),
         category: String::new(),

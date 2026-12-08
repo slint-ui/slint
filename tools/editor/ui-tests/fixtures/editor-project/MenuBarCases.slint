@@ -6,8 +6,12 @@ export component MenuBarCases inherits Window {
     height: 480px;
 
     app-menu-bar := MenuBar {
-        Menu {
+        file-menu := Menu {
             title: "File";
+            open-item := MenuItem {
+                title: "Open";
+            }
+            file-separator := MenuSeparator { }
         }
     }
 }
