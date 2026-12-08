@@ -995,6 +995,9 @@ declare_item_vtable! {
 /// The Layer Item is not meant to be used directly by the .slint code, instead, the `layer: xxx` property should be used
 pub struct Layer {
     pub cache_rendering_hint: Property<bool>,
+    /// Set by the compiler on elements whose position can animate.
+    /// A display plane can show the children while they move.
+    pub animates_position: Property<bool>,
     /// See [`Opacity::wraps_backdrop_blur`].
     pub wraps_backdrop_blur: Property<bool>,
     pub cached_rendering_data: CachedRenderingData,

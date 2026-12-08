@@ -2000,6 +2000,7 @@ impl Element {
             is_legacy_syntax,
             diag,
         );
+        Self::reject_disabled_reserved_properties(node, diag, tr);
 
         apply_default_type_properties(&mut r);
 
@@ -2010,6 +2011,30 @@ impl Element {
         Self::add_change_callbacks(&mut r, node, diag);
 
         Some((r.make_rc(), implemented_interfaces, child_implements))
+    }
+
+    /// Reports bindings to reserved properties of experimental features that aren't enabled.
+    fn reject_disabled_reserved_properties(
+        node: &syntax_nodes::Element,
+        diag: &mut BuildDiagnostics,
+        tr: &TypeRegister,
+    ) {
+        const ANIMATES_POSITION: &str = "animates-position";
+        let name_tokens = node
+            .Binding()
+            .filter_map(|b| b.child_token(SyntaxKind::Identifier))
+            .chain(node.TwoWayBinding().filter_map(|b| b.child_token(SyntaxKind::Identifier)));
+        for name_token in name_tokens {
+            if parser::normalize_identifier(name_token.text()) == ANIMATES_POSITION {
+                reject_experimental_feature(
+                    diag,
+                    tr,
+                    ExperimentalFeature::DisplayPlanes,
+                    ANIMATES_POSITION,
+                    &name_token,
+                );
+            }
+        }
     }
 
     fn resolve_base_type(

@@ -312,6 +312,7 @@ const RESERVED_OTHER_PROPERTIES: &[(&str, Type)] = &[
     ("clip", Type::Bool),
     ("opacity", Type::Float32),
     ("cache-rendering-hint", Type::Bool),
+    ("animates-position", Type::Bool),
     ("visible", Type::Bool), // ("enabled", Type::Bool),
 ];
 

@@ -2624,6 +2624,7 @@ fn build(l: &mut Loader) {
 
     item! { Layer: Empty {
         in property <bool> cache-rendering-hint;
+        in property <bool> animates-position;
         in property <bool> wraps-backdrop-blur;
     } }
 

@@ -1021,6 +1021,7 @@ fn component_requires_inlining(component: &Rc<Component>) -> bool {
             || prop == "backdrop-blur"
             || prop == "opacity"
             || prop == "cache-rendering-hint"
+            || prop == "animates-position"
             || prop == "visible"
         {
             return true;

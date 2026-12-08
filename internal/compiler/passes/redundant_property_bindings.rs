@@ -177,7 +177,7 @@ fn builtin_default(builtin: &BuiltinElement, name: &str) -> Option<Expression> {
 fn reserved_default(elem: &ElementRc, builtin: &BuiltinElement, name: &str) -> Option<Expression> {
     match name {
         "opacity" | "visible" => super::materialize_fake_properties::initialize(elem, name),
-        "cache-rendering-hint" => Some(Expression::BoolLiteral(false)),
+        "cache-rendering-hint" | "animates-position" => Some(Expression::BoolLiteral(false)),
         "clip" if builtin.name == "Rectangle" => Some(Expression::BoolLiteral(false)),
         _ => None,
     }

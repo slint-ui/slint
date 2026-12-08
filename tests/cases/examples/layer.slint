@@ -5,8 +5,8 @@
 import { Button } from "std-widgets.slint";
 
 // Test case for manual visual verification that layering does not pessimize the
-// output, and to have a compile-time verification that the lowering to the Layer
-// element compiles.
+// output, and to have a compile-time verification that the lowering of
+// `cache-rendering-hint` and `animates-position` to the Layer element compiles.
 
 component MyLayer inherits Rectangle {
     cache-rendering-hint: true;
@@ -60,6 +60,14 @@ export component TestCase inherits Window {
                 animate x {
                     duration: 15s;
                 }
+            }
+
+            Rectangle {
+                x: 300px;
+                width: 100px;
+                height: 100px;
+                animates-position: true;
+                background: green;
             }
         }
     }

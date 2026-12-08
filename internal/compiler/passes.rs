@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+mod animated_position;
 mod apply_default_properties_from_style;
 mod binding_analysis;
 mod border_radius;
@@ -229,6 +230,13 @@ pub async fn run_passes(
         lower_layout::optimize_single_cell_layouts(component);
         lower_absolute_coordinates::lower_absolute_coordinates(component);
         z_order::reorder_by_z_order(component);
+        if type_loader
+            .compiler_config
+            .experimental_features
+            .contains(crate::ExperimentalFeature::DisplayPlanes)
+        {
+            animated_position::mark_animated_positions(component);
+        }
         lower_property_to_element::lower_property_to_element(
             component,
             core::iter::once("opacity"),
@@ -240,7 +248,7 @@ pub async fn run_passes(
         );
         lower_property_to_element::lower_property_to_element(
             component,
-            core::iter::once("cache-rendering-hint"),
+            ["cache-rendering-hint", animated_position::ANIMATES_POSITION].into_iter(),
             core::iter::empty(),
             None,
             &SmolStr::new_static("Layer"),
