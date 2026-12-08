@@ -1,10 +1,10 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { PropertyEditKind } from "../../properties.slint";
-import { InspectorEditableField } from "editable-field.slint";
-import { InspectorPropertyRow } from "property-row.slint";
-import { InspectorContext } from "sections/context.slint";
+import { PropertyEditKind } from "../../../properties.slint";
+import { InspectorEditableField } from "../../../components/inspector/editable-field.slint";
+import { InspectorPropertyRow } from "../../../components/inspector/property-row.slint";
+import { InspectorContext } from "../sections/context.slint";
 
 export component InspectorNumericPropertyRow inherits InspectorPropertyRow {
     in property <string> property-name;

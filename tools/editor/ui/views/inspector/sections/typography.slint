@@ -1,13 +1,15 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { InspectorBooleanPropertyRow } from "../components/boolean-property-row.slint";
+import { InspectorEnumOptions } from "../components/enum-options.slint";
 import { Api } from "../../../api.slint";
 import { Properties, PropertyEditKind, PropertyValue } from "../../../properties.slint";
 import { Style, Metrics, Colors, Typography, InspectorStyle } from "../../../style.slint";
-import { InspectorBooleanPropertyRow, InspectorComboBox, InspectorEnumOptions, InspectorSection } from "../index.slint";
-import { InspectorTextFieldBase } from "../text-field-base.slint";
+import { InspectorComboBox, InspectorSection } from "../../../components/inspector/index.slint";
+import { InspectorTextFieldBase } from "../../../components/inspector/text-field-base.slint";
 import { InspectorContext } from "context.slint";
-import { InspectorSpinField } from "../spin-field.slint";
+import { InspectorSpinField } from "../../../components/inspector/spin-field.slint";
 
 export component InspectorTypographySection inherits InspectorSection {
     in property <InspectorStyle> style: Style.inspector-layout;

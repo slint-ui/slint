@@ -1,15 +1,16 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Style, Colors, Metrics, Typography, InspectorStyle } from "../style.slint";
-import { Api } from "../api.slint";
-import { Diagnostics } from "../diagnostics.slint";
-import { EdgeDivider, HorizontalResizeDivider } from "index.slint";
-import { OutlinePane } from "outline-pane.slint";
-import {
-    InspectorAppearanceFields, InspectorBooleanPropertyRow, InspectorCodeField,
-    InspectorEnumOptions, InspectorEnumSection, InspectorNumericPropertyRow, InspectorSection,
-} from "inspector/index.slint";
+import { InspectorAppearanceFields } from "components/appearance-fields.slint";
+import { InspectorBooleanPropertyRow } from "components/boolean-property-row.slint";
+import { InspectorEnumOptions } from "components/enum-options.slint";
+import { InspectorEnumSection } from "components/enum-section.slint";
+import { InspectorNumericPropertyRow } from "components/numeric-property-row.slint";
+import { Style, Colors, Metrics, Typography, InspectorStyle } from "../../style.slint";
+import { Diagnostics } from "../../diagnostics.slint";
+import { EdgeDivider, HorizontalResizeDivider } from "../../components/index.slint";
+import { OutlinePane } from "../../components/outline-pane.slint";
+import { InspectorCodeField, InspectorSection } from "../../components/inspector/index.slint";
 import {
     InspectorBorderSection, InspectorContext,
     InspectorEffectsSection, InspectorGeometrySection, InspectorImageSection, InspectorInteractionSection,
@@ -17,8 +18,8 @@ import {
     InspectorProgressSection, InspectorRangeSection, InspectorScrollBarPolicySection,
     InspectorTextAlignmentSection, InspectorTextContentSection, InspectorTextWrapSection, InspectorTitleSection,
     InspectorTypographySection,
-} from "inspector/sections/index.slint";
-import { EditorScrollView } from "editor-scroll-view.slint";
+} from "sections/index.slint";
+import { EditorScrollView } from "../../components/editor-scroll-view.slint";
 
 export component InspectorPane inherits Rectangle {
     in property <InspectorStyle> style: Style.inspector-layout;

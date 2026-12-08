@@ -1,11 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Diagnostics } from "../../diagnostics.slint";
-import { Properties } from "../../properties.slint";
-import { Switch } from "../index.slint";
-import { InspectorPropertyRow } from "property-row.slint";
-import { InspectorContext } from "sections/context.slint";
+import { Diagnostics } from "../../../diagnostics.slint";
+import { Properties } from "../../../properties.slint";
+import { Switch } from "../../../components/index.slint";
+import { InspectorPropertyRow } from "../../../components/inspector/property-row.slint";
+import { InspectorContext } from "../sections/context.slint";
 
 export component InspectorBooleanPropertyRow inherits InspectorPropertyRow {
     in property <string> property-name;

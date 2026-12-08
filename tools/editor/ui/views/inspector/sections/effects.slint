@@ -1,16 +1,16 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { InspectorShadowControl } from "../../../views/shadow-picker/shadow-picker.slint";
+import { InspectorShadowControl } from "../../shadow-picker/shadow-picker.slint";
 import { Diagnostics } from "../../../diagnostics.slint";
 import { Properties, PropertyEditKind } from "../../../properties.slint";
 
 import { Style, Metrics, InspectorStyle } from "../../../style.slint";
 
-import { InspectorEffectSlider, InspectorSection } from "../index.slint";
-import { Switch } from "../../index.slint";
+import { InspectorEffectSlider, InspectorSection } from "../../../components/inspector/index.slint";
+import { Switch } from "../../../components/index.slint";
 import { InspectorContext } from "context.slint";
-import { ShadowSession } from "../../../views/shadow-picker/shadow-session.slint";
+import { ShadowSession } from "../../shadow-picker/shadow-session.slint";
 
 export component InspectorEffectsSection inherits InspectorSection {
     in property <InspectorStyle> style: Style.inspector-layout;
