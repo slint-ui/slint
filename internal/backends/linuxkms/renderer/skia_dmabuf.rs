@@ -154,4 +154,8 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for SkiaDmabufRendererAd
     fn size(&self) -> PhysicalWindowSize {
         self.size
     }
+
+    fn cursor_plane(&self) -> Option<&dyn crate::fullscreenwindowadapter::CursorPlane> {
+        self.display.drm_output.cursor_size().map(|_| &self.display as _)
+    }
 }

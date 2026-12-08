@@ -8,6 +8,7 @@
 //! The frame reaches the screen with an atomic commit, as on the DRM dumb buffer and GBM paths,
 //! with an in-fence where the display can wait for the GPU.
 //! Drivers without atomic modesetting get a page flip instead.
+//! The display's cursor plane shows the mouse cursor.
 //!
 //! See the presentation paths in `docs/development/window-backend-integration.md`
 //! for how this fits the rest of the linuxkms backend.
@@ -356,6 +357,33 @@ impl GbmDmabufDisplay {
         // the frame before last off screen, whose buffer is drawn into next.
         self.drm_output.wait_for_page_flip();
         self.drm_output.present_framebuffer(self.buffers[*index].framebuffer.handle)
+    }
+}
+
+impl crate::fullscreenwindowadapter::CursorPlane for GbmDmabufDisplay {
+    fn set_image(&self, image: Option<(&[u32], (u32, u32))>) -> bool {
+        self.drm_output.set_cursor_image(image)
+    }
+
+    fn set_position(&self, position: Option<(i32, i32)>) {
+        self.drm_output.set_cursor_position(position);
+    }
+
+    fn rejected(&self) -> bool {
+        self.drm_output.cursor_rejected()
+    }
+
+    fn present(&self) {
+        #[cfg(skia_wgpu_31)]
+        {
+            let pending = self.pending.take();
+            let is_pending = pending.is_some();
+            self.pending.set(pending);
+            if is_pending {
+                return;
+            }
+        }
+        self.drm_output.present_cursor();
     }
 }
 

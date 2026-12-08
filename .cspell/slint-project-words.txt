@@ -191,6 +191,7 @@ DYLD
 eabi
 eabihf
 Eeprom
+EINVAL
 eiusmod
 ELCDIF
 elems
@@ -206,6 +207,7 @@ epoll
 entrancy
 enummember
 eprintln
+ERANGE
 esope
 espidf
 esplash

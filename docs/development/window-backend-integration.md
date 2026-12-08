@@ -277,6 +277,13 @@ so the GPU finishes one frame while the CPU draws the next.
 When no frame follows right away, the event loop shows the last one through `FullscreenRenderer::flush_pending_frame`.
 The FemtoVG renderer always waits for the GPU right after each frame.
 
+On the dma-buf path, the display's cursor plane shows the mouse cursor,
+where the driver has one that takes ARGB8888.
+Moving the pointer then commits the last frame again with the plane at the new position,
+instead of drawing a new frame.
+Where the plane can't show the cursor, `FullscreenWindowAdapter` returns `MouseCursorHandling::Render`,
+and the window draws it.
+
 Handing a buffer to the display controller is a Vulkan ownership release, which wgpu can't express.
 Both renderers draw into the buffer as an ordinary color target.
 `display/scanout_barriers.rs` records the release, and the acquire before the next frame,
