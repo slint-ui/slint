@@ -349,27 +349,24 @@ impl DrmOutput {
     /// where the driver takes atomic commits.
     #[cfg(skia_wgpu_31)]
     fn find_fenced_flip(&self) -> Option<FencedFlip> {
-        let planes = self
+        let flip = self
             .drm_device
             .set_client_capability(drm::ClientCapability::Atomic, true)
-            .and_then(|()| self.drm_device.plane_handles())
-            .unwrap_or_default();
-        let flip = planes.into_iter().find_map(|plane| {
-            if self.drm_device.get_plane(plane).ok()?.crtc() != Some(self.crtc) {
-                return None;
-            }
-            let values = self.drm_device.get_properties(plane).ok()?;
-            let properties = values.as_hashmap(&self.drm_device).ok()?;
-            let type_handle = properties.get("type")?.handle();
-            let primary = values.iter().any(|(handle, value)| {
-                *handle == type_handle && *value == drm::control::PlaneType::Primary as u32 as u64
+            .ok()
+            .and_then(|()| self.primary_plane())
+            .and_then(|plane| {
+                let properties = self
+                    .drm_device
+                    .get_properties(plane.handle())
+                    .ok()?
+                    .as_hashmap(&self.drm_device)
+                    .ok()?;
+                Some(FencedFlip {
+                    plane: plane.handle(),
+                    framebuffer: properties.get("FB_ID")?.handle(),
+                    in_fence: properties.get("IN_FENCE_FD")?.handle(),
+                })
             });
-            primary.then_some(FencedFlip {
-                plane,
-                framebuffer: properties.get("FB_ID")?.handle(),
-                in_fence: properties.get("IN_FENCE_FD")?.handle(),
-            })
-        });
         if flip.is_none() {
             let _ = self.drm_device.set_client_capability(drm::ClientCapability::Atomic, false);
             eprintln!(
@@ -432,38 +429,56 @@ impl DrmOutput {
         }
     }
 
+    /// The pixel formats of the CRTC's primary plane, which shows the frames posted with `present`.
     pub fn get_supported_formats(&self) -> Result<Vec<drm::buffer::DrmFourcc>, PlatformError> {
-        // Try to set universal planes client capability if possible
-        let _ = self.drm_device.set_client_capability(drm::ClientCapability::UniversalPlanes, true);
+        let formats: Vec<_> = self
+            .primary_plane()
+            .map(|plane| {
+                plane
+                    .formats()
+                    .iter()
+                    .filter_map(|&format| drm::buffer::DrmFourcc::try_from(format).ok())
+                    .collect()
+            })
+            .unwrap_or_default();
 
-        let mut all_formats = std::collections::HashSet::new();
-
-        // Iterate through all planes and collect formats from compatible ones
-        if let Ok(plane_handles) = self.drm_device.plane_handles() {
-            for &plane_handle in &plane_handles {
-                if let Ok(plane) = self.drm_device.get_plane(plane_handle)
-                    && plane.crtc() == Some(self.crtc)
-                {
-                    // Collect formats from this compatible plane
-                    for &format_u32 in plane.formats() {
-                        if let Ok(format) = drm::buffer::DrmFourcc::try_from(format_u32) {
-                            all_formats.insert(format);
-                        }
-                    }
-                }
-            }
-        }
-
-        if all_formats.is_empty() {
+        if formats.is_empty() {
             eprintln!(
-                "No available formats found for any plane with CRTC {:?}. Falling back to XRGB8888 format",
+                "No formats found for the primary plane of CRTC {:?}. Falling back to XRGB8888 format",
                 self.crtc
             );
-
             Ok(vec![drm::buffer::DrmFourcc::Xrgb8888])
         } else {
-            Ok(all_formats.into_iter().collect())
+            Ok(formats)
         }
+    }
+
+    /// The primary plane the CRTC shows, or else a free one it can show.
+    fn primary_plane(&self) -> Option<drm::control::plane::Info> {
+        let _ = self.drm_device.set_client_capability(drm::ClientCapability::UniversalPlanes, true);
+        let resources = self.drm_device.resource_handles().ok()?;
+        let is_primary = |plane: drm::control::plane::Handle| -> Option<bool> {
+            let values = self.drm_device.get_properties(plane).ok()?;
+            let type_handle = values.as_hashmap(&self.drm_device).ok()?.get("type")?.handle();
+            Some(values.iter().any(|(handle, value)| {
+                *handle == type_handle && *value == drm::control::PlaneType::Primary as u32 as u64
+            }))
+        };
+        let primary_planes: Vec<_> = self
+            .drm_device
+            .plane_handles()
+            .ok()?
+            .into_iter()
+            .filter_map(|handle| self.drm_device.get_plane(handle).ok())
+            .filter(|plane| resources.filter_crtcs(plane.possible_crtcs()).contains(&self.crtc))
+            .filter(|plane| is_primary(plane.handle()).unwrap_or(false))
+            .collect();
+        // A primary plane may list several CRTCs as possible, but each CRTC shows one.
+        primary_planes
+            .iter()
+            .find(|plane| plane.crtc() == Some(self.crtc))
+            .or_else(|| primary_planes.iter().find(|plane| plane.crtc().is_none()))
+            .cloned()
     }
 
     /// Whether the display takes framebuffers that name a DRM format modifier.
