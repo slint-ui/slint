@@ -401,6 +401,7 @@
     "LICENSES",
     "examples/*/lang/**",
     "internal/compiler/fuzz/README.md",
+    "patches/**",
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
     "REUSE.toml",
