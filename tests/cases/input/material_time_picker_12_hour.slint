@@ -4,9 +4,6 @@
 // The Material TimePickerPopup hands back the time shown: AM/PM applied with the 12-hour
 // clock, on the dial and in keyboard mode.
 
-// Python is ignored because include paths aren't forwarded in the generated stubs.
-//ignore: pyi
-
 import { TimePickerPopup, Time } from "../../../ui-libraries/material/src/ui/components/time_picker.slint";
 export { Time }
 
@@ -86,8 +83,9 @@ let toggle_keyboard = |instance: &TestCase| {
 };
 let type_in = |instance: &TestCase, label: &str, text: &str| {
     find(instance, label).mock_single_click(PointerEventButton::Left);
-    let end: char = slint::platform::Key::End.into();
-    slint_testing::send_keyboard_string_sequence(instance, &format!("{end}\u{8}\u{8}{text}"));
+    // Clears up to two digits on both sides of the cursor: End doesn't move it on macOS.
+    let delete: char = slint::platform::Key::Delete.into();
+    slint_testing::send_keyboard_string_sequence(instance, &format!("\u{8}\u{8}{delete}{delete}{text}"));
     assert_eq!(value(instance, label), text);
 };
 // Portrait stacks AM above PM.

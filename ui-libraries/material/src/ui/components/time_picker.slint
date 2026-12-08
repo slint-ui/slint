@@ -611,17 +611,17 @@ export component TimePickerPopup inherits PopupWindow {
 
     pure function typed_time() -> Time {
         {
-            hour: root.to_24_hour(min(root.time_picker_hour, root.use-24_hour_format ? 23 : 12), root.am_selected),
+            hour: root.apply_period(min(root.time_picker_hour, root.use-24_hour_format ? 23 : 12), root.am_selected),
             minute: min(root.time_picker_minute, 59)
         }
     }
 
-    pure function to_24_hour(hour: int, am: bool) -> int {
+    pure function apply_period(hour: int, am: bool) -> int {
         root.use-24_hour_format ? hour : mod(hour, 12) + (am ? 0 : 12)
     }
 
     function set_period(am: bool) {
-        root.current_time = { hour: root.to_24_hour(root.current_time.hour, am), minute: root.current_time.minute };
+        root.current_time = { hour: root.apply_period(root.current_time.hour, am), minute: root.current_time.minute };
     }
 
     function update_time_by_item(index: int) {
@@ -634,7 +634,7 @@ export component TimePickerPopup inherits PopupWindow {
             return;
         }
 
-        root.update_time({ hour: root.to_24_hour(value, root.am_selected), minute: root.current_time.minute });
+        root.update_time({ hour: root.apply_period(value, root.am_selected), minute: root.current_time.minute });
     }
 
     function update_time(time: Time) {
