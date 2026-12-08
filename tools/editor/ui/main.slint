@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { AppState, EditorWindow } from "app-state.slint";
 import { EditorCursors } from "cursors/index.slint";
 import { Properties } from "properties.slint";
 
@@ -17,12 +18,12 @@ import { Preview } from "preview.slint";
 import { Springboard } from "@springboard";
 import { FloatingSurface } from "components/floating-surface.slint";
 import { StartupWizard } from "startup-wizard.slint";
-import { AppState, EditorWindow, SidebarToggleButton, VerticalResizeDivider } from "components/index.slint";
+import { SidebarToggleButton, VerticalResizeDivider } from "components/index.slint";
 import { CanvasPanArea } from "components/canvas-pan-area.slint";
-import { CanvasView, ZoomLevel } from "components/canvas-view.slint";
+import { CanvasView, ZoomLevel } from "canvas-view.slint";
 import { DragPreview } from "components/drag-preview.slint";
 import { EditorCanvas } from "components/editor-canvas.slint";
-import { ElementVisuals } from "components/element-presentation.slint";
+import { ElementVisuals } from "element-visuals.slint";
 import { GradientOverlay } from "components/gradient-overlay.slint";
 import { ShadowOverlay } from "components/shadow-overlay.slint";
 import { ImageAssetEditor } from "views/image-editor/image-asset-editor.slint";
@@ -132,7 +133,6 @@ export component EditorUi inherits Window {
     private property <bool> has-editable-selection: Diagnostics.preview-editable && Api.selection.highlight-index >= 0;
     private property <string> canvas-document: Api.current-element.source-uri;
     changed canvas-document => { CanvasView.manipulating = false; }
-
 
     function create-new-slint-file() {
         root.new-file-error = Project.create-new-slint-file();

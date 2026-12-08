@@ -1,9 +1,32 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { PreviewMetrics, AppState } from "index.slint";
-import { SelectionRectangle } from "../api.slint";
-import { Style } from "../style.slint";
+import { AppState } from "app-state.slint";
+import { Displays } from "display.slint";
+import { SelectionRectangle } from "api.slint";
+import { Style } from "style.slint";
+
+export global EditorAngles {
+    public pure function rounded(value: angle) -> float {
+        return EditorAngles.normalize((value / 1deg).round() * 1deg) / 1deg;
+    }
+    public pure function normalize(value: angle) -> angle {
+        let normalized = value.mod(360deg);
+        return normalized < 0deg ? normalized + 360deg : normalized;
+    }
+}
+
+export global PreviewMetrics {
+    in-out property <Size> display-form-size;
+    private property <bool> rotated: Displays.selected-display.rotatable
+        && Displays.landscape != (Displays.selected-display.width > Displays.selected-display.height);
+    private property <Size> display-size: self.display-form-size.width > 0px ? self.display-form-size : {
+        width: (self.rotated ? Displays.selected-display.height : Displays.selected-display.width) * 1px,
+        height: (self.rotated ? Displays.selected-display.width : Displays.selected-display.height) * 1px,
+    };
+    out property <length> canvas-width: self.display-size.width + 2 * Style.artboard.padding;
+    out property <length> canvas-height: self.display-size.height + 2 * Style.artboard.padding;
+}
 
 export enum ZoomLevel {
     percent-25,

@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { EditorWindow } from "../app-state.slint";
 import { Properties } from "../properties.slint";
 
 import { Button, ScrollView, Palette } from "std-widgets.slint";
@@ -8,7 +9,7 @@ import { Gallery, GalleryPage } from "state.slint";
 import { GalleryProperties } from "properties.slint";
 import { Colors, Typography } from "../style.slint";
 import { Api, EditorSurfaceMode } from "../api.slint";
-import { EditorWindow, MutedLabel } from "../components/index.slint";
+import { MutedLabel } from "../components/index.slint";
 import { ElementPalette } from "../components/element-palette.slint";
 import { OutlinePane } from "../components/outline-pane.slint";
 import { FillSession, InspectorFillPicker } from "../components/inspector/index.slint";
