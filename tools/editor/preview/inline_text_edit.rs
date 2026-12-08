@@ -8,7 +8,7 @@ pub(super) struct Session {
     pub(super) target: ElementSelection,
     initial_text: SharedString,
     original_color: slint::Brush,
-    pending_edit: Option<(lsp_types::WorkspaceEdit, SharedString)>,
+    submitted: bool,
 }
 
 struct Target {
@@ -130,7 +130,7 @@ pub(super) fn notify_finished(accepted: bool) {
     }
 }
 
-fn finish(accepted: bool, accepted_text: Option<SharedString>) {
+fn finish(accepted: bool) {
     let session = PREVIEW_STATE.with_borrow_mut(|state| {
         if let Some(selection) = state.selected.as_mut() {
             selection.editing_text = false;
@@ -138,11 +138,6 @@ fn finish(accepted: bool, accepted_text: Option<SharedString>) {
         state.text_edit_session.take()
     });
     if let Some(session) = session {
-        if let Some(text) = accepted_text
-            && let Some((node, _)) = source_target(&session.target)
-        {
-            set_override(&node.property("text"), Some(slint_interpreter::Value::String(text)));
-        }
         for override_id in masked_properties(&session.target) {
             set_override(&override_id, None);
         }
@@ -179,10 +174,7 @@ pub(super) fn refresh() {
             (
                 state.editor_ui.as_ref().map(|editor| editor.clone_strong()),
                 state.text_edit_session.is_some(),
-                state
-                    .text_edit_session
-                    .as_ref()
-                    .is_some_and(|session| session.pending_edit.is_some()),
+                state.text_edit_session.as_ref().is_some_and(|session| session.submitted),
             )
         });
         if let Some(editor) = editor {
@@ -190,6 +182,13 @@ pub(super) fn refresh() {
             global.set_active(active);
             global.set_commit_pending(pending);
         }
+        return;
+    }
+    if PREVIEW_STATE.with_borrow(|state| {
+        state.pending_documents.is_empty()
+            && state.text_edit_session.as_ref().is_some_and(|session| session.submitted)
+    }) {
+        finish(true);
         return;
     }
     let target = target();
@@ -210,8 +209,7 @@ pub(super) fn refresh() {
         }
     }
     let (editor, pending, active, obsolete_override) = PREVIEW_STATE.with_borrow_mut(|state| {
-        let pending =
-            state.text_edit_session.as_ref().is_some_and(|session| session.pending_edit.is_some());
+        let pending = state.text_edit_session.as_ref().is_some_and(|session| session.submitted);
         let obsolete_override = if target.is_none() && !pending && !undo_redo::edit_pending(state) {
             if let Some(selection) = state.selected.as_mut() {
                 selection.editing_text = false;
@@ -263,7 +261,7 @@ fn start_session(target: &Target) {
             target: selection,
             initial_text: target.text.clone(),
             original_color: target.color.clone(),
-            pending_edit: None,
+            submitted: false,
         });
     });
 }
@@ -297,12 +295,12 @@ fn commit(text: SharedString) -> bool {
     });
     let Some((selection, initial_text)) = session else { return true };
     if PREVIEW_STATE.with_borrow(|state| {
-        state.text_edit_session.as_ref().is_some_and(|session| session.pending_edit.is_some())
+        state.text_edit_session.as_ref().is_some_and(|session| session.submitted)
     }) {
         return true;
     }
     if text == initial_text {
-        finish(true, None);
+        finish(true);
         return true;
     }
     if PREVIEW_STATE.with_borrow(|state| state.loading_state != PreviewFutureState::Pending) {
@@ -331,7 +329,7 @@ fn commit(text: SharedString) -> bool {
     };
     if i_slint_compiler::literals::unescape_string(literal.text()).as_deref() == Some(text.as_str())
     {
-        finish(true, None);
+        finish(true);
         return true;
     }
     let version = document_cache.document_version(&url);
@@ -340,19 +338,14 @@ fn commit(text: SharedString) -> bool {
         version,
         vec![lsp_types::TextEdit::new(
             util::token_to_lsp_range(&literal, document_cache.format),
-            ui::convert_simple_string(text.clone()).to_string(),
+            ui::convert_simple_string(text).to_string(),
         )],
     );
-    PREVIEW_STATE.with_borrow_mut(|state| {
-        if let Some(session) = state.text_edit_session.as_mut() {
-            session.pending_edit = Some((edit.clone(), text));
-        }
-    });
     let submitted = send_workspace_edit("Edit text".into(), edit, true);
-    if !submitted {
+    if submitted {
         PREVIEW_STATE.with_borrow_mut(|state| {
             if let Some(session) = state.text_edit_session.as_mut() {
-                session.pending_edit = None;
+                session.submitted = true;
             }
         });
     }
@@ -360,30 +353,8 @@ fn commit(text: SharedString) -> bool {
     submitted
 }
 
-pub(super) fn workspace_edit_finished(edit: &lsp_types::WorkspaceEdit, applied: bool) -> bool {
-    let submitted_text = PREVIEW_STATE.with_borrow_mut(|state| {
-        let session = state.text_edit_session.as_mut()?;
-        if session.pending_edit.as_ref().map(|(pending_edit, _)| pending_edit) != Some(edit) {
-            return None;
-        }
-        let (_, text) = session.pending_edit.take()?;
-        if !applied {
-            state.workspace_edit_sent = false;
-        }
-        Some(text)
-    });
-    let Some(submitted_text) = submitted_text else { return false };
-    if applied {
-        finish(true, Some(submitted_text));
-    } else {
-        refresh();
-        notify_finished(false);
-    }
-    true
-}
-
 pub(super) fn discard() {
-    finish(false, None);
+    finish(false);
 }
 
 #[cfg(test)]
@@ -534,15 +505,20 @@ export component Win inherits Window {
             super::super::preview_instance_ready();
             assert_eq!(selected_element(), selection);
         }
+        let reloaded_source = code
+            .replace("Runtime", "Reloaded")
+            .replace("\"Source\"", "\"Draft\"")
+            .replace("font-italic: true;", "font-italic: true; color: #1268ab;");
         let reloaded = super::super::test::reinterpret_test_with_sources(
             "fluent",
-            HashMap::from([(
-                path.clone(),
-                code.replace("Runtime", "Reloaded")
-                    .replace("\"Source\"", "\"Draft\"")
-                    .replace("font-italic: true;", "font-italic: true; color: #1268ab;"),
-            )]),
+            HashMap::from([(path.clone(), reloaded_source.clone())]),
         );
+        PREVIEW_STATE.with_borrow_mut(|state| {
+            state.source_code.insert(
+                path.to_url().unwrap(),
+                SourceCodeCacheEntry { version: Some(24), code: reloaded_source.clone() },
+            );
+        });
         let overrides = PREVIEW_STATE.with_borrow(|state| state.debug_hook_overrides.clone());
         overrides.clear();
         overrides.install_debug_hook_callback(&reloaded);
@@ -593,32 +569,9 @@ export component Win inherits Window {
         assert!(commit("Edited".into()));
         assert!(editor.global::<ui::InlineTextEdit>().get_active());
         assert!(editor.global::<ui::InlineTextEdit>().get_commit_pending());
-        let edit = PREVIEW_STATE.with_borrow(|state| {
-            state.text_edit_session.as_ref().unwrap().pending_edit.clone().unwrap().0
-        });
-        assert!(workspace_edit_finished(&edit, false));
-        assert!(editor.global::<ui::InlineTextEdit>().get_active());
-        assert!(!editor.global::<ui::InlineTextEdit>().get_commit_pending());
-        assert_eq!(
-            runtime_property(&item, "text"),
-            Some(slint_interpreter::Value::String("Reloaded".into()))
-        );
-        assert_eq!(
-            runtime_property(&item, "color"),
-            Some(slint_interpreter::Value::Brush(slint::Brush::default()))
-        );
-        assert_eq!(
-            runtime_property(&item, "stroke"),
-            Some(slint_interpreter::Value::Brush(slint::Brush::default()))
-        );
-        assert!(item.is_visible());
         assert!(commit("Edited".into()));
-        let edit = PREVIEW_STATE.with_borrow(|state| {
-            state.text_edit_session.as_ref().unwrap().pending_edit.clone().unwrap().0
-        });
-        assert!(commit("Edited".into()));
-        assert_eq!(to_lsp.0.borrow().len(), 2);
-        assert!(workspace_edit_finished(&edit, true));
+        assert_eq!(to_lsp.0.borrow().len(), 1);
+        set_contents(&VersionedUrl::new(path.to_url().unwrap(), None), reloaded_source.clone());
         assert_eq!(runtime_property(&item, "stroke"), Some(original_stroke.clone()));
         assert_eq!(
             runtime_property(&item, "color"),
@@ -630,7 +583,7 @@ export component Win inherits Window {
         );
         assert!(!editor.global::<ui::InlineTextEdit>().get_active());
         assert!(item.is_visible());
-        PREVIEW_STATE.with_borrow_mut(|state| state.workspace_edit_sent = false);
+
         let cache = document_cache().unwrap();
         let source_file = &cache
             .get_document(&path.to_url().unwrap())
@@ -656,25 +609,11 @@ export component Win inherits Window {
             )
             .unwrap();
         assert_eq!(begin().text, "Plain");
-        for applied in [false, true] {
-            assert!(commit("Accepted plain".into()));
-            assert_eq!(
-                runtime_property(&plain_item, "text"),
-                Some(slint_interpreter::Value::String("Plain".into()))
-            );
-            let edit = PREVIEW_STATE.with_borrow(|state| {
-                state.text_edit_session.as_ref().unwrap().pending_edit.clone().unwrap().0
-            });
-            assert!(workspace_edit_finished(&edit, applied));
-            let expected = if applied { "Accepted plain" } else { "Plain" };
-            assert_eq!(
-                runtime_property(&plain_item, "text"),
-                Some(slint_interpreter::Value::String(expected.into()))
-            );
-        }
+        assert!(commit("Accepted plain".into()));
+        set_contents(&VersionedUrl::new(path.to_url().unwrap(), None), reloaded_source.clone());
+        assert!(!editor.global::<ui::InlineTextEdit>().get_active());
         assert!(plain_item.is_visible());
         PREVIEW_STATE.with_borrow_mut(|state| {
-            state.workspace_edit_sent = false;
             state.selected = Some(ElementSelection {
                 location: ElementLocation { path: path.clone(), offset: offset.into() },
                 instance_index: 0,

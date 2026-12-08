@@ -109,7 +109,7 @@ pub fn setup(api: &ui::Api<'_>) {
     api.on_undo(|| {
         let Some(document_cache) = super::document_cache() else { return };
         super::PREVIEW_STATE.with_borrow_mut(|state| {
-            if edit_pending(state) {
+            if !text_edit_ready(state) {
                 state.pending_history.push_back(false);
                 return;
             }
@@ -124,6 +124,7 @@ pub fn setup(api: &ui::Api<'_>) {
                 set_undo_redo_enabled(state);
                 return;
             };
+            state.pending_documents.extend(file_hashes.keys().cloned());
             state.undo_redo_stack.redo_stack.push(EditItem {
                 title: edit.title.clone(),
                 edit: reverse,
@@ -140,13 +141,12 @@ pub fn setup(api: &ui::Api<'_>) {
                 })
                 .unwrap();
             set_undo_redo_enabled(state);
-            state.workspace_edit_sent = true;
         })
     });
     api.on_redo(|| {
         let Some(document_cache) = super::document_cache() else { return };
         super::PREVIEW_STATE.with_borrow_mut(|state| {
-            if edit_pending(state) {
+            if !text_edit_ready(state) {
                 state.pending_history.push_back(true);
                 return;
             }
@@ -161,6 +161,7 @@ pub fn setup(api: &ui::Api<'_>) {
                 set_undo_redo_enabled(state);
                 return;
             };
+            state.pending_documents.extend(file_hashes.keys().cloned());
             state.undo_redo_stack.undo_stack.push(EditItem {
                 title: edit.title.clone(),
                 edit: reverse,
@@ -177,19 +178,22 @@ pub fn setup(api: &ui::Api<'_>) {
                 })
                 .unwrap();
             set_undo_redo_enabled(state);
-            state.workspace_edit_sent = true;
         })
     });
 }
 
 pub(super) fn edit_pending(state: &super::PreviewState) -> bool {
-    state.workspace_edit_sent
+    !state.pending_documents.is_empty()
+}
+
+pub(super) fn text_edit_ready(state: &super::PreviewState) -> bool {
+    state.pending_documents.is_empty() && state.loading_state == super::PreviewFutureState::Pending
 }
 
 pub(super) fn apply_pending() {
     loop {
         let next = super::PREVIEW_STATE.with_borrow_mut(|state| {
-            if edit_pending(state) {
+            if !text_edit_ready(state) {
                 return None;
             }
             Some((state.api.upgrade()?, state.pending_history.pop_front()?))
@@ -263,6 +267,8 @@ mod tests {
         use i_slint_live_preview::protocol::VersionedUrl;
 
         let url = lsp_types::Url::parse("file:///rectangle.slint").unwrap();
+        let second = url.join("second.slint").unwrap();
+        let unrelated = url.join("unrelated.slint").unwrap();
         for undo in [true, false] {
             PREVIEW_STATE.with_borrow_mut(|state| {
                 *state = PreviewState::default();
@@ -270,7 +276,7 @@ mod tests {
                     url.clone(),
                     SourceCodeCacheEntry { version: None, code: "original".into() },
                 );
-                state.workspace_edit_sent = true;
+                state.pending_documents.extend([url.clone(), second.clone()]);
                 let stack = &mut state.undo_redo_stack;
                 if undo {
                     stack.undo_stack.push(item(&url, "edited"));
@@ -278,8 +284,16 @@ mod tests {
                     stack.redo_stack.push(item(&url, "edited"));
                 }
             });
+            crate::preview::set_contents(
+                &VersionedUrl::new(unrelated.clone(), None),
+                String::new(),
+            );
+            PREVIEW_STATE.with_borrow(|state| assert_eq!(state.pending_documents.len(), 2));
+            crate::preview::set_contents(&VersionedUrl::new(second.clone(), None), String::new());
+            PREVIEW_STATE.with_borrow(|state| assert_eq!(state.pending_documents.len(), 1));
             crate::preview::set_contents(&VersionedUrl::new(url.clone(), None), "original".into());
             PREVIEW_STATE.with_borrow(|state| {
+                assert!(!edit_pending(state));
                 let stack = &state.undo_redo_stack;
                 assert_eq!(stack.undo_stack.len() + stack.redo_stack.len(), 1);
             });

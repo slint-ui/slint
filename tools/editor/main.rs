@@ -768,8 +768,7 @@ async fn handle_workspace_edit(
             tracing::error!("Failed to apply workspace edit: {error}");
         }
     } else {
-        let applied = apply_text_edits(session, label, edit).await;
-        preview::workspace_edit_finished(edit.clone(), applied);
+        apply_text_edits(session, label, edit).await;
     }
 }
 
