@@ -117,16 +117,15 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for SkiaDmabufRendererAd
             .and_then(|()| {
                 let age =
                     held_frame.map_or(0, |held| u8::try_from(drawn_frame - held).unwrap_or(0));
-                let mut frame_planes = planes.begin_frame(&self.display, &self.device, frame);
-                // Planes can't rotate the layers they show.
-                let show_planes = rotation == RenderingRotation::NoRotation;
+                let mut frame_planes =
+                    planes.begin_frame(&self.display, &self.device, frame, rotation);
                 let mut acquire_when_drawn = acquire;
                 self.renderer.render_to_target_transformed(
                     &self.targets[index],
                     age,
                     rotation.degrees(),
                     rotation.translation_after_rotation(self.size),
-                    show_planes.then_some(&mut frame_planes as &mut dyn SkiaWGPU31Planes),
+                    Some(&mut frame_planes as &mut dyn SkiaWGPU31Planes),
                     shows_last_target.then_some(&mut acquire_when_drawn as &mut dyn FnMut() -> _),
                 )
             })

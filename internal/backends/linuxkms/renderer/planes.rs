@@ -5,7 +5,7 @@
 //! for the renderers that present through [`GbmDmabufDisplay`].
 
 use i_slint_core::item_tree::ItemWeak;
-use i_slint_core::lengths::LogicalVector;
+use i_slint_core::lengths::{LogicalVector, ScaleFactor};
 use i_slint_core::partial_renderer::{ChildrenChanges, DirtyRegion};
 use i_slint_core::planes::{PlaneCandidate, remove_covered};
 use i_slint_core::platform::PlatformError;
@@ -19,6 +19,7 @@ use wgpu_31 as wgpu;
 use super::dmabuf::BUFFER_COUNT;
 use crate::display::gbmdmabufdisplay::{GbmDmabufDisplay, ScanoutBuffers, ScanoutFormat};
 use crate::display::scanout_barriers::ScanoutBarriers;
+use crate::display::{PhysicalTransform, RenderingRotation};
 use crate::drmoutput::OverlayFrame;
 
 /// The layer painter that a renderer gives [`FramePlanes`],
@@ -37,7 +38,7 @@ pub trait LayerPainter {
         &mut self,
         target: &Self::Target,
         candidate: &PlaneCandidate,
-        origin: i_slint_core::api::PhysicalPosition,
+        transform: &PhysicalTransform,
         region: Option<&DirtyRegion>,
     ) -> Result<(), PlatformError>;
 }
@@ -62,10 +63,10 @@ impl LayerPainter for SkiaWGPU31LayerPainter<'_> {
         &mut self,
         target: &Self::Target,
         candidate: &PlaneCandidate,
-        origin: i_slint_core::api::PhysicalPosition,
+        transform: &PhysicalTransform,
         region: Option<&DirtyRegion>,
     ) -> Result<(), PlatformError> {
-        self.paint(target, candidate, origin, region)
+        self.paint(target, candidate, transform, region)
     }
 }
 
@@ -89,10 +90,10 @@ impl LayerPainter for FemtoVGWGPULayerPainter<'_> {
         &mut self,
         target: &Self::Target,
         candidate: &PlaneCandidate,
-        origin: i_slint_core::api::PhysicalPosition,
+        transform: &PhysicalTransform,
         region: Option<&DirtyRegion>,
     ) -> Result<(), PlatformError> {
-        self.paint(target, candidate, origin, region);
+        self.paint(target, candidate, transform, region);
         Ok(())
     }
 }
@@ -238,19 +239,24 @@ impl<T> Planes<T> {
         }
     }
 
-    /// Readies the planes for rendering frame number `frame` into the window's back buffer.
+    /// Readies the planes for rendering frame number `frame` into the window's back buffer,
+    /// which shows the window with `rotation`.
     pub fn begin_frame<'a>(
         &'a mut self,
         display: &'a GbmDmabufDisplay,
         device: &'a wgpu::Device,
         frame: u64,
+        rotation: RenderingRotation,
     ) -> FramePlanes<'a, T> {
         self.overlays.clear();
         self.painted.clear();
         // A frame shows a retired buffer until the frame after it, at the latest,
         // which then flips while the next is drawn.
         self.retired.retain(|(retired_in, _)| frame - retired_in < BUFFER_COUNT as u64);
-        FramePlanes { planes: self, display, device, frame }
+        let (width, height) = display.drm_output.size();
+        let window_to_screen =
+            rotation.window_to_screen(i_slint_core::api::PhysicalSize::new(width, height));
+        FramePlanes { planes: self, display, device, frame, window_to_screen }
     }
 
     /// Hands the buffers that the frame painted to the display.
@@ -283,6 +289,7 @@ pub struct FramePlanes<'a, T> {
     display: &'a GbmDmabufDisplay,
     device: &'a wgpu::Device,
     frame: u64,
+    window_to_screen: PhysicalTransform,
 }
 
 impl<T> FramePlanes<'_, T> {
@@ -306,10 +313,10 @@ impl<T> FramePlanes<'_, T> {
             return Ok(Shown { candidate, layer_plane, buffer, render: None });
         }
         let buffer = plane.free_buffer(self.frame, self.display, self.device, painter)?;
-        let scale_factor = painter.scale_factor();
-        let (x, y) = placement.position;
-        let offset = candidates[candidate].origin.to_vector()
-            - LogicalVector::new(x as f32 / scale_factor, y as f32 / scale_factor);
+        let scale_factor = ScaleFactor::new(painter.scale_factor());
+        let origin =
+            placement.transform.transform_point(candidates[candidate].origin * scale_factor);
+        let offset = (origin / scale_factor).to_vector();
         let region = plane.region_to_repaint(buffer, offset, &changes);
         Ok(Shown {
             candidate,
@@ -377,7 +384,9 @@ impl<T> FramePlanes<'_, T> {
         self.planes.retired.extend(gone.into_iter().map(|plane: LayerPlane<T>| (frame, plane)));
 
         let scale_factor = painter.scale_factor();
-        let placement = |candidate: &PlaneCandidate| Placement::new(candidate, scale_factor);
+        let window_to_screen = self.window_to_screen;
+        let placement =
+            |candidate: &PlaneCandidate| Placement::new(candidate, scale_factor, &window_to_screen);
 
         // A faded candidate on a plane that can't fade fails the test commit below,
         // with the candidates after it.
@@ -441,10 +450,9 @@ impl<T> FramePlanes<'_, T> {
             plane.barriers.acquire(shown.buffer, texture, false)?;
             self.planes.painted.push((shown.layer_plane, shown.buffer));
             let target = &plane.targets[shown.buffer];
-            let (x, y) = placement(&candidates[shown.candidate]).position;
-            let origin = i_slint_core::api::PhysicalPosition::new(x, y);
             let candidate = &candidates[shown.candidate];
-            painter.paint(target, candidate, origin, render.region.as_ref())?;
+            let transform = placement(candidate).transform;
+            painter.paint(target, candidate, &transform, render.region.as_ref())?;
             plane.renders += 1;
             plane.history.rotate_right(1);
             plane.history[0] = render.changed.clone();
@@ -479,7 +487,7 @@ impl FemtoVGWGPUPlanes for FramePlanes<'_, wgpu::Texture> {
     }
 }
 
-/// Where a plane shows a candidate, in pixels.
+/// Where a plane shows a candidate, in the screen's pixels.
 /// The plane covers the pixels that the candidate touches,
 /// so that it shows them as the window would render them.
 struct Placement {
@@ -489,11 +497,18 @@ struct Placement {
     /// It fits the candidate wherever a pixel boundary cuts it,
     /// so that a layer that moves keeps its buffers.
     buffer_size: (u32, u32),
+    /// Maps the window's pixels to those of the plane's buffers.
+    transform: PhysicalTransform,
 }
 
 impl Placement {
-    fn new(candidate: &PlaneCandidate, scale_factor: f32) -> Self {
-        let rect = candidate.rect * i_slint_core::lengths::ScaleFactor::new(scale_factor);
+    fn new(
+        candidate: &PlaneCandidate,
+        scale_factor: f32,
+        window_to_screen: &PhysicalTransform,
+    ) -> Self {
+        let rect = window_to_screen
+            .outer_transformed_rect(&(candidate.rect * ScaleFactor::new(scale_factor)));
         let pixels = rect.to_box2d().round_out();
         let fits = |length: f32| length.ceil() as u32 + 1;
         Self {
@@ -503,6 +518,7 @@ impl Placement {
                 fits(rect.width()).next_multiple_of(WIDTH_ALIGNMENT),
                 fits(rect.height()),
             ),
+            transform: window_to_screen.then_translate(-pixels.min.to_vector()),
         }
     }
 }

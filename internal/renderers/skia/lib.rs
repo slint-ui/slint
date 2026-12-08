@@ -35,6 +35,7 @@ type PhysicalRect = euclid::Rect<f32, PhysicalPx>;
 type PhysicalSize = euclid::Size2D<f32, PhysicalPx>;
 type PhysicalPoint = euclid::Point2D<f32, PhysicalPx>;
 type PhysicalBorderRadius = BorderRadius<f32, PhysicalPx>;
+type PhysicalTransform = euclid::Transform2D<f32, PhysicalPx, PhysicalPx>;
 
 mod cached_image;
 mod font_cache;
@@ -490,28 +491,37 @@ impl LayerPainter<'_> {
     }
 
     /// Renders the children of `candidate`'s layer onto `canvas`,
-    /// with the window's pixel at `origin` at its top-left corner.
+    /// with `transform` mapping the window's pixels to the canvas's.
     /// With `region`, in the children's coordinates, it repaints only that.
     pub(crate) fn paint(
         &self,
         canvas: &skia_safe::Canvas,
         candidate: &PlaneCandidate,
-        origin: i_slint_core::api::PhysicalPosition,
+        transform: &PhysicalTransform,
         region: Option<&DirtyRegion>,
     ) {
         let renderer = self.renderer;
         let scale_factor = ScaleFactor::new(self.scale_factor());
-        let origin = origin.to_logical(scale_factor.get());
-        let origin = LogicalPoint::new(origin.x, origin.y);
-        let offset = candidate.origin - origin;
+        let offset = candidate.origin.to_vector();
         canvas.save();
+        canvas.concat(&skia_safe::Matrix::new_all(
+            transform.m11,
+            transform.m21,
+            transform.m31,
+            transform.m12,
+            transform.m22,
+            transform.m32,
+            0.,
+            0.,
+            1.,
+        ));
         let dirty_region = match region {
             Some(region) => {
                 let pixels = (region.bounding_rect().translate(offset) * scale_factor).round_out();
                 canvas.clip_rect(to_skia_rect(&pixels), None, false);
                 pixels / scale_factor
             }
-            None => candidate.rect.translate(-origin.to_vector()),
+            None => candidate.rect,
         };
         canvas.clear(skia_safe::Color::TRANSPARENT);
         let item_renderer = itemrenderer::SkiaItemRenderer::new(

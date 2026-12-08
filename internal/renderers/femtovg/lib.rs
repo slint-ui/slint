@@ -18,7 +18,7 @@ use i_slint_core::graphics::{BorderRadius, Rgba8Pixel};
 use i_slint_core::graphics::{euclid, rendering_metrics_collector::RenderingMetricsCollector};
 use i_slint_core::item_rendering::ItemRenderer;
 use i_slint_core::item_tree::{ItemRc, ItemTreeWeak, ItemWeak};
-use i_slint_core::lengths::{LogicalPoint, LogicalRect, PhysicalPx, ScaleFactor};
+use i_slint_core::lengths::{LogicalRect, PhysicalPx, ScaleFactor};
 use i_slint_core::partial_renderer::{
     ChildrenChanges, DirtyRegion, PartialRenderer, PartialRenderingState,
 };
@@ -34,6 +34,7 @@ type PhysicalRect = euclid::Rect<f32, PhysicalPx>;
 type PhysicalSize = euclid::Size2D<f32, PhysicalPx>;
 type PhysicalPoint = euclid::Point2D<f32, PhysicalPx>;
 type PhysicalBorderRadius = BorderRadius<f32, PhysicalPx>;
+type PhysicalTransform = euclid::Transform2D<f32, PhysicalPx, PhysicalPx>;
 
 use self::itemrenderer::CanvasRc;
 
@@ -142,33 +143,42 @@ impl<B: GraphicsBackend> LayerPainter<'_, B> {
     }
 
     /// Renders the children of `candidate`'s layer into `output` of `size` pixels,
-    /// with the window's pixel at `origin` at its top-left corner.
+    /// with `transform` mapping the window's pixels to the output's.
     /// With `region`, in the children's coordinates, it repaints only that.
     pub(crate) fn paint(
         &self,
         output: impl Into<<B::Renderer as femtovg::Renderer>::RenderOutput>,
         size: i_slint_core::api::PhysicalSize,
         candidate: &PlaneCandidate,
-        origin: i_slint_core::api::PhysicalPosition,
+        transform: &PhysicalTransform,
         region: Option<&DirtyRegion>,
     ) {
         let renderer = self.renderer;
         let scale_factor = ScaleFactor::new(self.scale_factor());
-        let origin = origin.to_logical(scale_factor.get());
-        let offset = candidate.origin - LogicalPoint::new(origin.x, origin.y);
+        let offset = candidate.origin.to_vector();
         let pixels = match region {
             Some(region) => (region.bounding_rect().translate(offset) * scale_factor).round_out(),
-            None => {
-                PhysicalRect::from_size(PhysicalSize::new(size.width as f32, size.height as f32))
-            }
+            None => (candidate.rect * scale_factor).round_out(),
         };
         {
             let mut canvas = self.canvas.borrow_mut();
             canvas.set_size(size.width, size.height, scale_factor.get().ceil());
             canvas.reset();
-            let (x, y, width, height) = device_rect(&canvas.transform(), pixels, size);
+            canvas.set_transform(&femtovg::Transform2D::new(
+                transform.m11,
+                transform.m12,
+                transform.m21,
+                transform.m22,
+                transform.m31,
+                transform.m32,
+            ));
+            let (x, y, width, height) = match region {
+                Some(_) => device_rect(&canvas.transform(), pixels, size),
+                None => (0, 0, size.width, size.height),
+            };
             canvas.clear_rect(x, y, width, height, femtovg::Color::rgba(0, 0, 0, 0));
         }
+        let window_size = self.window.size();
         let item_renderer = itemrenderer::GLItemRenderer::new(
             self.canvas,
             &renderer.graphics_cache,
@@ -177,8 +187,8 @@ impl<B: GraphicsBackend> LayerPainter<'_, B> {
             &renderer.box_shadow_cache,
             &renderer.text_layout_cache,
             self.window,
-            size.width,
-            size.height,
+            window_size.width,
+            window_size.height,
             femtovg::RenderTarget::Screen,
         );
         let mut partial_renderer =

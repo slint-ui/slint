@@ -6,6 +6,10 @@ use std::pin::Pin;
 use std::rc::Rc;
 
 #[cfg(feature = "wgpu-31")]
+use i_slint_core::graphics::euclid::Transform2D;
+#[cfg(feature = "wgpu-31")]
+use i_slint_core::lengths::PhysicalPx;
+#[cfg(feature = "wgpu-31")]
 use i_slint_core::partial_renderer::{ChildrenChanges, DirtyRegion};
 use i_slint_core::planes::PlaneCandidate;
 use i_slint_core::platform::PlatformError;
@@ -262,19 +266,19 @@ impl SkiaWGPU31LayerPainter<'_> {
     }
 
     /// Renders the children of `candidate`'s layer into `target`,
-    /// with the window's pixel at `origin` at its top-left corner.
+    /// with `transform` mapping the window's pixels to the target's.
     /// With `region`, from [`ChildrenChanges::region_to_repaint`], it repaints only that.
     /// Skia draws when the frame's rendering submits its work.
     pub fn paint(
         &mut self,
         target: &SkiaWGPU31RenderTarget,
         candidate: &PlaneCandidate,
-        origin: i_slint_core::api::PhysicalPosition,
+        transform: &Transform2D<f32, PhysicalPx, PhysicalPx>,
         region: Option<&DirtyRegion>,
     ) -> Result<(), PlatformError> {
         self.surface.transition_to_color_target(&target.texture);
         let mut skia_surface = target.surface.clone();
-        self.painter.paint(skia_surface.canvas(), candidate, origin, region);
+        self.painter.paint(skia_surface.canvas(), candidate, transform, region);
         self.surface.backend.release_surface(self.gr_context, &mut skia_surface)
     }
 }

@@ -8,6 +8,8 @@ use i_slint_core::platform::PlatformError;
 use i_slint_core::renderer::RendererSealed;
 use i_slint_core::{api::PhysicalSize as PhysicalWindowSize, graphics::RequestedGraphicsAPI};
 
+use i_slint_core::graphics::euclid::Transform2D;
+use i_slint_core::lengths::PhysicalPx;
 use i_slint_core::partial_renderer::{ChildrenChanges, DirtyRegion};
 use i_slint_core::planes::PlaneCandidate;
 use i_slint_core::renderer::DrawOutcome;
@@ -699,7 +701,7 @@ impl FemtoVGWGPULayerPainter<'_> {
     }
 
     /// Renders the children of `candidate`'s layer into `target`,
-    /// with the window's pixel at `origin` at its top-left corner.
+    /// with `transform` mapping the window's pixels to the target's.
     /// With `region`, from [`ChildrenChanges::region_to_repaint`], it repaints only that,
     /// and keeps the rest of `target`.
     /// The rendering is submitted to the queue before this returns.
@@ -707,7 +709,7 @@ impl FemtoVGWGPULayerPainter<'_> {
         &mut self,
         target: &wgpu::Texture,
         candidate: &PlaneCandidate,
-        origin: i_slint_core::api::PhysicalPosition,
+        transform: &Transform2D<f32, PhysicalPx, PhysicalPx>,
         region: Option<&DirtyRegion>,
     ) {
         let size = target.size();
@@ -715,7 +717,7 @@ impl FemtoVGWGPULayerPainter<'_> {
             target,
             PhysicalWindowSize::new(size.width, size.height),
             candidate,
-            origin,
+            transform,
             region,
         );
     }
