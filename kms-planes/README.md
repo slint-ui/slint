@@ -8,7 +8,7 @@ This directory lives only on `simon/layers` and never goes into a pull request.
 `environment-setup.sh` is the cloud environment's setup script.
 It builds a User-Mode Linux 6.18 kernel with VKMS into `/opt/kms-uml/linux`,
 patched to keep the last frame it composed in debugfs,
-and to give overlay planes an `alpha` property.
+and to give overlay planes the `alpha` and `pixel blend mode` properties.
 It also installs two commands:
 
 - `run-in-kms CMD...` boots the kernel and runs `CMD` as root with `/dev/dri/card0`.
