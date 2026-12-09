@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<!-- Copyright © SixtyFPS GmbH <info@slint.dev> -->
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slint Shader Effects</title>
+<style>
+:root{color-scheme:dark;--bg:#0d1018;--ink:#e8ecf4;--muted:#8a93a6;--accent:#46fec8}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+header{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;padding:10px max(2vw,14px);border-bottom:1px solid #1c2232}
+header strong{font-size:15px}
+header span{color:var(--muted);font-size:13px}
+@media (max-width:640px){header span{display:none}}
+main{position:relative}
+/* winit writes the window's preferred size into the inline style; the page decides the size instead. */
+canvas{position:absolute;inset:0;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;display:block;outline:none;touch-action:none}
+#status{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);text-align:center;padding:24px}
+#status.error{color:#ff8a8a}
+@media (prefers-reduced-motion:no-preference){#status:not(.error)::after{content:"";display:block;width:36px;height:36px;margin:14px auto 0;border-radius:50%;border:3px solid #263049;border-top-color:var(--accent);animation:spin 0.9s linear infinite}}
+@keyframes spin{to{transform:rotate(1turn)}}
+</style>
+</head>
+<body>
+<header>
+  <strong>Slint ShaderEffect demo</strong>
+  <span>WGSL fragment shaders over Slint elements, rendered by FemtoVG on wgpu (WebGPU or WebGL&nbsp;2), compiled to WebAssembly.</span>
+</header>
+<main>
+  <canvas id="canvas"></canvas>
+  <div id="status">Loading the WebAssembly module (about 11&nbsp;MB)…</div>
+</main>
+<script type="module">
+{
+  const status = document.getElementById("status");
+  import("./pkg/shader_effects.js")
+    .then((module) => module.default())
+    .then(() => status.remove())
+    .catch((error) => {
+      // winit throws this from init() to hand control to the browser's event loop.
+      if (String(error).includes("Using exceptions for control flow")) {
+        status.remove();
+        return;
+      }
+      status.className = "error";
+      status.textContent = "The demo couldn't start: " + error;
+    });
+}
+</script>
+</body>
+</html>
