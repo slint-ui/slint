@@ -1478,6 +1478,10 @@ fn image_in_project(image: &Path, slint_file: &Path) -> Option<std::path::PathBu
         .with_borrow(|preview_state| preview_state.current_project_root.clone())
         .and_then(|root| root.to_file_path().ok())
         .or_else(|| slint_file.parent().map(Path::to_path_buf))?;
+    project_image(image, &project_root)
+}
+
+fn project_image(image: &Path, project_root: &Path) -> Option<std::path::PathBuf> {
     let project_root = std::fs::canonicalize(project_root).ok()?;
     let image = std::fs::canonicalize(image).ok()?;
     if image.starts_with(&project_root) {
@@ -3382,6 +3386,44 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn image_inside_the_project_is_used_in_place() {
+        let project = tempfile::tempdir().unwrap();
+        let image = project.path().join("assets/logo.png");
+        fs::create_dir_all(image.parent().unwrap()).unwrap();
+        fs::write(&image, b"logo").unwrap();
+
+        assert_eq!(project_image(&image, project.path()), fs::canonicalize(&image).ok());
+        assert!(!project.path().join("images").exists());
+    }
+
+    #[test]
+    fn image_outside_the_project_is_copied_into_its_images_folder() {
+        let project = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let image = outside.path().join("photo.png");
+        fs::write(&image, b"first").unwrap();
+        let images = fs::canonicalize(project.path()).unwrap().join("images");
+
+        assert_eq!(project_image(&image, project.path()), Some(images.join("photo.png")));
+        assert_eq!(fs::read(images.join("photo.png")).unwrap(), b"first");
+
+        assert_eq!(
+            project_image(&image, project.path()),
+            Some(images.join("photo.png")),
+            "dropping the same file again reuses the copy"
+        );
+
+        fs::write(&image, b"second").unwrap();
+        assert_eq!(
+            project_image(&image, project.path()),
+            Some(images.join("photo-1.png")),
+            "a different file with the same name doesn't overwrite the copy"
+        );
+        assert_eq!(fs::read(images.join("photo.png")).unwrap(), b"first");
+        assert_eq!(fs::read(images.join("photo-1.png")).unwrap(), b"second");
+    }
 
     #[test]
     fn test_normalize_element_id() {

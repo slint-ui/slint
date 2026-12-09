@@ -945,11 +945,18 @@ pub fn image_drop_geometry(
         .filter(|drop_info| check_can_drop(document_cache, component, drop_info));
     preview::set_drop_mark(&drop_info.as_ref().and_then(|drop_info| drop_info.drop_mark.clone()));
     let parent = drop_info?.target_element_node.geometry_at(&component_instance, position)?.rect;
+    Some(image_rect_in_parent(position, image_size, parent))
+}
 
+fn image_rect_in_parent(
+    position: LogicalPoint,
+    image_size: LogicalSize,
+    parent: LogicalRect,
+) -> LogicalRect {
     let scale =
         (parent.width() / image_size.width).min(parent.height() / image_size.height).min(1.0);
     let size = (image_size * scale).round();
-    Some(LogicalRect::new((position - size.to_vector() / 2.0).round(), size))
+    LogicalRect::new((position - size.to_vector() / 2.0).round(), size)
 }
 
 pub fn drop_at_with_geometry(
@@ -1785,6 +1792,32 @@ pub fn create_wrap_in_layout_workspace_edit(
 
 #[cfg(test)]
 mod tests {
+    use i_slint_core::lengths::{LogicalPoint, LogicalRect, LogicalSize};
+
+    #[test]
+    fn dropped_image_is_centered_on_the_pointer_at_its_natural_size() {
+        assert_eq!(
+            super::image_rect_in_parent(
+                LogicalPoint::new(100.0, 80.0),
+                LogicalSize::new(40.0, 20.0),
+                LogicalRect::new(LogicalPoint::new(0.0, 0.0), LogicalSize::new(400.0, 300.0)),
+            ),
+            LogicalRect::new(LogicalPoint::new(80.0, 70.0), LogicalSize::new(40.0, 20.0)),
+        );
+    }
+
+    #[test]
+    fn dropped_image_larger_than_its_parent_shrinks_to_fit_keeping_its_aspect_ratio() {
+        assert_eq!(
+            super::image_rect_in_parent(
+                LogicalPoint::new(200.0, 150.0),
+                LogicalSize::new(1600.0, 800.0),
+                LogicalRect::new(LogicalPoint::new(0.0, 0.0), LogicalSize::new(400.0, 300.0)),
+            ),
+            LogicalRect::new(LogicalPoint::new(0.0, 50.0), LogicalSize::new(400.0, 200.0)),
+        );
+    }
+
     use i_slint_compiler::parser::{TextRange, TextSize};
     use i_slint_compiler::source_path::SourcePath;
 
