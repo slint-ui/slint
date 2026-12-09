@@ -23,6 +23,7 @@ static const char *TAG = "slint_platform";
 #include "slint-esp-trace.h"
 
 #ifdef SLINT_ESP_PPA
+#    include <array>
 #    include <type_traits>
 #    include "slint-esp-ppa-buffer.h"
 #endif
@@ -363,19 +364,10 @@ void EspPlatform<PixelType>::run_event_loop()
 #ifdef SLINT_ESP_PPA
     if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
         if (buffer1 && buffer2) {
-            ppa = PpaFrameBuffer::create();
+            const std::array<std::span<PixelType>, 2> frame_buffers { *buffer1, *buffer2 };
+            ppa = PpaFrameBuffer::create(frame_buffers, stride);
             if (!ppa) {
-                ESP_LOGW(TAG, "The PPA is unavailable, rasterizing without it");
-            } else {
-                const auto can_draw = [&](std::span<PixelType> buffer) {
-                    ppa->set_target(buffer, stride);
-                    return ppa->can_draw();
-                };
-                if (!can_draw(*buffer1) || !can_draw(*buffer2)) {
-                    ESP_LOGW(TAG,
-                             "The PPA can't draw into the frame buffers, rasterizing without it");
-                    ppa.reset();
-                }
+                ESP_LOGW(TAG, "Rasterizing without the PPA");
             }
         } else {
             ESP_LOGW(TAG,

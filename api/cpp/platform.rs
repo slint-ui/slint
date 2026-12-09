@@ -651,12 +651,6 @@ mod software_renderer {
         }
     }
 
-    #[cfg(feature = "experimental")]
-    #[unsafe(no_mangle)]
-    pub extern "C" fn slint_texture_pixel_format_bpp(format: TexturePixelFormat) -> usize {
-        format.bpp()
-    }
-
     #[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_recorded_raster_commands_drop(recorded: *mut c_void) {
