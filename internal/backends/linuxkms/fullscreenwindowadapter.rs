@@ -154,6 +154,11 @@ impl WindowAdapterInternal for FullscreenWindowAdapter {
         self.place_plane_cursor();
         if on_plane { MouseCursorHandling::Platform } else { handling }
     }
+
+    fn pointer_position_changed(&self, position: Option<LogicalPosition>) {
+        self.pointer_position.set(position);
+        self.place_plane_cursor();
+    }
 }
 
 impl FullscreenWindowAdapter {
@@ -187,14 +192,6 @@ impl FullscreenWindowAdapter {
 
     pub fn set_loop_signal(&self, signal: calloop::LoopSignal) {
         *self.loop_signal.borrow_mut() = Some(signal);
-    }
-
-    /// Moves the cursor on the renderer's [`CursorPlane`] to `position`, in window coordinates.
-    /// The window learns about the move from the [`WindowEvent::PointerMoved`] it gets.
-    #[cfg_attr(not(feature = "libinput"), allow(dead_code))]
-    pub fn pointer_moved(&self, position: LogicalPosition) {
-        self.pointer_position.set(Some(position));
-        self.place_plane_cursor();
     }
 
     fn place_plane_cursor(&self) {

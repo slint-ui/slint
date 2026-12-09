@@ -269,6 +269,10 @@ pub trait WindowAdapterInternal: core::any::Any {
         MouseCursorHandling::Platform
     }
 
+    /// Called when the pointer moves to `position` in the window, or leaves it with `None`.
+    /// That's where the window draws a cursor shown with [`MouseCursorHandling::Render`].
+    fn pointer_position_changed(&self, _position: Option<LogicalPosition>) {}
+
     /// This method allow editable input field to communicate with the platform about input methods
     fn input_method_request(&self, _: InputMethodRequest) {}
 
@@ -2267,6 +2271,14 @@ impl WindowInner {
             hotspot_y.clamp(0, size.height.saturating_sub(1) as i32) as Coord,
         );
         Some(ImageOverlay::new(image, position - hotspot))
+    }
+
+    /// Records where the pointer is, for the mouse cursor that follows it.
+    pub(crate) fn set_pointer_position(&self, position: Option<LogicalPoint>) {
+        self.software_cursor_position.set(position);
+        if let Some(window_adapter) = self.window_adapter().internal(crate::InternalToken) {
+            window_adapter.pointer_position_changed(position.map(LogicalPosition::from_euclid));
+        }
     }
 
     /// Asks the window adapter again how to show the current mouse cursor,
