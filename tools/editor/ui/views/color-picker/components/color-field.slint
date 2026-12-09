@@ -6,6 +6,7 @@ import { Style, Metrics, ColorFieldStyle } from "../../../style.slint";
 import { Api } from "../../../api.slint";
 import { InputSurface, EditorInput } from "../../../components/index.slint";
 import { ColorIndicator } from "color-indicator.slint";
+import { ColorSwatchButton } from "color-swatch-button.slint";
 import { InspectorColorValueField } from "color-value-field.slint";
 import { FillSession } from "../fill-session.slint";
 
@@ -58,7 +59,7 @@ export component InspectorColorField inherits Rectangle {
 
     if root.is-gradient: gradient-field := InputSurface {
         style: root.style.field;
-        focused: swatch-focus.has-focus;
+        focused: swatch.button-focused;
         hovered: gradient-touch.has-hover;
 
         HorizontalLayout {
@@ -79,10 +80,7 @@ export component InspectorColorField inherits Rectangle {
         }
 
         gradient-touch := TouchArea {
-            clicked => {
-                root.show-picker();
-                swatch-focus.focus();
-            }
+            clicked => { swatch.activate(); }
         }
     }
 
@@ -91,25 +89,23 @@ export component InspectorColorField inherits Rectangle {
         accessible-name: root.accessible-name;
         width: parent.width;
         value: root.value.code;
-        focused: self.input-focused || swatch-focus.has-focus;
+        focused: self.input-focused || swatch.button-focused;
         commit-key: root.commit-key;
         accepted(text) => { return root.accepted(text); }
 
         Rectangle { width: root.style.swatch-slot-width; }
     }
 
-    swatch-focus := FocusScope {
+    swatch := ColorSwatchButton {
         enabled: !root.is-literal-color;
+        label: @tr("{} color picker", root.accessible-name);
+        clicked => { root.show-picker(); }
         x: root.style.field.padding-inline;
         width: root.style.swatch-size;
         height: parent.height;
         key-pressed(event) => {
             if event.text == Key.Escape && FillSession.open && FillSession.request.target.key == root.preview-key {
                 FillSession.close-picker(false, true);
-                return accept;
-            }
-            if event.text == Key.Return || event.text == Key.Space {
-                root.show-picker();
                 return accept;
             }
             return reject;
@@ -141,20 +137,6 @@ export component InspectorColorField inherits Rectangle {
                 border-color: root.style.swatch-border;
             }
         }
-
-        TouchArea {
-            visible: !root.is-literal-color;
-            accessible-role: AccessibleRole.button;
-            accessible-label: @tr("{} color picker", root.accessible-name);
-            clicked => {
-                root.show-picker();
-                swatch-focus.focus();
-            }
-            accessible-action-default => {
-                root.show-picker();
-                swatch-focus.focus();
-            }
-        }
     }
 
     function commit-color(color: color) -> bool {
@@ -184,8 +166,8 @@ export component InspectorColorField inherits Rectangle {
             },
             anchor-position: root.absolute-position,
             anchor-size: { width: root.width, height: root.height },
-            activation-position: root.is-gradient ? root.absolute-position : swatch-focus.absolute-position,
-            activation-size: { width: root.is-gradient ? root.width : swatch-focus.width, height: root.height },
+            activation-position: root.is-gradient ? root.absolute-position : swatch.absolute-position,
+            activation-size: { width: root.is-gradient ? root.width : swatch.width, height: root.height },
         });
     }
 
@@ -193,7 +175,7 @@ export component InspectorColorField inherits Rectangle {
     changed focus-generation => {
         if (FillSession.open || !FillSession.request.target.canvas) && FillSession.request.target.key == root.preview-key {
             if root.is-literal-color { solid-field.focus-swatch(); }
-            else { swatch-focus.focus(); }
+            else { swatch.focus(); }
         }
     }
 }

@@ -6,6 +6,7 @@ import { Style, Metrics, ColorFieldStyle } from "../../../style.slint";
 import { InputSurface, EditorInput } from "../../../components/index.slint";
 import { InspectorValueField } from "../../../components/inspector/index.slint";
 import { ColorIndicator } from "color-indicator.slint";
+import { ColorSwatchButton } from "color-swatch-button.slint";
 
 export component InspectorColorValueField inherits Rectangle {
     in property <ColorFieldStyle> style: Style.color-field;
@@ -37,7 +38,7 @@ export component InspectorColorValueField inherits Rectangle {
     height: root.style.field.height;
 
     public function focus-swatch() {
-        swatch-focus.focus();
+        swatch.focus();
     }
 
     function accept-color(text: string) -> bool {
@@ -53,7 +54,7 @@ export component InspectorColorValueField inherits Rectangle {
     segmented-field := InputSurface {
         style: root.style.field;
         enabled: root.enabled;
-        focused: root.input-focused || swatch-focus.has-focus;
+        focused: root.input-focused || swatch.button-focused;
         x: 0px;
         y: 0px;
         clip: true;
@@ -127,16 +128,14 @@ export component InspectorColorValueField inherits Rectangle {
         }
     }
 
-    swatch-focus := FocusScope {
+    swatch := ColorSwatchButton {
+        label: root.swatch-accessible-name;
+        clicked => { root.swatch-activated(); }
         x: root.style.field.padding-inline;
         width: root.style.swatch-size;
         height: parent.height;
         enabled: root.enabled && root.swatch-enabled;
         key-pressed(event) => {
-            if event.text == Key.Return || event.text == Key.Space {
-                root.swatch-activated();
-                return accept;
-            }
             if event.text == Key.Delete || event.text == Key.Backspace {
                 root.remove-requested();
                 return accept;
@@ -156,20 +155,6 @@ export component InspectorColorValueField inherits Rectangle {
             color: root.value;
             checker-light: root.style.checker.light;
             checker-dark: root.style.checker.dark;
-        }
-
-        TouchArea {
-            enabled: root.enabled && root.swatch-enabled;
-            accessible-role: AccessibleRole.button;
-            accessible-label: root.swatch-accessible-name;
-            clicked => {
-                root.swatch-activated();
-                swatch-focus.focus();
-            }
-            accessible-action-default => {
-                root.swatch-activated();
-                swatch-focus.focus();
-            }
         }
     }
 }

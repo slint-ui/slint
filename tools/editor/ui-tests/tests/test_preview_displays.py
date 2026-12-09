@@ -215,6 +215,13 @@ def test_project_size_restores_shared_dimensions(
         expect_display_names(
             window, PERSONAL, [name for name, _, _ in CUSTOM_SIZES[:4]]
         )
+        project = display_section(window, PROJECT)
+        expect(
+            element(project, "320 × 240", role=AccessibleRole.Button)
+        ).to_be_selected()
+        expect(
+            element(project, "1024 × 600", role=AccessibleRole.Button)
+        ).to_be_selected(False)
         personal = display_section(window, PERSONAL)
         for name, width, height in CUSTOM_SIZES[:3]:
             expect_icon_ratio(personal, name, width / height)
