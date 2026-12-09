@@ -2536,44 +2536,39 @@ impl WindowInner {
 
         // If the window adapter of the popup window and the parent window are equal, create a ChildWindow
         // because we weren't able to create a dedicated popup adapter (for example if the backend does not support it).
-        let (location, properties_tracker) =
-            if !is_native {
-                // Tooltips may extend past the window (e.g. above/left of the anchor); do not clamp.
-                let clip_region = Some(LogicalRect::new(
-                    LogicalPoint::new(0.0 as crate::Coord, 0.0 as crate::Coord),
-                    self.window_adapter().size().to_logical(self.scale_factor()).to_euclid(),
-                ));
-                let rect = popup::place_popup(
-                    popup::Placement::Fixed(LogicalRect::new(position, size)),
-                    &clip_region,
-                );
-                self.window_adapter().request_redraw();
-                (
-                    PopupWindowLocation::ChildWindow(rect.origin),
-                    Box::pin(PropertyTracker::new_with_dirty_handler(
-                        PopupWindowPropertiesTracker {
-                            parent_window_adapter_weak: parent_window_adapter_weak.clone(),
-                            popup_id,
-                        },
-                    )),
-                )
-            } else {
-                let popup_window = popup_window_adapter.window();
-                WindowInner::from_pub(popup_window).attach_component(popup_componentrc);
-                popup_window.set_position(LogicalPosition::from_euclid(position));
-                popup_window.set_size(WindowSize::Logical(LogicalSize::from_euclid(size)));
+        let (location, properties_tracker) = if !is_native {
+            // Tooltips may extend past the window (e.g. above/left of the anchor); do not clamp.
+            let clip_region = Some(LogicalRect::new(
+                LogicalPoint::new(0.0 as crate::Coord, 0.0 as crate::Coord),
+                self.window_adapter().size().to_logical(self.scale_factor()).to_euclid(),
+            ));
+            let rect = popup::place_popup(
+                popup::Placement::Fixed(LogicalRect::new(position, size)),
+                &clip_region,
+            );
+            self.window_adapter().request_redraw();
+            (
+                PopupWindowLocation::ChildWindow(rect.origin),
+                Box::pin(PropertyTracker::new_with_dirty_handler(PopupWindowPropertiesTracker {
+                    parent_window_adapter_weak: parent_window_adapter_weak.clone(),
+                    popup_id,
+                })),
+            )
+        } else {
+            let popup_window = popup_window_adapter.window();
+            WindowInner::from_pub(popup_window).attach_component(popup_componentrc);
+            popup_window.set_position(LogicalPosition::from_euclid(position));
+            popup_window.set_size(WindowSize::Logical(LogicalSize::from_euclid(size)));
 
-                popup_window_adapter.set_visible(true).expect("unable to show popup window");
-                (
-                    PopupWindowLocation::TopLevel(popup_window_adapter),
-                    Box::pin(PropertyTracker::new_with_dirty_handler(
-                        PopupWindowPropertiesTracker {
-                            parent_window_adapter_weak: parent_window_adapter_weak.clone(),
-                            popup_id,
-                        },
-                    )),
-                )
-            };
+            popup_window_adapter.set_visible(true).expect("unable to show popup window");
+            (
+                PopupWindowLocation::TopLevel(popup_window_adapter),
+                Box::pin(PropertyTracker::new_with_dirty_handler(PopupWindowPropertiesTracker {
+                    parent_window_adapter_weak: parent_window_adapter_weak.clone(),
+                    popup_id,
+                })),
+            )
+        };
 
         // Reflect the freshly shown popup in the parent's `is-open` property; the matching `false` is
         // emitted when the stored `PopupWindow` is dropped (see its `Drop` impl), which every close
