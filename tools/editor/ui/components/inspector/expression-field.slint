@@ -3,21 +3,33 @@
 
 import { Icons } from "../../icons/index.slint";
 import { Properties } from "../../properties.slint";
-import { Style, Metrics, Colors, Typography, FieldStyle } from "../../style.slint";
-import { InputSurface } from "../input-surface.slint";
+import { Style, Metrics, Colors, Typography, FieldStyle, Theme, ThemeKind } from "../../style.slint";
 
 export component InspectorExpressionField inherits Rectangle {
     in property <FieldStyle> style: Style.inspector-field;
     in property <string> accessible-name;
     in property <string> property-name;
     in property <string> prefix;
-    in property <bool> compact;
     in property <length> swatch-slot;
     private property <string> tooltip: @tr("Open in code editor");
+    private property <bool> has-lead: root.swatch-slot > 0 || root.prefix != "";
+    private property <float> tint: touch.pressed ? 0.13 : touch.has-hover ? 0.095 : 0.065;
+    private property <float> highlight: touch.pressed ? 0 : Theme.current == ThemeKind.dark ? 0.07 : 0.55;
 
     horizontal-stretch: 1;
     min-width: 0px;
     height: root.style.height;
+    border-radius: root.height / 2;
+    border-width: root.style.border-width;
+    border-color: Colors.accent.with-alpha(touch.pressed ? 0.38 : touch.has-hover ? 0.32 : 0.22);
+    background: touch.pressed
+        ? @linear-gradient(180deg, Colors.accent.with-alpha(root.tint + 0.03) 0%, Colors.accent.with-alpha(root.tint - 0.02) 100%)
+        : @linear-gradient(180deg, Colors.accent.with-alpha(root.tint - 0.03) 0%, Colors.accent.with-alpha(root.tint + 0.04) 100%);
+    drop-shadow-color: Colors.accent.with-alpha(touch.pressed ? 0 : 0.14);
+    drop-shadow-offset-y: 1px;
+    drop-shadow-blur: 2px;
+    animate border-color, drop-shadow-color { duration: 120ms; }
+
     accessible-role: button;
     accessible-label: root.accessible-name;
     accessible-description: root.tooltip;
@@ -25,53 +37,59 @@ export component InspectorExpressionField inherits Rectangle {
         Properties.open-in-code-editor(root.property-name);
     }
 
-    surface := InputSurface {
-        style: root.style;
-        hovered: touch.has-hover;
-        width: parent.width;
-        height: parent.height;
+    Rectangle {
+        x: root.border-width;
+        y: root.border-width;
+        width: parent.width - 2 * root.border-width;
+        height: parent.height - 2 * root.border-width;
+        border-radius: self.height / 2;
+        background: @linear-gradient(180deg, #ffffff.with-alpha(root.highlight) 0%, #ffffff.with-alpha(0) 55%);
+    }
 
-        HorizontalLayout {
-            padding-left: root.style.padding-inline;
-            padding-right: root.style.padding-end;
-            spacing: root.style.gap;
-            cross-axis-alignment: center;
+    HorizontalLayout {
+        padding-left: root.has-lead ? root.style.padding-inline : root.style.padding-inline + root.style.gap;
+        padding-right: root.style.padding-end;
+        spacing: root.style.gap;
+        cross-axis-alignment: center;
 
-            if root.swatch-slot > 0: Rectangle {
-                width: root.swatch-slot;
-            }
+        if root.swatch-slot > 0: Rectangle {
+            width: root.swatch-slot;
+        }
 
-            if root.prefix != "": Text {
-                text: root.prefix;
-                color: surface.paint.foreground;
-                font-size: Typography.caption.size;
-                vertical-alignment: center;
-            }
+        if root.swatch-slot <= 0 && root.prefix != "": Text {
+            width: root.style.prefix-width;
+            text: root.prefix;
+            color: Colors.accent;
+            font-size: Typography.caption.size;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
 
-            Image {
-                width: Metrics.icon-small;
-                height: self.width;
-                source: Icons.primer-file-code;
-                colorize: Colors.accent;
-            }
+        Text {
+            text: "</>";
+            color: Colors.accent;
+            font-size: Typography.caption.size;
+            font-weight: FontWeight.bold;
+            vertical-alignment: center;
+        }
 
-            Text {
-                horizontal-stretch: 1;
-                text: @tr("Expression");
-                color: surface.paint.foreground;
-                font-size: root.style.text.size;
-                font-weight: root.style.text.weight;
-                vertical-alignment: center;
-                overflow: elide;
-            }
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            visible: self.width >= self.preferred-width;
+            text: @tr("Expression");
+            color: Colors.accent;
+            font-size: root.style.text.size;
+            font-weight: FontWeight.medium;
+            vertical-alignment: center;
+        }
 
-            if !root.compact: Image {
-                width: Metrics.icon-small;
-                height: self.width;
-                source: Icons.arrow-up;
-                transform-rotation: 45deg;
-                colorize: touch.has-hover ? Colors.accent : Colors.muted;
-            }
+        Image {
+            width: Metrics.icon-small;
+            height: self.width;
+            source: Icons.arrow-up;
+            transform-rotation: 45deg;
+            colorize: Colors.accent;
         }
     }
 
