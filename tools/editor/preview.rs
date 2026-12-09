@@ -1439,7 +1439,6 @@ fn drop_image(path: &Path, image: &slint::Image, position: LogicalPoint) {
     let Some(geometry) = image_drop_geometry(image, position) else {
         return;
     };
-    set_drop_mark(&None);
     let Some(document_cache) = document_cache() else {
         return;
     };
@@ -1462,7 +1461,7 @@ fn drop_image(path: &Path, image: &slint::Image, position: LogicalPoint) {
         vec![i_slint_editor_preview::editing::PropertyChange::new("source", source)];
 
     if let Some((edit, inserted)) =
-        drop_location::drop_at_with_geometry(&document_cache, position, &component, geometry)
+        drop_location::drop_image_into_root(&document_cache, position, &component, geometry)
     {
         submit_component_drop(edit, inserted, component.name, ui::ElementKind::Image);
     }
