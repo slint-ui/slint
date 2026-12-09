@@ -1,0 +1,59 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Button, EditorScrollView, FloatingSurface } from "../../components/index.slint";
+import { Style, Metrics, Colors, Typography } from "../../style.slint";
+import { Api } from "../../api.slint";
+
+export component RestoreWarningPopup inherits Rectangle {
+        background: #0008;
+        TouchArea { }
+        FloatingSurface {
+            width: min(root.width, Style.dialog.width);
+            height: min(root.height / 2, warning.preferred-height);
+
+            accessible-role: region;
+            accessible-label: @tr("Restore Last Successful Compilation?");
+            warning := VerticalLayout {
+                padding: Style.dialog.padding;
+                spacing: Metrics.space-medium;
+
+
+                Text {
+                    text: @tr("Restore Last Successful Compilation?");
+                    color: Colors.foreground;
+                    font-size: Typography.heading.size;
+                    font-weight: Typography.heading.weight;
+                }
+
+                Text {
+                    text: @tr("This will recreate the following files and can not be undone.");
+                    wrap: TextWrap.word-wrap;
+                }
+
+                file-list := EditorScrollView {
+                    preferred-height: message.preferred-height;
+                    preferred-width: message.preferred-width;
+
+                    message := Text {
+                        width: file-list.width;
+                        text: Api.restore-warning;
+                        color: Colors.foreground;
+                        wrap: word-wrap;
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: Metrics.space-medium;
+                    Button { text: @tr("Cancel"); clicked => { Api.finish-restore(false); } }
+                    Button { text: @tr("Restore"); clicked => { Api.finish-restore(true); } }
+                }
+            }
+        }
+
+        states [
+            mock-data when Platform.uses-mock-data: {
+                message.text: "Last successful compile was X minutes ago\n\n• test.slint\n• slint-project.json";
+            }
+        ]
+    }

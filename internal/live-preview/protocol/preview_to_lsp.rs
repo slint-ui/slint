@@ -128,6 +128,15 @@ pub enum PreviewToLspMessage {
     /// A message for the debugger that answers no request.
     /// The Springboard passes it on, the LSP drops it.
     DebuggerNotification(super::PreviewToDebuggerNotification),
+    /// Restore the confirmed snapshot in the standalone Visual Editor.
+    RestoreFiles { files: BTreeMap<Url, RestoreFile> },
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct RestoreFile {
+    /// Fingerprint of the preview's cached contents. When absent, Restore overwrites or recreates the file.
+    pub expected: Option<u64>,
+    pub contents: Vec<u8>,
 }
 
 impl PreviewToLspMessage {

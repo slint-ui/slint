@@ -26,6 +26,9 @@
 //! - Undo covers edits to the open file. If it only re-exports a component, edits to the
 //!   component's defining file fall outside that history. File creation, deletion, and renaming
 //!   also fall outside ordinary Undo.
+//! - Restore can overwrite later work in several files. The warning shows which files and how
+//!   old the snapshot is. To undo a whole Restore or a multi-file edit such as extracting a
+//!   component, we'd need to remember which changes belonged to the same action.
 
 use super::{Compiled, PREVIEW_STATE, PreviewState, SourceCodeCache, ui};
 use i_slint_compiler::source_path::SourcePath;
@@ -34,6 +37,8 @@ use lsp_types::Url;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::rc::{Rc, Weak};
 use std::time::SystemTime;
+
+type RestoreFiles = BTreeMap<Url, i_slint_live_preview::protocol::RestoreFile>;
 
 const MAX_UNDO_ENTRIES: usize = 64;
 
@@ -94,6 +99,45 @@ impl Snapshot {
         }
         Some(Self { files, compiled_at: SystemTime::now() })
     }
+    fn prepare_restore(
+        &self,
+        project_root: Option<&std::path::Path>,
+        sources: &SourceCodeCache,
+    ) -> Option<(RestoreFiles, String)> {
+        let mut files = BTreeMap::new();
+        let mut paths = Vec::new();
+        for (url, contents) in &self.files {
+            let path = url.to_file_path().ok()?;
+            let expected =
+                sources.get(url).map(|source| crate::fingerprint(source.code.as_bytes()));
+            let display_path =
+                project_root.and_then(|root| path.strip_prefix(root).ok()).unwrap_or(&path);
+            paths.push(display_path.display().to_string());
+            files.insert(
+                url.clone(),
+                i_slint_live_preview::protocol::RestoreFile {
+                    expected,
+                    contents: contents.bytes().to_vec(),
+                },
+            );
+        }
+        let minutes = self.compiled_at.elapsed().unwrap_or_default().as_secs() / 60;
+        let hours = minutes / 60;
+        let age = match minutes {
+            0 => tr::tr!("Last successful compile was just now"),
+            1..60 => tr::tr!(
+                "Last successful compile was {} minute ago"
+                    | "Last successful compile was {} minutes ago" % minutes,
+                minutes
+            ),
+            _ => tr::tr!(
+                "Last successful compile was {} hour ago"
+                    | "Last successful compile was {} hours ago" % hours,
+                hours
+            ),
+        };
+        Some((files, format!("{age}\n\n• {}", paths.join("\n• "))))
+    }
 }
 
 struct Entry {
@@ -135,6 +179,7 @@ pub(super) struct History {
     timelines: HashMap<Url, Timeline>,
     snapshots: HashMap<Url, Snapshot>,
     assets: HashMap<Url, Weak<[u8]>>,
+    restore: Option<(Url, RestoreFiles)>,
     compilation: u64,
 }
 
@@ -206,6 +251,12 @@ pub(super) fn update_controls(state: &PreviewState) {
         .current_previewed_component
         .as_ref()
         .and_then(|component| state.history.timelines.get(&component.url));
+    api.set_has_restore(
+        !edit_pending(state)
+            && state
+                .current_component()
+                .is_some_and(|component| state.history.snapshots.contains_key(&component.url)),
+    );
     api.set_has_undo(!edit_pending(state) && timeline.is_some_and(|timeline| timeline.current > 0));
     api.set_has_redo(
         !edit_pending(state)
@@ -221,8 +272,59 @@ pub(super) fn image_open(state: &PreviewState) -> bool {
 }
 
 pub fn setup(api: &ui::Api<'_>) {
+    api.on_request_restore(request_restore);
+    api.on_finish_restore(finish_restore);
     api.on_undo(|| move_cursor(false));
     api.on_redo(|| move_cursor(true));
+}
+
+fn request_restore() {
+    PREVIEW_STATE.with_borrow_mut(|state| {
+        if image_open(state) || !text_edit_ready(state) {
+            return;
+        }
+        let Some(component) = state.current_component() else { return };
+        let Some(snapshot) = state.history.snapshots.get(&component.url) else { return };
+        let project_root =
+            state.current_project_root.as_ref().and_then(|root| root.to_file_path().ok());
+        let Some((files, warning)) =
+            snapshot.prepare_restore(project_root.as_deref(), &state.source_code)
+        else {
+            return;
+        };
+        state.history.restore = Some((component.url, files));
+        if let Some(api) = state.api.upgrade() {
+            api.set_restore_warning(warning.into());
+        }
+    });
+}
+
+fn finish_restore(confirmed: bool) {
+    PREVIEW_STATE.with_borrow_mut(|state| {
+        let Some((url, files)) = state.history.restore.take() else { return };
+        if let Some(api) = state.api.upgrade() {
+            api.set_restore_warning(Default::default());
+        }
+        if !confirmed
+            || image_open(state)
+            || !text_edit_ready(state)
+            || state.current_component().is_none_or(|component| component.url != url)
+        {
+            return;
+        }
+        let changed = files
+            .iter()
+            .filter(|(_, file)| file.expected != Some(crate::fingerprint(&file.contents)))
+            .map(|(url, _)| url);
+        state.wait_for_documents(changed);
+        state
+            .to_lsp
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .send(&PreviewToLspMessage::RestoreFiles { files })
+            .unwrap();
+    })
 }
 
 fn move_cursor(redo: bool) {
@@ -283,6 +385,8 @@ pub(super) fn text_edit_ready(state: &super::PreviewState) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::preview::tests::{apply_availability_test_source, availability_test_editor};
+    use slint::ComponentHandle;
 
     #[test]
     fn history_cap_evicts_the_oldest_entry_across_counter_wraparound() {
@@ -298,5 +402,25 @@ mod tests {
 
         assert_eq!(history.timelines[&older_file].current, 0);
         assert_eq!(history.timelines[&newer_file].current, MAX_UNDO_ENTRIES);
+    }
+
+    #[test]
+    fn cancel_drops_the_prepared_restore_and_keeps_the_snapshot() {
+        let editor = availability_test_editor();
+        apply_availability_test_source(&editor, "export component Main inherits Window {}", true);
+        let api = editor.global::<ui::Api>();
+        setup(&api);
+        api.invoke_request_restore();
+        assert!(!api.get_restore_warning().is_empty());
+
+        i_slint_backend_testing::ElementHandle::find_by_accessible_label(&editor, "Cancel")
+            .next()
+            .unwrap()
+            .invoke_accessible_default_action();
+
+        assert!(api.get_restore_warning().is_empty());
+        PREVIEW_STATE.with_borrow(|state| assert!(state.history.restore.is_none()));
+        api.invoke_request_restore();
+        assert!(!api.get_restore_warning().is_empty());
     }
 }

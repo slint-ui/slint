@@ -35,6 +35,8 @@ class HistoryEditor:
         self.project = project
         self.current = current
         self.original = SourceSnapshot.capture(project)
+        self.manifest = project / "slint-project.json"
+        self.original_manifest = self.manifest.read_bytes()
         self.original_image = (project / "I.png").read_bytes()
 
     def source(self, revision):
@@ -134,31 +136,44 @@ class HistoryEditor:
         card = element(self.window, "Stale preview", role=ROLE.Region)
         element(card, "B.slint", role=ROLE.Text)
 
-    def change_asset(self, missing):
-        path = self.project / "I.png"
-        if missing:
-            path.unlink()
-        else:
-            Image.new("RGB", (4, 4), "blue").save(path)
+    def change_asset(self):
+        Image.new("RGB", (4, 4), "blue").save(self.project / "I.png")
+
+    def remove_asset(self):
+        (self.project / "I.png").unlink()
+
+    def change_project_display(self):
+        self.manifest.write_bytes(
+            replace_once(self.original_manifest, b"Test canvas", b"New display")
+        )
 
     def saved_files(self):
         image = self.project / "I.png"
         return (
             SourceSnapshot.capture(self.project),
+            self.manifest.read_bytes(),
             image.read_bytes() if image.exists() else None,
         )
 
+    def expect_restore_rejected(self, before):
+        wait_for_source(self.project / "A.slint", self.source("A1"))
+        before[0].assert_unchanged()
+        assert self.saved_files() == before
+        element(self.window, "Stale preview", role=ROLE.Region)
+
     def open_restore_warning(self):
+        wait_for_source(self.manifest, self.manifest.read_bytes())
         card = element(self.window, "Stale preview", role=ROLE.Region)
         element(
             card, "Restore Last Successful Compilation", role=ROLE.Button
         ).invoke_accessible_default_action()
         return element(
-            self.window, "Restore Last Successful Compilation", role=ROLE.Region
+            self.window, "Restore Last Successful Compilation?", role=ROLE.Region
         )
 
     def expect_restored(self):
         self.expect_revisions("A1", "B1")
+        assert self.manifest.read_bytes() == self.original_manifest
         assert (self.project / "I.png").read_bytes() == self.original_image
         expect(query(self.window, "Stale preview")).to_be_hidden()
 
