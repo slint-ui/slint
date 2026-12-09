@@ -149,7 +149,15 @@ pub(in crate::preview) fn open_with_default_application(target: &std::ffi::OsStr
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let mut command = std::process::Command::new("xdg-open");
 
-    if let Err(err) = command.arg(target).spawn() {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        command.raw_arg(format!("\"{}\"", target.to_string_lossy()));
+    }
+    #[cfg(not(target_os = "windows"))]
+    command.arg(target);
+
+    if let Err(err) = command.spawn() {
         tracing::warn!("Failed to open {}: {err}", target.to_string_lossy());
     }
 }
