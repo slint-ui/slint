@@ -4883,6 +4883,7 @@ dependencies = [
  "itertools 0.15.0",
  "lyon_extra",
  "lyon_path",
+ "naga 31.0.1",
  "num_enum",
  "once_cell",
  "proc-macro2",
@@ -8078,6 +8079,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "shader-effects"
+version = "1.20.0"
+dependencies = [
+ "slint",
+ "slint-build",
 ]
 
 [[package]]
