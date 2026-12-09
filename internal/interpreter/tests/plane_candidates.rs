@@ -61,14 +61,17 @@ fn candidates(instance: &ComponentInstance) -> Vec<PlaneCandidate> {
 fn summary(candidates: &[PlaneCandidate]) -> Vec<((f32, f32, f32, f32), Vec<usize>)> {
     candidates
         .iter()
-        .map(|candidate| {
-            let rect = candidate.rect.round();
-            (
-                (rect.origin.x, rect.origin.y, rect.size.width, rect.size.height),
-                candidate.covered_by.clone(),
-            )
-        })
+        .map(|candidate| (rounded(candidate.rect), candidate.covered_by.clone()))
         .collect()
+}
+
+fn rounded(rect: LogicalRect) -> (f32, f32, f32, f32) {
+    let rect = rect.round();
+    (rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
+}
+
+fn covered(candidates: &[PlaneCandidate]) -> Vec<bool> {
+    candidates.iter().map(|candidate| candidate.covered).collect()
 }
 
 #[test]
@@ -107,7 +110,7 @@ fn hinted_layers_are_candidates_in_paint_order() {
 }
 
 #[test]
-fn later_content_that_overlaps_disqualifies() {
+fn later_content_that_overlaps_covers() {
     let instance = compile(
         r#"
         export component TestCase inherits Window {
@@ -119,11 +122,16 @@ fn later_content_that_overlaps_disqualifies() {
         }
         "#,
     );
-    assert_eq!(summary(&candidates(&instance)), [((200., 0., 100., 100.), vec![])]);
+    let candidates = candidates(&instance);
+    assert_eq!(
+        summary(&candidates),
+        [((0., 0., 100., 100.), vec![]), ((200., 0., 100., 100.), vec![])]
+    );
+    assert_eq!(covered(&candidates), [true, false]);
 }
 
 #[test]
-fn content_that_draws_nothing_does_not_disqualify() {
+fn content_that_draws_nothing_does_not_cover() {
     let instance = compile(
         r#"
         export component TestCase inherits Window {
@@ -139,7 +147,9 @@ fn content_that_draws_nothing_does_not_disqualify() {
         }
         "#,
     );
-    assert_eq!(summary(&candidates(&instance)), [((0., 0., 100., 100.), vec![])]);
+    let candidates = candidates(&instance);
+    assert_eq!(summary(&candidates), [((0., 0., 100., 100.), vec![])]);
+    assert_eq!(covered(&candidates), [false]);
 }
 
 #[test]
@@ -298,7 +308,19 @@ fn a_layer_that_is_not_a_candidate_covers_the_ones_below() {
         }
         "#,
     );
-    assert_eq!(summary(&candidates(&instance)), [((300., 0., 50., 50.), vec![])]);
+    let candidates = candidates(&instance);
+    assert_eq!(
+        summary(&candidates),
+        [
+            ((0., 0., 100., 100.), vec![1]),
+            ((50., 0., 100., 100.), vec![]),
+            ((300., 0., 50., 50.), vec![])
+        ]
+    );
+    assert_eq!(covered(&candidates), [true, true, false]);
+    let painted_after: Vec<_> =
+        candidates.iter().map(|candidate| rounded(candidate.painted_after)).collect();
+    assert_eq!(painted_after, [(50., 0., 300., 100.), (120., 0., 230., 100.), (0., 0., 0., 0.)]);
 }
 
 #[test]
@@ -531,10 +553,12 @@ fn layers_inside_a_layer_whose_position_animates_get_planes_while_it_rests() {
             ((10., 200., 50., 50.), vec![1]),
             ((0., 0., 280., 280.), vec![]),
             ((10., 10., 50., 50.), vec![]),
+            ((100., 10., 50., 50.), vec![]),
         ]
     );
+    assert_eq!(covered(&candidates()), [false, false, false, true]);
     let parents: Vec<_> = candidates().iter().map(|candidate| candidate.parent).collect();
-    assert_eq!(parents, [None, None, Some(1)]);
+    assert_eq!(parents, [None, None, Some(1), Some(1)]);
 
     let mut chooser = PlaneChooser::default();
     let mut frame = || chooser.choose(&candidates(), 4, |_| true);
@@ -568,6 +592,8 @@ fn removing_a_candidate_removes_the_ones_it_covers() {
         cache_rendering_hint: false,
         parent: None,
         clip: LogicalRect::new(LogicalPoint::default(), LogicalSize::new(1000., 1000.)),
+        covered: false,
+        painted_after: LogicalRect::default(),
         covered_by,
     };
     // 0 is covered by 1, which is covered by 2. 3 overlaps none of them.

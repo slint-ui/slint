@@ -51,6 +51,7 @@ struct Summary {
     candidates: u32,
     cached: u32,
     moving: u32,
+    moving_covered: u32,
     shown: u32,
     rendered: u32,
     promotions: u32,
@@ -120,14 +121,21 @@ impl PlanesLog {
             summary.candidates += 1;
             summary.cached += u32::from(candidate.cache_rendering_hint);
             summary.moving += u32::from(moving);
+            summary.moving_covered += u32::from(moving && candidate.covered);
             let on_plane = shown.iter().find(|(shown, _)| *shown == index);
             let rect = candidate.rect;
             let _ = write!(
                 frame.candidates,
-                " {}{}{}{}({:.0},{:.0} {:.0}x{:.0}){}{}",
+                " {}{}{}{}({:.0},{:.0} {:.0}x{:.0}){}{}{}",
                 if candidate.cache_rendering_hint { "C" } else { "" },
                 if moving { "*" } else { "" },
-                if on_plane.is_some() { "+" } else { "-" },
+                if on_plane.is_some() {
+                    "+"
+                } else if candidate.covered {
+                    "x"
+                } else {
+                    "-"
+                },
                 if on_plane.is_some_and(|(_, rendered)| *rendered) { "r" } else { "" },
                 rect.origin.x,
                 rect.origin.y,
@@ -141,6 +149,15 @@ impl PlanesLog {
                     _ => String::new(),
                 },
                 candidate.parent.map(|parent| format!("<{parent}")).unwrap_or_default(),
+                if candidate.covered {
+                    let after = candidate.painted_after;
+                    format!(
+                        "^({:.0},{:.0} {:.0}x{:.0})",
+                        after.origin.x, after.origin.y, after.size.width, after.size.height
+                    )
+                } else {
+                    String::new()
+                },
             );
         }
         frame.shown = shown.iter().map(|(index, _)| candidates[*index].layer.downgrade()).collect();
@@ -202,7 +219,7 @@ impl PlanesLog {
             let mean = |total: Duration| ms(total) / frames;
             let per_frame = |count: u32| f64::from(count) / frames;
             eprintln!(
-                "planes summary over {:.1} s: {} frames, {} drawing the window | frame {:.1} ms mean, {:.1} max, cpu {:.1} ms mean | scan {:.3} ms mean, {:.3} max | show {:.2} ms mean, {:.2} max | per frame: {:.2} candidates, {:.2} cached, {:.2} moving, {:.2} on planes, {:.2} rendered | {} promotions, {} demotions | buffers peak {:.1} MB",
+                "planes summary over {:.1} s: {} frames, {} drawing the window | frame {:.1} ms mean, {:.1} max, cpu {:.1} ms mean | scan {:.3} ms mean, {:.3} max | show {:.2} ms mean, {:.2} max | per frame: {:.2} candidates, {:.2} cached, {:.2} moving ({:.2} of them covered), {:.2} on planes, {:.2} rendered | {} promotions, {} demotions | buffers peak {:.1} MB",
                 elapsed.as_secs_f64(),
                 s.frames,
                 s.window_frames,
@@ -216,6 +233,7 @@ impl PlanesLog {
                 per_frame(s.candidates),
                 per_frame(s.cached),
                 per_frame(s.moving),
+                per_frame(s.moving_covered),
                 per_frame(s.shown),
                 per_frame(s.rendered),
                 s.promotions,

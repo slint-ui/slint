@@ -64,14 +64,16 @@ Set `SLINT_KMS_PLANES_LOG` when running a program that renders over dma-buf:
 A frame line gives the frame's wall and process CPU time, whether the window was drawn,
 and the time taken by the scan for candidates, the choice of planes, and showing and painting the layers.
 It then counts the layers promoted to planes and demoted from them, and the megabytes of plane buffers.
-Each candidate follows as `[C][*](+|-)[r](x,y wxh)[&(x,y wxh)][<n]`:
+Each candidate follows as `[C][*](+|-|x)[r](x,y wxh)[&(x,y wxh)][<n][^(x,y wxh)]`:
 
 - `C`: it has `cache-rendering-hint`.
 - `*`: it counts as moving.
 - `+` or `-`: it's on a plane or not.
+- `x`: it's not, since the window paints over it.
 - `r`: it was painted again this frame.
 - `&(x,y wxh)`: the part that a clip or the window's edges let through.
 - `<n`: it's inside candidate `n`, counting from 0.
+- `^(x,y wxh)`: for a covered candidate, the bounds of what the window paints after it.
 
 To list the elements whose position can animate, set `SLINT_DEBUG_ANIMATES_POSITION=1` when compiling `.slint` files
 with `SLINT_ENABLE_EXPERIMENTAL_FEATURES=display-planes`.
