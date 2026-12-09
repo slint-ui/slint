@@ -60,7 +60,9 @@ export component NoChildrenInPlaceholder {
 }
 
 interface Other {
-    in property <int> value;
+    in property <bool> enabled;
+    out property <bool> pressed;
+    callback activated();
 }
 
 export component WrongForwarding {
@@ -72,6 +74,55 @@ export component WrongForwarding {
     }
 
     input { }
+}
+
+interface DerivedInteraction inherits Interaction {
+    in property <int> extra;
+}
+
+component DerivedHost {
+    slot <DerivedInteraction> control;
+    control { }
+}
+
+export component ReverseForwarding {
+    slot <Interaction> input;
+    DerivedHost {
+        control << input;
+//                 >   <error{Forwarded slot 'input' has an incompatible interface}
+    }
+    input { }
+}
+
+component ForwardingHost {
+    slot <DerivedInteraction> input;
+    Host { control << input; }
+}
+
+export component MissingDerivedMember {
+    ForwardingHost { input << LooksSimilar { } }
+//                            >              <error{Cannot implement 'DerivedInteraction'.↵- missing 'in property <int> extra;'}
+}
+
+interface Shadowable {
+    @shadowable in property <int> value;
+}
+
+export interface IncompatibleShadow inherits Shadowable {
+    @shadowable in property <string> value;
+//                                   >   <warning{'value' shadows the inherited property of the same name}
+//                           >    <^note{'IncompatibleShadow' declares 'value' here, 'Shadowable' expects '@shadowable in property <int> value;'}
+}
+
+component ShadowableHost {
+    slot <Shadowable> control;
+    control { }
+}
+
+export component IncompatibleShadowForwarding {
+    slot <IncompatibleShadow> input;
+    ShadowableHost { control << input; }
+//  >                                  <error{Cannot implement 'Shadowable'.↵- 'value' must be a 'int' property (found a 'string' property)}
 }
 
 export component CannotReadExtraMembers {

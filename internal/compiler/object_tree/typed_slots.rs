@@ -279,7 +279,12 @@ pub(super) fn create_forwarding(
     if let Some(target_slot) = target_slot {
         if let Some(interface) = &target_slot.interface {
             if let Some(source_interface) = source_slot.and_then(|slot| slot.interface.as_ref()) {
-                if !Rc::ptr_eq(source_interface, interface) {
+                if !Rc::ptr_eq(source_interface, interface)
+                    && !interfaces::inherits_from(
+                        &source_interface.root_element,
+                        &interface.root_element,
+                    )
+                {
                     diag.push_error(
                         format!("Forwarded slot '{source}' has an incompatible interface"),
                         node,

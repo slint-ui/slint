@@ -256,7 +256,8 @@ A typed slot requires exactly one component when its host is instantiated.
 A derived component can leave the slot open for its caller.
 Unlike an untyped slot, a typed slot that a derived component fills is closed to that component's callers.
 When forwarding between two typed slots, the source type must satisfy the destination constraint.
-Two interface slots must declare the same interface.
+The source slot can declare the same interface as the destination or an interface that inherits it.
+If the source interface shadows an inherited member, that member must still satisfy the destination interface.
 
 Typed placeholders accept property bindings, callback connections, and property change handlers, but not child elements or new declarations.
 Defining handlers for the same callback in both the placeholder and supplied component is an error.

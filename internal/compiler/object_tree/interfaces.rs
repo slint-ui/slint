@@ -182,7 +182,7 @@ pub(crate) fn declared_members(interface: &ElementRc) -> BTreeMap<SmolStr, Inter
     members
 }
 
-fn inherits_from(derived: &ElementRc, base: &ElementRc) -> bool {
+pub(super) fn inherits_from(derived: &ElementRc, base: &ElementRc) -> bool {
     interface_chain(derived).skip(1).any(|element| Rc::ptr_eq(&element, base))
 }
 
@@ -601,7 +601,9 @@ fn validate_interface_member_implementation(
     let source = element
         .declaration(member_name)
         .and_then(|(_, declaration)| declaration.node.clone())
-        .or_else(|| element.base_type.property_declaration_node(member_name));
+        .or_else(|| {
+            element.base_type.property_declaration_node(&lookup_result.internal_or_resolved_name())
+        });
     if lookup_result.is_valid()
         && let Some(source) = source
     {
