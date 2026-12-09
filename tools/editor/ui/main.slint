@@ -32,7 +32,7 @@ import { FloatingSurface, SidebarToggleButton, VerticalResizeDivider, ShellTitle
 import { ShadowSession, ShadowGesture, ShadowValues, InspectorShadowPicker, ShadowOverlay } from "views/shadow-picker/index.slint";
 import { FillSession, FillSessionRequest, FillSessionTarget, InspectorFillPicker, GradientOverlay } from "views/color-picker/index.slint";
 import { CanvasPanArea, EditorCanvas } from "views/canvas/index.slint";
-import { DragPreview, FileActionPopup, UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "views/shell/index.slint";
+import { DragPreview, FileActionPopup, RestoreWarningPopup, UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "views/shell/index.slint";
 import { ImageAssetEditor } from "views/image-editor/index.slint";
 import { InspectorPane } from "views/inspector/index.slint";
 import { LeftPane } from "views/left-pane/index.slint";
@@ -217,6 +217,11 @@ export component EditorUi inherits Window {
                 activated => { root.apply-history(true); }
             }
             MenuSeparator { }
+            MenuItem {
+                title: @tr("Restore Last Successful Compilation");
+                enabled: Api.restore-enabled;
+                activated => { Api.request-restore(); }
+            }
             MenuItem {
                 title: @tr("Cut");
                 enabled: root.has-editable-selection;
@@ -780,6 +785,8 @@ export component EditorUi inherits Window {
 
         if UpdateStatus.shows-bar(): UpdateStatusBar { }
     }
+
+    if Api.restore-warning != "": RestoreWarningPopup {}
 
     new-file-error-popup := FileActionPopup {
         x: (root.width - self.width) / 2;

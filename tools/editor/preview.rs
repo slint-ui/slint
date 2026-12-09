@@ -539,6 +539,8 @@ fn reset_project_state(root: Option<Url>) {
     if let Some(api) = api {
         api.set_has_undo(false);
         api.set_has_redo(false);
+        api.set_has_restore(false);
+        api.set_restore_warning(Default::default());
     }
     if let Some(editor_ui) = editor_ui {
         editor_ui.global::<ui::Preview>().set_can_run(false);

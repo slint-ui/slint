@@ -890,7 +890,7 @@ async fn handle_preview_to_lsp_message(
             let sn = ctx.server_notifier.clone();
             let _ = send_workspace_edit(sn, label, Ok(edit)).await;
         }
-        M::SendWorkspaceEdit { .. } => {
+        M::SendWorkspaceEdit { .. } | M::RestoreFiles { .. } => {
             tracing::warn!("Received a standalone Visual Editor write in the language server");
         }
         M::SendShowMessage { message } => {

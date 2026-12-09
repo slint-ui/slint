@@ -486,6 +486,11 @@ export global Api {
     // ## Undo/Redo
     callback undo();
     callback redo();
+    in property <bool> has-restore;
+    out property <bool> restore-enabled: self.has-restore && self.editor-surface-mode == EditorSurfaceMode.component;
+    in property <string> restore-warning;
+    callback request-restore();
+    callback finish-restore(confirmed: bool);
     in property <bool> has-undo;
     out property <bool> undo-enabled: self.has-undo && self.editor-surface-mode == EditorSurfaceMode.component;
     in property <bool> has-redo;

@@ -318,7 +318,7 @@ impl SlintServer {
             M::SendWorkspaceEdit { label, edit, fingerprints } if fingerprints.is_empty() => {
                 forward_workspace_edit(ctx.server_notifier.clone(), label, Ok(edit));
             }
-            M::SendWorkspaceEdit { .. } => {
+            M::SendWorkspaceEdit { .. } | M::RestoreFiles { .. } => {
                 tracing::warn!("Received a standalone Visual Editor write in the language server");
             }
             M::SendShowMessage { message } => {

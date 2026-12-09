@@ -634,6 +634,25 @@ async fn handle_preview_message(
             );
         }
 
+        RestoreFiles { files } if preview_index == PRIMARY_PREVIEW_INDEX => {
+            if let Err(error) = restore_files(files) {
+                tracing::error!(%error, "Could not restore files");
+            } else {
+                for url in files.keys() {
+                    let Ok(contents) = SourcePath::from_url(url).read() else { continue };
+                    session.send_to_preview(
+                        preview_index,
+                        &LspToPreviewMessage::SetContents {
+                            url: i_slint_live_preview::protocol::VersionedUrl::new(
+                                url.clone(),
+                                None,
+                            ),
+                            contents: contents.into_owned(),
+                        },
+                    );
+                }
+            }
+        }
         SendWorkspaceEdit { label, edit, fingerprints }
             if preview_index == PRIMARY_PREVIEW_INDEX =>
         {
@@ -644,7 +663,7 @@ async fn handle_preview_message(
             handle_workspace_edit(session, preview_index, label.as_deref(), edit, fingerprints)
                 .await;
         }
-        SendWorkspaceEdit { .. } => {
+        SendWorkspaceEdit { .. } | RestoreFiles { .. } => {
             tracing::warn!("Ignoring a file write outside the Visual Editor");
         }
         Diagnostics { .. }
@@ -773,6 +792,29 @@ fn fingerprint(contents: &[u8]) -> u64 {
     let mut hasher = std::hash::DefaultHasher::new();
     hasher.write(contents);
     hasher.finish()
+}
+
+fn restore_files(
+    files: &std::collections::BTreeMap<Url, i_slint_live_preview::protocol::RestoreFile>,
+) -> std::io::Result<()> {
+    for (url, file) in files {
+        let path = url.to_file_path().map_err(|_| std::io::Error::other("Expected a file path"))?;
+        if let Some(expected) = file.expected
+            && fingerprint(&std::fs::read(path)?) != expected
+        {
+            return Err(std::io::Error::other(format!("{url} changed before Restore")));
+        }
+    }
+    for (url, file) in files {
+        let path = url.to_file_path().unwrap();
+        if file.expected.is_none() {
+            std::fs::create_dir_all(
+                path.parent().ok_or_else(|| std::io::Error::other("Missing parent directory"))?,
+            )?;
+        }
+        std::fs::write(path, &file.contents)?;
+    }
+    Ok(())
 }
 
 async fn handle_workspace_edit(
@@ -1792,6 +1834,25 @@ mod tests {
                 if current_url == &url && *offset == expected_offset)
         });
         assert!(highlight_position.is_none());
+    }
+
+    #[test]
+    fn run_preview_cannot_restore_project_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("Image.png");
+        let (mut session, _) = session_with_recording_previews();
+        let files = [(
+            Url::from_file_path(&path).unwrap(),
+            i_slint_live_preview::protocol::RestoreFile { expected: None, contents: vec![1] },
+        )]
+        .into();
+
+        poll_ready(handle_preview_message(
+            PreviewToLspMessage::RestoreFiles { files },
+            RUN_PREVIEW_INDEX,
+            &mut session,
+        ));
+        assert!(!path.exists());
     }
 
     #[test]
