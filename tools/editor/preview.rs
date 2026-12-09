@@ -1849,6 +1849,7 @@ fn persist_selected_element_border_radius() {
             })
             .collect::<Vec<_>>()
     });
+    let geometry_changes = inspector::normalize_corner_radii(&element_node, geometry_changes);
 
     if geometry_changes.is_empty() {
         return;
@@ -4702,6 +4703,61 @@ export component Main {
         assert!(!inspector::commit_properties());
         inspector::cancel();
         assert_eq!(properties_api.get_recent_fills().row_count(), 0);
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
+    fn corner_radius_persist_writes_a_shared_radius_once() {
+        use ui::CanvasCorner::*;
+        let editor = availability_test_editor();
+        let cases: [(&str, &[(ui::CanvasCorner, f32)], &[&str], &[&str]); 3] = [
+            (
+                "border-top-left-radius: 8px; border-top-right-radius: 8px; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;",
+                &[(TopLeft, 20.)],
+                &["border-radius: 8px;", "border-top-left-radius: 20px;"],
+                &[
+                    "border-top-right-radius",
+                    "border-bottom-left-radius",
+                    "border-bottom-right-radius",
+                ],
+            ),
+            (
+                "border-radius: 8px; border-top-left-radius: 20px;",
+                &[(TopLeft, 8.)],
+                &["border-radius: 8px;"],
+                &["border-top-left-radius"],
+            ),
+            (
+                "border-radius: 8px;",
+                &[(TopLeft, 1.), (TopRight, 2.), (BottomLeft, 3.)],
+                &[
+                    "border-top-left-radius: 1px;",
+                    "border-top-right-radius: 2px;",
+                    "border-bottom-left-radius: 3px;",
+                    "border-bottom-right-radius: 8px;",
+                ],
+                &["border-radius"],
+            ),
+        ];
+        for (radii, overrides, present, absent) in cases {
+            let source = ROTATED_SOURCE.replace("height: 60px;", &format!("height: 60px; {radii}"));
+            inspector_test_target(&editor, &source);
+            let messages = inspector_test_messages();
+            for &(corner, radius) in overrides {
+                override_selected_element_border_radius(corner, radius, true);
+            }
+            persist_selected_element_border_radius();
+            let edit = inspector_test_workspace_edit(&messages.as_ref().borrow());
+            let contents = &apply_inspector_test_edit(&edit)[0].contents;
+            let inner =
+                &contents[contents.find("inner :=").unwrap()..contents.find("corner :=").unwrap()];
+            for expected in present {
+                assert!(inner.contains(expected), "{radii}: missing {expected} in {inner}");
+            }
+            for unexpected in absent {
+                assert!(!inner.contains(unexpected), "{radii}: kept {unexpected} in {inner}");
+            }
+        }
         reset_preview_state(Default::default());
     }
 
