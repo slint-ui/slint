@@ -4,7 +4,7 @@
 import { ListView } from "std-widgets.slint";
 import { Style, Colors, Metrics, Typography, TreeStyle } from "../../../style.slint";
 import { FileTreeIcons, Icons, DiagnosticBadge } from "../../../icons/index.slint";
-import { Api, FileTreeFilter, FileTreeNode, FileTreeNodeKind } from "../../../api.slint";
+import { Api, FileTreeFilter, FileTreeFolderRole, FileTreeNode, FileTreeNodeKind } from "../../../api.slint";
 import { Project } from "../../../project.slint";
 import { Diagnostics, FileDiagnosticSummary } from "../../../diagnostics.slint";
 import { EditorInput, EditorTooltip, ErrorNotice, EditorScrollIndicators, MutedLabel } from "../../../components/index.slint";
@@ -184,10 +184,18 @@ component FileTreeRow inherits Rectangle {
                     if !root.asset: Image {
                         width: parent.width;
                         height: parent.height;
-                        source: root.folder
+                        source: root.node.folder-role == FileTreeFolderRole.components
+                            ? root.node.is-expanded ? FileTreeIcons.components-directory-open : FileTreeIcons.components-directory
+                            : root.node.folder-role == FileTreeFolderRole.views
+                            ? root.node.is-expanded ? FileTreeIcons.views-directory-open : FileTreeIcons.views-directory
+                            : root.folder
                             ? root.node.is-expanded ? FileTreeIcons.directory-open : FileTreeIcons.directory
                             : FileTreeIcons.file-code;
-                        colorize: root.folder ? root.style.row.directory-icon : root.style.row.muted;
+                        colorize: root.node.folder-role == FileTreeFolderRole.components
+                            ? root.style.row.components-directory-icon
+                            : root.node.folder-role == FileTreeFolderRole.views
+                            ? root.style.row.views-directory-icon
+                            : root.folder ? root.style.row.directory-icon : root.style.row.muted;
                     }
                     if root.asset: Rectangle {
                         border-radius: Metrics.radius-small;

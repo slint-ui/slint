@@ -16,8 +16,8 @@ use slint::{
 };
 
 use super::{
-    Api, EditorSurfaceMode, FileTreeFilter, FileTreeNode, FileTreeNodeKind, ImageAssetPreview,
-    Project,
+    Api, EditorSurfaceMode, FileTreeFilter, FileTreeFolderRole, FileTreeNode, FileTreeNodeKind,
+    ImageAssetPreview, Project,
 };
 
 pub(in crate::preview) type SharedFileTreeController = Rc<RefCell<Option<FileTreeController>>>;
@@ -826,6 +826,15 @@ impl ProjectFiles {
     }
 }
 
+fn folder_role(path: &Path) -> FileTreeFolderRole {
+    let name = path.file_name().map(|name| name.to_string_lossy().to_lowercase());
+    match name.as_deref() {
+        Some("components") => FileTreeFolderRole::Components,
+        Some("views") => FileTreeFolderRole::Views,
+        _ => FileTreeFolderRole::Plain,
+    }
+}
+
 struct RowContext<'a> {
     expanded: &'a HashSet<PathBuf>,
     selected_path: Option<&'a Path>,
@@ -850,6 +859,7 @@ fn append_rows(
             is_expanded,
             show_selected_guide,
             kind: FileTreeNodeKind::Folder,
+            folder_role: folder_role(&child.path),
             ..Default::default()
         });
         if is_expanded {
@@ -1197,6 +1207,28 @@ mod tests {
             ["views", "settings", "index.slint", "page.slint", "index.slint", "index.slint"]
         );
         assert_eq!(labels(&expanded_rows(&tree, FileTreeFilter::Assets, &[])), ["theme"]);
+    }
+
+    #[test]
+    fn components_and_views_folders_carry_their_role() {
+        let tree = TempTree::new();
+        tree.file("Components/button.slint");
+        tree.file("views/home.slint");
+        tree.file("widgets/card.slint");
+
+        let roles: Vec<_> = expanded_rows(&tree, FileTreeFilter::SlintFiles, &[])
+            .iter()
+            .map(|row| (row.label.to_string(), row.folder_role))
+            .collect();
+
+        assert_eq!(
+            roles,
+            [
+                ("Components".to_string(), FileTreeFolderRole::Components),
+                ("views".to_string(), FileTreeFolderRole::Views),
+                ("widgets".to_string(), FileTreeFolderRole::Plain),
+            ]
+        );
     }
 
     #[test]

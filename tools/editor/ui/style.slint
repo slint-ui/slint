@@ -418,6 +418,8 @@ export struct TreeRowStyle {
     muted: color,
     accent: color,
     directory-icon: color,
+    components-directory-icon: color,
+    views-directory-icon: color,
     height: length,
     font-size: length,
     radius: length,
@@ -1013,6 +1015,8 @@ export global LightTheme {
         muted: LightTheme.colors.muted,
         accent: #0969da,
         directory-icon: #d29922,
+        components-directory-icon: #8250df,
+        views-directory-icon: #0f8a7e,
     };
 
     out property <color> guide: LightTheme.divider;
@@ -1256,6 +1260,8 @@ export global DarkTheme {
         muted: DarkTheme.colors.muted,
         accent: DarkTheme.colors.accent,
         directory-icon: DarkTheme.colors.accent,
+        components-directory-icon: #a371f7,
+        views-directory-icon: #3fb9a8,
     };
 
     out property <color> guide: DarkTheme.divider;
@@ -1800,6 +1806,8 @@ export global Style {
         muted: Theme.navigation.tree-row.muted,
         accent: Theme.navigation.tree-row.accent,
         directory-icon: Theme.navigation.tree-row.directory-icon,
+        components-directory-icon: Theme.navigation.tree-row.components-directory-icon,
+        views-directory-icon: Theme.navigation.tree-row.views-directory-icon,
     };
 
     out property <TreeStyle> tree: {
