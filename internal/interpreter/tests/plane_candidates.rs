@@ -143,7 +143,7 @@ fn content_that_draws_nothing_does_not_disqualify() {
 }
 
 #[test]
-fn layers_under_transforms_opacity_caching_or_blurs_are_not_candidates() {
+fn layers_under_transforms_opacity_or_blurs_are_not_candidates() {
     let instance = compile(
         r#"
         export component TestCase inherits Window {
@@ -161,14 +161,6 @@ fn layers_under_transforms_opacity_caching_or_blurs_are_not_candidates() {
                 width: 50px;
                 height: 50px;
                 opacity: 0.5;
-                Rectangle { animates-position: true; background: red; }
-            }
-            Rectangle {
-                x: 180px;
-                y: 0;
-                width: 50px;
-                height: 50px;
-                cache-rendering-hint: true;
                 Rectangle { animates-position: true; background: red; }
             }
             // The layer holds its own transform, so a plane can still show it.
@@ -292,6 +284,82 @@ fn a_layer_that_is_not_a_candidate_covers_the_ones_below() {
         "#,
     );
     assert_eq!(summary(&candidates(&instance)), [((300., 0., 50., 50.), vec![])]);
+}
+
+#[test]
+fn cached_layers_are_candidates_too() {
+    let instance = compile(
+        r#"
+        export component TestCase inherits Window {
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: 50px;
+                height: 50px;
+                cache-rendering-hint: true;
+                Rectangle { animates-position: true; background: red; }
+            }
+            Rectangle {
+                x: 60px;
+                y: 0;
+                width: 50px;
+                height: 50px;
+                cache-rendering-hint: true;
+                opacity: 0.5;
+                background: red;
+            }
+            Rectangle {
+                x: 120px;
+                y: 0;
+                width: 50px;
+                height: 50px;
+                transform-rotation: 10deg;
+                Rectangle { cache-rendering-hint: true; background: red; }
+            }
+            Rectangle { x: 180px; y: 0; width: 50px; height: 50px; animates-position: true; background: red; }
+        }
+        "#,
+    );
+    let candidates = candidates(&instance);
+    assert_eq!(
+        summary(&candidates),
+        [
+            ((0., 0., 50., 50.), vec![]),
+            ((60., 0., 50., 50.), vec![]),
+            ((180., 0., 50., 50.), vec![])
+        ]
+    );
+    let hints: Vec<_> = candidates
+        .iter()
+        .map(|candidate| (candidate.cache_rendering_hint, candidate.opacity))
+        .collect();
+    assert_eq!(hints, [(true, 1.), (true, 0.5), (false, 1.)]);
+}
+
+#[test]
+fn cached_layers_get_planes_while_they_move() {
+    let instance = compile(
+        r#"
+        export component TestCase inherits Window {
+            in property <length> panel-x;
+            Rectangle { x: root.panel-x; y: 0; width: 100px; height: 100px; cache-rendering-hint: true; background: red; }
+            Rectangle { x: 200px; y: 0; width: 100px; height: 100px; cache-rendering-hint: true; background: red; }
+        }
+        "#,
+    );
+    let candidates = || candidates(&instance);
+    assert_eq!(
+        summary(&candidates()),
+        [((0., 0., 100., 100.), vec![]), ((200., 0., 100., 100.), vec![])]
+    );
+
+    let mut chooser = PlaneChooser::default();
+    let mut frame = || chooser.choose(&candidates(), 4, |_| true);
+    assert_eq!(frame(), [] as [usize; 0]);
+    instance.set_property("panel-x", Value::Number(10.)).unwrap();
+    assert_eq!(frame(), [0]);
+    assert_eq!(frame(), [0]);
+    assert_eq!(frame(), [] as [usize; 0]);
 }
 
 #[test]

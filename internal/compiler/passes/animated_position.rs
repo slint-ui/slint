@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 //! Pass that sets `animates-position` on the elements whose `x` or `y` can animate,
-//! so that `lower_property_to_element` gives them a `Layer`, which display planes can show.
+//! and on those with `cache-rendering-hint`,
+//! so that `lower_property_to_element` gives them a `Layer`, which display planes can show while it moves.
 
 use crate::builtin_functions::BuiltinFunction;
 use crate::diagnostics::BuildDiagnostics;
 use crate::element_type::ElementType;
-use crate::expression_tree::{Callable, Expression, TwoWayBinding};
+use crate::expression_tree::{Callable, Expression, NamedReference, TwoWayBinding};
 use crate::object_tree::{self, Component, Document, Element, ElementRc};
 use smol_str::SmolStr;
 use std::cell::RefCell;
@@ -15,6 +16,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 pub const ANIMATES_POSITION: &str = "animates-position";
+const CACHE_RENDERING_HINT: &str = "cache-rendering-hint";
 
 /// The elements that instantiate each component of a document.
 #[derive(Default)]
@@ -60,6 +62,8 @@ fn root_of(elem: &ElementRc) -> Option<Rc<Component>> {
 
 /// Marks the elements of `component` whose position can animate.
 /// It leaves out those whose size can animate too, since their layer would render again in every frame.
+/// It also marks the elements with `cache-rendering-hint` whose position can't animate, while the hint holds.
+/// Native code can still move them, and a plane then saves rendering what they uncover.
 /// With `SLINT_DEBUG_ANIMATES_POSITION` set, it reports each element whose position can animate as a warning.
 pub fn mark_animated_positions(
     component: &Rc<Component>,
@@ -84,6 +88,19 @@ pub fn mark_animated_positions(
         let x = moves.property(elem, "x");
         let y = moves.property(elem, "y");
         if !x && !y {
+            if caches_rendering(elem) && elem.borrow().binding(ANIMATES_POSITION).is_none() {
+                if report {
+                    diag.push_warning(
+                        "'cache-rendering-hint' is set, so this element can go on a display plane while it moves".into(),
+                        &*elem.borrow(),
+                    );
+                }
+                let hint = NamedReference::new(elem, SmolStr::new_static(CACHE_RENDERING_HINT));
+                elem.borrow_mut().set_binding(
+                    SmolStr::new_static(ANIMATES_POSITION),
+                    Expression::PropertyReference(hint).into(),
+                );
+            }
             return;
         }
         let resizes = resizes.property(elem, "width") || resizes.property(elem, "height");
@@ -107,6 +124,17 @@ pub fn mark_animated_positions(
             );
         }
     });
+}
+
+/// Whether a binding, a two-way binding, or an assignment sets `cache-rendering-hint` on `elem`.
+fn caches_rendering(elem: &ElementRc) -> bool {
+    let elem = elem.borrow();
+    elem.binding(CACHE_RENDERING_HINT).is_some()
+        || elem
+            .property_analysis
+            .borrow()
+            .get(CACHE_RENDERING_HINT)
+            .is_some_and(|analysis| analysis.is_set || analysis.is_linked)
 }
 
 /// Which properties can take their value from an animation,
