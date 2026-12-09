@@ -7,6 +7,7 @@ use i_slint_core::api::PhysicalSize;
 use i_slint_core::graphics::euclid::Point2D;
 use i_slint_core::graphics::{Image, SharedImageBuffer};
 use i_slint_core::lengths::PhysicalPx;
+use image::imageops;
 
 use crate::display::RenderingRotation;
 
@@ -39,54 +40,56 @@ impl CursorImage {
         }
         let inner: &i_slint_core::ImageInner = image.into();
         let buffer = inner.render_to_buffer(Some((size.width, size.height).into()))?;
-        let window_pixels = premultiplied_argb(&buffer)?;
-        let buffer_size = (buffer.width(), buffer.height());
+        let window_image = premultiplied_rgba(&buffer)?;
+        let window_image = imageops::resize(
+            &window_image,
+            size.width,
+            size.height,
+            imageops::FilterType::Triangle,
+        );
+        let screen_image = match rotation {
+            RenderingRotation::NoRotation => window_image,
+            RenderingRotation::Rotate90 => imageops::rotate90(&window_image),
+            RenderingRotation::Rotate180 => imageops::rotate180(&window_image),
+            RenderingRotation::Rotate270 => imageops::rotate270(&window_image),
+        };
 
         let hotspot = Point2D::new(
             i_slint_core::cursor::scaled_hotspot(hotspot.0, source_size.width, size.width) as f32,
             i_slint_core::cursor::scaled_hotspot(hotspot.1, source_size.height, size.height) as f32,
         );
         let screen_size = rotation.screen_size_to_rotated_window_size(size);
-        let to_screen = rotation.window_to_screen(screen_size);
-        let to_window = to_screen.inverse()?;
-        let mut pixels = Vec::with_capacity((screen_size.width * screen_size.height) as usize);
-        for y in 0..screen_size.height {
-            for x in 0..screen_size.width {
-                let center = Point2D::new(x as f32 + 0.5, y as f32 + 0.5);
-                let window = to_window.transform_point(center);
-                // Scales a buffer of another size, such as a raster image, to the nearest pixel.
-                let source_x = (window.x * buffer_size.0 as f32 / size.width as f32) as u32;
-                let source_y = (window.y * buffer_size.1 as f32 / size.height as f32) as u32;
-                let index = source_y.min(buffer_size.1 - 1) * buffer_size.0
-                    + source_x.min(buffer_size.0 - 1);
-                pixels.push(window_pixels[index as usize]);
-            }
-        }
         Some(Self {
-            pixels,
+            pixels: screen_image
+                .pixels()
+                .map(|&image::Rgba([r, g, b, a])| u32::from_be_bytes([a, r, g, b]))
+                .collect(),
             size: (screen_size.width, screen_size.height),
-            hotspot: to_screen.transform_point(hotspot),
+            hotspot: rotation.window_to_screen(screen_size).transform_point(hotspot),
         })
     }
 }
 
-fn premultiplied_argb(buffer: &SharedImageBuffer) -> Option<Vec<u32>> {
-    let argb = |r: u8, g: u8, b: u8, a: u8| u32::from_be_bytes([a, r, g, b]);
+/// `buffer` with premultiplied alpha, which [`imageops::resize`] expects.
+fn premultiplied_rgba(buffer: &SharedImageBuffer) -> Option<image::RgbaImage> {
     let premultiply = |channel: u8, alpha: u8| ((channel as u32 * alpha as u32 + 127) / 255) as u8;
-    Some(match buffer {
+    let pixels: Vec<u8> = match buffer {
         SharedImageBuffer::RGB8(buffer) => {
-            buffer.as_slice().iter().map(|p| argb(p.r, p.g, p.b, 255)).collect()
+            buffer.as_slice().iter().flat_map(|p| [p.r, p.g, p.b, 255]).collect()
         }
         SharedImageBuffer::RGBA8(buffer) => buffer
             .as_slice()
             .iter()
-            .map(|p| argb(premultiply(p.r, p.a), premultiply(p.g, p.a), premultiply(p.b, p.a), p.a))
+            .flat_map(|p| {
+                [premultiply(p.r, p.a), premultiply(p.g, p.a), premultiply(p.b, p.a), p.a]
+            })
             .collect(),
         SharedImageBuffer::RGBA8Premultiplied(buffer) => {
-            buffer.as_slice().iter().map(|p| argb(p.r, p.g, p.b, p.a)).collect()
+            buffer.as_slice().iter().flat_map(|p| [p.r, p.g, p.b, p.a]).collect()
         }
         _ => return None,
-    })
+    };
+    image::RgbaImage::from_raw(buffer.width(), buffer.height(), pixels)
 }
 
 #[cfg(test)]
@@ -137,8 +140,23 @@ mod tests {
     fn scales_the_image_and_its_hotspot() {
         let cursor = CursorImage::new(&image(), (1, 2), 2., RenderingRotation::NoRotation).unwrap();
         assert_eq!(cursor.size, (4, 6));
-        assert_eq!(&reds(&cursor)[..8], [1, 1, 2, 2, 1, 1, 2, 2]);
         assert_eq!(cursor.hotspot, Point2D::new(2., 4.));
+    }
+
+    #[test]
+    fn scales_the_image_with_bilinear_filtering() {
+        // Transparent next to opaque red: the premultiplied blend has no dark fringe.
+        let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(2, 1);
+        buffer.make_mut_slice()[1] = Rgba8Pixel { r: 255, g: 0, b: 0, a: 255 };
+        let image = Image::from_rgba8(buffer);
+        let cursor = CursorImage::new(&image, (0, 0), 2., RenderingRotation::NoRotation).unwrap();
+        assert_eq!(cursor.size, (4, 2));
+        assert_eq!(&cursor.pixels[..4], [0, 0x4040_0000, 0xbfbf_0000, 0xffff_0000]);
+        assert_eq!(cursor.pixels[..4], cursor.pixels[4..]);
+
+        // Halving averages the two pixels.
+        let cursor = CursorImage::new(&image, (0, 0), 0.5, RenderingRotation::NoRotation).unwrap();
+        assert_eq!(cursor.pixels, [0x8080_0000]);
     }
 
     #[test]
