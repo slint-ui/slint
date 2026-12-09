@@ -2237,23 +2237,28 @@ fn config_changed(config: PreviewConfig) {
 /// Otherwise the file is indeed missing.
 ///
 /// In any way, register it as a dependency
-fn get_url_from_cache(url: &Url) -> std::io::Result<(SourceFileVersion, String)> {
-    PREVIEW_STATE.with_borrow_mut(|preview_state| {
-        preview_state.dependencies.insert(url.to_owned());
-
-        preview_state
+fn get_url_from_cache(url: &Url) -> std::io::Result<SourceCodeCacheEntry> {
+    PREVIEW_STATE.with_borrow_mut(|state| {
+        state.dependencies.insert(url.clone());
+        state
             .source_code
             .get(url)
-            .map(|r| (r.version, r.code.to_string()))
-            .ok_or(std::io::Error::new(std::io::ErrorKind::NotFound, "File not found"))
+            .cloned()
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "File not found"))
     })
 }
 
-fn get_path_from_cache(path: &SourcePath) -> std::io::Result<(SourceFileVersion, String)> {
-    let url = path.to_url().ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::NotFound, "Failed to convert path to URL")
-    })?;
-    get_url_from_cache(&url)
+fn load_compile_source(
+    path: &SourcePath,
+    inputs: Option<&RefCell<SourceCodeCache>>,
+) -> std::io::Result<(SourceFileVersion, String)> {
+    let url = path.to_url().ok_or_else(|| std::io::Error::other("Expected a source URL"))?;
+    let entry = get_url_from_cache(&url)?;
+    let result = (entry.version, entry.code.to_string());
+    if let Some(inputs) = inputs {
+        inputs.borrow_mut().insert(url, entry);
+    }
+    Ok(result)
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -2575,13 +2580,21 @@ async fn parse_source(
     (diagnostics, compiled, open_file_fallback, source_file_versions, no_component)
 }
 
-fn record_compilation(component: &PreviewComponent) {
+fn record_compilation(
+    component: &PreviewComponent,
+    compiled: Option<&Compiled>,
+    inputs: &SourceCodeCache,
+    source_file_versions: &i_slint_editor_preview::document_cache::SourceFileVersionMap,
+) {
     PREVIEW_STATE.with_borrow_mut(|state| {
         if undo_redo::image_open(state) {
             return;
         }
-        if let Some(source) = state.source_code.get(&component.url) {
+        if let Some(source) = inputs.get(&component.url) {
             state.history.record(&component.url, source.code.clone());
+            if let Some(compiled) = compiled {
+                state.history.save_snapshot(&component.url, compiled, inputs, source_file_versions);
+            }
         }
         undo_redo::update_controls(state);
     });
@@ -2608,7 +2621,8 @@ async fn reload_preview_impl(
     }
 
     let path = SourcePath::from_url(&component.url);
-    let (version, source) = match get_url_from_cache(&component.url) {
+    let inputs = Rc::new(RefCell::new(SourceCodeCache::new()));
+    let (version, source) = match load_compile_source(&path, Some(&inputs)) {
         Ok((version, source)) => (version, Some(source)),
         Err(err) => {
             tracing::debug!(
@@ -2626,6 +2640,7 @@ async fn reload_preview_impl(
         i_slint_editor_preview::ByteFormat::Utf16
     };
 
+    let compile_inputs = Rc::downgrade(&inputs);
     let (mut diagnostics, compiled, open_import_callback, source_file_versions, no_component) =
         parse_source(
             config,
@@ -2635,10 +2650,11 @@ async fn reload_preview_impl(
             style,
             component.component.clone(),
             move |path| {
+                let inputs = compile_inputs.upgrade();
                 Box::pin(async move {
                     // Always return Some to stop the compiler from trying to load itself...
                     // All loading is done by the LSP for us!
-                    let result = get_path_from_cache(&path);
+                    let result = load_compile_source(&path, inputs.as_deref());
                     tracing::debug!(%path, loaded = result.is_ok(), "Preview: loading import from cache");
                     Some(result)
                 })
@@ -2656,7 +2672,12 @@ async fn reload_preview_impl(
     {
         return Ok(());
     }
-    record_compilation(&component);
+    record_compilation(
+        &component,
+        compiled.as_ref(),
+        &inputs.borrow(),
+        &source_file_versions.borrow(),
+    );
     let success = compiled.is_some();
     let loaded_component_name = compiled.as_ref().map(|c| c.definition.name().to_string());
 
@@ -3382,7 +3403,7 @@ mod tests {
                     None,
                     String::new(),
                     None,
-                    |path| Box::pin(async move { Some(get_path_from_cache(&path)) }),
+                    |path| Box::pin(async move { Some(load_compile_source(&path, None)) }),
                 ));
             assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
             assert!(diagnostics[0].message().contains("File not found"), "{diagnostics:?}");
@@ -3458,7 +3479,7 @@ mod tests {
                 Some(code.into()),
                 String::new(),
                 None,
-                |path| Box::pin(async move { Some(get_path_from_cache(&path)) }),
+                |path| Box::pin(async move { Some(load_compile_source(&path, None)) }),
             ));
             let diagnostics = test::without_info(diagnostics);
             assert_eq!(!diagnostics.is_empty(), has_errors, "{diagnostics:?}");
@@ -3632,7 +3653,8 @@ mod tests {
                 requested.component.clone(),
                 |_| Box::pin(async { Some(Err(std::io::ErrorKind::NotFound.into())) }),
             ));
-        record_compilation(&requested);
+        let inputs = PREVIEW_STATE.with_borrow(|state| state.source_code.clone());
+        record_compilation(&requested, compiled.as_ref(), &inputs, &source_file_versions.borrow());
         let mut diagnostics = test::without_info(diagnostics);
         let loaded_component_name =
             compiled.as_ref().map(|compiled| compiled.definition.name().to_string());
