@@ -100,10 +100,8 @@ component RecentProjectRow inherits ButtonBase {
     in property <string> title;
     in property <string> path;
     in property <bool> selected: false;
-    callback opened;
 
     text: root.title;
-    clicked => { root.opened(); }
     accessible-role: AccessibleRole.list-item;
     accessible-description: root.path;
 
@@ -269,7 +267,7 @@ export component StartupWizard inherits Rectangle {
                 title: project.name;
                 path: project.root-path;
                 selected: index == 0;
-                opened => {
+                clicked => {
                     Project.open-recent-project(project);
                 }
             }
