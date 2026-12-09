@@ -11,7 +11,8 @@ use crate::item_tree::{
     ItemRc, ItemTreeRc, ItemTreeWeak, ItemVisitor, ItemVisitorVTable, ItemWeak, VisitChildrenResult,
 };
 use crate::items::{
-    BasicBorderRectangle, BorderRectangle, Clip, ItemRef, Layer, Opacity, Rectangle, Transform,
+    BackdropBlur, BasicBorderRectangle, BorderRectangle, Clip, ItemRef, Layer, Opacity, Rectangle,
+    Transform,
 };
 use crate::lengths::{ItemTransform, LogicalPoint, LogicalRect};
 use crate::window::{WindowAdapterRc, WindowInner};
@@ -43,6 +44,8 @@ pub struct PlaneCandidate {
     /// The bounding rectangle of what paints after the layer and outside it,
     /// candidates included, in window coordinates.
     pub painted_after: LogicalRect,
+    /// Whether something that paints after the layer and outside it blurs what's beneath it.
+    pub blurs_after: bool,
     /// The later candidates that overlap this one, by index, other than those inside a later one.
     /// This one can only be on a plane if they're on planes above it too.
     pub covered_by: Vec<usize>,
@@ -105,7 +108,7 @@ fn find_candidates(
         visit_children(&item_tree, -1, scope, &window_adapter, &mut scan);
     }
     for rect in window.image_overlay_rects() {
-        scan.paint(None, rect);
+        scan.paint(None, rect, false);
     }
     scan.into_candidates()
 }
@@ -124,20 +127,38 @@ pub struct PlaneChooser {
     animated: Vec<(ItemWeak, LogicalPoint, u32)>,
 }
 
+/// The candidates that display planes show in a frame, from [`PlaneChooser::choose`].
+#[derive(Debug, Default, PartialEq)]
+pub struct PlaneChoice {
+    /// The indices of the candidates, in ascending order.
+    pub layers: Vec<usize>,
+    /// The covered candidate among `layers`, if any.
+    /// The window renders what paints before it,
+    /// and a plane right above it shows what paints after it, see [`WindowSplit`].
+    ///
+    /// [`WindowSplit`]: crate::partial_renderer::WindowSplit
+    pub split: Option<usize>,
+}
+
 impl PlaneChooser {
-    /// Returns the indices of up to `count` of this frame's moving `candidates`
-    /// that aren't covered and for which `fits` holds,
-    /// in ascending order, outer ones before those they contain.
-    /// None of the returned candidates contains another,
-    /// or is covered by one that isn't returned.
+    /// Picks up to `count` planes' worth of this frame's moving `candidates` for which `fits` holds,
+    /// in paint order, which puts outer ones before those they contain.
+    /// None of the chosen candidates contains another,
+    /// or is covered by one that isn't chosen, unless [`PlaneChoice::split`] puts that one above.
+    ///
+    /// With `can_split`, the first covered candidate that moves can go on a plane,
+    /// taking a second one for what the window paints after it.
+    /// Other covered candidates don't.
     pub fn choose(
         &mut self,
         candidates: &[PlaneCandidate],
         count: usize,
+        can_split: bool,
         fits: impl Fn(&PlaneCandidate) -> bool,
-    ) -> Vec<usize> {
+    ) -> PlaneChoice {
         let previous = core::mem::take(&mut self.animated);
         let mut chosen = Vec::new();
+        let mut split = None;
         for (index, candidate) in candidates.iter().enumerate() {
             let layer = candidate.layer.downgrade();
             let still = match previous.iter().find(|(previous, ..)| *previous == layer) {
@@ -147,29 +168,47 @@ impl PlaneChooser {
             };
             let moving = still < MOVING_FRAMES;
             self.animated.push((layer, candidate.origin, still));
-            if moving && !candidate.covered && fits(candidate) {
+            if !moving || !fits(candidate) {
+                continue;
+            }
+            if !candidate.covered {
+                chosen.push(index);
+            } else if can_split && split.is_none() && !candidate.blurs_after {
+                split = Some(index);
                 chosen.push(index);
             }
         }
-        let mut taken: Vec<usize> = Vec::with_capacity(count);
-        for index in chosen {
-            if taken.len() == count {
-                break;
+        let take = |count: usize, split: Option<usize>| {
+            let mut taken: Vec<usize> = Vec::with_capacity(count);
+            for index in chosen
+                .iter()
+                .copied()
+                .filter(|index| Some(*index) == split || { !candidates[*index].covered })
+            {
+                if taken.len() == count {
+                    break;
+                }
+                let nested = |inner: usize, outer: usize| {
+                    core::iter::successors(candidates[inner].parent, |parent| {
+                        candidates[*parent].parent
+                    })
+                    .any(|parent| parent == outer)
+                };
+                if !taken.iter().any(|other| nested(index, *other) || nested(*other, index)) {
+                    taken.push(index);
+                }
             }
-            let nested = |inner: usize, outer: usize| {
-                core::iter::successors(candidates[inner].parent, |parent| {
-                    candidates[*parent].parent
-                })
-                .any(|parent| parent == outer)
-            };
-            if !taken.iter().any(|other| nested(index, *other) || nested(*other, index)) {
-                taken.push(index);
+            taken.sort_unstable();
+            remove_covered(candidates, &mut taken, split);
+            taken
+        };
+        if let Some(index) = split.filter(|_| count >= 2) {
+            let layers = take(count - 1, split);
+            if layers.contains(&index) {
+                return PlaneChoice { layers, split };
             }
         }
-        let mut chosen = taken;
-        chosen.sort_unstable();
-        remove_covered(candidates, &mut chosen);
-        chosen
+        PlaneChoice { layers: take(count, None), split: None }
     }
 
     /// Whether a candidate counted as moving in the latest [`Self::choose`] call.
@@ -192,13 +231,23 @@ impl PlaneChooser {
 ///
 /// `chosen` holds indices into `candidates` in ascending order,
 /// such as the candidates that the display can show.
-pub fn remove_covered(candidates: &[PlaneCandidate], chosen: &mut Vec<usize>) {
+/// With `split` among them, see [`PlaneChoice::split`],
+/// the unchosen candidates after it are on a plane above it,
+/// so they don't cover the ones up to it.
+pub fn remove_covered(
+    candidates: &[PlaneCandidate],
+    chosen: &mut Vec<usize>,
+    split: Option<usize>,
+) {
+    let split = split.filter(|split| chosen.binary_search(split).is_ok());
     // A removed candidate only uncovers the ones below it, so go top to bottom.
     for position in (0..chosen.len()).rev() {
-        let covered = candidates[chosen[position]]
+        let index = chosen[position];
+        let above_split = |above: usize| split.is_some_and(|split| index <= split && above > split);
+        let covered = candidates[index]
             .covered_by
             .iter()
-            .any(|above| chosen.binary_search(above).is_err());
+            .any(|above| !above_split(*above) && chosen.binary_search(above).is_err());
         if covered {
             chosen.remove(position);
         }
@@ -227,8 +276,9 @@ struct Hinted {
 #[derive(Default)]
 struct Scan {
     hinted: Vec<Hinted>,
-    /// What paints, in window coordinates, and the hinted layers as they qualify.
-    painted: Vec<LogicalRect>,
+    /// What paints, in window coordinates, and the hinted layers as they qualify,
+    /// each with whether it blurs what's beneath it.
+    painted: Vec<(LogicalRect, bool)>,
 }
 
 /// What applies to the children of an item.
@@ -282,7 +332,7 @@ fn visit(
         let bounding_rect = item_rc.bounding_rect(&geometry, window_adapter);
         let rect = scope.transform.outer_transformed_rect(&bounding_rect.cast()).cast();
         if let Some(rect) = rect.intersection(&scope.clip) {
-            scan.paint(scope.parent, rect);
+            scan.paint(scope.parent, rect, ItemRef::downcast_pin::<BackdropBlur>(item).is_some());
         }
     }
 
@@ -308,7 +358,7 @@ fn visit(
             && !layer.wraps_backdrop_blur();
         if qualifies {
             let origin = children_transform.transform_point(Default::default()).cast();
-            scan.painted.push(visible);
+            scan.painted.push((visible, layer.wraps_backdrop_blur()));
             scan.hinted.push(Hinted {
                 layer: item_rc.clone(),
                 rect,
@@ -325,7 +375,7 @@ fn visit(
         if layer.cache_rendering_hint() {
             if !qualifies {
                 // Its children render with the window.
-                scan.paint(scope.parent, visible);
+                scan.paint(scope.parent, visible, layer.wraps_backdrop_blur());
             }
             return;
         }
@@ -424,8 +474,8 @@ impl Scan {
     /// Something that isn't a candidate paints `rect`, in window coordinates,
     /// inside the hinted layer at index `parent`.
     /// That only covers the layers inside the same one, since a plane shows them all together.
-    fn paint(&mut self, parent: Option<usize>, rect: LogicalRect) {
-        self.painted.push(rect);
+    fn paint(&mut self, parent: Option<usize>, rect: LogicalRect, blurs: bool) {
+        self.painted.push((rect, blurs));
         let inside = parent.map_or(0, |parent| parent + 1);
         for layer in
             self.hinted[inside..].iter_mut().filter(|layer| layer.visible.intersects(&rect))
@@ -452,10 +502,10 @@ impl Scan {
         }
         // What paints from each index of `painted` on.
         let mut painted_from = self.painted;
-        let mut after = LogicalRect::default();
-        for rect in painted_from.iter_mut().rev() {
-            after = after.union(rect);
-            *rect = after;
+        let mut after = (LogicalRect::default(), false);
+        for painted in painted_from.iter_mut().rev() {
+            after = (after.0.union(&painted.0), after.1 || painted.1);
+            *painted = after;
         }
         hinted
             .iter()
@@ -476,7 +526,8 @@ impl Scan {
                 cache_rendering_hint: layer.cache_rendering_hint,
                 parent: layer.parent,
                 covered: layer.covered,
-                painted_after: painted_from.get(layer.end).copied().unwrap_or_default(),
+                painted_after: painted_from.get(layer.end).map_or_else(Default::default, |p| p.0),
+                blurs_after: painted_from.get(layer.end).is_some_and(|p| p.1),
             })
             .collect()
     }

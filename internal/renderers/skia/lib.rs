@@ -23,8 +23,8 @@ use i_slint_core::graphics::{BorderRadius, SharedPixelBuffer};
 use i_slint_core::item_rendering::{ItemCache, ItemRenderer};
 use i_slint_core::item_tree::{ItemRc, ItemTreeWeak, ItemWeak};
 use i_slint_core::lengths::{LogicalPoint, LogicalRect, PhysicalPx, ScaleFactor};
-use i_slint_core::partial_renderer::{DirtyRegion, PartialRenderingState};
-use i_slint_core::planes::PlaneCandidate;
+use i_slint_core::partial_renderer::{DirtyRegion, PartialRenderingState, SplitSide, WindowSplit};
+use i_slint_core::planes::{PlaneCandidate, PlaneChoice};
 use i_slint_core::platform::PlatformError;
 use i_slint_core::renderer::DrawOutcome;
 use i_slint_core::textlayout::sharedparley;
@@ -430,17 +430,27 @@ pub struct SkiaSharedContext(#[allow(dead_code)] Rc<SkiaSharedContextInner>);
 /// Use the SkiaRenderer when implementing a custom Slint platform where you deliver events to
 /// Slint and want the scene to be rendered using Skia as underlying graphics library.
 /// Shows layers on display planes for a frame that a GPU renders.
-///
-/// Given the frame's [`PlaneCandidate`]s, it picks the ones to show,
-/// renders those that need it into their planes' buffers with the [`LayerPainter`],
-/// and returns the picked ones' indices.
-/// The frame leaves them out.
-pub(crate) type PlaneAssigner<'a> = dyn FnMut(
-        &[PlaneCandidate],
-        &LayerPainter,
-        &mut skia_safe::gpu::DirectContext,
-    ) -> Result<Vec<usize>, PlatformError>
-    + 'a;
+pub(crate) trait PlaneAssigner {
+    /// Given the frame's [`PlaneCandidate`]s, picks the ones to show,
+    /// and renders those that need it into their planes' buffers with `painter`.
+    /// The frame leaves them out.
+    fn show(
+        &mut self,
+        candidates: &[PlaneCandidate],
+        painter: &LayerPainter,
+        gr_context: &mut skia_safe::gpu::DirectContext,
+    ) -> Result<PlaneChoice, PlatformError>;
+
+    /// After [`Self::show`] chose a [`PlaneChoice::split`],
+    /// renders what paints after it into the plane above it with `painter`, as needed.
+    /// `changed` is what changed in the window in this frame, in window coordinates.
+    fn paint_above(
+        &mut self,
+        changed: &DirtyRegion,
+        painter: &LayerPainter,
+        gr_context: &mut skia_safe::gpu::DirectContext,
+    ) -> Result<(), PlatformError>;
+}
 
 /// Readies the target that a frame renders into, before the frame draws anything.
 pub(crate) type ReadyTarget<'a> = dyn FnMut(&skia_safe::Canvas) -> Result<(), PlatformError> + 'a;
@@ -449,7 +459,7 @@ pub(crate) type ReadyTarget<'a> = dyn FnMut(&skia_safe::Canvas) -> Result<(), Pl
 #[derive(Default)]
 pub(crate) struct TargetFrame<'a, 'b> {
     /// Picks the layers that display planes show.
-    pub planes: Option<&'a mut PlaneAssigner<'b>>,
+    pub planes: Option<&'a mut (dyn PlaneAssigner + 'b)>,
     /// With one, the frame leaves the target alone when nothing in the window changed since the
     /// last frame drawn, and doesn't count for the age of buffers for partial rendering.
     /// Otherwise, it calls this one before it draws.
@@ -465,6 +475,12 @@ pub(crate) struct LayerPainter<'a> {
     partial_rendering_state: &'a PartialRenderingState,
     /// The layers that [`Self::changes`] walked, with what changed in them.
     walked: RefCell<Vec<(ItemRc, DirtyRegion)>>,
+    /// The window's item trees, with their origins.
+    components: &'a [(ItemTreeWeak, LogicalPoint)],
+    /// Draws what goes over all item trees.
+    post_render: &'a dyn Fn(&mut dyn ItemRenderer),
+    /// The layers on planes, once [`PlaneAssigner::show`] chose them.
+    shown: RefCell<Vec<ItemRc>>,
 }
 
 #[cfg_attr(not(feature = "wgpu-31"), allow(dead_code))]
@@ -546,6 +562,75 @@ impl LayerPainter<'_> {
         );
         canvas.restore();
     }
+
+    /// Renders what the window paints after `split` onto `canvas`, other than the layers on planes,
+    /// with `transform` mapping the window's pixels to the canvas's.
+    /// With `region`, in window coordinates, it repaints only that.
+    pub(crate) fn paint_above(
+        &self,
+        canvas: &skia_safe::Canvas,
+        split: &ItemRc,
+        transform: &PhysicalTransform,
+        region: Option<&DirtyRegion>,
+    ) {
+        let renderer = self.renderer;
+        let window_inner = WindowInner::from_pub(self.window);
+        let scale_factor = ScaleFactor::new(self.scale_factor());
+        canvas.save();
+        canvas.concat(&skia_safe::Matrix::new_all(
+            transform.m11,
+            transform.m21,
+            transform.m31,
+            transform.m12,
+            transform.m22,
+            transform.m32,
+            0.,
+            0.,
+            1.,
+        ));
+        let window_rect = LogicalRect::from_size(i_slint_core::lengths::logical_size_from_api(
+            self.window.size().to_logical(window_inner.scale_factor()),
+        ));
+        let dirty_region = match region {
+            Some(region) => {
+                let pixels = (region.bounding_rect() * scale_factor).round_out();
+                canvas.clip_rect(to_skia_rect(&pixels), None, false);
+                pixels / scale_factor
+            }
+            None => window_rect,
+        };
+        canvas.clear(skia_safe::Color::TRANSPARENT);
+        let item_renderer = itemrenderer::SkiaItemRenderer::new(
+            canvas,
+            self.window,
+            self.surface,
+            &renderer.image_cache,
+            &renderer.layer_cache,
+            &renderer.path_cache,
+            &renderer.text_layout_cache,
+            &renderer.box_shadow_cache,
+        );
+        let shown = self.shown.borrow();
+        let mut partial_renderer =
+            self.partial_rendering_state.create_partial_renderer(item_renderer);
+        partial_renderer.actual_renderer.layers_on_planes = &shown;
+        partial_renderer.rendered_elsewhere = &shown;
+        partial_renderer.dirty_region = dirty_region.into();
+        partial_renderer.split = Some(Box::new(WindowSplit::new(split, SplitSide::After)));
+        let window_adapter = window_inner.window_adapter();
+        for (component, origin) in self.components {
+            if let Some(component) = ItemTreeWeak::upgrade(component) {
+                i_slint_core::item_rendering::render_component_items(
+                    &component,
+                    &mut partial_renderer,
+                    *origin,
+                    &window_adapter,
+                );
+            }
+        }
+        (self.post_render)(&mut partial_renderer);
+        canvas.restore();
+    }
 }
 
 pub struct SkiaRenderer {
@@ -568,7 +653,9 @@ pub struct SkiaRenderer {
     /// A buffer of age n misses the first n - 1, so ages above 4 get a full repaint.
     dirty_region_history: RefCell<[DirtyRegion; 3]>,
     /// The layers that display planes showed in the last frame.
-    layers_on_planes: RefCell<Vec<ItemWeak>>,
+    /// The layers that display planes showed in the last frame,
+    /// and the one that split the window, see [`PlaneChoice::split`].
+    layers_on_planes: RefCell<(Vec<ItemWeak>, Option<ItemWeak>)>,
     shared_context: SkiaSharedContext,
 }
 
@@ -953,33 +1040,44 @@ impl SkiaRenderer {
         let window_adapter = window_inner.window_adapter();
 
         let TargetFrame { planes, mut ready_target } = target_frame;
-        let layers_on_planes: Vec<ItemRc> =
-            match (planes, gr_context.as_deref_mut(), self.partial_rendering_state()) {
-                (Some(planes), Some(gr_context), Some(partial_rendering_state)) => {
-                    let candidates =
-                        i_slint_core::planes::plane_candidates(window_inner, components);
-                    let painter = LayerPainter {
-                        renderer: self,
-                        window,
-                        surface,
-                        partial_rendering_state,
-                        walked: Default::default(),
-                    };
-                    let shown: Vec<_> = planes(&candidates, &painter, gr_context)?
-                        .into_iter()
-                        .map(|index| candidates[index].layer.clone())
-                        .collect();
-                    // The window renders what no plane shows, so it repaints what changed there.
-                    for (layer, changed) in painter.walked.take() {
-                        if !shown.contains(&layer) {
-                            partial_rendering_state.mark_dirty_region(changed);
-                        }
+        let mut planes = planes.filter(|_| gr_context.is_some());
+        let painter = match (&planes, self.partial_rendering_state()) {
+            (Some(_), Some(partial_rendering_state)) => Some(LayerPainter {
+                renderer: self,
+                window,
+                surface,
+                partial_rendering_state,
+                walked: Default::default(),
+                components,
+                post_render,
+                shown: Default::default(),
+            }),
+            _ => None,
+        };
+        let mut split = None;
+        let layers_on_planes: Vec<ItemRc> = match (&mut planes, &painter, gr_context.as_deref_mut())
+        {
+            (Some(planes), Some(painter), Some(gr_context)) => {
+                let candidates = i_slint_core::planes::plane_candidates(window_inner, components);
+                let choice = planes.show(&candidates, painter, gr_context)?;
+                let shown: Vec<_> =
+                    choice.layers.iter().map(|index| candidates[*index].layer.clone()).collect();
+                split = choice.split.map(|index| candidates[index].layer.clone());
+                // The window renders what no plane shows, so it repaints what changed there.
+                for (layer, changed) in painter.walked.take() {
+                    if !shown.contains(&layer) {
+                        painter.partial_rendering_state.mark_dirty_region(changed);
                     }
-                    shown
                 }
-                _ => Vec::new(),
-            };
-        let shown: Vec<_> = layers_on_planes.iter().map(ItemRc::downgrade).collect();
+                *painter.shown.borrow_mut() = shown.clone();
+                shown
+            }
+            _ => Vec::new(),
+        };
+        let shown = (
+            layers_on_planes.iter().map(ItemRc::downgrade).collect::<Vec<_>>(),
+            split.as_ref().map(ItemRc::downgrade),
+        );
         if *self.layers_on_planes.borrow() != shown {
             // What the window's buffers show beneath the layers changed.
             if let Some(partial_rendering_state) = self.partial_rendering_state() {
@@ -1022,6 +1120,9 @@ impl SkiaRenderer {
                 partial_renderer =
                     partial_rendering_state.create_partial_renderer(skia_item_renderer);
                 partial_renderer.rendered_elsewhere = &layers_on_planes;
+                partial_renderer.split = split
+                    .as_ref()
+                    .map(|split| Box::new(WindowSplit::new(split, SplitSide::Before)));
 
                 let mut dirty_region_history = self.dirty_region_history.borrow_mut();
 
@@ -1044,6 +1145,13 @@ impl SkiaRenderer {
                     logical_window_size,
                     buffer_dirty_region,
                 );
+
+                if split.is_some()
+                    && let (Some(planes), Some(painter), Some(gr_context)) =
+                        (&mut planes, &painter, gr_context.as_deref_mut())
+                {
+                    planes.paint_above(&dirty_region_for_this_frame, painter, gr_context)?;
+                }
 
                 let overlay_rect = self
                     .rendering_metrics_collector

@@ -20,7 +20,7 @@ use i_slint_core::lengths::{
     ItemTransform, LogicalBorderRadius, LogicalPoint, LogicalRect, LogicalSize, LogicalVector,
     ScaleFactor,
 };
-use i_slint_core::partial_renderer::PartialRenderingState;
+use i_slint_core::partial_renderer::{PartialRenderingState, SplitSide, WindowSplit};
 use i_slint_core::planes::{PlaneCandidate, PlaneChooser, plane_candidates, remove_covered};
 use i_slint_core::window::WindowInner;
 use slint_interpreter::{Compiler, ComponentHandle, ComponentInstance, Value};
@@ -391,7 +391,7 @@ fn cached_layers_get_planes_while_they_move() {
     );
 
     let mut chooser = PlaneChooser::default();
-    let mut frame = || chooser.choose(&candidates(), 4, |_| true);
+    let mut frame = || chooser.choose(&candidates(), 4, false, |_| true).layers;
     assert_eq!(frame(), [] as [usize; 0]);
     instance.set_property("panel-x", Value::Number(10.)).unwrap();
     assert_eq!(frame(), [0]);
@@ -426,7 +426,7 @@ fn layers_whose_position_animates_get_planes_while_they_move() {
     );
 
     let mut chooser = PlaneChooser::default();
-    let mut frame = || chooser.choose(&candidates(), 4, |_| true);
+    let mut frame = || chooser.choose(&candidates(), 4, false, |_| true).layers;
     assert_eq!(frame(), [] as [usize; 0]);
     instance.set_property("progress", Value::Number(1.)).unwrap();
     i_slint_backend_testing::mock_elapsed_time(500);
@@ -561,7 +561,7 @@ fn layers_inside_a_layer_whose_position_animates_get_planes_while_it_rests() {
     assert_eq!(parents, [None, None, Some(1), Some(1)]);
 
     let mut chooser = PlaneChooser::default();
-    let mut frame = || chooser.choose(&candidates(), 4, |_| true);
+    let mut frame = || chooser.choose(&candidates(), 4, false, |_| true).layers;
     assert_eq!(frame(), [] as [usize; 0]);
     // The first layer would need the page above it.
     instance.set_property("first-x", Value::Number(20.)).unwrap();
@@ -594,6 +594,7 @@ fn removing_a_candidate_removes_the_ones_it_covers() {
         clip: LogicalRect::new(LogicalPoint::default(), LogicalSize::new(1000., 1000.)),
         covered: false,
         painted_after: LogicalRect::default(),
+        blurs_after: false,
         covered_by,
     };
     // 0 is covered by 1, which is covered by 2. 3 overlaps none of them.
@@ -605,15 +606,15 @@ fn removing_a_candidate_removes_the_ones_it_covers() {
     ];
 
     let mut chosen = vec![0, 1, 2, 3];
-    remove_covered(&candidates, &mut chosen);
+    remove_covered(&candidates, &mut chosen, None);
     assert_eq!(chosen, [0, 1, 2, 3]);
 
     let mut chosen = vec![0, 1, 3];
-    remove_covered(&candidates, &mut chosen);
+    remove_covered(&candidates, &mut chosen, None);
     assert_eq!(chosen, [3]);
 
     let mut chosen = vec![0, 2];
-    remove_covered(&candidates, &mut chosen);
+    remove_covered(&candidates, &mut chosen, None);
     assert_eq!(chosen, [2]);
 }
 
@@ -624,6 +625,8 @@ struct ReadingRenderer<'a> {
     rendered_elsewhere: &'a [ItemRc],
     translation: LogicalVector,
     saved: Vec<LogicalVector>,
+    /// The backgrounds of the rectangles drawn, in order.
+    drawn: Vec<Color>,
 }
 
 impl ItemRenderer for ReadingRenderer<'_> {
@@ -634,7 +637,7 @@ impl ItemRenderer for ReadingRenderer<'_> {
         _: LogicalSize,
         _: &CachedRenderingData,
     ) {
-        rect.background();
+        self.drawn.push(rect.background().color());
     }
     fn draw_border_rectangle(
         &mut self,
@@ -643,7 +646,7 @@ impl ItemRenderer for ReadingRenderer<'_> {
         _: LogicalSize,
         _: &CachedRenderingData,
     ) {
-        rect.background();
+        self.drawn.push(rect.background().color());
     }
     fn draw_window_background(
         &mut self,
@@ -733,6 +736,7 @@ fn render_frame(
         rendered_elsewhere,
         translation: Default::default(),
         saved: Vec::new(),
+        drawn: Vec::new(),
     });
     renderer.rendered_elsewhere = rendered_elsewhere;
     let dirty_region = state.apply_dirty_region(
@@ -825,4 +829,156 @@ fn fading_layers_rendered_elsewhere_leave_the_window_clean() {
     // Back in the window, the layer repaints where it was and where it is.
     assert_eq!(render_frame(&instance, &state, &[]), (10., 10., 140., 50.));
     assert_eq!(render_frame(&instance, &state, &[]), clean);
+}
+
+#[test]
+fn a_covered_layer_goes_on_a_plane_with_what_paints_after_it_on_one_above() {
+    let instance = compile(
+        r#"
+        export component TestCase inherits Window {
+            in-out property <length> ball-x;
+            Rectangle {
+                x: root.ball-x;
+                y: 0;
+                width: 50px;
+                height: 50px;
+                background: red;
+                animate x { duration: 1s; }
+            }
+            Rectangle { x: 20px; y: 20px; width: 100px; height: 100px; background: blue; }
+            Rectangle {
+                x: 300px - root.ball-x / 2;
+                y: 0;
+                width: 50px;
+                height: 50px;
+                background: green;
+                animate x { duration: 1s; }
+            }
+        }
+        "#,
+    );
+    let candidates = || candidates(&instance);
+    assert_eq!(covered(&candidates()), [true, false]);
+    assert_eq!(rounded(candidates()[0].painted_after), (20., 0., 330., 120.));
+
+    let mut chooser = PlaneChooser::default();
+    let mut frame = |count, can_split| {
+        let choice = chooser.choose(&candidates(), count, can_split, |_| true);
+        (choice.layers, choice.split)
+    };
+    assert_eq!(frame(4, true), (vec![], None));
+    instance.set_property("ball-x", Value::Number(100.)).unwrap();
+    i_slint_backend_testing::mock_elapsed_time(100);
+    assert_eq!(frame(4, false), (vec![1], None));
+    i_slint_backend_testing::mock_elapsed_time(100);
+    assert_eq!(frame(4, true), (vec![0, 1], Some(0)));
+    // The plane above the ball takes the second plane.
+    i_slint_backend_testing::mock_elapsed_time(100);
+    assert_eq!(frame(2, true), (vec![0], Some(0)));
+    i_slint_backend_testing::mock_elapsed_time(100);
+    assert_eq!(frame(1, true), (vec![1], None));
+}
+
+#[test]
+fn removing_a_candidate_after_the_split_keeps_the_ones_up_to_it() {
+    let rect = |x: f32| LogicalRect::new(LogicalPoint::new(x, 0.), LogicalSize::new(100., 100.));
+    let instance = compile("export component TestCase inherits Window { }");
+    let layer = ItemRc::new_root(instance.item_tree());
+    let candidate = |x, covered_by: Vec<usize>| PlaneCandidate {
+        layer: layer.clone(),
+        rect: rect(x),
+        origin: LogicalPoint::new(x, 0.),
+        opacity: 1.,
+        cache_rendering_hint: false,
+        parent: None,
+        clip: LogicalRect::new(LogicalPoint::default(), LogicalSize::new(1000., 1000.)),
+        covered: false,
+        painted_after: LogicalRect::default(),
+        blurs_after: false,
+        covered_by,
+    };
+    // 0 and 1 are covered by 2, which is covered by 3.
+    let candidates = [
+        candidate(0., vec![1, 2]),
+        candidate(10., vec![2]),
+        candidate(20., vec![3]),
+        candidate(30., vec![]),
+    ];
+    // What paints after 1 goes on a plane above it, 2 and 3 included.
+    let mut chosen = vec![0, 1];
+    remove_covered(&candidates, &mut chosen, Some(1));
+    assert_eq!(chosen, [0, 1]);
+    // 2 is on a plane above the window's, under 3.
+    let mut chosen = vec![0, 1, 2];
+    remove_covered(&candidates, &mut chosen, Some(1));
+    assert_eq!(chosen, [0, 1]);
+    // 1 stays in the window, beneath 0.
+    let mut chosen = vec![0, 2, 3];
+    remove_covered(&candidates, &mut chosen, Some(2));
+    assert_eq!(chosen, [2, 3]);
+}
+
+/// The backgrounds that a frame draws on `side` of `split`, with nothing on planes.
+fn drawn_on_side(instance: &ComponentInstance, split: &ItemRc, side: SplitSide) -> Vec<Color> {
+    let window = WindowInner::from_pub(instance.window());
+    let item_tree = instance.item_tree();
+    let state = PartialRenderingState::default();
+    let mut renderer = state.create_partial_renderer(ReadingRenderer {
+        window,
+        rendered_elsewhere: &[],
+        translation: Default::default(),
+        saved: Vec::new(),
+        drawn: Vec::new(),
+    });
+    renderer.split = Some(Box::new(WindowSplit::new(split, side)));
+    state.apply_dirty_region(
+        &mut renderer,
+        &[(ItemTreeRc::downgrade(&item_tree), LogicalPoint::default())],
+        LogicalSize::new(400., 300.),
+        None,
+    );
+    render_component_items(
+        &item_tree,
+        &mut renderer,
+        LogicalPoint::default(),
+        &window.window_adapter(),
+    );
+    renderer.into_inner().drawn
+}
+
+#[test]
+fn a_split_window_draws_each_item_on_one_side() {
+    let instance = compile(
+        r#"
+        component Ball inherits Rectangle {
+            width: 50px;
+            height: 50px;
+            Rectangle { background: red; }
+        }
+        export component TestCase inherits Window {
+            in-out property <length> ball-x;
+            Rectangle { background: #100000; }
+            Rectangle {
+                background: #200000;
+                Rectangle { background: #300000; }
+                Ball { x: root.ball-x; y: 0; animate x { duration: 1s; } }
+                Rectangle { background: #400000; }
+                for i in 2: Rectangle { background: i == 0 ? #500000 : #600000; }
+            }
+            Rectangle { background: #700000; }
+        }
+        "#,
+    );
+    let ball = candidates(&instance)[0].layer.clone();
+    let colors = |colors: &[u32]| -> Vec<Color> {
+        colors.iter().map(|color| Color::from_argb_encoded(0xff000000 | color)).collect()
+    };
+    assert_eq!(
+        drawn_on_side(&instance, &ball, SplitSide::Before),
+        colors(&[0x100000, 0x200000, 0x300000])
+    );
+    assert_eq!(
+        drawn_on_side(&instance, &ball, SplitSide::After),
+        colors(&[0x400000, 0x500000, 0x600000, 0x700000])
+    );
 }

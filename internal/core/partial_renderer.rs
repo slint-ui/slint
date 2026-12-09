@@ -450,6 +450,96 @@ pub struct PartialRenderer<'a, T> {
     /// nor do those of an `Opacity` item around nothing but one of them.
     /// Force a screen refresh when this changes, since the window shows what's beneath them.
     pub rendered_elsewhere: &'a [ItemRc],
+    /// Draws only what paints before or after an item.
+    pub split: Option<Box<WindowSplit>>,
+}
+
+/// Which part of the window a [`PartialRenderer`] with a [`WindowSplit`] draws.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SplitSide {
+    /// What paints before the item.
+    Before,
+    /// What paints after the item and outside it.
+    After,
+}
+
+/// Splits the window's paint order at an item, such as a layer that a display plane shows,
+/// for a [`PartialRenderer`] to draw one side of it.
+///
+/// It follows the traversal through `save_state` and `restore_state`,
+/// so set it before rendering begins.
+pub struct WindowSplit {
+    side: SplitSide,
+    /// The item and its ancestors, from the root of its item tree.
+    path: alloc::vec::Vec<ItemRc>,
+    /// For each level of `path`, whether the traversal passed the child on the path.
+    passed: alloc::vec::Vec<bool>,
+    /// What the item being visited is, with the values for the ancestors in `saved`.
+    current: SplitClass,
+    saved: alloc::vec::Vec<SplitClass>,
+}
+
+#[derive(Clone, Copy)]
+enum SplitClass {
+    /// Above the item trees, or `path[n - 1]` for `Path(n)`.
+    Path(usize),
+    /// Neither the split item nor one of its ancestors, but inside one of them:
+    /// whether it draws, with its children.
+    Draws(bool),
+}
+
+impl WindowSplit {
+    /// Splits the window at `item`, which with its children draws on neither side.
+    pub fn new(item: &ItemRc, side: SplitSide) -> Self {
+        let mut path: alloc::vec::Vec<_> = core::iter::successors(Some(item.clone()), |item| {
+            item.parent_item(crate::item_tree::ParentItemTraversalMode::StopAtPopups)
+        })
+        .collect();
+        path.reverse();
+        let passed = alloc::vec![false; path.len()];
+        Self { side, path, passed, current: SplitClass::Path(0), saved: Default::default() }
+    }
+
+    /// Whether the item being visited draws itself.
+    fn draws(&self) -> bool {
+        match self.current {
+            // The window's own background comes before all items, and overlays after them.
+            SplitClass::Path(0) => self.passed[0] == (self.side == SplitSide::After),
+            SplitClass::Path(_) => self.side == SplitSide::Before,
+            SplitClass::Draws(draws) => draws,
+        }
+    }
+
+    /// Whether the item being visited and its children draw nothing.
+    fn skips_children(&self) -> bool {
+        matches!(self.current, SplitClass::Draws(false))
+    }
+
+    /// Starts visiting `item`, a child of the item visited so far.
+    fn visit(&mut self, item: &ItemRc) {
+        let SplitClass::Path(level) = self.current else { return };
+        self.current = if self.path[level] == *item {
+            self.passed[level] = true;
+            if level + 1 == self.path.len() {
+                SplitClass::Draws(false)
+            } else {
+                self.passed[level + 1] = false;
+                SplitClass::Path(level + 1)
+            }
+        } else {
+            SplitClass::Draws(self.passed[level] == (self.side == SplitSide::After))
+        };
+    }
+
+    fn save(&mut self) {
+        self.saved.push(self.current);
+    }
+
+    fn restore(&mut self) {
+        if let Some(saved) = self.saved.pop() {
+            self.current = saved;
+        }
+    }
 }
 
 impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
@@ -467,7 +557,13 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
             window_adapter,
             backdrop_blurs: Default::default(),
             rendered_elsewhere: &[],
+            split: None,
         }
+    }
+
+    /// Whether the item being rendered draws itself, as far as [`Self::split`] goes.
+    fn split_draws(&self) -> bool {
+        self.split.as_deref().is_none_or(WindowSplit::draws)
     }
 
     /// Visit the tree of item and compute what are the dirty regions
@@ -856,8 +952,21 @@ fn expand_to_backdrop_blurs(blurs: &[LogicalRect], mut region: DirtyRegion) -> D
 }
 
 macro_rules! forward_rendering_call {
-    (fn $fn:ident($Ty:ty) $(-> $Ret:ty)?) => {
-        fn $fn(&mut self, obj: Pin<&$Ty>, item_rc: &ItemRc, size: LogicalSize) $(-> $Ret)? {
+    (fn $fn:ident($Ty:ty)) => {
+        fn $fn(&mut self, obj: Pin<&$Ty>, item_rc: &ItemRc, size: LogicalSize) {
+            if !self.split_draws() {
+                return;
+            }
+            Self::do_rendering(&self.cache, &obj.cached_rendering_data, item_rc, || {
+                self.actual_renderer.$fn(obj, item_rc, size);
+            });
+        }
+    };
+    (fn $fn:ident($Ty:ty) -> RenderingResult) => {
+        fn $fn(&mut self, obj: Pin<&$Ty>, item_rc: &ItemRc, size: LogicalSize) -> RenderingResult {
+            if self.split.as_deref().is_some_and(WindowSplit::skips_children) {
+                return RenderingResult::ContinueRenderingWithoutChildren;
+            }
             let mut ret = None;
             Self::do_rendering(&self.cache, &obj.cached_rendering_data, item_rc, || {
                 ret = Some(self.actual_renderer.$fn(obj, item_rc, size));
@@ -870,6 +979,9 @@ macro_rules! forward_rendering_call {
 macro_rules! forward_rendering_call2 {
     (fn $fn:ident($Ty:ty) $(-> $Ret:ty)?) => {
         fn $fn(&mut self, obj: Pin<&$Ty>, item_rc: &ItemRc, size: LogicalSize, cache: &CachedRenderingData) $(-> $Ret)? {
+            if !self.split_draws() {
+                return Default::default();
+            }
             let mut ret = None;
             Self::do_rendering(&self.cache, &cache, item_rc, || {
                 ret = Some(self.actual_renderer.$fn(obj, item_rc, size, &cache));
@@ -885,6 +997,9 @@ impl<T: ItemRenderer + ItemRendererFeatures> ItemRenderer for PartialRenderer<'_
         item_rc: &ItemRc,
         window_adapter: &Rc<dyn WindowAdapter>,
     ) -> (bool, LogicalPoint, Option<LogicalSize>) {
+        if let Some(split) = &mut self.split {
+            split.visit(item_rc);
+        }
         let item = item_rc.borrow();
         let rendering_data = item.cached_rendering_data_offset();
 
@@ -905,6 +1020,11 @@ impl<T: ItemRenderer + ItemRendererFeatures> ItemRenderer for PartialRenderer<'_
         if let Some((false, Some(offset))) = cached {
             return (false, offset.to_point(), None);
         }
+        if !self.split_draws()
+            && let Some((_, Some(offset))) = cached
+        {
+            return (false, offset.to_point(), None);
+        }
 
         // Query untracked, as the bounding rect calculation already registers a dependency on the geometry.
         let item_geometry = crate::properties::evaluate_no_tracking(|| item_rc.geometry());
@@ -914,7 +1034,7 @@ impl<T: ItemRenderer + ItemRendererFeatures> ItemRenderer for PartialRenderer<'_
             self.item_is_drawn(&item_rc.bounding_rect(&item_geometry, window_adapter))
         });
 
-        (draw, item_geometry.origin, Some(item_geometry.size))
+        (draw && self.split_draws(), item_geometry.origin, Some(item_geometry.size))
     }
 
     forward_rendering_call2!(fn draw_rectangle(dyn RenderRectangle));
@@ -964,10 +1084,16 @@ impl<T: ItemRenderer + ItemRendererFeatures> ItemRenderer for PartialRenderer<'_
     }
 
     fn save_state(&mut self) {
+        if let Some(split) = &mut self.split {
+            split.save();
+        }
         self.actual_renderer.save_state()
     }
 
     fn restore_state(&mut self) {
+        if let Some(split) = &mut self.split {
+            split.restore();
+        }
         self.actual_renderer.restore_state()
     }
 
@@ -980,15 +1106,21 @@ impl<T: ItemRenderer + ItemRendererFeatures> ItemRenderer for PartialRenderer<'_
         item_rc: &ItemRc,
         update_fn: &dyn Fn(&mut dyn FnMut(u32, u32, &[u8])),
     ) {
-        self.actual_renderer.draw_cached_pixmap(item_rc, update_fn)
+        if self.split_draws() {
+            self.actual_renderer.draw_cached_pixmap(item_rc, update_fn)
+        }
     }
 
     fn draw_string(&mut self, string: &str, color: crate::Color) {
-        self.actual_renderer.draw_string(string, color)
+        if self.split_draws() {
+            self.actual_renderer.draw_string(string, color)
+        }
     }
 
     fn draw_image_direct(&mut self, image: crate::graphics::image::Image) {
-        self.actual_renderer.draw_image_direct(image)
+        if self.split_draws() {
+            self.actual_renderer.draw_image_direct(image)
+        }
     }
 
     fn window(&self) -> &crate::window::WindowInner {

@@ -11,7 +11,7 @@ use i_slint_core::graphics::euclid::Transform2D;
 use i_slint_core::lengths::PhysicalPx;
 #[cfg(feature = "wgpu-31")]
 use i_slint_core::partial_renderer::{ChildrenChanges, DirtyRegion};
-use i_slint_core::planes::PlaneCandidate;
+use i_slint_core::planes::{PlaneCandidate, PlaneChoice};
 use i_slint_core::platform::PlatformError;
 use i_slint_core::renderer::RendererSealed;
 use i_slint_core::window::WindowAdapter;
@@ -220,13 +220,54 @@ pub struct SkiaWGPU31RenderTarget {
 #[doc(hidden)]
 #[cfg(feature = "wgpu-31")]
 pub trait SkiaWGPU31Planes {
-    /// Picks the `candidates` to show on planes, and returns their indices in ascending order.
+    /// Picks the `candidates` to show on planes.
     /// Renders the layers whose planes need it with `painter`.
     fn show(
         &mut self,
         candidates: &[PlaneCandidate],
         painter: &mut SkiaWGPU31LayerPainter,
-    ) -> Result<Vec<usize>, PlatformError>;
+    ) -> Result<PlaneChoice, PlatformError>;
+
+    /// After [`Self::show`] chose a [`PlaneChoice::split`],
+    /// renders what the window paints after it into the plane above it with
+    /// [`SkiaWGPU31LayerPainter::paint_above`], as needed.
+    /// `changed` is what changed in the window in this frame, in window coordinates.
+    fn paint_above(
+        &mut self,
+        changed: &DirtyRegion,
+        painter: &mut SkiaWGPU31LayerPainter,
+    ) -> Result<(), PlatformError>;
+}
+
+/// [`SkiaWGPU31Planes`] for the renderer's frame.
+#[cfg(feature = "wgpu-31")]
+struct PlaneAssigner<'a> {
+    planes: &'a mut dyn SkiaWGPU31Planes,
+    surface: &'a crate::wgpu_31_surface::WGPUSurface,
+}
+
+#[cfg(feature = "wgpu-31")]
+impl crate::PlaneAssigner for PlaneAssigner<'_> {
+    fn show(
+        &mut self,
+        candidates: &[PlaneCandidate],
+        painter: &crate::LayerPainter,
+        gr_context: &mut skia_safe::gpu::DirectContext,
+    ) -> Result<PlaneChoice, PlatformError> {
+        let surface = self.surface;
+        self.planes.show(candidates, &mut SkiaWGPU31LayerPainter { painter, surface, gr_context })
+    }
+
+    fn paint_above(
+        &mut self,
+        changed: &DirtyRegion,
+        painter: &crate::LayerPainter,
+        gr_context: &mut skia_safe::gpu::DirectContext,
+    ) -> Result<(), PlatformError> {
+        let surface = self.surface;
+        self.planes
+            .paint_above(changed, &mut SkiaWGPU31LayerPainter { painter, surface, gr_context })
+    }
 }
 
 /// Renders layers for [`SkiaWGPU31Planes::show`].
@@ -279,6 +320,24 @@ impl SkiaWGPU31LayerPainter<'_> {
         self.surface.transition_to_color_target(&target.texture);
         let mut skia_surface = target.surface.clone();
         self.painter.paint(skia_surface.canvas(), candidate, transform, region);
+        self.surface.backend.release_surface(self.gr_context, &mut skia_surface)
+    }
+
+    /// Renders what the window paints after `split`'s layer into `target`,
+    /// other than the layers on planes,
+    /// with `transform` mapping the window's pixels to the target's.
+    /// With `region`, in window coordinates, it repaints only that.
+    /// Skia draws when the frame's rendering submits its work.
+    pub fn paint_above(
+        &mut self,
+        target: &SkiaWGPU31RenderTarget,
+        split: &PlaneCandidate,
+        transform: &Transform2D<f32, PhysicalPx, PhysicalPx>,
+        region: Option<&DirtyRegion>,
+    ) -> Result<(), PlatformError> {
+        self.surface.transition_to_color_target(&target.texture);
+        let mut skia_surface = target.surface.clone();
+        self.painter.paint_above(skia_surface.canvas(), &split.layer, transform, region);
         self.surface.backend.release_surface(self.gr_context, &mut skia_surface)
     }
 }
@@ -390,15 +449,7 @@ impl SkiaWGPU31RendererExt for SkiaWGPU31Renderer {
             ready(canvas);
         }
         canvas.save();
-        let mut assign_planes = planes.map(|planes| {
-            let surface = &*surface;
-            move |candidates: &[PlaneCandidate],
-                  painter: &crate::LayerPainter,
-                  gr_context: &mut skia_safe::gpu::DirectContext| {
-                planes
-                    .show(candidates, &mut SkiaWGPU31LayerPainter { painter, surface, gr_context })
-            }
-        });
+        let mut assign_planes = planes.map(|planes| PlaneAssigner { planes, surface: &surface });
         let rendered = self.renderer.render_to_canvas(
             canvas,
             rotation_angle_degrees,
@@ -409,7 +460,9 @@ impl SkiaWGPU31RendererExt for SkiaWGPU31Renderer {
             window,
             true,
             crate::TargetFrame {
-                planes: assign_planes.as_mut().map(|assign| assign as &mut crate::PlaneAssigner),
+                planes: assign_planes
+                    .as_mut()
+                    .map(|assign| assign as &mut dyn crate::PlaneAssigner),
                 ready_target: ready_when_drawn
                     .as_mut()
                     .map(|ready| ready as &mut crate::ReadyTarget),

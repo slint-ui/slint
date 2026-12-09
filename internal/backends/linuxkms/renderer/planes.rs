@@ -5,9 +5,9 @@
 //! for the renderers that present through [`GbmDmabufDisplay`].
 
 use i_slint_core::item_tree::ItemWeak;
-use i_slint_core::lengths::{LogicalVector, ScaleFactor};
+use i_slint_core::lengths::{LogicalRect, LogicalVector, ScaleFactor};
 use i_slint_core::partial_renderer::{ChildrenChanges, DirtyRegion};
-use i_slint_core::planes::{PlaneCandidate, PlaneChooser, remove_covered};
+use i_slint_core::planes::{PlaneCandidate, PlaneChoice, PlaneChooser, remove_covered};
 use i_slint_core::platform::PlatformError;
 #[cfg(feature = "renderer-femtovg-wgpu")]
 use i_slint_renderer_femtovg::{FemtoVGWGPULayerPainter, FemtoVGWGPUPlanes};
@@ -43,6 +43,18 @@ pub trait LayerPainter {
         transform: &PhysicalTransform,
         region: Option<&DirtyRegion>,
     ) -> Result<(), PlatformError>;
+
+    /// Whether the painter implements [`Self::paint_above`],
+    /// so that a frame can show a covered layer, see [`PlaneChoice::split`].
+    const PAINTS_ABOVE: bool;
+
+    fn paint_above(
+        &mut self,
+        target: &Self::Target,
+        split: &PlaneCandidate,
+        transform: &PhysicalTransform,
+        region: Option<&DirtyRegion>,
+    ) -> Result<(), PlatformError>;
 }
 
 #[cfg(skia_wgpu_31)]
@@ -70,6 +82,18 @@ impl LayerPainter for SkiaWGPU31LayerPainter<'_> {
     ) -> Result<(), PlatformError> {
         self.paint(target, candidate, transform, region)
     }
+
+    const PAINTS_ABOVE: bool = true;
+
+    fn paint_above(
+        &mut self,
+        target: &Self::Target,
+        split: &PlaneCandidate,
+        transform: &PhysicalTransform,
+        region: Option<&DirtyRegion>,
+    ) -> Result<(), PlatformError> {
+        self.paint_above(target, split, transform, region)
+    }
 }
 
 #[cfg(feature = "renderer-femtovg-wgpu")]
@@ -96,6 +120,18 @@ impl LayerPainter for FemtoVGWGPULayerPainter<'_> {
         region: Option<&DirtyRegion>,
     ) -> Result<(), PlatformError> {
         self.paint(target, candidate, transform, region);
+        Ok(())
+    }
+
+    const PAINTS_ABOVE: bool = false;
+
+    fn paint_above(
+        &mut self,
+        _: &Self::Target,
+        _: &PlaneCandidate,
+        _: &PhysicalTransform,
+        _: Option<&DirtyRegion>,
+    ) -> Result<(), PlatformError> {
         Ok(())
     }
 }
@@ -202,6 +238,23 @@ impl<T> LayerPlane<T> {
         Some(changes.region_to_repaint(Some(&missed)))
     }
 
+    /// What to repaint in `buffer` for it to hold the latest rendering with `changed` on top,
+    /// or `None` for everything, for a plane with what the window paints above a layer.
+    fn region_to_repaint_above(&self, buffer: usize, changed: &DirtyRegion) -> Option<DirtyRegion> {
+        let contents = self.contents[buffer]?;
+        let missed = self.history.get(..(self.renders - contents.render) as usize)?;
+        Some(missed.iter().fold(changed.clone(), |missed, region| missed.union(region)))
+    }
+
+    /// Records a rendering with `changed` into `buffer`.
+    fn rendered_into(&mut self, buffer: usize, changed: DirtyRegion, offset: LogicalVector) {
+        self.renders += 1;
+        self.history.rotate_right(1);
+        self.history[0] = changed;
+        self.contents[buffer] = Some(Contents { render: self.renders, offset });
+        self.rendered = Some(buffer);
+    }
+
     /// Forgets what the buffers hold, for when the layer's changes went elsewhere.
     fn invalidate(&mut self) {
         self.contents.fill(None);
@@ -234,6 +287,11 @@ struct Render {
 /// The overlay planes of the window's frames.
 pub struct Planes<T> {
     layers: Vec<LayerPlane<T>>,
+    /// The plane with what the window paints after a covered layer, see [`PlaneChoice::split`].
+    /// Its buffers cover the window, and it shows the part that something paints.
+    above: Option<LayerPlane<T>>,
+    /// The buffer of `above` that the frame being rendered painted.
+    painted_above: Option<usize>,
     /// Layer planes that frames still in flight may show.
     retired: Vec<LayerPlane<T>>,
     /// What the frame being rendered shows on overlay planes.
@@ -250,6 +308,8 @@ impl<T> Planes<T> {
     pub fn new() -> Self {
         Self {
             layers: Vec::new(),
+            above: None,
+            painted_above: None,
             retired: Vec::new(),
             overlays: Vec::new(),
             painted: Vec::new(),
@@ -270,14 +330,23 @@ impl<T> Planes<T> {
     ) -> FramePlanes<'a, T> {
         self.overlays.clear();
         self.painted.clear();
+        self.painted_above = None;
         self.drop_retired(frame);
         if let Some(log) = &mut self.log {
             log.begin_frame(frame);
         }
         let (width, height) = display.drm_output.size();
-        let window_to_screen =
-            rotation.window_to_screen(i_slint_core::api::PhysicalSize::new(width, height));
-        FramePlanes { planes: self, display, device, frame, now: Instant::now(), window_to_screen }
+        let screen_size = i_slint_core::api::PhysicalSize::new(width, height);
+        FramePlanes {
+            planes: self,
+            display,
+            device,
+            frame,
+            now: Instant::now(),
+            window_to_screen: rotation.window_to_screen(screen_size),
+            window_size: rotation.screen_size_to_rotated_window_size(screen_size),
+            above: None,
+        }
     }
 
     /// Drops the retired layer planes that no frame in flight shows, before frame number `frame`.
@@ -304,10 +373,15 @@ impl<T> Planes<T> {
             let texture = layer.buffers.textures().nth(index).unwrap();
             layer.barriers.release(index, texture, false)?;
         }
+        if let (Some(index), Some(above)) = (self.painted_above.take(), &self.above) {
+            let texture = above.buffers.textures().nth(index).unwrap();
+            above.barriers.release(index, texture, false)?;
+        }
         if let Some(log) = &mut self.log {
             let bytes = self
                 .layers
                 .iter()
+                .chain(&self.above)
                 .chain(&self.retired)
                 .map(|plane| {
                     u64::from(plane.size.0 * plane.size.1 * 4) * plane.shown_in.len() as u64
@@ -327,6 +401,10 @@ impl<T> Planes<T> {
             layer.invalidate();
             layer.barriers.wait_after_failure()?;
         }
+        if let (Some(_), Some(above)) = (self.painted_above.take(), &mut self.above) {
+            above.invalidate();
+            above.barriers.wait_after_failure()?;
+        }
         Ok(())
     }
 }
@@ -340,6 +418,18 @@ pub struct FramePlanes<'a, T> {
     /// When the frame renders.
     now: Instant,
     window_to_screen: PhysicalTransform,
+    window_size: i_slint_core::api::PhysicalSize,
+    /// What [`Self::paint_above`] paints, once [`Self::show`] chose to split the window.
+    above: Option<AboveFrame>,
+}
+
+/// The plane with what the window paints above a layer, in a frame.
+struct AboveFrame {
+    /// The covered candidate on the plane below.
+    split: PlaneCandidate,
+    /// The index of the plane among [`Planes::overlays`].
+    overlay: usize,
+    placement: Placement,
 }
 
 impl<T> FramePlanes<'_, T> {
@@ -395,21 +485,7 @@ impl<T> FramePlanes<'_, T> {
             }
             return Ok(index);
         }
-        let plane = LayerPlane {
-            layer,
-            size: (needed.0, needed.1.next_multiple_of(HEIGHT_ALIGNMENT)),
-            needed,
-            barriers: ScanoutBarriers::new(self.device, BUFFER_COUNT)?,
-            targets: Vec::new(),
-            buffers: ScanoutBuffers::empty(),
-            shown_in: Vec::new(),
-            contents: Vec::new(),
-            renders: 0,
-            history: Default::default(),
-            rendered: None,
-            last_shown: None,
-            last_shown_at: self.now,
-        };
+        let plane = self.new_plane(layer, needed)?;
         let layers = &mut self.planes.layers;
         Ok(match existing {
             Some(index) => {
@@ -424,13 +500,59 @@ impl<T> FramePlanes<'_, T> {
         })
     }
 
-    /// Picks the `candidates` to show on planes, and returns their indices in ascending order.
+    fn new_plane(
+        &self,
+        layer: ItemWeak,
+        needed: (u32, u32),
+    ) -> Result<LayerPlane<T>, PlatformError> {
+        Ok(LayerPlane {
+            layer,
+            size: (needed.0, needed.1.next_multiple_of(HEIGHT_ALIGNMENT)),
+            needed,
+            barriers: ScanoutBarriers::new(self.device, BUFFER_COUNT)?,
+            targets: Vec::new(),
+            buffers: ScanoutBuffers::empty(),
+            shown_in: Vec::new(),
+            contents: Vec::new(),
+            renders: 0,
+            history: Default::default(),
+            rendered: None,
+            last_shown: None,
+            last_shown_at: self.now,
+        })
+    }
+
+    /// The plane for what the window paints above a layer, with buffers of `needed` pixels,
+    /// and the buffer to show unless [`Self::paint_above`] renders into another one.
+    fn above_plane(
+        &mut self,
+        needed: (u32, u32),
+        painter: &mut impl LayerPainter<Target = T>,
+    ) -> Result<usize, PlatformError> {
+        if self.planes.above.as_ref().is_none_or(|plane| plane.needed != needed) {
+            let plane = self.new_plane(ItemWeak::default(), needed)?;
+            if let Some(old) = self.planes.above.replace(plane) {
+                self.planes.retired.push(old);
+            }
+        }
+        let plane = self.planes.above.as_mut().unwrap();
+        // The window rendered everything while no plane showed what's above the layer.
+        if plane.last_shown.is_none_or(|shown| shown + 1 != self.frame) {
+            plane.invalidate();
+        }
+        match plane.rendered {
+            Some(buffer) => Ok(buffer),
+            None => plane.free_buffer(self.frame, self.display, self.device, painter),
+        }
+    }
+
+    /// Picks the `candidates` to show on planes.
     /// Renders the layers whose planes need it with `painter`.
-    fn show(
+    fn show<P: LayerPainter<Target = T>>(
         &mut self,
         candidates: &[PlaneCandidate],
-        painter: &mut impl LayerPainter<Target = T>,
-    ) -> Result<Vec<usize>, PlatformError> {
+        painter: &mut P,
+    ) -> Result<PlaneChoice, PlatformError> {
         let display = self.display;
         let drm_output = &display.drm_output;
         let show_start = Instant::now();
@@ -441,8 +563,9 @@ impl<T> FramePlanes<'_, T> {
 
         let scale_factor = painter.scale_factor();
         let window_to_screen = self.window_to_screen;
-        let placement =
-            |candidate: &PlaneCandidate| Placement::new(candidate, scale_factor, &window_to_screen);
+        let placement = |candidate: &PlaneCandidate| {
+            Placement::new(candidate.rect, candidate.clip, scale_factor, &window_to_screen)
+        };
 
         // A faded candidate on a plane that can't fade fails the test commit below,
         // with the candidates after it.
@@ -455,9 +578,14 @@ impl<T> FramePlanes<'_, T> {
             u64::from(size.0) * u64::from(size.1)
                 <= 2 * u64::from(screen_width) * u64::from(screen_height)
         };
-        let chosen = self.planes.chooser.choose(candidates, overlay_planes.len(), |candidate| {
-            (fades || candidate.opacity >= 1.) && small_enough(placement(candidate).buffer_size)
-        });
+        let PlaneChoice { layers: chosen, mut split } = self.planes.chooser.choose(
+            candidates,
+            overlay_planes.len(),
+            P::PAINTS_ABOVE,
+            |candidate| {
+                (fades || candidate.opacity >= 1.) && small_enough(placement(candidate).buffer_size)
+            },
+        );
         let choose_time = choose_start.elapsed();
         // Layers that no longer exist need no plane,
         // and those that no frame showed for a while give up their buffers.
@@ -471,6 +599,12 @@ impl<T> FramePlanes<'_, T> {
             });
         self.planes.layers = layers;
         self.planes.retired.extend(gone);
+        if split.is_none()
+            && let Some(above) =
+                self.planes.above.take_if(|plane| now - plane.last_shown_at > KEEP_UNSHOWN)
+        {
+            self.planes.retired.push(above);
+        }
         self.planes.drop_retired(frame);
         let mut allocated = Vec::with_capacity(chosen.len());
         for candidate in chosen {
@@ -486,36 +620,96 @@ impl<T> FramePlanes<'_, T> {
                 }
             }
         }
-        let mut shown = retain_uncovered(candidates, allocated);
+        split = split.filter(|split| allocated.iter().any(|shown| shown.candidate == *split));
+        let mut shown = retain_uncovered(candidates, allocated, split);
+
+        // The window paints what's above the split layer into a plane right above it.
+        let window_rect = LogicalRect::from_size(i_slint_core::lengths::logical_size_from_api(
+            self.window_size.to_logical(scale_factor),
+        ));
+        let above_placement = |split: usize| {
+            Placement::new(
+                window_rect,
+                candidates[split].painted_after,
+                scale_factor,
+                &window_to_screen,
+            )
+        };
+        let mut above_buffer = None;
+        if let Some(index) = split {
+            match self.above_plane(above_placement(index).buffer_size, painter) {
+                Ok(buffer) => above_buffer = Some(buffer),
+                Err(e) => {
+                    if !std::mem::replace(&mut self.planes.allocation_failed, true) {
+                        eprintln!(
+                            "Error allocating buffers for a display plane, so layers render with the window instead: {e}"
+                        );
+                    }
+                    split = None;
+                    shown.retain(|shown| shown.candidate != index);
+                    shown = retain_uncovered(candidates, shown, None);
+                }
+            }
+        }
 
         let primary_framebuffer = display.back_framebuffer();
-        let overlays = |layers: &[LayerPlane<T>], shown: &[Shown]| {
-            shown
-                .iter()
+        let overlays = |planes: &Planes<T>, shown: &[Shown], split: Option<usize>| {
+            stack(shown, split)
+                .into_iter()
                 .zip(&overlay_planes)
-                .map(|(shown, overlay_plane)| {
-                    let candidate = &candidates[shown.candidate];
-                    let placement = placement(candidate);
-                    OverlayFrame {
-                        plane: overlay_plane.handle,
-                        framebuffer: layers[shown.layer_plane].buffers.framebuffer(shown.buffer),
-                        size: placement.size,
-                        position: placement.position,
-                        offset: placement.offset,
-                        alpha: (candidate.opacity.clamp(0., 1.) * f32::from(u16::MAX)).round()
-                            as u16,
+                .map(|(shown, overlay_plane)| match shown {
+                    Some(shown) => {
+                        let candidate = &candidates[shown.candidate];
+                        let placement = placement(candidate);
+                        OverlayFrame {
+                            plane: overlay_plane.handle,
+                            framebuffer: planes.layers[shown.layer_plane]
+                                .buffers
+                                .framebuffer(shown.buffer),
+                            size: placement.size,
+                            position: placement.position,
+                            offset: placement.offset,
+                            alpha: (candidate.opacity.clamp(0., 1.) * f32::from(u16::MAX)).round()
+                                as u16,
+                        }
+                    }
+                    None => {
+                        let placement = above_placement(split.unwrap());
+                        OverlayFrame {
+                            plane: overlay_plane.handle,
+                            framebuffer: planes
+                                .above
+                                .as_ref()
+                                .unwrap()
+                                .buffers
+                                .framebuffer(above_buffer.unwrap()),
+                            size: placement.size,
+                            position: placement.position,
+                            offset: placement.offset,
+                            alpha: u16::MAX,
+                        }
                     }
                 })
                 .collect::<Vec<_>>()
         };
         loop {
-            let frames = overlays(&self.planes.layers, &shown);
+            let frames = overlays(self.planes, &shown, split);
             let taken = drm_output.overlays_taken(primary_framebuffer, &frames);
-            if taken == shown.len() {
+            let stack = stack(&shown, split);
+            if taken == stack.len() {
                 break;
             }
-            shown.truncate(taken);
-            shown = retain_uncovered(candidates, shown);
+            let kept = &stack[..taken];
+            // Without the plane above it, the split layer is covered.
+            let covered = split.filter(|_| !kept.iter().any(Option::is_none));
+            if covered.is_some() {
+                split = None;
+            }
+            let kept: Vec<usize> = kept.iter().flatten().map(|shown| shown.candidate).collect();
+            shown.retain(|shown| {
+                kept.contains(&shown.candidate) && Some(shown.candidate) != covered
+            });
+            shown = retain_uncovered(candidates, shown, split);
         }
 
         let paint_start = Instant::now();
@@ -532,14 +726,17 @@ impl<T> FramePlanes<'_, T> {
             let candidate = &candidates[shown.candidate];
             let transform = placement(candidate).transform;
             painter.paint(target, candidate, &transform, render.region.as_ref())?;
-            plane.renders += 1;
-            plane.history.rotate_right(1);
-            plane.history[0] = render.changed.clone();
-            plane.contents[shown.buffer] =
-                Some(Contents { render: plane.renders, offset: render.offset });
-            plane.rendered = Some(shown.buffer);
+            plane.rendered_into(shown.buffer, render.changed.clone(), render.offset);
         }
-        self.planes.overlays = overlays(&self.planes.layers, &shown);
+        self.planes.overlays = overlays(self.planes, &shown, split);
+        self.above = split.map(|split| {
+            let overlay = shown.iter().position(|shown| shown.candidate == split).unwrap() + 1;
+            AboveFrame {
+                split: candidates[split].clone(),
+                overlay,
+                placement: above_placement(split),
+            }
+        });
         if let Some(log) = &mut self.planes.log {
             let shown: Vec<_> =
                 shown.iter().map(|shown| (shown.candidate, shown.render.is_some())).collect();
@@ -552,7 +749,43 @@ impl<T> FramePlanes<'_, T> {
                 paint_start.elapsed(),
             );
         }
-        Ok(shown.iter().map(|shown| shown.candidate).collect())
+        Ok(PlaneChoice { layers: shown.iter().map(|shown| shown.candidate).collect(), split })
+    }
+
+    /// Renders what the window paints after the split layer that [`Self::show`] chose,
+    /// given what changed in the window in this frame, in window coordinates.
+    fn paint_above(
+        &mut self,
+        changed: &DirtyRegion,
+        painter: &mut impl LayerPainter<Target = T>,
+    ) -> Result<(), PlatformError> {
+        let Some(above) = self.above.take() else { return Ok(()) };
+        let frame = self.frame;
+        let plane = self.planes.above.as_mut().unwrap();
+        let buffer = match plane.rendered.filter(|_| changed.iter().next().is_none()) {
+            Some(buffer) => buffer,
+            None => {
+                let buffer = plane.free_buffer(frame, self.display, self.device, painter)?;
+                let region = plane.region_to_repaint_above(buffer, changed);
+                let texture = plane.buffers.textures().nth(buffer).unwrap();
+                plane.barriers.acquire(buffer, texture, false)?;
+                self.planes.painted_above = Some(buffer);
+                let target = &plane.targets[buffer];
+                painter.paint_above(
+                    target,
+                    &above.split,
+                    &above.placement.transform,
+                    region.as_ref(),
+                )?;
+                plane.rendered_into(buffer, changed.clone(), LogicalVector::zero());
+                buffer
+            }
+        };
+        plane.shown_in[buffer] = Some(frame);
+        plane.last_shown = Some(frame);
+        plane.last_shown_at = self.now;
+        self.planes.overlays[above.overlay].framebuffer = plane.buffers.framebuffer(buffer);
+        Ok(())
     }
 }
 
@@ -562,8 +795,16 @@ impl SkiaWGPU31Planes for FramePlanes<'_, SkiaWGPU31RenderTarget> {
         &mut self,
         candidates: &[PlaneCandidate],
         painter: &mut SkiaWGPU31LayerPainter,
-    ) -> Result<Vec<usize>, PlatformError> {
+    ) -> Result<PlaneChoice, PlatformError> {
         FramePlanes::show(self, candidates, painter)
+    }
+
+    fn paint_above(
+        &mut self,
+        changed: &DirtyRegion,
+        painter: &mut SkiaWGPU31LayerPainter,
+    ) -> Result<(), PlatformError> {
+        FramePlanes::paint_above(self, changed, painter)
     }
 }
 
@@ -574,7 +815,7 @@ impl FemtoVGWGPUPlanes for FramePlanes<'_, wgpu::Texture> {
         candidates: &[PlaneCandidate],
         painter: &mut FemtoVGWGPULayerPainter,
     ) -> Result<Vec<usize>, PlatformError> {
-        FramePlanes::show(self, candidates, painter)
+        Ok(FramePlanes::show(self, candidates, painter)?.layers)
     }
 }
 
@@ -595,15 +836,17 @@ struct Placement {
 }
 
 impl Placement {
+    /// For showing `rect`, in window coordinates, where it's inside `clip`.
     fn new(
-        candidate: &PlaneCandidate,
+        rect: LogicalRect,
+        clip: LogicalRect,
         scale_factor: f32,
         window_to_screen: &PhysicalTransform,
     ) -> Self {
         let scale_factor = ScaleFactor::new(scale_factor);
-        let rect = window_to_screen.outer_transformed_rect(&(candidate.rect * scale_factor));
+        let rect = window_to_screen.outer_transformed_rect(&(rect * scale_factor));
         let pixels = rect.to_box2d().round_out();
-        let clip = window_to_screen.outer_transformed_rect(&(candidate.clip * scale_factor));
+        let clip = window_to_screen.outer_transformed_rect(&(clip * scale_factor));
         let shown = pixels.intersection(&clip.to_box2d().round()).unwrap_or_else(|| {
             let mut nothing = pixels;
             nothing.max = nothing.min;
@@ -623,9 +866,27 @@ impl Placement {
     }
 }
 
-/// Keeps the layers of `shown` whose candidates no candidate missing from it covers.
-fn retain_uncovered(candidates: &[PlaneCandidate], shown: Vec<Shown>) -> Vec<Shown> {
+/// What each overlay plane shows, from the bottom:
+/// a layer of `shown`, or `None` for what the window paints above the layer of `split`.
+fn stack(shown: &[Shown], split: Option<usize>) -> Vec<Option<&Shown>> {
+    let mut stack = Vec::with_capacity(shown.len() + 1);
+    for shown in shown {
+        stack.push(Some(shown));
+        if Some(shown.candidate) == split {
+            stack.push(None);
+        }
+    }
+    stack
+}
+
+/// Keeps the layers of `shown` whose candidates no candidate missing from it covers,
+/// see [`remove_covered`].
+fn retain_uncovered(
+    candidates: &[PlaneCandidate],
+    shown: Vec<Shown>,
+    split: Option<usize>,
+) -> Vec<Shown> {
     let mut indices: Vec<usize> = shown.iter().map(|shown| shown.candidate).collect();
-    remove_covered(candidates, &mut indices);
+    remove_covered(candidates, &mut indices, split);
     shown.into_iter().filter(|shown| indices.contains(&shown.candidate)).collect()
 }
