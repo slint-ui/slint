@@ -778,7 +778,9 @@ fn callback_input_method_key_event<'local>(
     action: jint,
     repeat_count: jint,
 ) -> Result<(), jni::errors::Error> {
+    i_slint_core::debug_log!("JNI inputMethodKeyEvent: key_code={key_code} action={action} (queued)");
     i_slint_core::api::invoke_from_event_loop(move || {
+        i_slint_core::debug_log!("event loop: inputMethodKeyEvent key_code={key_code} action={action}");
         if let Some(adaptor) = CURRENT_WINDOW.with_borrow(|x| x.upgrade()) {
             adaptor.dispatch_input_method_key(key_code as u32, action as u32, repeat_count > 0);
         }
@@ -799,6 +801,7 @@ fn callback_update_text<'local>(
     let java_str = text.to_string();
     let decoded: std::borrow::Cow<str> = (&java_str).into();
     let text = SharedString::from(decoded.as_ref());
+    i_slint_core::debug_log!("JNI updateText: text={text:?} preedit={preedit_start}..{preedit_end} (queued)");
     let remote_state = ImeEditState::new(
         text.to_string(),
         cursor_position,
@@ -811,6 +814,7 @@ fn callback_update_text<'local>(
     let anchor_position = utf16_offset_to_byte_offset_clamped(&text, anchor_position as usize);
 
     i_slint_core::api::invoke_from_event_loop(move || {
+        i_slint_core::debug_log!("event loop: updateText text={:?}", remote_state.text);
         if let Some(adaptor) = CURRENT_WINDOW.with_borrow(|x| x.upgrade()) {
             // Input methods also move the composing region when the user taps or selects, which
             // mustn't hide the handles.

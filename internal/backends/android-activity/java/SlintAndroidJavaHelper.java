@@ -396,6 +396,8 @@ class SlintInputView extends View {
 
         @Override
         public boolean beginBatchEdit() {
+            android.util.Log.d("weather", "IC beginBatchEdit: depth " + mBatchEditNestDepth + " -> "
+                    + (mBatchEditNestDepth + 1) + " text=\"" + mConnectionEditable + "\"");
             mConnectionEditable.beginBatchEdit();
             mBatchEditNestDepth += 1;
             return super.beginBatchEdit();
@@ -403,6 +405,8 @@ class SlintInputView extends View {
 
         @Override
         public boolean endBatchEdit() {
+            android.util.Log.d("weather", "IC endBatchEdit: depth " + mBatchEditNestDepth + " -> "
+                    + (mBatchEditNestDepth - 1) + " text=\"" + mConnectionEditable + "\"");
             boolean result = super.endBatchEdit();
             mBatchEditNestDepth -= 1;
             mConnectionEditable.endBatchEdit();
@@ -556,6 +560,8 @@ class SlintInputView extends View {
         if (mLastKnownSlintState != null && !mLastKnownSlintState.matches(editable)) {
             mLastKnownSlintState = new EditState(editable.toString(), editable.getSelectionStart(),
                     editable.getSelectionEnd(), editable.getComposingStart(), editable.getComposingEnd());
+            android.util.Log.d("weather", "Java -> updateText: text=\"" + mLastKnownSlintState.text + "\" composing="
+                    + mLastKnownSlintState.composingStart + ".." + mLastKnownSlintState.composingEnd);
             SlintAndroidJavaHelper.updateText(mLastKnownSlintState.text, mLastKnownSlintState.selectionEnd,
                     mLastKnownSlintState.selectionStart, mLastKnownSlintState.composingStart,
                     mLastKnownSlintState.composingEnd);
