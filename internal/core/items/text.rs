@@ -37,6 +37,7 @@ use core::pin::Pin;
 #[allow(unused)]
 use euclid::num::Ceil;
 use i_slint_core_macros::*;
+use std::println;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// The implementation of the `Text` element
@@ -1376,6 +1377,8 @@ impl Item for TextInput {
         }
         match event.event_type {
             KeyEventType::KeyPressed => {
+                crate::debug_log!("Key press: {:?}", event);
+
                 // invoke first key_pressed callback to give the developer/designer the possibility to implement a custom behavior
                 if Self::FIELD_OFFSETS
                     .key_pressed()
@@ -1430,6 +1433,7 @@ impl Item for TextInput {
                     && self.single_line()
                 {
                     Self::FIELD_OFFSETS.accepted().apply_pin(self).call(&());
+                    crate::debug_log!("Keycode: newline and single line. Accept");
                     return KeyEventResult::EventAccepted;
                 }
 
@@ -1549,6 +1553,7 @@ impl Item for TextInput {
                 }
             }
             KeyEventType::UpdateComposition | KeyEventType::CommitComposition => {
+                crate::debug_log!("Update composition: {:?}", event);
                 let Some(access) = self.user_edit_access() else {
                     self.preedit_text.set(Default::default());
                     return KeyEventResult::EventIgnored;
@@ -2235,6 +2240,8 @@ impl TextInput {
         }
 
         let removed_text: SharedString = text[anchor..cursor].into();
+        crate::debug_log!("Delete selection. Removed text: {}", removed_text);
+
         // save real anchor/cursor for undo/redo
         let (real_cursor, real_anchor) = {
             let text = self.text();
@@ -2374,8 +2381,10 @@ impl TextInput {
         let mut inserted_text: SharedString = text_to_insert.into();
         if text_to_insert.contains('\n') && self.single_line() {
             inserted_text = text_to_insert.replace('\n', " ").into();
+            crate::debug_log!("Insert text with new line replaced");
             text.insert_str(cursor_pos, &inserted_text);
         } else {
+            crate::debug_log!("Insert text");
             text.insert_str(cursor_pos, text_to_insert);
         }
 
