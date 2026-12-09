@@ -448,10 +448,16 @@ impl<T> FramePlanes<'_, T> {
         // with the candidates after it.
         let fades = overlay_planes.iter().any(|plane| plane.has_alpha);
         let choose_start = Instant::now();
-        let chosen = self
-            .planes
-            .chooser
-            .choose(candidates, overlay_planes.len(), |candidate| fades || candidate.opacity >= 1.);
+        // A layer much larger than the screen, such as a long list that a clip shows part of,
+        // would take a lot of memory for what shows of it.
+        let (screen_width, screen_height) = drm_output.size();
+        let small_enough = |size: (u32, u32)| {
+            u64::from(size.0) * u64::from(size.1)
+                <= 2 * u64::from(screen_width) * u64::from(screen_height)
+        };
+        let chosen = self.planes.chooser.choose(candidates, overlay_planes.len(), |candidate| {
+            (fades || candidate.opacity >= 1.) && small_enough(placement(candidate).buffer_size)
+        });
         let choose_time = choose_start.elapsed();
         // Layers that no longer exist need no plane,
         // and those that no frame showed for a while give up their buffers.
@@ -495,6 +501,7 @@ impl<T> FramePlanes<'_, T> {
                         framebuffer: layers[shown.layer_plane].buffers.framebuffer(shown.buffer),
                         size: placement.size,
                         position: placement.position,
+                        offset: placement.offset,
                         alpha: (candidate.opacity.clamp(0., 1.) * f32::from(u16::MAX)).round()
                             as u16,
                     }
@@ -572,11 +579,13 @@ impl FemtoVGWGPUPlanes for FramePlanes<'_, wgpu::Texture> {
 }
 
 /// Where a plane shows a candidate, in the screen's pixels.
-/// The plane covers the pixels that the candidate touches,
+/// The plane covers the pixels that the candidate touches within its clip,
 /// so that it shows them as the window would render them.
 struct Placement {
     position: (i32, i32),
     size: (u32, u32),
+    /// Where the part that the plane shows starts in the plane's buffers.
+    offset: (u32, u32),
     /// The smallest size of the plane's buffers.
     /// It fits the candidate wherever a pixel boundary cuts it,
     /// so that a layer that moves keeps its buffers.
@@ -591,13 +600,20 @@ impl Placement {
         scale_factor: f32,
         window_to_screen: &PhysicalTransform,
     ) -> Self {
-        let rect = window_to_screen
-            .outer_transformed_rect(&(candidate.rect * ScaleFactor::new(scale_factor)));
+        let scale_factor = ScaleFactor::new(scale_factor);
+        let rect = window_to_screen.outer_transformed_rect(&(candidate.rect * scale_factor));
         let pixels = rect.to_box2d().round_out();
+        let clip = window_to_screen.outer_transformed_rect(&(candidate.clip * scale_factor));
+        let shown = pixels.intersection(&clip.to_box2d().round()).unwrap_or_else(|| {
+            let mut nothing = pixels;
+            nothing.max = nothing.min;
+            nothing
+        });
         let fits = |length: f32| length.ceil() as u32 + 1;
         Self {
-            position: (pixels.min.x as i32, pixels.min.y as i32),
-            size: (pixels.width() as u32, pixels.height() as u32),
+            position: (shown.min.x as i32, shown.min.y as i32),
+            size: (shown.width() as u32, shown.height() as u32),
+            offset: ((shown.min.x - pixels.min.x) as u32, (shown.min.y - pixels.min.y) as u32),
             buffer_size: (
                 fits(rect.width()).next_multiple_of(WIDTH_ALIGNMENT),
                 fits(rect.height()),

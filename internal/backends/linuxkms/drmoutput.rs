@@ -171,13 +171,14 @@ pub struct OverlayPlaneInfo {
     pub zpos: Option<u64>,
 }
 
-/// A framebuffer to show on an overlay plane, at `position` on the CRTC.
-/// The part outside the CRTC is cropped off.
+/// The `size` part of a framebuffer at `offset` to show on an overlay plane, at `position` on the CRTC.
+/// What falls outside the CRTC is cropped off.
 #[derive(Clone, Copy, Debug)]
 pub struct OverlayFrame {
     pub plane: drm::control::plane::Handle,
     pub framebuffer: drm::control::framebuffer::Handle,
     pub size: (u32, u32),
+    pub offset: (u32, u32),
     pub position: (i32, i32),
     /// The opacity of the whole plane, up to `u16::MAX` for opaque, as the `alpha` property takes it.
     /// Only a plane with [`OverlayPlaneInfo::has_alpha`] takes less.
@@ -752,7 +753,9 @@ impl DrmOutput {
                 .iter()
                 .find(|plane| plane.handle() == overlay.plane)
                 .ok_or_else(|| std::io::Error::other("not an overlay plane of the CRTC"))?;
-            if let Some((source, destination)) = crop(overlay.position, overlay.size, size) {
+            if let Some((mut source, destination)) = crop(overlay.position, overlay.size, size) {
+                source.x += overlay.offset.0;
+                source.y += overlay.offset.1;
                 plane.properties.show(
                     &mut request,
                     self.crtc,

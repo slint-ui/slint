@@ -26,6 +26,9 @@ pub struct PlaneCandidate {
     pub layer: ItemRc,
     /// Where the children paint, in window coordinates.
     pub rect: LogicalRect,
+    /// What the ancestors' clips and the window let through, in window coordinates.
+    /// A plane shows the part of [`Self::rect`] inside it.
+    pub clip: LogicalRect,
     /// The origin of the children's coordinates, in window coordinates.
     pub origin: LogicalPoint,
     /// The `opacity` of the element with the hint, which the plane applies to the whole layer.
@@ -44,8 +47,8 @@ pub struct PlaneCandidate {
 ///
 /// `item_trees` holds the window's item trees with their origins, in paint order,
 /// as [`WindowInner::draw_contents`] passes them.
-/// A layer qualifies when only translations apply to it, no ancestor clips it,
-/// lowers its opacity, or caches it, and nothing paints over it afterwards,
+/// A layer qualifies when only translations apply to it, no ancestor lowers its opacity,
+/// caches it, or clips it with rounded corners, and nothing paints over it afterwards,
 /// other than later candidates.
 /// A layer without `cache-rendering-hint` can contain further candidates.
 /// An `opacity` on the element with the hint doesn't count, see [`PlaneCandidate::opacity`].
@@ -200,6 +203,9 @@ pub fn remove_covered(candidates: &[PlaneCandidate], chosen: &mut Vec<usize>) {
 struct Hinted {
     layer: ItemRc,
     rect: LogicalRect,
+    clip: LogicalRect,
+    /// The part of `rect` inside `clip`.
+    visible: LogicalRect,
     origin: LogicalPoint,
     opacity: f32,
     cache_rendering_hint: bool,
@@ -277,20 +283,20 @@ fn visit(
             crate::item_rendering::item_children_bounding_rect(item_rc, window_adapter);
         let rect: LogicalRect =
             children_transform.outer_transformed_rect(&children_rect.cast()).cast();
-        if !rect.intersects(&scope.clip) {
-            return;
-        }
-        let unclipped = scope.inner_clip.is_none_or(|clip| clip.contains_rect(&rect));
+        let Some(visible) = rect.intersection(&scope.clip) else { return };
+        let uncut = scope.inner_clip.is_none_or(|clip| clip.contains_rect(&visible));
         let qualifies = is_hinted(layer)
             && scope.translation_only
             && scope.plain
-            && unclipped
+            && uncut
             && !layer.wraps_backdrop_blur();
         if qualifies {
             let origin = children_transform.transform_point(Default::default()).cast();
             hinted.push(Hinted {
                 layer: item_rc.clone(),
                 rect,
+                clip: scope.clip,
+                visible,
                 origin,
                 opacity: scope.layer_opacity,
                 cache_rendering_hint: layer.cache_rendering_hint(),
@@ -299,9 +305,9 @@ fn visit(
             });
         }
         if layer.cache_rendering_hint() {
-            if !qualifies && let Some(rect) = rect.intersection(&scope.clip) {
+            if !qualifies {
                 // Its children render with the window.
-                paint(hinted, scope.parent, rect);
+                paint(hinted, scope.parent, visible);
             }
             return;
         }
@@ -355,7 +361,7 @@ fn visit(
 /// That only covers the layers inside the same one, since a plane shows them all together.
 fn paint(hinted: &mut [Hinted], parent: Option<usize>, rect: LogicalRect) {
     let inside = parent.map_or(0, |parent| parent + 1);
-    for layer in hinted[inside..].iter_mut().filter(|layer| layer.rect.intersects(&rect)) {
+    for layer in hinted[inside..].iter_mut().filter(|layer| layer.visible.intersects(&rect)) {
         layer.covered = true;
     }
 }
@@ -409,9 +415,11 @@ fn choose(mut hinted: Vec<Hinted>) -> Vec<PlaneCandidate> {
         if !hinted[above].covered {
             continue;
         }
-        let rect = hinted[above].rect;
+        let rect = hinted[above].visible;
         let inside = hinted[above].parent.map_or(0, |parent| parent + 1);
-        for below in hinted[inside..above].iter_mut().filter(|below| below.rect.intersects(&rect)) {
+        for below in
+            hinted[inside..above].iter_mut().filter(|below| below.visible.intersects(&rect))
+        {
             below.covered = true;
         }
     }
@@ -436,11 +444,12 @@ fn choose(mut hinted: Vec<Hinted>) -> Vec<PlaneCandidate> {
                 .filter(|above| {
                     let (above_layer, above_parent) = qualified[*above];
                     above_parent.is_none_or(|parent| parent < index)
-                        && above_layer.rect.intersects(&layer.rect)
+                        && above_layer.visible.intersects(&layer.visible)
                 })
                 .collect(),
             layer: layer.layer.clone(),
             rect: layer.rect,
+            clip: layer.clip,
             origin: layer.origin,
             opacity: layer.opacity,
             cache_rendering_hint: layer.cache_rendering_hint,

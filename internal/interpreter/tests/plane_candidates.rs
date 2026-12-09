@@ -223,7 +223,7 @@ fn the_opacity_of_the_hinted_element_goes_with_its_candidate() {
 }
 
 #[test]
-fn clipped_layers_are_not_candidates() {
+fn clipped_layers_are_candidates_unless_rounded_corners_cut_them() {
     let instance = compile(
         r#"
         export component TestCase inherits Window {
@@ -236,6 +236,8 @@ fn clipped_layers_are_not_candidates() {
                 Rectangle { x: 50px; y: 0; width: 100px; height: 50px; animates-position: true; background: red; }
                 Rectangle { x: 0; y: 60px; width: 50px; height: 30px; animates-position: true; background: red; }
             }
+            // Over the part of the first layer that the clip cuts off.
+            Rectangle { x: 120px; y: 0; width: 50px; height: 40px; background: blue; }
             Rectangle {
                 x: 200px;
                 y: 0;
@@ -254,13 +256,26 @@ fn clipped_layers_are_not_candidates() {
         }
         "#,
     );
+    let candidates = candidates(&instance);
     assert_eq!(
-        summary(&candidates(&instance)),
+        summary(&candidates),
         [
+            ((50., 0., 100., 50.), vec![]),
             ((0., 60., 50., 30.), vec![]),
             ((220., 20., 60., 60.), vec![]),
             ((350., 0., 100., 50.), vec![])
         ]
+    );
+    let clips: Vec<_> = candidates
+        .iter()
+        .map(|candidate| {
+            let clip = candidate.clip.round();
+            (clip.origin.x, clip.origin.y, clip.size.width, clip.size.height)
+        })
+        .collect();
+    assert_eq!(
+        clips,
+        [(0., 0., 100., 100.), (0., 0., 100., 100.), (200., 0., 100., 100.), (0., 0., 400., 300.)]
     );
 }
 
@@ -552,6 +567,7 @@ fn removing_a_candidate_removes_the_ones_it_covers() {
         opacity: 1.,
         cache_rendering_hint: false,
         parent: None,
+        clip: LogicalRect::new(LogicalPoint::default(), LogicalSize::new(1000., 1000.)),
         covered_by,
     };
     // 0 is covered by 1, which is covered by 2. 3 overlaps none of them.
