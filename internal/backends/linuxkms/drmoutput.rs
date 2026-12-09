@@ -523,8 +523,9 @@ impl DrmOutput {
                 && (shows_here || free_here)
                 && cursor_plane.is_none()
                 && info.formats().contains(&(drm::buffer::DrmFourcc::Argb8888 as u32))
+                && let Some(properties) = PlaneProperties::new(&self.drm_device, plane)
             {
-                cursor_plane = Some(PlaneProperties::new(&self.drm_device, plane)?);
+                cursor_plane = Some(properties);
             } else if shows_here {
                 other_planes.push(PlaneProperties::new(&self.drm_device, plane)?);
             }
