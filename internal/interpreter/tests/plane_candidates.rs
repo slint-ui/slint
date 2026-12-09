@@ -344,6 +344,7 @@ fn removing_a_candidate_removes_the_ones_it_covers() {
         rect: rect(x),
         origin: LogicalPoint::new(x, 0.),
         opacity: 1.,
+        cache_rendering_hint: false,
         covered_by,
     };
     // 0 is covered by 1, which is covered by 2. 3 overlaps none of them.

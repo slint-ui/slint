@@ -129,7 +129,7 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for SkiaDmabufRendererAd
                     shows_last_target.then_some(&mut acquire_when_drawn as &mut dyn FnMut() -> _),
                 )
             })
-            .and_then(|drawn| planes.release().map(|()| drawn))
+            .and_then(|drawn| planes.release(drawn).map(|()| drawn))
             .and_then(|drawn| {
                 if !drawn {
                     return Ok(None);

@@ -18,6 +18,7 @@ use wgpu_31 as wgpu;
 
 // A plane needs as many buffers as the window, for the same reasons.
 use super::dmabuf::BUFFER_COUNT;
+use super::planes_log::PlanesLog;
 use crate::display::gbmdmabufdisplay::{GbmDmabufDisplay, ScanoutBuffers, ScanoutFormat};
 use crate::display::scanout_barriers::ScanoutBarriers;
 use crate::display::{PhysicalTransform, RenderingRotation};
@@ -235,6 +236,7 @@ pub struct Planes<T> {
     /// Whether allocating a plane's buffers failed, which is reported once.
     allocation_failed: bool,
     chooser: PlaneChooser,
+    log: Option<PlanesLog>,
 }
 
 impl<T> Planes<T> {
@@ -246,6 +248,7 @@ impl<T> Planes<T> {
             painted: Vec::new(),
             allocation_failed: false,
             chooser: PlaneChooser::default(),
+            log: PlanesLog::from_env(),
         }
     }
 
@@ -261,6 +264,9 @@ impl<T> Planes<T> {
         self.overlays.clear();
         self.painted.clear();
         self.drop_retired(frame);
+        if let Some(log) = &mut self.log {
+            log.begin_frame(frame);
+        }
         let (width, height) = display.drm_output.size();
         let window_to_screen =
             rotation.window_to_screen(i_slint_core::api::PhysicalSize::new(width, height));
@@ -277,12 +283,24 @@ impl<T> Planes<T> {
     }
 
     /// Hands the buffers that the frame painted to the display.
-    /// Call it once the renderer submitted the frame's work.
-    pub fn release(&mut self) -> Result<(), PlatformError> {
+    /// Call it once the renderer submitted the frame's work,
+    /// with whether the frame drew the window.
+    pub fn release(&mut self, window_drawn: bool) -> Result<(), PlatformError> {
         for (layer, index) in self.painted.drain(..) {
             let layer = &self.layers[layer];
             let texture = layer.buffers.textures().nth(index).unwrap();
             layer.barriers.release(index, texture, false)?;
+        }
+        if let Some(log) = &mut self.log {
+            let bytes = self
+                .layers
+                .iter()
+                .chain(&self.retired)
+                .map(|plane| {
+                    u64::from(plane.size.0 * plane.size.1 * 4) * plane.shown_in.len() as u64
+                })
+                .sum();
+            log.end_frame(window_drawn, bytes);
         }
         Ok(())
     }
@@ -393,6 +411,7 @@ impl<T> FramePlanes<'_, T> {
     ) -> Result<Vec<usize>, PlatformError> {
         let display = self.display;
         let drm_output = &display.drm_output;
+        let show_start = Instant::now();
         let overlay_planes: Vec<_> =
             drm_output.overlay_planes().into_iter().filter(|plane| plane.takes_argb8888).collect();
         let frame = self.frame;
@@ -406,10 +425,12 @@ impl<T> FramePlanes<'_, T> {
         // A faded candidate on a plane that can't fade fails the test commit below,
         // with the candidates after it.
         let fades = overlay_planes.iter().any(|plane| plane.has_alpha);
+        let choose_start = Instant::now();
         let chosen = self
             .planes
             .chooser
             .choose(candidates, overlay_planes.len(), |candidate| fades || candidate.opacity >= 1.);
+        let choose_time = choose_start.elapsed();
         // Layers that no longer exist need no plane,
         // and those that no frame showed for a while give up their buffers.
         let chosen_layers: Vec<_> =
@@ -468,6 +489,7 @@ impl<T> FramePlanes<'_, T> {
             shown = retain_uncovered(candidates, shown);
         }
 
+        let paint_start = Instant::now();
         for shown in &shown {
             let plane = &mut self.planes.layers[shown.layer_plane];
             plane.shown_in[shown.buffer] = Some(frame);
@@ -489,6 +511,18 @@ impl<T> FramePlanes<'_, T> {
             plane.rendered = Some(shown.buffer);
         }
         self.planes.overlays = overlays(&self.planes.layers, &shown);
+        if let Some(log) = &mut self.planes.log {
+            let shown: Vec<_> =
+                shown.iter().map(|shown| (shown.candidate, shown.render.is_some())).collect();
+            log.candidates(
+                candidates,
+                &self.planes.chooser,
+                &shown,
+                choose_time,
+                show_start.elapsed(),
+                paint_start.elapsed(),
+            );
+        }
         Ok(shown.iter().map(|shown| shown.candidate).collect())
     }
 }

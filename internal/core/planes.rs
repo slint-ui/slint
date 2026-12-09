@@ -30,6 +30,8 @@ pub struct PlaneCandidate {
     pub origin: LogicalPoint,
     /// The `opacity` of the element with `animates-position`, which the plane applies to the whole layer.
     pub opacity: f32,
+    /// Whether the layer caches its rendering with `cache-rendering-hint`.
+    pub cache_rendering_hint: bool,
     /// The later candidates that overlap this one, by index.
     /// This one can only be on a plane if they're on planes above it too.
     pub covered_by: Vec<usize>,
@@ -46,6 +48,29 @@ pub struct PlaneCandidate {
 /// A layer whose element blurs its backdrop doesn't qualify,
 /// since the blur reads what the window renders beneath it.
 pub fn plane_candidates(
+    window: &WindowInner,
+    item_trees: &[(ItemTreeWeak, LogicalPoint)],
+) -> Vec<PlaneCandidate> {
+    #[cfg(feature = "std")]
+    let start = std::time::Instant::now();
+    let candidates = find_candidates(window, item_trees);
+    #[cfg(feature = "std")]
+    SCAN_TIME.set(start.elapsed());
+    candidates
+}
+
+#[cfg(feature = "std")]
+std::thread_local! {
+    static SCAN_TIME: core::cell::Cell<core::time::Duration> = Default::default();
+}
+
+/// How long the latest [`plane_candidates`] call on this thread took, for diagnostics.
+#[cfg(feature = "std")]
+pub fn last_scan_time() -> core::time::Duration {
+    SCAN_TIME.get()
+}
+
+fn find_candidates(
     window: &WindowInner,
     item_trees: &[(ItemTreeWeak, LogicalPoint)],
 ) -> Vec<PlaneCandidate> {
@@ -115,6 +140,14 @@ impl PlaneChooser {
         remove_covered(candidates, &mut chosen);
         chosen
     }
+
+    /// Whether `candidate`, from the latest [`Self::choose`] call, counted as moving there.
+    pub fn is_moving(&self, candidate: &PlaneCandidate) -> bool {
+        let layer = candidate.layer.downgrade();
+        self.animated
+            .iter()
+            .any(|(animated, _, still)| *animated == layer && *still < MOVING_FRAMES)
+    }
 }
 
 /// Removes the candidates from `chosen` that an unchosen candidate covers.
@@ -140,6 +173,7 @@ struct Hinted {
     rect: LogicalRect,
     origin: LogicalPoint,
     opacity: f32,
+    cache_rendering_hint: bool,
     /// Whether something that isn't a candidate paints over it.
     covered: bool,
 }
@@ -220,6 +254,7 @@ fn visit(
                     rect,
                     origin,
                     opacity: scope.layer_opacity,
+                    cache_rendering_hint: layer.cache_rendering_hint(),
                     covered: false,
                 });
             } else if let Some(rect) = rect.intersection(&scope.clip) {
@@ -338,6 +373,7 @@ fn choose(mut hinted: Vec<Hinted>) -> Vec<PlaneCandidate> {
             rect: layer.rect,
             origin: layer.origin,
             opacity: layer.opacity,
+            cache_rendering_hint: layer.cache_rendering_hint,
         })
         .collect()
 }

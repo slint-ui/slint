@@ -235,7 +235,7 @@ pub async fn run_passes(
             .experimental_features
             .contains(crate::ExperimentalFeature::DisplayPlanes)
         {
-            animated_position::mark_animated_positions(component);
+            animated_position::mark_animated_positions(component, diag);
         }
         lower_property_to_element::lower_property_to_element(
             component,
