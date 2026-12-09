@@ -442,7 +442,7 @@ impl DrmOutput {
             return false;
         };
         self.wait_for_page_flip();
-        if let Err(e) = self.commit(&atomic, framebuffer_handle, Some(sync_file)) {
+        if let Err(e) = self.commit(&atomic, framebuffer_handle, Some(sync_file), false) {
             let failures_in_a_row = failures_in_a_row + 1;
             if failures_in_a_row < FENCED_FLIP_ATTEMPTS {
                 self.fenced_flips.set(FencedFlips::Supported { failures_in_a_row });
@@ -551,15 +551,16 @@ impl DrmOutput {
     }
 
     /// Shows `framebuffer` with an atomic commit.
-    /// The first frame sets the mode and blocks.
+    /// The `first_frame` sets the mode and blocks.
     /// Later frames return right away, and the flip sends an event.
     fn commit(
         &self,
         atomic: &AtomicOutput,
         framebuffer: drm::control::framebuffer::Handle,
         in_fence: Option<&OwnedFd>,
+        first_frame: bool,
     ) -> std::io::Result<()> {
-        self.send(atomic, framebuffer, in_fence, false).or_else(|error| {
+        self.send(atomic, framebuffer, in_fence, first_frame, false).or_else(|error| {
             // The `TEST_ONLY` commit of a new cursor image only tried one position,
             // and drivers may reject others, such as partly off the CRTC.
             // They reject a plane with EINVAL or ERANGE.
@@ -571,7 +572,7 @@ impl DrmOutput {
                 return Err(error);
             }
             let buffer = self.cursor.borrow_mut().buffer.take();
-            match self.send(atomic, framebuffer, in_fence, false) {
+            match self.send(atomic, framebuffer, in_fence, first_frame, false) {
                 Ok(()) => {
                     eprintln!(
                         "The display rejected the mouse cursor on its cursor plane, so the window draws it: {error}"
@@ -594,17 +595,16 @@ impl DrmOutput {
         Ok(())
     }
 
-    /// Sends the atomic commit for a frame.
+    /// Sends the atomic commit for a frame, which sets the mode for the `first_frame`.
     fn send(
         &self,
         atomic: &AtomicOutput,
         framebuffer: drm::control::framebuffer::Handle,
         in_fence: Option<&OwnedFd>,
+        first_frame: bool,
         test_only: bool,
     ) -> std::io::Result<()> {
         use drm::control::AtomicCommitFlags;
-        let first_frame =
-            matches!(*self.page_flip_state.borrow(), PageFlipState::NoFrameBufferPosted);
         let (request, mode) = self.request(atomic, framebuffer, in_fence, first_frame)?;
         let mut flags = if first_frame {
             AtomicCommitFlags::ALLOW_MODESET
@@ -715,7 +715,7 @@ impl DrmOutput {
         };
         let takes = !shows
             || match (self.atomic_output(), self.last_frame.get()) {
-                (Some(atomic), Some(last)) => self.send(&atomic, last, None, true).is_ok(),
+                (Some(atomic), Some(last)) => self.send(&atomic, last, None, false, true).is_ok(),
                 (Some(_), None) => true,
                 (None, _) => false,
             };
@@ -819,7 +819,7 @@ impl DrmOutput {
         let first_frame =
             matches!(*self.page_flip_state.borrow(), PageFlipState::NoFrameBufferPosted);
         if let Some(atomic) = self.atomic_output() {
-            match self.commit(&atomic, framebuffer_handle, None) {
+            match self.commit(&atomic, framebuffer_handle, None, first_frame) {
                 Ok(()) => {
                     *self.page_flip_state.borrow_mut() = if first_frame {
                         PageFlipState::InitialBufferPosted
