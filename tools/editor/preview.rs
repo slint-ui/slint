@@ -1316,11 +1316,15 @@ fn can_drop_component(data: DataTransfer, x: f32, y: f32, on_drop_area: bool) ->
 
     let position = LogicalPoint::new(x, y);
 
+    let Some(component_instance) = component_instance() else {
+        return false;
+    };
+
     let Some(component) = palette_component(&type_name, &source_uri) else {
         return false;
     };
 
-    drop_location::can_drop_at(&document_cache, position, &component)
+    drop_location::can_drop_at(&document_cache, &component_instance, position, &component)
 }
 
 fn palette_component(type_name: &str, source_uri: &str) -> Option<ComponentInformation> {

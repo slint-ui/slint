@@ -583,12 +583,13 @@ def test_text_dropped_over_layout_is_added_to_root(
         begin_palette_drag(window, "Text", target)
         release_palette_drag(window, target)
         dropped = wait_for_source_change(source_file, baseline.encode())
-        before_root_end = baseline[:-2].encode()
-        assert dropped.startswith(before_root_end)
-        assert dropped.endswith(b"}\n")
-        added = dropped[len(before_root_end) : -2]
-        assert added.startswith(b'    Text {\n        text: "Text";\n')
-        assert added.count(b"{") == 1
+        added = """    Text {
+        text: "Text";
+        x: 140px;
+        y: 201px;
+    }
+"""
+        assert dropped == (baseline[:-2] + added + "}\n").encode()
         snapshot.wait_for_applied(dropped, source_file.name)
         inline_editor = inline_text_field(window)
         assert inline_editor.accessible_value == "Text"

@@ -690,14 +690,11 @@ fn find_filtered_location(
 /// Whether a drop of `component` at `position` would add it as the last child of the root element.
 pub fn can_drop_at(
     document_cache: &i_slint_editor_preview::DocumentCache,
+    component_instance: &ComponentInstance,
     position: LogicalPoint,
     component: &i_slint_editor_preview::component_catalog::ComponentInformation,
 ) -> bool {
-    let Some(component_instance) = preview::component_instance() else {
-        return false;
-    };
-
-    root_drop_location(&component_instance, position, &component.name)
+    root_drop_location(component_instance, position, &component.name)
         .is_some_and(|dm| check_can_drop(document_cache, component, &dm))
 }
 
@@ -1762,7 +1759,7 @@ mod tests {
     use std::collections::HashMap;
 
     use i_slint_core::lengths::{LogicalPoint, LogicalRect, LogicalSize};
-    use i_slint_editor_preview::{editing::text_edit, test, util};
+    use i_slint_editor_preview::{component_catalog, editing::text_edit, test, util};
 
     #[test]
     fn dropped_image_is_centered_on_the_pointer_at_its_natural_size() {
@@ -2426,6 +2423,70 @@ export component Main inherits Window {
         assert_eq!(
             super::with_element_position("for i in 2: Text { x: 1px; }", None).as_deref(),
             Some("for i in 2: Text { }")
+        );
+    }
+
+    #[track_caller]
+    fn assert_can_drop_at(source: &str, cases: &[((f32, f32), &str, bool)]) {
+        let component_instance = crate::preview::test::interpret_test("fluent", source);
+        let document_cache = crate::preview::document_cache().unwrap();
+        super::preview::PREVIEW_STATE.with_borrow_mut(|state| {
+            state.source_code.insert(
+                test::main_test_file_name().to_url().unwrap(),
+                super::preview::SourceCodeCacheEntry { version: None, code: source.into() },
+            );
+        });
+        let mut components = Vec::new();
+        component_catalog::builtin_components(&document_cache, &mut components);
+        component_catalog::all_exported_components(&document_cache, &mut |_| true, &mut components);
+
+        for &((x, y), component_name, expected) in cases {
+            let component = components.iter().find(|c| c.name == component_name).unwrap();
+            assert_eq!(
+                super::can_drop_at(
+                    &document_cache,
+                    &component_instance,
+                    LogicalPoint::new(x, y),
+                    component,
+                ),
+                expected,
+                "{component_name} at ({x}, {y})"
+            );
+        }
+    }
+
+    #[test]
+    fn test_can_drop_at_accepts_only_the_root() {
+        assert_can_drop_at(
+            r#"
+export component Test inherits Window {
+    width: 200px;
+    height: 100px;
+    Text { text: "Hello"; }
+}
+"#,
+            &[
+                ((5.0, 5.0), "Rectangle", true),
+                ((150.0, 80.0), "Text", true),
+                ((250.0, 50.0), "Rectangle", false),
+                ((50.0, 150.0), "Rectangle", false),
+                ((50.0, 50.0), "Test", false),
+            ],
+        );
+    }
+
+    #[test]
+    fn test_can_drop_at_refuses_root_without_children() {
+        assert_can_drop_at(
+            r#"
+component Leaf {
+    width: 200px;
+    height: 100px;
+}
+
+export component Test inherits Leaf {}
+"#,
+            &[((50.0, 50.0), "Rectangle", false)],
         );
     }
 
