@@ -342,6 +342,18 @@ pub(super) fn normalize_corner_radii(
             .map(|definition| definition.code_block_or_expression.to_string().trim().to_string())
             .unwrap_or_default()
     };
+    let is_px_literal = |expression: &str| {
+        expression.strip_suffix("px").is_some_and(|number| number.trim().parse::<f32>().is_ok())
+    };
+    let keeps_an_expression = std::iter::once("border-radius").chain(CORNERS).any(|name| {
+        let expression = binding(name);
+        !expression.is_empty()
+            && !is_px_literal(&expression)
+            && !changes.iter().any(|change| change.name == name)
+    });
+    if keeps_an_expression {
+        return changes;
+    }
     changes
         .into_iter()
         .filter(|change| !is_radius(&change.name))
