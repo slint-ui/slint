@@ -10,6 +10,7 @@ use i_slint_compiler::parser::{
     SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize, syntax_nodes,
 };
 use i_slint_compiler::source_path::SourcePath;
+use i_slint_core::InternalToken;
 use i_slint_core::lengths::{LogicalPoint, LogicalRect, LogicalSize};
 use slint_interpreter::ComponentInstance;
 
@@ -31,7 +32,6 @@ pub fn placeholder() -> String {
 pub struct DropInformation {
     pub target_element_node: i_slint_editor_preview::ElementRcNode,
     pub insert_info: InsertInformation,
-    pub drop_mark: Option<DropMark>,
     /// Child to insert *before* (or usize::MAX)
     pub child_index: usize,
 }
@@ -105,7 +105,6 @@ struct Zone {
 struct DropZoneIterator<'a> {
     input: Box<dyn Iterator<Item = (usize, (bool, (f32, f32)))> + 'a>,
     last_mid: f32,
-    last_end: f32,
     start: f32,
     end: f32,
     state: DropZoneIteratorState,
@@ -122,7 +121,6 @@ impl<'a> DropZoneIterator<'a> {
         Self {
             input: Box::new(input.enumerate()),
             last_mid: start,
-            last_end: start,
             start,
             end,
             state: DropZoneIteratorState::NotStarted,
@@ -131,17 +129,14 @@ impl<'a> DropZoneIterator<'a> {
 }
 
 impl Iterator for DropZoneIterator<'_> {
-    type Item = (usize, Zone, Zone);
+    type Item = (usize, Zone);
 
     fn next(&mut self) -> Option<Self::Item> {
         if let Some((current_index, (is_selected, (cur_start, cur_end)))) = self.input.next() {
             let cur_mid = cur_start + (cur_end - cur_start) / 2.0;
 
             let last_mid = self.last_mid;
-            let last_end = self.last_end;
-
             self.last_mid = cur_mid;
-            self.last_end = cur_end;
 
             if is_selected {
                 if let Some((_, (next_is_selected, (next_start, next_end)))) = self.input.next() {
@@ -151,41 +146,23 @@ impl Iterator for DropZoneIterator<'_> {
                     let next_mid = next_start + (next_end - next_start) / 2.0;
 
                     self.last_mid = next_mid;
-                    self.last_end = next_end;
 
-                    return Some((
-                        current_index,
-                        Zone { start: last_mid, end: next_mid },
-                        Zone { start: cur_start, end: cur_end },
-                    ));
+                    return Some((current_index, Zone { start: last_mid, end: next_mid }));
                 } else {
                     self.state = DropZoneIteratorState::AtEnd;
 
-                    return Some((
-                        current_index,
-                        Zone { start: last_mid, end: self.end },
-                        Zone { start: cur_start, end: cur_end },
-                    ));
+                    return Some((current_index, Zone { start: last_mid, end: self.end }));
                 }
             }
 
             match self.state {
                 DropZoneIteratorState::NotStarted => {
                     self.state = DropZoneIteratorState::InProgress;
-                    Some((
-                        current_index,
-                        Zone { start: self.start, end: cur_mid },
-                        Zone { start: self.start, end: self.start + 1.0 },
-                    ))
+                    Some((current_index, Zone { start: self.start, end: cur_mid }))
                 }
                 DropZoneIteratorState::InProgress => {
                     self.state = DropZoneIteratorState::InProgress;
-                    let drop_loc = last_end + (cur_start - last_end) / 2.0;
-                    Some((
-                        current_index,
-                        Zone { start: last_mid, end: cur_mid },
-                        Zone { start: drop_loc, end: drop_loc + 1.0 },
-                    ))
+                    Some((current_index, Zone { start: last_mid, end: cur_mid }))
                 }
                 DropZoneIteratorState::AtEnd => None,
             }
@@ -193,22 +170,11 @@ impl Iterator for DropZoneIterator<'_> {
             match self.state {
                 DropZoneIteratorState::NotStarted => {
                     self.state = DropZoneIteratorState::AtEnd;
-                    Some((
-                        usize::MAX,
-                        Zone { start: self.start, end: self.end },
-                        Zone {
-                            start: self.start + (self.end - self.start) / 2.0,
-                            end: self.start + 1.0 + (self.end - self.start) / 2.0,
-                        },
-                    ))
+                    Some((usize::MAX, Zone { start: self.start, end: self.end }))
                 }
                 DropZoneIteratorState::InProgress => {
                     self.state = DropZoneIteratorState::AtEnd;
-                    Some((
-                        usize::MAX,
-                        Zone { start: self.last_mid, end: self.end },
-                        Zone { start: self.end - 1.0, end: self.end },
-                    ))
+                    Some((usize::MAX, Zone { start: self.last_mid, end: self.end }))
                 }
                 DropZoneIteratorState::AtEnd => None,
             }
@@ -216,17 +182,16 @@ impl Iterator for DropZoneIterator<'_> {
     }
 }
 
-// calculate where to draw the `DropMark`
 fn calculate_drop_information_for_layout(
     geometry: &LogicalRect,
     position: LogicalPoint,
     layout_kind: &crate::preview::ui::LayoutKind,
     children_geometries: &[(bool, LogicalRect)],
-) -> (Option<DropMark>, usize) {
+) -> usize {
     match layout_kind {
         ui::LayoutKind::None => unreachable!("We are in a layout"),
         ui::LayoutKind::Horizontal => {
-            for (index, hit_zone, drop_zone) in DropZoneIterator::new(
+            for (index, hit_zone) in DropZoneIterator::new(
                 geometry.origin.x,
                 geometry.origin.x + geometry.size.width,
                 children_geometries
@@ -238,22 +203,13 @@ fn calculate_drop_information_for_layout(
                     LogicalSize::new(hit_zone.end - hit_zone.start, geometry.size.height),
                 );
                 if hit_rect.contains(position) {
-                    return (
-                        Some(DropMark {
-                            start: LogicalPoint::new(drop_zone.start, geometry.origin.y),
-                            end: LogicalPoint::new(
-                                drop_zone.end,
-                                geometry.origin.y + geometry.size.height,
-                            ),
-                        }),
-                        index,
-                    );
+                    return index;
                 }
             }
             unreachable!("We missed the target layout")
         }
         ui::LayoutKind::Vertical => {
-            for (index, hit_zone, drop_zone) in DropZoneIterator::new(
+            for (index, hit_zone) in DropZoneIterator::new(
                 geometry.origin.y,
                 geometry.origin.y + geometry.size.height,
                 children_geometries
@@ -265,23 +221,14 @@ fn calculate_drop_information_for_layout(
                     LogicalSize::new(geometry.size.width, hit_zone.end - hit_zone.start),
                 );
                 if hit_rect.contains(position) {
-                    return (
-                        Some(DropMark {
-                            start: LogicalPoint::new(geometry.origin.x, drop_zone.start),
-                            end: LogicalPoint::new(
-                                geometry.origin.x + geometry.size.width,
-                                drop_zone.end,
-                            ),
-                        }),
-                        index,
-                    );
+                    return index;
                 }
             }
             unreachable!("We missed the target layout")
         }
         ui::LayoutKind::Grid | ui::LayoutKind::Flexbox => {
             // TODO: Do something here
-            (None, usize::MAX)
+            usize::MAX
         }
     }
 }
@@ -299,12 +246,6 @@ fn accept_drop_at(
         return DropAccept::No;
     }
     calculate_drop_acceptance(&geometry.rect, position, &layout_kind)
-}
-
-#[derive(Clone, Debug)]
-pub struct DropMark {
-    pub start: i_slint_core::lengths::LogicalPoint,
-    pub end: i_slint_core::lengths::LogicalPoint,
 }
 
 pub fn insert_position_at_end(
@@ -672,6 +613,32 @@ fn find_drop_location(
     find_filtered_location(component_instance, position, filter, mark, component_type)
 }
 
+fn root_drop_location(
+    component_instance: &ComponentInstance,
+    position: LogicalPoint,
+    component_type: &str,
+) -> Option<DropInformation> {
+    let root_item =
+        i_slint_core::items::ItemRc::new_root(component_instance.as_item_tree(InternalToken));
+    if !component_instance.item_position(&root_item, InternalToken)?.contains(position) {
+        return None;
+    }
+
+    let root_node = i_slint_editor_preview::ElementRcNode::new(
+        element_selection::root_element(component_instance)?,
+        0,
+    )?;
+    if is_recursive_inclusion(&Some(&root_node), component_type) {
+        return None;
+    }
+
+    Some(DropInformation {
+        insert_info: insert_position_at_end(&root_node)?,
+        target_element_node: root_node,
+        child_index: usize::MAX,
+    })
+}
+
 fn find_filtered_location(
     component_instance: &ComponentInstance,
     position: LogicalPoint,
@@ -694,7 +661,7 @@ fn find_filtered_location(
             })
             .collect();
 
-        let (drop_mark, child_index) = calculate_drop_information_for_layout(
+        let child_index = calculate_drop_information_for_layout(
             &geometry.rect,
             position,
             &layout_kind,
@@ -709,51 +676,29 @@ fn find_filtered_location(
             }
         }?;
 
-        Some(DropInformation {
-            target_element_node: drop_target_node,
-            insert_info,
-            drop_mark,
-            child_index,
-        })
+        Some(DropInformation { target_element_node: drop_target_node, insert_info, child_index })
     } else {
         let insert_info = insert_position_at_end(&drop_target_node)?;
         Some(DropInformation {
             target_element_node: drop_target_node,
             insert_info,
-            drop_mark: None,
             child_index: usize::MAX,
         })
     }
 }
 
-/// Find the Element to insert into. None means we can not insert at this point.
+/// Whether a drop of `component` at `position` would add it as the last child of the root element.
 pub fn can_drop_at(
     document_cache: &i_slint_editor_preview::DocumentCache,
     position: LogicalPoint,
     component: &i_slint_editor_preview::component_catalog::ComponentInformation,
 ) -> bool {
-    // let dm = &preview::component_instance()
-    //     .and_then(|ci| find_drop_location(&ci, position, component_type));
-
-    // preview::set_drop_mark(&dm.as_ref().and_then(|dm| dm.drop_mark.clone()));
-    // dm.is_some()
-
     let Some(component_instance) = preview::component_instance() else {
         return false;
     };
 
-    let dm = find_drop_location(&component_instance, position, &component.name);
-
-    let can_drop =
-        if let Some(dm) = &dm { check_can_drop(document_cache, component, dm) } else { false };
-
-    if can_drop {
-        preview::set_drop_mark(&dm.unwrap().drop_mark);
-    } else {
-        preview::set_drop_mark(&None);
-    }
-
-    can_drop
+    root_drop_location(&component_instance, position, &component.name)
+        .is_some_and(|dm| check_can_drop(document_cache, component, &dm))
 }
 
 /// Do a compilation to figure out if the drop is allowed
@@ -914,7 +859,8 @@ fn drop_ignored_elements_from_node(
     })
 }
 
-/// Find a location in a file that would be a good place to insert the new component at
+/// Creates the edit that adds `component` as the last child of the root element,
+/// if `position` is inside the root element.
 ///
 /// Return a WorkspaceEdit to send to the editor,
 /// and the location of the element for the live preview to select.
@@ -925,7 +871,7 @@ pub fn drop_at(
 ) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
     let component_instance = preview::component_instance()?;
 
-    let drop_info = find_drop_location(&component_instance, position, &component.name)?;
+    let drop_info = root_drop_location(&component_instance, position, &component.name)?;
 
     if !check_can_drop(document_cache, component, &drop_info) {
         return None;
@@ -941,43 +887,12 @@ pub fn image_drop_geometry(
     image_size: LogicalSize,
 ) -> Option<LogicalRect> {
     let component_instance = preview::component_instance()?;
-    let drop_info = root_drop_location(&component_instance)?;
+    let drop_info = root_drop_location(&component_instance, position, &component.name)?;
     if !check_can_drop(document_cache, component, &drop_info) {
         return None;
     }
     let root = drop_info.target_element_node.geometry_at(&component_instance, position)?.rect;
     Some(image_rect_in_parent(position, image_size, root))
-}
-
-pub fn drop_image_into_root(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    position: LogicalPoint,
-    component: &i_slint_editor_preview::component_catalog::ComponentInformation,
-    geometry: LogicalRect,
-) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
-    let component_instance = preview::component_instance()?;
-    let drop_info = root_drop_location(&component_instance)?;
-    drop_with_geometry(
-        document_cache,
-        &component_instance,
-        position,
-        component,
-        geometry,
-        &drop_info,
-    )
-}
-
-fn root_drop_location(component_instance: &ComponentInstance) -> Option<DropInformation> {
-    let target_element_node = i_slint_editor_preview::ElementRcNode::new(
-        element_selection::root_element(component_instance)?,
-        0,
-    )?;
-    Some(DropInformation {
-        insert_info: insert_position_at_end(&target_element_node)?,
-        target_element_node,
-        drop_mark: None,
-        child_index: usize::MAX,
-    })
 }
 
 fn image_rect_in_parent(
@@ -998,7 +913,7 @@ pub fn drop_at_with_geometry(
     geometry: LogicalRect,
 ) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
     let component_instance = preview::component_instance()?;
-    let drop_info = find_drop_location(&component_instance, position, &component.name)?;
+    let drop_info = root_drop_location(&component_instance, position, &component.name)?;
     drop_with_geometry(
         document_cache,
         &component_instance,
