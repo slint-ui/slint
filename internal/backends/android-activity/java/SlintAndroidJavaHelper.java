@@ -410,6 +410,12 @@ class SlintInputView extends View {
         }
 
         @Override
+        public boolean sendKeyEvent(android.view.KeyEvent event) {
+            SlintAndroidJavaHelper.inputMethodKeyEvent(event.getKeyCode(), event.getAction(), event.getRepeatCount());
+            return true;
+        }
+
+        @Override
         public boolean deleteSurroundingText(int beforeLength, int afterLength) {
             if (mConnectionEditable.getSelectionStart() == -1) {
                 return true;
@@ -1004,6 +1010,8 @@ public class SlintAndroidJavaHelper {
 
     public static native void updateText(String text, int cursorPosition, int anchorPosition, int preeditStart,
             int preeditEnd);
+
+    public static native void inputMethodKeyEvent(int keyCode, int action, int repeatCount);
 
     public static native void setNightMode(int nightMode);
 
