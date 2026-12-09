@@ -1,14 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { ComboBoxBase, ComboBoxPopupBase } from "../../../../headless/headless.slint";
+import { InspectorComboOption, Properties } from "../../properties.slint";
+import { EditorWindow } from "../../app-state.slint";
 import { Icons } from "../../icons/index.slint";
 import { Style, Colors, Metrics, FieldStyle, PaintStyle, ComboMenuStyle } from "../../style.slint";
-import { Properties } from "../../properties.slint";
-import { InspectorComboOption } from "control-data.slint";
-import { EditorWindow } from "../index.slint";
-
-import { ComboBoxBase, ComboBoxPopupBase } from "../../../../headless/headless.slint";
-
 import { InputSurface } from "../input-surface.slint";
 import { FloatingSurface } from "../floating-surface.slint";
 import { EditorScrollView } from "../editor-scroll-view.slint";
