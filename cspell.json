@@ -135,6 +135,7 @@
     "autouse", // pytest.fixture(autouse=True)
     "baselined",
     "Bezier",
+    "bitcast",
     "Bézier",
     "cbindgen",
     "cdylib",
@@ -235,6 +236,7 @@
     "rustflags",
     "rvalue",
     "SANDBOXING",
+    "scanlines",
     "scrollview",
     "SDK",
     "seti",
@@ -245,6 +247,7 @@
     "slintdoc",
     "slintdocs",
     "slintpad",
+    "smoothstep",
     "spdx",
     "spinbox",
     "Srgb",
