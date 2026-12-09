@@ -64,10 +64,9 @@ component SelectedCanvasFrame inherits Rectangle {
     }
 
     function current-corner-radius(property-name: string) -> length {
-        let corner = Properties.source-property-value-data(property-name, {});
-        return corner.code != ""
-            ? corner.value-float * 1px
-            : Properties.source-property-value-data("border-radius", {}).value-float * 1px;
+        return Properties.editor-number-property(
+            property-name,
+            Properties.editor-number-property("border-radius", 0)) * 1px;
     }
 
     function has-independent-corner-radii() -> bool {
