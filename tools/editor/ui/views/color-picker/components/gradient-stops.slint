@@ -134,7 +134,6 @@ export component InspectorGradientStops inherits Rectangle {
             Rectangle { horizontal-stretch: 1; }
             InspectorSegment {
                 width: root.style.action-width; icon: Icons.plus; label: @tr("Add gradient stop");
-                accessible-label: @tr("Add gradient stop");
                 clicked => { FillSession.add-stop-position(Properties.gradient-stop-gap(root.value.stops).clamp(0, 1)); }
             }
         }
@@ -199,7 +198,6 @@ export component InspectorGradientStops inherits Rectangle {
                         }
                         if root.value.stops.length > 1: InspectorSegment {
                             width: root.style.action-width; icon: Icons.minus; label: @tr("Remove stop {}", index + 1);
-                            accessible-label: @tr("Remove stop {}", index + 1);
                             clicked => { FillSession.remove-stop(index); }
                         }
                         if root.value.stops.length <= 1: Rectangle { width: root.style.action-width; }

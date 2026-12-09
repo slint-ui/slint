@@ -58,7 +58,8 @@ export component InspectorImageSection inherits InspectorSection {
                 }
 
                 InspectorInfoIcon {
-                    activated => {
+                    label: @tr("Help with image fit");
+                    clicked => {
                         Platform.open-url("https://docs.slint.dev/latest/docs/slint/reference/elements/image/#image-fit");
                     }
                 }
@@ -125,7 +126,8 @@ export component InspectorImageSection inherits InspectorSection {
                 }
 
                 InspectorInfoIcon {
-                    activated => {
+                    label: @tr("Help with image rendering");
+                    clicked => {
                         Platform.open-url("https://docs.slint.dev/latest/docs/slint/reference/elements/image/#image-rendering");
                     }
                 }
@@ -184,7 +186,8 @@ export component InspectorImageSection inherits InspectorSection {
                 }
 
                 InspectorInfoIcon {
-                    activated => {
+                    label: @tr("Help with horizontal tiling");
+                    clicked => {
                         Platform.open-url("https://docs.slint.dev/latest/docs/slint/reference/elements/image/#horizontal-tiling");
                     }
                 }
@@ -217,7 +220,8 @@ export component InspectorImageSection inherits InspectorSection {
                 }
 
                 InspectorInfoIcon {
-                    activated => {
+                    label: @tr("Help with vertical tiling");
+                    clicked => {
                         Platform.open-url("https://docs.slint.dev/latest/docs/slint/reference/elements/image/#vertical-tiling");
                     }
                 }

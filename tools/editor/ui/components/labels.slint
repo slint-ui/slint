@@ -1,0 +1,17 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Colors, Typography } from "../style.slint";
+
+export component BodyLabel inherits Text {
+    color: Colors.foreground;
+    font-size: Typography.body.size;
+    font-weight: FontWeight.medium;
+    overflow: elide;
+}
+
+export component MutedLabel inherits Text {
+    color: Colors.muted;
+    font-size: Typography.control.size;
+    overflow: elide;
+}

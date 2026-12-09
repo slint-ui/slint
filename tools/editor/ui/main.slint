@@ -671,8 +671,7 @@ export component EditorUi inherits Window {
 
                         SidebarToggleButton {
                             active: true;
-                            accessible-role: AccessibleRole.button;
-                            accessible-label: @tr("Expand sidebars");
+                            text: @tr("Expand sidebars");
                             clicked => {
                                 root.sidebars-collapsed = false;
                             }
