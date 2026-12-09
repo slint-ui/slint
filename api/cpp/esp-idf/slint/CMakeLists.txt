@@ -4,19 +4,19 @@
 # cSpell: ignore jtag
 
 set(slint_priv_requires)
-if (IDF_TARGET STREQUAL "esp32p4")
-    # Only the ESP32-P4 has a PPA, and ESP-IDF has a PPA driver since 5.3.
+set(slint_esp_ppa OFF)
+if (SLINT_ESP_PPA OR "$ENV{SLINT_ESP_PPA}" STREQUAL "1")
+    set(slint_esp_ppa ON)
+endif()
+# Only the ESP32-P4 has a PPA, and ESP-IDF has a PPA driver since 5.3.
+if (IDF_TARGET STREQUAL "esp32p4"
+    AND "${IDF_VERSION_MAJOR}.${IDF_VERSION_MINOR}" VERSION_GREATER_EQUAL "5.3")
     # ESP-IDF collects the requirements before the project's variables are set, so they can't
     # depend on SLINT_ESP_PPA.
     list(APPEND slint_priv_requires "esp_driver_ppa" "esp_mm")
-endif()
-set(slint_esp_ppa OFF)
-if (SLINT_ESP_PPA OR "$ENV{SLINT_ESP_PPA}" STREQUAL "1")
-    if (IDF_TARGET STREQUAL "esp32p4")
-        set(slint_esp_ppa ON)
-    else()
-        message(WARNING "SLINT_ESP_PPA is ignored: only the ESP32-P4 has a PPA")
-    endif()
+elseif (slint_esp_ppa)
+    message(WARNING "SLINT_ESP_PPA is ignored: the PPA needs an ESP32-P4 and ESP-IDF 5.3 or newer")
+    set(slint_esp_ppa OFF)
 endif()
 
 idf_component_register(
