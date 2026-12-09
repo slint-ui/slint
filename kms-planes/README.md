@@ -67,7 +67,7 @@ It then counts the layers promoted to planes and demoted from them, and the mega
 Each candidate follows as `[C][*](+|-|x)[r](x,y wxh)[&(x,y wxh)][<n][^(x,y wxh)]`:
 
 - `C`: it has `cache-rendering-hint`.
-- `*`: it counts as moving.
+- `*`: it counts as moving. A small one doesn't, nor, until it stops, one whose plane rendered it in 3 frames in a row.
 - `+` or `-`: it's on a plane or not.
 - `x`: it's not, since the window paints over it.
 - `r`: it was painted again this frame.
