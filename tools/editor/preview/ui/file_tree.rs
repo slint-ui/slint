@@ -15,12 +15,18 @@ use slint::{
     ComponentHandle as _, Image, Model, ModelRc, SharedString, ToSharedString as _, VecModel,
 };
 
-use super::{Api, EditorSurfaceMode, FileTreeNode, FileTreeNodeKind, ImageAssetPreview, Project};
+use super::{
+    Api, EditorSurfaceMode, FileTreeFilter, FileTreeNode, FileTreeNodeKind, ImageAssetPreview,
+    Project,
+};
 
 pub(in crate::preview) type SharedFileTreeController = Rc<RefCell<Option<FileTreeController>>>;
 
 const NEW_COMPONENT_NAME: &str = "NewComponent";
 const NEW_COMPONENT_CONTENTS: &str = "export component NewComponent {\n}\n";
+const SKIPPED_FOLDERS: [&str; 2] = ["node_modules", "target"];
+const IMAGE_EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "svg"];
+const FONT_EXTENSIONS: [&str; 5] = ["ttf", "otf", "ttc", "woff", "woff2"];
 
 pub fn setup(
     api: &Api<'_>,
@@ -28,8 +34,7 @@ pub fn setup(
     project: &Project<'_>,
     project_weak: slint::Weak<Project<'static>>,
 ) -> SharedFileTreeController {
-    project.set_file_tree(Default::default());
-    project.set_selected_project_file(Default::default());
+    clear(project);
 
     let controller: SharedFileTreeController = Rc::new(RefCell::new(None));
 
@@ -69,11 +74,11 @@ pub fn setup(
 
     let controller_for_toggle = controller.clone();
     let project_weak_for_toggle = project_weak.clone();
-    api.on_file_tree_toggle(move |path| {
+    api.on_file_tree_toggle(move |filter, path| {
         if let Some(project) = project_weak_for_toggle.upgrade()
             && let Some(controller) = controller_for_toggle.borrow_mut().as_mut()
         {
-            controller.toggle(Path::new(path.as_str()), &project);
+            controller.toggle(filter, Path::new(path.as_str()), &project);
         }
     });
 
@@ -253,7 +258,9 @@ fn open_parent_directory(path: &Path) {
 
 pub(in crate::preview) struct FileTreeController {
     root: PathBuf,
-    expanded: HashSet<PathBuf>,
+    files: ProjectFiles,
+    expanded_slint_folders: HashSet<PathBuf>,
+    expanded_asset_folders: HashSet<PathBuf>,
     selected_path: Option<PathBuf>,
     pending_image_rename: Option<PathBuf>,
     active_folder_path: PathBuf,
@@ -262,19 +269,22 @@ pub(in crate::preview) struct FileTreeController {
 impl FileTreeController {
     fn new(root: PathBuf, selected_path: Option<PathBuf>) -> Self {
         let root = std::fs::canonicalize(&root).unwrap_or(root);
-        let mut expanded = HashSet::new();
-        expanded.insert(root.clone());
-
-        let selected_path = selected_path
+        let mut controller = Self {
+            files: ProjectFiles::scan(&root),
+            expanded_slint_folders: HashSet::new(),
+            expanded_asset_folders: HashSet::new(),
+            selected_path: None,
+            pending_image_rename: None,
+            active_folder_path: root.clone(),
+            root,
+        };
+        if let Some(path) = selected_path
             .and_then(|path| std::fs::canonicalize(path).ok())
-            .filter(|path| path.starts_with(&root));
-        let active_folder_path = selected_path
-            .as_deref()
-            .and_then(active_folder_for_path)
-            .unwrap_or(&root)
-            .to_path_buf();
-
-        Self { root, expanded, selected_path, pending_image_rename: None, active_folder_path }
+            .filter(|path| path.starts_with(&controller.root))
+        {
+            controller.select(&path);
+        }
+        controller
     }
 
     fn open_from_file_tree(&mut self, path: &Path, api: &Api<'_>, project: &Project<'_>) {
@@ -300,7 +310,7 @@ impl FileTreeController {
 
     fn create_new_slint_file(&mut self, project: &Project<'_>) -> std::io::Result<()> {
         let path = create_new_component_file(&self.root)?;
-        self.publish(project);
+        self.rescan_and_publish(project);
         if !super::super::request_preview_path(&path, Some(NEW_COMPONENT_NAME.into())) {
             tracing::warn!("Failed to open new Slint file {}", path.display());
         }
@@ -311,6 +321,14 @@ impl FileTreeController {
         self.pending_image_rename = None;
         self.selected_path = Some(path.to_path_buf());
         self.active_folder_path = active_folder_for_path(path).unwrap_or(&self.root).to_path_buf();
+        let Some(filter) = file_filter(path) else { return };
+        let ancestors = path
+            .ancestors()
+            .skip(1)
+            .take_while(|folder| *folder != self.root && folder.starts_with(&self.root))
+            .map(Path::to_path_buf)
+            .collect::<Vec<_>>();
+        self.expanded_folders_mut(filter).extend(ancestors);
     }
 
     fn open_preview(&mut self, path: &Path) -> bool {
@@ -319,7 +337,21 @@ impl FileTreeController {
         true
     }
 
-    fn toggle(&mut self, path: &Path, project: &Project<'_>) {
+    fn expanded_folders(&self, filter: FileTreeFilter) -> &HashSet<PathBuf> {
+        match filter {
+            FileTreeFilter::SlintFiles => &self.expanded_slint_folders,
+            FileTreeFilter::Assets => &self.expanded_asset_folders,
+        }
+    }
+
+    fn expanded_folders_mut(&mut self, filter: FileTreeFilter) -> &mut HashSet<PathBuf> {
+        match filter {
+            FileTreeFilter::SlintFiles => &mut self.expanded_slint_folders,
+            FileTreeFilter::Assets => &mut self.expanded_asset_folders,
+        }
+    }
+
+    fn toggle(&mut self, filter: FileTreeFilter, path: &Path, project: &Project<'_>) {
         let Some(path) = self.path_in_root(path) else {
             return;
         };
@@ -327,10 +359,9 @@ impl FileTreeController {
             return;
         }
 
-        if self.expanded.contains(&path) {
-            self.expanded.remove(&path);
-        } else {
-            self.expanded.insert(path);
+        let expanded = self.expanded_folders_mut(filter);
+        if !expanded.remove(&path) {
+            expanded.insert(path);
         }
         self.publish(project);
     }
@@ -357,26 +388,38 @@ impl FileTreeController {
         Ok(target)
     }
 
-    fn publish(&self, project: &Project<'_>) {
-        let rows = build_file_tree_rows(
-            &self.root,
-            &self.expanded,
-            self.selected_path.as_deref(),
-            &self.active_folder_path,
+    fn rows(&self, filter: FileTreeFilter) -> Vec<FileTreeNode> {
+        let mut rows = Vec::new();
+        append_rows(
+            self.files.folder(filter),
+            0,
+            &RowContext {
+                expanded: self.expanded_folders(filter),
+                selected_path: self.selected_path.as_deref(),
+                active_folder_path: &self.active_folder_path,
+            },
+            &mut rows,
         );
-        let current = project.get_file_tree();
-        if let Some(model) = current.as_any().downcast_ref::<VecModel<FileTreeNode>>()
-            && model.row_count() == rows.len()
-            && model.iter().zip(&rows).all(|(old, new)| old.path == new.path)
+        rows
+    }
+
+    fn rescan_and_publish(&mut self, project: &Project<'_>) {
+        self.files = ProjectFiles::scan(&self.root);
+        self.publish(project);
+    }
+
+    fn publish(&self, project: &Project<'_>) {
+        if let Some(model) =
+            updated_model(project.get_file_tree(), self.rows(FileTreeFilter::SlintFiles))
         {
-            for (index, (old, new)) in model.iter().zip(rows).enumerate() {
-                if old != new {
-                    model.set_row_data(index, new);
-                }
-            }
-        } else {
-            project.set_file_tree(ModelRc::new(VecModel::from(rows)));
+            project.set_file_tree(model);
         }
+        if let Some(model) =
+            updated_model(project.get_asset_tree(), self.rows(FileTreeFilter::Assets))
+        {
+            project.set_asset_tree(model);
+        }
+        project.set_root_path(path_to_shared_string(&self.root));
         project.set_selected_project_file(
             selected_project_file(&self.root, self.selected_path.as_deref()).into(),
         );
@@ -386,6 +429,31 @@ impl FileTreeController {
         let path = std::fs::canonicalize(path).ok()?;
         (path == self.root || path.starts_with(&self.root)).then_some(path)
     }
+}
+
+fn updated_model(
+    current: ModelRc<FileTreeNode>,
+    rows: Vec<FileTreeNode>,
+) -> Option<ModelRc<FileTreeNode>> {
+    if let Some(model) = current.as_any().downcast_ref::<VecModel<FileTreeNode>>()
+        && model.row_count() == rows.len()
+        && model.iter().zip(&rows).all(|(old, new)| old.path == new.path)
+    {
+        for (index, (old, new)) in model.iter().zip(rows).enumerate() {
+            if old != new {
+                model.set_row_data(index, new);
+            }
+        }
+        return None;
+    }
+    Some(ModelRc::new(VecModel::from(rows)))
+}
+
+pub(in crate::preview) fn clear(project: &Project<'_>) {
+    project.set_root_path(Default::default());
+    project.set_file_tree(Default::default());
+    project.set_asset_tree(Default::default());
+    project.set_selected_project_file(Default::default());
 }
 
 fn create_new_component_file(root: &Path) -> std::io::Result<PathBuf> {
@@ -409,27 +477,29 @@ fn create_new_component_file(root: &Path) -> std::io::Result<PathBuf> {
 
 pub(in crate::preview) fn refresh_parent(url: &Url) {
     let Ok(path) = url.to_file_path() else { return };
-    super::super::PREVIEW_STATE.with_borrow(|state| {
-        let Some(editor) = &state.editor_ui else { return };
-        let Some(controller) = &state.file_tree_controller else { return };
-        let mut controller = controller.borrow_mut();
-        let Some(tree) = controller.as_mut() else { return };
-        if !path.parent().is_some_and(|parent| parent.starts_with(&tree.root)) {
+    let Some((editor, controller)) = super::super::PREVIEW_STATE.with_borrow(|state| {
+        Some((state.editor_ui.as_ref()?.clone_strong(), state.file_tree_controller.clone()?))
+    }) else {
+        return;
+    };
+    let mut controller = controller.borrow_mut();
+    let Some(tree) = controller.as_mut() else { return };
+    if !path.parent().is_some_and(|parent| parent.starts_with(&tree.root)) {
+        return;
+    }
+    let project = editor.global::<Project>();
+    tree.files = ProjectFiles::scan(&tree.root);
+    if tree.selected_path.as_deref() == Some(&path) && !path.is_file() {
+        let api = editor.global::<Api>();
+        if let Some(target) = tree.pending_image_rename.take().filter(|target| target.is_file()) {
+            tree.open_from_file_tree(&target, &api, &project);
             return;
         }
-        if tree.selected_path.as_deref() == Some(&path) && !path.is_file() {
-            let api = editor.global::<Api>();
-            if let Some(target) = tree.pending_image_rename.take().filter(|target| target.is_file())
-            {
-                tree.open_from_file_tree(&target, &api, &editor.global::<Project>());
-                return;
-            }
-            tree.selected_path = None;
-            api.set_selected_image_asset(Default::default());
-            api.set_editor_surface_mode(EditorSurfaceMode::Component);
-        }
-        tree.publish(&editor.global::<Project>());
-    });
+        tree.selected_path = None;
+        api.set_selected_image_asset(Default::default());
+        api.set_editor_surface_mode(EditorSurfaceMode::Component);
+    }
+    tree.publish(&project);
 }
 
 pub(in crate::preview) fn open_project(
@@ -455,14 +525,11 @@ pub(in crate::preview) fn open_preview(
     api: &Api<'_>,
     project: &Project<'_>,
 ) {
-    let selected = component
-        .url
-        .to_file_path()
-        .ok()
-        .and_then(|path| controller.borrow_mut().as_mut().map(|tree| tree.open_preview(&path)))
-        .unwrap_or(false);
-    if selected && let Some(file_tree) = controller.borrow().as_ref() {
-        file_tree.publish(project);
+    if let Ok(path) = component.url.to_file_path()
+        && let Some(tree) = controller.borrow_mut().as_mut()
+        && tree.open_preview(&path)
+    {
+        tree.rescan_and_publish(project);
     }
     api.set_editor_surface_mode(EditorSurfaceMode::Component);
     api.set_startup_wizard_visible(false);
@@ -486,10 +553,28 @@ fn is_slint_file(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("slint"))
 }
 
-pub(in crate::preview) fn is_image_file(path: &Path) -> bool {
+fn has_extension(path: &Path, extensions: &[&str]) -> bool {
     path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| {
-        matches!(extension.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "svg")
+        extensions.iter().any(|candidate| extension.eq_ignore_ascii_case(candidate))
     })
+}
+
+pub(in crate::preview) fn is_image_file(path: &Path) -> bool {
+    has_extension(path, &IMAGE_EXTENSIONS)
+}
+
+fn is_font_file(path: &Path) -> bool {
+    has_extension(path, &FONT_EXTENSIONS)
+}
+
+fn file_filter(path: &Path) -> Option<FileTreeFilter> {
+    if is_slint_file(path) {
+        Some(FileTreeFilter::SlintFiles)
+    } else if is_image_file(path) || is_font_file(path) {
+        Some(FileTreeFilter::Assets)
+    } else {
+        None
+    }
 }
 
 pub(super) fn image_source_file_name(source: SharedString) -> SharedString {
@@ -670,63 +755,117 @@ fn nine_slice_edge_to_u16(value: i32) -> u16 {
     value.clamp(0, u16::MAX as i32) as u16
 }
 
-fn build_file_tree_rows(
-    root: &Path,
-    expanded: &HashSet<PathBuf>,
-    selected_path: Option<&Path>,
-    active_folder_path: &Path,
-) -> Vec<FileTreeNode> {
-    let mut rows = Vec::new();
-    append_node(root, None, 0, expanded, selected_path, active_folder_path, &mut rows);
-    rows
+#[derive(Default)]
+struct Folder {
+    path: PathBuf,
+    folders: Vec<Folder>,
+    files: Vec<PathBuf>,
 }
 
-fn append_node(
-    path: &Path,
-    parent: Option<&Path>,
+impl Folder {
+    fn is_empty(&self) -> bool {
+        self.folders.is_empty() && self.files.is_empty()
+    }
+}
+
+struct ProjectFiles {
+    slint_files: Folder,
+    assets: Folder,
+}
+
+impl ProjectFiles {
+    fn scan(root: &Path) -> Self {
+        let [slint_files, assets] = scan_folder(root);
+        Self { slint_files, assets }
+    }
+
+    fn folder(&self, filter: FileTreeFilter) -> &Folder {
+        match filter {
+            FileTreeFilter::SlintFiles => &self.slint_files,
+            FileTreeFilter::Assets => &self.assets,
+        }
+    }
+}
+
+fn scan_folder(path: &Path) -> [Folder; 2] {
+    let mut folders = [
+        Folder { path: path.to_path_buf(), ..Default::default() },
+        Folder { path: path.to_path_buf(), ..Default::default() },
+    ];
+    for entry in read_directory_entries(path) {
+        let name = entry.path.file_name().map(|name| name.to_string_lossy()).unwrap_or_default();
+        if name.starts_with('.') {
+            continue;
+        }
+        match entry.kind {
+            DirectoryEntryKind::Folder => {
+                if SKIPPED_FOLDERS.contains(&name.as_ref()) {
+                    continue;
+                }
+                for (folder, child) in folders.iter_mut().zip(scan_folder(&entry.path)) {
+                    if !child.is_empty() {
+                        folder.folders.push(child);
+                    }
+                }
+            }
+            DirectoryEntryKind::File => match file_filter(&entry.path) {
+                Some(FileTreeFilter::SlintFiles) => folders[0].files.push(entry.path),
+                Some(FileTreeFilter::Assets) => folders[1].files.push(entry.path),
+                None => {}
+            },
+        }
+    }
+    folders
+}
+
+struct RowContext<'a> {
+    expanded: &'a HashSet<PathBuf>,
+    selected_path: Option<&'a Path>,
+    active_folder_path: &'a Path,
+}
+
+fn append_rows(
+    folder: &Folder,
     indent_level: i32,
-    expanded: &HashSet<PathBuf>,
-    selected_path: Option<&Path>,
-    active_folder_path: &Path,
+    context: &RowContext<'_>,
     rows: &mut Vec<FileTreeNode>,
 ) {
-    let Ok(metadata) = std::fs::symlink_metadata(path) else { return };
-    let file_type = metadata.file_type();
-    if file_type.is_symlink() {
-        return;
+    let show_selected_guide = folder.path == context.active_folder_path;
+    for child in &folder.folders {
+        let is_expanded = context.expanded.contains(&child.path);
+        rows.push(FileTreeNode {
+            label: label_for_path(&child.path),
+            rename_selection_end: rename_selection_end(&child.path, true),
+            path: path_to_shared_string(&child.path),
+            indent_level,
+            has_children: true,
+            is_expanded,
+            show_selected_guide,
+            kind: FileTreeNodeKind::Folder,
+            ..Default::default()
+        });
+        if is_expanded {
+            append_rows(child, indent_level + 1, context, rows);
+        }
     }
-
-    let is_folder = file_type.is_dir();
-    let is_expanded = is_folder && expanded.contains(path);
-    let children = if is_folder { read_directory_entries(path) } else { Vec::new() };
-    rows.push(FileTreeNode {
-        label: label_for_path(path),
-        rename_selection_end: rename_selection_end(path, is_folder),
-        path: path_to_shared_string(path),
-        parent_path: parent.map(path_to_shared_string).unwrap_or_default(),
-        indent_level,
-        has_children: !children.is_empty(),
-        is_expanded,
-        is_selected: selected_path.is_some_and(|selected| selected == path),
-        is_slint_file: !is_folder && is_slint_file(path),
-        show_selected_guide: parent.is_some_and(|parent| parent == active_folder_path),
-        kind: file_tree_node_kind(path, is_folder),
-    });
-
-    if !is_expanded {
-        return;
-    }
-
-    for child in children {
-        append_node(
-            &child.path,
-            Some(path),
-            indent_level + 1,
-            expanded,
-            selected_path,
-            active_folder_path,
-            rows,
-        );
+    for file in &folder.files {
+        let kind = file_tree_node_kind(file);
+        rows.push(FileTreeNode {
+            label: label_for_path(file),
+            rename_selection_end: rename_selection_end(file, false),
+            path: path_to_shared_string(file),
+            indent_level,
+            is_selected: context.selected_path == Some(file.as_path()),
+            is_slint_file: is_slint_file(file),
+            show_selected_guide,
+            kind,
+            thumbnail: if kind == FileTreeNodeKind::Image {
+                Image::load_from_path(file).unwrap_or_default()
+            } else {
+                Image::default()
+            },
+            ..Default::default()
+        });
     }
 }
 
@@ -784,12 +923,14 @@ fn file_name_sort_key(path: &Path) -> String {
     path.file_name().map(|name| name.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
-fn file_tree_node_kind(path: &Path, is_folder: bool) -> FileTreeNodeKind {
-    if is_folder {
-        return FileTreeNodeKind::Folder;
+fn file_tree_node_kind(path: &Path) -> FileTreeNodeKind {
+    if is_image_file(path) {
+        FileTreeNodeKind::Image
+    } else if is_font_file(path) {
+        FileTreeNodeKind::Font
+    } else {
+        FileTreeNodeKind::File
     }
-
-    if is_image_file(path) { FileTreeNodeKind::Image } else { FileTreeNodeKind::File }
 }
 
 struct DirectoryEntry {
@@ -851,6 +992,17 @@ mod tests {
         rows.iter().map(|row| row.label.to_string()).collect()
     }
 
+    fn expanded_rows(
+        tree: &TempTree,
+        filter: FileTreeFilter,
+        expanded: &[&str],
+    ) -> Vec<FileTreeNode> {
+        let mut controller = FileTreeController::new(tree.root.clone(), None);
+        let root = controller.root.clone();
+        controller.expanded_folders_mut(filter).extend(expanded.iter().map(|path| root.join(path)));
+        controller.rows(filter)
+    }
+
     #[test]
     fn publish_replaces_model_when_rows_change() {
         use slint::ComponentHandle;
@@ -868,28 +1020,51 @@ mod tests {
         let initial = project.get_file_tree();
         let initial_labels = labels(&initial.iter().collect::<Vec<_>>());
 
-        controller.toggle(&folder, &project);
+        controller.toggle(FileTreeFilter::SlintFiles, &folder, &project);
         let expanded = project.get_file_tree();
         assert_ne!(expanded, initial);
         assert_eq!(
-            labels(&expanded.iter().collect::<Vec<_>>())[1..],
+            labels(&expanded.iter().collect::<Vec<_>>()),
             ["components", "child.slint", "a.slint", "z.slint"]
         );
 
-        controller.toggle(&folder, &project);
+        controller.toggle(FileTreeFilter::SlintFiles, &folder, &project);
         let collapsed = project.get_file_tree();
         assert_ne!(collapsed, expanded);
         assert_eq!(labels(&collapsed.iter().collect::<Vec<_>>()), initial_labels);
 
         fs::rename(&source, tree.root.join("zz.slint")).unwrap();
-        controller.publish(&project);
+        controller.rescan_and_publish(&project);
         let renamed = project.get_file_tree();
         assert_ne!(renamed, collapsed);
         assert_eq!(renamed.row_count(), collapsed.row_count());
         assert_eq!(
-            labels(&renamed.iter().collect::<Vec<_>>())[1..],
+            labels(&renamed.iter().collect::<Vec<_>>()),
             ["components", "z.slint", "zz.slint"]
         );
+    }
+
+    #[test]
+    fn asset_toggle_leaves_the_files_tree_collapsed() {
+        use slint::ComponentHandle;
+
+        i_slint_backend_testing::init_no_event_loop();
+        let editor = super::super::EditorUi::new().unwrap();
+        let project = editor.global::<Project>();
+        let tree = TempTree::new();
+        let folder = tree.dir("ui");
+        tree.file("ui/main.slint");
+        tree.file("ui/logo.png");
+        let mut controller = FileTreeController::new(tree.root.clone(), None);
+
+        controller.toggle(FileTreeFilter::Assets, &folder, &project);
+
+        assert_eq!(
+            labels(&project.get_asset_tree().iter().collect::<Vec<_>>()),
+            ["ui", "logo.png"]
+        );
+        assert_eq!(labels(&project.get_file_tree().iter().collect::<Vec<_>>()), ["ui"]);
+        assert_eq!(project.get_root_path(), path_to_shared_string(&controller.root));
     }
 
     #[test]
@@ -906,116 +1081,149 @@ mod tests {
     }
 
     #[test]
-    fn root_row_appears() {
+    fn root_row_is_hidden() {
         let tree = TempTree::new();
-        let rows =
-            build_file_tree_rows(&tree.root, &HashSet::from([tree.root.clone()]), None, &tree.root);
+        tree.file("main.slint");
 
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].path, path_to_shared_string(&tree.root));
-        assert_eq!(rows[0].kind, FileTreeNodeKind::Folder);
-        assert!(rows[0].is_expanded);
+        let rows = expanded_rows(&tree, FileTreeFilter::SlintFiles, &[]);
+
+        assert_eq!(labels(&rows), ["main.slint"]);
+        assert_eq!(rows[0].indent_level, 0);
+        assert!(expanded_rows(&TempTree::new(), FileTreeFilter::SlintFiles, &[]).is_empty());
+    }
+
+    #[test]
+    fn files_tree_shows_only_slint_files_and_their_folders() {
+        let tree = TempTree::new();
+        tree.file("slint-project.json");
+        tree.file("Cargo.toml");
+        tree.file("logo.png");
+        tree.file("ui/main.slint");
+        tree.file("ui/README.md");
+        tree.file("docs/guide.md");
+        tree.file("assets/icon.svg");
+
+        let rows = expanded_rows(&tree, FileTreeFilter::SlintFiles, &["ui"]);
+
+        assert_eq!(labels(&rows), ["ui", "main.slint"]);
+        assert!(rows.iter().all(|row| row.kind != FileTreeNodeKind::Folder || row.has_children));
+        assert!(rows[1].is_slint_file);
+        assert_eq!(rows[1].indent_level, 1);
+    }
+
+    #[test]
+    fn assets_tree_shows_images_and_fonts_with_their_folders() {
+        let tree = TempTree::new();
+        tree.file("main.slint");
+        tree.file("notes.txt");
+        tree.file("assets/fonts/Inter.ttf");
+        tree.file("assets/fonts/License.txt");
+        tree.file("assets/images/diagram.png");
+        tree.file("assets/images/photo.JPEG");
+        tree.file("assets/images/icon.svg");
+        tree.file("ui/main.slint");
+
+        let rows = expanded_rows(
+            &tree,
+            FileTreeFilter::Assets,
+            &["assets", "assets/fonts", "assets/images"],
+        );
+
+        assert_eq!(
+            labels(&rows),
+            ["assets", "fonts", "Inter.ttf", "images", "diagram.png", "icon.svg", "photo.JPEG"]
+        );
+        let kind = |label: &str| rows.iter().find(|row| row.label == label).unwrap().kind;
+        assert_eq!(kind("Inter.ttf"), FileTreeNodeKind::Font);
+        for label in ["diagram.png", "icon.svg", "photo.JPEG"] {
+            assert_eq!(kind(label), FileTreeNodeKind::Image);
+        }
+    }
+
+    #[test]
+    fn image_rows_carry_a_thumbnail() {
+        let tree = TempTree::new();
+        fs::write(
+            tree.file("icon.svg"),
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="7"></svg>"#,
+        )
+        .unwrap();
+        tree.file("broken.png");
+        tree.file("Inter.ttf");
+
+        let rows = expanded_rows(&tree, FileTreeFilter::Assets, &[]);
+
+        assert_eq!(labels(&rows), ["broken.png", "icon.svg", "Inter.ttf"]);
+        let widths = rows.iter().map(|row| row.thumbnail.size().width).collect::<Vec<_>>();
+        assert_eq!(widths, [0, 12, 0]);
+    }
+
+    #[test]
+    fn scan_skips_hidden_and_build_folders() {
+        let tree = TempTree::new();
+        tree.file(".git/hooks/hook.slint");
+        tree.file(".hidden.slint");
+        tree.file("node_modules/package/ui.slint");
+        tree.file("target/debug/generated.slint");
+        tree.file("main.slint");
+
+        assert_eq!(labels(&expanded_rows(&tree, FileTreeFilter::SlintFiles, &[])), ["main.slint"]);
     }
 
     #[test]
     fn directories_sort_before_files_case_insensitively() {
         let tree = TempTree::new();
         tree.file("z.slint");
-        tree.dir("Beta");
+        tree.file("Beta/b.slint");
         tree.file("a.slint");
-        tree.dir("alpha");
+        tree.file("alpha/a.slint");
 
-        let rows =
-            build_file_tree_rows(&tree.root, &HashSet::from([tree.root.clone()]), None, &tree.root);
+        let rows = expanded_rows(&tree, FileTreeFilter::SlintFiles, &[]);
 
-        assert_eq!(labels(&rows)[1..], ["alpha", "Beta", "a.slint", "z.slint"]);
+        assert_eq!(labels(&rows), ["alpha", "Beta", "a.slint", "z.slint"]);
     }
 
     #[test]
     fn collapsed_directories_do_not_emit_children() {
         let tree = TempTree::new();
-        let dir = tree.dir("components");
         tree.file("components/button.slint");
 
-        let rows =
-            build_file_tree_rows(&tree.root, &HashSet::from([tree.root.clone()]), None, &tree.root);
-
-        assert_eq!(
-            labels(&rows),
-            vec![label_for_path(&tree.root).to_string(), "components".into()]
-        );
-        assert!(
-            rows.iter().find(|row| row.path == path_to_shared_string(&dir)).unwrap().has_children
-        );
-    }
-
-    #[test]
-    fn expanded_directories_emit_direct_children() {
-        let tree = TempTree::new();
-        let dir = tree.dir("components");
-        tree.file("components/button.slint");
-
-        let rows = build_file_tree_rows(
-            &tree.root,
-            &HashSet::from([tree.root.clone(), dir]),
-            None,
-            &tree.root,
-        );
-
-        assert_eq!(
-            labels(&rows),
-            vec![
-                label_for_path(&tree.root).to_string(),
-                "components".into(),
-                "button.slint".into()
-            ]
-        );
+        assert_eq!(labels(&expanded_rows(&tree, FileTreeFilter::SlintFiles, &[])), ["components"]);
     }
 
     #[test]
     fn selected_file_marks_parent_branch_only() {
         let tree = TempTree::new();
-        let components = tree.dir("components");
-        let nested = tree.dir("components/nested");
-        let selected = tree.file("components/button.slint");
         tree.file("components/nested/deeper.slint");
+        let selected = tree.file("components/button.slint");
+        let mut controller = FileTreeController::new(tree.root.clone(), Some(selected));
+        let nested = controller.root.join("components/nested");
+        controller.expanded_slint_folders.insert(nested);
 
-        let rows = build_file_tree_rows(
-            &tree.root,
-            &HashSet::from([tree.root.clone(), components.clone(), nested]),
-            Some(&selected),
-            &components,
-        );
+        let rows = controller.rows(FileTreeFilter::SlintFiles);
 
-        let button = rows.iter().find(|row| row.label == "button.slint").unwrap();
-        let nested = rows.iter().find(|row| row.label == "nested").unwrap();
-        let deeper = rows.iter().find(|row| row.label == "deeper.slint").unwrap();
-        assert!(button.show_selected_guide);
-        assert!(nested.show_selected_guide);
-        assert!(!deeper.show_selected_guide);
+        let row = |label: &str| rows.iter().find(|row| row.label == label).unwrap();
+        assert!(row("button.slint").is_selected);
+        assert!(row("button.slint").show_selected_guide);
+        assert!(row("nested").show_selected_guide);
+        assert!(!row("deeper.slint").show_selected_guide);
+        assert!(!row("components").show_selected_guide);
     }
 
     #[test]
-    fn image_files_use_image_kind() {
+    fn selecting_a_file_expands_its_folders_in_its_own_tree() {
         let tree = TempTree::new();
-        tree.file("diagram.png");
-        tree.file("photo.jpeg");
-        tree.file("icon.svg");
-        tree.file("source.slint");
+        let image = tree.file("assets/images/logo.png");
+        tree.file("assets/images/screen.slint");
+        let mut controller = FileTreeController::new(tree.root.clone(), None);
 
-        let rows =
-            build_file_tree_rows(&tree.root, &HashSet::from([tree.root.clone()]), None, &tree.root);
+        assert!(controller.open_preview(&image));
 
-        for label in ["diagram.png", "photo.jpeg", "icon.svg"] {
-            assert_eq!(
-                rows.iter().find(|row| row.label == label).unwrap().kind,
-                FileTreeNodeKind::Image
-            );
-        }
         assert_eq!(
-            rows.iter().find(|row| row.label == "source.slint").unwrap().kind,
-            FileTreeNodeKind::File
+            labels(&controller.rows(FileTreeFilter::Assets)),
+            ["assets", "images", "logo.png"]
         );
+        assert_eq!(labels(&controller.rows(FileTreeFilter::SlintFiles)), ["assets"]);
     }
 
     #[test]
@@ -1067,19 +1275,6 @@ mod tests {
             .as_deref(),
             Some(r#"@image-url("../assets/panel.png")"#)
         );
-    }
-
-    #[test]
-    fn slint_files_are_marked_openable() {
-        let tree = TempTree::new();
-        tree.file("view.slint");
-        tree.file("image.png");
-
-        let rows =
-            build_file_tree_rows(&tree.root, &HashSet::from([tree.root.clone()]), None, &tree.root);
-
-        assert!(rows.iter().find(|row| row.label == "view.slint").unwrap().is_slint_file);
-        assert!(!rows.iter().find(|row| row.label == "image.png").unwrap().is_slint_file);
     }
 
     #[test]

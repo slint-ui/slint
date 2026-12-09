@@ -83,7 +83,7 @@ def open_shadow(window, family):
 
 def move_shadow_panel(window, family):
     panel = element(window, id="InspectorShadowPicker::panel")
-    files = element(window, "Files")
+    files = element(window, "Files", role=slint_testing.AccessibleRole.Tree)
     start = center(element(window, f"Move {family.title} picker"))
     end = offset_position(
         start,
