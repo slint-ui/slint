@@ -717,7 +717,7 @@ fn build(l: &mut Loader) {
         //! Like in CSS, inside an element with an `opacity` below 1 or with `cache-rendering-hint`,
         //! only that element's content is blurred.
         //! The rectangle's own `opacity` doesn't limit what's blurred; it fades the blurred backdrop with the rectangle.
-        //! Currently only supported by the Skia renderer; other renderers draw the rectangle without the blur.
+        //! The FemtoVG and Skia renderers support it; other renderers draw the rectangle without the blur.
         //!
         //! Blurring is expensive: it re-reads and filters every pixel beneath the rectangle each time the area is redrawn.
         //!
