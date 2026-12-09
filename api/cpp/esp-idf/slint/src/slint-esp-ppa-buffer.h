@@ -205,10 +205,10 @@ private:
     }
 
     // Calls `f` with each part of the rectangle inside `clip`, until it returns false.
-    // The renderer draws the whole command again when this returns false. That is harmless when
-    // drawing over finished parts gives the same pixels (`redraw_is_safe`) or when no part
-    // is finished yet. Otherwise a blend would apply twice, so a failure after the first part
-    // is logged and the rest stays undrawn.
+    // A failure is logged. The renderer draws the whole command again when this returns false.
+    // That is harmless when drawing over finished parts gives the same pixels
+    // (`redraw_is_safe`) or when no part is finished yet. Otherwise a blend would apply twice,
+    // so this returns true and the rest stays undrawn.
     template<typename F>
     static bool for_each_clipped(int x0, int y0, int x1, int y1, const PhysicalRegion &clip,
                                  bool redraw_is_safe, F f)
@@ -224,6 +224,7 @@ private:
             }
             if (!f(left, top, right, bottom)) {
                 if (!drew_any || redraw_is_safe) {
+                    ESP_LOGW(log_tag, "The PPA failed, so the software renderer draws it");
                     return false;
                 }
                 ESP_LOGE(log_tag, "The PPA failed after drawing part of a region");
