@@ -43,18 +43,19 @@ constexpr int64_t DURATION_US = SLINT_ESP_TRACING_DURATION_US;
 // It defaults to 30% of the PSRAM.
 // Set it with the SLINT_ESP_TRACING_BUFFER_BYTES environment variable when running CMake.
 #    ifndef SLINT_ESP_TRACING_BUFFER_BYTES
-#        define SLINT_ESP_TRACING_BUFFER_BYTES (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) * 3 / 10)
+#        define SLINT_ESP_TRACING_BUFFER_BYTES                                                     \
+            (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) * 3 / 10)
 #    endif
 const size_t TRACING_BUFFER = SLINT_ESP_TRACING_BUFFER_BYTES;
 // The stack size of the task that sends the capture. It defaults to 10% of the free internal RAM.
 // Set it with the SLINT_ESP_TRACING_STACK_BYTES environment variable when running CMake.
 #    ifndef SLINT_ESP_TRACING_STACK_BYTES
-#        define SLINT_ESP_TRACING_STACK_BYTES \
+#        define SLINT_ESP_TRACING_STACK_BYTES                                                      \
             (heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 10)
 #    endif
 // The buffer starts with the header that the sender fills in, and the records follow it.
 constexpr std::string_view MAGIC = "\x1e"
-                                     "B";
+                                   "B";
 constexpr size_t HEADER_BYTES = MAGIC.size() + sizeof(uint32_t);
 
 uint8_t *buffer = nullptr;
@@ -115,9 +116,11 @@ void slint_trace_start()
 {
     buffer = static_cast<uint8_t *>(heap_caps_malloc(TRACING_BUFFER, MALLOC_CAP_SPIRAM));
     if (buffer) {
-        xTaskCreatePinnedToCore(capture_task, "slint_trace", SLINT_ESP_TRACING_STACK_BYTES, nullptr, 1, nullptr, 0);
+        xTaskCreatePinnedToCore(capture_task, "slint_trace", SLINT_ESP_TRACING_STACK_BYTES, nullptr,
+                                1, nullptr, 0);
     } else {
-        ESP_LOGE("slint_trace", "Can't allocate %u bytes of PSRAM for the capture, so nothing is recorded",
+        ESP_LOGE("slint_trace",
+                 "Can't allocate %u bytes of PSRAM for the capture, so nothing is recorded",
                  unsigned(TRACING_BUFFER));
     }
 }

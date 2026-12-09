@@ -35,7 +35,15 @@ def decode(records: list[tuple]) -> list[dict[str, Any]]:
         if kind == NAME:
             names[id] = rest[0]
         elif kind == TRACK:
-            events.append({"ph": "M", "name": "thread_name", "pid": 1, "tid": id + 1, "args": {"name": rest[0]}})
+            events.append(
+                {
+                    "ph": "M",
+                    "name": "thread_name",
+                    "pid": 1,
+                    "tid": id + 1,
+                    "args": {"name": rest[0]},
+                }
+            )
         else:
             time_us, *name = rest
             last = max(last, time_us)
@@ -46,7 +54,9 @@ def decode(records: list[tuple]) -> list[dict[str, Any]]:
             if name:
                 event["name"] = names.get(name[0], f"span {name[0]}")
             if kind == EVENT:
-                event["s"] = "t"  # Tracy's importer turns "frame" events into frame marks.
+                event["s"] = (
+                    "t"  # Tracy's importer turns "frame" events into frame marks.
+                )
             events.append(event)
     for track, count in depth.items():  # Spans still open when the capture ends.
         events += [{"ph": "E", "ts": last, "pid": 1, "tid": track + 1}] * count
@@ -100,7 +110,9 @@ def receive(port: str) -> bytes:
         size = int.from_bytes(ser.read(4), "little")
         while len(capture) < size:
             capture += ser.read(min(size - len(capture), 65536))
-            sys.stderr.write(f"\r[slint trace] received {len(capture) // 1024} of {size // 1024} KiB")
+            sys.stderr.write(
+                f"\r[slint trace] received {len(capture) // 1024} of {size // 1024} KiB"
+            )
         sys.stderr.write("\n")
     return bytes(capture)
 
@@ -114,7 +126,9 @@ def action_extensions(base_actions: dict, project_path: str) -> dict:
 
         events = decode(parse(receive(args.port)))
         if not events:
-            print("The capture has no spans. Set SLINT_ESP_TRACING=1 when running CMake, then build and flash again.")
+            print(
+                "The capture has no spans. Set SLINT_ESP_TRACING=1 when running CMake, then build and flash again."
+            )
             return
 
         json_path = os.path.join(args.build_dir, "slint-trace.json")
