@@ -12,16 +12,23 @@ export component InspectorGeometrySection inherits InspectorSection {
     in property <InspectorStyle> style: Style.inspector-layout;
     private property <bool> resizable: InspectorContext.is-resizable-selection();
 
+    pure function full-width(row-width: length) -> length {
+        return row-width - root.style.label-width - 2 * root.style.padding - root.style.row-gap;
+    }
+    pure function half-width(row-width: length) -> length {
+        return (root.full-width(row-width) - root.style.row-gap) / 2;
+    }
+
     title: @tr("Geometry");
     if !InspectorContext.is-root-selection(): InspectorPropertyRow {
         label: @tr("Position");
         if Properties.is-expression("x"): InspectorExpressionField {
-            width: (parent.width - root.style.label-width - 2 * root.style.padding - 2 * root.style.row-gap) / 2;
+            width: root.half-width(parent.width);
             accessible-name: @tr("Position X"); prefix: "X";
             property-name: "x";
         }
         if !Properties.is-expression("x"): InspectorValueField {
-            width: (parent.width - root.style.label-width - 2 * root.style.padding - 2 * root.style.row-gap) / 2;
+            width: root.half-width(parent.width);
             accessible-name: @tr("Position X"); prefix: "X";
             enabled: root.resizable; muted-value: !root.resizable;
             value: InspectorContext.selected-x-label(); commit-key: InspectorContext.field-key("x");
@@ -32,12 +39,12 @@ export component InspectorGeometrySection inherits InspectorSection {
             accepted(text) => { return InspectorContext.commit-geometry(text, InspectorContext.selected-y-label(), InspectorContext.selected-width-label(), InspectorContext.selected-height-label()); }
         }
         if Properties.is-expression("y"): InspectorExpressionField {
-            width: (parent.width - root.style.label-width - 2 * root.style.padding - 2 * root.style.row-gap) / 2;
+            width: root.half-width(parent.width);
             accessible-name: @tr("Position Y"); prefix: "Y";
             property-name: "y";
         }
         if !Properties.is-expression("y"): InspectorValueField {
-            width: (parent.width - root.style.label-width - 2 * root.style.padding - 2 * root.style.row-gap) / 2;
+            width: root.half-width(parent.width);
             accessible-name: @tr("Position Y"); prefix: "Y";
             enabled: root.resizable; muted-value: !root.resizable;
             value: InspectorContext.selected-y-label(); commit-key: InspectorContext.field-key("y");
@@ -51,12 +58,12 @@ export component InspectorGeometrySection inherits InspectorSection {
     InspectorPropertyRow {
         label: @tr("Size");
         if Properties.is-expression("width"): InspectorExpressionField {
-            width: (parent.width - root.style.label-width - 2 * root.style.padding - 2 * root.style.row-gap) / 2;
+            width: root.half-width(parent.width);
             accessible-name: @tr("Width"); prefix: "W";
             property-name: "width";
         }
         if !Properties.is-expression("width"): InspectorValueField {
-            width: (parent.width - root.style.label-width - 2 * root.style.padding - 2 * root.style.row-gap) / 2;
+            width: root.half-width(parent.width);
             accessible-name: @tr("Width"); prefix: "W";
             value: InspectorContext.selected-width-label(); commit-key: InspectorContext.field-key("width");
             scrubbable: root.resizable; scrub-value: InspectorContext.selected-width() / 1px;
@@ -67,12 +74,12 @@ export component InspectorGeometrySection inherits InspectorSection {
             accepted(text) => { return root.resizable ? InspectorContext.commit-geometry(InspectorContext.selected-x-label(), InspectorContext.selected-y-label(), text, InspectorContext.selected-height-label()) : InspectorContext.commit-size-code("width", text); }
         }
         if Properties.is-expression("height"): InspectorExpressionField {
-            width: (parent.width - root.style.label-width - 2 * root.style.padding - 2 * root.style.row-gap) / 2;
+            width: root.half-width(parent.width);
             accessible-name: @tr("Height"); prefix: "H";
             property-name: "height";
         }
         if !Properties.is-expression("height"): InspectorValueField {
-            width: (parent.width - root.style.label-width - 2 * root.style.padding - 2 * root.style.row-gap) / 2;
+            width: root.half-width(parent.width);
             accessible-name: @tr("Height"); prefix: "H";
             value: InspectorContext.selected-height-label(); commit-key: InspectorContext.field-key("height");
             scrubbable: root.resizable; scrub-value: InspectorContext.selected-height() / 1px;
@@ -87,12 +94,12 @@ export component InspectorGeometrySection inherits InspectorSection {
         label: @tr("Rotation");
         height: Metrics.control-large;
         if Properties.is-expression("transform-rotation"): InspectorExpressionField {
-            width: parent.width - root.style.label-width - 2 * root.style.padding - root.style.row-gap;
+            width: root.full-width(parent.width);
             accessible-name: @tr("Rotation");
             property-name: "transform-rotation";
         }
         if !Properties.is-expression("transform-rotation"): HorizontalLayout {
-            width: parent.width - root.style.label-width - 2 * root.style.padding - root.style.row-gap;
+            width: root.full-width(parent.width);
             spacing: root.style.row-gap;
             cross-axis-alignment: center;
             dial := Dial {
@@ -119,12 +126,12 @@ export component InspectorGeometrySection inherits InspectorSection {
     if !InspectorContext.is-root-selection(): InspectorPropertyRow {
         label: @tr("Order");
         if Properties.is-expression("z"): InspectorExpressionField {
-            width: parent.width - root.style.label-width - 2 * root.style.padding - root.style.row-gap;
+            width: root.full-width(parent.width);
             accessible-name: @tr("Z order"); prefix: "Z";
             property-name: "z";
         }
         if !Properties.is-expression("z"): InspectorValueField {
-            width: parent.width - root.style.label-width - 2 * root.style.padding - root.style.row-gap;
+            width: root.full-width(parent.width);
             accessible-name: @tr("Z order"); prefix: "Z";
             value: "\{Properties.editor-number-property("z", 0)}";
             commit-key: InspectorContext.field-key("z");

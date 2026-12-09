@@ -3,7 +3,7 @@
 
 import { Icons } from "../../icons/index.slint";
 import { Properties } from "../../properties.slint";
-import { Style, Metrics, Colors, Typography, FieldStyle, Theme, ThemeKind } from "../../style.slint";
+import { Style, Metrics, Colors, Typography, FieldStyle, ExpressionChipState } from "../../style.slint";
 
 export component InspectorExpressionField inherits Rectangle {
     in property <FieldStyle> style: Style.inspector-field;
@@ -11,21 +11,19 @@ export component InspectorExpressionField inherits Rectangle {
     in property <string> property-name;
     in property <string> prefix;
     in property <length> swatch-slot;
-    private property <string> tooltip: @tr("Open in code editor");
+    private property <string> tooltip: @tr("Open in VS Code");
     private property <bool> has-lead: root.swatch-slot > 0 || root.prefix != "";
-    private property <float> tint: touch.pressed ? 0.13 : touch.has-hover ? 0.095 : 0.065;
-    private property <float> highlight: touch.pressed ? 0 : Theme.current == ThemeKind.dark ? 0.07 : 0.55;
+    private property <ExpressionChipState> state: touch.pressed ? Style.expression-chip.pressed
+        : touch.has-hover ? Style.expression-chip.hover : Style.expression-chip.normal;
 
     horizontal-stretch: 1;
     min-width: 0px;
     height: root.style.height;
     border-radius: root.height / 2;
     border-width: root.style.border-width;
-    border-color: Colors.accent.with-alpha(touch.pressed ? 0.38 : touch.has-hover ? 0.32 : 0.22);
-    background: touch.pressed
-        ? @linear-gradient(180deg, Colors.accent.with-alpha(root.tint + 0.03) 0%, Colors.accent.with-alpha(root.tint - 0.02) 100%)
-        : @linear-gradient(180deg, Colors.accent.with-alpha(root.tint - 0.03) 0%, Colors.accent.with-alpha(root.tint + 0.04) 100%);
-    drop-shadow-color: Colors.accent.with-alpha(touch.pressed ? 0 : 0.14);
+    border-color: Colors.accent.with-alpha(root.state.border);
+    background: @linear-gradient(180deg, Colors.accent.with-alpha(root.state.top) 0%, Colors.accent.with-alpha(root.state.bottom) 100%);
+    drop-shadow-color: Colors.accent.with-alpha(root.state.shadow);
     drop-shadow-offset-y: 1px;
     drop-shadow-blur: 2px;
     animate border-color, drop-shadow-color { duration: 120ms; }
@@ -43,7 +41,7 @@ export component InspectorExpressionField inherits Rectangle {
         width: parent.width - 2 * root.border-width;
         height: parent.height - 2 * root.border-width;
         border-radius: self.height / 2;
-        background: @linear-gradient(180deg, #ffffff.with-alpha(root.highlight) 0%, #ffffff.with-alpha(0) 55%);
+        background: @linear-gradient(180deg, #ffffff.with-alpha(root.state.highlight) 0%, #ffffff.with-alpha(0) 55%);
     }
 
     HorizontalLayout {
@@ -67,7 +65,7 @@ export component InspectorExpressionField inherits Rectangle {
         }
 
         Text {
-            text: "</>";
+            text: Style.expression-chip.marker;
             color: Colors.accent;
             font-size: Typography.caption.size;
             font-weight: FontWeight.bold;
