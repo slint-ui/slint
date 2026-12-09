@@ -489,6 +489,10 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
                         } else {
                             LogicalRect::from_size(logical_window_size).into()
                         };
+                        // The application may render anywhere before or after Slint does.
+                        if self.rendering_notifier.borrow().is_some() {
+                            partial_rendering_state.force_screen_refresh();
+                        }
                         let dirty_region_for_this_frame = partial_rendering_state
                             .apply_dirty_region(
                                 &mut partial_renderer,
@@ -628,7 +632,7 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
 
     /// The state for partial rendering, unless a rendering notifier may draw anywhere.
     fn partial_rendering_state(&self) -> Option<&PartialRenderingState> {
-        self.partial_rendering_state.as_ref().filter(|_| self.rendering_notifier.borrow().is_none())
+        self.partial_rendering_state.as_ref()
     }
 
     fn with_graphics_api(

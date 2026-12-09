@@ -1139,6 +1139,11 @@ impl SkiaRenderer {
                     Some(LogicalRect::from_size(logical_window_size).into())
                 };
 
+                // The application may render anywhere before or after Slint does.
+                if self.has_rendering_notifier.get() {
+                    partial_rendering_state.force_screen_refresh();
+                }
+
                 let dirty_region_for_this_frame = partial_rendering_state.apply_dirty_region(
                     &mut partial_renderer,
                     components,
@@ -1323,8 +1328,7 @@ impl SkiaRenderer {
     }
 
     fn partial_rendering_state(&self) -> Option<&PartialRenderingState> {
-        // We don't know where the application might render to, so disable partial rendering.
-        if self.has_rendering_notifier.get() { None } else { self.partial_rendering_state.as_ref() }
+        self.partial_rendering_state.as_ref()
     }
 }
 
