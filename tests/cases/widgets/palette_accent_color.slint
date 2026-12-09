@@ -1,0 +1,80 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// An accent color set on the Palette colors the style's accent brushes in place of the
+// system's, keeping the style's lightness; transparent follows the system's again.
+// The Qt style draws its widgets with Qt's own colors, so it can't take another accent.
+//ignore: style-qt
+
+import { Palette } from "std-widgets.slint";
+
+export component TestCase inherits Window {
+    out property <color> accent-color: Palette.accent-color;
+    property <color> accent-background: Palette.accent-background;
+    property <color> style-default;
+    init => { root.style-default = root.accent-background; }
+
+    public function pick(accent: color) {
+        Palette.accent-color = accent;
+    }
+
+    // Whether the accent brushes take the hue of `accent`, keeping the style's lightness. (The
+    // test's colors are muted, so that they stay within sRGB at every style's lightness, where
+    // clipping would shift the hue.)
+    public pure function follows(accent: color) -> bool {
+        abs(root.accent-background.to-oklch().hue - accent.to-oklch().hue) < 3
+            && abs(root.accent-background.to-oklch().lightness - root.style-default.to-oklch().lightness) < 0.01
+    }
+
+    out property <bool> test: true;
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert!(instance.get_test());
+
+let green = slint::Color::from_rgb_u8(0x5a, 0x8a, 0x5f);
+let purple = slint::Color::from_rgb_u8(0x8a, 0x5f, 0x8f);
+let brown = slint::Color::from_rgb_u8(0x9a, 0x6a, 0x4a);
+
+// Until set, it is the system's.
+slint_testing::set_system_accent_color(green);
+assert_eq!(instance.get_accent_color(), green);
+assert!(instance.invoke_follows(green));
+
+// Set, it wins over the system's, also when that changes.
+instance.invoke_pick(purple);
+assert_eq!(instance.get_accent_color(), purple);
+assert!(instance.invoke_follows(purple));
+slint_testing::set_system_accent_color(brown);
+assert!(instance.invoke_follows(purple));
+
+// Transparent follows the system's again.
+instance.invoke_pick(slint::Color::default());
+assert!(instance.invoke_follows(brown));
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert(instance.get_test());
+
+auto green = slint::Color::from_rgb_uint8(0x5a, 0x8a, 0x5f);
+auto purple = slint::Color::from_rgb_uint8(0x8a, 0x5f, 0x8f);
+auto brown = slint::Color::from_rgb_uint8(0x9a, 0x6a, 0x4a);
+
+slint_testing::set_system_accent_color(green);
+assert_eq(instance.get_accent_color(), green);
+assert(instance.invoke_follows(green));
+
+instance.invoke_pick(purple);
+assert_eq(instance.get_accent_color(), purple);
+assert(instance.invoke_follows(purple));
+slint_testing::set_system_accent_color(brown);
+assert(instance.invoke_follows(purple));
+
+instance.invoke_pick(slint::Color());
+assert(instance.invoke_follows(brown));
+```
+*/

@@ -2266,6 +2266,7 @@ dependencies = [
  "i-slint-renderer-femtovg",
  "i-slint-renderer-skia",
  "i-slint-renderer-software",
+ "image",
  "input",
  "libseat",
  "libudev-sys",

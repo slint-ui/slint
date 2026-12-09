@@ -12,9 +12,9 @@ use slint::{
 
 slint::slint! {
     #[edition = "1.20"]
-    import { InspectorTextFieldBase } from "../ui/components/inspector/text-field-base.slint";
-    import { InspectorComboBox } from "../ui/components/inspector/combo-box.slint";
-    import { EditorWindow } from "../ui/components/index.slint";
+    import { EditorInput } from "../ui/components/index.slint";
+    import { InspectorComboBox } from "../ui/components/inspector/index.slint";
+    import { EditorWindow } from "../ui/app-state.slint";
     import { Style, FieldStyle } from "../ui/style.slint";
 
     export component InspectorInputTest inherits Window {
@@ -23,7 +23,7 @@ slint::slint! {
         out property <bool> input-focused: field.input-focused;
         out property <string> text: field.accessible-value;
 
-        field := InspectorTextFieldBase {
+        field := EditorInput {
             value: "Inter";
             accepted(text) => { return true; }
         }
@@ -42,7 +42,7 @@ slint::slint! {
         changed test-font-size => { root.input-style.text.size = root.test-font-size; }
         public function blur() { focus-target.focus(); }
         focus-target := FocusScope { x: 230px; width: 1px; height: 1px; }
-        field := InspectorTextFieldBase {
+        field := EditorInput {
             width: 220px;
             height: 100px;
             style: root.input-style;

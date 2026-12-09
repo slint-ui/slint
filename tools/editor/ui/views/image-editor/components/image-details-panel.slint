@@ -1,10 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Button } from "../../../components/index.slint";
-import { EditorScrollView } from "../../../components/editor-scroll-view.slint";
-import { FloatingSurface } from "../../../components/floating-surface.slint";
 import { Style, Metrics, Typography, Colors, ImageFieldStyle, ImageSyntaxStyle, ImageDetailsStyle } from "../../../style.slint";
+import { Button, EditorScrollView, FloatingSurface } from "../../../components/index.slint";
 
 component FloatingReadOnlyField inherits Rectangle {
     in property <ImageFieldStyle> style: Style.image-field;

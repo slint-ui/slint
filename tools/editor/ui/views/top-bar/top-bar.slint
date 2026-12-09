@@ -1,0 +1,52 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Style, Metrics, Colors, Typography } from "../../style.slint";
+import { Api, EditorSurfaceMode } from "../../api.slint";
+import { Diagnostics } from "../../diagnostics.slint";
+import { Preview } from "../../preview.slint";
+import { Project } from "../../project.slint";
+import { ViewerControls } from "components/viewer-controls.slint";
+import { PreviewDisplayControls } from "components/preview-display-controls.slint";
+
+export component EditorTopBar inherits Rectangle {
+    private property <bool> preview-editable: Diagnostics.preview-editable;
+    private property <bool> preview-busy;
+    changed preview-editable => { if root.preview-editable { root.preview-busy = false; } }
+    busy-delay := Timer {
+        interval: 300ms;
+        running: !root.preview-editable && !root.preview-busy;
+        triggered => { root.preview-busy = true; }
+    }
+
+    displays := PreviewDisplayControls {
+        x: Style.titlebar-safe-left;
+        y: (parent.height - self.height) / 2;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        enabled: !root.preview-busy;
+    }
+
+    HorizontalLayout {
+        x: max(viewer.width + Metrics.space-large, displays.x + displays.width + Metrics.space-large);
+        width: max(0px, parent.width - 2 * self.x);
+        alignment: center;
+        cross-axis-alignment: center;
+
+        Text {
+            text: Project.selected-project-file;
+            color: Colors.muted;
+            font-size: Typography.body.size;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    viewer := ViewerControls {
+        x: parent.width - self.width - Metrics.space-large;
+        y: (parent.height - self.height) / 2;
+        busy: root.preview-busy;
+        can-start: Preview.can-run && !Diagnostics.preview-status-visible
+            && Api.editor-surface-mode == EditorSurfaceMode.component;
+    }
+}

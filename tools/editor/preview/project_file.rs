@@ -532,9 +532,13 @@ mod tests {
             format!(r#"{{"edition":"1.20","metadata":{{"visual-editor":{json}}}}}"#),
         );
         assert!(update(&displays).is_ok());
-        assert!(!crate::preview::PREVIEW_STATE.with_borrow(|state| state.workspace_edit_sent));
+        assert!(
+            crate::preview::PREVIEW_STATE.with_borrow(|state| state.pending_documents.is_empty())
+        );
         assert!(update(&[]).is_ok());
-        assert!(crate::preview::PREVIEW_STATE.with_borrow(|state| state.workspace_edit_sent));
+        assert!(
+            crate::preview::PREVIEW_STATE.with_borrow(|state| !state.pending_documents.is_empty())
+        );
     }
 
     #[test]
@@ -551,7 +555,7 @@ mod tests {
         publish_file(directory.path(), contents(&[720]));
         assert_eq!(displays.get_selected_display_id(), project_id(0));
         assert_eq!(displays.get_selected_display().width, 720);
-        crate::preview::PREVIEW_STATE.with_borrow_mut(|state| state.workspace_edit_sent = false);
+        crate::preview::PREVIEW_STATE.with_borrow_mut(|state| state.pending_documents.clear());
         assert!(displays.invoke_delete_display(project_id(0)));
         publish_file(directory.path(), contents(&[]));
         assert!(displays.get_selected_display_id().personal);
@@ -581,7 +585,7 @@ mod tests {
         assert!(displays.invoke_update_display(project_id(0), display(800, 600)));
         assert_eq!(published.row_data(0).unwrap().width, 720);
         assert_eq!(displays.get_project_displays(), published);
-        crate::preview::PREVIEW_STATE.with_borrow_mut(|state| state.workspace_edit_sent = false);
+        crate::preview::PREVIEW_STATE.with_borrow_mut(|state| state.pending_documents.clear());
         assert!(displays.invoke_add_project_display(display(320, 240)));
         assert_eq!(published.row_count(), 1);
         assert!(!displays.invoke_update_display(project_id(5), display(640, 480)));
