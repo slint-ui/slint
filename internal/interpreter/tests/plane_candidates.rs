@@ -415,7 +415,7 @@ fn cached_layers_get_planes_while_they_move() {
     );
 
     let mut chooser = PlaneChooser::default();
-    let mut frame = || chooser.choose(&candidates(), 4, false, |_| true).layers;
+    let mut frame = || chooser.choose(&candidates(), 4, false, 0., |_| true).layers;
     assert_eq!(frame(), [] as [usize; 0]);
     instance.set_property("panel-x", Value::Number(10.)).unwrap();
     assert_eq!(frame(), [0]);
@@ -450,7 +450,7 @@ fn layers_whose_position_animates_get_planes_while_they_move() {
     );
 
     let mut chooser = PlaneChooser::default();
-    let mut frame = || chooser.choose(&candidates(), 4, false, |_| true).layers;
+    let mut frame = || chooser.choose(&candidates(), 4, false, 0., |_| true).layers;
     assert_eq!(frame(), [] as [usize; 0]);
     instance.set_property("progress", Value::Number(1.)).unwrap();
     i_slint_backend_testing::mock_elapsed_time(500);
@@ -461,6 +461,55 @@ fn layers_whose_position_animates_get_planes_while_they_move() {
     assert_eq!(frame(), [0]);
     assert_eq!(frame(), [0]);
     assert_eq!(frame(), [] as [usize; 0]);
+}
+
+#[test]
+fn small_moving_layers_and_those_rendered_in_each_frame_stay_in_the_window() {
+    let instance = compile(
+        r#"
+        export component TestCase inherits Window {
+            in-out property <float> progress;
+            animate progress { duration: 1s; }
+            Rectangle { x: root.progress * 100px; y: 0; width: 50px; height: 50px; background: red; }
+            Rectangle { x: root.progress * 100px; y: 100px; width: 10px; height: 10px; background: blue; }
+        }
+        "#,
+    );
+    let candidates = || candidates(&instance);
+    assert_eq!(
+        summary(&candidates()),
+        [((0., 0., 50., 50.), vec![]), ((0., 100., 10., 10.), vec![])]
+    );
+
+    let mut chooser = PlaneChooser::default();
+    let mut frame = |rendered: bool| {
+        let candidates = candidates();
+        let layers = chooser.choose(&candidates, 4, false, 400., |_| true).layers;
+        for layer in &layers {
+            chooser.shown(&candidates[*layer], rendered);
+        }
+        layers
+    };
+    assert_eq!(frame(false), [] as [usize; 0]);
+    instance.set_property("progress", Value::Number(1.)).unwrap();
+    for elapsed in [100, 200, 300] {
+        i_slint_backend_testing::mock_elapsed_time(elapsed);
+        assert_eq!(frame(true), [0]);
+    }
+    // Rendered in three frames in a row, until it stops.
+    i_slint_backend_testing::mock_elapsed_time(400);
+    assert_eq!(frame(true), [] as [usize; 0]);
+    i_slint_backend_testing::mock_elapsed_time(1000);
+    assert_eq!(frame(true), [] as [usize; 0]);
+    assert_eq!(frame(true), [] as [usize; 0]);
+    assert_eq!(frame(true), [] as [usize; 0]);
+
+    // The next animation tries again, and a plane that shows an earlier rendering keeps it.
+    instance.set_property("progress", Value::Number(0.)).unwrap();
+    for elapsed in [100, 200, 300, 400] {
+        i_slint_backend_testing::mock_elapsed_time(elapsed);
+        assert_eq!(frame(elapsed == 100), [0]);
+    }
 }
 
 #[test]
@@ -585,7 +634,7 @@ fn layers_inside_a_layer_whose_position_animates_get_planes_while_it_rests() {
     assert_eq!(parents, [None, None, Some(1), Some(1)]);
 
     let mut chooser = PlaneChooser::default();
-    let mut frame = || chooser.choose(&candidates(), 4, false, |_| true).layers;
+    let mut frame = || chooser.choose(&candidates(), 4, false, 0., |_| true).layers;
     assert_eq!(frame(), [] as [usize; 0]);
     // The first layer would need the page above it.
     instance.set_property("first-x", Value::Number(20.)).unwrap();
@@ -887,7 +936,7 @@ fn a_covered_layer_goes_on_a_plane_with_what_paints_after_it_on_one_above() {
 
     let mut chooser = PlaneChooser::default();
     let mut frame = |count, can_split| {
-        let choice = chooser.choose(&candidates(), count, can_split, |_| true);
+        let choice = chooser.choose(&candidates(), count, can_split, 0., |_| true);
         (choice.layers, choice.split)
     };
     assert_eq!(frame(4, true), (vec![], None));

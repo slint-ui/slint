@@ -145,6 +145,15 @@ const WIDTH_ALIGNMENT: u32 = 64;
 /// so that a layer that grows a little keeps its buffers, as with [`WIDTH_ALIGNMENT`].
 const HEIGHT_ALIGNMENT: u32 = 64;
 
+/// A layer that only moves gets a plane if at least this share of the window shows of it,
+/// or a [`MIN_MOVING_SIZE`] square of pixels.
+/// The window renders what a smaller one uncovers and covers at little cost,
+/// less than that of a plane, and of the plane above it, where something paints over it.
+const MIN_MOVING_SHARE: f32 = 0.01;
+
+/// See [`MIN_MOVING_SHARE`].
+const MIN_MOVING_SIZE: u32 = 128;
+
 /// How long a layer keeps its buffers while no plane shows it,
 /// so that the next time doesn't allocate them again, such as for the layer's next animation.
 const KEEP_UNSHOWN: Duration = Duration::from_secs(2);
@@ -601,10 +610,16 @@ impl<T> FramePlanes<'_, T> {
             u64::from(size.0) * u64::from(size.1)
                 <= 2 * u64::from(screen_width) * u64::from(screen_height)
         };
+        let window_rect = LogicalRect::from_size(i_slint_core::lengths::logical_size_from_api(
+            self.window_size.to_logical(scale_factor),
+        ));
+        let min_moving_area = (window_rect.area() * MIN_MOVING_SHARE)
+            .min((MIN_MOVING_SIZE as f32 / scale_factor).powi(2));
         let PlaneChoice { layers: chosen, mut split } = self.planes.chooser.choose(
             candidates,
             overlay_planes.len(),
             P::PAINTS_ABOVE,
+            min_moving_area,
             |candidate| {
                 (fades || candidate.opacity >= 1.) && small_enough(placement(candidate).buffer_size)
             },
@@ -647,9 +662,6 @@ impl<T> FramePlanes<'_, T> {
         let mut shown = retain_uncovered(candidates, allocated, split);
 
         // The window paints what's above the split layer into a plane right above it.
-        let window_rect = LogicalRect::from_size(i_slint_core::lengths::logical_size_from_api(
-            self.window_size.to_logical(scale_factor),
-        ));
         let mut above = None;
         if let Some(index) = split {
             let placement = Placement::new(
@@ -737,6 +749,7 @@ impl<T> FramePlanes<'_, T> {
 
         let paint_start = Instant::now();
         for shown in &shown {
+            self.planes.chooser.shown(&candidates[shown.candidate], shown.render.is_some());
             let plane = &mut self.planes.layers[shown.layer_plane];
             plane.shown_in[shown.buffer] = Some(frame);
             plane.last_shown = Some(frame);
