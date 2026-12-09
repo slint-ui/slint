@@ -410,15 +410,7 @@ class SlintInputView extends View {
         }
 
         @Override
-        public boolean finishComposingText() {
-            android.util.Log.d("weather", "IC finishComposingText: text=\"" + mConnectionEditable + "\" composing="
-                    + mConnectionEditable.getComposingStart() + ".." + mConnectionEditable.getComposingEnd());
-            return super.finishComposingText();
-        }
-
-        @Override
         public boolean sendKeyEvent(android.view.KeyEvent event) {
-            android.util.Log.d("weather", "IC sendKeyEvent: " + event + " text=\"" + mConnectionEditable + "\"");
             SlintInputView.this.didChangeEditingState(mConnectionEditable);
             SlintAndroidJavaHelper.inputMethodKeyEvent(event.getKeyCode(), event.getAction(), event.getRepeatCount());
             return true;
@@ -586,11 +578,6 @@ class SlintInputView extends View {
     }
 
     public void setTextInputEditingState(EditState state) {
-        android.util.Log.d("weather", "setTextInputEditingState: text=\"" + state.text + "\" selection="
-                + state.selectionStart + ".." + state.selectionEnd + " composing=" + state.composingStart + ".."
-                + state.composingEnd + " lastKnown=" + (mLastKnownSlintState == null ? "null"
-                        : "\"" + mLastKnownSlintState.text + "\" composing=" + mLastKnownSlintState.composingStart
-                                + ".." + mLastKnownSlintState.composingEnd));
         if (!mRestartInputPending && mLastKnownSlintState != null && mLastKnownSlintState.hasComposing()) {
             // Input methods don't expect the editor to change the composition, and only reset their
             // state on a restart.
@@ -1046,9 +1033,6 @@ public class SlintAndroidJavaHelper {
     public void set_imm_data(String text, int cursorPosition, int anchorPosition, int preeditStart, int preeditEnd,
             int curX, int curY, int anchorX, int anchorY, int cursorHeight, int inputType,
             boolean showCursorHandles, boolean newClient, boolean updateEditingState) {
-        android.util.Log.d("weather", "set_imm_data: text=\"" + text + "\" cursor=" + cursorPosition + " anchor="
-                + anchorPosition + " preedit=" + preeditStart + ".." + preeditEnd + " newClient=" + newClient
-                + " updateEditingState=" + updateEditingState);
         mActivity.runOnUiThread(() -> {
             if (newClient) {
                 mInputView.setTextInputClient(inputType);
