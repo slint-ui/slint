@@ -224,12 +224,15 @@ struct PlaneProperties {
     crtc_h: drm::control::property::Handle,
     in_fence: Option<drm::control::property::Handle>,
     alpha: Option<drm::control::property::Handle>,
+    /// The `pixel blend mode` property and its `Pre-multiplied` value.
+    /// The plane keeps the mode it got last, possibly from another client.
+    premultiplied: Option<(drm::control::property::Handle, drm::control::property::EnumValue)>,
 }
 
 impl PlaneProperties {
     fn new(device: &SharedFd, plane: drm::control::plane::Handle) -> Option<Self> {
-        let properties = property_handles(device, plane)?;
-        let get = |name: &str| properties.get(name).copied();
+        let properties = device.get_properties(plane).ok()?.as_hashmap(device).ok()?;
+        let get = |name: &str| properties.get(name).map(|property| property.handle());
         Some(Self {
             plane,
             framebuffer: get("FB_ID")?,
@@ -244,6 +247,7 @@ impl PlaneProperties {
             crtc_h: get("CRTC_H")?,
             in_fence: get("IN_FENCE_FD"),
             alpha: get("alpha"),
+            premultiplied: properties.get("pixel blend mode").and_then(premultiplied_blend_mode),
         })
     }
 
@@ -271,6 +275,9 @@ impl PlaneProperties {
         request.add_property(plane, self.crtc_y, Value::SignedRange(position.1.into()));
         request.add_property(plane, self.crtc_w, Value::UnsignedRange(source.width.into()));
         request.add_property(plane, self.crtc_h, Value::UnsignedRange(source.height.into()));
+        if let Some((property, value)) = &self.premultiplied {
+            request.add_property(plane, *property, Value::Enum(Some(value)));
+        }
     }
 
     fn hide(&self, request: &mut drm::control::atomic::AtomicModeReq) {
@@ -278,6 +285,17 @@ impl PlaneProperties {
         request.add_property(self.plane, self.framebuffer, Value::Framebuffer(None));
         request.add_property(self.plane, self.crtc, Value::CRTC(None));
     }
+}
+
+/// The handle of `property` and its `Pre-multiplied` value, where it has one.
+fn premultiplied_blend_mode(
+    property: &drm::control::property::Info,
+) -> Option<(drm::control::property::Handle, drm::control::property::EnumValue)> {
+    let drm::control::property::ValueType::Enum(values) = property.value_type() else {
+        return None;
+    };
+    let value = values.values().1.iter().find(|value| value.name() == c"Pre-multiplied")?;
+    Some((property.handle(), *value))
 }
 
 /// The handles of the properties of the DRM object `handle`, by name.
