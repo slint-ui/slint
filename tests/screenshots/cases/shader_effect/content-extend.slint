@@ -1,0 +1,34 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// With 'extend' margins, 'sample_texture(content, uv)' draws the children where they are,
+// including the part of the red marker in the margin.
+// Only renderers that use wgpu run the shader.
+//ignore: software, software-embed-assets, interpreter-embed-assets, skia, anyrender, vello_cpu
+
+export component TestCase inherits Window {
+    width: 32px;
+    height: 32px;
+    background: white;
+
+    ShaderEffect {
+        x: 8px;
+        y: 8px;
+        width: 16px;
+        height: 16px;
+        extend: 4px;
+        fragment-shader: "fn effect(uv: vec2<f32>) -> vec4<f32> { return sample_texture(content, uv); }";
+
+        Rectangle {
+            background: blue;
+        }
+
+        Rectangle {
+            x: -2px;
+            y: -2px;
+            width: 6px;
+            height: 6px;
+            background: red;
+        }
+    }
+}
