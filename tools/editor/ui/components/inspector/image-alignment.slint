@@ -7,15 +7,14 @@ import { Colors, Metrics } from "../../style.slint";
 component AlignmentPoint inherits ButtonBase {
     in property <string> label;
     in property <bool> selected;
-    callback activated();
 
     width: 30px;
     height: 30px;
     text: root.label;
+    // The edited image-alignment properties determine which point is selected.
     checked: root.selected;
     accessible-checkable: true;
     focus-on-click: true;
-    clicked => { root.activated(); }
 
     background << Rectangle {
         border-radius: 15px;
@@ -97,7 +96,7 @@ export component InspectorImageAlignment inherits Rectangle {
                 x: column * 45px;
                 label: root.point-label(row, column);
                 selected: root.selected-row == row && root.selected-column == column;
-                activated => { root.chosen(column, row); }
+                clicked => { root.chosen(column, row); }
             }
         }
     }

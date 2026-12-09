@@ -8,13 +8,11 @@ import { Style, Metrics, InfoIconStyle } from "../../style.slint";
 export component InspectorInfoIcon inherits ButtonBase {
     in property <InfoIconStyle> style: Style.info-icon;
     in property <string> label: @tr("More information");
-    callback activated;
 
     width: root.style.size;
     height: root.style.size;
     text: root.label;
     focus-on-click: true;
-    clicked => { root.activated(); }
 
     background << Rectangle {
         border-radius: root.style.size / 2;

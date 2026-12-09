@@ -124,8 +124,12 @@ fn inspector_icon_action_preserves_input_focus_on_click_and_accepts_keyboard_act
     assert!(editor.get_action_focused());
     assert_eq!(editor.get_activations(), 2);
 
-    action.invoke_accessible_default_action();
+    action.mock_single_click(PointerEventButton::Left);
+    assert!(editor.get_action_focused());
     assert_eq!(editor.get_activations(), 3);
+
+    action.invoke_accessible_default_action();
+    assert_eq!(editor.get_activations(), 4);
 }
 
 #[test]
