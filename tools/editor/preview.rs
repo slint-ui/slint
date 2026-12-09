@@ -277,8 +277,6 @@ pub struct PreviewState {
     preview_loading_delay_timer: Option<slint::Timer>,
     initial_live_data: preview_data::PreviewDataMap,
     current_live_data: preview_data::PreviewDataMap,
-    undo_redo_stack: undo_redo::UndoRedoStack,
-    pending_history: std::collections::VecDeque<bool>,
     inspector_edit: Option<inspector::Edit>,
     text_edit_session: Option<inline_text_edit::Session>,
 
@@ -391,11 +389,6 @@ impl PreviewState {
             || {
                 PREVIEW_STATE.with_borrow_mut(|state| state.pending_documents.clear());
                 inline_text_edit::release_for_retry();
-                if PREVIEW_STATE
-                    .with_borrow(|state| state.loading_state == PreviewFutureState::Pending)
-                {
-                    undo_redo::apply_pending();
-                }
             },
         );
     }
@@ -438,9 +431,6 @@ fn send_file_edit(operation: lsp_types::ResourceOp) -> Result<(), String> {
             .ok_or_else(|| tr::tr!("No editor available"))?
             .send(&PreviewToLspMessage::SendWorkspaceEdit { label: None, edit })
             .map_err(|error| error.to_string())?;
-        state.undo_redo_stack.clear();
-        state.pending_history.clear();
-        undo_redo::set_undo_redo_enabled(state);
         Ok(())
     })
 }
@@ -503,8 +493,6 @@ fn reset_project_state(root: Option<Url>) {
         state.clear_preview();
         state.pending_documents.clear();
         state.workspace_edit_timeout.stop();
-        state.undo_redo_stack.clear();
-        state.pending_history.clear();
         state.text_edit_session = None;
         state.source_code.clear();
         state.dependencies.clear();
@@ -733,11 +721,6 @@ fn set_contents(url: &VersionedUrl, content: String) {
     let (reload, invalidate, received_pending) = PREVIEW_STATE.with_borrow_mut(|preview_state| {
         let changed = preview_state.source_code.get(url.url()).is_none_or(|old| old.code != content);
         tracing::debug!(url = %url.url(), changed, edit_pending = !preview_state.pending_documents.is_empty(), "Preview: source notification");
-        if changed && !preview_state.undo_redo_stack.check_set_contents_valid(url.url(), &content)
-        {
-            tracing::debug!(url = %url.url(), "Preview: source change invalidated history");
-            undo_redo::set_undo_redo_enabled(preview_state);
-        }
         let old = preview_state.source_code.insert(
             url.url().clone(),
             SourceCodeCacheEntry { version: *url.version(), code: content.clone() },
@@ -770,7 +753,6 @@ fn set_contents(url: &VersionedUrl, content: String) {
         && PREVIEW_STATE.with_borrow(|state| state.loading_state == PreviewFutureState::Pending)
     {
         inline_text_edit::refresh();
-        undo_redo::apply_pending();
     }
 }
 
@@ -2052,7 +2034,7 @@ fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit:
         tracing::debug!(%label, "Preview: dropping an edit that changes nothing");
         return false;
     }
-    let file_hashes = undo_redo::compute_file_hashes(&result);
+    let documents: Vec<_> = result.iter().map(|edited| edited.url.clone()).collect();
 
     if test_edit {
         let test_result = drop_location::edited_text_compiles(&document_cache, result);
@@ -2063,20 +2045,12 @@ fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit:
         }
     }
 
-    let reverse_edit = PREVIEW_STATE.with_borrow(|state| {
-        text_edit::reversed_edit_with_source(&edit, document_cache.format, |url| {
-            workspace_edit_source_file(&document_cache, &state.source_code, url)
-        })
-    });
-
     PREVIEW_STATE.with_borrow_mut(|preview_state| {
         if !undo_redo::text_edit_ready(preview_state) {
             tracing::debug!(%label, "Preview: waiting for current source before editing");
             return false;
         }
-        preview_state.wait_for_documents(file_hashes.keys());
-        preview_state.undo_redo_stack.push(label.clone(), reverse_edit, file_hashes);
-        undo_redo::set_undo_redo_enabled(preview_state);
+        preview_state.wait_for_documents(documents.iter());
         preview_state
             .to_lsp
             .borrow()
@@ -2361,7 +2335,6 @@ fn preview_instance_ready() {
     if notify_editor {
         notify_restored_selection();
     }
-    undo_redo::apply_pending();
 }
 
 fn notify_restored_selection() {
@@ -4233,14 +4206,6 @@ mod tests {
                 Some(PreviewComponent { url: old_url.clone(), component: Some("Old".into()) });
             state.initial_live_data.insert(live_data_key.clone(), live_data.clone());
             state.current_live_data.insert(live_data_key, live_data);
-            state.undo_redo_stack.push(
-                "Old project edit".into(),
-                Some(Default::default()),
-                undo_redo::compute_file_hashes(&[text_edit::EditedText {
-                    url: old_url.clone(),
-                    contents: "export component Old {}".into(),
-                }]),
-            );
         });
 
         lsp_to_preview(LspToPreviewMessage::OpenProject { root: Some(new_root.clone()) });
@@ -4255,11 +4220,7 @@ mod tests {
             assert!(state.resources.is_empty());
             assert!(state.initial_live_data.is_empty());
             assert!(state.current_live_data.is_empty());
-            assert!(
-                state
-                    .undo_redo_stack
-                    .check_set_contents_valid(&old_url, "export component Changed {}")
-            );
+
             state.project_generation
         });
         assert!(!is_current_project_generation(old_project_generation));
