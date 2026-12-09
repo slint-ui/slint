@@ -87,11 +87,10 @@ export global DiagnosticsMock {
 
     public pure function file-summary(path: string) -> FileDiagnosticSummary {
         let imported = scenario == DiagnosticMockScenario.Imports;
-        let root-folder = path == "/mock/project";
-        let matches-error = root-folder || (imported ? path.ends-with("/components/Card.slint") || path.ends-with("/components") : path.ends-with("/Main.slint"));
+        let matches-error = imported ? path.ends-with("/components/Card.slint") || path.ends-with("/components") : path.ends-with("/Main.slint");
         return {
             error-count: matches-error ? errors.length : 0,
-            warning-count: root-folder || path.ends-with("/Main.slint") ? warnings.length : 0,
+            warning-count: path.ends-with("/Main.slint") ? warnings.length : 0,
         };
     }
 }

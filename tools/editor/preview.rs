@@ -775,13 +775,17 @@ fn set_contents(url: &VersionedUrl, content: String) {
 }
 
 fn apply_project_to_file_tree(root: &Url) {
-    PREVIEW_STATE.with_borrow(|preview_state| {
-        let Some(editor_ui) = preview_state.editor_ui.as_ref() else { return };
-        let Some(controller) = preview_state.file_tree_controller.as_ref() else { return };
-        let api = editor_ui.global::<ui::Api>();
-        let project = editor_ui.global::<ui::Project>();
-        ui::file_tree::open_project(controller, root, &api, &project);
-    });
+    let Some((editor_ui, controller)) = PREVIEW_STATE.with_borrow(|preview_state| {
+        Some((
+            preview_state.editor_ui.as_ref()?.clone_strong(),
+            preview_state.file_tree_controller.clone()?,
+        ))
+    }) else {
+        return;
+    };
+    let api = editor_ui.global::<ui::Api>();
+    let project = editor_ui.global::<ui::Project>();
+    ui::file_tree::open_project(&controller, root, &api, &project);
 }
 
 fn clear_project_file_tree() {
@@ -790,21 +794,23 @@ fn clear_project_file_tree() {
             controller.as_ref().borrow_mut().take();
         }
         if let Some(editor_ui) = preview_state.editor_ui.as_ref() {
-            let project = editor_ui.global::<ui::Project>();
-            project.set_file_tree(Default::default());
-            project.set_selected_project_file(Default::default());
+            ui::file_tree::clear(&editor_ui.global::<ui::Project>());
         }
     });
 }
 
 fn apply_preview_to_file_tree(component: &PreviewComponent) {
-    PREVIEW_STATE.with_borrow(|preview_state| {
-        let Some(editor_ui) = preview_state.editor_ui.as_ref() else { return };
-        let Some(controller) = preview_state.file_tree_controller.as_ref() else { return };
-        let api = editor_ui.global::<ui::Api>();
-        let project = editor_ui.global::<ui::Project>();
-        ui::file_tree::open_preview(controller, component, &api, &project);
-    });
+    let Some((editor_ui, controller)) = PREVIEW_STATE.with_borrow(|preview_state| {
+        Some((
+            preview_state.editor_ui.as_ref()?.clone_strong(),
+            preview_state.file_tree_controller.clone()?,
+        ))
+    }) else {
+        return;
+    };
+    let api = editor_ui.global::<ui::Api>();
+    let project = editor_ui.global::<ui::Project>();
+    ui::file_tree::open_preview(&controller, component, &api, &project);
 }
 
 fn preview_component(path: &Path, component: Option<String>) -> Option<PreviewComponent> {

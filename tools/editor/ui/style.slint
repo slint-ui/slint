@@ -441,6 +441,10 @@ export struct TreeStyle {
     drop-border-width: length,
     root-drop-height: length,
     rename: PaintStyle,
+    asset-row-height: length,
+    thumbnail-size: length,
+    thumbnail-background: color,
+    thumbnail-border: color,
 }
 
 export struct DragPreviewStyle {
@@ -1808,6 +1812,10 @@ export global Style {
         root-drop-height: Metrics.space-regular,
         drop-background: Theme.navigation.drop-background,
         rename: { background: root.field.appearance.normal.background, border: root.field.appearance.normal.border },
+        asset-row-height: 40px,
+        thumbnail-size: 32px,
+        thumbnail-background: Colors.subtle,
+        thumbnail-border: Colors.subtle-border,
     };
 
     out property <PaletteRowStyle> palette-row: {

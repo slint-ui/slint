@@ -278,10 +278,35 @@ def open_recent_project(window: slint_testing.Window, name: str) -> None:
     item.single_click(left)
 
 
+ASSET_SUFFIXES = {
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".svg",
+    ".ttf",
+    ".otf",
+    ".ttc",
+    ".woff",
+    ".woff2",
+}
+
+
+def file_view(path: Path) -> str:
+    if path.is_dir():
+        return "Files" if any(path.rglob("*.slint")) else "Assets"
+    return "Assets" if path.suffix.lower() in ASSET_SUFFIXES else "Files"
+
+
 def file_row(window: slint_testing.Window, path: Path) -> slint_testing.Element:
     from canvas_interactions import center
 
-    tree = element(window, "Files", role=slint_testing.AccessibleRole.Tree)
+    view = file_view(path)
+    tree_role = slint_testing.AccessibleRole.Tree
+    if not elements(window, view, role=tree_role):
+        element(
+            window, view, role=slint_testing.AccessibleRole.Tab
+        ).invoke_accessible_default_action()
+    tree = element(window, view, role=tree_role)
     role = slint_testing.AccessibleRole.ListItem
     rect = tree.absolute_rect
     top = rect.y
