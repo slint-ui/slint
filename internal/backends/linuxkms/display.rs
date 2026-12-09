@@ -8,7 +8,8 @@ use i_slint_core::api::PhysicalSize;
 pub trait Presenter {
     // Present updated front-buffer to the screen
     fn present(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-    /// The display's cursor plane, where the frames reach the display with one.
+    /// The display's cursor plane, if this presenter's frames are shown with atomic commits
+    /// and the display has one.
     fn cursor_plane(&self) -> Option<&dyn crate::fullscreenwindowadapter::CursorPlane> {
         None
     }

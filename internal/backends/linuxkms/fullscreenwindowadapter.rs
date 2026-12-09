@@ -33,7 +33,8 @@ pub trait FullscreenRenderer {
         Ok(())
     }
     fn size(&self) -> PhysicalWindowSize;
-    /// The display's cursor plane, where the renderer's frames reach the display with one.
+    /// The display's cursor plane, if the renderer's frames are shown with atomic commits
+    /// and the display has one.
     fn cursor_plane(&self) -> Option<&dyn CursorPlane> {
         None
     }
