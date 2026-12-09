@@ -288,8 +288,11 @@ struct Render {
 pub struct Planes<T> {
     layers: Vec<LayerPlane<T>>,
     /// The plane with what the window paints after a covered layer, see [`PlaneChoice::split`].
-    /// Its buffers cover the window, and it shows the part that something paints.
+    /// Its buffers cover where something paints, from `above_anchor`,
+    /// which stays while that fits, so that a change there repaints only what changed.
     above: Option<LayerPlane<T>>,
+    /// Where the top-left pixel of `above`'s buffers is on the screen.
+    above_anchor: (i32, i32),
     /// The buffer of `above` that the frame being rendered painted.
     painted_above: Option<usize>,
     /// Layer planes that frames still in flight may show.
@@ -309,6 +312,7 @@ impl<T> Planes<T> {
         Self {
             layers: Vec::new(),
             above: None,
+            above_anchor: (0, 0),
             painted_above: None,
             retired: Vec::new(),
             overlays: Vec::new(),
@@ -522,17 +526,35 @@ impl<T> FramePlanes<'_, T> {
         })
     }
 
-    /// The plane for what the window paints above a layer, with buffers of `needed` pixels,
-    /// and the buffer to show unless [`Self::paint_above`] renders into another one.
+    /// The plane for what the window paints above a layer, with buffers that fit `placement`,
+    /// the buffer to show unless [`Self::paint_above`] renders into another one,
+    /// and where the buffers' top-left pixel is on the screen.
     fn above_plane(
         &mut self,
-        needed: (u32, u32),
+        placement: &Placement,
         painter: &mut impl LayerPainter<Target = T>,
-    ) -> Result<usize, PlatformError> {
-        if self.planes.above.as_ref().is_none_or(|plane| plane.needed != needed) {
-            let plane = self.new_plane(ItemWeak::default(), needed)?;
-            if let Some(old) = self.planes.above.replace(plane) {
-                self.planes.retired.push(old);
+    ) -> Result<(usize, (i32, i32)), PlatformError> {
+        let (x, y) = placement.position;
+        let (width, height) = (placement.size.0.max(1), placement.size.1.max(1));
+        let fits_at = |size: (u32, u32), (anchor_x, anchor_y): (i32, i32)| {
+            anchor_x <= x
+                && anchor_y <= y
+                && i64::from(x) + i64::from(width) <= i64::from(anchor_x) + i64::from(size.0)
+                && i64::from(y) + i64::from(height) <= i64::from(anchor_y) + i64::from(size.1)
+        };
+        match &mut self.planes.above {
+            Some(plane) if fits_at(plane.size, self.planes.above_anchor) => {}
+            Some(plane) if fits_at(plane.size, (x, y)) => {
+                plane.invalidate();
+                self.planes.above_anchor = (x, y);
+            }
+            _ => {
+                let needed = (width.next_multiple_of(WIDTH_ALIGNMENT), height);
+                let plane = self.new_plane(ItemWeak::default(), needed)?;
+                if let Some(old) = self.planes.above.replace(plane) {
+                    self.planes.retired.push(old);
+                }
+                self.planes.above_anchor = (x, y);
             }
         }
         let plane = self.planes.above.as_mut().unwrap();
@@ -540,10 +562,11 @@ impl<T> FramePlanes<'_, T> {
         if plane.last_shown.is_none_or(|shown| shown + 1 != self.frame) {
             plane.invalidate();
         }
-        match plane.rendered {
-            Some(buffer) => Ok(buffer),
-            None => plane.free_buffer(self.frame, self.display, self.device, painter),
-        }
+        let buffer = match plane.rendered {
+            Some(buffer) => buffer,
+            None => plane.free_buffer(self.frame, self.display, self.device, painter)?,
+        };
+        Ok((buffer, self.planes.above_anchor))
     }
 
     /// Picks the `candidates` to show on planes.
@@ -627,18 +650,18 @@ impl<T> FramePlanes<'_, T> {
         let window_rect = LogicalRect::from_size(i_slint_core::lengths::logical_size_from_api(
             self.window_size.to_logical(scale_factor),
         ));
-        let above_placement = |split: usize| {
-            Placement::new(
+        let mut above = None;
+        if let Some(index) = split {
+            let placement = Placement::new(
+                candidates[index].painted_after,
                 window_rect,
-                candidates[split].painted_after,
                 scale_factor,
                 &window_to_screen,
-            )
-        };
-        let mut above_buffer = None;
-        if let Some(index) = split {
-            match self.above_plane(above_placement(index).buffer_size, painter) {
-                Ok(buffer) => above_buffer = Some(buffer),
+            );
+            match self.above_plane(&placement, painter) {
+                Ok((buffer, anchor)) => {
+                    above = Some((buffer, placement.in_buffers_at(anchor, &window_to_screen)));
+                }
                 Err(e) => {
                     if !std::mem::replace(&mut self.planes.allocation_failed, true) {
                         eprintln!(
@@ -674,7 +697,7 @@ impl<T> FramePlanes<'_, T> {
                         }
                     }
                     None => {
-                        let placement = above_placement(split.unwrap());
+                        let (buffer, placement) = above.as_ref().unwrap();
                         OverlayFrame {
                             plane: overlay_plane.handle,
                             framebuffer: planes
@@ -682,7 +705,7 @@ impl<T> FramePlanes<'_, T> {
                                 .as_ref()
                                 .unwrap()
                                 .buffers
-                                .framebuffer(above_buffer.unwrap()),
+                                .framebuffer(*buffer),
                             size: placement.size,
                             position: placement.position,
                             offset: placement.offset,
@@ -729,13 +752,9 @@ impl<T> FramePlanes<'_, T> {
             plane.rendered_into(shown.buffer, render.changed.clone(), render.offset);
         }
         self.planes.overlays = overlays(self.planes, &shown, split);
-        self.above = split.map(|split| {
+        self.above = split.zip(above).map(|(split, (_, placement))| {
             let overlay = shown.iter().position(|shown| shown.candidate == split).unwrap() + 1;
-            AboveFrame {
-                split: candidates[split].clone(),
-                overlay,
-                placement: above_placement(split),
-            }
+            AboveFrame { split: candidates[split].clone(), overlay, placement }
         });
         if let Some(log) = &mut self.planes.log {
             let shown: Vec<_> =
@@ -862,6 +881,19 @@ impl Placement {
                 fits(rect.height()),
             ),
             transform: window_to_screen.then_translate(-pixels.min.to_vector()),
+        }
+    }
+
+    /// The same placement in buffers whose top-left pixel is at `anchor` on the screen,
+    /// up and left of [`Self::position`].
+    fn in_buffers_at(self, anchor: (i32, i32), window_to_screen: &PhysicalTransform) -> Self {
+        Self {
+            offset: ((self.position.0 - anchor.0) as u32, (self.position.1 - anchor.1) as u32),
+            transform: window_to_screen.then_translate(i_slint_core::graphics::euclid::vec2(
+                -anchor.0 as f32,
+                -anchor.1 as f32,
+            )),
+            ..self
         }
     }
 }
