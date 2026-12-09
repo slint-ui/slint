@@ -46,7 +46,13 @@ pub enum PreviewToLspMessage {
     /// file named `name`; it never interprets the payload.
     UpdateUserSettings { name: String, contents: String },
     /// Pass a `WorkspaceEdit` on to the editor
-    SendWorkspaceEdit { label: Option<String>, edit: lsp_types::WorkspaceEdit },
+    SendWorkspaceEdit {
+        label: Option<String>,
+        edit: lsp_types::WorkspaceEdit,
+        /// Source revisions to check before writing to disk in the standalone Visual Editor.
+        #[serde(default)]
+        fingerprints: BTreeMap<Url, u64>,
+    },
     /// Pass a `ShowMessage` notification on to the editor
     SendShowMessage { message: lsp_types::ShowMessageParams },
     /// Send a telemetry event
