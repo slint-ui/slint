@@ -261,7 +261,7 @@ pub(super) fn refresh(url: &lsp_types::Url) {
         }
         Some((
             state.editor_ui.as_ref()?.clone_strong(),
-            state.source_code.get(url).map(|source| source.code.clone()),
+            state.source_code.get(url).map(|source| source.code.to_string()),
         ))
     });
     let Some((editor, source)) = snapshot else { return };
@@ -299,7 +299,7 @@ pub(super) fn update(displays: &[Display]) -> Result<(), String> {
             }
             let url = project_url(state)?;
             let source = state.source_code.get(&url)?;
-            Some((url, source.version, source.code.clone()))
+            Some((url, source.version, source.code.to_string()))
         })
         .ok_or("No editable project file")?;
     let source_file = std::sync::Arc::new(i_slint_compiler::diagnostics::SourceFileInner::new(

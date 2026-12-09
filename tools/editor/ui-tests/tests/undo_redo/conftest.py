@@ -51,6 +51,16 @@ class HistoryEditor:
         self.current = name
         self.wait_for_open_file()
 
+    def open_image(self):
+        file_row(self.window, self.project / "I.png").invoke_accessible_default_action()
+        element(self.window, "Image asset editor", role=ROLE.Main)
+
+    def expect_image_preserves_revision(self, revision):
+        SourceSnapshot(
+            self.project,
+            self.original.sources | {Path("A.slint"): self.source(revision)},
+        ).assert_unchanged()
+
     def wait_for_open_file(self):
         path = self.project / f"{self.current}.slint"
         expect(file_row(self.window, path)).to_be_selected(timeout=15)
