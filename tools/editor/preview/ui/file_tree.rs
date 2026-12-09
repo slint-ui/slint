@@ -139,26 +139,29 @@ fn copy_to_clipboard(text: &str, what: &str) {
 
 pub(in crate::preview) fn open_with_default_application(target: &std::ffi::OsStr) {
     #[cfg(target_os = "windows")]
-    let mut command = {
-        let mut command = std::process::Command::new("cmd");
-        command.args(["/C", "start", ""]);
-        command
-    };
+    let mut command = std::process::Command::new("explorer");
     #[cfg(target_os = "macos")]
     let mut command = std::process::Command::new("open");
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let mut command = std::process::Command::new("xdg-open");
 
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        command.raw_arg(format!("\"{}\"", target.to_string_lossy()));
-    }
-    #[cfg(not(target_os = "windows"))]
     command.arg(target);
 
-    if let Err(err) = command.spawn() {
-        tracing::warn!("Failed to open {}: {err}", target.to_string_lossy());
+    let target = target.to_string_lossy().into_owned();
+    match command.spawn() {
+        #[cfg(not(target_os = "windows"))]
+        Ok(mut child) => {
+            std::thread::spawn(move || match child.wait() {
+                Ok(status) if !status.success() => {
+                    tracing::warn!("Failed to open {target}: {status}");
+                }
+                Err(err) => tracing::warn!("Failed to open {target}: {err}"),
+                Ok(_) => {}
+            });
+        }
+        #[cfg(target_os = "windows")]
+        Ok(_) => {}
+        Err(err) => tracing::warn!("Failed to open {target}: {err}"),
     }
 }
 

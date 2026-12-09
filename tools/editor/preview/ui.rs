@@ -2721,7 +2721,7 @@ mod tests {
                 let field = find_element(
                     &editor,
                     &if code.starts_with("root.") {
-                        format!("Open {label} in code editor")
+                        format!("Open {label} in VS Code")
                     } else {
                         format!("{label} color picker")
                     },
