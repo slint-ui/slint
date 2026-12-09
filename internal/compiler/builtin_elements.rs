@@ -2013,6 +2013,8 @@ fn build(l: &mut Loader) {
     element! {
         /// Place the `Menu` element in a <Link type="MenuBar" />, a `ContextMenuArea`, or within another `Menu`.
         /// Use `MenuItem` children of individual menu items, `Menu` children to create sub-menus, and `MenuSeparator` to create separators.
+        ///
+        /// Depending on the platform, the menu might be native or rendered by Slint.
         @is_non_item_type @disallow_global_types_as_child_elements
         Menu {
             /// This is the label of the menu as written in the menu bar or in the parent menu.
@@ -4227,6 +4229,7 @@ fn build(l: &mut Loader) {
         out property <brush> selection-foreground;
         out property <brush> border;
         in-out property <ColorScheme> color-scheme;
+        in-out property <color> accent-color;
     } }
 
     element! {
