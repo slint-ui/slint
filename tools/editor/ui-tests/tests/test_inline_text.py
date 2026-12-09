@@ -4,7 +4,6 @@
 # cspell:ignore tobytes
 
 from pathlib import Path
-from textwrap import indent
 
 import pytest
 import slint_testing
@@ -21,7 +20,7 @@ from canvas_interactions import (
 )
 from PIL import Image
 from slint_testing import keys
-from source_snapshot import SourceSnapshot
+from source_snapshot import SourceSnapshot, wait_for_source_change
 from test_palette import canvas_drop_position, release_palette_drag
 from test_undo_redo import shortcut
 from ui_assertions import expect
@@ -560,7 +559,7 @@ def test_dropped_text_undoes_commit_before_insertion(
         snapshot.wait_for_applied(baseline, source_file.name)
 
 
-def test_text_dropped_into_layout_opens_editor_after_snapping(
+def test_text_dropped_over_layout_is_added_to_root(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
@@ -577,17 +576,19 @@ def test_text_dropped_into_layout_opens_editor_after_snapping(
 """
     baseline = baseline[:-2] + layout + "}\n"
     source_file.write_text(baseline)
-    text_element = 'Text {\n    text: "Text";\n}\n'
-    populated_layout = layout.replace(
-        "    }", indent(text_element, "        ") + "    }"
-    )
-    dropped = baseline.replace(layout, populated_layout, 1).encode()
     snapshot = SourceSnapshot.capture(fixture_project)
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
         window = first_window(editor)
         target = center(element(window, id="CanvasCases::drop-layout"))
         begin_palette_drag(window, "Text", target)
         release_palette_drag(window, target)
+        dropped = wait_for_source_change(source_file, baseline.encode())
+        before_root_end = baseline[:-2].encode()
+        assert dropped.startswith(before_root_end)
+        assert dropped.endswith(b"}\n")
+        added = dropped[len(before_root_end) : -2]
+        assert added.startswith(b'    Text {\n        text: "Text";\n')
+        assert added.count(b"{") == 1
         snapshot.wait_for_applied(dropped, source_file.name)
         inline_editor = inline_text_field(window)
         assert inline_editor.accessible_value == "Text"
