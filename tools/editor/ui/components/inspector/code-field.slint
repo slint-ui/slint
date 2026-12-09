@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { Style, Typography, FieldStyle } from "../../style.slint";
-
-import { InspectorTextFieldBase } from "text-field-base.slint";
 import { Properties, PropertyEditKind, PropertyValue } from "../../properties.slint";
 import { Api } from "../../api.slint";
+import { EditorInput } from "../editor-input.slint";
 
 export component InspectorCodeField inherits Rectangle {
     in property <FieldStyle> style: Style.code-field;
@@ -21,7 +20,7 @@ export component InspectorCodeField inherits Rectangle {
     horizontal-stretch: 1;
     height: root.style.height;
 
-    field := InspectorTextFieldBase {
+    field := EditorInput {
         style: root.style;
         accessible-name: root.accessible-name;
         width: parent.width;

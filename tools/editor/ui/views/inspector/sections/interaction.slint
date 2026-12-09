@@ -1,0 +1,43 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Properties } from "../../../properties.slint";
+import { InspectorSection } from "../../../components/inspector/index.slint";
+import { InspectorBooleanPropertyRow } from "../components/boolean-property-row.slint";
+import { InspectorContext } from "../context.slint";
+
+export component InspectorInteractionSection inherits InspectorSection {
+    private property <bool> enabled: Properties.editor-property-value-data("enabled").value-bool;
+
+    title: @tr("Interaction");
+
+    if InspectorContext.has-enabled-selection(): InspectorBooleanPropertyRow {
+        label: @tr("Enabled");
+        property-name: "enabled";
+    }
+
+    if InspectorContext.is-read-only-selection(): InspectorBooleanPropertyRow {
+        label: @tr("Read-only");
+        property-name: "read-only";
+    }
+
+    if InspectorContext.is-button-selection() || InspectorContext.is-menu-item-selection(): InspectorBooleanPropertyRow {
+        label: @tr("Checkable");
+        property-name: "checkable";
+    }
+
+    if InspectorContext.has-mouse-drag-pan-selection(): InspectorBooleanPropertyRow {
+        label: @tr("Mouse Drag Pan");
+        property-name: "mouse-drag-pan-enabled";
+    }
+
+    if root.enabled && InspectorContext.has-focus-on-click-selection(): InspectorBooleanPropertyRow {
+        label: @tr("Focus on Click");
+        property-name: "focus-on-click";
+    }
+
+    if root.enabled && InspectorContext.has-focus-on-tab-navigation-selection(): InspectorBooleanPropertyRow {
+        label: @tr("Focus on Tab Navigation");
+        property-name: "focus-on-tab-navigation";
+    }
+}

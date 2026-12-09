@@ -8,6 +8,11 @@ use i_slint_core::api::PhysicalSize;
 pub trait Presenter {
     // Present updated front-buffer to the screen
     fn present(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+    /// The display's cursor plane, if this presenter's frames are shown with atomic commits
+    /// and the display has one.
+    fn cursor_plane(&self) -> Option<&dyn crate::fullscreenwindowadapter::CursorPlane> {
+        None
+    }
 }
 
 #[cfg(any(feature = "renderer-skia-opengl", feature = "renderer-femtovg"))]
@@ -126,6 +131,48 @@ impl RenderingRotation {
                 (-(screen_size.width as f32), -(screen_size.height as f32))
             }
             RenderingRotation::Rotate270 => (-(screen_size.height as f32), 0.),
+        }
+    }
+
+    /// Maps the window's pixels to those of a screen of `screen_size`.
+    /// It's exact, unlike a rotation by [`Self::degrees`] in floats.
+    pub fn window_to_screen(&self, screen_size: PhysicalSize) -> PhysicalTransform {
+        let (width, height) = (screen_size.width as f32, screen_size.height as f32);
+        let (m11, m12, m21, m22, m31, m32) = match self {
+            RenderingRotation::NoRotation => (1., 0., 0., 1., 0., 0.),
+            RenderingRotation::Rotate90 => (0., 1., -1., 0., width, 0.),
+            RenderingRotation::Rotate180 => (-1., 0., 0., -1., width, height),
+            RenderingRotation::Rotate270 => (0., -1., 1., 0., 0., height),
+        };
+        PhysicalTransform::new(m11, m12, m21, m22, m31, m32)
+    }
+}
+
+pub type PhysicalTransform = i_slint_core::graphics::euclid::Transform2D<
+    f32,
+    i_slint_core::lengths::PhysicalPx,
+    i_slint_core::lengths::PhysicalPx,
+>;
+
+#[test]
+fn window_to_screen_rotates_like_the_renderers() {
+    use i_slint_core::graphics::euclid::{Angle, Point2D};
+    let screen_size = PhysicalSize::new(800, 600);
+    for rotation in [
+        RenderingRotation::NoRotation,
+        RenderingRotation::Rotate90,
+        RenderingRotation::Rotate180,
+        RenderingRotation::Rotate270,
+    ] {
+        let (x, y) = rotation.translation_after_rotation(screen_size);
+        let renderers =
+            PhysicalTransform::translation(x, y).then_rotate(Angle::degrees(rotation.degrees()));
+        let window_size = rotation.screen_size_to_rotated_window_size(screen_size);
+        for point in [(0, 0), (window_size.width, 0), (10, 20), (0, window_size.height)] {
+            let point = Point2D::new(point.0 as f32, point.1 as f32);
+            let exact = rotation.window_to_screen(screen_size).transform_point(point);
+            assert!((exact - renderers.transform_point(point)).length() < 0.01, "{rotation:?}");
+            assert!((0. ..=800.).contains(&exact.x) && (0. ..=600.).contains(&exact.y));
         }
     }
 }

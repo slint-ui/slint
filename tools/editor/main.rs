@@ -659,8 +659,7 @@ async fn handle_preview_message(
             tracing::debug!("Ignoring message from preview: {message:?}");
         }
         SendWorkspaceEdit { label, edit } => {
-            let applied = handle_workspace_edit(session, label.as_deref(), edit).await;
-            preview::workspace_edit_finished(edit.clone(), applied);
+            handle_workspace_edit(session, preview_index, label.as_deref(), edit).await;
         }
     }
 }
@@ -761,6 +760,96 @@ fn canonical_preview_component(
 
 async fn handle_workspace_edit(
     session: &mut editor_preview::EditorSession,
+    preview_index: usize,
+    label: Option<&str>,
+    edit: &lsp_types::WorkspaceEdit,
+) {
+    if let Some(lsp_types::DocumentChanges::Operations(operations)) = &edit.document_changes {
+        if let Err(error) = apply_file_operations(session, preview_index, operations).await {
+            tracing::error!("Failed to apply workspace edit: {error}");
+        }
+    } else {
+        apply_text_edits(session, label, edit).await;
+    }
+}
+
+async fn apply_file_operations(
+    session: &mut editor_preview::EditorSession,
+    preview_index: usize,
+    operations: &[lsp_types::DocumentChangeOperation],
+) -> std::result::Result<(), String> {
+    use lsp_types::{DocumentChangeOperation::Op, ResourceOp};
+
+    let root = session
+        .primary_preview()
+        .project_root()
+        .and_then(SourcePath::as_native_path)
+        .ok_or_else(|| tr::tr!("No project available"))?
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    let project_path = |uri: &Url| {
+        let path = uri.to_file_path().map_err(|_| tr::tr!("Expected a local file"))?;
+        if !path
+            .parent()
+            .and_then(|parent| parent.canonicalize().ok())
+            .is_some_and(|parent| parent.starts_with(&root))
+        {
+            return Err(tr::tr!("File is outside the project"));
+        }
+        Ok(path)
+    };
+    for operation in operations {
+        let (source, target) = match operation {
+            Op(ResourceOp::Rename(rename)) => (&rename.old_uri, Some(&rename.new_uri)),
+            Op(ResourceOp::Delete(delete)) => (&delete.uri, None),
+            _ => return Err(format!("Unsupported workspace edit operation: {operation:?}")),
+        };
+        apply_file_operation(
+            &project_path(source)?,
+            target.map(project_path).transpose()?.as_deref(),
+        )?;
+        if Some(source) == target {
+            continue;
+        }
+        if let Some(current) = session.primary_preview().component()
+            && &current.url == source
+            && let Some(url) =
+                target.cloned().or_else(|| session.project_main_urls().find(|url| url != source))
+        {
+            let component =
+                PreviewComponent { url, component: target.and(current.component.clone()) };
+            open_preview(session, PRIMARY_PREVIEW_INDEX, component, Some(SourcePath::new(&root)))
+                .await;
+        }
+        session.send_to_preview(
+            preview_index,
+            &LspToPreviewMessage::ForgetFile { url: source.clone() },
+        );
+    }
+    Ok(())
+}
+
+fn apply_file_operation(path: &Path, target: Option<&Path>) -> std::result::Result<(), String> {
+    if !std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file()) {
+        return Err(tr::tr!("Expected a regular file"));
+    }
+    let Some(target) = target else {
+        return std::fs::remove_file(path)
+            .map_err(|error| tr::tr!("Could not delete file: {}", error));
+    };
+    if path == target {
+        return Ok(());
+    }
+    match std::fs::symlink_metadata(target) {
+        Ok(_) => return Err(tr::tr!("A file with that name already exists")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.to_string()),
+    }
+    std::fs::rename(path, target).map_err(|error| tr::tr!("Could not rename file: {}", error))
+}
+
+async fn apply_text_edits(
+    session: &mut editor_preview::EditorSession,
     label: Option<&str>,
     edit: &lsp_types::WorkspaceEdit,
 ) -> bool {
@@ -847,6 +936,69 @@ mod tests {
     use super::*;
     use i_slint_compiler::poll_ready;
     use std::collections::{HashMap, HashSet};
+
+    use std::fs;
+
+    #[test]
+    fn file_operations_use_the_result_of_the_previous_move() {
+        let project = tempfile::tempdir().unwrap();
+        let folder = project.path().join("components");
+        fs::create_dir(&folder).unwrap();
+        let source = project.path().join("panel.slint");
+        let target = folder.join("panel.slint");
+        fs::write(&source, "").unwrap();
+        let target_uri = Url::from_file_path(&target).unwrap();
+        let operations: Vec<lsp_types::DocumentChangeOperation> = serde_json::from_value(serde_json::json!([
+            { "kind": "rename", "oldUri": Url::from_file_path(&source).unwrap(), "newUri": target_uri },
+            { "kind": "delete", "uri": target_uri }
+        ])).unwrap();
+
+        let mut session = new_editor_session();
+        session.attach_preview(
+            recording_previews().0[0].clone(),
+            None,
+            Some(SourcePath::new(project.path())),
+        );
+        poll_ready(apply_file_operations(&mut session, PRIMARY_PREVIEW_INDEX, &operations))
+            .unwrap();
+        assert!(!source.exists());
+        assert!(!target.exists());
+    }
+
+    #[test]
+    fn rename_file_does_not_replace_existing_file() {
+        let tree = tempfile::tempdir().unwrap();
+        let source = tree.path().join("source.slint");
+        let target = tree.path().join("target.slint");
+        fs::write(&target, "keep").unwrap();
+        fs::write(&source, "").unwrap();
+
+        assert_eq!(
+            apply_file_operation(&source, Some(&target)).unwrap_err(),
+            "A file with that name already exists"
+        );
+        assert!(source.exists());
+        assert_eq!(fs::read_to_string(target).unwrap(), "keep");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rename_file_does_not_replace_dangling_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let tree = tempfile::tempdir().unwrap();
+        let source = tree.path().join("source.slint");
+        let target = tree.path().join("target.slint");
+        symlink("missing.slint", &target).unwrap();
+        fs::write(&source, "").unwrap();
+
+        assert_eq!(
+            apply_file_operation(&source, Some(&target)).unwrap_err(),
+            "A file with that name already exists"
+        );
+        assert!(source.exists());
+        assert!(fs::symlink_metadata(target).unwrap().file_type().is_symlink());
+    }
 
     fn count_file_contents(messages: &[LspToPreviewMessage]) -> HashMap<Url, usize> {
         let mut counts = HashMap::new();
@@ -1205,7 +1357,7 @@ mod tests {
                     new_text: width.to_string(),
                 }],
             );
-            assert!(poll_ready(handle_workspace_edit(&mut session, None, &edit)));
+            assert!(poll_ready(apply_text_edits(&mut session, None, &edit)));
             assert!(session.document_cache.get_document(&url).is_none());
             assert_eq!(
                 std::fs::read_to_string(&path).unwrap(),
@@ -1218,7 +1370,7 @@ mod tests {
             None,
             vec![lsp_types::TextEdit { range: lsp_types::Range::default(), new_text: "{}".into() }],
         );
-        assert!(!poll_ready(handle_workspace_edit(&mut session, None, &edit)));
+        assert!(!poll_ready(apply_text_edits(&mut session, None, &edit)));
         assert!(!path.exists());
     }
 
@@ -1244,7 +1396,7 @@ mod tests {
             editor_preview::editing::create_text_document_edit(url, None, vec![edit.clone()]),
             editor_preview::editing::create_text_document_edit(missing, None, vec![edit]),
         ]);
-        assert!(!poll_ready(handle_workspace_edit(&mut session, Some("Resize"), &edit)));
+        assert!(!poll_ready(apply_text_edits(&mut session, Some("Resize"), &edit)));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
     }
 
