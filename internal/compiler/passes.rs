@@ -215,6 +215,15 @@ pub async fn run_passes(
         focus_handling::call_focus_on_init(popup_menu_impl);
     }
 
+    let instances = if type_loader
+        .compiler_config
+        .experimental_features
+        .contains(crate::ExperimentalFeature::DisplayPlanes)
+    {
+        animated_position::Instances::new(doc)
+    } else {
+        Default::default()
+    };
     doc.visit_all_used_components(|component| {
         // After inlining, so that path elements added through `@children` or to a
         // component inheriting `Path` are direct children of the `Path` element
@@ -235,7 +244,7 @@ pub async fn run_passes(
             .experimental_features
             .contains(crate::ExperimentalFeature::DisplayPlanes)
         {
-            animated_position::mark_animated_positions(component, diag);
+            animated_position::mark_animated_positions(component, &instances, diag);
         }
         lower_property_to_element::lower_property_to_element(
             component,

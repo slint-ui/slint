@@ -73,7 +73,7 @@ Each candidate follows as `[C][*](+|-)[r](x,y wxh)`:
 
 To list the elements whose position can animate, set `SLINT_DEBUG_ANIMATES_POSITION=1` when compiling `.slint` files
 with `SLINT_ENABLE_EXPERIMENTAL_FEATURES=display-planes`.
-The compiler then warns at each of them.
+The compiler then warns at each of them, and says whether it stays in the window because its size can animate too.
 
 ## Pointer
 

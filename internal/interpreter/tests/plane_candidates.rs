@@ -335,6 +335,66 @@ fn layers_whose_position_animates_get_planes_while_they_move() {
 }
 
 #[test]
+fn which_elements_count_as_animating_their_position() {
+    let instance = compile(
+        r#"
+        component Ball inherits Rectangle {
+            width: 10px;
+            height: 10px;
+            background: red;
+            animate x { duration: 1s; }
+        }
+        component Orbit {
+            in property <float> angle;
+            Rectangle { x: root.angle * 1px; y: 160px; width: 10px; height: 10px; background: red; }
+        }
+        export component TestCase inherits Window {
+            in property <bool> shown: true;
+            in-out property <length> panel-width: 50px;
+            for i in 2: Rectangle {
+                x: i * 20px;
+                y: 0;
+                width: 10px;
+                height: 10px;
+                background: red;
+                animate x { duration: 1s; }
+            }
+            if root.shown: Ball { x: 0; y: 40px; }
+            Rectangle { x: mod(animation-tick() / 1ms, 10) * 1px; y: 80px; width: 10px; height: 10px; background: red; }
+            Rectangle {
+                x: 0;
+                y: 120px;
+                width: 10px;
+                height: 10px;
+                background: red;
+                animate x, width { duration: 1s; }
+            }
+            Orbit { x: 0; y: 0; angle: mod(animation-tick() / 1ms, 10); }
+            Rectangle {
+                x: 0;
+                y: 200px;
+                width: root.panel-width;
+                height: 10px;
+                animate width { duration: 1s; }
+                Rectangle { x: parent.width - 10px; width: 10px; background: red; }
+            }
+        }
+        "#,
+    );
+    let candidates = candidates(&instance);
+    assert_eq!(
+        summary(&candidates),
+        [
+            ((0., 0., 10., 10.), vec![]),
+            ((20., 0., 10., 10.), vec![]),
+            ((0., 40., 10., 10.), vec![]),
+            ((0., 80., 10., 10.), vec![]),
+            ((0., 160., 10., 10.), vec![]),
+        ]
+    );
+}
+
+#[test]
 fn removing_a_candidate_removes_the_ones_it_covers() {
     let rect = |x: f32| LogicalRect::new(LogicalPoint::new(x, 0.), LogicalSize::new(100., 100.));
     let instance = compile("export component TestCase inherits Window { }");
