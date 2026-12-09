@@ -43,6 +43,17 @@ export component ExpressionCases inherits Window {
         y: 272px;
         text: "Hello, " + "world";
         font-size: root.toggle ? 20px : 14px;
+        font-weight: root.toggle ? 700 : 400;
+    }
+
+    bound-box := Rectangle {
+        x: root.toggle ? 320px : 340px;
+        y: 160px;
+        width: root.toggle ? 120px : 80px;
+        height: 80px;
+        z: root.toggle ? 1 : 0;
+        transform-rotation: root.toggle ? 10deg : 0deg;
+        background: #22c55e;
     }
 
     pointer-area := TouchArea {

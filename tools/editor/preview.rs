@@ -1231,8 +1231,17 @@ fn show_document_offset_range(url: slint::SharedString, start: i32, end: i32, ta
     }
 }
 
-fn vscode_url(url: &Url, position: lsp_types::Position) -> String {
-    format!("vscode://file{}:{}:{}", url.path(), position.line + 1, position.character + 1)
+fn vscode_url(url: &Url, position: lsp_types::Position) -> Option<String> {
+    if url.scheme() != "file" {
+        return None;
+    }
+    let host = url.host_str().map(|host| format!("//{host}")).unwrap_or_default();
+    Some(format!(
+        "vscode://file{host}{}:{}:{}",
+        url.path(),
+        position.line + 1,
+        position.character + 1
+    ))
 }
 
 fn open_in_code_editor(url: slint::SharedString, offset: i32) {
@@ -1246,7 +1255,11 @@ fn open_in_code_editor(url: slint::SharedString, offset: i32) {
         );
         return;
     };
-    ui::file_tree::open_with_default_application(std::ffi::OsStr::new(&vscode_url(&url, position)));
+    let Some(target) = vscode_url(&url, position) else {
+        tracing::warn!("Cannot open {url} in the code editor: not a local file");
+        return;
+    };
+    ui::file_tree::open_with_default_application(std::ffi::OsStr::new(&target));
 }
 
 fn show_preview_for(name: slint::SharedString, url: slint::SharedString) {
@@ -3468,9 +3481,11 @@ mod tests {
                 "vscode://file/home/me/My%20App/main.slint:5:13",
             ),
             ("file:///C:/app/main.slint", "vscode://file/C:/app/main.slint:5:13"),
+            ("file://server/share/main.slint", "vscode://file//server/share/main.slint:5:13"),
         ] {
-            assert_eq!(vscode_url(&Url::parse(file).unwrap(), position), expected);
+            assert_eq!(vscode_url(&Url::parse(file).unwrap(), position).as_deref(), Some(expected));
         }
+        assert_eq!(vscode_url(&Url::parse("builtin:/std/main.slint").unwrap(), position), None);
     }
 
     #[test]
