@@ -11,6 +11,7 @@ import slint_testing
 from canvas_interactions import (
     center,
     center_canvas_selection,
+    hover_fixture_element,
     manual_drag,
     manual_radius_drag,
     manual_rotation_drag,
@@ -337,6 +338,25 @@ def test_middle_drag_pans_without_editing(
         window.dispatch_event(slint_testing.PointerPressEvent(blank, left))
         window.dispatch_event(slint_testing.PointerReleaseEvent(blank, left))
         expect(query(window, "Selected Rectangle")).to_be_hidden()
+        original.assert_unchanged()
+
+
+def test_middle_drag_hover_follows_pointer(
+    editor_binary, editor_environment, fixture_project
+):
+    source = fixture_project / "Main.slint"
+    original = SourceSnapshot.capture(fixture_project)
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, source.read_bytes())
+        window = first_window(editor)
+        start = center(hover_fixture_element(window, "Text"))
+        middle = slint_testing.PointerEventButton.Middle
+        end = slint_testing.LogicalPosition(x=start.x + 130, y=start.y)
+        window.dispatch_event(slint_testing.PointerPressEvent(start, middle))
+        window.dispatch_event(slint_testing.PointerMoveEvent(end))
+        element(window, "Hovered Text")
+        expect(query(window, "Hovered Rectangle")).to_be_hidden()
+        window.dispatch_event(slint_testing.PointerReleaseEvent(end, middle))
         original.assert_unchanged()
 
 

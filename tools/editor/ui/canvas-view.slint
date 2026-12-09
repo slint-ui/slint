@@ -80,6 +80,7 @@ export global CanvasView {
     in-out property <bool> space-pressed;
     private property <Point> pan-start;
     private property <Point> pan-press;
+    out property <Point> pointer-travel;
     in-out property <SelectionRectangle> selection;
     // Position of the selected element while arrow keys move it, until `selection` catches up.
     in-out property <bool> nudging;
@@ -111,10 +112,15 @@ export global CanvasView {
         }
         if !self.panning { return false; }
         if event.kind == PointerEventKind.move {
-            self.pan = {
+            let pan = {
                 x: self.pan-start.x + position.x - self.pan-press.x,
                 y: self.pan-start.y + position.y - self.pan-press.y,
             };
+            self.pointer-travel = {
+                x: self.pointer-travel.x + pan.x - self.pan.x,
+                y: self.pointer-travel.y + pan.y - self.pan.y,
+            };
+            self.pan = pan;
         } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
             self.panning = false;
         }
@@ -122,7 +128,7 @@ export global CanvasView {
     }
 
     public function cancel-pan() {
-        self.pan = self.pan-start;
+        if self.panning { self.pan = self.pan-start; }
         self.panning = false;
         self.space-pressed = false;
     }
