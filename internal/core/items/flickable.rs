@@ -60,6 +60,7 @@ use i_slint_core_macros::*;
 #[allow(unused)]
 use num_traits::Float;
 mod animation;
+mod drag_scroll;
 mod velocity_tracker;
 use animation::{FlickAnimation, FlickAnimationParameter};
 
@@ -193,13 +194,18 @@ impl Item for Flickable {
         if let Some(pos) = event.position() {
             let geometry = Self::geometry_without_virtual_keyboard(self_rc);
 
-            if (pos.x < 0 as _
+            if pos.x < 0 as _
                 || pos.y < 0 as _
                 || pos.x_length() > geometry.width_length()
-                || pos.y_length() > geometry.height_length())
-                && self.data.inner.borrow().pressed_mouse_state.is_none()
+                || pos.y_length() > geometry.height_length()
             {
-                return InputEventFilterResult::Intercept;
+                let mut inner = self.data.inner.borrow_mut();
+                if matches!(event, MouseEvent::DragMove { .. }) {
+                    inner.stop_drag_scroll(self);
+                }
+                if inner.pressed_mouse_state.is_none() {
+                    return InputEventFilterResult::Intercept;
+                }
             }
         }
         if !self.accepts_pan_event(event) {
@@ -558,6 +564,9 @@ struct FlickableDataInner {
     retained_velocity: Velocity,
 
     pending_flicked: bool,
+
+    /// A drag near an edge, which scrolls the content.
+    drag_scroll: Option<drag_scroll::DragScroll>,
 }
 
 impl FlickableDataInner {
@@ -1373,7 +1382,13 @@ impl FlickableData {
             MouseEvent::PinchGesture { .. } | MouseEvent::RotationGesture { .. } => {
                 InputEventFilterResult::ForwardEvent
             }
-            MouseEvent::DragMove { .. } | MouseEvent::Drop { .. } => {
+            MouseEvent::DragMove { event: drop_event, .. } => {
+                let position = crate::lengths::logical_point_from_api(drop_event.position);
+                inner.drag_moved(flick, flick_rc, window_adapter, position);
+                InputEventFilterResult::ForwardAndIgnore
+            }
+            MouseEvent::Drop { .. } => {
+                inner.stop_drag_scroll(flick);
                 InputEventFilterResult::ForwardAndIgnore
             }
         }

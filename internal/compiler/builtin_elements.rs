@@ -1683,6 +1683,15 @@ fn build(l: &mut Loader) {
         /// If the `Flickable` can scroll in the event's direction, the event will be intercepted.
         /// If the Flickable can't scroll in the direction of the event, the event will be forwarded to the parent.
         ///
+        /// ## Drag and Drop Interaction
+        ///
+        /// While a drag hovers near an edge of the `Flickable`, and there's more content past that edge,
+        /// the content scrolls toward it, so that drop targets out of view can be reached.
+        /// Scrolling starts after a short pause, so that a drag on its way past the edge doesn't scroll,
+        /// and it's faster closer to the edge.
+        /// It stops when the drag moves away from the edge or ends.
+        /// The `Flickable` doesn't scroll this way when `interactive` is `false`.
+        ///
         /// ## Scrolling Programmatically
         ///
         /// Call `scroll-to()` to scroll to a position in the content.

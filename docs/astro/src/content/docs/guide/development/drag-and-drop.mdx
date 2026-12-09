@@ -181,3 +181,11 @@ class App(slint.loader.example.Example):
 ```
 </TabItem>
 </Tabs>
+
+## Scrolling while dragging
+
+While a drag hovers near an edge of a <Link type="Flickable" />, and there's more content past that edge, the content scrolls toward it.
+This lets the user reach drop targets that are out of view, in a <Link type="ScrollView" /> or a <Link type="ListView" /> too.
+Scrolling starts after a short pause, so that a drag on its way past the edge doesn't scroll, and it's faster closer to the edge.
+It works for drags from other applications as well.
+A `Flickable` with `interactive` set to `false` doesn't scroll this way.
