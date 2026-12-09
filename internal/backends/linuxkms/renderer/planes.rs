@@ -282,6 +282,12 @@ impl<T> Planes<T> {
         });
     }
 
+    /// Whether a layer moved in one of the latest frames,
+    /// so that the next frames show whether it stopped.
+    pub fn settling(&self) -> bool {
+        self.chooser.settling()
+    }
+
     /// Hands the buffers that the frame painted to the display.
     /// Call it once the renderer submitted the frame's work,
     /// with whether the frame drew the window.

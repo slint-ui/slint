@@ -38,6 +38,11 @@ pub trait FullscreenRenderer {
     fn cursor_plane(&self) -> Option<&dyn CursorPlane> {
         None
     }
+    /// Whether the next frames may show layers differently on display planes,
+    /// even if nothing else asks for them.
+    fn planes_settling(&self) -> bool {
+        false
+    }
 }
 
 /// A display plane that shows the mouse cursor above the frames.
@@ -222,7 +227,7 @@ impl FullscreenWindowAdapter {
             // remember that to trigger a redraw after the frame is on the screen.
             // Timers might have been updated if the event loop is woken up
             // due to other reasons, which would also reset has_active_animations.
-            if self.window.has_active_animations() {
+            if self.window.has_active_animations() || self.renderer.planes_settling() {
                 let self_weak = Rc::downgrade(&self);
                 i_slint_core::timers::Timer::single_shot(
                     std::time::Duration::default(),
@@ -244,7 +249,10 @@ impl FullscreenWindowAdapter {
     }
 
     pub fn flush_unless_frame_follows(&self) -> Result<(), PlatformError> {
-        if self.redraw_requested.get() || self.window.has_active_animations() {
+        if self.redraw_requested.get()
+            || self.window.has_active_animations()
+            || self.renderer.planes_settling()
+        {
             return Ok(());
         }
         self.renderer.flush_pending_frame()?;

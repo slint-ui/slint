@@ -163,6 +163,13 @@ impl PlaneChooser {
         chosen
     }
 
+    /// Whether a layer with `animates-position` counted as moving in the latest [`Self::choose`] call.
+    /// It goes off its plane once it stops,
+    /// so keep rendering frames while this holds, even if nothing else changes.
+    pub fn settling(&self) -> bool {
+        self.animated.iter().any(|(_, _, still)| *still < MOVING_FRAMES)
+    }
+
     /// Whether `candidate`, from the latest [`Self::choose`] call, counted as moving there.
     pub fn is_moving(&self, candidate: &PlaneCandidate) -> bool {
         let layer = candidate.layer.downgrade();

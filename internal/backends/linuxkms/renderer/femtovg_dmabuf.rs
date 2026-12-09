@@ -180,4 +180,8 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for FemtoVGDmabufRendere
     fn cursor_plane(&self) -> Option<&dyn crate::fullscreenwindowadapter::CursorPlane> {
         self.display.drm_output.cursor_size().map(|_| &self.display as _)
     }
+
+    fn planes_settling(&self) -> bool {
+        self.planes.borrow().settling()
+    }
 }
