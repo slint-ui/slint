@@ -104,7 +104,13 @@ export component EditorCanvas inherits TouchArea {
         y: root.preview-origin.y;
         width: root.preview-size.width;
         height: root.preview-size.height;
-        DropArea {
+        canvas-drop-area := DropArea {
+            changed has-drag => {
+                if !self.has-drag {
+                    Api.drop-image = {};
+                    Api.drop-mark = { x1: -1px, y1: -1px, x2: -1px, y2: -1px };
+                }
+            }
             can-drop(event) => {
                 if !Diagnostics.preview-editable || AppState.palette-drag-cancelled {
                     return DragAction.none;
@@ -154,6 +160,18 @@ export component EditorCanvas inherits TouchArea {
             background: root.style.drop-indicator.background;
             accessible-role: AccessibleRole.region;
             accessible-label: @tr("Canvas drop marker");
+        }
+
+        if canvas-drop-area.has-drag && Api.drop-image.width > 0: Image {
+            x: Api.drop-image.x * CanvasView.zoom;
+            y: Api.drop-image.y * CanvasView.zoom;
+            width: Api.drop-image.width * CanvasView.zoom;
+            height: Api.drop-image.height * CanvasView.zoom;
+            source: Api.drop-image.image;
+            image-fit: contain;
+            opacity: 0.6;
+            accessible-role: AccessibleRole.image;
+            accessible-label: @tr("Image drop preview");
         }
     }
 

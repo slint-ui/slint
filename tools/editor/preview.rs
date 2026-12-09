@@ -1296,6 +1296,16 @@ impl From<DragItem> for DataTransfer {
 }
 
 fn can_drop_component(data: DataTransfer, x: f32, y: f32, on_drop_area: bool) -> bool {
+    if let Some((_, image)) = dropped_image(&data) {
+        let geometry =
+            on_drop_area.then(|| image_drop_geometry(&image, LogicalPoint::new(x, y))).flatten();
+        if geometry.is_none() {
+            set_drop_mark(&None);
+        }
+        set_drop_image(geometry.map(|geometry| (image, geometry)));
+        return geometry.is_some();
+    }
+
     let Ok(DragItem::NewComponent { type_name, source_uri, .. }) = data.try_into() else {
         return false;
     };
@@ -1341,6 +1351,11 @@ fn palette_component(type_name: &str, source_uri: &str) -> Option<ComponentInfor
 }
 
 fn drop_component(data: DataTransfer, x: f32, y: f32) {
+    if let Some((path, image)) = dropped_image(&data) {
+        drop_image(&path, &image, LogicalPoint::new(x, y));
+        return;
+    }
+
     let Ok(DragItem::NewComponent { kind, type_name, source_uri }) = data.try_into() else {
         return;
     };
@@ -1394,6 +1409,96 @@ fn drop_component_with_geometry(
     if let Some((edit, inserted, component_name)) = drop_result {
         submit_component_drop(edit, inserted, component_name, kind);
     };
+}
+
+fn dropped_image(data: &DataTransfer) -> Option<(std::path::PathBuf, slint::Image)> {
+    thread_local! {
+        static CACHE: RefCell<Option<(std::path::PathBuf, slint::Image)>> =
+            const { RefCell::new(None) };
+    }
+    let path = data.file_paths().ok()?.find(|path| ui::file_tree::is_image_file(path))?;
+    CACHE.with_borrow_mut(|cache| {
+        if cache.as_ref().is_none_or(|(cached, _)| cached != path) {
+            let image = slint::Image::load_from_path(path).ok()?;
+            *cache = Some((path.to_path_buf(), image));
+        }
+        cache.clone()
+    })
+}
+
+fn image_drop_geometry(image: &slint::Image, position: LogicalPoint) -> Option<LogicalRect> {
+    let size = image.size();
+    if size.width == 0 || size.height == 0 {
+        return None;
+    }
+    drop_location::image_drop_geometry(
+        &*document_cache()?,
+        position,
+        &palette_component("Image", "")?,
+        CoreLogicalSize::new(size.width as f32, size.height as f32),
+    )
+}
+
+fn drop_image(path: &Path, image: &slint::Image, position: LogicalPoint) {
+    set_drop_image(None);
+    let Some(geometry) = image_drop_geometry(image, position) else {
+        return;
+    };
+    set_drop_mark(&None);
+    let Some(document_cache) = document_cache() else {
+        return;
+    };
+    let Some(mut component) = palette_component("Image", "") else {
+        return;
+    };
+    let Some(slint_file) = PREVIEW_STATE
+        .with_borrow(|preview_state| preview_state.current_component())
+        .and_then(|current| current.url.to_file_path().ok())
+    else {
+        return;
+    };
+    let Some(image_path) = image_in_project(path, &slint_file) else {
+        return;
+    };
+    let Some(source) = ui::file_tree::image_url_expression(&slint_file, &image_path) else {
+        return;
+    };
+    component.default_properties =
+        vec![i_slint_editor_preview::editing::PropertyChange::new("source", source)];
+
+    if let Some((edit, inserted)) =
+        drop_location::drop_at_with_geometry(&document_cache, position, &component, geometry)
+    {
+        submit_component_drop(edit, inserted, component.name, ui::ElementKind::Image);
+    }
+}
+
+fn image_in_project(image: &Path, slint_file: &Path) -> Option<std::path::PathBuf> {
+    let project_root = PREVIEW_STATE
+        .with_borrow(|preview_state| preview_state.current_project_root.clone())
+        .and_then(|root| root.to_file_path().ok())
+        .or_else(|| slint_file.parent().map(Path::to_path_buf))?;
+    let project_root = std::fs::canonicalize(project_root).ok()?;
+    let image = std::fs::canonicalize(image).ok()?;
+    if image.starts_with(&project_root) {
+        return Some(image);
+    }
+
+    let contents = std::fs::read(&image).ok()?;
+    let directory = project_root.join("images");
+    let stem = image.file_stem()?.to_string_lossy();
+    let extension =
+        image.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    std::fs::create_dir_all(&directory).ok()?;
+    (0..).find_map(|index| {
+        let suffix = if index == 0 { String::new() } else { format!("-{index}") };
+        let candidate = directory.join(format!("{stem}{suffix}{extension}"));
+        match std::fs::read(&candidate) {
+            Ok(existing) if existing == contents => Some(Some(candidate)),
+            Ok(_) => None,
+            Err(_) => Some(std::fs::write(&candidate, &contents).ok().map(|_| candidate)),
+        }
+    })?
 }
 
 fn submit_component_drop(
@@ -2868,6 +2973,22 @@ fn convert_diagnostics(
             }
         }
         result
+    })
+}
+
+fn set_drop_image(drop_image: Option<(slint::Image, LogicalRect)>) {
+    PREVIEW_STATE.with_borrow(move |preview_state| {
+        let Some(api) = preview_state.api.upgrade() else {
+            return;
+        };
+        let (image, rect) = drop_image.unwrap_or_default();
+        api.set_drop_image(ui::DropImage {
+            image,
+            x: rect.min_x(),
+            y: rect.min_y(),
+            width: rect.width(),
+            height: rect.height(),
+        });
     })
 }
 

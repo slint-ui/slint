@@ -186,6 +186,14 @@ export struct Selection {
     is-wrappable: bool,
 }
 
+export struct DropImage {
+    image: image,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+}
+
 /// A mark showing where an element will show up when dropped into the current location
 export struct DropMark {
     x1: length,
@@ -365,6 +373,7 @@ export global Api {
     pure callback highlight-positions(source-uri: string, offset: int) -> [SelectionRectangle];
     in-out property <Selection> selection;
     in-out property <DropMark> drop-mark;
+    in-out property <DropImage> drop-image;
     // The actual preview
     in-out property <component-factory> preview-area;
 

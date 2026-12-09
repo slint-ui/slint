@@ -934,6 +934,24 @@ pub fn drop_at(
     create_drop_element_workspace_edit(document_cache, component, &drop_info)
 }
 
+pub fn image_drop_geometry(
+    document_cache: &i_slint_editor_preview::DocumentCache,
+    position: LogicalPoint,
+    component: &i_slint_editor_preview::component_catalog::ComponentInformation,
+    image_size: LogicalSize,
+) -> Option<LogicalRect> {
+    let component_instance = preview::component_instance()?;
+    let drop_info = find_drop_location(&component_instance, position, &component.name)
+        .filter(|drop_info| check_can_drop(document_cache, component, drop_info));
+    preview::set_drop_mark(&drop_info.as_ref().and_then(|drop_info| drop_info.drop_mark.clone()));
+    let parent = drop_info?.target_element_node.geometry_at(&component_instance, position)?.rect;
+
+    let scale =
+        (parent.width() / image_size.width).min(parent.height() / image_size.height).min(1.0);
+    let size = (image_size * scale).round();
+    Some(LogicalRect::new((position - size.to_vector() / 2.0).round(), size))
+}
+
 pub fn drop_at_with_geometry(
     document_cache: &i_slint_editor_preview::DocumentCache,
     position: LogicalPoint,
