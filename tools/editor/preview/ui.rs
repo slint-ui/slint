@@ -2199,6 +2199,7 @@ mod tests {
             };
             PropertyValue {
                 code: format!("{radius}px").into(),
+                kind: super::PropertyValueKind::Float,
                 value_float: radius,
                 ..Default::default()
             }
@@ -2338,6 +2339,31 @@ mod tests {
             &[100.],
         );
         assert_eq!(steps, [vec![(TopLeft, 60.)]]);
+    }
+
+    #[test]
+    fn corner_radius_handle_follows_the_preview_override() {
+        let editor = radius_editor(&[("border-top-left-radius", 20.)]);
+        editor.global::<super::Properties>().on_hooked_property_value_data(|name, fallback| {
+            if name == "border-top-left-radius" {
+                PropertyValue { value_float: 50., ..fallback }
+            } else {
+                fallback
+            }
+        });
+        let (frame_origin, frame_size) = element_bounds(&editor, "Selected Rectangle");
+        let zoom = frame_size.width / 180.;
+        editor.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(
+                frame_origin.x + frame_size.width / 2.,
+                frame_origin.y + frame_size.height / 2.,
+            ),
+        });
+        let (origin, size) = element_bounds(&editor, "Rectangle radius top-left");
+        let center_x = origin.x + size.width / 2. - frame_origin.x;
+        let center_y = origin.y + size.height / 2. - frame_origin.y;
+        assert!((center_x - 50. * zoom).abs() < 0.5, "handle x {center_x}");
+        assert!((center_y - 50. * zoom).abs() < 0.5, "handle y {center_y}");
     }
 
     #[test]
