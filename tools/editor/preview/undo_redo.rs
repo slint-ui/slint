@@ -13,19 +13,88 @@
 //! first. That's why we track both the contents we last saw and the contents we asked for.
 //! If the request times out, the user can still undo or redo from the last confirmed state.
 //!
+//! ## Restore a Working Preview
+//!
+//! A change to an import can break the preview even when the open file hasn't changed and therefore
+//! undo in the current file cannot fix it.
+//! Restore therefore saves the inputs that last compiled together, including images, fonts,
+//! and the project file when used. We keep that snapshot until we have another confirmed working
+//! preview. So the user can retry if Restore doesn't apply correctly.
+//!
 //! ## Known Limits
 //!
 //! - Undo covers edits to the open file. If it only re-exports a component, edits to the
 //!   component's defining file fall outside that history. File creation, deletion, and renaming
 //!   also fall outside ordinary Undo.
 
-use super::{PREVIEW_STATE, PreviewState, ui};
+use super::{Compiled, PREVIEW_STATE, PreviewState, SourceCodeCache, ui};
 use i_slint_compiler::source_path::SourcePath;
 use i_slint_live_preview::protocol::PreviewToLspMessage;
 use lsp_types::Url;
-use std::collections::{HashMap, VecDeque};
-use std::rc::Rc;
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::rc::{Rc, Weak};
+use std::time::SystemTime;
+
 const MAX_UNDO_ENTRIES: usize = 64;
+
+pub(super) enum Contents {
+    Source(Rc<str>),
+    Asset(Rc<[u8]>),
+}
+
+impl Contents {
+    pub fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Source(source) => source.as_bytes(),
+            Self::Asset(asset) => asset,
+        }
+    }
+}
+
+pub(super) struct Snapshot {
+    pub files: BTreeMap<Url, Contents>,
+    pub compiled_at: SystemTime,
+}
+
+impl Snapshot {
+    pub(super) fn capture(
+        compiled: &Compiled,
+        sources: &SourceCodeCache,
+        versions: &i_slint_editor_preview::document_cache::SourceFileVersionMap,
+        assets: &mut HashMap<Url, Weak<[u8]>>,
+    ) -> Option<Self> {
+        let mut files = BTreeMap::new();
+        for path in versions.keys().filter(|path| !path.is_builtin()) {
+            let url = path.to_url()?;
+            files.insert(url.clone(), Contents::Source(sources.get(&url)?.code.clone()));
+        }
+        assets.retain(|_, bytes| bytes.strong_count() > 0);
+        for document in compiled.raw_type_loader.all_documents() {
+            for path in document
+                .referenced_file_resources
+                .borrow()
+                .iter()
+                .chain(document.custom_fonts.iter().map(|(path, _)| path))
+                .filter(|path| !path.is_builtin())
+            {
+                let url = path.to_url()?;
+                if let std::collections::btree_map::Entry::Vacant(slot) = files.entry(url) {
+                    // TODO: Only the editor host should read project assets from disk.
+                    // Use host-provided bytes for both canvas rendering and Restore snapshots.
+                    let bytes = path.read().ok()?;
+                    let shared = assets
+                        .get(slot.key())
+                        .and_then(Weak::upgrade)
+                        .filter(|previous| **previous == *bytes)
+                        .unwrap_or_else(|| Rc::from(bytes.as_ref()));
+                    assets.insert(slot.key().clone(), Rc::downgrade(&shared));
+                    slot.insert(Contents::Asset(shared));
+                }
+            }
+        }
+        Some(Self { files, compiled_at: SystemTime::now() })
+    }
+}
 
 struct Entry {
     contents: Rc<str>,
@@ -64,10 +133,24 @@ impl Timeline {
 #[derive(Default)]
 pub(super) struct History {
     timelines: HashMap<Url, Timeline>,
+    snapshots: HashMap<Url, Snapshot>,
+    assets: HashMap<Url, Weak<[u8]>>,
     compilation: u64,
 }
 
 impl History {
+    pub(super) fn save_snapshot(
+        &mut self,
+        url: &Url,
+        compiled: &Compiled,
+        sources: &SourceCodeCache,
+        versions: &i_slint_editor_preview::document_cache::SourceFileVersionMap,
+    ) {
+        if let Some(snapshot) = Snapshot::capture(compiled, sources, versions, &mut self.assets) {
+            self.snapshots.insert(url.clone(), snapshot);
+        }
+    }
+
     pub(super) fn record(&mut self, url: &Url, contents: Rc<str>) {
         self.compilation = self.compilation.wrapping_add(1);
         self.timelines.entry(url.clone()).or_default().record(contents, self.compilation);

@@ -346,7 +346,7 @@ pub fn insert_position_at_end(
         };
 
         let url = node.source_file.path().to_url()?;
-        let (version, _) = preview::get_url_from_cache(&url).ok()?;
+        let version = preview::get_url_from_cache(&url).ok()?.version;
 
         Some(InsertInformation {
             insertion_position: i_slint_editor_preview::editing::VersionedPosition::new(
@@ -404,7 +404,7 @@ pub fn insert_position_before_child(
             };
 
             let url = child_node.source_file.path().to_url()?;
-            let (version, _) = preview::get_url_from_cache(&url).ok()?;
+            let version = preview::get_url_from_cache(&url).ok()?.version;
 
             return Some(InsertInformation {
                 insertion_position: i_slint_editor_preview::editing::VersionedPosition::new(
