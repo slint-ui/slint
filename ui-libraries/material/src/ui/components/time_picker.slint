@@ -412,6 +412,7 @@ export component TimePickerPopup inherits PopupWindow {
     property <[int]> current_model: root.get_current_model();
     property <int> current_index: root.minutes_selected ? root.index_of_minute(root.current_time.minute) : root.index_of_hour(root.current_time.hour);
     property <Time> current_time: root.time;
+    property <int> time_minute_of_day: root.time.hour * 60 + root.time.minute;
     property <int> time_picker_hour: hour_time_picker.text.to_float();
     property <int> time_picker_minute:  minute_time_picker.text.to_float();
     property <bool> horizontal: root.width >= MaterialStyleMetrics.size_572;
@@ -596,7 +597,15 @@ export component TimePickerPopup inherits PopupWindow {
     }
 
     public function get_current_time() -> Time {
-        root.keyboard_mode ? root.typed_time() : root.current_time
+        root.with_second(root.keyboard_mode ? root.typed_time() : root.current_time)
+    }
+
+    pure function with_second(time: Time) -> Time {
+        {
+            hour: time.hour,
+            minute: time.minute,
+            second: time.hour == root.time.hour && time.minute == root.time.minute ? root.time.second : 0
+        }
     }
 
     changed keyboard_mode => {
@@ -605,8 +614,9 @@ export component TimePickerPopup inherits PopupWindow {
         }
     }
 
-    changed time => {
-        root.current_time = root.time;
+    // Not `changed time`: a time bound to a clock would reset the user's pick every second.
+    changed time_minute_of_day => {
+        root.update_time(root.time);
     }
 
     pure function typed_time() -> Time {
