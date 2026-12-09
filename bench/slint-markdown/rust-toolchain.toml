@@ -1,0 +1,6 @@
+[toolchain]
+# Resolved by the project-local rustup (RUSTUP_HOME under toolchain/) — the
+# stable channel, MSVC host (Visual Studio 2022 Build Tools provides the
+# linker). Nothing is installed system-wide.
+channel = "stable"
+profile = "minimal"

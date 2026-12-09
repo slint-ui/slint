@@ -1,0 +1,22 @@
+[package]
+name = "slint-markdown-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Source-first Markdown editor core: pure Rust, zero Slint types, unit-testable headless (docs/plan.md §3)"
+
+[dependencies]
+# Document storage as a rope: cheap O(log n) edits at arbitrary byte offsets.
+ropey = "1"
+
+# CommonMark + GFM parser; `into_offset_iter()` yields (event, source_range),
+# the source map the WYSIWYG caret mapping is built on. Same major version
+# (0.13) that Slint 1.19 itself uses for StyledText markdown.
+pulldown-cmark = "0.13"
+
+# Pure-Rust rich-text layout (shaping, line breaking, hit-testing) — the same
+# engine Slint uses internally, so metrics match what Slint paints.
+parley = "0.12"
+
+# Grapheme-cluster-aware caret movement.
+unicode-segmentation = "1"

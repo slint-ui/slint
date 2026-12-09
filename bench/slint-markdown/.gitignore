@@ -1,0 +1,8 @@
+/target
+/toolchain
+/shots
+/markdown-editor*.exe
+/document.md
+/document.html
+/bench.conf
+/upstream

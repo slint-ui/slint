@@ -1,0 +1,60 @@
+[package]
+name = "slint-markdown-bench"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+publish = false
+description = "Test bench for a native Markdown (WYSIWYG) editor widget for Slint — no WebView"
+
+# The repo is a workspace: the root package is the bench app, `core/` is the
+# Slint-free editor core (document, parser, editing ops, undo, layout mapping)
+# that the widget in `ui/` is a thin projection of. See docs/plan.md.
+[workspace]
+members = ["core"]
+
+[dependencies]
+# Slint ships as Rust crates: `slint` (runtime + UI compiler via slint-build).
+# Default features = winit windowing backend + FemtoVG (OpenGL) renderer on desktop.
+# `renderer-software` additionally enables the software renderer, used by the
+# headless screenshot/interaction harness (src/bin/) — no windowing system needed.
+slint = { version = "1", features = ["renderer-software"] }
+
+# The editor core: pure Rust, no Slint types, unit-tested headless.
+slint-markdown-core = { path = "core" }
+
+# Same parley version Slint 1.19 uses internally, so our inline layout metrics
+# match what Slint paints (docs/plan.md §4).
+parley = "0.12"
+
+# Slint's own font stack (vendored fontique), used to build the parley
+# FontContext with the exact same font collection Slint renders with —
+# otherwise our caret/hit metrics drift from the painted glyphs on long
+# lines. The core crate itself stays Slint-free; only the bench wires this in.
+i-slint-common = { version = "1", features = ["shared-fontique"] }
+
+unicode-segmentation = "1"
+
+# PNG output for the headless golden-screenshot harness only.
+png = "0.18"
+
+# Native file dialogs (Ctrl+O open / Ctrl+Shift+S save-as) in the interactive
+# app only; the headless harness prints instead (see src/headless.rs HEADLESS).
+# Needed because Slint 1.19 ships no file-dialog API of its own.
+rfd = "0.15"
+
+# Clipboard IMAGE paste (Ctrl+V of a screenshot/bitmap embeds it as a PNG
+# data: URI). Slint 1.19's platform clipboard API is text-only, so the
+# interactive app reads images via arboard directly. Crate is already in the
+# project-local registry cache (transitive dep), so the build stays offline.
+# Recorded in docs/plan.md §9 per AGENTS.md.
+arboard = "3.7"
+
+[build-dependencies]
+slint-build = "1"
+
+# System spellchecker via WinRT ISpellChecker (Windows only; the crate and
+# its whole dependency closure are in the project-local registry cache, so
+# the build stays offline). Used only by the bench host to compute misspelled
+# ranges; the widget itself takes them as data. See docs/faq.md Q2.
+[target."cfg(windows)".dependencies]
+windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Com", "Win32_System_WinRT", "Win32_System_LibraryLoader"] }

@@ -1,0 +1,167 @@
+// app.slint — the bench application window. It embeds the MarkdownEditor
+// widget and forwards its API to Rust (the controller lives in
+// src/editor_view.rs and drives the document through slint-markdown-core).
+
+import { MarkdownEditor, MdBlockView, MdRun, MdDeco, MdCaret, MdSelRect, MdTheme, MdImage, MdLinkPopup, MdMenuItem } from "widgets/markdown_editor.slint";
+
+
+
+export component AppWindow inherits Window {
+    in-out property <string> app-title: "Slint Markdown — native WYSIWYG bench";
+    title: root.app-title;
+
+    in-out property <string> document: "# Slint Markdown\n\nA **native WYSIWYG** Markdown editor in *Rust + Slint* — no WebView.\n\n## Features\n\n- source-first editing, byte-exact undo\n- `inline code`, ~~strikethrough~~, [links](https://slint.dev) (click a link to edit its URL)\n- lists, quotes, tables, code fences, images\n- auto-pairs `( [ { \"`, autolinks URLs, Shift+Enter hard breaks\n\n## Try it\n\n1. click anywhere and type\n2. select text, press Ctrl+B\n3. Enter in a list continues it\n\n- [ ] a task\n- [x] done\n\n> a quote\n> with two lines\n\n```rust\nfn main() { println!(\"hi\"); }\n```\n\n| col a | col b |\n|-------|------:|\n| 1     | 2     |\n| 3     | 4     |\n\n---\n\n![red square](shots/red.png)\n";
+
+    // ---- forwarded MarkdownEditor API ----
+    in-out property <[MdBlockView]> blocks <=> editor.blocks;
+    in-out property <MdCaret> caret <=> editor.caret;
+    in-out property <[MdSelRect]> selection-rects <=> editor.selection-rects;
+    in-out property <length> content-height <=> editor.content-height;
+    in-out property <int> active-block <=> editor.active-block;
+    in-out property <length> active-x <=> editor.active-x;
+    in-out property <length> active-y <=> editor.active-y;
+    in-out property <length> active-width <=> editor.active-width;
+    in-out property <length> active-height <=> editor.active-height;
+    in-out property <string> active-text <=> editor.active-text;
+    in-out property <string> status <=> editor.status;
+    in-out property <bool> dirty <=> editor.dirty;
+    changed dirty => { root.editor-dirty-changed(); }
+    in-out property <bool> editor-doc-empty <=> editor.doc-empty;
+    in-out property <MdLinkPopup> editor-link-popup <=> editor.link-popup;
+    in-out property <bool> editor-ctx-visible <=> editor.ctx-visible;
+    in-out property <length> editor-ctx-x <=> editor.ctx-x;
+    in-out property <length> editor-ctx-y <=> editor.ctx-y;
+    in-out property <[MdMenuItem]> editor-ctx-items <=> editor.ctx-items;
+    in-out property <bool> editor-find-visible <=> editor.find-visible;
+    in-out property <string> editor-find-query <=> editor.find-query;
+    in-out property <string> editor-find-count <=> editor.find-count;
+    in-out property <bool> editor-find-case <=> editor.find-case;
+    in-out property <bool> editor-find-word <=> editor.find-word;
+    in-out property <[MdSelRect]> editor-match-rects <=> editor.match-rects;
+    in-out property <length> viewport-y <=> editor.viewport-y;
+    in-out property <int> editor-page-mode <=> editor.page-mode;
+    in-out property <length> editor-page-x <=> editor.page-x;
+    in-out property <length> editor-page-width <=> editor.page-width;
+    in-out property <bool> editor-focus-mode <=> editor.focus-mode;
+    in-out property <int> overlay-cursor <=> editor.overlay-cursor;
+    in-out property <int> overlay-anchor <=> editor.overlay-anchor;
+    in-out property <int> cursor-position <=> editor.cursor-position;
+    in-out property <int> anchor-position <=> editor.anchor-position;
+    in-out property <length> editor-font-size;
+    in-out property <string> editor-font-family <=> editor.font-family;
+    in-out property <string> editor-mono-font-family <=> editor.mono-font-family;
+    in-out property <length> editor-active-font-size <=> editor.active-font-size;
+    in-out property <string> editor-active-font-family <=> editor.active-font-family;
+    in-out property <int> editor-active-font-weight <=> editor.active-font-weight;
+    in-out property <bool> dark <=> editor.dark;
+    in-out property <MdTheme> editor-theme <=> editor.theme;
+    in-out property <bool> editor-hover-interactive <=> editor.hover-interactive;
+    in-out property <string> editor-hover-tip <=> editor.hover-tip;
+    in-out property <length> editor-hover-tip-x <=> editor.hover-tip-x;
+    in-out property <length> editor-hover-tip-y <=> editor.hover-tip-y;
+    in-out property <string> editor-chrome-tip <=> editor.chrome-tip;
+    callback editor-theme-changed();
+    callback editor-dirty-changed();
+
+    callback editor-content-pressed(x: length, y: length, ctrl: bool, shift: bool);
+    callback editor-content-dragged(x: length, y: length);
+    callback editor-content-released(x: length, y: length);
+    callback editor-content-hover(x: length, y: length);
+    callback editor-content-dropped(x: length, y: length, data: data-transfer) -> DragAction;
+    callback editor-content-double-clicked(x: length, y: length);
+    callback editor-content-context(x: length, y: length);
+    callback editor-ctx-action(name: string);
+    callback editor-ctx-dismissed();
+    callback editor-deco-clicked(index: int, payload: string);
+    callback editor-overlay-edited(text: string);
+    callback editor-overlay-key-pressed(event: KeyEvent) -> EventResult;
+    callback editor-overlay-cursor-changed();
+    callback editor-link-popup-applied(url: string);
+    callback editor-link-popup-alt-applied(alt: string);
+    callback editor-link-popup-removed();
+    callback editor-link-popup-dismissed();
+    callback editor-action(name: string);
+    callback editor-content-width-changed(width: length);
+    callback editor-scrolled(delta-y: length, ctrl: bool);
+    callback editor-scroll-thumb-dragged(dy: length, track-h: length, thumb-h: length);
+    callback editor-scroll-page(up: bool);
+    callback editor-window-resized(width: length);
+    callback editor-save-requested();
+    callback editor-export-html-requested();
+    callback editor-open-requested(path: string);
+    callback editor-clipboard-write(text: string);
+    callback editor-clipboard-read() -> string;
+    callback editor-clipboard-read-image() -> string;
+    callback editor-open-dialog-requested();
+    callback editor-save-as-requested();
+    callback editor-find-changed(text: string);
+    callback editor-find-next();
+    callback editor-find-prev();
+    callback editor-find-replace(text: string);
+    callback editor-find-replace-all(text: string);
+    callback editor-find-close();
+    callback editor-find-options-changed();
+    callback document-synced();
+
+    changed document => { root.document-synced(); }
+    changed width => { root.editor-window-resized(self.width); }
+
+    public function editor-focus() { editor.focus-editor(); }
+    public function editor-focus-find() { editor.focus-find(); }
+    public function editor-set-overlay-selection(anchor: int, focus: int) {
+        editor.set-overlay-selection(anchor, focus);
+    }
+    public function editor-press-key(text: string, key-name: string, shift: bool, ctrl: bool, alt: bool) -> EventResult {
+        return editor.debug-key(text, key-name, shift, ctrl, alt);
+    }
+    public function editor-type(text: string) {
+        editor.debug-key(text, "", false, false, false);
+    }
+    public function editor-click-block(index: int, x: length, y: length) {
+        // test hook (unused by the current harness): kept for API compatibility
+        editor.content-pressed(x, y, false, false);
+    }
+
+    editor := MarkdownEditor {
+        source <=> root.document;
+        font-size: root.editor-font-size;
+        content-pressed(x, y, c, s) => { root.editor-content-pressed(x, y, c, s); }
+        content-dragged(x, y) => { root.editor-content-dragged(x, y); }
+        content-released(x, y) => { root.editor-content-released(x, y); }
+        content-hover(x, y) => { root.editor-content-hover(x, y); }
+        content-dropped(x, y, d) => { return root.editor-content-dropped(x, y, d); }
+        content-double-clicked(x, y) => { root.editor-content-double-clicked(x, y); }
+        content-context(x, y) => { root.editor-content-context(x, y); }
+        ctx-action(n) => { root.editor-ctx-action(n); }
+        ctx-dismissed() => { root.editor-ctx-dismissed(); }
+        deco-clicked(i, p) => { root.editor-deco-clicked(i, p); }
+        overlay-edited(t) => { root.editor-overlay-edited(t); }
+        overlay-key-pressed(ev) => { return root.editor-overlay-key-pressed(ev); }
+        overlay-cursor-changed() => { root.editor-overlay-cursor-changed(); }
+        link-popup-applied(u) => { root.editor-link-popup-applied(u); }
+        link-popup-alt-applied(a) => { root.editor-link-popup-alt-applied(a); }
+        link-popup-removed() => { root.editor-link-popup-removed(); }
+        link-popup-dismissed() => { root.editor-link-popup-dismissed(); }
+        action(n) => { root.editor-action(n); }
+        content-width-changed(w) => { root.editor-content-width-changed(w); }
+        theme-changed() => { root.editor-theme-changed(); }
+        scrolled(dy, c) => { root.editor-scrolled(dy, c); }
+        scroll-thumb-dragged(dy, th, hh) => { root.editor-scroll-thumb-dragged(dy, th, hh); }
+        scroll-page(u) => { root.editor-scroll-page(u); }
+        save-requested() => { root.editor-save-requested(); }
+        export-html-requested() => { root.editor-export-html-requested(); }
+        open-requested(p) => { root.editor-open-requested(p); }
+        clipboard-write(t) => { root.editor-clipboard-write(t); }
+        clipboard-read() => { return root.editor-clipboard-read(); }
+        clipboard-read-image() => { return root.editor-clipboard-read-image(); }
+        open-dialog-requested() => { root.editor-open-dialog-requested(); }
+        save-as-requested() => { root.editor-save-as-requested(); }
+        find-changed(t) => { root.editor-find-changed(t); }
+        find-next() => { root.editor-find-next(); }
+        find-prev() => { root.editor-find-prev(); }
+        find-replace(t) => { root.editor-find-replace(t); }
+        find-replace-all(t) => { root.editor-find-replace-all(t); }
+        find-close() => { root.editor-find-close(); }
+        find-options-changed() => { root.editor-find-options-changed(); }
+    }
+}

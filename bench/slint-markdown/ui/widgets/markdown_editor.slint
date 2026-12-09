@@ -1,0 +1,983 @@
+// MarkdownEditor.slint — a native WYSIWYG Markdown editor widget for Slint.
+//
+// This file is written as if it were a strict addition to Slint's own widget
+// library (std-widgets): a self-contained component with a small public API.
+// All document state lives in the Rust controller (slint-markdown-core);
+// this component is a dumb renderer + input router:
+//
+//   - `source` is the single source of truth (Markdown text), two-way bound.
+//   - `blocks` is the styled projection: one entry per Markdown block, each
+//     with laid-out runs (`MdRun`) and decorations (`MdDeco`: bullets, quote
+//     bars, fence backgrounds, rules, table grid, code-span backgrounds).
+//   - The active block (the one under the caret) is edited through a
+//     transparent `TextInput` overlay (`active-text`), so the platform input
+//     stack (keys, IME, clipboard) is inherited for free while the widget
+//     paints the styled runs, selection and caret itself (OverType pattern).
+//
+// Callbacks (wired from Rust): block-clicked/block-dragged (mouse → caret),
+// overlay-edited (IME/paste diff), overlay-key-pressed (keyboard map),
+// overlay-cursor-changed (caret/selection sync), action (toolbar),
+// content-width-changed (re-layout on resize).
+
+export struct MdRun {
+    text: string,
+    x: length, y: length, width: length, height: length,
+    font-size: length, font-weight: int, font-italic: bool,
+    color: brush, mono: bool, strike: bool, underline: bool,
+    src-start: int, src-end: int,
+    clip-w: length,   // > 0: clip the run to this width (table cells in a clamped grid)
+}
+
+export struct MdDeco {
+    // "bg" = filled rect, "bar" = vertical bar, "line" = horizontal line,
+    // "text" = label (bullet/number/lang), all in content coordinates
+    kind: string,
+    x: length, y: length, width: length, height: length,
+    text: string, color: brush, bg: brush,
+    font-size: length, font-weight: int, mono: bool,
+}
+
+export struct MdBtn {
+    // an overlaid clickable control (e.g. table row/column buttons);
+    // content-absolute coordinates; `payload` is routed back to Rust
+    x: length, y: length, width: length, height: length,
+    label: string, payload: string,
+}
+
+export struct MdImage {
+    x: length, y: length, width: length, height: length,
+    source: image,
+    selected: bool,
+}
+
+export struct MdBlockView {
+    index: int,
+    x: length, y: length, width: length, height: length,
+    kind: string,
+    active: bool,
+    runs: [MdRun],
+    decos: [MdDeco],
+    btns: [MdBtn],
+    images: [MdImage],
+    source-start: int, source-end: int,
+}
+
+export struct MdCaret {
+    x: length, y: length, width: length, height: length, visible: bool,
+}
+
+export struct MdSelRect {
+    x: length, y: length, width: length, height: length,
+}
+
+export struct MdLinkPopup {
+    visible: bool,
+    x: length, y: length, width: length,
+    url: string,
+    alt: string,        // image alt text (empty for links)
+    is-image: bool,
+}
+
+/// One entry of the right-click context menu. `separator` renders a divider
+/// line and is never clickable; `enabled: false` greys the item out.
+export struct MdMenuItem {
+    text: string,
+    action: string,
+    enabled: bool,
+    separator: bool,
+}
+
+
+/// Full styling configuration for the editor: fonts plus a color for every
+/// markdown-styled element and the whole render surface / chrome. Two presets
+/// (light/dark) are provided in `MdThemes`; set `dark` to switch, or assign
+/// `theme` directly for a custom look.
+export struct MdTheme {
+    // render surface
+    page-bg: brush, canvas-bg: brush, text: brush, heading: brush, muted: brush,
+    // inline styles
+    link: brush, image: brush, code-text: brush, code-bg: brush,
+    // block decorations
+    quote-bar: brush, fence-bg: brush, fence-lang: brush,
+    grid: brush, rule: brush, bullet: brush,
+    checkbox: brush, checkbox-check: brush,
+    // callout accents (GitHub-style `> [!NOTE]` etc.)
+    callout-note: brush, callout-tip: brush, callout-important: brush,
+    callout-warning: brush, callout-caution: brush,
+    // chrome
+    selection: brush, caret: brush, active-band: brush,
+    match-bg: brush, match-current: brush,
+    toolbar-bg: brush, toolbar-border: brush, toolbar-hover: brush,
+    toolbar-active: brush, toolbar-text: brush,
+    tooltip-bg: brush, tooltip-text: brush,
+}
+
+global MdThemes {
+    in property <MdTheme> light: {
+        page-bg: white, canvas-bg: #eceef1, text: #1a1a1a, heading: #111111, muted: #888888,
+        link: #1450c8, image: #8250df, code-text: #b02a5a, code-bg: #f0f0f3,
+        quote-bar: #c8c8c8, fence-bg: #f6f6f8, fence-lang: #82828c,
+        grid: #d8d8d8, rule: #b4b4b4, bullet: #3c3c3c,
+        checkbox: #3c3c3c, checkbox-check: white,
+        callout-note: #0969da, callout-tip: #1a7f37, callout-important: #8250df,
+        callout-warning: #9a6700, callout-caution: #cf222e,
+        selection: #3b82f655, caret: #222222, active-band: #f4f7ff,
+        match-bg: #ffd54f88, match-current: #ff9800aa,
+        toolbar-bg: #fafafa, toolbar-border: #e0e0e0, toolbar-hover: #e8e8e8,
+        toolbar-active: #cfe0ff, toolbar-text: #222222,
+        tooltip-bg: #ffffe1, tooltip-text: #333333,
+    };
+    in property <MdTheme> dark: {
+        page-bg: #1e1e22, canvas-bg: #141417, text: #d8d8de, heading: #f0f0f5, muted: #8a8a94,
+        link: #7aa2ff, image: #c39bff, code-text: #ff7a9c, code-bg: #2a2a31,
+        quote-bar: #55555f, fence-bg: #26262c, fence-lang: #9a9aa5,
+        grid: #44444e, rule: #55555f, bullet: #c8c8d0,
+        checkbox: #c8c8d0, checkbox-check: #1e1e22,
+        callout-note: #4493f8, callout-tip: #3fb950, callout-important: #ab7df8,
+        callout-warning: #d29922, callout-caution: #f85149,
+        selection: #3b82f644, caret: #e8e8ee, active-band: #2c3550,
+        match-bg: #8a6d0088, match-current: #ff9800aa,
+        toolbar-bg: #26262c, toolbar-border: #3a3a44, toolbar-hover: #34343e,
+        toolbar-active: #3d4a6b, toolbar-text: #d8d8de,
+        tooltip-bg: #3a3a44, tooltip-text: #e8e8ee,
+    };
+}
+
+component ToolbarButton inherits Rectangle {
+    in property <MdTheme> th: MdThemes.light;
+    in property <string> label;
+    in property <string> tip;
+    in property <bool> active;
+    callback clicked();
+    // forwarded to the editor's chrome tooltip (wired at each usage site)
+    callback tip-hover(string, bool, length);
+    property <bool> hov <=> ta.has-hover;
+    changed hov => { root.tip-hover(root.tip, hov, self.x); }
+    height: 26px;
+    width: lbl.width + 14px;
+    border-radius: 4px;
+    background: ta.pressed ? root.th.toolbar-hover : (ta.has-hover ? root.th.toolbar-hover : (root.active ? root.th.toolbar-active : transparent));
+    lbl := Text {
+        x: 7px; y: parent.height / 2 - self.height / 2;
+        text: root.label;
+        font-size: 12px;
+        color: root.th.toolbar-text;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+export component MarkdownEditor inherits Rectangle {
+    in-out property <string> source: "";
+    in-out property <int> cursor-position: 0;   // byte offset of caret (head)
+    in-out property <int> anchor-position: 0;   // byte offset of selection anchor
+    in property <length> font-size: 14px;
+    // must match the core's FontSpec::sans family string exactly: the runs
+    // are painted by Slint's own text engine while caret/hit geometry comes
+    // from our parley layout — different physical fonts would make the caret
+    // drift further from the painted text the longer the line is
+    in property <string> font-family: "sans-serif";
+    in property <string> mono-font-family: "monospace";
+    in property <bool> read-only: false;
+    // styling: pick a preset via `dark`, or assign a custom `theme`
+    in-out property <bool> dark: false;
+    in-out property <MdTheme> theme: root.dark ? MdThemes.dark : MdThemes.light;
+    changed theme => { root.theme-changed(); }
+    callback theme-changed();
+
+    // projection (set from Rust)
+    in-out property <[MdBlockView]> blocks: [];
+    in-out property <MdCaret> caret: { visible: false };
+    in-out property <[MdSelRect]> selection-rects: [];
+    in-out property <length> content-height: 0;
+    in-out property <int> active-block: -1;
+    in-out property <length> active-x: 0px;
+    in-out property <length> active-y: 0px;
+    in-out property <length> active-width: 0px;
+    in-out property <length> active-height: 0px;
+    in-out property <string> active-text: "";
+    // font of the active block, so the overlay TextInput lays out exactly
+    // like the painted runs (headings are larger/bold, code is mono)
+    in property <length> active-font-size: 14px;
+    in property <string> active-font-family: "sans-serif";
+    in property <int> active-font-weight: 400;
+    in-out property <bool> caret-blink: true;
+    // hand cursor while hovering an interactive element (link, footnote,
+    // checkbox, image); driven from Rust via content-hover
+    in-out property <bool> hover-interactive: false;
+    // hover tooltip text (URL for links/images, hints for footnotes/checkboxes);
+    // anchor is content-absolute, the tooltip renders screen-fixed
+    in-out property <string> hover-tip: "";
+    in-out property <length> hover-tip-x: 0px;
+    in-out property <length> hover-tip-y: 0px;
+    // chrome (toolbar/find-bar) button tooltip: text + toolbar-relative x
+    in-out property <string> chrome-tip: "";
+    in-out property <length> chrome-tip-x: 0px;
+    callback set-chrome-tip(string, bool, length);
+    in-out property <string> status: "";
+    // dirty flag (unsaved changes): the app shows it in the window title
+    in-out property <bool> dirty: false;
+    // true when the document has no visible content — shows a placeholder
+    in-out property <bool> doc-empty: false;
+    // link editor popup (shown when the caret is inside a link)
+    in-out property <MdLinkPopup> link-popup: { visible: false, x: 0px, y: 0px, width: 280px, url: "", alt: "", is-image: false };
+    in-out property <bool> find-visible: false;
+    // find options (host-settable; toggled from the find bar)
+    in-out property <bool> find-case: false;   // match case
+    in-out property <bool> find-word: false;   // whole word
+    // right-click context menu (content-absolute anchor; rendered screen-fixed)
+    in-out property <bool> ctx-visible: false;
+    in-out property <length> ctx-x: 0px;
+    in-out property <length> ctx-y: 0px;
+    in-out property <[MdMenuItem]> ctx-items: [];
+    in-out property <string> find-query: "";
+    in-out property <string> find-count: "";
+    in-out property <[MdSelRect]> match-rects: [];
+    in-out property <length> viewport-y: 0px;
+    // page width preset: 0=S(640) 1=M(768) 2=L(960) 3=full viewport. In preset
+    // modes the page column is centered on a contrasting canvas ("sheet")
+    in-out property <int> page-mode: 3;
+    in-out property <length> page-x: 0px;      // left origin of the sheet (content-absolute)
+    in-out property <length> page-width: 0px;  // width of the sheet
+    // focus mode (F11): hides the toolbar/status chrome, the page fills the window
+    in-out property <bool> focus-mode: false;
+    // pointer position at the last press, to distinguish click from drag
+    property <length> press-x: 0px;
+    property <length> press-y: 0px;
+    // last pointer position while dragging (the auto-scroll timer re-fires
+    // content-dragged at this position while the button is held)
+    property <length> drag-x: 0px;
+    property <length> drag-y: 0px;
+    // the overlay TextInput's byte-offset selection, mirrored for Rust
+    in-out property <int> overlay-cursor: 0;
+    in-out property <int> overlay-anchor: 0;
+
+
+    // input routing (wired from Rust)
+    // content-absolute pointer input (one layer over all blocks)
+    callback content-pressed(x: length, y: length, ctrl: bool, shift: bool);
+    callback content-dragged(x: length, y: length);
+    callback content-released(x: length, y: length);
+    callback content-hover(x: length, y: length);
+    callback content-dropped(x: length, y: length, data: data-transfer) -> DragAction;
+    callback content-double-clicked(x: length, y: length);
+    callback content-context(x: length, y: length);
+    callback ctx-action(name: string);
+    callback ctx-dismissed();
+    callback deco-clicked(index: int, payload: string);
+    callback overlay-edited(text: string);
+    callback overlay-key-pressed(event: KeyEvent) -> EventResult;
+    callback overlay-cursor-changed();
+    callback link-popup-applied(url: string);
+    callback link-popup-alt-applied(alt: string);   // image alt text field
+    callback link-popup-removed();
+    callback link-popup-dismissed();
+    callback action(name: string);
+    callback content-width-changed(width: length);
+    callback scrolled(delta-y: length, ctrl: bool);   // mouse wheel; ctrl = zoom
+    callback scroll-thumb-dragged(dy: length, track-h: length, thumb-h: length);
+    callback scroll-page(up: bool);       // click on the scrollbar track
+    callback save-requested();
+    callback export-html-requested();
+    callback open-requested(path: string);   // drop a .md file -> open as document
+    // clipboard is host-provided (the widget itself uses no private API):
+    // the embedding app implements these; the bench wires them to the
+    // platform clipboard in src/app_wiring.rs
+    callback clipboard-write(text: string);
+    callback clipboard-read() -> string;
+    // PNG data: URI of a clipboard IMAGE (empty when the clipboard holds no
+    // image) — interactive app only; unwired (empty) in the headless harness
+    callback clipboard-read-image() -> string;
+    callback open-dialog-requested();        // Ctrl+O: native open dialog (interactive app)
+    callback save-as-requested();            // Ctrl+Shift+S: native save-as dialog
+    callback find-changed(text: string);
+    callback find-next();
+    callback find-prev();
+    callback find-replace(text: string);
+    callback find-replace-all(text: string);
+    callback find-close();
+    callback find-options-changed();
+
+    public function focus-editor() {
+        overlay.focus();
+    }
+
+    public function focus-find() {
+        find-input.focus();
+        find-input.select-all();
+    }
+
+    public function set-overlay-selection(anchor: int, focus: int) {
+        overlay.set-selection-offsets(anchor, focus);
+    }
+
+    public function overlay-cut() { overlay.cut(); }
+    public function overlay-copy() { overlay.copy(); }
+    public function overlay-paste() { overlay.paste(); }
+
+    public function debug-key(text: string, key-name: string, shift: bool, ctrl: bool, alt: bool) -> EventResult {
+        // test hook: synthesize a KeyEvent (special keys are encoded in `text`)
+        // and route it through the same handler the real TextInput uses
+        let t: string = key-name == "backspace" ? Key.Backspace :
+                 key-name == "delete" ? Key.Delete :
+                 key-name == "return" ? Key.Return :
+                 key-name == "tab" ? Key.Tab :
+                 key-name == "left" ? Key.LeftArrow :
+                 key-name == "right" ? Key.RightArrow :
+                 key-name == "up" ? Key.UpArrow :
+                 key-name == "down" ? Key.DownArrow :
+                 key-name == "home" ? Key.Home :
+                 key-name == "end" ? Key.End :
+                 key-name == "escape" ? Key.Escape :
+                 key-name == "pageup" ? Key.PageUp :
+                 key-name == "pagedown" ? Key.PageDown :
+                 key-name == "f11" ? Key.F11 : text;
+        return root.overlay-key-pressed({
+            text: t,
+            modifiers: { shift: shift, control: ctrl, alt: alt, meta: false },
+            repeat: false,
+        });
+    }
+
+    changed active-block => {
+        if (root.active-block >= 0) {
+            overlay.focus();
+        }
+    }
+
+    // toolbar and viewport are positioned absolutely (no VerticalLayout) so
+    // the viewport height never feeds back into the component height
+    toolbar := Rectangle {
+        x: 0; y: 0; width: parent.width;
+        height: 34px;
+        visible: !root.focus-mode;
+            background: root.theme.toolbar-bg;
+            border-color: root.theme.toolbar-border;
+            bottom-border := Rectangle { y: parent.height - 1px; height: 1px; background: root.theme.toolbar-border; }
+
+            // horizontal scroll when the window is narrower than the buttons
+            Flickable {
+                x: 0; y: 4px; width: parent.width; height: 26px;
+                content-width: tb.preferred-width + 12px;
+                tb := HorizontalLayout {
+                x: 6px; height: 26px; spacing: 2px;
+                ToolbarButton { th: root.theme; label: "B"; tip: "Bold (Ctrl+B)"; clicked => { root.action("bold"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "I"; tip: "Italic (Ctrl+I)"; clicked => { root.action("italic"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "S"; tip: "Strikethrough (Ctrl+Shift+X)"; clicked => { root.action("strike"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "</>"; tip: "Inline code (Ctrl+`)"; clicked => { root.action("code"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "link"; tip: "Link (Ctrl+K)"; clicked => { root.action("link"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "img"; tip: "Image (Ctrl+Shift+I): in the desktop app opens a file picker; otherwise wraps the selection as ![text](url) or opens the URL popup. Drag & drop an image file onto the page also works."; clicked => { root.action("image"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                Rectangle { width: 1px; height: 18px; background: root.theme.toolbar-border; }
+                ToolbarButton { th: root.theme; label: "H1"; tip: "Heading 1 (Ctrl+1)"; clicked => { root.action("h1"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "H2"; tip: "Heading 2 (Ctrl+2)"; clicked => { root.action("h2"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "H3"; tip: "Heading 3 (Ctrl+3)"; clicked => { root.action("h3"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "P"; tip: "Paragraph (Ctrl+0)"; clicked => { root.action("para"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "H+"; tip: "Cycle heading level (para -> H1 -> ... -> H6)"; clicked => { root.action("cycleh"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "H4"; tip: "Heading 4 (Ctrl+4)"; clicked => { root.action("h4"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "H5"; tip: "Heading 5 (Ctrl+5)"; clicked => { root.action("h5"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "H6"; tip: "Heading 6 (Ctrl+6)"; clicked => { root.action("h6"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                Rectangle { width: 1px; height: 18px; background: root.theme.toolbar-border; }
+                ToolbarButton { th: root.theme; label: "•"; tip: "Bullet list (Ctrl+Shift+8)"; clicked => { root.action("bullet"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "1."; tip: "Ordered list (Ctrl+Shift+7)"; clicked => { root.action("ordered"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "[ ]"; tip: "Task list (Ctrl+Shift+9)"; clicked => { root.action("task"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "\""; tip: "Quote (Ctrl+Shift+Q)"; clicked => { root.action("quote"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "---"; tip: "Horizontal rule"; clicked => { root.action("rule"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "```"; tip: "Code fence"; clicked => { root.action("fence"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "tbl"; tip: "Insert table (3x3)"; clicked => { root.action("table"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                Rectangle { width: 1px; height: 18px; background: root.theme.toolbar-border; }
+                ToolbarButton { th: root.theme; label: "undo"; tip: "Undo (Ctrl+Z)"; clicked => { root.action("undo"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "redo"; tip: "Redo (Ctrl+Y / Ctrl+Shift+Z)"; clicked => { root.action("redo"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                Rectangle { width: 1px; height: 18px; background: root.theme.toolbar-border; }
+                ToolbarButton { th: root.theme; label: "A-"; tip: "Zoom out (Ctrl+-)"; clicked => { root.action("zoom-out"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "A+"; tip: "Zoom in (Ctrl+=)"; clicked => { root.action("zoom-in"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "A0"; tip: "Reset zoom (Ctrl+Shift+0)"; clicked => { root.action("zoom-reset"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                Rectangle { width: 1px; height: 18px; background: root.theme.toolbar-border; }
+                ToolbarButton { th: root.theme; label: "S"; tip: "Page width: small (640px column, centered)"; clicked => { root.action("page-s"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "M"; tip: "Page width: medium (768px column, centered)"; clicked => { root.action("page-m"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "L"; tip: "Page width: large (960px column, centered)"; clicked => { root.action("page-l"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                ToolbarButton { th: root.theme; label: "W"; tip: "Page width: full window width"; clicked => { root.action("page-full"); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                Rectangle { width: 1px; height: 18px; background: root.theme.toolbar-border; }
+                ToolbarButton { th: root.theme; label: root.dark ? "light" : "dark"; tip: "Toggle light/dark theme"; clicked => { root.dark = !root.dark; root.theme = root.dark ? MdThemes.dark : MdThemes.light; } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+                }
+            }
+
+            status-lbl := Text {
+                x: parent.width - self.width - 10px;
+                y: parent.height / 2 - self.height / 2;
+                visible: parent.width > 1080px;
+                text: root.status;
+                font-size: 11px;
+                color: root.theme.muted;
+            }
+        }
+
+    // find & replace bar (Ctrl+F / Ctrl+H), sits between toolbar and viewport
+    find-bar := Rectangle {
+        x: 0; y: root.focus-mode ? 0px : toolbar.height; width: parent.width; height: 34px;
+        visible: root.find-visible && !root.focus-mode;
+        background: root.theme.toolbar-bg;
+        find-bottom-border := Rectangle { y: parent.height - 1px; height: 1px; background: root.theme.toolbar-border; }
+
+        Flickable {
+            x: 0; y: 5px; width: parent.width; height: 24px;
+            content-width: fb.preferred-width + 16px;
+            fb := HorizontalLayout {
+            x: 8px; height: 24px; spacing: 6px;
+            Text {
+                text: "Find:";
+                font-size: 12px;
+                color: root.theme.text;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                width: 220px; height: 24px;
+                background: root.theme.page-bg;
+                border-width: 1px;
+                border-color: root.theme.toolbar-border;
+                border-radius: 3px;
+                find-input := TextInput {
+                    x: 4px; y: 0; width: parent.width - 8px; height: parent.height;
+                    text: root.find-query;
+                    font-size: 12px;
+                    color: root.theme.text;
+                    changed text => {
+                        if (self.text != root.find-query) {
+                            root.find-changed(self.text);
+                        }
+                    }
+                    key-pressed(e) => {
+                        if (e.text == Key.Return) {
+                            if (e.modifiers.shift) { root.find-prev(); } else { root.find-next(); }
+                            return accept;
+                        }
+                        if (e.text == Key.Escape) { root.find-close(); return accept; }
+                        return reject;
+                    }
+                }
+            }
+            count-lbl := Text {
+                text: root.find-count;
+                font-size: 11px;
+                color: root.theme.muted;
+                vertical-alignment: center;
+                min-width: 44px;
+            }
+            ToolbarButton { th: root.theme; label: "^"; tip: "Previous match (Shift+Enter)"; clicked => { root.find-prev(); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+            ToolbarButton { th: root.theme; label: "v"; tip: "Next match (Enter)"; clicked => { root.find-next(); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+            ToolbarButton { th: root.theme; label: "Aa"; active: root.find-case; tip: "Match case"; clicked => { root.find-case = !root.find-case; root.find-options-changed(); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+            ToolbarButton { th: root.theme; label: "ab"; active: root.find-word; tip: "Whole word"; clicked => { root.find-word = !root.find-word; root.find-options-changed(); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+            Rectangle { width: 1px; height: 18px; background: root.theme.toolbar-border; }
+            Text {
+                text: "Replace:";
+                font-size: 12px;
+                color: root.theme.text;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                width: 180px; height: 24px;
+                background: root.theme.page-bg;
+                border-width: 1px;
+                border-color: root.theme.toolbar-border;
+                border-radius: 3px;
+                repl-input := TextInput {
+                    x: 4px; y: 0; width: parent.width - 8px; height: parent.height;
+                    font-size: 12px;
+                    color: root.theme.text;
+                    key-pressed(e) => {
+                        if (e.text == Key.Return) {
+                            root.find-replace(self.text);
+                            return accept;
+                        }
+                        if (e.text == Key.Escape) { root.find-close(); return accept; }
+                        return reject;
+                    }
+                }
+            }
+            ToolbarButton { th: root.theme; label: "repl"; tip: "Replace current match (Enter)"; clicked => { root.find-replace(repl-input.text); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+            ToolbarButton { th: root.theme; label: "all"; tip: "Replace all matches"; clicked => { root.find-replace-all(repl-input.text); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+            ToolbarButton { th: root.theme; label: "x"; tip: "Close find bar (Esc)"; clicked => { root.find-close(); } tip-hover(t, s, x) => { root.set-chrome-tip(t, s, x); } }
+            }
+        }
+    }
+
+    // viewport: we drive scrolling ourselves via `viewport-y` (the Rust
+    // side calls ensure_caret_visible), so a clipped rectangle is used
+    // instead of a Flickable — no implicit auto-scrolling of the overlay.
+    viewport := Rectangle {
+        x: 0; y: (root.focus-mode ? 0px : toolbar.height) + ((root.find-visible && !root.focus-mode) ? 34px : 0px);
+        width: parent.width;
+        height: parent.height - (root.focus-mode ? 0px : toolbar.height) - ((root.find-visible && !root.focus-mode) ? 34px : 0px);
+        clip: true;
+            // outside the sheet the canvas shows (preset page widths)
+            background: root.page-mode == 3 ? root.theme.page-bg : root.theme.canvas-bg;
+            changed width => { root.content-width-changed(self.width); }
+
+            // wheel scrolling: sits under the block hit-areas; they don't
+            // handle scroll-event, so it bubbles up to here
+            TouchArea {
+                scroll-event(e) => {
+                    root.scrolled(e.delta-y, e.modifiers.control);
+                    return accept;
+                }
+            }
+
+            content := Rectangle {
+                y: -root.viewport-y;
+                width: viewport.width;
+                height: max(viewport.height, root.content-height);
+                background: root.page-mode == 3 ? root.theme.page-bg : transparent;
+
+                // the page sheet in preset width modes (centered column)
+                if root.page-mode != 3: Rectangle {
+                    x: root.page-x; y: 0;
+                    width: root.page-width; height: parent.height;
+                    background: root.theme.page-bg;
+                }
+
+                // transparent input overlay for the active block (OverType):
+                // inherits keys/IME/clipboard from the platform; its own text,
+                // caret and selection are invisible — we paint our own.
+                overlay := TextInput {
+                    x: root.active-x; y: root.active-y;
+                    width: root.active-width; height: root.active-height;
+                    visible: root.active-block >= 0;
+                    single-line: false;
+                    wrap: word-wrap;
+                    text <=> root.active-text;
+                    color: transparent;
+                    selection-background-color: transparent;
+                    selection-foreground-color: transparent;
+                    font-size: root.active-font-size;
+                    font-family: root.active-font-family;
+                    font-weight: root.active-font-weight;
+                    read-only: root.read-only;
+                    enabled: !root.read-only;
+
+                    edited => { root.overlay-edited(self.text); }
+                    key-pressed(event) => { return root.overlay-key-pressed(event); }
+                    changed cursor-position-byte-offset => {
+                        root.overlay-cursor = self.cursor-position-byte-offset;
+                        root.overlay-cursor-changed();
+                    }
+                    changed anchor-position-byte-offset => {
+                        root.overlay-anchor = self.anchor-position-byte-offset;
+                        root.overlay-cursor-changed();
+                    }
+                }
+
+                // the styled projection, one delegate per block: background
+                // band only. Runs/decos use content-absolute coordinates and
+                // are placed at the top level of the content below.
+                for b in root.blocks: Rectangle {
+                    x: b.x; y: b.y; width: b.width; height: b.height;
+                    background: b.active ? root.theme.active-band : transparent;
+                }
+
+                // placeholder on an empty document (web-editor parity)
+                if root.doc-empty: Text {
+                    x: 12px; y: 10px;
+                    width: parent.width - 24px;
+                    text: "Type here — Markdown renders as you write…";
+                    color: root.theme.text;
+                    opacity: 0.35;
+                    font-size: root.font-size;
+                    wrap: word-wrap;
+                }
+
+                // Single input layer over ALL blocks (content-absolute coords):
+                // - press places the caret (checkbox toggle in the gutter)
+                // - every pointer MOVE while pressed extends the selection —
+                //   via pointer-event (not `moved`), which fires even when the
+                //   pointer leaves the originating block, so drag-select works
+                //   across blocks; release never resets the selection
+                // - double-click selects the word
+                content-ta := TouchArea {
+                    mouse-cursor: root.hover-interactive ? MouseCursor.pointer : MouseCursor.default;
+                    pointer-event(e) => {
+                        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                            root.content-context(self.mouse-x, self.mouse-y);
+                        } else if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                            if (root.ctx-visible) {
+                                root.ctx-visible = false;
+                                root.ctx-dismissed();
+                            }
+                            root.press-x = self.mouse-x;
+                            root.press-y = self.mouse-y;
+                            root.drag-x = self.mouse-x;
+                            root.drag-y = self.mouse-y;
+                            root.content-pressed(self.mouse-x, self.mouse-y, e.modifiers.control, e.modifiers.shift);
+                        } else if (e.kind == PointerEventKind.move && self.pressed) {
+                            root.drag-x = self.mouse-x;
+                            root.drag-y = self.mouse-y;
+                            root.content-dragged(self.mouse-x, self.mouse-y);
+                        } else if (e.kind == PointerEventKind.move) {
+                            root.content-hover(self.mouse-x, self.mouse-y);
+                        } else if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                            root.content-released(self.mouse-x, self.mouse-y);
+                        }
+                    }
+                    double-clicked => { root.content-double-clicked(self.mouse-x, self.mouse-y); }
+                }
+
+                // find-match highlights: under selection and text runs
+                for m in root.match-rects: Rectangle {
+                    x: m.x; y: m.y; width: m.width; height: m.height;
+                    background: root.theme.match-bg;
+                }
+
+                // selection highlight: above the active-block band, under
+                // the text runs
+                for s in root.selection-rects: Rectangle {
+                    x: s.x; y: s.y; width: s.width; height: s.height;
+                    background: root.theme.selection;
+                }
+
+                // decorations (content-absolute): bg bands, bars, lines, labels
+                for b in root.blocks: Rectangle {
+                    x: 0; y: 0; width: 0; height: 0;
+                    for d in b.decos: Rectangle {
+                        visible: d.kind == "bg" || d.kind == "bar" || d.kind == "line" || d.kind == "box";
+                        x: d.x; y: d.y; width: d.width; height: d.height;
+                        background: d.kind == "line" ? d.color : (d.kind == "box" ? root.theme.page-bg : d.bg);
+                        border-width: d.kind == "box" ? 1.5px : 0px;
+                        border-color: d.color;
+                        border-radius: d.kind == "bg" ? 3px : 2px;
+                    }
+                    for d in b.decos: Text {
+                        visible: d.kind == "text";
+                        x: d.x; y: d.y; width: d.width; height: d.height;
+                        text: d.text; color: d.color;
+                        font-size: d.font-size; font-weight: d.font-weight;
+                        font-family: d.mono ? root.mono-font-family : root.font-family;
+                    }
+                    // spellcheck wavy underlines (path commands precomputed in Rust)
+                    for d in b.decos: Path {
+                        visible: d.kind == "squiggle";
+                        x: d.x; y: d.y; width: d.width; height: d.height;
+                        commands: d.text;
+                        stroke: d.color;
+                        stroke-width: 1.2px;
+                        fill: transparent;
+                    }
+                    // overlaid clickable controls (table row/col buttons)
+                    for btn in b.btns: Rectangle {
+                        x: btn.x; y: btn.y; width: btn.width; height: btn.height;
+                        background: ta2.has-hover ? root.theme.toolbar-hover : root.theme.toolbar-bg;
+                        border-width: 1px; border-color: root.theme.toolbar-border; border-radius: 3px;
+                        Text {
+                            x: parent.width / 2 - self.width / 2;
+                            y: parent.height / 2 - self.height / 2;
+                            text: btn.label; font-size: 11px; color: root.theme.toolbar-text;
+                        }
+                        ta2 := TouchArea {
+                            clicked => { root.deco-clicked(b.index, btn.payload); }
+                        }
+                    }
+                }
+
+                // text runs + inline images (content-absolute)
+                for b in root.blocks: Rectangle {
+                    x: 0; y: 0; width: 0; height: 0;
+                    for im in b.images: Rectangle {
+                        x: im.x; y: im.y; width: im.width; height: im.height;
+                        // highlight when the image construct is selected
+                        if im.selected: Rectangle {
+                            x: -1px; y: -1px; width: parent.width + 2px; height: parent.height + 2px;
+                            background: root.theme.link.with-alpha(0.25);
+                            border-width: 1px;
+                            border-color: root.theme.link;
+                        }
+                        Image {
+                            x: 0; y: 0; width: parent.width; height: parent.height;
+                            source: im.source;
+                            image-fit: contain;
+                        }
+                        // bottom-right drag handle to resize the image
+                        // (painted AFTER the image so it is not occluded)
+                        if im.selected: Rectangle {
+                            // visible selection border around the image box
+                            x: -1px; y: -1px;
+                            width: parent.width + 2px; height: parent.height + 2px;
+                            background: transparent;
+                            border-width: 1.5px; border-color: root.theme.link;
+                            border-radius: 2px;
+                        }
+                        if im.selected: Rectangle {
+                            // bottom-right drag handle, larger and clearly visible
+                            x: parent.width - 5px; y: parent.height - 5px;
+                            width: 11px; height: 11px;
+                            background: root.theme.link;
+                            border-width: 1.5px; border-color: root.theme.page-bg;
+                            border-radius: 2px;
+                        }
+                    }
+                    for r in b.runs: Rectangle {
+                        x: r.x; y: r.y;
+                        // clip-w > 0 clips the run at the column boundary (wide
+                        // tables in a narrow page column); otherwise full width
+                        width: r.clip-w > 0px ? r.clip-w : r.width;
+                        height: r.height;
+                        clip: r.clip-w > 0px;
+                        Text {
+                            x: 0; y: 0; width: r.width; height: r.height;
+                            // wrapping is done by the parley layout (one Text per
+                            // laid-out run segment); never re-wrap inside the box
+                            text: r.text;
+                            color: r.color;
+                            font-size: r.font-size;
+                            font-weight: r.font-weight;
+                            font-italic: r.font-italic;
+                            font-family: r.mono ? root.mono-font-family : root.font-family;
+                            // strike/underline hang off the TEXT line height,
+                            // not the line BOX height: a tall inline image on
+                            // the same wrapped line would otherwise drop them
+                            // into the empty space below the text
+                            if r.strike: Rectangle {
+                                x: 0; y: min(r.height, r.font-size * 1.35) / 2 - 0.5px;
+                                width: parent.width; height: 1px; background: r.color;
+                            }
+                            if r.underline: Rectangle {
+                                x: 0; y: min(r.height, r.font-size * 1.35) - 2px;
+                                width: parent.width; height: 1px; background: r.color;
+                            }
+                        }
+                    }
+                }
+
+                // caret (painted by us; the overlay's own caret is transparent)
+                Rectangle {
+                    x: root.caret.x; y: root.caret.y;
+                    width: 2px; height: root.caret.height;
+                    background: root.theme.caret;
+                    visible: root.caret.visible && root.caret-blink;
+                }
+
+                // link editor popup (on top of everything in content)
+                if root.link-popup.visible: Rectangle {
+                    x: root.link-popup.x; y: root.link-popup.y;
+                    width: root.link-popup.width;
+                    height: root.link-popup.is-image ? 58px : 30px;
+                    background: root.theme.toolbar-bg;
+                    border-color: root.theme.toolbar-border;
+                    border-width: 1px;
+                    border-radius: 5px;
+                    drop-shadow-blur: 6px;
+                    drop-shadow-color: #00000033;
+                    lp := TextInput {
+                        x: 5px; y: 4px;
+                        width: parent.width - 70px; height: 22px;
+                        text: root.link-popup.url;
+                        font-size: 12px;
+                        color: root.theme.toolbar-text;
+                        accepted => { root.link-popup-applied(self.text); }
+                        key-pressed(e) => {
+                            if (e.text == Key.Escape) {
+                                root.link-popup-dismissed();
+                                return accept;
+                            }
+                            return reject;
+                        }
+                    }
+                    // image alt text row (only visible for image constructs)
+                    alt-inp := TextInput {
+                        x: 5px; y: 30px;
+                        width: parent.width - 70px; height: 22px;
+                        visible: root.link-popup.is-image;
+                        text: root.link-popup.alt;
+                        font-size: 12px;
+                        color: root.theme.toolbar-text;
+                        accepted => { root.link-popup-alt-applied(self.text); }
+                        key-pressed(e) => {
+                            if (e.text == Key.Escape) {
+                                root.link-popup-dismissed();
+                                return accept;
+                            }
+                            return reject;
+                        }
+                    }
+                    ok-btn := Rectangle {
+                        x: parent.width - 62px; y: 4px;
+                        width: 28px; height: 22px;
+                        border-radius: 3px;
+                        background: ok-ta.has-hover ? root.theme.toolbar-hover : transparent;
+                        Text {
+                            text: "OK"; font-size: 11px; color: root.theme.toolbar-text;
+                            x: parent.width / 2 - self.width / 2; y: parent.height / 2 - self.height / 2;
+                        }
+                        ok-ta := TouchArea {
+                            clicked => {
+                                root.link-popup-applied(lp.text);
+                                if (root.link-popup.is-image) { root.link-popup-alt-applied(alt-inp.text); }
+                            }
+                        }
+                    }
+                    rm-btn := Rectangle {
+                        x: parent.width - 30px; y: 4px;
+                        width: 26px; height: parent.height - 8px;
+                        border-radius: 3px;
+                        background: rm-ta.has-hover ? root.theme.toolbar-hover : transparent;
+                        Text {
+                            text: "X"; font-size: 11px; color: root.theme.toolbar-text;
+                            x: parent.width / 2 - self.width / 2; y: parent.height / 2 - self.height / 2;
+                        }
+                        rm-ta := TouchArea {
+                            clicked => { root.link-popup-removed(); }
+                        }
+                    }
+                }
+
+                // NOTE: there is deliberately NO plain-text/source mode in
+                // this widget: the formatted rendering is the only surface
+                // (the `source` property is a programmatic load/save API).
+            }
+
+            // scrollbar on the right edge of the viewport (custom: we drive
+            // viewport-y ourselves). Track click pages; thumb drags scroll.
+            sb := Rectangle {
+                x: parent.width - 10px; y: 0; width: 10px; height: parent.height;
+                visible: root.content-height > parent.height + 2px;
+                sb-ta := TouchArea {
+                    clicked => { root.scroll-page(self.mouse-y < thumb.y); }
+                }
+                Rectangle {
+                    background: sb-ta.has-hover ? root.theme.toolbar-hover : transparent;
+                }
+                thumb := Rectangle {
+                    x: 1.5px; width: parent.width - 3px;
+                    height: max(26px, parent.height * parent.height / max(1px, root.content-height));
+                    y: min(parent.height - self.height,
+                           max(0px, root.viewport-y / max(1px, root.content-height - parent.height) * (parent.height - self.height)));
+                    background: (sb-ta.has-hover || thumb-ta.has-hover) ? root.theme.muted : root.theme.toolbar-border;
+                    border-radius: 3px;
+                    thumb-ta := TouchArea {
+                        property <length> press-y: 0px;
+                        pointer-event(e) => {
+                            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                                self.press-y = self.mouse-y;
+                            } else if (e.kind == PointerEventKind.move && self.pressed) {
+                                root.scroll-thumb-dragged(self.mouse-y - self.press-y, sb.height, thumb.height);
+                                self.press-y = self.mouse-y;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+    // chrome button tooltip (toolbar/find-bar), shown just below the chrome
+    if root.chrome-tip != "": Rectangle {
+        x: min(max(root.chrome-tip-x + 6px, 0px), max(root.width - self.width - 4px, 0px));
+        y: root.focus-mode ? 2px : toolbar.height + 2px;
+        width: chrome-tip-txt.width + 14px;
+        height: 22px;
+        background: root.theme.tooltip-bg;
+        border-color: root.theme.toolbar-border;
+        border-width: 1px;
+        border-radius: 4px;
+        drop-shadow-blur: 5px;
+        drop-shadow-color: #00000033;
+        chrome-tip-txt := Text {
+            x: 7px; y: parent.height / 2 - self.height / 2;
+            text: root.chrome-tip;
+            font-size: 11px;
+            color: root.theme.tooltip-text;
+        }
+    }
+
+    // hover tooltip (screen-fixed, above content, below the context menu)
+    if root.hover-tip != "" && root.chrome-tip == "": Rectangle {
+        x: min(root.hover-tip-x + 14px, root.width - self.width - 4px);
+        y: min(max(viewport.y + root.hover-tip-y - root.viewport-y + 20px, 0px), root.height - self.height - 4px);
+        width: tip-txt.width + 14px;
+        height: 22px;
+        background: root.theme.tooltip-bg;
+        border-color: root.theme.toolbar-border;
+        border-width: 1px;
+        border-radius: 4px;
+        drop-shadow-blur: 5px;
+        drop-shadow-color: #00000033;
+        tip-txt := Text {
+            x: 7px; y: parent.height / 2 - self.height / 2;
+            text: root.hover-tip;
+            font-size: 11px;
+            color: root.theme.tooltip-text;
+        }
+    }
+
+    // right-click context menu (screen-fixed, on top of everything)
+    if root.ctx-visible: Rectangle {
+        property <length> item-h: 26px;
+        x: min(max(root.ctx-x, 0px), max(root.width - self.width - 4px, 0px));
+        // clamp into the window on BOTH sides: a menu taller than the window
+        // must stay fully visible (top at 0), never start above the window
+        y: min(max(viewport.y + root.ctx-y - root.viewport-y, 0px), max(root.height - self.height - 4px, 0px));
+        width: 190px;
+        height: root.ctx-items.length * item-h;
+        background: root.theme.toolbar-bg;
+        border-color: root.theme.toolbar-border;
+        border-width: 1px;
+        border-radius: 5px;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: #00000044;
+        clip: true;
+        for item[idx] in root.ctx-items: Rectangle {
+            y: idx * parent.item-h;
+            x: 0; width: parent.width; height: parent.item-h;
+            background: item-ta.has-hover && item.enabled && !item.separator ? root.theme.toolbar-hover : transparent;
+            if !item.separator: Text {
+                x: 10px; y: parent.height / 2 - self.height / 2;
+                text: item.text;
+                font-size: 12px;
+                color: item.enabled ? root.theme.toolbar-text : root.theme.muted;
+            }
+            if item.separator: Rectangle {
+                x: 6px; y: parent.height / 2 - 0.5px;
+                width: parent.width - 12px; height: 1px;
+                background: root.theme.toolbar-border;
+            }
+            item-ta := TouchArea {
+                enabled: item.enabled && !item.separator;
+                clicked => { root.ctx-action(item.action); }
+            }
+        }
+    }
+
+    Timer {
+        interval: 530ms;
+        triggered => { root.caret-blink = !root.caret-blink; }
+    }
+
+    // while the pointer is held down (drag-select / drag-move), re-fire the
+    // drag at the last position so the Rust side can auto-scroll at the edges
+    Timer {
+        interval: 60ms;
+        running: content-ta.pressed;
+        triggered => {
+            if (content-ta.pressed) {
+                root.content-dragged(root.drag-x, root.drag-y);
+            }
+        }
+    }
+
+    // drag & drop target covering the WHOLE window (toolbar included, so a
+    // drop anywhere is accepted); it does not intercept plain pointer events.
+    // Dropping image files inserts `![name](path)` at the drop point, text
+    // drops insert text (URLs become links). Coordinates are translated from
+    // window space to content-absolute space (the space blocks/runs use).
+    win-drop := DropArea {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+        can-drop(e) => { return DragAction.copy; }
+        dropped(e) => {
+            return root.content-dropped(e.position.x - viewport.x,
+                                        e.position.y - viewport.y + root.viewport-y,
+                                        e.data);
+        }
+    }
+    Rectangle {
+        visible: win-drop.has-drag;
+        border-width: 2px;
+        border-color: root.theme.link;
+        border-radius: 4px;
+        x: viewport.x; y: viewport.y; width: viewport.width; height: viewport.height;
+    }
+}
