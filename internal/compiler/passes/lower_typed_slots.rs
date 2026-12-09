@@ -221,8 +221,8 @@ pub(super) fn lower(component: &Rc<Component>, diag: &mut BuildDiagnostics) {
             *reference = target.clone();
         }
     });
-    for popup in component.popup_windows.borrow().iter() {
-        lower(&popup.component, diag);
+    for sub_window in component.sub_windows.borrow().iter() {
+        lower(&sub_window.component, diag);
     }
     for menu in component.menu_item_tree.borrow().iter() {
         lower(menu, diag);
