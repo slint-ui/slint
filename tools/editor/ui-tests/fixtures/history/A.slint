@@ -1,0 +1,13 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { B } from "B.slint";
+
+export component A inherits Window {
+    width: 240px;
+    height: 160px;
+    a-revision := Text {
+        text: "A1";
+    }
+    B { y: 48px; }
+}
