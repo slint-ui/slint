@@ -8,7 +8,7 @@
 
 use crate::item_rendering::RenderBorderRectangle;
 use crate::item_tree::{
-    ItemRc, ItemTreeRc, ItemTreeWeak, ItemVisitor, ItemVisitorVTable, VisitChildrenResult,
+    ItemRc, ItemTreeRc, ItemTreeWeak, ItemVisitor, ItemVisitorVTable, ItemWeak, VisitChildrenResult,
 };
 use crate::items::{
     BasicBorderRectangle, BorderRectangle, Clip, ItemRef, Layer, Opacity, Rectangle, Transform,
@@ -70,6 +70,51 @@ pub fn plane_candidates(
         paint(&mut hinted, rect);
     }
     choose(hinted)
+}
+
+/// How many frames after it last moved a layer counts as moving.
+const MOVING_FRAMES: u32 = 2;
+
+/// Picks the candidates that display planes show, frame by frame.
+///
+/// A layer goes on a plane while it moves,
+/// so the chooser remembers where the layers were in the previous frame.
+#[derive(Default)]
+pub struct PlaneChooser {
+    /// The candidates in the previous frame,
+    /// with their origin and the number of frames since they last moved.
+    animated: Vec<(ItemWeak, LogicalPoint, u32)>,
+}
+
+impl PlaneChooser {
+    /// Returns the indices of up to `count` of this frame's moving `candidates` for which `fits` holds,
+    /// in ascending order.
+    /// None of the returned candidates is covered by one that isn't returned.
+    pub fn choose(
+        &mut self,
+        candidates: &[PlaneCandidate],
+        count: usize,
+        fits: impl Fn(&PlaneCandidate) -> bool,
+    ) -> Vec<usize> {
+        let previous = core::mem::take(&mut self.animated);
+        let mut chosen = Vec::new();
+        for (index, candidate) in candidates.iter().enumerate() {
+            let layer = candidate.layer.downgrade();
+            let still = match previous.iter().find(|(previous, ..)| *previous == layer) {
+                Some((_, origin, still)) if *origin == candidate.origin => still.saturating_add(1),
+                Some(_) => 0,
+                None => MOVING_FRAMES,
+            };
+            let moving = still < MOVING_FRAMES;
+            self.animated.push((layer, candidate.origin, still));
+            if moving && fits(candidate) {
+                chosen.push(index);
+            }
+        }
+        chosen.truncate(count);
+        remove_covered(candidates, &mut chosen);
+        chosen
+    }
 }
 
 /// Removes the candidates from `chosen` that an unchosen candidate covers.

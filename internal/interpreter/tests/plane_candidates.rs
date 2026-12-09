@@ -21,7 +21,7 @@ use i_slint_core::lengths::{
     ScaleFactor,
 };
 use i_slint_core::partial_renderer::PartialRenderingState;
-use i_slint_core::planes::{PlaneCandidate, plane_candidates, remove_covered};
+use i_slint_core::planes::{PlaneCandidate, PlaneChooser, plane_candidates, remove_covered};
 use i_slint_core::window::WindowInner;
 use slint_interpreter::{Compiler, ComponentHandle, ComponentInstance, Value};
 
@@ -292,6 +292,46 @@ fn a_layer_that_is_not_a_candidate_covers_the_ones_below() {
         "#,
     );
     assert_eq!(summary(&candidates(&instance)), [((300., 0., 50., 50.), vec![])]);
+}
+
+#[test]
+fn layers_whose_position_animates_get_planes_while_they_move() {
+    let instance = compile(
+        r#"
+        export component TestCase inherits Window {
+            in-out property <float> progress;
+            animate progress { duration: 1s; }
+            Rectangle { x: root.progress * 100px; y: 0; width: 50px; height: 50px; background: red; }
+            Rectangle {
+                x: 200px;
+                y: 100px;
+                width: 50px;
+                height: 50px;
+                background: blue;
+                animate x { duration: 1s; }
+            }
+            Rectangle { x: 300px; y: 0; width: 50px; height: 50px; background: green; }
+        }
+        "#,
+    );
+    let candidates = || candidates(&instance);
+    assert_eq!(
+        summary(&candidates()),
+        [((0., 0., 50., 50.), vec![]), ((200., 100., 50., 50.), vec![])]
+    );
+
+    let mut chooser = PlaneChooser::default();
+    let mut frame = || chooser.choose(&candidates(), 4, |_| true);
+    assert_eq!(frame(), [] as [usize; 0]);
+    instance.set_property("progress", Value::Number(1.)).unwrap();
+    i_slint_backend_testing::mock_elapsed_time(500);
+    assert_eq!(frame(), [0]);
+    // A frame in which it doesn't move, such as one that something else asked for.
+    assert_eq!(frame(), [0]);
+    i_slint_backend_testing::mock_elapsed_time(600);
+    assert_eq!(frame(), [0]);
+    assert_eq!(frame(), [0]);
+    assert_eq!(frame(), [] as [usize; 0]);
 }
 
 #[test]
