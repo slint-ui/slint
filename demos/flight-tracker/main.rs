@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4Swizzles};
-use slint::wgpu_30::{WGPUConfiguration, WGPUSettings, wgpu};
+use slint::wgpu_31::{WGPUConfiguration, WGPUSettings, wgpu};
 use unicode_segmentation::UnicodeSegmentation;
 
 use atlas::{Airport, City};
@@ -1059,11 +1059,12 @@ impl Frames {
                         format: wgpu::TextureFormat::Rgba8Unorm,
                         usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                             | wgpu::TextureUsages::TEXTURE_BINDING,
-                        view_formats: if self.view_format.is_srgb() {
+                        view_formats: if self.view_format.has_srgb_suffix() {
                             &[wgpu::TextureFormat::Rgba8UnormSrgb]
                         } else {
                             &[]
                         },
+                        texture_binding_view_dimension: None,
                     });
                     let view = texture.create_view(&wgpu::TextureViewDescriptor {
                         format: Some(self.view_format),
@@ -1119,7 +1120,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         settings.device_required_limits.max_storage_buffer_binding_size = 2 << 20;
     }
     slint::BackendSelector::new()
-        .require_wgpu_30(WGPUConfiguration::Automatic(settings))
+        .require_wgpu_31(WGPUConfiguration::Automatic(settings))
         .select()?;
 
     let app = AppWindow::new()?;
@@ -1341,7 +1342,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     app.window().set_rendering_notifier(move |rendering_state, graphics_api| {
         let Some(app) = app_weak.upgrade() else { return };
         if let slint::RenderingState::RenderingSetup = rendering_state {
-            let slint::GraphicsAPI::WGPU30 { device, queue, .. } = graphics_api else {
+            let slint::GraphicsAPI::WGPU31 { device, queue, .. } = graphics_api else {
                 return;
             };
             // The map is only needed until it's on the GPU.

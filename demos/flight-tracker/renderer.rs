@@ -6,7 +6,7 @@
 use std::cell::Cell;
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use slint::wgpu_30::wgpu;
+use slint::wgpu_31::wgpu;
 use wgpu::util::DeviceExt;
 
 use crate::compress;
@@ -224,6 +224,7 @@ fn imagery_view(
             format: imagery.format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         },
         wgpu::util::TextureDataOrder::LayerMajor,
         &imagery.levels.concat(),
@@ -458,6 +459,7 @@ impl Renderer {
             },
             // The tiles' bytes are already sRGB, and go in as they are.
             view_formats: if drawn { &[wgpu::TextureFormat::Rgba8Unorm] } else { &[] },
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
         });
         let tile_drawing = drawn.then(|| {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -734,7 +736,7 @@ impl Renderer {
             border_segment_count: segments.len() as u32,
             glow_pipeline: pipeline("globe glow", ["vs_glow", "fs_glow"], &[], Some(add)),
             sun_pipeline: pipeline("globe sun", ["vs_sun", "fs_sun"], &[], Some(add)),
-            encode_srgb: !format.is_srgb(),
+            encode_srgb: !format.has_srgb_suffix(),
             layout,
             samplers,
             views,

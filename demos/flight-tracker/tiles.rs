@@ -23,7 +23,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use glam::{Vec2, Vec3};
-use slint::wgpu_30::wgpu;
+use slint::wgpu_31::wgpu;
 
 use crate::gibs::{self, FIRST_ZOOM, Kind, LEVELS};
 use crate::renderer::{Imagery, Renderer};

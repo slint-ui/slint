@@ -71,7 +71,7 @@ FLIGHT_TRACKER_EMBED_TILES=1 cargo build --release -p flight-tracker --manifest-
 
 Slint renders with wgpu, and the demo renders the globe on Slint's own device:
 
-- `main.rs` requires wgpu with `BackendSelector::require_wgpu_30()`, and gets the device in the rendering notifier.
+- `main.rs` requires wgpu with `BackendSelector::require_wgpu_31()`, and gets the device in the rendering notifier.
   Before Slint renders each frame, the demo renders the globe into a texture, and shows it in an `Image` underneath the UI.
 - `globe.wgsl` draws the globe as a mesh that's fixed to it, in patches along the grid of the map tiles.
   `patches.rs` decides once per frame which imagery each patch shows, so that a pixel of the ground takes one sample of it, which small GPUs keep up with at the display's resolution.
