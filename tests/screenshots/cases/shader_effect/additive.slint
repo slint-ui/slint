@@ -1,0 +1,22 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// From left to right: red with zero alpha adds to the background, half-transparent gray blends over it,
+// and transparent leaves it unchanged. The white strip at the bottom shows that the sum saturates.
+//ignore: software, software-embed-assets, interpreter-embed-assets, skia, anyrender, vello_cpu
+
+export component TestCase inherits Window {
+    width: 48px;
+    height: 24px;
+    background: rgb(64, 64, 64);
+
+    Rectangle {
+        y: 16px;
+        height: 8px;
+        background: white;
+    }
+
+    ShaderEffect {
+        fragment-shader: "fn effect(uv: vec2<f32>) -> vec4<f32> { if (uv.x < 1.0 / 3.0) { return vec4(0.5, 0.0, 0.0, 0.0); } if (uv.x < 2.0 / 3.0) { return vec4(0.25, 0.25, 0.25, 0.5); } return vec4(0.0); }";
+    }
+}

@@ -17,12 +17,14 @@ use crate::builtin_functions::BuiltinFunction;
 use crate::diagnostics::{BuildDiagnostics, SourceLocation, Spanned};
 use crate::element_type::{ElementType, PropertyLookupMode};
 use crate::expression_tree::{Expression, NamedReference};
-use crate::expression_types::Unit;
+use crate::expression_types::{MinMaxOp, Unit};
 use crate::langtype::Type;
-use crate::object_tree::{Component, ElementRc};
+use crate::object_tree::{Component, Element, ElementRc, PropertyDeclaration};
 use crate::typeloader::TypeLoader;
-use smol_str::{SmolStr, ToSmolStr};
+use smol_str::{SmolStr, ToSmolStr, format_smolstr};
 use std::rc::Rc;
+
+mod effect_function;
 
 const EXTEND_SIDES: [&str; 4] = ["extend-left", "extend-top", "extend-right", "extend-bottom"];
 
@@ -79,7 +81,85 @@ fn lower_shader_effect(elem: &ElementRc, type_loader: &TypeLoader, diag: &mut Bu
         ShaderInterface::NoShader => inherited_interface(elem, type_loader),
         interface => interface,
     };
+    if let ShaderInterface::Valid(interface) = &interface
+        && interface.textures.iter().any(|t| t.name == "content")
+        && !elem.borrow().property_declarations.contains_key("content")
+        && !elem.borrow().children.is_empty()
+    {
+        bind_content(elem, type_loader);
+    }
     lower_texture_sources(elem, &interface, diag);
+}
+
+/// Moves the children of `elem` into an element that fills it, and binds the texture `content`
+/// to that element.
+fn bind_content(elem: &ElementRc, type_loader: &TypeLoader) {
+    let empty = || type_loader.global_type_registry.borrow().empty_type();
+    let (content, children) = {
+        let mut elem = elem.borrow_mut();
+        let children = Element::make_rc(Element {
+            id: format_smolstr!("{}-children", elem.id),
+            base_type: empty(),
+            children: std::mem::take(&mut elem.children),
+            enclosing_component: elem.enclosing_component.clone(),
+            ..Element::default()
+        });
+        let content = Element::make_rc(Element {
+            id: format_smolstr!("{}-content", elem.id),
+            base_type: empty(),
+            children: vec![children.clone()],
+            enclosing_component: elem.enclosing_component.clone(),
+            ..Element::default()
+        });
+        elem.children.push(content.clone());
+        elem.property_declarations.insert(
+            SmolStr::new_static("content"),
+            PropertyDeclaration { property_type: Type::ElementReference, ..Default::default() },
+        );
+        (content, children)
+    };
+
+    let property = |name: &'static str| {
+        Box::new(Expression::PropertyReference(NamedReference::new(
+            elem,
+            SmolStr::new_static(name),
+        )))
+    };
+    let margin = |side: &'static str| {
+        Box::new(Expression::MinMax {
+            ty: Type::LogicalLength,
+            op: MinMaxOp::Max,
+            lhs: property(side),
+            rhs: Box::new(Expression::NumberLiteral(0., Unit::Px)),
+        })
+    };
+    let plus = |lhs: Box<Expression>, rhs: Box<Expression>| {
+        Box::new(Expression::BinaryExpression { lhs, rhs, op: '+', source_location: None })
+    };
+    let negative = |sub: Box<Expression>| Expression::UnaryOp { sub, op: '-' };
+    let set = |element: &ElementRc, name: &str, expression: Expression| {
+        element.borrow_mut().set_binding(name.into(), expression.into());
+    };
+    set(&content, "x", negative(margin("extend-left")));
+    set(&content, "y", negative(margin("extend-top")));
+    set(
+        &content,
+        "width",
+        *plus(plus(property("width"), margin("extend-left")), margin("extend-right")),
+    );
+    set(
+        &content,
+        "height",
+        *plus(plus(property("height"), margin("extend-top")), margin("extend-bottom")),
+    );
+    set(&children, "x", *margin("extend-left"));
+    set(&children, "y", *margin("extend-top"));
+    set(&children, "width", *property("width"));
+    set(&children, "height", *property("height"));
+    elem.borrow_mut().set_binding(
+        SmolStr::new_static("content"),
+        Expression::ElementReference(Rc::downgrade(&content)).into(),
+    );
 }
 
 enum ShaderInterface {
@@ -126,16 +206,118 @@ fn inherited_interface(elem: &ElementRc, type_loader: &TypeLoader) -> ShaderInte
         let root = component.root_element.borrow();
         if let Some(binding) = root.binding("fragment-shader") {
             return match shader_source(&binding.expression, type_loader) {
-                Some(Ok((source, ..))) => match analyze::analyze(&source) {
-                    Ok(interface) => ShaderInterface::Valid(interface),
-                    Err(_) => ShaderInterface::Invalid,
-                },
+                Some(Ok((source, ..))) => {
+                    match analyze_shader(&source, &component.root_element).1 {
+                        Ok(interface) => ShaderInterface::Valid(interface),
+                        Err(_) => ShaderInterface::Invalid,
+                    }
+                }
                 _ => ShaderInterface::Invalid,
             };
         }
         base = root.base_type.clone();
     }
     ShaderInterface::NoShader
+}
+
+/// The interface of `source` as the shader of `elem`, and the offset of `source` in the shader
+/// that runs.
+///
+/// A source without a `@fragment` entry point defines `fn effect`, and gets the code around it
+/// that [`effect_function`] generates.
+fn analyze_shader(
+    source: &str,
+    elem: &ElementRc,
+) -> (usize, Result<analyze::Interface, Vec<analyze::Error>>) {
+    let strip_prefix = |mut interface: analyze::Interface| {
+        let strip = |name: &mut String| {
+            if let Some(stripped) = name.strip_prefix(effect_function::TEXTURE_PREFIX) {
+                *name = stripped.into();
+            }
+        };
+        interface.textures.iter_mut().for_each(|t| strip(&mut t.name));
+        interface.uniforms.iter_mut().for_each(|u| strip(&mut u.name));
+        interface
+    };
+    if effect_function::has_fragment_entry_point(source) {
+        return (0, analyze::analyze(source).map(strip_prefix));
+    }
+
+    let textures = effect_function::texture_names(source);
+    let mut globals = Vec::new();
+    let mut errors = Vec::new();
+    for (name, range) in effect_function::free_identifiers(source) {
+        let property_name = name.replace('_', "-");
+        if textures.iter().any(|t| t == name) || !declares_property(elem, &property_name) {
+            continue;
+        }
+        let ty = elem
+            .borrow()
+            .lookup_property(&property_name, PropertyLookupMode::ComponentLocal)
+            .property_type;
+        match wgsl_type(&ty) {
+            Some(wgsl_type) => {
+                globals.push(effect_function::Global { name: name.into(), wgsl_type })
+            }
+            None => errors.push(analyze::Error {
+                message: format!(
+                    "The property '{property_name}' of type '{ty}' can't be read in the shader. Use a number, 'bool', 'length', 'duration', 'angle', 'color', or 'Point' property"
+                ),
+                span: Some(range),
+            }),
+        }
+    }
+    let preamble = effect_function::preamble(&globals, &textures);
+    let offset = preamble.len();
+    if !errors.is_empty() {
+        for error in &mut errors {
+            error.span = error.span.take().map(|s| s.start + offset..s.end + offset);
+        }
+        return (offset, Err(errors));
+    }
+
+    let mut shader = preamble + source + "\n";
+    match analyze::effect_arguments(&shader, offset..offset + source.len()) {
+        Some(Ok(arguments)) => shader += &effect_function::entry_point(&globals, &arguments),
+        Some(Err(errors)) => return (offset, Err(errors)),
+        // Analyzing the shader reports the syntax error.
+        None => {}
+    }
+    (offset, analyze::analyze(&shader).map(strip_prefix))
+}
+
+/// Whether `elem`, or the component it's based on, declares the property `name`, or it's the
+/// width or height.
+fn declares_property(elem: &ElementRc, name: &str) -> bool {
+    if matches!(name, "width" | "height") {
+        return true;
+    }
+    let mut elem = elem.clone();
+    loop {
+        if elem.borrow().property_declarations.contains_key(name) {
+            return true;
+        }
+        let base = elem.borrow().base_type.clone();
+        let ElementType::Component(component) = base else { return false };
+        elem = component.root_element.clone();
+    }
+}
+
+/// The WGSL type that a property of type `ty` has in a shader with `fn effect`.
+fn wgsl_type(ty: &Type) -> Option<&'static str> {
+    let is_number = |ty: &Type| {
+        matches!(ty, Type::Float32 | Type::Int32 | Type::Percent | Type::Bool)
+            || ty.default_unit().is_some()
+    };
+    match ty {
+        Type::Bool => Some("bool"),
+        Type::Color => Some("vec4<f32>"),
+        Type::Struct(s) if ["x", "y"].iter().all(|f| s.fields.get(*f).is_some_and(is_number)) => {
+            Some("vec2<f32>")
+        }
+        ty if is_number(ty) => Some("f32"),
+        _ => None,
+    }
 }
 
 /// Checks the element's own `fragment-shader`, and binds the properties that pass its uniforms
@@ -149,9 +331,10 @@ fn lower_fragment_shader(
         return ShaderInterface::NoShader;
     };
     let binding_location = binding.to_source_location();
-    let shader = match shader_source(&binding.expression, type_loader) {
+    let mut shader = match shader_source(&binding.expression, type_loader) {
         Some(Ok((source, file, location))) => Shader {
             source,
+            offset: 0,
             file,
             fallback_location: location.unwrap_or_else(|| binding_location.clone()),
         },
@@ -170,7 +353,9 @@ fn lower_fragment_shader(
         }
     };
 
-    let interface = match analyze::analyze(&shader.source) {
+    let (offset, interface) = analyze_shader(&shader.source, elem);
+    shader.offset = offset;
+    let interface = match interface {
         Ok(interface) => interface,
         Err(errors) => {
             for error in errors {
@@ -353,6 +538,9 @@ fn lower_texture_sources(
 /// The shader's source and where to report its errors.
 struct Shader {
     source: Rc<str>,
+    /// The offset of `source` in the analyzed shader, after the code that Slint generates for
+    /// `fn effect`.
+    offset: usize,
     /// The `.wgsl` file, for a shader from `@wgsl-url`.
     file: Option<crate::diagnostics::SourceFile>,
     /// Where to report errors that have no span in the file, or the shader is inline.
@@ -360,7 +548,18 @@ struct Shader {
 }
 
 impl Shader {
-    fn report(&self, error: analyze::Error, diag: &mut BuildDiagnostics) {
+    fn report(&self, mut error: analyze::Error, diag: &mut BuildDiagnostics) {
+        if let Some(span) = error.span.take() {
+            error.span = span
+                .start
+                .checked_sub(self.offset)
+                .zip(span.end.checked_sub(self.offset))
+                .filter(|(_, end)| *end <= self.source.len())
+                .map(|(start, end)| start..end);
+            if error.span.is_none() {
+                error.message.push_str(" (in the code that Slint generates around 'fn effect')");
+            }
+        }
         match (&self.file, error.span) {
             (Some(file), Some(span)) => diag.push_error_with_span(
                 error.message,
@@ -575,6 +774,48 @@ mod analyze {
         check_entry_point(source, &module, &mut errors);
         let uniforms = check_globals(source, &module, &mut errors);
         if errors.is_empty() { Ok(uniforms) } else { Err(errors) }
+    }
+
+    /// The parameter names of `fn effect` in `source`, whose own code is the range `user`.
+    /// `None` when `source` doesn't parse.
+    pub fn effect_arguments(
+        source: &str,
+        user: Range<usize>,
+    ) -> Option<Result<Vec<String>, Vec<Error>>> {
+        let module = naga::front::wgsl::parse_str(source).ok()?;
+        let Some((handle, function)) =
+            module.functions.iter().find(|(_, f)| f.name.as_deref() == Some("effect"))
+        else {
+            return Some(Err(vec![Error {
+                message: "The shader needs a function 'fn effect(uv: vec2<f32>, pos: vec2<f32>) -> vec4<f32>', or a '@fragment' entry point".into(),
+                span: None,
+            }]));
+        };
+        let function_span = span(module.functions.get_span(handle))
+            .filter(|s| s.start >= user.start && s.end <= user.end);
+        let mut errors = Vec::new();
+        let mut names = Vec::new();
+        for argument in &function.arguments {
+            let name = argument.name.clone().unwrap_or_default();
+            if !super::effect_function::ARGUMENTS.contains(&name.as_str())
+                || !is_f32_vector(&module, argument.ty, 2)
+            {
+                errors.push(Error {
+                    message: format!(
+                        "The parameter '{name}' of 'effect' isn't provided. Use 'uv: vec2<f32>' or 'pos: vec2<f32>'"
+                    ),
+                    span: find_word(source, function_span.clone(), &name).or(function_span.clone()),
+                });
+            }
+            names.push(name);
+        }
+        if !function.result.as_ref().is_some_and(|result| is_f32_vector(&module, result.ty, 4)) {
+            errors.push(Error {
+                message: "'effect' must return 'vec4<f32>'".into(),
+                span: find_word(source, function_span.clone(), "effect").or(function_span),
+            });
+        }
+        Some(if errors.is_empty() { Ok(names) } else { Err(errors) })
     }
 
     fn is_f32_vector(module: &Module, ty: naga::Handle<naga::Type>, size: u32) -> bool {
@@ -806,6 +1047,13 @@ mod analyze {
 
     pub fn wgsl_type_name(_components: u32) -> &'static str {
         unreachable!()
+    }
+
+    pub fn effect_arguments(
+        _source: &str,
+        _user: std::ops::Range<usize>,
+    ) -> Option<Result<Vec<String>, Vec<Error>>> {
+        None
     }
 
     pub fn analyze(_source: &str) -> Result<Interface, Vec<Error>> {
