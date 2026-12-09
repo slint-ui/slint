@@ -132,10 +132,7 @@ def test_layout_scrub_previews_and_reverts(
     [
         ("padding", 8, "root.base-value"),
         ("padding", 8, "(root.base-value)"),
-        ("padding", 8, "root.width / 40"),
-        ("padding", 8, "8px + 4px"),
         ("padding", 8, "1cm"),
-        ("padding", 8, "{ return root.base-value; }"),
         ("spacing", 6, "root.base-value"),
     ],
 )
@@ -199,6 +196,46 @@ def test_layout_bindings_are_editable_without_scrubbing(
         snapshot.wait_for_applied(baseline, layout_scene.name)
         press_shortcut(window, keys.Control, keys.Shift, "z")
         snapshot.wait_for_applied(expected, layout_scene.name)
+
+
+@pytest.mark.parametrize(
+    "name,initial,expression",
+    [
+        ("padding", 8, "root.width / 40"),
+        ("padding", 8, "8px + 4px"),
+        ("padding", 8, "{ return root.base-value; }"),
+        ("spacing", 6, "root.base-value * 2"),
+    ],
+)
+def test_complex_layout_bindings_show_an_expression_field(
+    editor_binary,
+    editor_environment,
+    fixture_project,
+    layout_scene,
+    name,
+    initial,
+    expression,
+):
+    baseline = replace_once(
+        layout_scene.read_bytes(),
+        b"    height: 480px;\n",
+        b"    height: 480px;\n    in-out property <length> base-value: 18px;\n",
+    )
+    binding = expression if expression.startswith("{") else expression + ";"
+    baseline = replace_once(
+        baseline, f"{name}: {initial}px;".encode(), f"{name}: {binding}".encode()
+    )
+    layout_scene.write_bytes(baseline)
+    snapshot = SourceSnapshot.capture(fixture_project)
+    with launch_editor(editor_binary, editor_environment, layout_scene) as editor:
+        window = first_window(editor)
+        select_outline_row(window, "layout")
+        label = f"Layout {name}"
+        inspector_field(window, label, slint_testing.AccessibleRole.Button)
+        expect(
+            query(window, label, role=slint_testing.AccessibleRole.TextInput)
+        ).to_be_hidden()
+        snapshot.assert_unchanged()
 
 
 @pytest.mark.parametrize("name,initial", [("padding", 8), ("spacing", 6)])

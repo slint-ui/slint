@@ -5,6 +5,7 @@ import { Style, Metrics, InspectorStyle } from "../../../style.slint";
 import { InspectorComboBox, InspectorFieldLabel, InspectorSection } from "../../../components/inspector/index.slint";
 import { InspectorEnumOptions } from "../components/enum-options.slint";
 import { InspectorContext } from "../context.slint";
+import { InspectorBindingGuard } from "../components/binding-guard.slint";
 
 export component InspectorScrollBarPolicySection inherits InspectorSection {
     in property <InspectorStyle> style: Style.inspector-layout;
@@ -22,14 +23,19 @@ export component InspectorScrollBarPolicySection inherits InspectorSection {
                 horizontal-stretch: 0;
             }
 
-            InspectorComboBox {
-                commit-key: InspectorContext.inspector-key;
+            InspectorBindingGuard {
+                bound: InspectorEnumOptions.is-bound("horizontal-scrollbar-policy", InspectorEnumOptions.scrollbar-policy-options);
+                property-name: "horizontal-scrollbar-policy";
                 accessible-name: @tr("Horizontal Scroll Bar Policy");
-                value: InspectorEnumOptions.option-label("horizontal-scrollbar-policy", "as-needed", InspectorEnumOptions.scrollbar-policy-options);
-                selected-index: InspectorEnumOptions.option-index("horizontal-scrollbar-policy", "as-needed", InspectorEnumOptions.scrollbar-policy-options);
-                options: InspectorEnumOptions.scrollbar-policy-options;
-                accepted(text) => {
-                    return text != "" && InspectorContext.commit-enum("horizontal-scrollbar-policy", text);
+                InspectorComboBox {
+                    commit-key: InspectorContext.inspector-key;
+                    accessible-name: @tr("Horizontal Scroll Bar Policy");
+                    value: InspectorEnumOptions.option-label("horizontal-scrollbar-policy", "as-needed", InspectorEnumOptions.scrollbar-policy-options);
+                    selected-index: InspectorEnumOptions.option-index("horizontal-scrollbar-policy", "as-needed", InspectorEnumOptions.scrollbar-policy-options);
+                    options: InspectorEnumOptions.scrollbar-policy-options;
+                    accepted(text) => {
+                        return text != "" && InspectorContext.commit-enum("horizontal-scrollbar-policy", text);
+                    }
                 }
             }
 
@@ -43,14 +49,19 @@ export component InspectorScrollBarPolicySection inherits InspectorSection {
                 horizontal-stretch: 0;
             }
 
-            InspectorComboBox {
-                commit-key: InspectorContext.inspector-key;
+            InspectorBindingGuard {
+                bound: InspectorEnumOptions.is-bound("vertical-scrollbar-policy", InspectorEnumOptions.scrollbar-policy-options);
+                property-name: "vertical-scrollbar-policy";
                 accessible-name: @tr("Vertical Scroll Bar Policy");
-                value: InspectorEnumOptions.option-label("vertical-scrollbar-policy", "as-needed", InspectorEnumOptions.scrollbar-policy-options);
-                selected-index: InspectorEnumOptions.option-index("vertical-scrollbar-policy", "as-needed", InspectorEnumOptions.scrollbar-policy-options);
-                options: InspectorEnumOptions.scrollbar-policy-options;
-                accepted(text) => {
-                    return text != "" && InspectorContext.commit-enum("vertical-scrollbar-policy", text);
+                InspectorComboBox {
+                    commit-key: InspectorContext.inspector-key;
+                    accessible-name: @tr("Vertical Scroll Bar Policy");
+                    value: InspectorEnumOptions.option-label("vertical-scrollbar-policy", "as-needed", InspectorEnumOptions.scrollbar-policy-options);
+                    selected-index: InspectorEnumOptions.option-index("vertical-scrollbar-policy", "as-needed", InspectorEnumOptions.scrollbar-policy-options);
+                    options: InspectorEnumOptions.scrollbar-policy-options;
+                    accepted(text) => {
+                        return text != "" && InspectorContext.commit-enum("vertical-scrollbar-policy", text);
+                    }
                 }
             }
 

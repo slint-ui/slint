@@ -190,8 +190,9 @@ export global Properties {
     pure callback runtime-property-value-data(property-name: string, fallback: PropertyValue) -> PropertyValue;
     public pure function is-expression(property-name: string) -> bool {
         let property = Properties.source-property-value-data(property-name, {});
-        return property.kind == PropertyValueKind.code && property.code != "";
+        return property.kind == PropertyValueKind.code && property.code != "" && !Properties.is-editable-literal(property.code);
     }
+    pure callback is-editable-literal(code: string) -> bool;
     callback open-in-code-editor(property-name: string);
     public pure function number-property(name: string, fallback: float) -> float {
         let property = Properties.source-property-value-data(name, {});
@@ -276,6 +277,13 @@ export global Properties {
     // Shadows
     public pure function shadow-prefix(inner: bool) -> string {
         return inner ? "inner-shadow-" : "drop-shadow-";
+    }
+    public pure function shadow-binding(prefix: string) -> string {
+        return Properties.is-expression(prefix + "color") ? prefix + "color"
+            : Properties.is-expression(prefix + "blur") ? prefix + "blur"
+            : Properties.is-expression(prefix + "spread") ? prefix + "spread"
+            : Properties.is-expression(prefix + "offset-x") ? prefix + "offset-x"
+            : Properties.is-expression(prefix + "offset-y") ? prefix + "offset-y" : "";
     }
     public pure function has-shadow(prefix: string) -> bool {
         return Properties.source-property-value-data(prefix + "color", {}).code != ""

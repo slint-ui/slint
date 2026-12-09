@@ -7,6 +7,7 @@ import { Properties } from "../../../properties.slint";
 import { InspectorComboBox, InspectorFieldLabel, InspectorImageAlignment, InspectorImageSourceField, InspectorInfoIcon, InspectorSection, InspectorPreviewToggle } from "../../../components/inspector/index.slint";
 import { InspectorEnumOptions } from "../components/enum-options.slint";
 import { InspectorContext } from "../context.slint";
+import { InspectorBindingGuard } from "../components/binding-guard.slint";
 
 export component InspectorImageSection inherits InspectorSection {
     in property <InspectorStyle> style: Style.inspector-layout;
@@ -18,6 +19,9 @@ export component InspectorImageSection inherits InspectorSection {
     private property <string> pending-fit;
     private property <string> displayed-fit: fit-combo.preview-value != "" ? fit-combo.preview-value : root.pending-fit != "" ? root.pending-fit : root.fit;
     private property <image> preview-picture: Images.image-fit-preview;
+    private property <bool> fit-bound: InspectorEnumOptions.is-bound("image-fit", InspectorEnumOptions.image-fit-options);
+    private property <string> alignment-binding: InspectorEnumOptions.is-bound("horizontal-alignment", InspectorEnumOptions.image-horizontal-alignment-options) ? "horizontal-alignment"
+        : InspectorEnumOptions.is-bound("vertical-alignment", InspectorEnumOptions.image-vertical-alignment-options) ? "vertical-alignment" : "";
 
     changed selection-key => {
         root.preview-visible = false;
@@ -39,9 +43,14 @@ export component InspectorImageSection inherits InspectorSection {
                 text: @tr("Source");
             }
 
-            InspectorImageSourceField {
-                value: Properties.image-source-file-name(Properties.source-property-value("source", ""));
-                browse => { InspectorContext.choose-image-source(); }
+            InspectorBindingGuard {
+                bound: Properties.is-expression("source");
+                property-name: "source";
+                accessible-name: @tr("Image source");
+                InspectorImageSourceField {
+                    value: Properties.image-source-file-name(Properties.source-property-value("source", ""));
+                    browse => { InspectorContext.choose-image-source(); }
+                }
             }
         }
 
@@ -65,33 +74,38 @@ export component InspectorImageSection inherits InspectorSection {
                 }
             }
 
-            HorizontalLayout {
-                spacing: Metrics.space-compact;
-                fit-combo := InspectorComboBox {
-                    commit-key: InspectorContext.inspector-key;
-                    accessible-name: @tr("Image fit");
-                    value: root.fit;
-                    selected-index: InspectorEnumOptions.option-index("image-fit", "fill", InspectorEnumOptions.image-fit-options);
-                    options: InspectorEnumOptions.image-fit-options;
-                    wide: true;
-                    popup-upwards: root.preview-visible;
-                    popup-opening => { root.preview-visible = true; }
-                    width: root.field-width - preview-toggle.width - Metrics.space-compact;
-                    accepted(text) => {
-                        if InspectorContext.commit-code("image-fit", text) {
-                            root.pending-fit = text;
-                            return true;
+            InspectorBindingGuard {
+                bound: root.fit-bound;
+                property-name: "image-fit";
+                accessible-name: @tr("Image fit");
+                HorizontalLayout {
+                    spacing: Metrics.space-compact;
+                    fit-combo := InspectorComboBox {
+                        commit-key: InspectorContext.inspector-key;
+                        accessible-name: @tr("Image fit");
+                        value: root.fit;
+                        selected-index: InspectorEnumOptions.option-index("image-fit", "fill", InspectorEnumOptions.image-fit-options);
+                        options: InspectorEnumOptions.image-fit-options;
+                        wide: true;
+                        popup-upwards: root.preview-visible;
+                        popup-opening => { root.preview-visible = true; }
+                        width: root.field-width - preview-toggle.width - Metrics.space-compact;
+                        accepted(text) => {
+                            if InspectorContext.commit-code("image-fit", text) {
+                                root.pending-fit = text;
+                                return true;
+                            }
+                            return false;
                         }
-                        return false;
+                    }
+                    preview-toggle := InspectorPreviewToggle {
+                        text: @tr("Image fit preview");
+                        picture: root.preview-picture;
+                        checked <=> root.preview-visible;
                     }
                 }
-                preview-toggle := InspectorPreviewToggle {
-                    text: @tr("Image fit preview");
-                    picture: root.preview-picture;
-                    checked <=> root.preview-visible;
-                }
             }
-            if root.preview-visible: Rectangle {
+            if root.preview-visible && !root.fit-bound: Rectangle {
                 height: 128px;
                 background: Theme.surfaces.recessed;
                 border-width: Metrics.border-width;
@@ -133,16 +147,21 @@ export component InspectorImageSection inherits InspectorSection {
                 }
             }
 
-            InspectorComboBox {
-                commit-key: InspectorContext.inspector-key;
+            InspectorBindingGuard {
+                bound: InspectorEnumOptions.is-bound("image-rendering", InspectorEnumOptions.image-rendering-options);
+                property-name: "image-rendering";
                 accessible-name: @tr("Image rendering");
-                value: InspectorEnumOptions.option-value("image-rendering", "smooth", InspectorEnumOptions.image-rendering-options);
-                selected-index: InspectorEnumOptions.option-index("image-rendering", "smooth", InspectorEnumOptions.image-rendering-options);
-                options: InspectorEnumOptions.image-rendering-options;
-                wide: true;
-                width: root.field-width;
-                accepted(text) => {
-                    return text != "" && InspectorContext.commit-enum("image-rendering", text);
+                InspectorComboBox {
+                    commit-key: InspectorContext.inspector-key;
+                    accessible-name: @tr("Image rendering");
+                    value: InspectorEnumOptions.option-value("image-rendering", "smooth", InspectorEnumOptions.image-rendering-options);
+                    selected-index: InspectorEnumOptions.option-index("image-rendering", "smooth", InspectorEnumOptions.image-rendering-options);
+                    options: InspectorEnumOptions.image-rendering-options;
+                    wide: true;
+                    width: root.field-width;
+                    accepted(text) => {
+                        return text != "" && InspectorContext.commit-enum("image-rendering", text);
+                    }
                 }
             }
         }
@@ -166,10 +185,15 @@ export component InspectorImageSection inherits InspectorSection {
                 }
             }
 
-            alignment := InspectorImageAlignment {
-                selected-column: InspectorEnumOptions.option-index("horizontal-alignment", "center", InspectorEnumOptions.image-horizontal-alignment-options);
-                selected-row: InspectorEnumOptions.option-index("vertical-alignment", "center", InspectorEnumOptions.image-vertical-alignment-options);
-                chosen(column, row) => { InspectorContext.set-image-alignment(column, row); }
+            InspectorBindingGuard {
+                bound: root.alignment-binding != "";
+                property-name: root.alignment-binding;
+                accessible-name: @tr("Image alignment");
+                alignment := InspectorImageAlignment {
+                    selected-column: InspectorEnumOptions.option-index("horizontal-alignment", "center", InspectorEnumOptions.image-horizontal-alignment-options);
+                    selected-row: InspectorEnumOptions.option-index("vertical-alignment", "center", InspectorEnumOptions.image-vertical-alignment-options);
+                    chosen(column, row) => { InspectorContext.set-image-alignment(column, row); }
+                }
             }
         }
 
@@ -193,16 +217,21 @@ export component InspectorImageSection inherits InspectorSection {
                 }
             }
 
-            InspectorComboBox {
-                commit-key: InspectorContext.inspector-key;
+            InspectorBindingGuard {
+                bound: InspectorEnumOptions.is-bound("horizontal-tiling", InspectorEnumOptions.image-tiling-options);
+                property-name: "horizontal-tiling";
                 accessible-name: @tr("Horizontal tiling");
-                value: InspectorEnumOptions.option-value("horizontal-tiling", "none", InspectorEnumOptions.image-tiling-options);
-                selected-index: InspectorEnumOptions.option-index("horizontal-tiling", "none", InspectorEnumOptions.image-tiling-options);
-                options: InspectorEnumOptions.image-tiling-options;
-                wide: true;
-                width: root.field-width;
-                accepted(text) => {
-                    return text != "" && InspectorContext.commit-enum("horizontal-tiling", text);
+                InspectorComboBox {
+                    commit-key: InspectorContext.inspector-key;
+                    accessible-name: @tr("Horizontal tiling");
+                    value: InspectorEnumOptions.option-value("horizontal-tiling", "none", InspectorEnumOptions.image-tiling-options);
+                    selected-index: InspectorEnumOptions.option-index("horizontal-tiling", "none", InspectorEnumOptions.image-tiling-options);
+                    options: InspectorEnumOptions.image-tiling-options;
+                    wide: true;
+                    width: root.field-width;
+                    accepted(text) => {
+                        return text != "" && InspectorContext.commit-enum("horizontal-tiling", text);
+                    }
                 }
             }
         }
@@ -227,16 +256,21 @@ export component InspectorImageSection inherits InspectorSection {
                 }
             }
 
-            InspectorComboBox {
-                commit-key: InspectorContext.inspector-key;
+            InspectorBindingGuard {
+                bound: InspectorEnumOptions.is-bound("vertical-tiling", InspectorEnumOptions.image-tiling-options);
+                property-name: "vertical-tiling";
                 accessible-name: @tr("Vertical tiling");
-                value: InspectorEnumOptions.option-value("vertical-tiling", "none", InspectorEnumOptions.image-tiling-options);
-                selected-index: InspectorEnumOptions.option-index("vertical-tiling", "none", InspectorEnumOptions.image-tiling-options);
-                options: InspectorEnumOptions.image-tiling-options;
-                wide: true;
-                width: root.field-width;
-                accepted(text) => {
-                    return text != "" && InspectorContext.commit-enum("vertical-tiling", text);
+                InspectorComboBox {
+                    commit-key: InspectorContext.inspector-key;
+                    accessible-name: @tr("Vertical tiling");
+                    value: InspectorEnumOptions.option-value("vertical-tiling", "none", InspectorEnumOptions.image-tiling-options);
+                    selected-index: InspectorEnumOptions.option-index("vertical-tiling", "none", InspectorEnumOptions.image-tiling-options);
+                    options: InspectorEnumOptions.image-tiling-options;
+                    wide: true;
+                    width: root.field-width;
+                    accepted(text) => {
+                        return text != "" && InspectorContext.commit-enum("vertical-tiling", text);
+                    }
                 }
             }
         }

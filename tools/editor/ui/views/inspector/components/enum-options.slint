@@ -138,6 +138,11 @@ export global InspectorEnumOptions {
         { value: "ignore", label: @tr("Ignore") },
     ];
 
+    public pure function is-bound(name: string, options: [InspectorComboOption]) -> bool {
+        return Properties.is-expression(name)
+            && Properties.combo-option-index(Properties.source-property-value-data(name, {}).code, options) < 0;
+    }
+
     public pure function option-index(name: string, default: string, options: [InspectorComboOption]) -> int {
         let property = Properties.hooked-property-value-data(name, {});
         let value = property.visual-items.length > property.value-int && property.value-int >= 0

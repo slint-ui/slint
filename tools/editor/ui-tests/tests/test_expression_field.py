@@ -61,6 +61,11 @@ def test_bound_properties_show_an_expression_field_instead_of_their_editor(
             expect(query(window, label, role=Role.TextInput)).to_be_hidden()
         expect(query(window, "Rotation dial", role=Role.Slider)).to_be_hidden()
         inspector_field(window, "Height", Role.TextInput)
+        expect(element(window, "Rectangle resize bottom-right")).to_be_enabled(False)
+        expect(query(window, "Rectangle rotate top-left")).to_be_hidden()
+
+        select(window, "bound-card", "Rectangle")
+        expect(element(window, "Rectangle resize bottom-right")).to_be_enabled()
 
         select(window, "pointer-area", "TouchArea")
         expect(query(window, "Mouse Cursor", role=Role.Combobox)).to_be_visible()
@@ -70,3 +75,49 @@ def test_bound_properties_show_an_expression_field_instead_of_their_editor(
         expect(query(window, "Mouse Cursor", role=Role.Combobox)).to_be_hidden()
 
     assert source.read_bytes() == baseline
+
+
+def test_bound_section_properties_show_an_expression_field(
+    editor_binary: Path, editor_environment: dict[str, str], fixture_project: Path
+) -> None:
+    source = fixture_project / "BoundSectionCases.slint"
+    baseline = source.read_bytes()
+
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, baseline)
+        window = first_window(editor)
+
+        select(window, "bound-panel", "Rectangle")
+        expect(query(window, "Rectangle background", role=Role.Button)).to_be_visible()
+        expect(
+            query(window, "Rectangle background color picker", role=Role.Button)
+        ).to_be_hidden()
+        for label in ("Opacity", "Border width", "Corner radius", "Drop shadow"):
+            inspector_field(window, label, Role.Button)
+        expect(query(window, "Border width", role=Role.TextInput)).to_be_hidden()
+        expect(query(window, "Enable drop shadow", role=Role.Switch)).to_be_hidden()
+        expect(query(window, "Rectangle rotate top-left")).to_be_visible()
+
+        select(window, "bound-image", "Image")
+        inspector_field(window, "Image source", Role.Button)
+        expect(query(window, "Image source", role=Role.Text)).to_be_hidden()
+        inspector_field(window, "Image fit", Role.Button)
+        expect(query(window, "Image fit", role=Role.Combobox)).to_be_hidden()
+
+        select(window, "literal-image", "Image")
+        inspector_field(window, "Image source", Role.Text)
+        expect(query(window, "Image source", role=Role.Button)).to_be_hidden()
+
+        select(window, "wrapped-text", "Text")
+        inspector_field(window, "Text Wrap", Role.Button)
+        expect(query(window, "Text Wrap", role=Role.Combobox)).to_be_hidden()
+        inspector_field(window, "Horizontal Alignment", Role.Button)
+        expect(
+            query(window, "Horizontal Alignment", role=Role.RadioGroup)
+        ).to_be_hidden()
+
+        select(window, "bound-layout", "VerticalLayout")
+        inspector_field(window, "Layout padding", Role.Button)
+        expect(query(window, "Layout padding", role=Role.TextInput)).to_be_hidden()
+
+        assert source.read_bytes() == baseline
