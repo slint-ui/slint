@@ -25,6 +25,7 @@ pub(in crate::preview) type SharedFileTreeController = Rc<RefCell<Option<FileTre
 const NEW_COMPONENT_NAME: &str = "NewComponent";
 const NEW_COMPONENT_CONTENTS: &str = "export component NewComponent {\n}\n";
 const SKIPPED_FOLDERS: [&str; 2] = ["node_modules", "target"];
+const INDEX_FILE_NAME: &str = "index.slint";
 const IMAGE_EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "svg"];
 const FONT_EXTENSIONS: [&str; 5] = ["ttf", "otf", "ttc", "woff", "woff2"];
 
@@ -766,8 +767,17 @@ struct Folder {
 }
 
 impl Folder {
+    fn new(path: &Path) -> Self {
+        Self { path: path.to_path_buf(), ..Default::default() }
+    }
+
     fn is_empty(&self) -> bool {
         self.folders.is_empty() && self.files.is_empty()
+    }
+
+    fn holds_only_index_file(&self) -> bool {
+        self.folders.is_empty()
+            && matches!(self.files.as_slice(), [file] if file.file_name().is_some_and(|name| name == INDEX_FILE_NAME))
     }
 }
 
@@ -777,9 +787,35 @@ struct ProjectFiles {
 }
 
 impl ProjectFiles {
-    fn scan(root: &Path) -> Self {
-        let [slint_files, assets] = scan_folder(root);
-        Self { slint_files, assets }
+    fn scan(path: &Path) -> Self {
+        let mut files = Self { slint_files: Folder::new(path), assets: Folder::new(path) };
+        for entry in read_directory_entries(path) {
+            let name =
+                entry.path.file_name().map(|name| name.to_string_lossy()).unwrap_or_default();
+            if name.starts_with('.') {
+                continue;
+            }
+            match entry.kind {
+                DirectoryEntryKind::Folder => {
+                    if SKIPPED_FOLDERS.contains(&name.as_ref()) {
+                        continue;
+                    }
+                    let child = Self::scan(&entry.path);
+                    if !child.slint_files.is_empty() && !child.slint_files.holds_only_index_file() {
+                        files.slint_files.folders.push(child.slint_files);
+                    }
+                    if !child.assets.is_empty() {
+                        files.assets.folders.push(child.assets);
+                    }
+                }
+                DirectoryEntryKind::File => match file_filter(&entry.path) {
+                    Some(FileTreeFilter::SlintFiles) => files.slint_files.files.push(entry.path),
+                    Some(FileTreeFilter::Assets) => files.assets.files.push(entry.path),
+                    None => {}
+                },
+            }
+        }
+        files
     }
 
     fn folder(&self, filter: FileTreeFilter) -> &Folder {
@@ -788,37 +824,6 @@ impl ProjectFiles {
             FileTreeFilter::Assets => &self.assets,
         }
     }
-}
-
-fn scan_folder(path: &Path) -> [Folder; 2] {
-    let mut folders = [
-        Folder { path: path.to_path_buf(), ..Default::default() },
-        Folder { path: path.to_path_buf(), ..Default::default() },
-    ];
-    for entry in read_directory_entries(path) {
-        let name = entry.path.file_name().map(|name| name.to_string_lossy()).unwrap_or_default();
-        if name.starts_with('.') {
-            continue;
-        }
-        match entry.kind {
-            DirectoryEntryKind::Folder => {
-                if SKIPPED_FOLDERS.contains(&name.as_ref()) {
-                    continue;
-                }
-                for (folder, child) in folders.iter_mut().zip(scan_folder(&entry.path)) {
-                    if !child.is_empty() {
-                        folder.folders.push(child);
-                    }
-                }
-            }
-            DirectoryEntryKind::File => match file_filter(&entry.path) {
-                Some(FileTreeFilter::SlintFiles) => folders[0].files.push(entry.path),
-                Some(FileTreeFilter::Assets) => folders[1].files.push(entry.path),
-                None => {}
-            },
-        }
-    }
-    folders
 }
 
 struct RowContext<'a> {
@@ -1171,6 +1176,27 @@ mod tests {
         tree.file("main.slint");
 
         assert_eq!(labels(&expanded_rows(&tree, FileTreeFilter::SlintFiles, &[])), ["main.slint"]);
+    }
+
+    #[test]
+    fn files_tree_hides_folders_holding_only_an_index_file() {
+        let tree = TempTree::new();
+        tree.file("widgets/index.slint");
+        tree.file("views/index.slint");
+        tree.file("views/home/index.slint");
+        tree.file("views/settings/index.slint");
+        tree.file("views/settings/page.slint");
+        tree.file("theme/index.slint");
+        tree.file("theme/logo.png");
+        tree.file("index.slint");
+
+        let rows = expanded_rows(&tree, FileTreeFilter::SlintFiles, &["views", "views/settings"]);
+
+        assert_eq!(
+            labels(&rows),
+            ["views", "settings", "index.slint", "page.slint", "index.slint", "index.slint"]
+        );
+        assert_eq!(labels(&expanded_rows(&tree, FileTreeFilter::Assets, &[])), ["theme"]);
     }
 
     #[test]
