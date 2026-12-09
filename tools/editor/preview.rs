@@ -1296,12 +1296,13 @@ impl From<DragItem> for DataTransfer {
 }
 
 fn can_drop_component(data: DataTransfer, x: f32, y: f32, on_drop_area: bool) -> bool {
+    if !on_drop_area {
+        set_drop_mark(&None);
+        return false;
+    }
+
     if let Some((_, image)) = dropped_image(&data) {
-        let geometry =
-            on_drop_area.then(|| image_drop_geometry(&image, LogicalPoint::new(x, y))).flatten();
-        if geometry.is_none() {
-            set_drop_mark(&None);
-        }
+        let geometry = image_drop_geometry(&image, LogicalPoint::new(x, y));
         set_drop_image(geometry.map(|geometry| (image, geometry)));
         return geometry.is_some();
     }
@@ -1309,11 +1310,6 @@ fn can_drop_component(data: DataTransfer, x: f32, y: f32, on_drop_area: bool) ->
     let Ok(DragItem::NewComponent { type_name, source_uri, .. }) = data.try_into() else {
         return false;
     };
-
-    if !on_drop_area {
-        set_drop_mark(&None);
-        return false;
-    }
 
     let Some(document_cache) = document_cache() else {
         return false;
@@ -1440,7 +1436,6 @@ fn image_drop_geometry(image: &slint::Image, position: LogicalPoint) -> Option<L
 }
 
 fn drop_image(path: &Path, image: &slint::Image, position: LogicalPoint) {
-    set_drop_image(None);
     let Some(geometry) = image_drop_geometry(image, position) else {
         return;
     };
