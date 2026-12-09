@@ -112,9 +112,12 @@ component SelectedCanvasFrame inherits Rectangle {
         shift-pressed: root.shift-pressed;
         snapping-disabled: Snapping.disabled;
         show-resize-handles: root.primary;
-        show-rotation-handles: root.primary && Api.current-element.id != "root";
+        show-rotation-handles: root.primary && Api.current-element.id != "root" && !Properties.is-expression("transform-rotation");
         show-outline-while-moving: root.show-outline-while-moving;
-        enable-border-radius-edits: root.primary && Api.current-element.type-name == "Rectangle";
+        enable-border-radius-edits: root.primary && Api.current-element.type-name == "Rectangle"
+            && !Properties.is-expression("border-radius")
+            && !Properties.is-expression("border-top-left-radius") && !Properties.is-expression("border-top-right-radius")
+            && !Properties.is-expression("border-bottom-right-radius") && !Properties.is-expression("border-bottom-left-radius");
         independent-corner-radii: root.has-independent-corner-radii();
         top-left-radius: root.current-corner-radius("border-top-left-radius");
         top-right-radius: root.current-corner-radius("border-top-right-radius");
@@ -122,8 +125,11 @@ component SelectedCanvasFrame inherits Rectangle {
         bottom-left-radius: root.current-corner-radius("border-bottom-left-radius");
         // Only allow move/resize for elements that have geometry outside a layout, and whose
         // frame describes them.
-        resizable: root.primary && Api.selection.is-resizable && root.selection.describes-element;
-        moveable: root.primary && Api.selection.is-moveable && root.selection.describes-element;
+        resizable: root.primary && Api.selection.is-resizable && root.selection.describes-element
+            && !Properties.is-expression("x") && !Properties.is-expression("y")
+            && !Properties.is-expression("width") && !Properties.is-expression("height");
+        moveable: root.primary && Api.selection.is-moveable && root.selection.describes-element
+            && !Properties.is-expression("x") && !Properties.is-expression("y");
         accessible-role: AccessibleRole.region;
         accessible-label: @tr("Selected {}", Api.current-element.type-name);
 

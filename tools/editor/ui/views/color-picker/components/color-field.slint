@@ -30,8 +30,7 @@ export component InspectorColorField inherits Rectangle {
     private property <brush> swatch: root.value.value-resolved ? root.value.value-brush
         : Properties.runtime-property-value-data(root.property-name, {}).value-brush;
     private property <FillData> swatch-fill: Properties.brush-fill(root.swatch);
-    private property <bool> is-expression: Properties.is-expression(root.property-name)
-        && Properties.color-field-data(Properties.source-property-value-data(root.property-name, {})).fill.kind == BrushKind.solid;
+    private property <bool> is-expression: Properties.is-expression(root.property-name);
     private property <bool> is-literal-color: !root.is-expression && root.data.mode == ColorFieldMode.solid;
     private property <bool> is-gradient: !root.is-expression && root.data.mode == ColorFieldMode.gradient;
 

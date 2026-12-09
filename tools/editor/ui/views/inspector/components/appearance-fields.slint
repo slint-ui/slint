@@ -7,6 +7,7 @@ import { InspectorCornerEditor } from "../../../components/inspector/index.slint
 import { InspectorColorField } from "../../color-picker/index.slint";
 import { InspectorBooleanPropertyRow } from "boolean-property-row.slint";
 import { InspectorContext } from "../context.slint";
+import { InspectorBindingGuard } from "binding-guard.slint";
 
 export component InspectorAppearanceFields inherits VerticalLayout {
     in property <InspectorStyle> style: Style.inspector-layout;
@@ -83,20 +84,25 @@ export component InspectorAppearanceFields inherits VerticalLayout {
     if InspectorContext.is-rectangle-selection(): HorizontalLayout {
         padding-left: root.style.padding;
         padding-right: root.style.padding;
-        InspectorCornerEditor {
-            width: root.pane-width - 2 * root.style.padding - Metrics.border-width;
-            values: [Properties.editor-number-property(root.corner-property(0), Properties.editor-number-property("border-radius", 0)), Properties.editor-number-property(root.corner-property(1), Properties.editor-number-property("border-radius", 0)), Properties.editor-number-property(root.corner-property(2), Properties.editor-number-property("border-radius", 0)), Properties.editor-number-property(root.corner-property(3), Properties.editor-number-property("border-radius", 0))];
-            source-values: [Properties.number-property(root.corner-property(0), Properties.number-property("border-radius", 0)), Properties.number-property(root.corner-property(1), Properties.number-property("border-radius", 0)), Properties.number-property(root.corner-property(2), Properties.number-property("border-radius", 0)), Properties.number-property(root.corner-property(3), Properties.number-property("border-radius", 0))];
-            maximum: min(InspectorContext.selected-width(), InspectorContext.selected-height()) / 2px;
-            selection-key: InspectorContext.selection-key;
-            commit-key: InspectorContext.inspector-key;
-            preview(index, value) => { return root.preview-corner(index, value); }
-            accepted(index, value) => {
-                if !root.preview-corner(index, value) { return false; }
-                if !Properties.inspector-commit() { Properties.inspector-cancel(); return false; }
-                return true;
+        InspectorBindingGuard {
+            bound: Properties.is-expression("border-radius");
+            property-name: "border-radius";
+            accessible-name: @tr("Corner radius");
+            InspectorCornerEditor {
+                width: root.pane-width - 2 * root.style.padding - Metrics.border-width;
+                values: [Properties.editor-number-property(root.corner-property(0), Properties.editor-number-property("border-radius", 0)), Properties.editor-number-property(root.corner-property(1), Properties.editor-number-property("border-radius", 0)), Properties.editor-number-property(root.corner-property(2), Properties.editor-number-property("border-radius", 0)), Properties.editor-number-property(root.corner-property(3), Properties.editor-number-property("border-radius", 0))];
+                source-values: [Properties.number-property(root.corner-property(0), Properties.number-property("border-radius", 0)), Properties.number-property(root.corner-property(1), Properties.number-property("border-radius", 0)), Properties.number-property(root.corner-property(2), Properties.number-property("border-radius", 0)), Properties.number-property(root.corner-property(3), Properties.number-property("border-radius", 0))];
+                maximum: min(InspectorContext.selected-width(), InspectorContext.selected-height()) / 2px;
+                selection-key: InspectorContext.selection-key;
+                commit-key: InspectorContext.inspector-key;
+                preview(index, value) => { return root.preview-corner(index, value); }
+                accepted(index, value) => {
+                    if !root.preview-corner(index, value) { return false; }
+                    if !Properties.inspector-commit() { Properties.inspector-cancel(); return false; }
+                    return true;
+                }
+                canceled => { Properties.inspector-cancel(); }
             }
-            canceled => { Properties.inspector-cancel(); }
         }
     }
 
