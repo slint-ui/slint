@@ -105,3 +105,23 @@ def test_oldest_undo_entry_is_evicted_across_files(open_history_editor):
         editor.expect_revisions("A2", "B64", stay=True)
         editor.redo()
         editor.expect_revisions("A3", "B64")
+
+
+def test_image_view_suspends_history_until_the_source_is_reopened(open_history_editor):
+    with open_history_editor("A") as editor:
+        editor.edit("A2")
+        editor.edit("A3")
+        editor.undo()
+        editor.expect_revisions("A2", "B1")
+
+        editor.open_image()
+        editor.undo()
+        editor.expect_image_preserves_revision("A2")
+        editor.redo()
+        editor.expect_image_preserves_revision("A2")
+
+        editor.open("A")
+        editor.redo()
+        editor.expect_revisions("A3", "B1")
+        editor.undo()
+        editor.expect_revisions("A2", "B1")

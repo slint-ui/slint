@@ -139,7 +139,6 @@ export component EditorUi inherits Window {
     }
 
     function apply-history(redo: bool) {
-        if !Diagnostics.preview-editable { return; }
         CanvasView.nudging = false;
         ShadowSession.cancel();
         FillSession.apply-history(redo);

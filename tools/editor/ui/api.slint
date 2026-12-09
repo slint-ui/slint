@@ -486,8 +486,10 @@ export global Api {
     // ## Undo/Redo
     callback undo();
     callback redo();
-    in-out property <bool> undo-enabled: false;
-    in-out property <bool> redo-enabled: false;
+    in property <bool> has-undo;
+    out property <bool> undo-enabled: self.has-undo && self.editor-surface-mode == EditorSurfaceMode.component;
+    in property <bool> has-redo;
+    out property <bool> redo-enabled: self.has-redo && self.editor-surface-mode == EditorSurfaceMode.component;
 
     // ## Remote preview
     in-out property <[RemoteViewerInfo]> remote-discovered-viewers;

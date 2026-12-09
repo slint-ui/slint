@@ -314,7 +314,7 @@ fn commit(text: SharedString) -> bool {
                 .get_document(&url)
                 .and_then(|document| document.node.as_ref())
                 .and_then(|node| node.source_file.source())
-                == Some(source.code.as_str())
+                == Some(source.code.as_ref())
         })
     });
     if !current_source {
@@ -382,6 +382,13 @@ mod tests {
             self.0.borrow_mut().push(message.clone());
             Ok(())
         }
+    }
+
+    fn finish_test_reload(path: &SourcePath, source: String) {
+        set_contents(&VersionedUrl::new(path.to_url().unwrap(), None), source);
+        // This fixture installs the component directly, bypassing the asynchronous reload.
+        PREVIEW_STATE.with_borrow_mut(|state| state.loading_state = PreviewFutureState::Pending);
+        refresh();
     }
 
     #[test]
@@ -529,7 +536,7 @@ export component Win inherits Window {
         PREVIEW_STATE.with_borrow_mut(|state| {
             state.source_code.insert(
                 path.to_url().unwrap(),
-                SourceCodeCacheEntry { version: Some(24), code: reloaded_source.clone() },
+                SourceCodeCacheEntry { version: Some(24), code: reloaded_source.clone().into() },
             );
         });
         let overrides = PREVIEW_STATE.with_borrow(|state| state.debug_hook_overrides.clone());
@@ -591,7 +598,7 @@ export component Win inherits Window {
         assert_eq!(to_lsp.0.borrow().len(), 1);
         assert!(commit("Edited".into()));
         assert_eq!(to_lsp.0.borrow().len(), 2);
-        set_contents(&VersionedUrl::new(path.to_url().unwrap(), None), reloaded_source.clone());
+        finish_test_reload(&path, reloaded_source.replace("\"Draft\"", "\"Edited\""));
         assert_eq!(runtime_property(&item, "stroke"), Some(original_stroke.clone()));
         assert_eq!(
             runtime_property(&item, "color"),
@@ -628,9 +635,10 @@ export component Win inherits Window {
                 i_slint_core::InternalToken,
             )
             .unwrap();
+        finish_test_reload(&path, reloaded_source.clone());
         assert_eq!(begin().text, "Plain");
         assert!(commit("Accepted plain".into()));
-        set_contents(&VersionedUrl::new(path.to_url().unwrap(), None), reloaded_source.clone());
+        finish_test_reload(&path, reloaded_source.replace("\"Plain\"", "\"Accepted plain\""));
         assert!(!editor.global::<ui::InlineTextEdit>().get_active());
         assert!(plain_item.is_visible());
         PREVIEW_STATE.with_borrow_mut(|state| {
