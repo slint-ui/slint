@@ -193,7 +193,10 @@ def test_viewer_transport_and_popup(
                 press_shortcut(window, keys.Control, "a")
                 press_keys(window, value)
                 press_key(window, keys.Return)
-            expect(query(window, "Couldn’t connect to this address")).to_be_visible()
+            # Wait longer than the editor's connection timeout so it can show the error.
+            expect(query(window, "Couldn’t connect to this address")).to_be_visible(
+                timeout=10
+            )
             assert element(
                 window, "Search again", role=slint_testing.AccessibleRole.Button
             ).accessible_enabled
