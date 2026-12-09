@@ -218,7 +218,6 @@ void EspPlatform<PixelType>::draw_bitmap(int x_start, int y_start, int x_end, in
         xSemaphoreTake(sem_dpi_draw_done, portMAX_DELAY);
     }
 #endif
-    SLINT_TRACE_FIELD("px", (x_end - x_start) * (y_end - y_start));
     SLINT_TRACE_SPAN("draw_bitmap");
     esp_lcd_panel_draw_bitmap(panel_handle, x_start, y_start, x_end, y_end, color_data);
 }
@@ -360,7 +359,6 @@ void EspPlatform<PixelType>::run_event_loop()
     SemaphoreHandle_t frame_presented = xSemaphoreCreateBinary();
     xSemaphoreGive(frame_presented);
     auto raster_task = [this, &recorded, frame_recorded, frame_presented] {
-        SLINT_TRACE_REGISTER_CORE();
         while (true) {
             xSemaphoreTake(frame_recorded, portMAX_DELAY);
             {
