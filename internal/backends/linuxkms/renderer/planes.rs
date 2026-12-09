@@ -105,6 +105,10 @@ impl LayerPainter for FemtoVGWGPULayerPainter<'_> {
 /// and Vulkan only imports a linear buffer without padding where it can't take a modifier.
 const WIDTH_ALIGNMENT: u32 = 64;
 
+/// The height of plane buffers is a multiple of this many rows,
+/// so that a layer that grows a little keeps its buffers, as with [`WIDTH_ALIGNMENT`].
+const HEIGHT_ALIGNMENT: u32 = 64;
+
 /// How long a layer keeps its buffers while no plane shows it,
 /// so that the next time doesn't allocate them again, such as for the layer's next animation.
 const KEEP_UNSHOWN: Duration = Duration::from_secs(2);
@@ -116,6 +120,9 @@ struct LayerPlane<T> {
     layer: ItemWeak,
     /// In pixels.
     size: (u32, u32),
+    /// The buffer size that the layer needed in its latest frame, see [`Placement::buffer_size`].
+    /// What the buffers hold only counts while it stays the same.
+    needed: (u32, u32),
     /// Dropped first, waiting for the frames still on the GPU that draw into `buffers`.
     barriers: ScanoutBarriers,
     /// One for each of `buffers`, in the same order.
@@ -369,20 +376,29 @@ impl<T> FramePlanes<'_, T> {
         })
     }
 
-    /// The index into `self.planes.layers` of the plane for `candidate` of `size` pixels.
+    /// The index into `self.planes.layers` of the plane for `candidate`,
+    /// with buffers of at least `needed` pixels.
+    /// A layer that shrinks keeps its buffers until it gives them up, see [`KEEP_UNSHOWN`].
     fn layer_plane(
         &mut self,
         candidate: &PlaneCandidate,
-        size: (u32, u32),
+        needed: (u32, u32),
     ) -> Result<usize, PlatformError> {
         let layer = candidate.layer.downgrade();
         let existing = self.planes.layers.iter().position(|plane| plane.layer == layer);
-        if let Some(index) = existing.filter(|index| self.planes.layers[*index].size == size) {
+        let fits = |size: (u32, u32)| size.0 >= needed.0 && size.1 >= needed.1;
+        if let Some(index) = existing.filter(|index| fits(self.planes.layers[*index].size)) {
+            let plane = &mut self.planes.layers[index];
+            if plane.needed != needed {
+                plane.invalidate();
+                plane.needed = needed;
+            }
             return Ok(index);
         }
         let plane = LayerPlane {
             layer,
-            size,
+            size: (needed.0, needed.1.next_multiple_of(HEIGHT_ALIGNMENT)),
+            needed,
             barriers: ScanoutBarriers::new(self.device, BUFFER_COUNT)?,
             targets: Vec::new(),
             buffers: ScanoutBuffers::empty(),
@@ -561,7 +577,7 @@ impl FemtoVGWGPUPlanes for FramePlanes<'_, wgpu::Texture> {
 struct Placement {
     position: (i32, i32),
     size: (u32, u32),
-    /// The size of the plane's buffers.
+    /// The smallest size of the plane's buffers.
     /// It fits the candidate wherever a pixel boundary cuts it,
     /// so that a layer that moves keeps its buffers.
     buffer_size: (u32, u32),
