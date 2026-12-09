@@ -1226,7 +1226,11 @@ mod tests {
                 selection: Default::default(),
                 take_focus: true,
             },
-            PreviewToLspMessage::SendWorkspaceEdit { label: None, edit: Default::default() },
+            PreviewToLspMessage::SendWorkspaceEdit {
+                fingerprints: Default::default(),
+                label: None,
+                edit: Default::default(),
+            },
             PreviewToLspMessage::UpdateUserSettings {
                 name: "remote".into(),
                 contents: "{}".into(),

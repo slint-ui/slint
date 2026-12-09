@@ -455,6 +455,7 @@ fn send_file_edit(operation: lsp_types::ResourceOp) -> Result<(), String> {
             .send(&PreviewToLspMessage::SendWorkspaceEdit {
                 label: None,
                 edit,
+                fingerprints: Default::default(),
             })
             .map_err(|error| error.to_string())
     })
@@ -2037,20 +2038,25 @@ fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit:
     let Some(document_cache) = document_cache() else {
         return false;
     };
+    let mut fingerprints = std::collections::BTreeMap::new();
     let result = PREVIEW_STATE.with_borrow(|state| {
+        let sources = text_edit::EditIterator::new(&edit)
+            .map(|(document, _)| document.uri)
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .map(|url| {
+                let source = workspace_edit_source_file(&document_cache, &state.source_code, &url)?;
+                fingerprints.insert(url.clone(), crate::fingerprint(source.source()?.as_bytes()));
+                Some((url, source))
+            })
+            .collect::<Option<HashMap<_, _>>>()?;
         text_edit::apply_workspace_edit_with_source(&edit, document_cache.format, |url| {
-            workspace_edit_source_file(&document_cache, &state.source_code, url)
+            sources.get(url).cloned()
         })
+        .ok()
     });
-    let Ok(result) = result else { return false };
-    let unchanged = PREVIEW_STATE.with_borrow(|state| {
-        result.iter().all(|edited| {
-            workspace_edit_source_file(&document_cache, &state.source_code, &edited.url)
-                .is_some_and(|source_file| source_file.source() == Some(edited.contents.as_str()))
-        })
-    });
-    if unchanged {
-        tracing::debug!(%label, "Preview: dropping an edit that changes nothing");
+    let Some(result) = result else { return false };
+    if result.is_empty() {
         return false;
     }
     let proposed = PREVIEW_STATE.with_borrow(|state| {
@@ -2083,7 +2089,11 @@ fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit:
             .borrow()
             .as_ref()
             .unwrap()
-            .send(&PreviewToLspMessage::SendWorkspaceEdit { label: Some(label), edit })
+            .send(&PreviewToLspMessage::SendWorkspaceEdit {
+                label: Some(label),
+                edit,
+                fingerprints,
+            })
             .unwrap();
         true
     })

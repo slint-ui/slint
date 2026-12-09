@@ -886,9 +886,12 @@ async fn handle_preview_to_lsp_message(
         M::UpdateUserSettings { name, contents } => {
             crate::language::store_user_settings(&name, &contents);
         }
-        M::SendWorkspaceEdit { label, edit } => {
+        M::SendWorkspaceEdit { label, edit, fingerprints } if fingerprints.is_empty() => {
             let sn = ctx.server_notifier.clone();
             let _ = send_workspace_edit(sn, label, Ok(edit)).await;
+        }
+        M::SendWorkspaceEdit { .. } => {
+            tracing::warn!("Received a standalone Visual Editor write in the language server");
         }
         M::SendShowMessage { message } => {
             ctx.server_notifier

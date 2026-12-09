@@ -172,6 +172,7 @@ fn move_cursor(redo: bool) {
                 new_text: entry.contents.to_string(),
             }],
         );
+        let fingerprints = [(component.url.clone(), crate::fingerprint(current.as_bytes()))].into();
         timeline.expected = target;
         state.wait_for_documents(std::iter::once(&component.url));
         state
@@ -180,6 +181,7 @@ fn move_cursor(redo: bool) {
             .as_ref()
             .unwrap()
             .send(&PreviewToLspMessage::SendWorkspaceEdit {
+                fingerprints,
                 label: Some(if redo { "Redo" } else { "Undo" }.into()),
                 edit,
             })
