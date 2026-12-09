@@ -1,0 +1,167 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// A Dialog declared within another component is only instantiated while shown,
+// in its own window. `show-modal(window-modal)` makes it modal to the window that declares it.
+// Like a QDialog, closing its window or pressing Esc clicks its reject button and hides it.
+
+import { StandardButton } from "std-widgets.slint";
+
+component ConfirmDialog inherits Dialog {
+    width: 100px;
+    height: 100px;
+    callback answered();
+    callback canceled();
+
+    TouchArea {
+        clicked => { root.answered(); }
+    }
+
+    StandardButton {
+        kind: cancel;
+        clicked => { root.canceled(); }
+    }
+}
+
+export component TestCase inherits Window {
+    width: 300px;
+    height: 300px;
+
+    in-out property <int> dialog-inits;
+    in-out property <DialogModality> modality: DialogModality.window-modal;
+    in-out property <int> answers;
+    in-out property <int> cancels;
+
+    public function open-modal() {
+        confirm.show-modal(root.modality);
+    }
+    public function open() {
+        confirm.show();
+    }
+    public function close() {
+        confirm.hide();
+    }
+
+    confirm := ConfirmDialog {
+        init => {
+            root.dialog-inits += 1;
+        }
+        answered => {
+            root.answers += 1;
+            // Hiding from within the dialog
+            self.hide();
+        }
+        canceled => {
+            root.cancels += 1;
+        }
+    }
+
+    out property <bool> test: dialog-inits == 0;
+}
+
+/*
+```rust
+use slint::{platform::WindowEvent, platform::PointerEventButton, platform::WindowAdapter, LogicalPosition};
+
+fn click(window: &slint::Window, x: f32, y: f32) {
+    let position = LogicalPosition::new(x, y);
+    let button = PointerEventButton::Left;
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    slint_testing::mock_elapsed_time(50);
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+}
+
+fn child_windows(window: &slint::Window) -> Vec<std::rc::Rc<dyn WindowAdapter>> {
+    slint_testing::access_testing_window(window, |w| w.child_windows())
+}
+
+let instance = TestCase::new().unwrap();
+instance.show().unwrap();
+assert_eq!(instance.get_dialog_inits(), 0, "the dialog isn't instantiated with the window");
+
+// show-modal(window-modal) shows the dialog modal to the window that declares it
+instance.invoke_open_modal();
+assert_eq!(instance.get_dialog_inits(), 1);
+let children = child_windows(instance.window());
+assert_eq!(children.len(), 1, "the dialog has the window as parent");
+let dialog = children[0].clone();
+assert!(dialog.window().is_visible());
+assert!(slint_testing::access_testing_window(dialog.window(), |w| w.is_modal()));
+
+// Showing it again while it's shown does nothing
+instance.invoke_open_modal();
+assert_eq!(instance.get_dialog_inits(), 1);
+assert_eq!(child_windows(instance.window()).len(), 1);
+
+// hide() from within the dialog
+click(dialog.window(), 50., 50.);
+assert_eq!(instance.get_answers(), 1);
+assert!(!dialog.window().is_visible());
+assert!(child_windows(instance.window()).is_empty());
+drop(dialog);
+
+// A new instance is created when showing it again
+instance.invoke_open_modal();
+assert_eq!(instance.get_dialog_inits(), 2);
+let dialog = child_windows(instance.window())[0].clone();
+// hide() from the enclosing component
+instance.invoke_close();
+assert!(!dialog.window().is_visible());
+drop(dialog);
+
+// show() shows a non-modal dialog, with the window that declares it as parent
+instance.invoke_open();
+assert_eq!(instance.get_dialog_inits(), 3);
+let children = child_windows(instance.window());
+assert_eq!(children.len(), 1, "the dialog has the window as parent");
+let dialog = children[0].clone();
+assert!(!slint_testing::access_testing_window(dialog.window(), |w| w.is_modal()));
+assert!(!slint_testing::WindowInner::from_pub(instance.window()).is_blocked_by_modal_window());
+instance.invoke_open();
+assert_eq!(instance.get_dialog_inits(), 3, "it's already shown");
+instance.invoke_close();
+assert!(child_windows(instance.window()).is_empty());
+drop(dialog);
+instance.invoke_open();
+assert_eq!(instance.get_dialog_inits(), 4, "it was hidden");
+
+// Hiding the window hides its non-modal dialog
+let dialog = child_windows(instance.window())[0].clone();
+instance.hide().unwrap();
+assert!(!dialog.window().is_visible());
+drop(dialog);
+instance.show().unwrap();
+
+// Closing the window rejects the dialog: it clicks the cancel button and hides the window
+instance.invoke_open_modal();
+let dialog = child_windows(instance.window())[0].clone();
+dialog.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
+assert_eq!(instance.get_cancels(), 1);
+assert!(!dialog.window().is_visible());
+drop(dialog);
+
+// So does Esc
+instance.invoke_open_modal();
+let dialog = child_windows(instance.window())[0].clone();
+dialog.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Escape.into() });
+dialog.window().dispatch_event(WindowEvent::KeyReleased { text: slint::platform::Key::Escape.into() });
+assert_eq!(instance.get_cancels(), 2);
+assert!(!dialog.window().is_visible());
+drop(dialog);
+
+// Hiding the window hides its window-modal dialog
+instance.invoke_open_modal();
+let dialog = child_windows(instance.window())[0].clone();
+instance.hide().unwrap();
+assert!(!dialog.window().is_visible());
+assert!(child_windows(instance.window()).is_empty());
+drop(dialog);
+instance.show().unwrap();
+
+// Esc in the main window doesn't reject anything
+instance.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Escape.into() });
+assert_eq!(instance.get_cancels(), 2);
+assert!(instance.window().is_visible());
+```
+*/

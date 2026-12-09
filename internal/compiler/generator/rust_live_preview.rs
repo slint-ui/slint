@@ -77,7 +77,7 @@ pub fn generate(
         #[allow(unused_imports)]
         pub use #generated_mod::{#(#compo_ids,)* #(#type_reexports,)* #(#globals_ids,)*};
         #[allow(unused_imports)]
-        pub use slint::{ComponentHandle as _, Global as _, ModelExt as _};
+        pub use slint::{ComponentHandle as _, DialogHandle as _, Global as _, ModelExt as _};
     })
 }
 
@@ -188,6 +188,16 @@ fn generate_public_component(
         };
     );
 
+    let dialog_handle_impl = (llr.top_level_type == llr::TopLevelComponentType::Dialog).then(|| {
+        quote!(
+            impl slint::DialogHandle for #public_component_id {
+                fn show_modal(&self, modality: slint::DialogModality<'_>) -> ::core::result::Result<(), slint::PlatformError> {
+                    sp::WindowInner::from_pub(slint::ComponentHandle::window(self.0.borrow().instance())).show_modal(modality)
+                }
+            }
+        )
+    });
+
     quote!(
         pub struct #public_component_id(sp::Rc<::core::cell::RefCell<sp::live_preview::LiveReloadingComponent>>, sp::Rc<dyn sp::WindowAdapter>);
 
@@ -252,6 +262,8 @@ fn generate_public_component(
                 T::get(&self)
             }
         }
+
+        #dialog_handle_impl
 
         /// This is needed for the the internal tests  (eg `slint_testing::send_keyboard_string_sequence`)
         impl<X> ::core::convert::From<#public_component_id> for sp::VRc<sp::ItemTreeVTable, X>

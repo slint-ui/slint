@@ -40,6 +40,7 @@ bind_java_type! {
     type_map = {
         AndroidActivity => "android.app.Activity",
         AndroidRect => "android.graphics.Rect",
+        AndroidSurface => "android.view.Surface",
     },
     constructors {
         fn new(activity: AndroidActivity),
@@ -140,6 +141,14 @@ bind_java_type! {
             name = "show_keyboard",
             sig = (),
         },
+        fn show_dialog {
+            name = "show_dialog",
+            sig = (id: jlong, width: jint, height: jint),
+        },
+        fn dismiss_dialog {
+            name = "dismiss_dialog",
+            sig = (id: jlong),
+        },
     },
     native_methods_export = false,
     native_methods {
@@ -175,6 +184,29 @@ bind_java_type! {
                 keyboard_right: jint
             ) -> (),
             fn = callback_set_insets,
+        },
+        pub static fn dialog_surface_changed {
+            sig = (id: jlong, surface: AndroidSurface, width: jint, height: jint) -> (),
+            fn = crate::dialog::callback_surface_changed,
+        },
+        pub static fn dialog_surface_destroyed {
+            sig = (id: jlong) -> (),
+            fn = crate::dialog::callback_surface_destroyed,
+        },
+        pub static fn dialog_touch {
+            sig = (
+                id: jlong,
+                phase: jint,
+                pointer_id: jint,
+                x: jfloat,
+                y: jfloat,
+                event_time_nanos: jlong
+            ) -> (),
+            fn = crate::dialog::callback_touch,
+        },
+        pub static fn dialog_canceled {
+            sig = (id: jlong) -> (),
+            fn = crate::dialog::callback_canceled,
         },
         pub static fn set_night_mode {
             sig = (night_mode: jint) -> (),
@@ -230,6 +262,10 @@ bind_java_type! {
             get = SDK_INT,
         },
     },
+}
+
+bind_java_type! {
+    pub AndroidSurface => "android.view.Surface",
 }
 
 bind_java_type! {
@@ -706,6 +742,16 @@ impl JavaHelper {
             let bottom = rect.bottom(env)?;
             Ok(PhysicalEdges::new(top, bottom, left, right))
         })
+    }
+
+    pub fn show_dialog(&self, id: i64, size: PhysicalSize) -> Result<(), jni::errors::Error> {
+        self.with_jni_env(|env, helper| {
+            helper.show_dialog(env, id, size.width as jint, size.height as jint)
+        })
+    }
+
+    pub fn dismiss_dialog(&self, id: i64) -> Result<(), jni::errors::Error> {
+        self.with_jni_env(|env, helper| helper.dismiss_dialog(env, id))
     }
 
     pub fn set_handle_color(&self, color: Color) -> Result<(), jni::errors::Error> {

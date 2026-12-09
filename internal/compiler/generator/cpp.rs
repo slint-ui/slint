@@ -1568,7 +1568,7 @@ fn generate_public_component(
     // property on the tray native item, expose no `window()`, and skip
     // `run()` entirely (a tray icon doesn't drive the event loop).
     let (show_body, hide_body) = match component.top_level_type {
-        llr::TopLevelComponentType::Window => {
+        llr::TopLevelComponentType::Window | llr::TopLevelComponentType::Dialog => {
             ("globals->window().show();".to_string(), "globals->window().hide();".to_string())
         }
         llr::TopLevelComponentType::SystemTrayIcon => {
@@ -1608,7 +1608,7 @@ fn generate_public_component(
     ));
 
     match component.top_level_type {
-        llr::TopLevelComponentType::Window => {
+        llr::TopLevelComponentType::Window | llr::TopLevelComponentType::Dialog => {
             component_struct.members.push((
                 Access::Public,
                 Declaration::Function(Function {
@@ -1652,8 +1652,8 @@ fn generate_public_component(
         for repeater in &sc.repeated {
             add_friends(friends, unit, repeater.sub_tree.root, false)
         }
-        for popup in &sc.popup_windows {
-            add_friends(friends, unit, popup.item_tree.root, false)
+        for sub_window in &sc.sub_windows {
+            add_friends(friends, unit, sub_window.item_tree.root, false)
         }
         for menu in &sc.menu_item_trees {
             add_friends(friends, unit, menu.root, false)
@@ -2373,12 +2373,12 @@ fn generate_child_item_trees(
     let component = &root.sub_components[component];
     let parent_ctx = ParentScope::new(&ctx, None);
 
-    component.popup_windows.iter().for_each(|popup| {
-        let component_id = ident(&root.sub_components[popup.item_tree.root].name);
-        let mut popup_struct = Struct { name: component_id.clone(), ..Default::default() };
+    component.sub_windows.iter().for_each(|sub_window| {
+        let component_id = ident(&root.sub_components[sub_window.item_tree.root].name);
+        let mut sub_window_struct = Struct { name: component_id.clone(), ..Default::default() };
         generate_item_tree(
-            &mut popup_struct,
-            &popup.item_tree,
+            &mut sub_window_struct,
+            &sub_window.item_tree,
             root,
             Some(&parent_ctx),
             true,
@@ -2387,8 +2387,8 @@ fn generate_child_item_trees(
             file,
             conditional_includes,
         );
-        file.definitions.extend(popup_struct.extract_definitions());
-        file.declarations.push(Declaration::Struct(popup_struct));
+        file.definitions.extend(sub_window_struct.extract_definitions());
+        file.declarations.push(Declaration::Struct(sub_window_struct));
     });
     for menu in &component.menu_item_trees {
         let component_id = ident(&root.sub_components[menu.root].name);
@@ -2640,7 +2640,7 @@ fn generate_sub_component_body(
         ));
     }
 
-    for (i, _) in component.popup_windows.iter().enumerate() {
+    for (i, _) in component.sub_windows.iter().enumerate() {
         target_struct.members.push((
             field_access,
             Declaration::Var(Var {
@@ -5479,6 +5479,11 @@ fn compile_builtin_function_call(
         BuiltinFunction::TextInputFocused => {
             format!("{}.text_input_focused()", access_window_field(ctx))
         }
+        BuiltinFunction::ShowDialog
+        | BuiltinFunction::ShowDialogModal
+        | BuiltinFunction::HideDialog => {
+            unimplemented!("C++: show(), show-modal() and hide() on a Dialog")
+        }
         BuiltinFunction::ShowPopupWindow => (|| {
             // `owner_ref` is the popup's declaring component (its `popup_id` and scope); `anchor_ref`
             // is the parent item for positioning. A trailing argument may carry the synthesized
@@ -5502,7 +5507,10 @@ fn compile_builtin_function_call(
 
                 ctx.with_reference_scope(*parent_level, &local_reference.sub_component_path, |parent_ctx| {
                 let popup = &ctx.compilation_unit.sub_components[parent_ctx.sub_component]
-                    .popup_windows[*popup_index as usize];
+                    .sub_windows[*popup_index as usize];
+                let llr::SubWindowKind::Popup { position, is_tooltip } = &popup.kind else {
+                    unimplemented!("C++: ShowPopupWindow on a Dialog")
+                };
                 let popup_window_id =
                     ident(&ctx.compilation_unit.sub_components[popup.item_tree.root].name);
                 let popup_ctx = EvaluationContext::new_sub_component(
@@ -5511,9 +5519,9 @@ fn compile_builtin_function_call(
                     CppGeneratorContext { global_access: "self->globals".into(), conditional_includes: ctx.generator_state.conditional_includes },
                     Some(&parent_ctx),
                 );
-                let position = compile_expression(&popup.position.borrow(), &popup_ctx);
+                let position = compile_expression(&position.borrow(), &popup_ctx);
                 let close_policy = compile_expression(close_policy, ctx);
-                let window_kind = if popup.is_tooltip { "::slint::cbindgen_private::WindowKind::ToolTip" } else { "::slint::cbindgen_private::WindowKind::Popup" };
+                let window_kind = if *is_tooltip { "::slint::cbindgen_private::WindowKind::ToolTip" } else { "::slint::cbindgen_private::WindowKind::Popup" };
                 // Keep the parent's `is-open` property in sync. The setter is passed directly into
                 // `show_popup`, so there is no extra registration call and no second popup lookup. The
                 // `false` is delivered when the popup is dropped, which may be long after this frame, so

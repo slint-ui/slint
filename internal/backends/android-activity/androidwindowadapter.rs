@@ -23,7 +23,7 @@ use i_slint_core::timers::{Timer, TimerMode};
 use i_slint_core::window::{InputMethodRequest, WindowInner};
 use i_slint_renderer_skia::{SkiaRenderer, SkiaSharedContext};
 use std::cell::Cell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 struct LongPressDetection {
@@ -31,14 +31,27 @@ struct LongPressDetection {
     position: LogicalPosition,
 }
 
+/// How a window is shown in the activity.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Role {
+    Hidden,
+    /// Fills the activity's native window, over the windows shown before.
+    Activity,
+    /// An Android dialog window over the activity, with a surface of its own.
+    Dialog,
+}
+
 pub struct AndroidWindowAdapter {
-    app: AndroidApp,
+    pub(crate) app: AndroidApp,
+    pub(crate) self_weak: Weak<Self>,
+    pub(crate) role: Cell<Role>,
+    pub(crate) dialog: crate::dialog::DialogState,
     pub(crate) window: Window,
     pub(crate) renderer: i_slint_renderer_skia::SkiaRenderer,
     requested_graphics_api: RefCell<Option<i_slint_core::graphics::RequestedGraphicsAPI>>,
     pub(crate) event_queue: EventQueue,
     pub(crate) pending_redraw: Cell<bool>,
-    pub(super) java_helper: JavaHelper,
+    pub(super) java_helper: Rc<JavaHelper>,
     pub(crate) fullscreen: Cell<bool>,
     light_system_bars: Cell<Option<bool>>,
     /// The offset at which the Slint view is drawn in the native window (account for status bar)
@@ -71,10 +84,7 @@ impl WindowAdapter for AndroidWindowAdapter {
         &self.window
     }
     fn size(&self) -> PhysicalSize {
-        self.app.native_window().map_or_else(Default::default, |w| PhysicalSize {
-            width: w.width() as u32,
-            height: w.height() as u32,
-        })
+        if self.role.get() == Role::Dialog { self.dialog.size.get() } else { self.native_size() }
     }
     fn renderer(&self) -> &dyn i_slint_core::platform::Renderer {
         &self.renderer
@@ -84,7 +94,29 @@ impl WindowAdapter for AndroidWindowAdapter {
         self.pending_redraw.set(true);
     }
 
+    fn set_visible(&self, visible: bool) -> Result<(), PlatformError> {
+        match (visible, self.role.get()) {
+            (true, Role::Hidden) => {
+                // A Dialog opens over the window that fills the activity, as an Android dialog.
+                if WindowInner::from_pub(&self.window).is_dialog() && active_window().is_some() {
+                    self.show_as_dialog()
+                } else {
+                    self.show_in_activity()
+                }
+            }
+            (false, Role::Activity) => self.hide_from_activity(),
+            (false, Role::Dialog) => self.hide_dialog(),
+            _ => Ok(()),
+        }
+    }
+
     fn update_window_properties(&self, properties: WindowProperties<'_>) {
+        self.dialog.preferred_size.set(properties.layout_constraints().preferred);
+        if self.role.get() == Role::Dialog {
+            self.update_dialog_size();
+            return;
+        }
+
         let f = properties.is_fullscreen();
         if self.fullscreen.replace(f) != f {
             self.resize().unwrap();
@@ -204,7 +236,7 @@ impl i_slint_core::window::WindowAdapterInternal for AndroidWindowAdapter {
     }
 
     fn safe_area_inset(&self) -> PhysicalEdges {
-        if self.fullscreen.get() {
+        if self.fullscreen.get() || self.role.get() == Role::Dialog {
             Default::default()
         } else {
             self.java_helper.get_safe_area().unwrap_or_else(|e| print_jni_error(&self.app, e))
@@ -238,13 +270,36 @@ impl AndroidWindowAdapter {
         // GameActivity only reports the axes that are enabled, which by default are X and Y.
         app.enable_motion_axis(Axis::Vscroll);
         app.enable_motion_axis(Axis::Hscroll);
-        let java_helper = JavaHelper::new(&app).unwrap_or_else(|e| print_jni_error(&app, e));
+        let java_helper =
+            Rc::new(JavaHelper::new(&app).unwrap_or_else(|e| print_jni_error(&app, e)));
+        Self::with_shared(app, java_helper, Default::default(), None)
+    }
+
+    /// Creates another window of the same activity.
+    pub fn new_sibling(&self) -> Rc<Self> {
+        Self::with_shared(
+            self.app.clone(),
+            self.java_helper.clone(),
+            self.event_queue.clone(),
+            self.requested_graphics_api.borrow().clone(),
+        )
+    }
+
+    fn with_shared(
+        app: AndroidApp,
+        java_helper: Rc<JavaHelper>,
+        event_queue: EventQueue,
+        requested_graphics_api: Option<i_slint_core::graphics::RequestedGraphicsAPI>,
+    ) -> Rc<Self> {
         Rc::<Self>::new_cyclic(|w| Self {
             app,
+            self_weak: w.clone(),
+            role: Cell::new(Role::Hidden),
+            dialog: Default::default(),
             window: Window::new(w.clone()),
             renderer: SkiaRenderer::default(&SkiaSharedContext::default()),
-            requested_graphics_api: RefCell::new(None),
-            event_queue: Default::default(),
+            requested_graphics_api: RefCell::new(requested_graphics_api),
+            event_queue,
             pending_redraw: Default::default(),
             java_helper,
             fullscreen: Cell::new(false),
@@ -274,30 +329,10 @@ impl AndroidWindowAdapter {
         match event {
             PollEvent::Main(MainEvent::InputAvailable) => self.process_inputs()?,
             PollEvent::Main(MainEvent::InitWindow { .. }) => {
-                if let Some(w) = self.app.native_window() {
-                    let size = PhysicalSize { width: w.width() as u32, height: w.height() as u32 };
-
-                    let scale_factor =
-                        self.app.config().density().map(|dpi| dpi as f32 / 160.0).unwrap_or(1.0);
-
-                    if (scale_factor - self.window.scale_factor()).abs() > f32::EPSILON {
-                        self.window.dispatch_event_with_result(
-                            WindowEvent::ScaleFactorChanged { scale_factor },
-                        )?;
-                    }
-
-                    self.renderer.set_window_handle(
-                        Arc::new(w),
-                        Arc::new(DummyDisplayHandle),
-                        size,
-                        self.requested_graphics_api.borrow().clone(),
-                        false,
-                    )?;
-                    self.resize()?;
-                    self.request_redraw();
-
-                    // Fixes a problem for old Android versions: the soft input always prompt out on startup.
-                    #[cfg(feature = "native-activity")]
+                self.attach_native_window()?;
+                // Fixes a problem for old Android versions: the soft input always prompt out on startup.
+                #[cfg(feature = "native-activity")]
+                if self.app.native_window().is_some() {
                     self.java_helper
                         .show_or_hide_soft_input(false)
                         .unwrap_or_else(|e| print_jni_error(&self.app, e));
@@ -664,6 +699,81 @@ impl AndroidWindowAdapter {
                 return Ok(());
             }
         }
+    }
+
+    pub(crate) fn native_size(&self) -> PhysicalSize {
+        self.app.native_window().map_or_else(Default::default, |w| PhysicalSize {
+            width: w.width() as u32,
+            height: w.height() as u32,
+        })
+    }
+
+    pub(crate) fn sync_scale_factor(&self) -> Result<(), PlatformError> {
+        let scale_factor = self.app.config().density().map(|dpi| dpi as f32 / 160.0).unwrap_or(1.0);
+        if (scale_factor - self.window.scale_factor()).abs() > f32::EPSILON {
+            self.window
+                .dispatch_event_with_result(WindowEvent::ScaleFactorChanged { scale_factor })?;
+        }
+        Ok(())
+    }
+
+    fn attach_native_window(&self) -> Result<(), PlatformError> {
+        let Some(w) = self.app.native_window() else { return Ok(()) };
+        let size = PhysicalSize { width: w.width() as u32, height: w.height() as u32 };
+        self.sync_scale_factor()?;
+        self.renderer.set_window_handle(
+            Arc::new(w),
+            Arc::new(DummyDisplayHandle),
+            size,
+            self.requested_graphics_api.borrow().clone(),
+            false,
+        )?;
+        self.resize()?;
+        self.request_redraw();
+        Ok(())
+    }
+
+    /// Shows the window over the whole activity, over the windows shown before.
+    fn show_in_activity(&self) -> Result<(), PlatformError> {
+        let previous = active_window();
+        self.role.set(Role::Activity);
+        ACTIVITY_WINDOWS.with_borrow_mut(|stack| stack.push(self.self_weak.clone()));
+        if let Some(previous) = previous {
+            previous.deactivate()?;
+        }
+        self.activate()
+    }
+
+    fn hide_from_activity(&self) -> Result<(), PlatformError> {
+        let was_active = active_window().is_some_and(|w| std::ptr::eq(&*w, self));
+        self.role.set(Role::Hidden);
+        ACTIVITY_WINDOWS.with_borrow_mut(|stack| {
+            stack.retain(|w| w.strong_count() > 0 && !std::ptr::eq(w.as_ptr(), self))
+        });
+        if was_active {
+            self.deactivate()?;
+            if let Some(next) = active_window() {
+                next.activate()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Makes this the window that renders to the activity's native window and receives its input.
+    fn activate(&self) -> Result<(), PlatformError> {
+        CURRENT_WINDOW.set(self.self_weak.clone());
+        self.attach_native_window()?;
+        self.window.dispatch_event_with_result(WindowEvent::WindowActiveChanged(true))?;
+        Ok(())
+    }
+
+    /// Releases the activity's native window, which accepts only one rendering surface.
+    fn deactivate(&self) -> Result<(), PlatformError> {
+        self.long_press.take();
+        self.cancel_menu_on_release();
+        self.renderer.suspend()?;
+        self.window.dispatch_event_with_result(WindowEvent::WindowActiveChanged(false))?;
+        Ok(())
     }
 
     fn resize(&self) -> Result<(), PlatformError> {
@@ -1253,7 +1363,7 @@ fn map_key_code(code: android_activity::input::Keycode) -> Option<SharedString> 
 
 /// A dummy display handle that's Send + Sync. Required by wgpu, but harmless as
 /// raw_window_handel::AndroidDisplayHandle is an empty struct.
-struct DummyDisplayHandle;
+pub(crate) struct DummyDisplayHandle;
 impl raw_window_handle::HasDisplayHandle for DummyDisplayHandle {
     fn display_handle(
         &self,

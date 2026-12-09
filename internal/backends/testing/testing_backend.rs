@@ -41,6 +41,23 @@ fn ensure_all_tracked_trees_instantiated() {
     }
 }
 
+/// The item trees shown in a testing window of their own that have a parent item,
+/// such as a `Dialog` declared within another component, each with that parent item.
+pub(crate) fn item_trees_with_parent_in_own_window()
+-> Vec<(i_slint_core::items::ItemRc, i_slint_core::item_tree::ItemTreeRc)> {
+    let live: Vec<Rc<TestingWindow>> =
+        ALL_TESTING_WINDOWS.with(|list| list.borrow().iter().filter_map(|w| w.upgrade()).collect());
+    live.iter()
+        .filter(|w| w.window.is_visible())
+        .filter_map(|w| {
+            let item_tree = WindowInner::from_pub(&w.window).try_component()?;
+            let mut parent = i_slint_core::item_tree::ItemWeak::default();
+            vtable::VRc::borrow_pin(&item_tree).as_ref().parent_node(&mut parent);
+            Some((parent.upgrade()?, item_tree))
+        })
+        .collect()
+}
+
 /// Advance the mocked time by the given number of milliseconds, updating
 /// animations, firing timers, running change handlers, and instantiating
 /// pending repeaters and conditionals on every live testing window.
@@ -224,6 +241,7 @@ impl i_slint_core::platform::Platform for TestingBackend {
             simulate_native_drag: Cell::new(false),
             native_drag: Default::default(),
             window_move_requests: Default::default(),
+            modal: Default::default(),
             #[cfg(supports_headless)]
             renderer_name: self.renderer_name.clone(),
             #[cfg(supports_headless)]
@@ -331,6 +349,7 @@ pub struct TestingWindow {
     /// so the receive-side helpers can build the drop they deliver to a target window.
     native_drag: RefCell<Option<(i_slint_core::data_transfer::DataTransfer, AllowedDragActions)>>,
     window_move_requests: Cell<usize>,
+    modal: Cell<bool>,
     /// Remembered for child popups, so they pick the same rasterizer.
     #[cfg(supports_headless)]
     renderer_name: Option<SharedString>,
@@ -368,6 +387,16 @@ impl TestingWindow {
     #[allow(dead_code)] // Used by various tests
     pub fn mouse_cursor(&self) -> i_slint_core::cursor::MouseCursorInner {
         self.mouse_cursor.borrow().clone()
+    }
+
+    /// The windows that have this window as parent, such as a window-modal dialog.
+    pub fn child_windows(&self) -> Vec<Rc<dyn WindowAdapter>> {
+        WindowInner::from_pub(&self.window).children()
+    }
+
+    /// Whether this window was shown with `show_modal()` and not hidden since.
+    pub fn is_modal(&self) -> bool {
+        self.modal.get()
     }
 
     /// Number of interactive window moves requested via `WindowMoveArea`.
@@ -439,6 +468,17 @@ impl TestingWindow {
 }
 
 impl WindowAdapterInternal for TestingWindow {
+    fn show_modal(
+        &self,
+        modality: i_slint_core::api::DialogModality,
+    ) -> Result<(), i_slint_core::platform::PlatformError> {
+        if !matches!(modality, i_slint_core::api::DialogModality::WindowModal(_)) {
+            return Err(i_slint_core::platform::PlatformError::Unsupported);
+        }
+        self.modal.set(true);
+        self.set_visible(true)
+    }
+
     fn input_method_request(&self, request: i_slint_core::window::InputMethodRequest) {
         self.ime_requests.borrow_mut().push(request)
     }
@@ -502,6 +542,7 @@ impl WindowAdapterInternal for TestingWindow {
                 simulate_native_drag: self.simulate_native_drag.clone(),
                 native_drag: Default::default(),
                 window_move_requests: Default::default(),
+                modal: Default::default(),
                 #[cfg(supports_headless)]
                 renderer_name: self.renderer_name.clone(),
                 #[cfg(supports_headless)]
@@ -517,6 +558,13 @@ impl WindowAdapterInternal for TestingWindow {
 impl WindowAdapter for TestingWindow {
     fn window(&self) -> &i_slint_core::api::Window {
         &self.window
+    }
+
+    fn set_visible(&self, visible: bool) -> Result<(), i_slint_core::platform::PlatformError> {
+        if !visible {
+            self.modal.set(false);
+        }
+        Ok(())
     }
 
     fn size(&self) -> PhysicalSize {
