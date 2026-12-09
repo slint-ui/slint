@@ -194,10 +194,9 @@ impl PlaneChooser {
                 Some(previous) if still < MOVING_FRAMES => previous.rendered,
                 _ => 0,
             };
-            let visible = candidate.rect.intersection(&candidate.clip).unwrap_or_default();
             let moving = still < MOVING_FRAMES
                 && rendered < RENDERED_FRAMES
-                && visible.area() >= min_moving_area;
+                && visible_area(candidate) >= min_moving_area;
             self.animated.push(Animated {
                 layer,
                 origin: candidate.origin,
@@ -216,28 +215,35 @@ impl PlaneChooser {
             }
         }
         let take = |count: usize, split: Option<usize>| {
-            let mut taken: Vec<usize> = Vec::with_capacity(count);
-            for index in chosen
-                .iter()
-                .copied()
-                .filter(|index| Some(*index) == split || { !candidates[*index].covered })
-            {
-                if taken.len() == count {
-                    break;
+            // The candidates that an unchosen one covers leave their planes to the next ones.
+            let mut removed = Vec::new();
+            loop {
+                let mut taken: Vec<usize> = Vec::with_capacity(count);
+                for index in chosen.iter().copied().filter(|index| {
+                    (Some(*index) == split || !candidates[*index].covered)
+                        && !removed.contains(index)
+                }) {
+                    if taken.len() == count {
+                        break;
+                    }
+                    let nested = |inner: usize, outer: usize| {
+                        core::iter::successors(candidates[inner].parent, |parent| {
+                            candidates[*parent].parent
+                        })
+                        .any(|parent| parent == outer)
+                    };
+                    if !taken.iter().any(|other| nested(index, *other) || nested(*other, index)) {
+                        taken.push(index);
+                    }
                 }
-                let nested = |inner: usize, outer: usize| {
-                    core::iter::successors(candidates[inner].parent, |parent| {
-                        candidates[*parent].parent
-                    })
-                    .any(|parent| parent == outer)
-                };
-                if !taken.iter().any(|other| nested(index, *other) || nested(*other, index)) {
-                    taken.push(index);
+                taken.sort_unstable();
+                let before = taken.clone();
+                remove_covered(candidates, &mut taken, split);
+                if taken.len() == before.len() {
+                    return taken;
                 }
+                removed.extend(before.into_iter().filter(|index| !taken.contains(index)));
             }
-            taken.sort_unstable();
-            remove_covered(candidates, &mut taken, split);
-            taken
         };
         if let Some(index) = split.filter(|_| count >= 2) {
             let layers = take(count - 1, split);
@@ -269,6 +275,11 @@ impl PlaneChooser {
             animated.rendered = if rendered { animated.rendered + 1 } else { 0 };
         }
     }
+}
+
+/// The area of the part of `candidate` that shows, in square logical pixels.
+fn visible_area(candidate: &PlaneCandidate) -> f32 {
+    candidate.rect.intersection(&candidate.clip).map_or(0., |visible| visible.area())
 }
 
 /// Removes the candidates from `chosen` that an unchosen candidate covers.

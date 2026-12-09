@@ -464,6 +464,27 @@ fn layers_whose_position_animates_get_planes_while_they_move() {
 }
 
 #[test]
+fn a_layer_that_an_unchosen_one_covers_leaves_its_plane_to_the_next() {
+    let instance = compile(
+        r#"
+        export component TestCase inherits Window {
+            in property <length> offset;
+            Rectangle { x: root.offset; y: 0; width: 100px; height: 100px; animates-position: true; background: red; }
+            Rectangle { x: root.offset + 50px; y: 0; width: 100px; height: 100px; animates-position: true; background: blue; }
+        }
+        "#,
+    );
+    let mut chooser = PlaneChooser::default();
+    let mut frame =
+        |count| chooser.choose(&candidates(&instance), count, false, 0., |_| true).layers;
+    assert_eq!(frame(1), [] as [usize; 0]);
+    instance.set_property("offset", Value::Number(10.)).unwrap();
+    assert_eq!(frame(1), [1]);
+    instance.set_property("offset", Value::Number(20.)).unwrap();
+    assert_eq!(frame(2), [0, 1]);
+}
+
+#[test]
 fn small_moving_layers_and_those_rendered_in_each_frame_stay_in_the_window() {
     let instance = compile(
         r#"
