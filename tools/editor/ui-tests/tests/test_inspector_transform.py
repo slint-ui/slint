@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import math
+import re
 import time
 from pathlib import Path
 from typing import cast
@@ -55,6 +56,22 @@ def prepare(project: Path, values=(12, 12, 12, 12), rotation="32deg") -> bytes:
     )
     source.write_text(original)
     return source.read_bytes()
+
+
+def corner_source(baseline: bytes, values) -> bytes:
+    shared = next((value for value in values if values.count(value) > 1), None)
+    radii = {name: value for name, value in zip(PROPERTIES, values) if value != shared}
+    if shared is not None:
+        radii["border-radius"] = shared
+    lines = "".join(
+        f"        {name}: {value:g}px;\n" for name, value in sorted(radii.items())
+    )
+    return re.sub(
+        rb"(        border-(top|bottom)-(left|right)-radius: [^\n]*;\n){4}",
+        lines.encode(),
+        baseline,
+        count=1,
+    )
 
 
 def select_element(window, kind):
@@ -199,12 +216,9 @@ def test_corner_field_scrubs_with_transient_preview(
 ):
     baseline = prepare(fixture_project)
     value = 12 + delta
-    expected = baseline
-    for corner in range(4) if index < 0 else [index]:
-        expected = expected.replace(
-            f"{PROPERTIES[corner]}: 12px".encode(),
-            f"{PROPERTIES[corner]}: {value}px".encode(),
-        )
+    expected = corner_source(
+        baseline, [value if index in (-1, corner) else 12 for corner in range(4)]
+    )
     label = "All corner radii" if index < 0 else LABELS[index]
     snapshot = SourceSnapshot.capture(fixture_project)
     with launch_editor(
@@ -269,12 +283,9 @@ def test_corner_field_click_places_cursor_without_scrubbing(
     editor_binary, editor_environment, fixture_project, index
 ):
     baseline = prepare(fixture_project)
-    expected = baseline
-    for corner in range(4) if index < 0 else [index]:
-        expected = expected.replace(
-            f"{PROPERTIES[corner]}: 12px".encode(),
-            f"{PROPERTIES[corner]}: 125px".encode(),
-        )
+    expected = corner_source(
+        baseline, [125 if index in (-1, corner) else 12 for corner in range(4)]
+    )
     label = "All corner radii" if index < 0 else LABELS[index]
     snapshot = SourceSnapshot.capture(fixture_project)
     with launch_editor(
@@ -304,14 +315,13 @@ def test_corner_field_click_places_cursor_without_scrubbing(
 
 
 @pytest.mark.parametrize("index", range(4))
-def test_corner_edit_changes_only_one_property(
+def test_corner_edit_keeps_the_shared_radius(
     editor_binary, editor_environment, fixture_project, index
 ):
     baseline = prepare(fixture_project)
     snapshot = SourceSnapshot.capture(fixture_project)
-    expected = baseline.replace(
-        f"{PROPERTIES[index]}: 12px".encode(),
-        f"{PROPERTIES[index]}: 30.5px".encode(),
+    expected = corner_source(
+        baseline, [30.5 if corner == index else 12 for corner in range(4)]
     )
     with launch_editor(
         editor_binary, editor_environment, fixture_project / SOURCE
@@ -334,11 +344,7 @@ def test_link_uses_top_left_and_one_undo_restores_expressions(
     )
     (fixture_project / SOURCE).write_bytes(baseline)
     snapshot = SourceSnapshot.capture(fixture_project)
-    expected = baseline
-    for name, value in zip(PROPERTIES, ("4px + 4px", "16px", "24px", "32px")):
-        expected = expected.replace(
-            f"{name}: {value}".encode(), f"{name}: 8px".encode()
-        )
+    expected = corner_source(baseline, [8] * 4)
     with launch_editor(
         editor_binary, editor_environment, fixture_project / SOURCE
     ) as app:
@@ -361,11 +367,7 @@ def test_shared_corner_value_is_atomic_and_not_clamped(
 ):
     baseline = prepare(fixture_project)
     snapshot = SourceSnapshot.capture(fixture_project)
-    expected = baseline
-    for name in PROPERTIES:
-        expected = expected.replace(
-            f"{name}: 12px".encode(), f"{name}: {value}px".encode()
-        )
+    expected = corner_source(baseline, [float(value)] * 4)
     with launch_editor(
         editor_binary, editor_environment, fixture_project / SOURCE
     ) as app:
@@ -589,11 +591,7 @@ def test_corner_slider_previews_then_commits_once(
             snapshot.assert_unchanged()
             wait_for_field(window, "All corner radii", "12")
         else:
-            expected = baseline
-            for name in PROPERTIES:
-                expected = expected.replace(
-                    f"{name}: 12px".encode(), f"{name}: 48px".encode()
-                )
+            expected = corner_source(baseline, [48] * 4)
             snapshot.wait_for_applied(expected, relative_path=SOURCE)
             wait_for_field(window, "All corner radii", "48")
             press_shortcut(window, keys.Control, "z")
@@ -629,11 +627,7 @@ def test_corner_slider_keyboard_and_undo(
         )
         snapshot.assert_unchanged()
         press_keys(window, key)
-        expected = baseline
-        for name in PROPERTIES:
-            expected = expected.replace(
-                f"{name}: 12px".encode(), f"{name}: {value}px".encode()
-            )
+        expected = corner_source(baseline, [value] * 4)
         snapshot.wait_for_applied(expected, relative_path=SOURCE)
         wait_for_field(window, "All corner radii", str(value))
         press_shortcut(window, keys.Control, "z")
@@ -692,11 +686,7 @@ def test_corner_slider_preserves_fractional_value_and_clamps_endpoint(
             if position is start:
                 snapshot.assert_unchanged()
                 wait_for_field(window, "All corner radii", "30.5")
-        expected = baseline
-        for name in PROPERTIES:
-            expected = expected.replace(
-                f"{name}: 30.5px".encode(), f"{name}: 48.5px".encode()
-            )
+        expected = corner_source(baseline, [48.5] * 4)
         snapshot.wait_for_applied(expected, relative_path=SOURCE)
         wait_for_field(window, "All corner radii", "48.5")
 

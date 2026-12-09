@@ -1526,9 +1526,15 @@ def test_rotation_crosses_zero_with_exact_source(
 
 def radius_source(baseline: bytes, radii: dict[str, int]) -> bytes:
     original = b"        border-radius: 12px;"
-    properties = {"border-radius": 12} | {
-        f"border-{corner}-radius": radius for corner, radius in radii.items()
+    values = [radii.get(corner, 12) for corner in CORNERS]
+    shared = next((value for value in values if values.count(value) > 1), None)
+    properties = {
+        f"border-{corner}-radius": value
+        for corner, value in zip(CORNERS, values)
+        if value != shared
     }
+    if shared is not None:
+        properties["border-radius"] = shared
     changed = "\n".join(
         f"        {name}: {value}px;" for name, value in sorted(properties.items())
     ).encode()
@@ -1580,10 +1586,10 @@ def test_zero_radius_handles_stay_visible_and_drag_back_to_zero(
         window.dispatch_event(
             slint_testing.PointerReleaseEvent(corner_position, button)
         )
-        wait_for_source_change(source_file, zero_source)
         radius_handle(window, "top-left")
         for corner, position in radius_handle_positions(window).items():
             assert position_distance(position, initial_positions[corner]) < 1.5
+        assert source_file.read_bytes() == zero_source
 
 
 @pytest.mark.parametrize(
@@ -1719,7 +1725,7 @@ def test_explicit_corner_radius_makes_every_handle_independent(
         window.dispatch_event(slint_testing.PointerReleaseEvent(end, button))
 
 
-def test_radius_drag_back_restores_the_adjacent_corner(
+def test_radius_drag_stops_at_room_left_by_the_adjacent_corner(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
@@ -1740,13 +1746,8 @@ def test_radius_drag_back_restores_the_adjacent_corner(
         button = slint_testing.PointerEventButton.Left
         window.dispatch_event(slint_testing.PointerPressEvent(start, button))
         window.dispatch_event(slint_testing.PointerMoveEvent(end))
-        wait_for_radius_tooltip(window, 100)
-        assert (
-            position_distance(
-                radius_handle_positions(window)["bottom-left"], positions["bottom-left"]
-            )
-            > 70
-        )
+        wait_for_radius_tooltip(window, 20)
+        assert_radius_handle_positions(window, positions, "top-left", 8, True)
         snapshot.assert_unchanged_now()
         window.dispatch_event(slint_testing.PointerMoveEvent(start))
         wait_for_radius_tooltip(window, 12)

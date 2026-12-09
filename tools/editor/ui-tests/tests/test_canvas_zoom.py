@@ -419,13 +419,7 @@ def test_zoomed_radius_and_rotation(
             expected = replace_once(
                 baseline,
                 b"        border-radius: 12px;",
-                (
-                    f"        border-bottom-left-radius: {radius}px;\n"
-                    f"        border-bottom-right-radius: {radius}px;\n"
-                    "        border-radius: 12px;\n"
-                    f"        border-top-left-radius: {radius}px;\n"
-                    f"        border-top-right-radius: {radius}px;"
-                ).encode(),
+                f"        border-radius: {radius}px;".encode(),
             )
         else:
             handle = element(window, "Rectangle rotate top-left")

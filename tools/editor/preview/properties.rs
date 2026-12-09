@@ -761,9 +761,10 @@ fn set_binding(
     element: &i_slint_editor_preview::ElementRcNode,
     property_name: &str,
     new_expression: String,
+    removed: &[&str],
     format: i_slint_editor_preview::ByteFormat,
 ) -> Option<lsp_types::TextDocumentEdit> {
-    let properties = get_properties(element, LayoutKind::None);
+    let mut properties = get_properties(element, LayoutKind::None);
     let property = get_property_information(&properties, property_name).ok()?;
 
     if new_expression.is_empty() {
@@ -787,6 +788,11 @@ fn set_binding(
             format,
         )
     } else {
+        for property in &mut properties {
+            if removed.contains(&property.name.as_str()) {
+                property.defined_at = None;
+            }
+        }
         // Add a new definition to a known property:
         create_text_document_edit_for_set_binding_on_known_property(
             uri,
@@ -807,9 +813,16 @@ fn set_bindings(
     properties: &[i_slint_editor_preview::editing::PropertyChange],
     format: i_slint_editor_preview::ByteFormat,
 ) -> Option<lsp_types::WorkspaceEdit> {
+    let removed = properties
+        .iter()
+        .filter(|p| p.value.is_empty())
+        .map(|p| p.name.as_str())
+        .collect::<Vec<_>>();
     let edits = properties
         .iter()
-        .map(|p| set_binding(uri.clone(), version, element, &p.name, p.value.clone(), format))
+        .map(|p| {
+            set_binding(uri.clone(), version, element, &p.name, p.value.clone(), &removed, format)
+        })
         .collect::<Option<Vec<_>>>()?;
 
     Some(i_slint_editor_preview::editing::create_workspace_edit_from_text_document_edits(edits))

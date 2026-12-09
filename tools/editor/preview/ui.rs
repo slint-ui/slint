@@ -251,7 +251,6 @@ pub fn initialize_editor(
     api.on_override_selected_element_geometry(super::override_selected_element_geometry);
     api.on_override_selected_element_rotation(super::override_selected_element_rotation);
     api.on_override_selected_element_border_radius(super::override_selected_element_border_radius);
-    api.on_reset_selected_element_border_radius(super::reset_selected_element_border_radius);
     api.on_persist_selected_element_border_radius(super::persist_selected_element_border_radius);
 
     properties_api.on_inspector_preview(super::inspector::preview_property);
@@ -2168,14 +2167,7 @@ mod tests {
         });
     }
 
-    type RadiusChange = (super::CanvasCorner, Option<f32>);
-
-    fn drag_corner_radius(
-        corner: super::CanvasCorner,
-        radius_properties: &'static [(&'static str, f32)],
-        single_corner: bool,
-        radii: &[f32],
-    ) -> Vec<Vec<RadiusChange>> {
+    fn radius_editor(radius_properties: &'static [(&'static str, f32)]) -> super::EditorUi {
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::EditorUi::new().unwrap();
         editor
@@ -2207,29 +2199,42 @@ mod tests {
             };
             PropertyValue {
                 code: format!("{radius}px").into(),
+                kind: super::PropertyValueKind::Float,
                 value_float: radius,
                 ..Default::default()
             }
         });
+        editor.show().unwrap();
+        editor
+    }
+
+    fn element_bounds(
+        editor: &super::EditorUi,
+        label: &str,
+    ) -> (LogicalPosition, slint::LogicalSize) {
+        let element =
+            i_slint_backend_testing::ElementHandle::find_by_accessible_label(editor, label)
+                .next()
+                .unwrap();
+        (element.absolute_position(), element.size())
+    }
+
+    fn drag_corner_radius(
+        corner: super::CanvasCorner,
+        radius_properties: &'static [(&'static str, f32)],
+        single_corner: bool,
+        radii: &[f32],
+    ) -> Vec<Vec<(super::CanvasCorner, f32)>> {
+        let editor = radius_editor(radius_properties);
         let changes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let recorded = changes.clone();
-        api.on_override_selected_element_border_radius(move |corner, radius, single| {
-            assert_eq!(single, single_corner);
-            recorded.borrow_mut().push((corner, Some(radius)));
-        });
-        let recorded = changes.clone();
-        api.on_reset_selected_element_border_radius(move |corner| {
-            recorded.borrow_mut().push((corner, None));
-        });
-        editor.show().unwrap();
-
-        let bounds = |label: &str| {
-            let element =
-                i_slint_backend_testing::ElementHandle::find_by_accessible_label(&editor, label)
-                    .next()
-                    .unwrap();
-            (element.absolute_position(), element.size())
-        };
+        editor.global::<super::Api>().on_override_selected_element_border_radius(
+            move |corner, radius, single| {
+                assert_eq!(single, single_corner);
+                recorded.borrow_mut().push((corner, radius));
+            },
+        );
+        let bounds = |label: &str| element_bounds(&editor, label);
         let (frame_origin, frame_size) = bounds("Selected Rectangle");
         let zoom = frame_size.width / 180.;
         editor.window().dispatch_event(WindowEvent::PointerMoved {
@@ -2283,7 +2288,7 @@ mod tests {
     }
 
     #[test]
-    fn corner_radius_drag_shrinks_adjacent_corners_to_fit() {
+    fn corner_radius_drag_stops_at_room_left_by_adjacent_corners() {
         use super::CanvasCorner::*;
         let steps = drag_corner_radius(
             TopLeft,
@@ -2296,18 +2301,11 @@ mod tests {
             true,
             &[100., 50., 200.],
         );
-        assert_eq!(
-            steps,
-            [
-                vec![(TopLeft, Some(100.)), (TopRight, Some(80.)), (BottomLeft, Some(20.))],
-                vec![(TopLeft, Some(50.)), (TopRight, None), (BottomLeft, None)],
-                vec![(TopLeft, Some(120.)), (TopRight, Some(60.)), (BottomLeft, Some(0.))],
-            ]
-        );
+        assert_eq!(steps, [vec![(TopLeft, 60.)], vec![(TopLeft, 50.)], vec![(TopLeft, 60.)]]);
     }
 
     #[test]
-    fn corner_radius_drag_shrinks_adjacent_corners_of_bottom_right() {
+    fn corner_radius_drag_of_bottom_right_stops_at_room_left_by_adjacent_corners() {
         use super::CanvasCorner::*;
         let steps = drag_corner_radius(
             BottomRight,
@@ -2322,19 +2320,83 @@ mod tests {
         );
         assert_eq!(
             steps,
-            [
-                vec![(BottomRight, Some(100.)), (BottomLeft, Some(80.)), (TopRight, Some(20.))],
-                vec![(BottomRight, Some(50.)), (BottomLeft, None), (TopRight, None)],
-                vec![(BottomRight, Some(120.)), (BottomLeft, Some(60.)), (TopRight, Some(0.))],
-            ]
+            [vec![(BottomRight, 60.)], vec![(BottomRight, 50.)], vec![(BottomRight, 60.)]]
         );
+    }
+
+    #[test]
+    fn corner_radius_drag_stops_at_room_left_by_an_oversized_adjacent_corner() {
+        use super::CanvasCorner::*;
+        let steps = drag_corner_radius(
+            TopLeft,
+            &[
+                ("border-top-left-radius", 10.),
+                ("border-top-right-radius", 300.),
+                ("border-bottom-right-radius", 0.),
+                ("border-bottom-left-radius", 0.),
+            ],
+            true,
+            &[100.],
+        );
+        assert_eq!(steps, [vec![(TopLeft, 60.)]]);
+    }
+
+    #[test]
+    fn corner_radius_handle_follows_the_preview_override() {
+        let editor = radius_editor(&[("border-top-left-radius", 20.)]);
+        editor.global::<super::Properties>().on_hooked_property_value_data(|name, fallback| {
+            if name == "border-top-left-radius" {
+                PropertyValue { value_float: 50., ..fallback }
+            } else {
+                fallback
+            }
+        });
+        let (frame_origin, frame_size) = element_bounds(&editor, "Selected Rectangle");
+        let zoom = frame_size.width / 180.;
+        editor.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(
+                frame_origin.x + frame_size.width / 2.,
+                frame_origin.y + frame_size.height / 2.,
+            ),
+        });
+        let (origin, size) = element_bounds(&editor, "Rectangle radius top-left");
+        let center_x = origin.x + size.width / 2. - frame_origin.x;
+        let center_y = origin.y + size.height / 2. - frame_origin.y;
+        assert!((center_x - 50. * zoom).abs() < 0.5, "handle x {center_x}");
+        assert!((center_y - 50. * zoom).abs() < 0.5, "handle y {center_y}");
+    }
+
+    #[test]
+    fn oversized_corner_radius_handles_stay_inside_the_frame() {
+        let editor = radius_editor(&[
+            ("border-top-left-radius", 10.),
+            ("border-top-right-radius", 300.),
+            ("border-bottom-right-radius", 0.),
+            ("border-bottom-left-radius", 200.),
+        ]);
+        let (frame_origin, frame_size) = element_bounds(&editor, "Selected Rectangle");
+        editor.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(
+                frame_origin.x + frame_size.width / 2.,
+                frame_origin.y + frame_size.height / 2.,
+            ),
+        });
+        for name in ["top-left", "top-right", "bottom-right", "bottom-left"] {
+            let (origin, size) = element_bounds(&editor, &format!("Rectangle radius {name}"));
+            let center = (origin.x + size.width / 2., origin.y + size.height / 2.);
+            assert!(
+                (frame_origin.x..=frame_origin.x + frame_size.width).contains(&center.0)
+                    && (frame_origin.y..=frame_origin.y + frame_size.height).contains(&center.1),
+                "{name} handle at {center:?} is outside the frame",
+            );
+        }
     }
 
     #[test]
     fn linked_corner_radius_drag_stops_at_half_the_shorter_side() {
         use super::CanvasCorner::*;
         let steps = drag_corner_radius(TopLeft, &[("border-radius", 40.)], false, &[50., 200.]);
-        assert_eq!(steps, [vec![(TopLeft, Some(50.))], vec![(TopLeft, Some(60.))]]);
+        assert_eq!(steps, [vec![(TopLeft, 50.)], vec![(TopLeft, 60.)]]);
     }
 
     fn connect_fill_editor(

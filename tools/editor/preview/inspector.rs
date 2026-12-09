@@ -306,6 +306,73 @@ fn changed_properties(
         .collect()
 }
 
+fn corner_radius_bindings(radii: [f32; 4]) -> Vec<(&'static str, String)> {
+    let shared = radii
+        .iter()
+        .copied()
+        .find(|radius| radii.iter().filter(|other| *other == radius).count() > 1);
+    let literal = |radius: f32| format!("{radius}px");
+    std::iter::once(("border-radius", shared.map(literal).unwrap_or_default()))
+        .chain(CORNERS.into_iter().zip(radii).map(|(name, radius)| {
+            (name, if Some(radius) == shared { String::new() } else { literal(radius) })
+        }))
+        .collect()
+}
+
+pub(super) fn normalize_corner_radii(
+    node: &ElementRcNode,
+    changes: Vec<i_slint_editor_preview::editing::PropertyChange>,
+) -> Vec<i_slint_editor_preview::editing::PropertyChange> {
+    let is_radius = |name: &str| name == "border-radius" || CORNERS.contains(&name);
+    if !changes.iter().any(|change| is_radius(&change.name)) {
+        return changes;
+    }
+    let Some(radii) = component_instance()
+        .and_then(|instance| instance.component_positions(&node.location()).into_iter().next())
+        .map(|geometry| geometry.corner_radii)
+    else {
+        return changes;
+    };
+    let properties = properties::get_properties(node, properties::LayoutKind::None);
+    let binding = |name: &str| {
+        properties
+            .iter()
+            .find(|property| property.name == name)
+            .and_then(|property| property.defined_at.as_ref())
+            .map(|definition| definition.code_block_or_expression.to_string().trim().to_string())
+            .unwrap_or_default()
+    };
+    let is_px_literal = |expression: &str| {
+        expression.strip_suffix("px").is_some_and(|number| number.trim().parse::<f32>().is_ok())
+    };
+    let keeps_an_expression = std::iter::once("border-radius").chain(CORNERS).any(|name| {
+        let expression = binding(name);
+        !expression.is_empty()
+            && !is_px_literal(&expression)
+            && !changes.iter().any(|change| change.name == name)
+    });
+    if keeps_an_expression {
+        return changes;
+    }
+    changes
+        .into_iter()
+        .filter(|change| !is_radius(&change.name))
+        .chain(
+            corner_radius_bindings([
+                radii.top_left,
+                radii.top_right,
+                radii.bottom_left,
+                radii.bottom_right,
+            ])
+            .into_iter()
+            .filter(|(name, expression)| binding(name) != *expression)
+            .map(|(name, expression)| {
+                i_slint_editor_preview::editing::PropertyChange::new(name, expression)
+            }),
+        )
+        .collect()
+}
+
 pub(super) fn commit_properties() -> bool {
     let staged = PREVIEW_STATE.with_borrow(|state| {
         state.inspector_edit.as_ref().map(|edit| (edit.key.clone(), edit.properties.clone()))
@@ -319,7 +386,7 @@ pub(super) fn commit_properties() -> bool {
         cancel();
         return false;
     }
-    let changes = changed_properties(&node, &changes);
+    let changes = normalize_corner_radii(&node, changed_properties(&node, &changes));
     if changes.is_empty() {
         cancel();
         return true;
