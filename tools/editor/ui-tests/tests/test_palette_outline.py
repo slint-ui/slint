@@ -11,7 +11,6 @@ from slint_testing import keys
 from source_snapshot import SourceSnapshot
 from test_outline import drop_position, outline_row, outline_rows
 from test_palette import begin_palette_drag, canvas_drop_position, release_palette_drag
-from test_undo_redo import shortcut
 from ui_assertions import expect
 from ui_driver import (
     PALETTE_KINDS,
@@ -21,6 +20,8 @@ from ui_driver import (
     first_window,
     launch_editor,
     press_key,
+    redo_shortcut,
+    undo_shortcut,
     wait_until,
 )
 
@@ -145,9 +146,9 @@ def test_palette_outline_insertion(
             lambda: inserted.accessible_item_selected,
             message=f"inserted {kind} outline row is selected",
         ).to_equal(True)
-        shortcut(window, redo=False)
+        undo_shortcut(window)
         snapshot.wait_for_applied(baseline.encode(), source.name)
-        shortcut(window, redo=True)
+        redo_shortcut(window)
         snapshot.wait_for_applied(expected.encode(), source.name)
 
 

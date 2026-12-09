@@ -12,9 +12,16 @@ struct Request {
     sources: BTreeMap<lsp_types::Url, String>,
 }
 
+// A host can fail without reporting any new contents to the preview.
+pub(crate) fn drop_requested_workspace_edit() -> bool {
+    std::env::var_os("SLINT_EDITOR_TEST_SYNC").is_some_and(|directory| {
+        std::fs::remove_file(std::path::Path::new(&directory).join("drop-next-edit")).is_ok()
+    })
+}
+
 fn response(request: &Request) -> serde_json::Value {
     super::PREVIEW_STATE.with_borrow(|state| {
-        let busy = !state.pending_documents.is_empty()
+        let busy = super::undo_redo::edit_pending(state)
             || !state.pending_history.is_empty()
             || !matches!(state.loading_state, super::PreviewFutureState::Pending);
         let cache = super::document_cache_from(state);

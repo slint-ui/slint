@@ -659,6 +659,10 @@ async fn handle_preview_message(
             tracing::debug!("Ignoring message from preview: {message:?}");
         }
         SendWorkspaceEdit { label, edit } => {
+            #[cfg(feature = "system-testing")]
+            if preview::test_sync::drop_requested_workspace_edit() {
+                return;
+            }
             handle_workspace_edit(session, preview_index, label.as_deref(), edit).await;
         }
     }
@@ -1374,30 +1378,74 @@ mod tests {
         assert!(!path.exists());
     }
 
-    #[test]
-    fn missing_workspace_edit_document_prevents_partial_writes() {
-        let directory = tempfile::tempdir().unwrap();
-        let root = directory.path().canonicalize().unwrap();
-        let path = root.join("Main.slint");
-        let original = "export component Main inherits Window { width: 100px; }";
-        std::fs::write(&path, original).unwrap();
-        let url = Url::from_file_path(&path).unwrap();
-        let missing = Url::from_file_path(root.join("Missing.slint")).unwrap();
-        let (mut session, _) = session_with_recording_previews();
-        poll_ready(session.load_document_impl(original.into(), url.clone(), None));
-        let edit = lsp_types::TextEdit {
+    fn replace_sources(paths: &[&Path], original: &str, changed: &str) -> lsp_types::WorkspaceEdit {
+        let replacement = lsp_types::TextEdit {
             range: lsp_types::Range::new(
                 lsp_types::Position::new(0, 0),
                 lsp_types::Position::new(0, original.len() as u32),
             ),
-            new_text: original.replace("100px", "120px"),
+            new_text: changed.into(),
         };
-        let edit = editor_preview::editing::create_workspace_edit_from_text_document_edits(vec![
-            editor_preview::editing::create_text_document_edit(url, None, vec![edit.clone()]),
-            editor_preview::editing::create_text_document_edit(missing, None, vec![edit]),
-        ]);
+        let edits = paths
+            .iter()
+            .map(|path| {
+                editor_preview::editing::create_text_document_edit(
+                    Url::from_file_path(path).unwrap(),
+                    None,
+                    vec![replacement.clone()],
+                )
+            })
+            .collect();
+        editor_preview::editing::create_workspace_edit_from_text_document_edits(edits)
+    }
+
+    fn load_editable_source(
+        session: &mut editor_preview::EditorSession,
+        path: &Path,
+        contents: &str,
+    ) {
+        std::fs::write(path, contents).unwrap();
+        poll_ready(session.load_document_impl(
+            contents.into(),
+            Url::from_file_path(path).unwrap(),
+            None,
+        ));
+    }
+
+    fn check_conflict_before_writing(second_on_disk: Option<&str>) {
+        let directory = tempfile::tempdir().unwrap();
+        let first = directory.path().join("Main.slint");
+        let second = directory.path().join("Other.slint");
+        let (mut session, _) = session_with_recording_previews();
+        let original = "export component Main inherits Window {}";
+        load_editable_source(&mut session, &first, original);
+        if second_on_disk.is_some() {
+            load_editable_source(&mut session, &second, original);
+        }
+        let changed = "export component Main inherits Window { width: 120px; }";
+        let edit = replace_sources(&[&first, &second], original, changed);
+        if let Some(external) = second_on_disk {
+            std::fs::write(&second, external).unwrap();
+        }
         assert!(!poll_ready(apply_text_edits(&mut session, Some("Resize"), &edit)));
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), original);
+        assert_eq!(std::fs::read_to_string(&second).ok().as_deref(), second_on_disk);
+
+        load_editable_source(&mut session, &second, original);
+        assert!(poll_ready(apply_text_edits(&mut session, Some("Resize"), &edit)));
+        for path in [&first, &second] {
+            assert_eq!(std::fs::read_to_string(path).unwrap(), changed);
+        }
+    }
+
+    #[test]
+    fn missing_workspace_edit_document_prevents_partial_writes() {
+        check_conflict_before_writing(None);
+    }
+
+    #[test]
+    fn changed_workspace_edit_document_prevents_partial_writes() {
+        check_conflict_before_writing(Some("export component Other inherits Window {}"));
     }
 
     #[test]

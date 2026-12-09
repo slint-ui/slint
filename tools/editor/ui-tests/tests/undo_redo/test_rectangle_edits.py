@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import math
-import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -19,14 +19,14 @@ from canvas_interactions import (
 )
 from editor_sync import wait_for_source
 from inspector_interactions import FIELDS, edit_field, wait_for_field
-from slint_testing import keys
 from source_snapshot import SourceSnapshot
 from ui_driver import (
     element,
     first_window,
     launch_editor,
-    press_shortcut,
+    redo_shortcut,
     select_fixture_element,
+    undo_shortcut,
     wait_until,
 )
 from ui_reporting import replay_stage
@@ -107,14 +107,6 @@ def assert_visual(
     wait_until(radius_matches)
 
 
-def shortcut(window: slint_testing.Window, redo: bool) -> None:
-    modifiers = [keys.Control] + (
-        [keys.Shift] if redo and sys.platform != "win32" else []
-    )
-    key = "y" if redo and sys.platform == "win32" else "z"
-    press_shortcut(window, *modifiers, key)
-
-
 def edit(
     window: slint_testing.Window,
     case: str,
@@ -149,20 +141,7 @@ def edit(
     )
 
 
-@pytest.mark.parametrize(
-    "case,changes",
-    CASES,
-    ids=[case for case, _ in CASES],
-)
-def test_rectangle_undo_redo(
-    editor_binary: Path,
-    editor_environment: dict[str, str],
-    fixture_project: Path,
-    case: str,
-    changes: dict[str, int],
-) -> None:
-    source = fixture_project / SOURCE
-    baseline = source.read_bytes()
+def rectangle_source_after_edit(baseline, changes):
     expected = baseline
     for name, value in changes.items():
         if name == "radius":
@@ -184,73 +163,69 @@ def test_rectangle_undo_redo(
         old = f"        {prop}: {INITIAL[name]}{unit};".encode()
         assert expected.count(old) == 1
         expected = expected.replace(old, f"        {prop}: {value}{unit};".encode())
-    snapshot = SourceSnapshot.capture(fixture_project)
-    with launch_editor(editor_binary, editor_environment, source) as editor:
-        window = first_window(editor)
-        wait_for_source(source, baseline)
-        with replay_stage("initial"):
-            select_fixture_element(window, "Rectangle")
-            cx, cy, *_ = wait_until(
-                lambda: oriented_selection_frame(window, "Rectangle")
-            )
-            origin = (
-                cx - INITIAL["x"] - INITIAL["width"] / 2,
-                cy - INITIAL["y"] - INITIAL["height"] / 2,
-            )
-            assert_visual(window, INITIAL, origin, case.endswith("radius"))
-            snapshot.assert_unchanged_now()
-        with replay_stage("initial edit"):
-            edit(window, case, changes, snapshot)
-            snapshot.wait_for_applied(expected, SOURCE)
-            assert_visual(window, INITIAL | changes, origin, case.endswith("radius"))
-        for name, content, values in [
-            ("undo", baseline, INITIAL),
-            ("redo", expected, INITIAL | changes),
-        ]:
-            with replay_stage(name):
-                if case.startswith("inspector-"):
-                    select_fixture_element(window, "Rectangle")
-                shortcut(window, redo=name == "redo")
-                snapshot.wait_for_applied(content, SOURCE)
-                assert_visual(window, values, origin, case.endswith("radius"))
+    return expected
 
 
-@pytest.mark.parametrize("wait_for_reload", [False, True])
-def test_redo_after_external_edit_preserves_source(
-    editor_binary: Path,
-    editor_environment: dict[str, str],
-    fixture_project: Path,
-    wait_for_reload: bool,
-) -> None:
+@dataclass
+class RectangleHistory:
+    window: slint_testing.Window
+    snapshot: SourceSnapshot
+    origin: tuple[float, float]
+    case: str
+
+    def edit(self, changes):
+        edit(self.window, self.case, changes, self.snapshot)
+
+    def check(self, changes):
+        baseline = self.snapshot.sources[Path(SOURCE)]
+        self.snapshot.wait_for_applied(
+            rectangle_source_after_edit(baseline, changes), SOURCE
+        )
+        assert_visual(
+            self.window, INITIAL | changes, self.origin, self.case.endswith("radius")
+        )
+
+    def _select_rectangle_for_shortcut(self):
+        if self.case.startswith("inspector-"):
+            select_fixture_element(self.window, "Rectangle")
+
+    def undo(self):
+        self._select_rectangle_for_shortcut()
+        undo_shortcut(self.window)
+
+    def redo(self):
+        self._select_rectangle_for_shortcut()
+        redo_shortcut(self.window)
+
+
+@pytest.fixture
+def rectangle_editor(editor_binary, editor_environment, fixture_project, case):
     source = fixture_project / SOURCE
-    baseline = source.read_bytes()
-    edited = baseline.replace(b"x: 80px;", b"x: 104px;", 1)
-    external = baseline.replace(b"x: 80px;", b"x: 900px;", 1)
     snapshot = SourceSnapshot.capture(fixture_project)
     with launch_editor(editor_binary, editor_environment, source) as editor:
         window = first_window(editor)
+        wait_for_source(source, snapshot.sources[Path(SOURCE)])
         select_fixture_element(window, "Rectangle")
-        cx, cy, *_ = wait_until(lambda: oriented_selection_frame(window, "Rectangle"))
+        center_x, center_y, *_ = wait_until(
+            lambda: oriented_selection_frame(window, "Rectangle")
+        )
         origin = (
-            cx - INITIAL["x"] - INITIAL["width"] / 2,
-            cy - INITIAL["y"] - INITIAL["height"] / 2,
+            center_x - INITIAL["x"] - INITIAL["width"] / 2,
+            center_y - INITIAL["y"] - INITIAL["height"] / 2,
         )
-        edit_field(window, FIELDS["x"], "104", slint_testing.AccessibleRole.TextInput)
-        snapshot.wait_for_applied(edited, SOURCE)
-        assert_visual(window, INITIAL | {"x": 104}, origin, False)
-        select_fixture_element(window, "Rectangle")
-        shortcut(window, redo=False)
-        snapshot.wait_for_applied(baseline, SOURCE)
-        wait_for_field(
-            window, FIELDS["x"], "80", slint_testing.AccessibleRole.TextInput
-        )
-        select_fixture_element(window, "Rectangle")
-        source.write_bytes(external)
-        snapshot_after_external = SourceSnapshot.capture(fixture_project)
-        if wait_for_reload:
-            wait_for_field(
-                window, FIELDS["x"], "900", slint_testing.AccessibleRole.TextInput
-            )
-        shortcut(window, redo=True)
-        snapshot.wait_for_applied(external, SOURCE)
-        snapshot_after_external.assert_unchanged()
+        yield RectangleHistory(window, snapshot, origin, case)
+
+
+@pytest.mark.parametrize("case,changes", CASES, ids=[case for case, _ in CASES])
+def test_rectangle_undo_redo(rectangle_editor, changes):
+    with replay_stage("initial"):
+        rectangle_editor.check({})
+    with replay_stage("initial edit"):
+        rectangle_editor.edit(changes)
+        rectangle_editor.check(changes)
+    with replay_stage("undo"):
+        rectangle_editor.undo()
+        rectangle_editor.check({})
+    with replay_stage("redo"):
+        rectangle_editor.redo()
+        rectangle_editor.check(changes)

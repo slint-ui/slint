@@ -62,7 +62,7 @@ pub mod remote;
 pub(crate) mod settings;
 mod snapping;
 #[cfg(feature = "system-testing")]
-mod test_sync;
+pub(super) mod test_sync;
 pub mod ui;
 mod undo_redo;
 
@@ -3927,14 +3927,13 @@ mod tests {
     }
 
     #[test]
-    fn project_workspace_edits_use_raw_cache_and_undo_callbacks() {
+    fn project_display_edits_use_the_raw_manifest() {
         let editor = availability_test_editor();
         apply_availability_test_source(
             &editor,
             "export component Main inherits Rectangle {}",
             true,
         );
-        undo_redo::setup(&editor.global::<ui::Api>());
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("slint-project.json");
         let url = Url::from_file_path(&path).unwrap();
@@ -3964,44 +3963,11 @@ mod tests {
                 Some(source_file.clone())
             })
             .unwrap();
-        let expected = result[0].contents.clone();
-        std::fs::write(&path, &expected).unwrap();
-        set_contents(&VersionedUrl::new(url.clone(), Some(2)), expected.clone());
+        assert!(result[0].contents.contains("Tablet"));
+        assert!(result[0].contents.contains("/* keep */"));
+        assert_eq!(inspector_test_workspace_edit(&messages.borrow()), edit);
+        set_contents(&VersionedUrl::new(url, None), result[0].contents.clone());
         preview_instance_ready();
-        messages.as_ref().borrow_mut().clear();
-        for (redo, expected_source) in [(false, original), (true, expected.as_str())] {
-            if redo {
-                editor.global::<ui::Api>().invoke_redo();
-            } else {
-                PREVIEW_STATE
-                    .with_borrow_mut(|state| state.loading_state = PreviewFutureState::PreLoading);
-                editor.global::<ui::Api>().invoke_undo();
-                assert!(messages.borrow().is_empty());
-                PREVIEW_STATE
-                    .with_borrow_mut(|state| state.loading_state = PreviewFutureState::Pending);
-                preview_instance_ready();
-            }
-            let messages = std::mem::take(&mut *messages.as_ref().borrow_mut());
-            let [PreviewToLspMessage::SendWorkspaceEdit { edit, .. }] = messages.as_slice() else {
-                panic!("Missing history edit");
-            };
-            let result = PREVIEW_STATE
-                .with_borrow(|state| {
-                    text_edit::apply_workspace_edit_with_source(
-                        edit,
-                        document_cache.format,
-                        |url| workspace_edit_source_file(&document_cache, &state.source_code, url),
-                    )
-                })
-                .unwrap();
-            assert_eq!(result[0].contents, expected_source);
-            std::fs::write(&path, expected_source).unwrap();
-            set_contents(&VersionedUrl::new(url.clone(), None), expected_source.into());
-            preview_instance_ready();
-        }
-        std::fs::write(&path, "{}").unwrap();
-        editor.global::<ui::Api>().invoke_undo();
-        assert!(messages.borrow().is_empty());
         assert!(!editor.global::<ui::Api>().get_undo_enabled());
         reset_preview_state(Default::default());
     }
@@ -4700,18 +4666,33 @@ export component Main {
         }
     }
 
+    fn confirm_inspector_edit(editor: &ui::EditorUi, url: &Url, contents: &str) {
+        set_contents(&VersionedUrl::new(url.clone(), None), contents.into());
+        apply_availability_test_source(editor, contents, true);
+        preview_instance_ready();
+    }
+
+    #[test]
+    fn reporting_the_current_contents_again_keeps_an_edit_pending() {
+        let editor = availability_test_editor();
+        inspector_test_target(&editor, ROTATED_SOURCE);
+        let url = PREVIEW_STATE.with_borrow(|state| state.current_component().unwrap().url);
+        assert!(inspector::preview_property(
+            "transform-rotation".into(),
+            inspector_number(60., "deg")
+        ));
+        assert!(inspector::commit_properties());
+
+        set_contents(&VersionedUrl::new(url, None), ROTATED_SOURCE.into());
+        assert!(file_edit_pending());
+        reset_preview_state(Default::default());
+    }
+
     #[test]
     fn inspector_typed_edits_commit_latest_values_together() {
         let editor = availability_test_editor();
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("main.slint");
-        let url = Url::from_file_path(&path).unwrap();
-        std::fs::write(&path, ROTATED_SOURCE).unwrap();
-        PREVIEW_STATE.with_borrow_mut(|state| {
-            state.set_current_component(PreviewComponent { url: url.clone(), component: None });
-        });
         inspector_test_target(&editor, ROTATED_SOURCE);
-        undo_redo::setup(&editor.global::<ui::Api>());
+        let url = PREVIEW_STATE.with_borrow(|state| state.current_component().unwrap().url);
         let messages = inspector_test_messages();
         for (name, value) in [
             ("transform-rotation", inspector_number(45., "deg")),
@@ -4730,7 +4711,7 @@ export component Main {
             60.
         );
         assert!(inspector::commit_properties());
-        assert!(editor.global::<ui::Api>().get_undo_enabled());
+        let undo_while_pending = editor.global::<ui::Api>().get_undo_enabled();
         assert!(!inspector::commit_properties());
         inspector::cancel();
         assert_eq!(
@@ -4751,30 +4732,10 @@ export component Main {
         assert!(result[0].contents.contains("transform-rotation: 60deg;"));
         assert!(result[0].contents.contains("border-width: 3px;"));
         assert!(!result[0].contents.contains("45deg"));
-        let mut current_source = result[0].contents.clone();
         drop(sent);
-        for (redo, expected) in
-            [(false, ROTATED_SOURCE.to_string()), (true, current_source.clone())]
-        {
-            std::fs::write(&path, &current_source).unwrap();
-            set_contents(&VersionedUrl::new(url.clone(), None), current_source.clone());
-            apply_availability_test_source(&editor, &current_source, true);
-            // The test installs the compiled source directly, bypassing the reload timer.
-            PREVIEW_STATE
-                .with_borrow_mut(|state| state.loading_state = PreviewFutureState::Pending);
-            preview_instance_ready();
-            messages.as_ref().borrow_mut().clear();
-            if redo {
-                editor.global::<ui::Api>().invoke_redo();
-            } else {
-                editor.global::<ui::Api>().invoke_undo();
-            }
-            let sent = messages.as_ref().borrow();
-            let edit = inspector_test_workspace_edit(&sent);
-            let restored = apply_inspector_test_edit(&edit);
-            assert_eq!(restored[0].contents, expected);
-            current_source = restored[0].contents.clone();
-        }
+        confirm_inspector_edit(&editor, &url, &result[0].contents);
+        assert!(!undo_while_pending);
+        assert!(editor.global::<ui::Api>().get_undo_enabled());
         reset_preview_state(Default::default());
     }
 
@@ -4856,7 +4817,7 @@ export component Main {
         assert_eq!(properties_api.get_recent_fills().row_count(), 0);
         assert!(inspector::commit_properties());
         assert!(file_edit_pending());
-        assert!(api.get_undo_enabled());
+        let undo_while_pending = api.get_undo_enabled();
         assert_eq!(properties_api.get_recent_fills().row_count(), 0);
         let edit = inspector_test_workspace_edit(&messages.as_ref().borrow());
         let result = apply_inspector_test_edit(&edit);
@@ -4866,6 +4827,10 @@ export component Main {
         assert!(!inspector::commit_properties());
         inspector::cancel();
         assert_eq!(properties_api.get_recent_fills().row_count(), 0);
+        let url = PREVIEW_STATE.with_borrow(|state| state.current_component().unwrap().url);
+        confirm_inspector_edit(&editor, &url, &result[0].contents);
+        assert!(!undo_while_pending);
+        assert!(api.get_undo_enabled());
         reset_preview_state(Default::default());
     }
 

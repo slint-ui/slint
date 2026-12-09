@@ -1,0 +1,14 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+export component B inherits Rectangle {
+    width: 160px;
+    height: 60px;
+    b-revision := Text {
+        text: "B1";
+    }
+    Image {
+        x: 80px;
+        source: @image-url("I.png");
+    }
+}
