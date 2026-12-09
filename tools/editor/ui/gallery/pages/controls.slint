@@ -1,17 +1,17 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { FloatingSurface } from "../../components/floating-surface.slint";
-import { Gallery } from "../state.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Colors, Style, Typography, Metrics } from "../../style.slint";
-import { Dial, BodyLabel, MutedLabel, SectionTitle, PrimerTextInput, SidebarToggleButton, HorizontalResizeDivider, ComponentPaletteRow } from "../../components/index.slint";
 import { ElementKind } from "../../api.slint";
+import { FloatingSurface, Dial, BodyLabel, MutedLabel, SectionTitle, PrimerTextInput, SidebarToggleButton, HorizontalResizeDivider } from "../../components/index.slint";
 import {
     InspectorCodeField, InspectorComboBox, InspectorCornerEditor, InspectorEditableField,
     InspectorIconButton, InspectorImageAlignment,
     InspectorSegment, InspectorSlider, InspectorValueField,
 } from "../../components/inspector/index.slint";
+import { ComponentPaletteRow } from "../../views/left-pane/index.slint";
+import { Gallery } from "../state.slint";
 
 export component GalleryControls inherits Rectangle {
     in property <bool> inspector;
@@ -58,10 +58,10 @@ export component GalleryControls inherits Rectangle {
                 PrimerTextInput { text <=> root.input-text; placeholder: "Search elements…"; accessible-name: "Sample text input"; }
                 HorizontalLayout {
                     alignment: start; spacing: 12px;
-                    SidebarToggleButton { accessible-role: AccessibleRole.button; accessible-label: "Toggle sidebar"; clicked => { root.action = "Toggle sidebar"; } }
+                    SidebarToggleButton { text: "Toggle sidebar"; clicked => { root.action = "Toggle sidebar"; } }
                     InspectorIconButton { kind: "eye"; label: "Visibility"; clicked => { root.action = "Clicked visibility"; } }
                     InspectorIconButton { kind: "drop"; label: "Fill"; clicked => { root.action = "Clicked fill"; } }
-                    for i in 3: InspectorSegment { width: 60px; kind: "text"; label: ["One", "Two", "Three"][i]; selected: root.segment == i; clicked => { root.segment = i; } }
+                    for i in 3: InspectorSegment { width: 60px; kind: "text"; label: ["One", "Two", "Three"][i]; selected: root.segment == i; accessible-checkable: true; clicked => { root.segment = i; } }
                 }
                 ComponentPaletteRow { label: "Rectangle"; kind: ElementKind.rectangle; drag-enabled: false; }
                 HorizontalResizeDivider {

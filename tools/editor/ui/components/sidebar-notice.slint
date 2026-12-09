@@ -1,0 +1,49 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Style, Metrics, Colors, PaletteCardStyle } from "../style.slint";
+import { BodyLabel, MutedLabel } from "labels.slint";
+
+export component SidebarNotice inherits Rectangle {
+    in property <PaletteCardStyle> style: Style.palette-card;
+    in property <string> title;
+    in property <string> description;
+
+    height: root.style.height;
+    border-radius: Metrics.radius-large;
+    border-width: Metrics.border-width;
+    border-color: Colors.subtle-border;
+    background: root.style.background;
+
+    HorizontalLayout {
+        padding: Metrics.space-medium;
+        spacing: Metrics.space-medium;
+        cross-axis-alignment: center;
+
+        Rectangle {
+            width: 34px;
+            height: 34px;
+            border-radius: Metrics.radius-large;
+            border-width: Metrics.border-width;
+            border-color: root.style.border;
+            background: root.style.icon-background;
+
+            @children
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Metrics.space-small;
+            alignment: center;
+
+            BodyLabel {
+                text: root.title;
+            }
+
+            MutedLabel {
+                text: root.description;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

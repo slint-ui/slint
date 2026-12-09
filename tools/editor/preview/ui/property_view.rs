@@ -72,14 +72,8 @@ pub fn setup(editor: &ui::EditorUi, api: &ui::Api<'_>) {
                 },
                 property: property_name.as_str().into(),
             };
-            let overrides = crate::preview::PREVIEW_STATE
-                .with_borrow(|state| state.debug_hook_overrides.clone());
-            let mut overrides = (*overrides).borrow_mut();
-            let runtime = overrides
-                .entry(id)
-                .or_insert_with(|| Box::pin(i_slint_core::Property::new(None)))
-                .as_ref()
-                .get()?;
+            let runtime = crate::preview::PREVIEW_STATE
+                .with_borrow(|state| state.debug_hook_overrides.observe(&id))?;
             let mut result = runtime_property_value(Some(runtime.value), fallback.clone());
             if let Some(expression) = runtime.expression {
                 result.code = expression.into();
@@ -692,10 +686,10 @@ mod tests {
             properties_api.invoke_source_property_value_data("width".into(), Default::default());
         assert_eq!(source_width.value_float, 40.0);
         let width = hook_id("width");
+        let overrides =
+            preview::PREVIEW_STATE.with_borrow(|state| state.debug_hook_overrides.clone());
         let absent = hook_id("test-absent-property");
-        preview::PREVIEW_STATE.with_borrow(|state| {
-            (*state.debug_hook_overrides).borrow_mut().remove(&absent);
-        });
+        assert!(overrides.lookup(&absent).is_none());
         let editor_weak = editor.as_weak();
         let displayed = Box::pin(i_slint_core::Property::default());
         displayed.as_ref().set_binding(move || {
@@ -714,17 +708,18 @@ mod tests {
         });
         assert_eq!(displayed.as_ref().get(), source_width);
         assert!(!missing.as_ref().get().value_resolved);
+        assert!(overrides.lookup(&absent).is_some());
         assert!(missing.as_ref().get().code.is_empty());
         for (value, expected) in
             [(Some(Value::Number(87.0)), 87.0), (Some(Value::Number(92.0)), 92.0), (None, 0.0)]
         {
-            preview::set_override(&absent, value.clone());
+            overrides.set_override(&absent, value.clone());
             let actual = missing.as_ref().get();
             assert_eq!(actual.value_resolved, value.is_some());
             assert_eq!(actual.value_float, expected);
             assert_eq!(displayed.as_ref().get(), source_width);
         }
-        preview::set_override(&width, Some(Value::Number(75.0)));
+        overrides.set_override(&width, Some(Value::Number(75.0)));
         assert_eq!(displayed.as_ref().get().value_float, 75.0);
         assert_eq!(
             properties_api.invoke_source_property_value_data("width".into(), Default::default()),
@@ -739,16 +734,16 @@ mod tests {
             displayed.as_ref().get(),
             properties_api.invoke_source_property_value_data("width".into(), Default::default())
         );
-        preview::set_override(&width, Some(Value::Number(81.0)));
+        overrides.set_override(&width, Some(Value::Number(81.0)));
         assert_eq!(displayed.as_ref().get().value_float, 81.0);
         preview::tests::apply_availability_test_source(&editor, source, true);
         select(offsets[0]);
         assert_eq!(displayed.as_ref().get().value_float, 40.0);
-        preview::set_override(&hook_id("width"), Some(Value::Number(95.0)));
+        overrides.set_override(&hook_id("width"), Some(Value::Number(95.0)));
         assert_eq!(displayed.as_ref().get().value_float, 95.0);
         select(source.find("Window {").unwrap());
         api.set_selection(ui::Selection { highlight_index: -1, ..api.get_selection() });
-        preview::set_override(&hook_id("width"), Some(Value::Number(350.0)));
+        overrides.set_override(&hook_id("width"), Some(Value::Number(350.0)));
         assert_eq!(displayed.as_ref().get().value_float, 350.0);
         preview::PREVIEW_STATE.with_borrow_mut(|state| state.clear_preview());
         assert!(!displayed.as_ref().get().value_resolved);
@@ -1718,6 +1713,7 @@ export component Main inherits Window {
     Text { /*font-italic*/ }
     ScrollView { /*mouse-drag-pan*/ }
     Flickable { /*flickable-drag-pan*/ }
+    FocusScope { /*focus-scope*/ }
 }"#;
         let (document_cache, url, _) = loaded_document_cache(source.into());
         for (marker, property_name, expected) in [
@@ -1729,6 +1725,8 @@ export component Main inherits Window {
             ("font-italic", "font-italic", false),
             ("mouse-drag-pan", "mouse-drag-pan-enabled", false),
             ("flickable-drag-pan", "mouse-drag-pan-enabled", true),
+            ("focus-scope", "focus-on-click", true),
+            ("focus-scope", "focus-on-tab-navigation", true),
         ] {
             let element = document_cache
                 .element_at_offset(

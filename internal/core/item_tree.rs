@@ -1161,14 +1161,21 @@ impl ItemRc {
         })
     }
 
-    /// Returns the inverse of the children transform.
+    /// Maps `point` from the coordinates of this item's parent to those of its children,
+    /// the inverse of `step_transform`.
     ///
-    /// None if children_transform is None or in the case of
-    /// non-invertible transforms (which should be extremely rare).
-    pub fn inverse_children_transform(&self) -> Option<ItemTransform> {
-        self.children_transform()
-            // Should practically always be possible.
-            .and_then(|child_transform| child_transform.inverse())
+    /// Returns `None` if the children transform can't be inverted, such as with `transform-scale: 0`.
+    pub fn map_to_children(
+        &self,
+        point: LogicalPoint,
+        supports_transformations: bool,
+    ) -> Option<LogicalPoint> {
+        let point = point - self.geometry().origin.to_vector();
+        if supports_transformations && let Some(transform) = self.children_transform() {
+            Some(transform.inverse()?.transform_point(point.cast()).cast())
+        } else {
+            Some(point)
+        }
     }
 
     /// Scrolls every `Flickable` ancestor up to the nearest popup by the smallest amount that brings `self` into view.

@@ -17,7 +17,7 @@ RUN sed -i 's/^deb http/deb [arch=amd64] http/' /etc/apt/sources.list && \
     DEBIAN_FRONTEND=noninteractive apt-get install --assume-yes --no-install-recommends \
         libc6-dev:armhf libgcc-12-dev:armhf libstdc++-12-dev:armhf \
         libfontconfig1-dev:armhf libxcb1-dev:armhf libxcb-render0-dev:armhf libxcb-shape0-dev:armhf libxcb-xfixes0-dev:armhf \
-        libxkbcommon-dev:armhf libinput-dev:armhf libudev-dev:armhf libgbm-dev:armhf libseat-dev:armhf libssl-dev:armhf
+        libxkbcommon-dev:armhf libinput-dev:armhf libudev-dev:armhf libgbm-dev:armhf libseat-dev:armhf libsystemd-dev:armhf libssl-dev:armhf
 # Absolute symlinks are made relative so that they resolve inside /sysroot.
 RUN mkdir -p /sysroot/usr/lib /sysroot/usr/share && \
     cp -a /usr/include /sysroot/usr/ && \
