@@ -1197,39 +1197,46 @@ fn show_component(name: slint::SharedString, url: slint::SharedString) {
     lsp.ask_editor_to_show_document(url, lsp_types::Range::new(start, start), false).ok();
 }
 
+fn offset_to_lsp_position(url: &Url, offset: i32) -> Option<lsp_types::Position> {
+    let offset = u32::try_from(offset).ok()?;
+    let document_cache = document_cache()?;
+    let document = document_cache.get_document(url)?;
+    let document = document.node.as_ref()?;
+    Some(util::text_size_to_lsp_position(
+        &document.source_file,
+        offset.into(),
+        document_cache.format,
+    ))
+}
+
 fn show_document_offset_range(url: slint::SharedString, start: i32, end: i32, take_focus: bool) {
-    fn internal(
-        url: slint::SharedString,
-        start: i32,
-        end: i32,
-    ) -> Option<(Url, lsp_types::Position, lsp_types::Position)> {
-        let url = Url::parse(url.as_ref()).ok()?;
-
-        let start = u32::try_from(start).ok()?;
-        let end = u32::try_from(end).ok()?;
-
-        let document_cache = document_cache()?;
-        let document = document_cache.get_document(&url)?;
-        let document = document.node.as_ref()?;
-
-        let start = util::text_size_to_lsp_position(
-            &document.source_file,
-            start.into(),
-            document_cache.format,
-        );
-        let end = util::text_size_to_lsp_position(
-            &document.source_file,
-            end.into(),
-            document_cache.format,
-        );
-
-        Some((url, start, end))
-    }
-
-    if let Some((f, s, e)) = internal(url, start, end) {
+    let Ok(url) = Url::parse(url.as_ref()) else {
+        return;
+    };
+    if let (Some(s), Some(e)) =
+        (offset_to_lsp_position(&url, start), offset_to_lsp_position(&url, end))
+    {
         let lsp = PREVIEW_STATE.with_borrow(|ps| ps.to_lsp.borrow().clone().unwrap());
-        lsp.ask_editor_to_show_document(f, lsp_types::Range::new(s, e), take_focus).ok();
+        lsp.ask_editor_to_show_document(url, lsp_types::Range::new(s, e), take_focus).ok();
     }
+}
+
+fn vscode_url(url: &Url, position: lsp_types::Position) -> String {
+    format!("vscode://file{}:{}:{}", url.path(), position.line + 1, position.character + 1)
+}
+
+fn open_in_code_editor(url: slint::SharedString, offset: i32) {
+    let Ok(url) = Url::parse(url.as_ref()) else {
+        tracing::warn!("Cannot open {url} in the code editor: not a URL");
+        return;
+    };
+    let Some(position) = offset_to_lsp_position(&url, offset) else {
+        tracing::warn!(
+            "Cannot open {url} in the code editor: offset {offset} is not in the document"
+        );
+        return;
+    };
+    ui::file_tree::open_with_default_application(std::ffi::OsStr::new(&vscode_url(&url, position)));
 }
 
 fn show_preview_for(name: slint::SharedString, url: slint::SharedString) {
@@ -3415,6 +3422,20 @@ mod tests {
         );
         assert_eq!(fs::read(images.join("photo.png")).unwrap(), b"first");
         assert_eq!(fs::read(images.join("photo-1.png")).unwrap(), b"second");
+    }
+
+    #[test]
+    fn vscode_url_points_at_the_binding() {
+        let position = lsp_types::Position::new(4, 12);
+        for (file, expected) in [
+            (
+                "file:///home/me/My%20App/main.slint",
+                "vscode://file/home/me/My%20App/main.slint:5:13",
+            ),
+            ("file:///C:/app/main.slint", "vscode://file/C:/app/main.slint:5:13"),
+        ] {
+            assert_eq!(vscode_url(&Url::parse(file).unwrap(), position), expected);
+        }
     }
 
     #[test]

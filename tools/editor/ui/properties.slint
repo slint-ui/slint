@@ -188,6 +188,11 @@ export global Properties {
         return Properties.hooked-property-value-data(property-name, Properties.source-property-value-data(property-name, {}));
     }
     pure callback runtime-property-value-data(property-name: string, fallback: PropertyValue) -> PropertyValue;
+    public pure function is-expression(property-name: string) -> bool {
+        let property = Properties.source-property-value-data(property-name, {});
+        return property.kind == PropertyValueKind.code && property.code != "";
+    }
+    callback open-in-code-editor(property-name: string);
     public pure function number-property(name: string, fallback: float) -> float {
         let property = Properties.source-property-value-data(name, {});
         return property.code != "" && (property.kind == PropertyValueKind.float || property.value-kind == PropertyValueKind.float)

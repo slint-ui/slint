@@ -283,6 +283,16 @@ pub fn initialize_editor(
     api.on_set_element_id(super::set_element_id);
     properties_api.on_string_is_single_line(|value| !value.contains('\n') && !value.contains('\r'));
     properties_api.on_property_declaration_ranges(super::property_declaration_ranges);
+    let open_api_weak = api_weak.clone();
+    properties_api.on_open_in_code_editor(move |property_name| {
+        let Some(api) = open_api_weak.upgrade() else {
+            return;
+        };
+        super::open_in_code_editor(
+            api.get_current_element().source_uri,
+            super::property_declaration_ranges(property_name).defined_at.expression_range.start,
+        );
+    });
     property_view::setup(editor_ui, &api);
     super::inline_text_edit::setup(editor_ui);
     let property_value_api_weak = properties_api_weak.clone();
@@ -1597,6 +1607,25 @@ mod tests {
     }
 
     #[test]
+    fn only_set_complex_bindings_are_expressions() {
+        i_slint_backend_testing::init_no_event_loop();
+        let editor = super::create_ui().unwrap();
+        let properties_api = editor.global::<super::Properties>();
+        for (code, kind, expected) in [
+            ("", PropertyValueKind::Code, false),
+            ("true", PropertyValueKind::Boolean, false),
+            ("root.foo == true ? true : false", PropertyValueKind::Code, true),
+        ] {
+            properties_api.on_source_property_value_data(move |_, _| PropertyValue {
+                code: code.into(),
+                kind,
+                ..Default::default()
+            });
+            assert_eq!(properties_api.invoke_is_expression("enabled".into()), expected, "{code}");
+        }
+    }
+
+    #[test]
     fn numeric_property_defaults_and_resolved_bindings() {
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::create_ui().unwrap();
@@ -2623,7 +2652,14 @@ mod tests {
                     ..api.get_current_element()
                 });
                 slint::platform::update_timers_and_animations();
-                let field = find_element(&editor, &format!("{label} color picker"));
+                let field = find_element(
+                    &editor,
+                    &if code.starts_with("root.") {
+                        format!("Open {label} in code editor")
+                    } else {
+                        format!("{label} color picker")
+                    },
+                );
                 let field_center = field.absolute_position().y + field.size().height / 2.;
                 let swatch = i_slint_backend_testing::ElementHandle::find_by_element_id(
                     &editor,

@@ -123,7 +123,7 @@ pub fn setup(
 
     api.on_copy_nine_slice_expression(|value| copy_to_clipboard(&value, "nine-slice expression"));
     api.on_copy_file_path(|path| copy_to_clipboard(&path, "file path"));
-    api.on_open_file(|path| open_with_default_application(Path::new(path.as_str())));
+    api.on_open_file(|path| open_with_default_application(std::ffi::OsStr::new(path.as_str())));
 
     controller
 }
@@ -137,7 +137,7 @@ fn copy_to_clipboard(text: &str, what: &str) {
     }
 }
 
-fn open_with_default_application(path: &Path) {
+pub(in crate::preview) fn open_with_default_application(target: &std::ffi::OsStr) {
     #[cfg(target_os = "windows")]
     let mut command = {
         let mut command = std::process::Command::new("cmd");
@@ -149,8 +149,8 @@ fn open_with_default_application(path: &Path) {
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let mut command = std::process::Command::new("xdg-open");
 
-    if let Err(err) = command.arg(path).spawn() {
-        tracing::warn!("Failed to open {}: {err}", path.display());
+    if let Err(err) = command.arg(target).spawn() {
+        tracing::warn!("Failed to open {}: {err}", target.to_string_lossy());
     }
 }
 
