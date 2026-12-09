@@ -12,6 +12,7 @@
 #include "slint-platform.h"
 #include "driver/ppa.h"
 #include "esp_cache.h"
+#include "esp_log.h"
 #include "esp_memory_utils.h"
 
 // A frame buffer that hands opaque solid fills, and blends of unscaled, unrotated embedded RGB
@@ -160,8 +161,10 @@ public:
         };
 #pragma GCC diagnostic pop
         const int x0 = texture.dst_x, y0 = texture.dst_y;
+        // An opaque RGB image is copied, so drawing it again gives the same pixels.
+        const bool redraw_is_safe = texture.pixel_format == Format::Rgb && alpha == 255;
         return for_each_clipped(x0, y0, x0 + texture.dst_width, y0 + texture.dst_height, clip,
-                                [&](int left, int top, int right, int bottom) {
+                                redraw_is_safe, [&](int left, int top, int right, int bottom) {
                                     config.in_bg.block_w = config.in_fg.block_w = right - left;
                                     config.in_bg.block_h = config.in_fg.block_h = bottom - top;
                                     config.in_bg.block_offset_x = left;
@@ -187,17 +190,31 @@ private:
     }
 
     // Calls `f` with each part of the rectangle inside `clip`, until it returns false.
+    // The renderer draws the whole command again when this returns false. That is harmless when
+    // drawing over finished parts gives the same pixels (`redraw_is_safe`) or when no part
+    // is finished yet. Otherwise a blend would apply twice, so a failure after the first part
+    // is logged and the rest stays undrawn.
     template<typename F>
-    static bool for_each_clipped(int x0, int y0, int x1, int y1, const PhysicalRegion &clip, F f)
+    static bool for_each_clipped(int x0, int y0, int x1, int y1, const PhysicalRegion &clip,
+                                 bool redraw_is_safe, F f)
     {
+        bool drew_any = false;
         for (auto rect : clip.rectangles()) {
             const int left = std::max(x0, int(rect.origin.x));
             const int top = std::max(y0, int(rect.origin.y));
             const int right = std::min(x1, int(rect.origin.x) + int(rect.size.width));
             const int bottom = std::min(y1, int(rect.origin.y) + int(rect.size.height));
-            if (left < right && top < bottom && !f(left, top, right, bottom)) {
-                return false;
+            if (left >= right || top >= bottom) {
+                continue;
             }
+            if (!f(left, top, right, bottom)) {
+                if (!drew_any || redraw_is_safe) {
+                    return false;
+                }
+                ESP_LOGE("slint_ppa", "The PPA failed after drawing part of a region");
+                return true;
+            }
+            drew_any = true;
         }
         return true;
     }
@@ -227,7 +244,7 @@ private:
     bool fill_clipped(int x0, int y0, int x1, int y1, slint::Color color,
                       const PhysicalRegion &clip)
     {
-        return for_each_clipped(x0, y0, x1, y1, clip,
+        return for_each_clipped(x0, y0, x1, y1, clip, true,
                                 [&](int left, int top, int right, int bottom) {
                                     ppa_fill_oper_config_t config = {};
                                     set_output(config.out, left, top, bottom);
