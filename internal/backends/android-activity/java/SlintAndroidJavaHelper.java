@@ -423,6 +423,7 @@ class SlintInputView extends View {
         @Override
         public boolean sendKeyEvent(android.view.KeyEvent event) {
             android.util.Log.d("weather", "IC sendKeyEvent: " + event + " text=\"" + mConnectionEditable + "\"");
+            SlintInputView.this.didChangeEditingState(mConnectionEditable);
             SlintAndroidJavaHelper.inputMethodKeyEvent(event.getKeyCode(), event.getAction(), event.getRepeatCount());
             return true;
         }
