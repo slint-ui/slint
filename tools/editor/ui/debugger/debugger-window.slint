@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { Style, Metrics, Typography, Colors } from "../style.slint";
-import { HorizontalResizeDivider, ShellTitleBar } from "../components/index.slint";
+import { HorizontalResizeDivider, ShellTitleBar, TooltipOverlay } from "../components/index.slint";
 import { ViewerControls } from "../views/top-bar/index.slint";
 import { Inspector } from "inspector.slint";
 import { Console } from "console.slint";
@@ -90,4 +90,6 @@ export component DebuggerUi inherits Window {
             height: min(root.console-height, root.console-height-maximum);
         }
     }
+
+    TooltipOverlay { }
 }

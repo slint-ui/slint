@@ -6,7 +6,7 @@ import { Icons } from "../../../icons/index.slint";
 import { Colors, Metrics, Typography, ViewerStyle } from "../../../style.slint";
 import { Displays, Display, DisplayId } from "../../../display.slint";
 import { Project, ProjectFileState } from "../../../project.slint";
-import { FloatingSurface, Button, Switch, EditorScrollView } from "../../../components/index.slint";
+import { EditorTooltip, FloatingSurface, Button, Switch, EditorScrollView } from "../../../components/index.slint";
 import { InspectorIconButton } from "../../../components/inspector/index.slint";
 import { DeviceField } from "device-manager.slint";
 import { DeviceAction } from "device-action.slint";
@@ -91,7 +91,7 @@ component DisplaySection inherits VerticalLayout {
             label: !root.personal ? @tr("Add project display") : @tr("Add personal display");
             enabled: root.personal || (Project.project-file-state == ProjectFileState.Available);
             clicked => { root.open-form({ personal: root.personal, index: -1 }); }
-            Tooltip { text: @markdown("\{parent.label}"); }
+            EditorTooltip { hovered: parent.hovered; text: parent.label; in-popup: true; }
         }
     }
     if root.displays.length == 0: HorizontalLayout {
@@ -135,7 +135,7 @@ component DisplaySection inherits VerticalLayout {
                     icon: Icons.pencil;
                     label: @tr("Edit {}", display.name);
                     clicked => { root.open-form({ personal: root.personal, index: index }); }
-                    Tooltip { text: @markdown("\{parent.label}"); }
+                    EditorTooltip { hovered: parent.hovered; text: parent.label; in-popup: true; }
                 }
             }
         }
@@ -198,7 +198,7 @@ component DisplayForm inherits VerticalLayout {
             label: @tr("Cancel");
             icon: Icons.x;
             clicked => { root.finished(); }
-            Tooltip { text: @markdown("\{parent.label}"); }
+            EditorTooltip { hovered: parent.hovered; text: parent.label; in-popup: true; }
         }
     }
     name := DisplayField {
@@ -232,14 +232,19 @@ component DisplayForm inherits VerticalLayout {
     }
     HorizontalLayout {
         spacing: Metrics.space-medium;
-        if root.editing: delete-button := Button {
+        if root.editing: delete-hover := TouchArea {
             height: Metrics.control-medium;
-            text: @tr("Delete");
-            enabled: Displays.can-delete-display(root.display-id);
-            accessible-description: self.enabled ? "" : @tr("Cannot delete the last personal display");
-            clicked => { if Displays.delete-display(root.display-id) { root.finished(); } }
-            if !delete-button.enabled: Tooltip {
-                text: @markdown("\{delete-button.accessible-description}");
+            horizontal-stretch: 1;
+            delete-button := Button {
+                text: @tr("Delete");
+                enabled: Displays.can-delete-display(root.display-id);
+                accessible-description: self.enabled ? "" : @tr("Cannot delete the last personal display");
+                clicked => { if Displays.delete-display(root.display-id) { root.finished(); } }
+            }
+            EditorTooltip {
+                hovered: delete-hover.has-hover;
+                text: delete-button.accessible-description;
+                in-popup: true;
             }
         }
         Button {
