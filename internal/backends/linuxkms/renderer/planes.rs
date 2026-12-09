@@ -13,6 +13,7 @@ use i_slint_core::platform::PlatformError;
 use i_slint_renderer_femtovg::{FemtoVGWGPULayerPainter, FemtoVGWGPUPlanes};
 #[cfg(skia_wgpu_31)]
 use i_slint_renderer_skia::{SkiaWGPU31LayerPainter, SkiaWGPU31Planes, SkiaWGPU31RenderTarget};
+use std::time::{Duration, Instant};
 use wgpu_31 as wgpu;
 
 // A plane needs as many buffers as the window, for the same reasons.
@@ -103,8 +104,13 @@ impl LayerPainter for FemtoVGWGPULayerPainter<'_> {
 /// and Vulkan only imports a linear buffer without padding where it can't take a modifier.
 const WIDTH_ALIGNMENT: u32 = 64;
 
+/// How long a layer keeps its buffers while no plane shows it,
+/// so that the next time doesn't allocate them again, such as for the layer's next animation.
+const KEEP_UNSHOWN: Duration = Duration::from_secs(2);
+
 /// A layer's buffers for an overlay plane.
-/// A layer keeps them while it asks for a plane, also while no plane shows it.
+/// The layer keeps them until it no longer exists, or no plane showed it for [`KEEP_UNSHOWN`].
+/// That counts from the frames rendered, so they go with the first frame after that time.
 struct LayerPlane<T> {
     layer: ItemWeak,
     /// In pixels.
@@ -129,6 +135,8 @@ struct LayerPlane<T> {
     rendered: Option<usize>,
     /// The number of the last frame that showed the layer.
     last_shown: Option<u64>,
+    /// When a frame last showed the layer, or when the layer got its plane.
+    last_shown_at: Instant,
 }
 
 /// The rendering that a buffer holds.
@@ -218,8 +226,8 @@ struct Render {
 /// The overlay planes of the window's frames.
 pub struct Planes<T> {
     layers: Vec<LayerPlane<T>>,
-    /// Layer planes that frames still in flight may show, with the frame they were retired in.
-    retired: Vec<(u64, LayerPlane<T>)>,
+    /// Layer planes that frames still in flight may show.
+    retired: Vec<LayerPlane<T>>,
     /// What the frame being rendered shows on overlay planes.
     pub overlays: Vec<OverlayFrame>,
     /// The layers that the frame being rendered painted, and into which buffer.
@@ -252,13 +260,20 @@ impl<T> Planes<T> {
     ) -> FramePlanes<'a, T> {
         self.overlays.clear();
         self.painted.clear();
-        // A frame shows a retired buffer until the frame after it, at the latest,
-        // which then flips while the next is drawn.
-        self.retired.retain(|(retired_in, _)| frame - retired_in < BUFFER_COUNT as u64);
+        self.drop_retired(frame);
         let (width, height) = display.drm_output.size();
         let window_to_screen =
             rotation.window_to_screen(i_slint_core::api::PhysicalSize::new(width, height));
-        FramePlanes { planes: self, display, device, frame, window_to_screen }
+        FramePlanes { planes: self, display, device, frame, now: Instant::now(), window_to_screen }
+    }
+
+    /// Drops the retired layer planes that no frame in flight shows, before frame number `frame`.
+    fn drop_retired(&mut self, frame: u64) {
+        // A frame shows a buffer until the frame after it, at the latest,
+        // which then flips while the next is drawn.
+        self.retired.retain(|plane| {
+            plane.last_shown.is_some_and(|shown| frame - shown < BUFFER_COUNT as u64)
+        });
     }
 
     /// Hands the buffers that the frame painted to the display.
@@ -291,6 +306,8 @@ pub struct FramePlanes<'a, T> {
     display: &'a GbmDmabufDisplay,
     device: &'a wgpu::Device,
     frame: u64,
+    /// When the frame renders.
+    now: Instant,
     window_to_screen: PhysicalTransform,
 }
 
@@ -351,12 +368,13 @@ impl<T> FramePlanes<'_, T> {
             history: Default::default(),
             rendered: None,
             last_shown: None,
+            last_shown_at: self.now,
         };
         let layers = &mut self.planes.layers;
         Ok(match existing {
             Some(index) => {
                 let old = std::mem::replace(&mut layers[index], plane);
-                self.planes.retired.push((self.frame, old));
+                self.planes.retired.push(old);
                 index
             }
             None => {
@@ -377,13 +395,8 @@ impl<T> FramePlanes<'_, T> {
         let drm_output = &display.drm_output;
         let overlay_planes: Vec<_> =
             drm_output.overlay_planes().into_iter().filter(|plane| plane.takes_argb8888).collect();
-        // Layers that no longer exist need no plane.
         let frame = self.frame;
-        let (gone, layers) = std::mem::take(&mut self.planes.layers)
-            .into_iter()
-            .partition(|plane| plane.layer.upgrade().is_none());
-        self.planes.layers = layers;
-        self.planes.retired.extend(gone.into_iter().map(|plane: LayerPlane<T>| (frame, plane)));
+        let now = self.now;
 
         let scale_factor = painter.scale_factor();
         let window_to_screen = self.window_to_screen;
@@ -397,6 +410,19 @@ impl<T> FramePlanes<'_, T> {
             .planes
             .chooser
             .choose(candidates, overlay_planes.len(), |candidate| fades || candidate.opacity >= 1.);
+        // Layers that no longer exist need no plane,
+        // and those that no frame showed for a while give up their buffers.
+        let chosen_layers: Vec<_> =
+            chosen.iter().map(|index| candidates[*index].layer.downgrade()).collect();
+        let (gone, layers) =
+            std::mem::take(&mut self.planes.layers).into_iter().partition(|plane| {
+                plane.layer.upgrade().is_none()
+                    || (now - plane.last_shown_at > KEEP_UNSHOWN
+                        && !chosen_layers.contains(&plane.layer))
+            });
+        self.planes.layers = layers;
+        self.planes.retired.extend(gone);
+        self.planes.drop_retired(frame);
         let mut allocated = Vec::with_capacity(chosen.len());
         for candidate in chosen {
             let placement = placement(&candidates[candidate]);
@@ -446,6 +472,7 @@ impl<T> FramePlanes<'_, T> {
             let plane = &mut self.planes.layers[shown.layer_plane];
             plane.shown_in[shown.buffer] = Some(frame);
             plane.last_shown = Some(frame);
+            plane.last_shown_at = self.now;
             let Some(render) = &shown.render else { continue };
             let texture = plane.buffers.textures().nth(shown.buffer).unwrap();
             plane.barriers.acquire(shown.buffer, texture, false)?;
