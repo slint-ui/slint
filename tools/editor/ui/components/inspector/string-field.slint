@@ -9,6 +9,7 @@ import { Style, Metrics, Typography, Colors } from "../../style.slint";
 import { FloatingSurface } from "../floating-surface.slint";
 import { EditorInput } from "../editor-input.slint";
 import { EditorTooltip } from "../editor-tooltip.slint";
+import { InspectorExpressionField } from "expression-field.slint";
 import { InspectorIconButton } from "icon-button.slint";
 
 export component InspectorStringField inherits Rectangle {
@@ -23,6 +24,7 @@ export component InspectorStringField inherits Rectangle {
     history-key(event) => { return reject; }
     private property <bool> plain-text: root.source-value.code == ""
         || (root.source-value.kind == PropertyValueKind.string && root.source-value.accessor-path == "");
+    private property <bool> is-expression: !root.plain-text && Properties.is-expression(root.property-name);
     private property <PropertyValue> editor-value: Properties.editor-property-value-data(root.property-name);
     private property <string> value: root.plain-text
         ? (root.editor-value.code == "" ? root.default-value : root.editor-value.value-string)
@@ -35,7 +37,7 @@ export component InspectorStringField inherits Rectangle {
     horizontal-stretch: 1;
     min-width: 0px;
     preferred-width: 0px;
-    height: Style.code-field.height * (root.expandable ? 2 : 1);
+    height: Style.code-field.height * (root.expandable && !root.is-expression ? 2 : 1);
 
     changed commit-key => { expanded.close(); root.cancel-preview(); }
     changed expanded-open => { if !root.expanded-open { root.cancel-preview(); } }
@@ -79,7 +81,15 @@ export component InspectorStringField inherits Rectangle {
         }
     }
 
+    if root.is-expression: InspectorExpressionField {
+        style: Style.code-field;
+        width: root.width;
+        accessible-name: root.accessible-name;
+        property-name: root.property-name;
+    }
+
     row := HorizontalLayout {
+        visible: !root.is-expression;
         x: 0px; y: 0px;
         width: 100%; height: 100%;
         spacing: Metrics.space-small;

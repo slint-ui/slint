@@ -1,0 +1,86 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Icons } from "../../icons/index.slint";
+import { Properties } from "../../properties.slint";
+import { Style, Metrics, Colors, Typography, FieldStyle } from "../../style.slint";
+import { InputSurface } from "../input-surface.slint";
+
+export component InspectorExpressionField inherits Rectangle {
+    in property <FieldStyle> style: Style.inspector-field;
+    in property <string> accessible-name;
+    in property <string> property-name;
+    in property <string> prefix;
+    in property <bool> compact;
+    in property <length> swatch-slot;
+    private property <string> tooltip: @tr("Open in code editor");
+
+    horizontal-stretch: 1;
+    min-width: 0px;
+    height: root.style.height;
+    accessible-role: button;
+    accessible-label: root.accessible-name;
+    accessible-description: root.tooltip;
+    accessible-action-default => {
+        Properties.open-in-code-editor(root.property-name);
+    }
+
+    surface := InputSurface {
+        style: root.style;
+        hovered: touch.has-hover;
+        width: parent.width;
+        height: parent.height;
+
+        HorizontalLayout {
+            padding-left: root.style.padding-inline;
+            padding-right: root.style.padding-end;
+            spacing: root.style.gap;
+            cross-axis-alignment: center;
+
+            if root.swatch-slot > 0: Rectangle {
+                width: root.swatch-slot;
+            }
+
+            if root.prefix != "": Text {
+                text: root.prefix;
+                color: surface.paint.foreground;
+                font-size: Typography.caption.size;
+                vertical-alignment: center;
+            }
+
+            Image {
+                width: Metrics.icon-small;
+                height: self.width;
+                source: Icons.primer-file-code;
+                colorize: Colors.accent;
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: @tr("Expression");
+                color: surface.paint.foreground;
+                font-size: root.style.text.size;
+                font-weight: root.style.text.weight;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if !root.compact: Image {
+                width: Metrics.icon-small;
+                height: self.width;
+                source: Icons.arrow-up;
+                transform-rotation: 45deg;
+                colorize: touch.has-hover ? Colors.accent : Colors.muted;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Properties.open-in-code-editor(root.property-name);
+        }
+    }
+
+    Tooltip { text: @markdown("\{root.tooltip}"); }
+}
