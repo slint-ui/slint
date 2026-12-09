@@ -68,9 +68,6 @@ pub fn init_collection(mut collection: fontique::Collection, shared: bool) -> Co
         }
     }
 
-    #[cfg(target_os = "android")]
-    add_android_cjk_script_fallbacks(&mut collection);
-
     let mut registered_paths: HashSet<std::path::PathBuf> = HashSet::new();
     let mut register_path =
         |path: std::path::PathBuf,
@@ -148,32 +145,6 @@ pub fn init_collection(mut collection: fontique::Collection, shared: bool) -> Co
     }
 
     Collection { inner: collection, source_cache, default_fonts: Arc::new(default_fonts) }
-}
-
-// Android's fonts.xml tags the Korean and Japanese fonts `lang="ko"` and `lang="ja"`, without a script.
-// Fontique registers them only as locale fallbacks, and it keeps the `ko`/`ja` locale only for `Hani`.
-// Without this, Hangul and kana fall back to Roboto and render as tofu.
-#[cfg(target_os = "android")]
-fn add_android_cjk_script_fallbacks(collection: &mut fontique::Collection) {
-    for (locale, scripts) in [("ko", &[*b"Hang"][..]), ("ja", &[*b"Hira", *b"Kana"][..])] {
-        let Ok(language) = fontique::Language::parse(locale) else { continue };
-        let locale_families: Vec<_> = collection
-            .fallback_families(fontique::FallbackKey::new(
-                fontique::Script::from_bytes(*b"Hani"),
-                Some(&language),
-            ))
-            .collect();
-        for script in scripts {
-            let key = fontique::FallbackKey::new(fontique::Script::from_bytes(*script), None);
-            let mut families = locale_families.clone();
-            for family in collection.fallback_families(key) {
-                if !families.contains(&family) {
-                    families.push(family);
-                }
-            }
-            collection.set_fallbacks(key, families.into_iter());
-        }
-    }
 }
 
 #[derive(Clone)]
