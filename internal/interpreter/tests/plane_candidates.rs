@@ -153,6 +153,30 @@ fn content_that_draws_nothing_does_not_cover() {
 }
 
 #[test]
+fn content_at_a_nan_position_is_no_candidate_and_does_not_cover() {
+    let instance = compile(
+        r#"
+        export component TestCase inherits Window {
+            in property <float> zero: 0;
+            Rectangle { x: 0; y: 0; width: 100px; height: 100px; animates-position: true; background: red; }
+            Rectangle {
+                x: 1px * zero / zero;
+                y: 0;
+                width: 100px;
+                height: 100px;
+                animates-position: true;
+                background: blue;
+            }
+            Rectangle { x: 1px * zero / zero; y: 0; width: 100px; height: 100px; background: blue; }
+        }
+        "#,
+    );
+    let candidates = candidates(&instance);
+    assert_eq!(summary(&candidates), [((0., 0., 100., 100.), vec![])]);
+    assert_eq!(covered(&candidates), [false]);
+}
+
+#[test]
 fn layers_under_transforms_opacity_or_blurs_are_not_candidates() {
     let instance = compile(
         r#"

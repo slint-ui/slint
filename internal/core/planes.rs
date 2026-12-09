@@ -331,7 +331,7 @@ fn visit(
     if paints_itself(item) {
         let bounding_rect = item_rc.bounding_rect(&geometry, window_adapter);
         let rect = scope.transform.outer_transformed_rect(&bounding_rect.cast()).cast();
-        if let Some(rect) = rect.intersection(&scope.clip) {
+        if let Some(rect) = visible_part(rect, &scope.clip) {
             scan.paint(scope.parent, rect, ItemRef::downcast_pin::<BackdropBlur>(item).is_some());
         }
     }
@@ -349,7 +349,7 @@ fn visit(
             crate::item_rendering::item_children_bounding_rect(item_rc, window_adapter);
         let rect: LogicalRect =
             children_transform.outer_transformed_rect(&children_rect.cast()).cast();
-        let Some(visible) = rect.intersection(&scope.clip) else { return };
+        let Some(visible) = visible_part(rect, &scope.clip) else { return };
         let uncut = scope.inner_clip.is_none_or(|clip| clip.contains_rect(&visible));
         let qualifies = is_hinted(layer)
             && scope.translation_only
@@ -426,6 +426,13 @@ fn visit(
     if let Some(parent) = parent.filter(|parent| scan.hinted[*parent].layer == *item_rc) {
         scan.hinted[parent].end = scan.painted.len();
     }
+}
+
+/// The part of `rect` inside `clip`, if any.
+/// Before layout, a position can be NaN.
+/// `Rect::intersection` takes all of `clip` then, so such a rectangle has no visible part here.
+fn visible_part(rect: LogicalRect, clip: &LogicalRect) -> Option<LogicalRect> {
+    rect.is_finite().then(|| rect.intersection(clip)).flatten()
 }
 
 /// Whether the item draws anything itself, as opposed to only affecting how its children draw.
