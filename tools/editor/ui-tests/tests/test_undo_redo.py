@@ -167,15 +167,8 @@ def test_rectangle_undo_redo(
     for name, value in changes.items():
         if name == "radius":
             expected = expected.replace(
-                b"        transform-rotation: 0deg;",
-                f"        border-bottom-left-radius: {value}px;\n"
-                f"        border-bottom-right-radius: {value}px;\n"
-                "        transform-rotation: 0deg;".encode(),
-            ).replace(
                 b"        border-radius: 12px;",
-                "        border-radius: 12px;\n"
-                f"        border-top-left-radius: {value}px;\n"
-                f"        border-top-right-radius: {value}px;".encode(),
+                f"        border-radius: {value}px;".encode(),
             )
             continue
         prop, unit = {

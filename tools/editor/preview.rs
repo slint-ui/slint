@@ -4707,10 +4707,61 @@ export component Main {
     }
 
     #[test]
+    fn inspector_corner_radius_commit_writes_a_shared_radius_once() {
+        let editor = availability_test_editor();
+        let source = ROTATED_SOURCE.replace(
+            "height: 60px;",
+            "height: 60px;\n            border-top-left-radius: 12px;\n            border-top-right-radius: 12px;\n            border-bottom-left-radius: 12px;\n            border-bottom-right-radius: 12px;",
+        );
+        inspector_test_target(&editor, &source);
+        let messages = inspector_test_messages();
+        for name in [
+            "border-top-left-radius",
+            "border-top-right-radius",
+            "border-bottom-left-radius",
+            "border-bottom-right-radius",
+        ] {
+            assert!(
+                inspector::preview_property(name.into(), inspector_number(20., "px")),
+                "{name}"
+            );
+        }
+        assert!(inspector::commit_properties());
+        let edit = inspector_test_workspace_edit(&messages.as_ref().borrow());
+        let contents = &apply_inspector_test_edit(&edit)[0].contents;
+        let inner =
+            &contents[contents.find("inner :=").unwrap()..contents.find("corner :=").unwrap()];
+        assert!(inner.contains("border-radius: 20px;"), "{inner}");
+        assert!(!inner.contains("-radius: 12px"), "{inner}");
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
     fn corner_radius_persist_writes_a_shared_radius_once() {
         use ui::CanvasCorner::*;
         let editor = availability_test_editor();
-        let cases: [(&str, &[(ui::CanvasCorner, f32)], &[&str], &[&str]); 3] = [
+        let cases: [(&str, &[(ui::CanvasCorner, f32)], &[&str], &[&str]); 5] = [
+            (
+                "border-radius: 4px + 4px;",
+                &[(TopLeft, 20.)],
+                &["border-radius: 4px + 4px;", "border-top-left-radius: 20px;"],
+                &[
+                    "border-top-right-radius",
+                    "border-bottom-left-radius",
+                    "border-bottom-right-radius",
+                ],
+            ),
+            (
+                "border-top-left-radius: 12px; border-top-right-radius: 12px; border-bottom-left-radius: 12px; border-bottom-right-radius: 12px;",
+                &[(TopLeft, 48.), (TopRight, 48.), (BottomLeft, 48.), (BottomRight, 48.)],
+                &["border-radius: 48px;"],
+                &[
+                    "border-top-left-radius",
+                    "border-top-right-radius",
+                    "border-bottom-left-radius",
+                    "border-bottom-right-radius",
+                ],
+            ),
             (
                 "border-top-left-radius: 8px; border-top-right-radius: 8px; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;",
                 &[(TopLeft, 20.)],
