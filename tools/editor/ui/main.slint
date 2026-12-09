@@ -1,12 +1,12 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { Springboard } from "@springboard";
+import { AppState, EditorWindow } from "app-state.slint";
 import { EditorCursors } from "cursors/index.slint";
 import { Properties } from "properties.slint";
-
 import { Style, Metrics, Typography, Colors } from "style.slint";
 import "./assets/Inter-VariableFont.ttf";
-
 import { Api, CoordinateSpace, EditorSurfaceMode, ElementKind, Hover, InlineTextEdit, InlineTextEditStart } from "api.slint";
 import { Project } from "project.slint";
 export { Displays, Display, DisplayId } from "display.slint";
@@ -14,38 +14,33 @@ import { Snapping } from "snapping.slint";
 import { Diagnostics } from "diagnostics.slint";
 export { Diagnostics, Diagnostic, DiagnosticLevel, FileDiagnosticSummary, PreviewAvailability } from "diagnostics.slint";
 import { Preview } from "preview.slint";
-import { Springboard } from "@springboard";
-import { FloatingSurface } from "components/floating-surface.slint";
 import { StartupWizard } from "startup-wizard.slint";
-import { AppState, EditorWindow, SidebarToggleButton, VerticalResizeDivider } from "components/index.slint";
-import { CanvasPanArea } from "components/canvas-pan-area.slint";
-import { CanvasView, ZoomLevel } from "components/canvas-view.slint";
-import { DragPreview } from "components/drag-preview.slint";
-import { EditorCanvas } from "components/editor-canvas.slint";
-import { ElementVisuals } from "components/element-presentation.slint";
-import { GradientOverlay } from "components/gradient-overlay.slint";
-import { ShadowOverlay } from "components/shadow-overlay.slint";
-import { ImageAssetEditor } from "views/image-editor/image-asset-editor.slint";
-import { InspectorPane } from "components/inspector-pane.slint";
-import { FillSession, FillSessionRequest, FillSessionTarget, InspectorFillPicker, ShadowSession, ShadowGesture, ShadowValues, InspectorShadowPicker } from "components/inspector/index.slint";
-import { LeftPane } from "components/left-pane.slint";
-import { NewFileErrorPopup } from "components/new-file-error-popup.slint";
-import { EditorTopBar } from "components/top-bar.slint";
-import { ShellTitleBar } from "components/title-bar.slint";
+import { CanvasView, ZoomLevel } from "canvas-view.slint";
+import { ElementVisuals } from "element-visuals.slint";
 import {
     DebuggerUi,
     DebuggerApi,
+    DebuggerConsoleApi,
+    DebuggerConsoleRow,
     DebuggerElementRow,
     DebuggerProperty,
     DebuggerPropertiesStatus,
     DebuggerTreeStatus,
 } from "debugger/debugger-window.slint";
-import { UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "components/update-status.slint";
+import { FloatingSurface, SidebarToggleButton, VerticalResizeDivider, ShellTitleBar } from "components/index.slint";
+import { ShadowSession, ShadowGesture, ShadowValues, InspectorShadowPicker, ShadowOverlay } from "views/shadow-picker/index.slint";
+import { FillSession, FillSessionRequest, FillSessionTarget, InspectorFillPicker, GradientOverlay } from "views/color-picker/index.slint";
+import { CanvasPanArea, EditorCanvas } from "views/canvas/index.slint";
+import { DragPreview, NewFileErrorPopup, UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "views/shell/index.slint";
+import { ImageAssetEditor } from "views/image-editor/index.slint";
+import { InspectorPane } from "views/inspector/index.slint";
+import { LeftPane } from "views/left-pane/index.slint";
+import { EditorTopBar } from "views/top-bar/index.slint";
 
 export {
     Api, Properties, CanvasView, EditorCursors, EditorWindow, Style, ElementVisuals, FillSession, FillSessionRequest,
     FillSessionTarget, ShadowSession, ShadowGesture, ShadowValues, Hover, InlineTextEdit, InlineTextEditStart, Preview, Project, Snapping, Springboard,
-    Metrics, DebuggerUi, DebuggerApi, DebuggerElementRow, DebuggerProperty, DebuggerPropertiesStatus, DebuggerTreeStatus
+    Metrics, DebuggerUi, DebuggerApi, DebuggerConsoleApi, DebuggerConsoleRow, DebuggerElementRow, DebuggerProperty, DebuggerPropertiesStatus, DebuggerTreeStatus
 }
 
 export component EditorUi inherits Window {
@@ -130,7 +125,6 @@ export component EditorUi inherits Window {
     private property <bool> has-editable-selection: Diagnostics.preview-editable && Api.selection.highlight-index >= 0;
     private property <string> canvas-document: Api.current-element.source-uri;
     changed canvas-document => { CanvasView.manipulating = false; }
-
 
     function create-new-slint-file() {
         root.new-file-error = Project.create-new-slint-file();
