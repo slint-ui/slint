@@ -286,7 +286,6 @@ impl<'a> calloop::EventSource for LibInputHandler<'a> {
                             mouse_pos.y = (mouse_pos.y + motion_event.dy() as f32)
                                 .clamp(0., screen_size.height);
                             self.mouse_pos = Some(mouse_pos);
-                            adapter.pointer_moved(mouse_pos);
                             let event = WindowEvent::PointerMoved { position: mouse_pos };
                             window.dispatch_event_with_result(event).map_err(Self::Error::other)?;
                         }
@@ -299,7 +298,6 @@ impl<'a> calloop::EventSource for LibInputHandler<'a> {
                                     as _,
                             };
                             self.mouse_pos = Some(mouse_pos);
-                            adapter.pointer_moved(mouse_pos);
                             let event = WindowEvent::PointerMoved { position: mouse_pos };
                             window.dispatch_event_with_result(event).map_err(Self::Error::other)?;
                         }
