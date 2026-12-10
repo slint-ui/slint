@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 use crate::{editor_preview, util};
+use i_slint_compiler::expression_types::WrittenUnit;
 use i_slint_compiler::parser::{SyntaxKind, SyntaxToken, syntax_nodes};
 use lsp_types::{Color, ColorInformation, ColorPresentation};
 
@@ -30,21 +31,14 @@ pub fn color_presentations(
         } else {
             format!("rgb({red}, {green}, {blue})")
         }
-    } else if requested_color.alpha < 1. {
-        format!(
-            "#{:0>2x}{:0>2x}{:0>2x}{:0>2x}",
-            (requested_color.red * 255.) as u8,
-            (requested_color.green * 255.) as u8,
-            (requested_color.blue * 255.) as u8,
-            (requested_color.alpha * 255.) as u8
-        )
     } else {
-        format!(
-            "#{:0>2x}{:0>2x}{:0>2x}",
-            (requested_color.red * 255.) as u8,
-            (requested_color.green * 255.) as u8,
-            (requested_color.blue * 255.) as u8,
-        )
+        let Color { red, green, blue, alpha } = requested_color;
+        let [r, g, b, a] = [red, green, blue, alpha].map(|value| (value * 255.) as u8);
+        if alpha < 1. {
+            format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+        } else {
+            format!("#{r:02x}{g:02x}{b:02x}")
+        }
     };
 
     vec![ColorPresentation { label: color_literal, ..Default::default() }]
@@ -61,102 +55,67 @@ fn rgb_function_call(token: &SyntaxToken) -> Option<syntax_nodes::FunctionCallEx
     .then_some(call)
 }
 
-/// A constant `rgb` / `rgba` call, using the same channel rules as the compiler.
+/// The ARGB bytes of a constant `rgb` / `rgba` call, using the same channel rules as the compiler.
 ///
 /// `rgb()` and `rgba()` are macros, so they never become `ColorLiteral` tokens.
 /// Non-constant arguments are skipped: there is no single swatch to report.
-fn literal_rgb_color(call: &syntax_nodes::FunctionCallExpression) -> Option<(u8, u8, u8, u8)> {
+fn literal_rgb_color(call: &syntax_nodes::FunctionCallExpression) -> Option<[u8; 4]> {
     let mut args = call.Expression().skip(1);
-    let red = rgb_channel(&args.next()?)?;
-    let green = rgb_channel(&args.next()?)?;
-    let blue = rgb_channel(&args.next()?)?;
+    let red = number(&args.next()?, 255.)? as u8;
+    let green = number(&args.next()?, 255.)? as u8;
+    let blue = number(&args.next()?, 255.)? as u8;
     let alpha = match args.next() {
-        Some(expr) => rgb_alpha(&expr)?,
+        Some(expr) => (255. * number(&expr, 1.)?) as u8,
         None => 255,
     };
     if args.next().is_some() {
         return None;
     }
-    Some((red, green, blue, alpha))
+    Some([alpha, red, green, blue])
 }
 
-/// One number literal, and whether it was written as a percent.
-fn plain_number(expr: &syntax_nodes::Expression) -> Option<(f64, bool)> {
-    let mut literal = None;
-    for child in expr.children_with_tokens() {
-        match child.kind() {
-            SyntaxKind::Whitespace | SyntaxKind::Comment => {}
-            SyntaxKind::NumberLiteral if literal.is_none() => {
-                literal = child.into_token().map(|token| token.text().to_string());
-            }
-            _ => return None,
-        }
-    }
-    let (value, unit) = i_slint_compiler::literals::parse_number_literal(literal?.into()).ok()?;
-    match unit {
-        i_slint_compiler::expression_types::WrittenUnit::None => Some((value, false)),
-        i_slint_compiler::expression_types::WrittenUnit::Percent => Some((value, true)),
-        _ => None,
-    }
-}
-
-fn rgb_channel(expr: &syntax_nodes::Expression) -> Option<u8> {
-    let (value, percent) = plain_number(expr)?;
-    let scaled = if percent { value * 0.01 * 255. } else { value };
-    if !scaled.is_finite() {
+/// The value of a lone, finite number literal, with a percent scaled to `percent_scale`.
+fn number(expr: &syntax_nodes::Expression, percent_scale: f64) -> Option<f64> {
+    let mut children = expr
+        .children_with_tokens()
+        .filter(|child| !matches!(child.kind(), SyntaxKind::Whitespace | SyntaxKind::Comment));
+    let literal =
+        children.next()?.into_token().filter(|t| t.kind() == SyntaxKind::NumberLiteral)?;
+    if children.next().is_some() {
         return None;
     }
-    Some((scaled as i32).clamp(0, 255) as u8)
-}
-
-fn rgb_alpha(expr: &syntax_nodes::Expression) -> Option<u8> {
-    let (value, percent) = plain_number(expr)?;
-    let alpha = if percent { value * 0.01 } else { value };
-    if !alpha.is_finite() {
-        return None;
-    }
-    // `as u8` saturates, matching `(255. * a) as u8` in the rgb builtin.
-    Some((255. * alpha) as u8)
-}
-
-fn push_color(result: &mut Vec<ColorInformation>, range: lsp_types::Range, col: u32) {
-    let shift = |s: u32| -> f32 { ((col >> s) & 0xff) as f32 / 255. };
-    result.push(ColorInformation {
-        range,
-        color: Color { alpha: shift(24), red: shift(16), green: shift(8), blue: shift(0) },
-    });
+    let (value, unit) =
+        i_slint_compiler::literals::parse_number_literal(literal.text().into()).ok()?;
+    let value = match unit {
+        WrittenUnit::None => value,
+        WrittenUnit::Percent => value * 0.01 * percent_scale,
+        _ => return None,
+    };
+    value.is_finite().then_some(value)
 }
 
 pub fn get_document_color(
     document_cache: &mut editor_preview::DocumentCache,
     text_document: &lsp_types::TextDocumentIdentifier,
 ) -> Option<Vec<ColorInformation>> {
-    let mut result = Vec::new();
+    let format = document_cache.format;
     let doc = document_cache.get_document(&text_document.uri)?;
-    let root_node = doc.node.as_ref()?;
-    let mut token = root_node.first_token()?;
-    loop {
-        if token.kind() == SyntaxKind::ColorLiteral {
-            (|| -> Option<()> {
-                let range = util::token_to_lsp_range(&token, document_cache.format);
-                let col = i_slint_common::color_parsing::parse_color_literal(token.text())?;
-                push_color(&mut result, range, col);
-                Some(())
-            })();
-        } else if let Some(call) = rgb_function_call(&token)
-            && let Some((red, green, blue, alpha)) = literal_rgb_color(&call)
-        {
-            let col = ((alpha as u32) << 24)
-                | ((red as u32) << 16)
-                | ((green as u32) << 8)
-                | (blue as u32);
-            push_color(&mut result, util::node_to_lsp_range(&call, document_cache.format), col);
-        }
-        token = match token.next_token() {
-            Some(token) => token,
-            None => break Some(result),
-        }
-    }
+    let first_token = doc.node.as_ref()?.first_token()?;
+    let colors = std::iter::successors(Some(first_token), |token| token.next_token())
+        .filter_map(|token| {
+            let (range, argb) = if token.kind() == SyntaxKind::ColorLiteral {
+                let argb =
+                    i_slint_common::color_parsing::parse_color_literal(token.text())?.to_be_bytes();
+                (util::token_to_lsp_range(&token, format), argb)
+            } else {
+                let call = rgb_function_call(&token)?;
+                (util::node_to_lsp_range(&call, format), literal_rgb_color(&call)?)
+            };
+            let [alpha, red, green, blue] = argb.map(|c| c as f32 / 255.);
+            Some(ColorInformation { range, color: Color { red, green, blue, alpha } })
+        })
+        .collect();
+    Some(colors)
 }
 
 #[cfg(test)]
