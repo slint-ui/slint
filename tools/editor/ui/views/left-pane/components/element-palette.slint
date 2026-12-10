@@ -169,7 +169,8 @@ component ElementPaletteRows inherits VerticalLayout {
                 if !Api.element-library-has-matches(root.section == ElementLibrarySection.project ? Api.project-element-library : Api.element-library, root.query, root.section): MutedLabel {
                     width: parent.width;
                     height: parent.height;
-                    text: root.query == "" && root.section == ElementLibrarySection.project ? @tr("No project components") : @tr("No Results");
+                    text: root.section == ElementLibrarySection.project && Api.catalog-loading ? @tr("Loading components…")
+                        : root.query == "" && root.section == ElementLibrarySection.project ? @tr("No project components") : @tr("No Results");
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -193,7 +194,6 @@ export component ElementPalette inherits Rectangle {
             accessible-name: @tr("Search elements");
         }
 
-        if Api.catalog-loading && !root.image-mode: MutedLabel { text: @tr("Loading components…"); }
         if root.image-mode: ElementsUnavailableNotice { }
 
         ElementPaletteRows {
