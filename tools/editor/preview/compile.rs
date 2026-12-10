@@ -142,7 +142,9 @@ fn preview_output(
     raw_type_loader: Option<i_slint_compiler::typeloader::TypeLoader>,
     named_component: bool,
 ) -> (Vec<diagnostics::Diagnostic>, Option<Compiled>, bool) {
-    let compiled = result.components().next().zip(raw_type_loader).map(|(definition, raw)| {
+    let compiled = result.components().next().zip(raw_type_loader).map(|(definition, mut raw)| {
+        // Trial edits in the published model must not evict real project sources.
+        raw.compiler_config.parsed_sources = None;
         let resources = result
             .watch_paths(i_slint_core::InternalToken)
             .iter()
