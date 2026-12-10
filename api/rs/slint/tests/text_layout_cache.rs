@@ -80,6 +80,44 @@ fn cache_hit_avoids_reshaping() {
 }
 
 #[test]
+fn font_registration_reshapes_cached_text() {
+    let _window = setup();
+
+    slint::slint! {
+        #[edition = "1.20"]
+        export component TestComponent inherits Window {
+            in property <string> fresh-text;
+            out property <length> cached-width: cached.preferred-width;
+            out property <length> fresh-width: fresh.preferred-width;
+            cached := Text {
+                font-family: "Inter";
+                font-size: 40px;
+                text: "Hello World";
+            }
+            fresh := Text {
+                font-family: "Inter";
+                font-size: 40px;
+                text: fresh-text;
+            }
+        }
+    }
+
+    let ui = TestComponent::new().unwrap();
+    ui.show().unwrap();
+    let fallback_width = ui.get_cached_width();
+
+    static FONT: &[u8] =
+        include_bytes!("../../../../internal/common/sharedfontique/Inter-VariableFont.ttf");
+    let ctx = i_slint_core::window::WindowInner::from_pub(ui.window()).context();
+    ctx.font_context().borrow_mut().register_static_font(FONT);
+    ctx.mark_fonts_dirty();
+
+    ui.set_fresh_text("Hello World".into());
+    assert_ne!(ui.get_fresh_width(), fallback_width, "the registered font should be used");
+    assert_eq!(ui.get_cached_width(), ui.get_fresh_width());
+}
+
+#[test]
 fn text_change_invalidates_cache() {
     let window = setup();
 
