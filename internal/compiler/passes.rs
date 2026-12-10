@@ -73,12 +73,11 @@ use smol_str::SmolStr;
 
 pub use binding_analysis::GlobalAnalysis;
 
-pub async fn run_passes(
+pub(crate) async fn analyze_root(
     doc: &mut crate::object_tree::Document,
     type_loader: &mut crate::typeloader::TypeLoader,
-    keep_raw: bool,
     diag: &mut crate::diagnostics::BuildDiagnostics,
-) -> Option<crate::typeloader::TypeLoader> {
+) -> (std::rc::Rc<crate::object_tree::Component>, std::rc::Rc<crate::object_tree::Component>) {
     let style_metrics = {
         // Ignore import errors
         let mut build_diags_to_ignore = crate::diagnostics::BuildDiagnostics::default();
@@ -101,12 +100,23 @@ pub async fn run_passes(
             .unwrap_or_else(|| panic!("can't load palette"))
     };
 
+    run_import_passes(doc, type_loader, diag);
+    check_public_api::check_public_api(doc, &type_loader.compiler_config, diag);
+
+    (style_metrics, palette)
+}
+
+pub async fn run_passes(
+    doc: &mut crate::object_tree::Document,
+    type_loader: &mut crate::typeloader::TypeLoader,
+    keep_raw: bool,
+    diag: &mut crate::diagnostics::BuildDiagnostics,
+) -> Option<crate::typeloader::TypeLoader> {
+    let (style_metrics, palette) = analyze_root(doc, type_loader, diag).await;
+
     let global_type_registry = type_loader.global_type_registry.clone();
     // The shared symbol-name counters, handed to the passes that generate names.
     let symbol_counters = type_loader.symbol_counters.clone();
-
-    run_import_passes(doc, type_loader, diag);
-    check_public_api::check_public_api(doc, &type_loader.compiler_config, diag);
 
     let raw_type_loader =
         keep_raw.then(|| crate::typeloader::snapshot_with_extra_doc(type_loader, doc).unwrap());

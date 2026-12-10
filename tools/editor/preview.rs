@@ -11,10 +11,10 @@
 //! the case of `native` runs in a separate thread at this time.
 
 use crate::preview::element_selection::ElementSelection;
+use i_slint_compiler::diagnostics;
 use i_slint_compiler::object_tree::{ElementLocation, ElementProperty};
 use i_slint_compiler::parser::{TextSize, syntax_nodes};
 use i_slint_compiler::source_path::SourcePath;
-use i_slint_compiler::{EmbedResourcesKind, diagnostics};
 use i_slint_core::DataTransfer;
 use i_slint_core::component_factory::FactoryContext;
 use i_slint_core::lengths::{
@@ -39,7 +39,11 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
+mod compile;
+#[cfg(test)]
+use compile::parse_source;
 mod debug_hooks;
 use debug_hooks::{DebugHookOverride, DebugHookOverrides};
 mod displays;
@@ -256,7 +260,7 @@ enum PreviewFutureState {
 struct SourceCodeCacheEntry {
     // None when read from disk!
     version: SourceFileVersion,
-    code: Rc<str>,
+    code: Arc<str>,
 }
 type SourceCodeCache = HashMap<Url, SourceCodeCacheEntry>;
 
@@ -285,6 +289,7 @@ pub struct PreviewState {
     text_edit_session: Option<inline_text_edit::Session>,
 
     source_code: SourceCodeCache,
+    input_revision: u64,
     resources: HashSet<Url>,
     dependencies: HashSet<Url>,
     pub config: PreviewConfig,
@@ -465,6 +470,7 @@ thread_local! {pub static PREVIEW_STATE: std::cell::RefCell<PreviewState> = Defa
 
 fn invalidate_contents(url: &lsp_types::Url) {
     let needs_reload = PREVIEW_STATE.with_borrow_mut(|preview_state| {
+        preview_state.input_revision += 1;
         if let Some(cache_entry) = preview_state.source_code.get_mut(url) {
             // A source file was invalidated that is not currently open in the LSP.
             //
@@ -491,6 +497,7 @@ fn invalidate_contents(url: &lsp_types::Url) {
 fn delete_document(url: &lsp_types::Url) {
     ui::file_tree::refresh_parent(url);
     let (current, url_is_used) = PREVIEW_STATE.with_borrow_mut(|preview_state| {
+        preview_state.input_revision += 1;
         preview_state.source_code.remove(url);
         (
             preview_state.current_previewed_component.clone(),
@@ -755,6 +762,7 @@ fn set_contents(url: &VersionedUrl, content: String) {
             SourceCodeCacheEntry { version: *url.version(), code: content.into() },
         );
         let version_changed = old.as_ref().is_none_or(|old| old.version != *url.version());
+        if changed || version_changed { preview_state.input_revision += 1; }
         let selected_url =
             preview_state.selected.as_ref().and_then(|selected| selected.location.path.to_url());
         let selected_document = selected_url.as_ref() == Some(url.url());
@@ -2064,7 +2072,7 @@ fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit:
     let proposed = PREVIEW_STATE.with_borrow(|state| {
         let url = state.current_component()?.url;
         let edited = result.iter().find(|edited| edited.url == url)?;
-        Some((url, Rc::<str>::from(edited.contents.as_str())))
+        Some((url, Arc::<str>::from(edited.contents.as_str())))
     });
     let documents: Vec<_> = result.iter().map(|edited| edited.url.clone()).collect();
 
@@ -2232,6 +2240,15 @@ fn config_changed(config: PreviewConfig) {
     }
 }
 
+fn cached_source<'a>(
+    sources: &'a SourceCodeCache,
+    url: &Url,
+) -> std::io::Result<&'a SourceCodeCacheEntry> {
+    sources
+        .get(url)
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "File not found"))
+}
+
 /// If the file is in the cache, returns it.
 ///
 /// If the file is not known, return a NotFound error:
@@ -2242,11 +2259,7 @@ fn config_changed(config: PreviewConfig) {
 fn get_url_from_cache(url: &Url) -> std::io::Result<SourceCodeCacheEntry> {
     PREVIEW_STATE.with_borrow_mut(|state| {
         state.dependencies.insert(url.clone());
-        state
-            .source_code
-            .get(url)
-            .cloned()
-            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "File not found"))
+        cached_source(&state.source_code, url).cloned()
     })
 }
 
@@ -2484,104 +2497,6 @@ struct Compiled {
     resources: HashSet<Url>,
 }
 
-async fn parse_source(
-    config: PreviewConfig,
-    path: SourcePath,
-    version: SourceFileVersion,
-    source_code: Option<String>,
-    style: String,
-    component: Option<String>,
-    file_loader_fallback: impl Fn(
-        SourcePath,
-    ) -> core::pin::Pin<
-        Box<
-            dyn core::future::Future<Output = Option<std::io::Result<(SourceFileVersion, String)>>>,
-        >,
-    > + 'static,
-) -> (
-    Vec<diagnostics::Diagnostic>,
-    Option<Compiled>,
-    Option<i_slint_editor_preview::document_cache::OpenImportCallback>,
-    Rc<RefCell<i_slint_editor_preview::document_cache::SourceFileVersionMap>>,
-    bool,
-) {
-    let mut builder = slint_interpreter::Compiler::default();
-    let named_component = component.is_some();
-
-    let cc = builder.compiler_configuration(i_slint_core::InternalToken);
-    i_slint_editor_preview::document_cache::configure_preview(cc, component);
-    cc.resource_url_mapper = resource_url_mapper();
-    cc.embed_resources = EmbedResourcesKind::ListAllResources;
-    cc.debug_hooks = true;
-
-    let (open_file_fallback, source_file_versions) =
-        i_slint_editor_preview::document_cache::document_cache_parts_setup(
-            cc,
-            Some(Rc::new(file_loader_fallback)),
-            i_slint_editor_preview::document_cache::SourceFileVersionMap::from([(
-                path.clone(),
-                version,
-            )]),
-        );
-
-    tracing::debug!(%path, "Preview: compiling source");
-    let mut overrides = config.overrides;
-    if !style.is_empty() {
-        overrides.style = Some(style);
-    }
-    builder.set_overrides(overrides, i_slint_core::InternalToken);
-    builder.set_project_root(
-        PREVIEW_STATE.with_borrow(|preview_state| {
-            preview_state.current_project_root.as_ref().map(SourcePath::from_url)
-        }),
-        i_slint_core::InternalToken,
-    );
-    let project_loader = open_file_fallback.clone();
-    let project_versions = source_file_versions.clone();
-    builder.set_project_file_loader(
-        Rc::new(move |path| {
-            let project_loader = project_loader.clone();
-            let project_versions = project_versions.clone();
-            Box::pin(async move {
-                match project_loader {
-                    Some(loader) => Some(match loader(path.clone()).await {
-                        Some(result) => result.map(|(version, contents)| {
-                            project_versions.as_ref().borrow_mut().insert(path, version);
-                            contents
-                        }),
-                        None => Err(std::io::ErrorKind::NotFound.into()),
-                    }),
-                    None => Some(Err(std::io::ErrorKind::NotFound.into())),
-                }
-            })
-        }),
-        i_slint_core::InternalToken,
-    );
-    let (result, raw_type_loader) = builder
-        .build_with_raw_type_loader(
-            source_code,
-            path,
-            slint_interpreter::AnimationMode::Static,
-            i_slint_core::InternalToken,
-        )
-        .await;
-
-    let compiled = result.components().next().zip(raw_type_loader).map(|(definition, raw)| {
-        let resources = result
-            .watch_paths(i_slint_core::InternalToken)
-            .iter()
-            .filter(|path| raw.get_document(path).is_none())
-            .filter_map(|path| path.to_url())
-            .collect();
-        Compiled { definition, raw_type_loader: raw, resources }
-    });
-    let diagnostics = result.diagnostics().collect::<Vec<_>>();
-    let no_component = !named_component
-        && compiled.is_none()
-        && ui::diagnostics::has_only_no_component_error(&diagnostics);
-    (diagnostics, compiled, open_file_fallback, source_file_versions, no_component)
-}
-
 fn record_compilation(
     component: &PreviewComponent,
     compiled: Option<&Compiled>,
@@ -2642,27 +2557,27 @@ async fn reload_preview_impl(
         i_slint_editor_preview::ByteFormat::Utf16
     };
 
-    let compile_inputs = Rc::downgrade(&inputs);
-    let (mut diagnostics, compiled, open_import_callback, source_file_versions, no_component) =
-        parse_source(
-            config,
-            path,
-            version,
-            source,
-            style,
-            component.component.clone(),
-            move |path| {
-                let inputs = compile_inputs.upgrade();
-                Box::pin(async move {
-                    // Always return Some to stop the compiler from trying to load itself...
-                    // All loading is done by the LSP for us!
-                    let result = load_compile_source(&path, inputs.as_deref());
-                    tracing::debug!(%path, loaded = result.is_ok(), "Preview: loading import from cache");
-                    Some(result)
-                })
-            },
-        )
-        .await;
+    let Some(compile::PreviewCompilation {
+        mut diagnostics,
+        compiled,
+        open_import_callback,
+        source_file_versions,
+        no_component,
+    }) = compile::compile(
+        &component,
+        behavior,
+        project_generation,
+        config,
+        style,
+        path,
+        version,
+        source,
+        &inputs,
+    )
+    .await?
+    else {
+        return Ok(());
+    };
 
     if !is_current_project_generation(project_generation) {
         tracing::debug!("Discarding preview compiled for an inactive project");
@@ -3186,13 +3101,15 @@ fn update_preview_area(
         editor_ui.clone_strong()
     });
 
-    editor_ui.show().and_then(|_| {
-        if matches!(behavior, LoadBehavior::BringWindowToFront) {
-            bring_to_front(editor_ui.window())?;
-        }
-
-        Ok(())
-    })?;
+    if editor_ui.window().is_visible() {
+        // Apply the new component factory before checking the installed instance.
+        i_slint_core::window::WindowInner::from_pub(editor_ui.window()).ensure_tree_instantiated();
+    } else {
+        editor_ui.show()?;
+    }
+    if matches!(behavior, LoadBehavior::BringWindowToFront) {
+        bring_to_front(editor_ui.window())?;
+    }
 
     inspector::invalidate();
     let installed = component_instance().is_some_and(|current| {

@@ -43,7 +43,7 @@ type RestoreFiles = BTreeMap<Url, i_slint_live_preview::protocol::RestoreFile>;
 const MAX_UNDO_ENTRIES: usize = 64;
 
 pub(super) enum Contents {
-    Source(Rc<str>),
+    Source(std::sync::Arc<str>),
     Asset(Rc<[u8]>),
 }
 
@@ -141,7 +141,7 @@ impl Snapshot {
 }
 
 struct Entry {
-    contents: Rc<str>,
+    contents: std::sync::Arc<str>,
     compilation: u64,
 }
 
@@ -155,7 +155,7 @@ struct Timeline {
 }
 
 impl Timeline {
-    fn record(&mut self, contents: Rc<str>, compilation: u64) {
+    fn record(&mut self, contents: std::sync::Arc<str>, compilation: u64) {
         if self.entries.get(self.current).is_some_and(|entry| entry.contents == contents) {
             return;
         }
@@ -196,7 +196,7 @@ impl History {
         }
     }
 
-    pub(super) fn record(&mut self, url: &Url, contents: Rc<str>) {
+    pub(super) fn record(&mut self, url: &Url, contents: std::sync::Arc<str>) {
         self.compilation = self.compilation.wrapping_add(1);
         self.timelines.entry(url.clone()).or_default().record(contents, self.compilation);
         self.cap_history_size();
@@ -224,7 +224,7 @@ impl History {
         }
     }
 
-    pub(super) fn stage(&mut self, url: &Url, contents: Rc<str>) {
+    pub(super) fn stage(&mut self, url: &Url, contents: std::sync::Arc<str>) {
         if let Some(timeline) = self.timelines.get_mut(url)
             && timeline.entries[timeline.current].contents != contents
         {
