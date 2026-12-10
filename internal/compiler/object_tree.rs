@@ -36,6 +36,7 @@ pub(crate) mod forward_inherited_expression;
 pub(crate) mod interfaces;
 mod match_element;
 mod members;
+pub(crate) mod slot_collections;
 mod states;
 pub(crate) mod typed_slots;
 
@@ -449,7 +450,7 @@ pub fn error_on_slot_in_inner_builtin(
             diag.push_error(
                 format!(
                     "{} is not allowed as a child of '{}'",
-                    slot_error_subject(name),
+                    cip.node.error_subject(name),
                     builtin.name
                 ),
                 &cip.node,
@@ -500,6 +501,7 @@ pub enum ChildInsertionPointNode {
     ChildrenPlaceHolder(syntax_nodes::ChildrenPlaceholder),
     SlotPlaceholder(syntax_nodes::SubElement),
     SlotForwarding(syntax_nodes::Expression),
+    CollectionExpansion { slot_name: SmolStr, node: syntax_nodes::SubElement },
 }
 
 impl ChildInsertionPointNode {
@@ -509,6 +511,14 @@ impl ChildInsertionPointNode {
             Self::ChildrenPlaceHolder(node) => node,
             Self::SlotPlaceholder(node) => node,
             Self::SlotForwarding(node) => node,
+            Self::CollectionExpansion { node, .. } => node,
+        }
+    }
+
+    pub fn error_subject(&self, name: &str) -> String {
+        match self {
+            Self::CollectionExpansion { slot_name, .. } => format!("Collection slot '{slot_name}'"),
+            _ => slot_error_subject(name),
         }
     }
 }
@@ -532,11 +542,37 @@ pub struct ChildrenInsertionPoint {
 
 #[derive(Clone, Debug)]
 pub struct DeclaredSlot {
+    pub is_collection: bool,
+    pub is_default: bool,
     pub interface: Option<Rc<Component>>,
+    pub component_type: Option<ElementType>,
     pub name: SmolStr,
     pub name_node: syntax_nodes::DeclaredIdentifier,
-    pub default: Option<syntax_nodes::SubElement>,
+    pub defaults: Vec<syntax_nodes::SubElement>,
     has_rejected_placeholder: bool,
+}
+
+impl DeclaredSlot {
+    pub fn constraint_type(&self) -> Option<ElementType> {
+        self.interface.clone().map(ElementType::Component).or_else(|| self.component_type.clone())
+    }
+
+    pub fn is_typed(&self) -> bool {
+        self.interface.is_some() || self.component_type.is_some()
+    }
+
+    pub fn insertion_name(&self) -> &str {
+        if self.is_default { DEFAULT_SLOT_NAME } else { &self.name }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct SlotExpansion {
+    pub node: syntax_nodes::RepeatedElement,
+    pub slot_name: SmolStr,
+    pub entry_id: SmolStr,
+    pub index_id: SmolStr,
+    pub index_property: SmolStr,
 }
 
 #[derive(Clone, Debug)]
@@ -766,8 +802,9 @@ impl Component {
             return;
         }
         let mut declared_slot_nodes = BTreeMap::<SmolStr, syntax_nodes::DeclaredIdentifier>::new();
+        let mut declared_names = HashSet::new();
         for slot in self.declared_slots.borrow().iter() {
-            if slot.name == "children" {
+            if slot.name == "children" && !slot.is_default {
                 diagnostics.push_error(
                     format!(
                         "The name '{}' is reserved for the default slot. Use @children instead",
@@ -777,7 +814,8 @@ impl Component {
                 );
                 continue;
             }
-            if declared_slot_nodes.insert(slot.name.clone(), slot.name_node.clone()).is_some() {
+            declared_slot_nodes.insert(slot.insertion_name().into(), slot.name_node.clone());
+            if !declared_names.insert(slot.name.clone()) {
                 diagnostics.push_error(
                     format!("Duplicate slot declaration '{}'", slot.name),
                     &slot.name_node,
@@ -794,8 +832,8 @@ impl Component {
             }
         }
         for slot in self.declared_slots.borrow().iter() {
-            if let Some(default) = &slot.default
-                && let Some(cip) = self.child_insertion_points.borrow().get(slot.name.as_str())
+            if let Some(default) = slot.defaults.first()
+                && let Some(cip) = self.child_insertion_points.borrow().get(slot.insertion_name())
                 && matches!(cip.node, ChildInsertionPointNode::SlotForwarding(_))
                 && let Some(forwarding) =
                     cip.parent.borrow().forwarded_slots.iter().find(|f| f.source == slot.name)
@@ -810,15 +848,45 @@ impl Component {
             }
         }
         for (name, node) in declared_slot_nodes.iter() {
+            if self
+                .declared_slots
+                .borrow()
+                .iter()
+                .any(|slot| slot.is_collection && slot.insertion_name() == name)
+            {
+                continue;
+            }
             let has_rejected_placeholder = self
                 .declared_slots
                 .borrow()
                 .iter()
-                .any(|slot| slot.has_rejected_placeholder && &slot.name == name);
+                .any(|slot| slot.has_rejected_placeholder && slot.insertion_name() == name);
             if !self.child_insertion_points.borrow().contains_key(name.as_str())
                 && !has_rejected_placeholder
             {
                 diagnostics.push_error(format!("The slot '{name}' is declared but not used"), node);
+            }
+        }
+        for slot in self.declared_slots.borrow().iter().filter(|s| s.is_collection) {
+            let mut expanded =
+                self.child_insertion_points.borrow().get(slot.insertion_name()).is_some_and(
+                    |point| matches!(point.node, ChildInsertionPointNode::SlotForwarding(_)),
+                );
+            recurse_elem(&self.root_element, &(), &mut |element, _| {
+                expanded |= element
+                    .borrow()
+                    .slot_expansion
+                    .as_ref()
+                    .is_some_and(|e| e.slot_name == slot.name);
+            });
+            if !expanded && !slot.has_rejected_placeholder {
+                diagnostics.push_error(
+                    format!(
+                        "Collection slot '{0}' is declared but not used. Expand it with a 'for' loop, such as 'for item in {0}: item {{ }}'",
+                        slot.name
+                    ),
+                    &slot.name_node,
+                );
             }
         }
     }
@@ -1446,6 +1514,8 @@ pub struct Element {
 
     /// If this element is assigned to a specific slot in its parent component (e.g., `name << ...`)
     pub slot_target: Option<SmolStr>,
+    /// Elements from a rejected assignment participate in name lookup, but cannot fill a slot.
+    pub from_rejected_slot_assignment: bool,
 
     /// If this element is the default content of a slot (e.g., `slot name << ...`), which callers can replace.
     /// Also set on a root-level assignment to an inherited untyped slot (`name << ...`).
@@ -1453,7 +1523,9 @@ pub struct Element {
 
     pub empty_slot_assignments: Vec<SmolStr>,
 
-    pub typed_slot_interface: Option<Rc<Component>>,
+    pub is_typed_slot: bool,
+    pub slot_collection: bool,
+    pub slot_expansion: Option<SlotExpansion>,
 
     /// Slot forwarding mappings declared on this element: `target: source;`
     pub forwarded_slots: Vec<SlotForwarding>,
@@ -1793,9 +1865,12 @@ impl Element {
                     }
                     continue;
                 }
-                if let Some((name, name_node, base)) = Self::component_slot_placeholder(&se, &r, tr)
+                if let Some((slot, name_node, base)) = Self::component_slot_placeholder(&se, &r, tr)
                 {
-                    let message = if is_component_root {
+                    let name = &slot.name;
+                    let message = if slot.is_default {
+                        format!("Supply ordinary children to fill default collection slot '{name}'")
+                    } else if is_component_root {
                         format!("Assign to the inherited slot '{name}' with '{name} << ...'")
                     } else {
                         format!("Assign to slot '{name}' of '{}' with '{name} << ...'", base.id)
@@ -1814,6 +1889,17 @@ impl Element {
                     tr,
                 ));
             } else if se.kind() == SyntaxKind::RepeatedElement {
+                if slot_collections::create_expansion(
+                    se.clone().into(),
+                    &r,
+                    component_child_insertion_points,
+                    declared_slots,
+                    is_legacy_syntax,
+                    diag,
+                    tr,
+                ) {
+                    continue;
+                }
                 let mut sub_child_insertion_points = BTreeMap::new();
                 let rep = Element::from_repeated_node(
                     se.into(),
@@ -1925,9 +2011,9 @@ impl Element {
         is_legacy_syntax: bool,
         diag: &mut BuildDiagnostics,
         tr: &TypeRegister,
-        slot_interface: Option<Rc<Component>>,
+        slot_type: Option<ElementType>,
     ) -> Option<(ElementRc, Vec<ImplementedInterface>, Vec<ImplementedInterface>)> {
-        let base_type = Self::resolve_base_type(node, parent_type, slot_interface, diag, tr)?;
+        let base_type = Self::resolve_base_type(node, parent_type, slot_type, diag, tr)?;
         // This isn't truly qualified yet, the enclosing component is added at the end of Component::from_node
         let qualified_id = (!id.is_empty()).then(|| id.clone());
         if let ElementType::Component(c) | ElementType::Interface(Some(c)) = &base_type {
@@ -2015,15 +2101,15 @@ impl Element {
     fn resolve_base_type(
         node: &syntax_nodes::Element,
         parent_type: ElementType,
-        slot_interface: Option<Rc<Component>>,
+        slot_type: Option<ElementType>,
         diag: &mut BuildDiagnostics,
         tr: &TypeRegister,
     ) -> Option<ElementType> {
         let is_component_root = is_component_root(node);
         let is_interface_declaration =
             is_component_root && matches!(parent_type, ElementType::Interface(_));
-        Some(if let Some(interface) = slot_interface {
-            ElementType::Component(interface)
+        Some(if let Some(slot_type) = slot_type {
+            slot_type
         } else if is_interface_declaration {
             disallow_non_member_content(node, &parent_type, diag);
             match node.QualifiedName() {
@@ -2142,7 +2228,10 @@ impl Element {
     }
 
     fn mark_placeholder_rejected(declared_slots: &mut [DeclaredSlot], name: &str) {
-        if let Some(slot) = declared_slots.iter_mut().find(|slot| slot.name.as_str() == name) {
+        if let Some(slot) = declared_slots
+            .iter_mut()
+            .find(|slot| slot.name == name || slot.insertion_name() == name)
+        {
             slot.has_rejected_placeholder = true;
         }
     }
@@ -3902,7 +3991,7 @@ fn visit_named_references_in_expression_dyn(
 ) {
     expr.visit_mut(|sub| visit_named_references_in_expression_dyn(sub, vis));
     match expr {
-        Expression::PropertyReference(r) => vis(r),
+        Expression::PropertyReference(r) | Expression::SlotCollectionMetadata(r) => vis(r),
         Expression::FunctionCall {
             function: Callable::Callback(r) | Callable::Function(r),
             ..

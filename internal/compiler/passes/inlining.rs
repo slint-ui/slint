@@ -213,24 +213,25 @@ fn inline_element(
     let mut reexported = HashSet::new();
     if Rc::ptr_eq(elem, &root_component.root_element) {
         for slot in inlined_component.declared_slots.borrow().iter() {
-            if (slot.interface.is_some() && children_by_slot.contains_key(&slot.name))
-                || elem_mut.forwarded_slots.iter().any(|f| f.target == slot.name)
+            let slot_name = slot.insertion_name();
+            if (slot.is_typed() && !slot.is_collection && children_by_slot.contains_key(slot_name))
+                || elem_mut.forwarded_slots.iter().any(|f| f.target.as_str() == slot_name)
             {
                 continue;
             }
-            if let Some(cip) = inlined_insertion_points.get(slot.name.as_str())
+            if let Some(cip) = inlined_insertion_points.get(slot_name)
                 && let Some(parent) = mapping.get(&element_key(cip.parent.clone()))
             {
                 if let Entry::Vacant(entry) =
-                    root_component.child_insertion_points.borrow_mut().entry(slot.name.to_string())
+                    root_component.child_insertion_points.borrow_mut().entry(slot_name.to_string())
                 {
                     entry.insert(ChildrenInsertionPoint {
                         parent: parent.clone(),
                         insertion_index: cip.insertion_index,
                         node: cip.node.clone(),
                     });
-                    if slot.interface.is_none() {
-                        reexported.insert(slot.name.clone());
+                    if !slot.is_typed() || slot.is_collection {
+                        reexported.insert(SmolStr::new(slot_name));
                     }
                 }
                 let mut declarations = root_component.declared_slots.borrow_mut();
@@ -323,6 +324,8 @@ fn inline_element(
         }
     }
 
+    let has_default_collection =
+        inlined_component.declared_slots.borrow().iter().any(|slot| slot.is_default);
     let mut removed_defaults = named_slots::RemovedDefaults::default();
     for (insertion_element, mut insertions) in insertions_by_parent.into_values() {
         insertions.sort_by(|a, b| {
@@ -342,6 +345,8 @@ fn inline_element(
         for insertion in insertions {
             let adjusted_index = insertion.insertion_index.checked_add_signed(offset).unwrap();
             let inserted_len = insertion.children.len();
+            let append_collection =
+                has_default_collection && insertion.slot_name == DEFAULT_SLOT_NAME;
             let is_reexported = reexported.contains(&insertion.slot_name);
             let kept_marker = if is_reexported {
                 Some(&insertion.slot_name)
@@ -362,7 +367,8 @@ fn inline_element(
             if is_reexported && let Some(cip) = root_points.get_mut(insertion.slot_name.as_str()) {
                 *cip = ChildrenInsertionPoint {
                     parent: insertion_element.clone(),
-                    insertion_index: adjusted_index,
+                    insertion_index: adjusted_index
+                        + if append_collection { inserted_len } else { 0 },
                     node: insertion.node.clone(),
                 };
             }
@@ -376,7 +382,8 @@ fn inline_element(
                 {
                     *cip = ChildrenInsertionPoint {
                         parent: insertion_element.clone(),
-                        insertion_index: adjusted_index + cip.insertion_index,
+                        insertion_index: adjusted_index
+                            + if append_collection { inserted_len } else { cip.insertion_index },
                         node: insertion.node.clone(),
                     };
                 }
@@ -695,9 +702,12 @@ fn duplicate_element_with_mapping(
         is_legacy_syntax: elem.is_legacy_syntax,
         inline_depth: elem.inline_depth + priority_delta,
         slot_target: elem.slot_target.clone(),
+        from_rejected_slot_assignment: elem.from_rejected_slot_assignment,
         slot_default: elem.slot_default.clone(),
         empty_slot_assignments: elem.empty_slot_assignments.clone(),
-        typed_slot_interface: elem.typed_slot_interface.clone(),
+        is_typed_slot: elem.is_typed_slot,
+        slot_collection: elem.slot_collection,
+        slot_expansion: elem.slot_expansion.clone(),
         forwarded_slots: elem.forwarded_slots.clone(),
         // Deep-clone grid_layout_cell to avoid sharing between original and inlined copies.
         // This is important because children_constraints contain NamedReferences that need
