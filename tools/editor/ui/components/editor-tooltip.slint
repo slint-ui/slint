@@ -12,7 +12,10 @@ export global TooltipState {
     out property <Point> anchor-position;
     out property <length> anchor-width;
     out property <length> anchor-height;
+    out property <duration> ping-interval: 50ms;
     private property <int> last-id: -1;
+    private property <int> pings;
+    private property <int> swept-pings;
 
     public function register() -> int {
         root.last-id += 1;
@@ -34,6 +37,19 @@ export global TooltipState {
             root.owner = -1;
         }
     }
+
+    public function ping(id: int) {
+        if root.owner == id {
+            root.pings += 1;
+        }
+    }
+
+    public function hide-if-stale() {
+        if root.pings == root.swept-pings {
+            root.owner = -1;
+        }
+        root.swept-pings = root.pings;
+    }
 }
 
 export component EditorTooltip inherits Rectangle {
@@ -47,11 +63,35 @@ export component EditorTooltip inherits Rectangle {
         root.id = TooltipState.register();
     }
 
-    changed hovered => {
+    function sync() {
         if root.hovered && root.text != "" {
             TooltipState.show(root.id, root.text, root.detail, root.in-popup, root.absolute-position, root.width, root.height);
         } else {
             TooltipState.hide(root.id);
+        }
+    }
+
+    changed hovered => {
+        root.sync();
+    }
+
+    changed text => {
+        if TooltipState.owner == root.id {
+            root.sync();
+        }
+    }
+
+    changed detail => {
+        if TooltipState.owner == root.id {
+            root.sync();
+        }
+    }
+
+    Timer {
+        interval: TooltipState.ping-interval;
+        running: TooltipState.owner == root.id;
+        triggered => {
+            TooltipState.ping(root.id);
         }
     }
 }
@@ -61,7 +101,8 @@ export component TooltipOverlay inherits Rectangle {
     in property <EditorTooltipStyle> style: Style.editor-tooltip;
     private property <int> owner: TooltipState.owner;
     private property <bool> delay-elapsed;
-    private property <bool> shown: root.delay-elapsed && root.owner >= 0 && TooltipState.in-popup == root.in-popup;
+    private property <bool> active: root.owner >= 0 && TooltipState.in-popup == root.in-popup;
+    private property <bool> shown: root.delay-elapsed && root.active;
     private property <length> anchor-x: TooltipState.anchor-position.x - root.absolute-position.x;
     private property <length> anchor-y: TooltipState.anchor-position.y - root.absolute-position.y;
     private property <length> above-y: root.anchor-y - root.style.gap - tip.height;
@@ -75,6 +116,14 @@ export component TooltipOverlay inherits Rectangle {
         running: root.owner >= 0 && !root.delay-elapsed;
         triggered => {
             root.delay-elapsed = true;
+        }
+    }
+
+    Timer {
+        interval: 3 * TooltipState.ping-interval;
+        running: root.active;
+        triggered => {
+            TooltipState.hide-if-stale();
         }
     }
 
