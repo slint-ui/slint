@@ -15,21 +15,24 @@ pub fn color_presentations(
         let (doc, offset) = document_cache
             .get_document_and_offset(&params.text_document.uri, &params.range.start)?;
         let token = doc.node.as_ref()?.token_at_offset(offset).right_biased()?;
-        let call = rgb_function_call(&token)?;
-        (util::node_to_lsp_range(&call, document_cache.format) == params.range)
-            .then_some(token.text() == "rgba")
+        let call =
+            token.parent_ancestors().filter_map(syntax_nodes::FunctionCallExpression::new).find(
+                |call| util::node_to_lsp_range(call, document_cache.format) == params.range,
+            )?;
+        rgb_function_name(&call)
     })();
 
-    let color_literal = if let Some(was_rgba) = rgb_function {
+    let color_literal = if let Some(name) = rgb_function {
         let channel = |value: f32| (value * 255.).round() as u8;
         let red = channel(requested_color.red);
         let green = channel(requested_color.green);
         let blue = channel(requested_color.blue);
         let alpha = requested_color.alpha;
-        if was_rgba || alpha < 1. {
-            format!("rgba({red}, {green}, {blue}, {alpha})")
+        let rgb = name.strip_suffix('a').unwrap_or(&name);
+        if name.ends_with('a') || alpha < 1. {
+            format!("{rgb}a({red}, {green}, {blue}, {alpha})")
         } else {
-            format!("rgb({red}, {green}, {blue})")
+            format!("{rgb}({red}, {green}, {blue})")
         }
     } else {
         let Color { red, green, blue, alpha } = requested_color;
@@ -50,9 +53,15 @@ fn rgb_function_call(token: &SyntaxToken) -> Option<syntax_nodes::FunctionCallEx
     }
     let call = token.parent_ancestors().find_map(syntax_nodes::FunctionCallExpression::new)?;
     let callee = call.Expression().next()?;
-    (callee.text_range().contains_range(token.text_range())
-        && callee.text().to_string().trim() == token.text())
-    .then_some(call)
+    (callee.text_range().contains_range(token.text_range()) && rgb_function_name(&call).is_some())
+        .then_some(call)
+}
+
+/// The callee as written, such as `rgb` or `Colors.rgba`, if the call is to `rgb` or `rgba`.
+fn rgb_function_name(call: &syntax_nodes::FunctionCallExpression) -> Option<String> {
+    let name = call.Expression().next()?.text().to_string();
+    let name = name.trim();
+    matches!(name.strip_prefix("Colors.").unwrap_or(name), "rgb" | "rgba").then(|| name.into())
 }
 
 /// The ARGB bytes of a constant `rgb` / `rgba` call, using the same channel rules as the compiler.
@@ -178,6 +187,8 @@ mod tests {
                 background: rgb(219, 226, 249);
                 background: rgba(0, 128, 255, 0.5);
                 background: rgb(100%, 0%, 0%);
+                background: Colors.rgb(0, 255, 0);
+                background: Colors.rgba(0, 0, 255, 50%);
                 background: rgb(1 + 2, 0, 0);
             }
             "#
@@ -188,13 +199,15 @@ mod tests {
             get_document_color(&mut dc, &lsp_types::TextDocumentIdentifier { uri: uri.clone() })
                 .expect("Color Vec was returned");
 
-        assert_eq!(result.len(), 4);
+        assert_eq!(result.len(), 6);
         let channel = |c: f32| f64::trunc(c as f64 * 255.0);
         let expect = [
             (2u32, 28u32, 35u32, 255.0, 0.0, 0.0, 255.0),
             (3, 28, 46, 219.0, 226.0, 249.0, 255.0),
             (4, 28, 50, 0.0, 128.0, 255.0, 127.0),
             (5, 28, 45, 255.0, 0.0, 0.0, 255.0),
+            (6, 28, 49, 0.0, 255.0, 0.0, 255.0),
+            (7, 28, 55, 0.0, 0.0, 255.0, 127.0),
         ];
         for (info, (line, start, end, red, green, blue, alpha)) in result.iter().zip(expect) {
             assert_eq!(info.range.start.line, line);
@@ -212,6 +225,9 @@ mod tests {
             (1, 1., "rgb(255, 0, 0)"),
             (1, 0.5, "rgba(255, 0, 0, 0.5)"),
             (2, 1., "rgba(255, 0, 0, 1)"),
+            (4, 1., "Colors.rgb(255, 0, 0)"),
+            (4, 0.5, "Colors.rgba(255, 0, 0, 0.5)"),
+            (5, 1., "Colors.rgba(255, 0, 0, 1)"),
         ] {
             let presentations = color_presentations(
                 &dc,
