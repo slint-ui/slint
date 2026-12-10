@@ -1,0 +1,43 @@
+---
+title: Display Planes
+description: Experimental display planes that move elements without rendering them again.
+---
+
+Animate elements smoothly on embedded displays by letting the display controller move them.
+While an element moves, Slint can render it into a buffer of its own,
+which the display controller shows on a plane above the rest of your window.
+Each frame then only moves the plane, and Slint renders neither the element nor what it uncovers.
+Once the element comes to rest, Slint renders it into the window again.
+
+:::note
+Display planes are experimental and subject to change.
+To use them, enable the `display-planes` [experimental feature](../overview/).
+:::
+
+You don't need to change your `.slint` code.
+The compiler finds the elements whose `x` or `y` can change through an animation,
+and gives them a plane while they move:
+
+```slint
+door := Rectangle {
+    x: root.open ? root.width : 0;
+    animate x { duration: 500ms; }
+    background: #333;
+}
+```
+
+Elements with `cache-rendering-hint: true` get a plane while they move too,
+however their position changes, such as from your application's code.
+
+Currently, only the [LinuxKMS backend](../../backends-and-renderers/backend_linuxkms/) shows elements on planes.
+It requires the Skia or FemtoVG renderer on Vulkan and a display driver that supports atomic modesetting.
+On other platforms, or when no plane is free, Slint renders the element into the window.
+Slint also keeps an element in the window when any of these apply:
+
+- It renders again in most frames while it moves, such as when its size animates too.
+- It covers only a small part of the window.
+- An ancestor rotates or scales it, or clips it with rounded corners.
+- An ancestor has an opacity below `1`.
+- It's inside an element with `cache-rendering-hint`.
+- It has a `backdrop-blur`, which needs the window's content beneath it.
+- Elements drawn after it overlap it, and no second plane is free to show them above it.

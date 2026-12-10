@@ -325,6 +325,10 @@ export default defineSlintDocsConfig({
                                                   label: "Custom Mouse Cursor",
                                                   slug: "guide/experimental/custom-mouse-cursor",
                                               },
+                                              {
+                                                  label: "Display Planes",
+                                                  slug: "guide/experimental/display-planes",
+                                              },
                                           ],
                                       },
                                   ]
