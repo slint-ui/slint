@@ -744,6 +744,8 @@ pub struct WindowInner {
     /// fallback, and lets a drop back onto this same window restore the source's `DataTransfer`:
     /// the OS round-trip can't carry in-app `user_data`.
     native_drag: RefCell<Option<NativePendingDrag>>,
+    /// The last move of a drag that the backend delivers, while it hovers over this window.
+    native_drag_hover: RefCell<Option<(crate::items::DropEvent, crate::items::AllowedDragActions)>>,
 
     parent: RefCell<Option<Weak<dyn WindowAdapter>>>,
     children: RefCell<alloc::vec::Vec<Weak<dyn WindowAdapter>>>,
@@ -850,6 +852,7 @@ impl WindowInner {
             ctx: Default::default(),
             menubar: Default::default(),
             native_drag: Default::default(),
+            native_drag_hover: Default::default(),
             parent: Default::default(),
             children: Default::default(),
         }
@@ -1413,7 +1416,43 @@ impl WindowInner {
     /// [`BackendDragEvent`] keeps this entry point to drag and drop,
     /// so that nothing else bypasses the window event hook.
     pub fn process_drag_event(&self, event: BackendDragEvent) -> Option<crate::items::DragAction> {
+        *self.native_drag_hover.borrow_mut() = match &event {
+            BackendDragEvent::Move { event, allowed } => Some((event.clone(), *allowed)),
+            BackendDragEvent::Drop { .. } | BackendDragEvent::Leave => None,
+        };
         self.process_mouse_input(event.into()).and_then(|result| result.drag_action)
+    }
+
+    /// The position of the drag that started in this window, while it is in flight.
+    fn in_window_drag_position(&self) -> Option<LogicalPoint> {
+        let state = self.mouse_input_state.take();
+        let position = state.drag_data.as_ref().map(|d| d.event.position);
+        self.mouse_input_state.set(state);
+        position.map(crate::lengths::logical_point_from_api)
+    }
+
+    /// Whether a drag hovers over this window.
+    pub(crate) fn has_drag(&self) -> bool {
+        self.in_window_drag_position().is_some() || self.native_drag_hover.borrow().is_some()
+    }
+
+    /// Dispatches the drag that hovers over this window again where it was last seen,
+    /// so that the items under a still pointer see what scrolled under it.
+    /// A backend learns the action for its drag with its next drag event.
+    pub(crate) fn dispatch_drag_again(&self) {
+        if let Some(position) = self.in_window_drag_position() {
+            self.process_mouse_input(MouseEvent::Moved {
+                position,
+                touch_finger_id: 0,
+                event_time: None,
+                history: Default::default(),
+            });
+            return;
+        }
+        let hover = self.native_drag_hover.borrow().clone();
+        if let Some((event, allowed)) = hover {
+            self.process_drag_event(BackendDragEvent::Move { event, allowed });
+        }
     }
 
     /// Remember (or clear) the in-flight native drag, so a backend can report completion or fall
@@ -1542,15 +1581,9 @@ impl WindowInner {
             // the new modifier state flows into `event.proposed-action` and the target's
             // `can-drop` re-runs — letting the user change copy/move/link with Ctrl/Shift
             // without having to move the mouse first.
-            let drag_pos = {
-                let state = self.mouse_input_state.take();
-                let pos = state.drag_data.as_ref().map(|d| d.event.position);
-                self.mouse_input_state.replace(state);
-                pos
-            };
-            if let Some(pos) = drag_pos {
+            if let Some(position) = self.in_window_drag_position() {
                 self.process_mouse_input(MouseEvent::Moved {
-                    position: crate::lengths::logical_point_from_api(pos),
+                    position,
                     touch_finger_id: 0,
                     event_time: None,
                     history: Default::default(),
