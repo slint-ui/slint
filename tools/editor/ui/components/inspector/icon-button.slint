@@ -2,78 +2,51 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { Icons } from "../../icons/index.slint";
+import { ButtonBase } from "../../../../headless/headless.slint";
 import { Style, PaintStyle, ButtonStyle, Metrics } from "../../style.slint";
 
-export component InspectorIconButton inherits Rectangle {
+export component InspectorIconButton inherits ButtonBase {
     in property <ButtonStyle> style: Style.inspector-icon-button;
     in property <string> kind;
-    in property <image> icon;
     in property <string> label: root.kind;
-    in property <bool> enabled: true;
     in property <bool> selected: false;
-    in property <bool> focus-on-click: true;
-    callback clicked;
     private property <PaintStyle> paint: !root.enabled ? root.style.appearance.disabled
         : root.selected ? root.style.appearance.pressed
-        : touch.has-hover || button-focus.has-focus ? root.style.appearance.hover : root.style.appearance.normal;
+        : root.hovered || root.has-focus ? root.style.appearance.hover : root.style.appearance.normal;
 
     width: root.style.height;
     height: root.style.height;
-    border-radius: root.style.radius;
-    background: root.paint.background;
-    border-width: button-focus.has-focus ? root.style.border-width : 0px;
-    border-color: button-focus.has-focus ? root.style.appearance.focus-border : root.paint.border;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-enabled: root.enabled;
-    accessible-checked: root.selected;
-    accessible-action-default => {
-        if root.enabled { root.clicked(); }
+    text: root.label;
+    checked: root.selected;
+    focus-on-click: true;
+
+    background << Rectangle {
+        border-radius: root.style.radius;
+        background: root.paint.background;
+        border-width: root.has-focus ? root.style.border-width : 0px;
+        border-color: root.has-focus ? root.style.appearance.focus-border : root.paint.border;
     }
 
-    button-focus := FocusScope {
-        enabled: root.enabled;
-        key-pressed(event) => {
-            if event.text == Key.Return || event.text == Key.Space {
-                root.clicked();
-                return accept;
-            }
-            return reject;
+    content << Rectangle {
+        if root.kind == "close": Image {
+            width: root.style.height;
+            height: self.width;
+            source: Icons.close;
+            colorize: root.paint.foreground;
         }
-    }
-
-    if root.kind == "close": Image {
-        width: root.style.height;
-        height: self.width;
-        source: Icons.close;
-        colorize: root.paint.foreground;
-    }
-
-    if root.kind == "folder": Image {
-        x: 3px;
-        y: 3px;
-        width: 13px;
-        height: 13px;
-        source: Icons.primer-folder-open;
-        colorize: root.paint.foreground;
-    }
-
-    if root.icon.width > 0: Image {
-        width: Metrics.icon-medium;
-        height: self.width;
-        source: root.icon;
-        colorize: root.paint.foreground;
-    }
-
-    touch := TouchArea {
-        enabled: root.enabled;
-        clicked => {
-            if root.focus-on-click {
-                button-focus.focus();
-            } else {
-                button-focus.clear-focus();
-            }
-            root.clicked();
+        if root.kind == "folder": Image {
+            x: 3px;
+            y: 3px;
+            width: 13px;
+            height: 13px;
+            source: Icons.primer-folder-open;
+            colorize: root.paint.foreground;
+        }
+        if root.icon.width > 0: Image {
+            width: Metrics.icon-medium;
+            height: self.width;
+            source: root.icon;
+            colorize: root.paint.foreground;
         }
     }
 }

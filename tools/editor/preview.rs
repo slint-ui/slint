@@ -257,6 +257,8 @@ struct SourceCodeCacheEntry {
 }
 type SourceCodeCache = HashMap<Url, SourceCodeCacheEntry>;
 
+const WORKSPACE_EDIT_TIMEOUT_MS: u64 = 5_000;
+
 #[derive(Default)]
 pub struct PreviewState {
     pub editor_ui: Option<ui::EditorUi>,
@@ -269,7 +271,8 @@ pub struct PreviewState {
     debug_hook_overrides: Rc<DebugHookOverrides>,
     selected: Option<element_selection::ElementSelection>,
     notify_editor_about_selection_after_update: bool,
-    workspace_edit_sent: bool,
+    pending_documents: HashSet<Url>,
+    workspace_edit_timeout: slint::Timer,
     known_components: Vec<ComponentInformation>,
     preview_loading_delay_timer: Option<slint::Timer>,
     initial_live_data: preview_data::PreviewDataMap,
@@ -380,6 +383,23 @@ impl PreviewState {
         }
     }
 
+    fn wait_for_documents<'a>(&mut self, documents: impl Iterator<Item = &'a Url>) {
+        self.pending_documents.extend(documents.cloned());
+        self.workspace_edit_timeout.start(
+            slint::TimerMode::SingleShot,
+            std::time::Duration::from_millis(WORKSPACE_EDIT_TIMEOUT_MS),
+            || {
+                PREVIEW_STATE.with_borrow_mut(|state| state.pending_documents.clear());
+                inline_text_edit::release_for_retry();
+                if PREVIEW_STATE
+                    .with_borrow(|state| state.loading_state == PreviewFutureState::Pending)
+                {
+                    undo_redo::apply_pending();
+                }
+            },
+        );
+    }
+
     pub fn format(&self) -> i_slint_editor_preview::ByteFormat {
         self.document_cache
             .borrow()
@@ -400,13 +420,31 @@ fn file_edit_pending() -> bool {
     PREVIEW_STATE.with_borrow(undo_redo::edit_pending)
 }
 
-fn invalidate_file_history() {
+fn send_file_edit(operation: lsp_types::ResourceOp) -> Result<(), String> {
     PREVIEW_STATE.with_borrow_mut(|state| {
+        if undo_redo::edit_pending(state) {
+            return Err(tr::tr!("Wait for the pending edit to finish"));
+        }
+        let edit = lsp_types::WorkspaceEdit {
+            document_changes: Some(lsp_types::DocumentChanges::Operations(vec![
+                lsp_types::DocumentChangeOperation::Op(operation),
+            ])),
+            ..Default::default()
+        };
+        state
+            .to_lsp
+            .borrow()
+            .as_ref()
+            .ok_or_else(|| tr::tr!("No editor available"))?
+            .send(&PreviewToLspMessage::SendWorkspaceEdit { label: None, edit })
+            .map_err(|error| error.to_string())?;
         state.undo_redo_stack.clear();
         state.pending_history.clear();
         undo_redo::set_undo_redo_enabled(state);
-    });
+        Ok(())
+    })
 }
+
 thread_local! {pub static PREVIEW_STATE: std::cell::RefCell<PreviewState> = Default::default();}
 
 fn invalidate_contents(url: &lsp_types::Url) {
@@ -435,6 +473,7 @@ fn invalidate_contents(url: &lsp_types::Url) {
 }
 
 fn delete_document(url: &lsp_types::Url) {
+    ui::file_tree::refresh_parent(url);
     let (current, url_is_used) = PREVIEW_STATE.with_borrow_mut(|preview_state| {
         preview_state.source_code.remove(url);
         (
@@ -462,7 +501,8 @@ fn reset_project_state(root: Option<Url>) {
             "Preview: resetting project state"
         );
         state.clear_preview();
-        state.workspace_edit_sent = false;
+        state.pending_documents.clear();
+        state.workspace_edit_timeout.stop();
         state.undo_redo_stack.clear();
         state.pending_history.clear();
         state.text_edit_session = None;
@@ -690,9 +730,9 @@ fn apply_live_preview_data() {
 }
 
 fn set_contents(url: &VersionedUrl, content: String) {
-    let (reload, invalidate) = PREVIEW_STATE.with_borrow_mut(|preview_state| {
+    let (reload, invalidate, received_pending) = PREVIEW_STATE.with_borrow_mut(|preview_state| {
         let changed = preview_state.source_code.get(url.url()).is_none_or(|old| old.code != content);
-        tracing::debug!(url = %url.url(), changed, edit_pending = preview_state.workspace_edit_sent, "Preview: source notification");
+        tracing::debug!(url = %url.url(), changed, edit_pending = !preview_state.pending_documents.is_empty(), "Preview: source notification");
         if changed && !preview_state.undo_redo_stack.check_set_contents_valid(url.url(), &content)
         {
             tracing::debug!(url = %url.url(), "Preview: source change invalidated history");
@@ -710,7 +750,15 @@ fn set_contents(url: &VersionedUrl, content: String) {
         let invalidate =
             (selected_document && (changed || version_changed)) || (dependency && changed);
         let reload = (dependency && changed).then(|| preview_state.current_component()).flatten();
-        (reload, invalidate)
+        let received_pending = preview_state.pending_documents.remove(url.url());
+        if received_pending {
+            if preview_state.pending_documents.is_empty() {
+                preview_state.workspace_edit_timeout.stop();
+            } else {
+                preview_state.workspace_edit_timeout.restart();
+            }
+        }
+        (reload, invalidate, received_pending)
     });
     project_file::refresh(url.url());
     if invalidate {
@@ -718,6 +766,11 @@ fn set_contents(url: &VersionedUrl, content: String) {
     }
     if let Some(current) = reload {
         load_preview(current, LoadBehavior::Reload);
+    } else if received_pending
+        && PREVIEW_STATE.with_borrow(|state| state.loading_state == PreviewFutureState::Pending)
+    {
+        inline_text_edit::refresh();
+        undo_redo::apply_pending();
     }
 }
 
@@ -1847,18 +1900,24 @@ fn persist_selected_element_border_radius() {
         "border-bottom-left-radius",
         "border-bottom-right-radius",
     ];
+    let source_properties = properties::get_properties(&element_node, properties::LayoutKind::None);
+    let source_expression = |name: &str| {
+        source_properties.iter().find(|property| property.name == name).and_then(|property| {
+            property
+                .defined_at
+                .as_ref()
+                .map(|definition| definition.code_block_or_expression.to_string().trim().to_owned())
+        })
+    };
     let geometry_changes = PREVIEW_STATE.with_borrow(|preview_state| {
         let overrides = &preview_state.debug_hook_overrides;
 
         properties
             .into_iter()
             .filter_map(|property| {
-                overrides.finite_number(&location.property(property)).map(|value| {
-                    i_slint_editor_preview::editing::PropertyChange::new(
-                        property,
-                        format!("{}px", value),
-                    )
-                })
+                let value = format!("{}px", overrides.finite_number(&location.property(property))?);
+                (source_expression(property).as_deref() != Some(value.as_str()))
+                    .then(|| i_slint_editor_preview::editing::PropertyChange::new(property, value))
             })
             .collect::<Vec<_>>()
     });
@@ -1956,14 +2015,6 @@ enum CompilationResult {
     NoChange,
 }
 
-pub(super) fn workspace_edit_finished(edit: lsp_types::WorkspaceEdit, applied: bool) {
-    let _ = slint::invoke_from_event_loop(move || {
-        if !inline_text_edit::workspace_edit_finished(&edit, applied) && !applied {
-            PREVIEW_STATE.with_borrow_mut(|state| state.workspace_edit_sent = false);
-        }
-    });
-}
-
 fn workspace_edit_source_file(
     document_cache: &i_slint_editor_preview::DocumentCache,
     source_code: &SourceCodeCache,
@@ -1991,6 +2042,16 @@ fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit:
         })
     });
     let Ok(result) = result else { return false };
+    let unchanged = PREVIEW_STATE.with_borrow(|state| {
+        result.iter().all(|edited| {
+            workspace_edit_source_file(&document_cache, &state.source_code, &edited.url)
+                .is_some_and(|source_file| source_file.source() == Some(edited.contents.as_str()))
+        })
+    });
+    if unchanged {
+        tracing::debug!(%label, "Preview: dropping an edit that changes nothing");
+        return false;
+    }
     let file_hashes = undo_redo::compute_file_hashes(&result);
 
     if test_edit {
@@ -2009,12 +2070,12 @@ fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit:
     });
 
     PREVIEW_STATE.with_borrow_mut(|preview_state| {
-        if undo_redo::edit_pending(preview_state) {
-            tracing::debug!(%label, "Preview: rejecting an edit while another is pending");
+        if !undo_redo::text_edit_ready(preview_state) {
+            tracing::debug!(%label, "Preview: waiting for current source before editing");
             return false;
         }
+        preview_state.wait_for_documents(file_hashes.keys());
         preview_state.undo_redo_stack.push(label.clone(), reverse_edit, file_hashes);
-        preview_state.workspace_edit_sent = true;
         undo_redo::set_undo_redo_enabled(preview_state);
         preview_state
             .to_lsp
@@ -2284,7 +2345,6 @@ async fn reload_timer_function(project_generation: u64) {
 
 fn preview_instance_ready() {
     let (selection, notify_editor) = PREVIEW_STATE.with_borrow_mut(|state| {
-        state.workspace_edit_sent = false;
         (
             state
                 .text_edit_session
@@ -2721,6 +2781,42 @@ pub fn set_remote_connection_state(
     });
 }
 
+fn bring_to_front(window: &slint::Window) -> Result<(), PlatformError> {
+    let window_inner = i_slint_core::window::WindowInner::from_pub(window);
+    if let Some(window_adapter_internal) =
+        window_inner.window_adapter().internal(i_slint_core::InternalToken)
+    {
+        window_adapter_internal.bring_to_front()?;
+    }
+    Ok(())
+}
+
+/// Selects the element at `position` in `url` and brings the editor to the front.
+/// Does nothing when the preview doesn't include `url`.
+#[cfg(feature = "debugger")]
+pub fn show_source_position(url: Url, position: lsp_types::Position) {
+    if !PREVIEW_STATE.with_borrow(|state| state.dependencies.contains(&url)) {
+        return;
+    }
+    let Some(element) =
+        document_cache().and_then(|cache| cache.element_at_position(&url, &position))
+    else {
+        return;
+    };
+    element_selection::select_element_at_source_code_position(
+        element.location(),
+        None,
+        SelectionNotification::Never,
+    );
+    let editor_ui =
+        PREVIEW_STATE.with_borrow(|state| state.editor_ui.as_ref().map(|ui| ui.clone_strong()));
+    if let Some(editor_ui) = editor_ui
+        && let Err(err) = editor_ui.show().and_then(|_| bring_to_front(editor_ui.window()))
+    {
+        tracing::warn!("Failed to bring the editor to the front: {err}");
+    }
+}
+
 pub fn highlight(url: Option<Url>, offset: TextSize) {
     let Some(path) = url.as_ref().map(SourcePath::from_url) else {
         element_selection::unselect_element(SelectionNotification::Never);
@@ -2895,7 +2991,7 @@ fn set_selected_element(
                 }
             } else if selection.is_none()
                 || (!notify_editor_about_selection_after_update
-                    && !preview_state.workspace_edit_sent)
+                    && preview_state.pending_documents.is_empty())
             {
                 api.set_current_element(Default::default());
                 properties_api.set_properties(Default::default());
@@ -3001,8 +3097,6 @@ fn update_preview_area(
     let compiled_successfully = compiled.is_some();
     let previous_instance = component_instance();
     let editor_ui = PREVIEW_STATE.with_borrow_mut(move |preview_state| {
-        preview_state.workspace_edit_sent = false;
-
         let editor_ui = preview_state.editor_ui.as_ref().unwrap();
         let api = preview_state.api.upgrade().unwrap();
         let shared_handle = preview_state.handle.clone();
@@ -3048,12 +3142,7 @@ fn update_preview_area(
 
     editor_ui.show().and_then(|_| {
         if matches!(behavior, LoadBehavior::BringWindowToFront) {
-            let window_inner = i_slint_core::window::WindowInner::from_pub(editor_ui.window());
-            if let Some(window_adapter_internal) =
-                window_inner.window_adapter().internal(i_slint_core::InternalToken)
-            {
-                window_adapter_internal.bring_to_front()?;
-            }
+            bring_to_front(editor_ui.window())?;
         }
 
         Ok(())
@@ -3884,7 +3973,13 @@ mod tests {
             if redo {
                 editor.global::<ui::Api>().invoke_redo();
             } else {
+                PREVIEW_STATE
+                    .with_borrow_mut(|state| state.loading_state = PreviewFutureState::PreLoading);
                 editor.global::<ui::Api>().invoke_undo();
+                assert!(messages.borrow().is_empty());
+                PREVIEW_STATE
+                    .with_borrow_mut(|state| state.loading_state = PreviewFutureState::Pending);
+                preview_instance_ready();
             }
             let messages = std::mem::take(&mut *messages.as_ref().borrow_mut());
             let [PreviewToLspMessage::SendWorkspaceEdit { edit, .. }] = messages.as_slice() else {
@@ -4024,6 +4119,57 @@ mod tests {
             element_selection::reselect_element();
             element_selection::unselect_element(SelectionNotification::Now);
             assert!(messages.borrow().is_empty());
+        }
+    }
+
+    #[cfg(feature = "debugger")]
+    mod debugger {
+        use super::*;
+
+        const SOURCE_POSITION_TEST: &str = "export component Main inherits Window {
+    width: 200px;
+    height: 100px;
+    Text {
+        text: \"inside\";
+    }
+}
+";
+
+        /// The position of `text: "inside"` in [`SOURCE_POSITION_TEST`].
+        const INSIDE_TEXT: lsp_types::Position = lsp_types::Position { line: 4, character: 8 };
+
+        fn selected_offset(url: &Url) -> Option<u32> {
+            selected_element()
+                .filter(|selection| selection.location.path == SourcePath::from_url(url))
+                .map(|selection| selection.location.offset.into())
+        }
+
+        fn text_offset() -> Option<u32> {
+            SOURCE_POSITION_TEST.find("Text {").map(|offset| offset as u32)
+        }
+
+        #[test]
+        fn a_source_position_in_the_preview_selects_its_element() {
+            let editor = availability_test_editor();
+            apply_availability_test_source(&editor, SOURCE_POSITION_TEST, true);
+            let url = i_slint_editor_preview::test::main_test_file_name().to_url().unwrap();
+
+            show_source_position(url.clone(), INSIDE_TEXT);
+
+            assert_eq!(selected_offset(&url), text_offset());
+            reset_preview_state(Default::default());
+        }
+
+        #[test]
+        fn a_source_position_outside_the_preview_selects_nothing() {
+            let editor = availability_test_editor();
+            apply_availability_test_source(&editor, SOURCE_POSITION_TEST, true);
+            let other = Url::from_file_path(std::env::temp_dir().join("outside.slint")).unwrap();
+
+            show_source_position(other, INSIDE_TEXT);
+
+            assert_eq!(selected_element(), None);
+            reset_preview_state(Default::default());
         }
     }
 
@@ -4290,7 +4436,9 @@ export component Main inherits Rectangle {
                 reset_preview_state(messages.clone());
                 PREVIEW_STATE.with_borrow_mut(|state| {
                     state.document_cache.replace(Some(document_cache.clone()));
-                    state.workspace_edit_sent = case == "pending";
+                    if case == "pending" {
+                        state.pending_documents.insert(url.clone());
+                    }
                 });
                 let version = if case == "stale" { 0 } else { 1 };
                 let name: SharedString =
@@ -4611,6 +4759,9 @@ export component Main {
             std::fs::write(&path, &current_source).unwrap();
             set_contents(&VersionedUrl::new(url.clone(), None), current_source.clone());
             apply_availability_test_source(&editor, &current_source, true);
+            // The test installs the compiled source directly, bypassing the reload timer.
+            PREVIEW_STATE
+                .with_borrow_mut(|state| state.loading_state = PreviewFutureState::Pending);
             preview_instance_ready();
             messages.as_ref().borrow_mut().clear();
             if redo {
@@ -4742,9 +4893,13 @@ export component Main {
                 "cancel" => inspector::cancel(),
                 "unchanged" => assert!(inspector::commit_properties()),
                 _ => {
-                    PREVIEW_STATE.with_borrow_mut(|state| state.workspace_edit_sent = true);
+                    PREVIEW_STATE.with_borrow_mut(|state| {
+                        state.pending_documents.insert(
+                            i_slint_editor_preview::test::main_test_file_name().to_url().unwrap(),
+                        );
+                    });
                     assert!(!inspector::commit_properties());
-                    PREVIEW_STATE.with_borrow_mut(|state| state.workspace_edit_sent = false);
+                    PREVIEW_STATE.with_borrow_mut(|state| state.pending_documents.clear());
                 }
             }
             assert_eq!(editor.global::<ui::Properties>().get_recent_fills().row_count(), 0);
@@ -4780,9 +4935,13 @@ export component Main {
                     assert!(!inspector::commit_properties());
                 }
                 "pending" => {
-                    PREVIEW_STATE.with_borrow_mut(|state| state.workspace_edit_sent = true);
+                    PREVIEW_STATE.with_borrow_mut(|state| {
+                        state.pending_documents.insert(
+                            i_slint_editor_preview::test::main_test_file_name().to_url().unwrap(),
+                        );
+                    });
                     assert!(!inspector::commit_properties());
-                    PREVIEW_STATE.with_borrow_mut(|state| state.workspace_edit_sent = false);
+                    PREVIEW_STATE.with_borrow_mut(|state| state.pending_documents.clear());
                 }
                 _ => {
                     let properties_api = editor.global::<ui::Properties>();
@@ -4796,6 +4955,39 @@ export component Main {
             assert!(!file_edit_pending());
             assert!(messages.as_ref().borrow().is_empty());
         }
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
+    fn unchanged_border_radius_persist_sends_no_edit() {
+        let editor = availability_test_editor();
+        inspector_test_target(
+            &editor,
+            &ROTATED_SOURCE
+                .replace("height: 60px;", "height: 60px; border-top-right-radius: 12px;"),
+        );
+        let messages = inspector_test_messages();
+        override_selected_element_border_radius(ui::CanvasCorner::TopRight, 12., true);
+        persist_selected_element_border_radius();
+        assert!(!file_edit_pending());
+        assert!(messages.as_ref().borrow().is_empty());
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
+    fn unchanged_geometry_persist_sends_no_edit() {
+        let editor = availability_test_editor();
+        inspector_test_target(&editor, ROTATED_SOURCE);
+        let messages = inspector_test_messages();
+        override_selected_element_geometry_impl(
+            &element_node_of("inner"),
+            0,
+            LogicalRect::new(LogicalPoint::new(20.1, 30.), CoreLogicalSize::new(40., 60.)),
+            ui::CoordinateSpace::Parent,
+        );
+        assert!(!persist_selected_element_geometry());
+        assert!(!file_edit_pending());
+        assert!(messages.as_ref().borrow().is_empty());
         reset_preview_state(Default::default());
     }
 

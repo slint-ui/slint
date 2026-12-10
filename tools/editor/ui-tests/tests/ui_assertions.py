@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -47,6 +48,9 @@ class Assertion:
                 # For example, the element was replaced; wait_until() tries again.
                 observed = False
                 raise
+            except json.JSONDecodeError:
+                observed = False
+                return False
             observed = True
             return actual != expected if negate else actual == expected
 

@@ -452,7 +452,7 @@ test("keeps a refused annotation editable and cancels without sending", async ()
     await page.evaluate(() => { delete window.messageError; });
 });
 
-test("anchors the tools to the plugin viewport and switches the Slint theme", async () => {
+test("anchors the tools to the plugin viewport and switches the color scheme", async () => {
     assertRendered(await preview({ source: `import { Palette } from "std-widgets.slint";
         export component Main inherits Window { width: 320px; height: 240px; background: Palette.background; }` }));
     const frame = page.frameLocator("iframe");
@@ -488,22 +488,30 @@ test("anchors the tools to the plugin viewport and switches the Slint theme", as
     await annotate.press("Tab");
     const light = frame.getByRole("button", { name: "Light", exact: true });
     assert.equal(await light.evaluate((element) => element === document.activeElement && getComputedStyle(element).outlineStyle === "solid"), true);
-    await light.click();
-    assert.equal(await frame.getByRole("button", { name: "Dark", exact: true }).isVisible(), true);
-    await frame.getByRole("button", { name: "Dark", exact: true }).click();
+    const dark = frame.getByRole("button", { name: "Dark", exact: true });
+    assert.equal(await light.getAttribute("aria-pressed"), "true");
+    assert.equal(await dark.getAttribute("aria-pressed"), "false");
+    await dark.click();
     await view.waitForFunction(() => document.documentElement.style.colorScheme === "dark");
     await waitForBackground(true);
+    assert.equal(await dark.getAttribute("aria-pressed"), "true");
+    assert.equal(await light.getAttribute("aria-pressed"), "false");
     await page.evaluate(() => window.notifyView("ui/notifications/host-context-changed", { theme: "light" }));
     assert.equal(await view.evaluate(() => document.documentElement.style.colorScheme), "dark");
-    await frame.getByRole("button", { name: "Light", exact: true }).click();
+    assert.equal(await dark.getAttribute("aria-pressed"), "true");
+    await light.click();
     await waitForBackground(false);
     await page.evaluate(() => window.notifyView("ui/notifications/host-context-changed", { theme: "dark" }));
-    assert.equal(await light.getAttribute("aria-pressed"), "true");
+    assert.equal(await view.evaluate(() => document.documentElement.style.colorScheme), "light");
     await light.click();
+    assert.equal(await light.getAttribute("aria-pressed"), "true");
+    assert.equal(await dark.getAttribute("aria-pressed"), "false");
+    assertRendered(await preview({ source: `import { Palette } from "std-widgets.slint";
+        export component Main inherits Window { width: 320px; height: 240px; background: Palette.background; }`, colorScheme: "dark" }));
     await waitForBackground(true);
+    assert.equal(await dark.getAttribute("aria-pressed"), "true");
     assert.equal(await light.getAttribute("aria-pressed"), "false");
-    assert.equal(await frame.getByRole("button", { name: "Dark", exact: true }).getAttribute("aria-pressed"), "false");
-    await page.evaluate(() => window.notifyView("ui/notifications/host-context-changed", { theme: "light" }));
+    await light.click();
     await waitForBackground(false);
     assert.equal(await toolbar.isVisible(), true);
     await page.locator("iframe").evaluate((element) => { element.style.width = "800px"; element.style.height = "600px"; });
