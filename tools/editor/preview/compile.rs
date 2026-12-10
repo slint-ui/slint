@@ -16,6 +16,27 @@ fn current_project_root() -> Option<SourcePath> {
     PREVIEW_STATE.with_borrow(|state| state.current_project_root.as_ref().map(SourcePath::from_url))
 }
 
+type ModelJob = Box<dyn FnOnce(&i_slint_editor_preview::DocumentCache) + Send>;
+
+/// Owns the editable compiler graph on the compiler thread for this preview.
+#[derive(Clone)]
+pub(super) struct ModelWorker(std::sync::mpsc::Sender<ModelJob>);
+
+impl ModelWorker {
+    pub fn request<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&i_slint_editor_preview::DocumentCache) -> T + Send + 'static,
+    ) -> tokio::sync::oneshot::Receiver<T> {
+        let (send, receive) = tokio::sync::oneshot::channel();
+        let _ = self.0.send(Box::new(move |model| {
+            if !send.is_closed() {
+                let _ = send.send(job(model));
+            }
+        }));
+        receive
+    }
+}
+
 #[derive(Clone)]
 struct PreviewBuild {
     parsed_sources: i_slint_compiler::typeloader::ParsedSources,
@@ -150,7 +171,7 @@ fn preview_output(
             .filter(|path| raw.get_document(path).is_none())
             .filter_map(|path| path.to_url())
             .collect();
-        Compiled { definition, raw_type_loader: raw, resources }
+        Compiled { definition, raw_type_loader: raw, resources, worker: None }
     });
     let diagnostics = result.diagnostics().collect::<Vec<_>>();
     let no_component = !named_component
@@ -243,6 +264,7 @@ pub(super) async fn compile(
     });
     let (builder, source_file_versions) = request.compiler(loader.clone());
     let open_import_callback = Some(loader);
+    let mut model_worker = None;
     let output = 'native: {
         if cfg!(target_arch = "wasm32") || resource_url_mapper().is_some() || source.is_none() {
             break 'native None;
@@ -253,16 +275,38 @@ pub(super) async fn compile(
         let build_request = request.clone();
         let build_source = source.clone();
         let (sender, receiver) = tokio::sync::oneshot::channel();
+        let (jobs, requests) = std::sync::mpsc::channel::<ModelJob>();
         let worker =
             std::thread::Builder::new().name("slint-editor-compiler".into()).spawn(move || {
                 let reads = Rc::new(RefCell::new(HashSet::new()));
-                let (builder, versions) = build_request.from_snapshot(build_sources, reads.clone());
-                let result = i_slint_compiler::poll_ready(builder.build_preview(
-                    build_source,
-                    build_request.path,
-                    i_slint_core::InternalToken,
-                ));
-                let _ = sender.send((result.into_send(), reads.take(), versions.take()));
+                let (builder, versions) =
+                    build_request.from_snapshot(build_sources.clone(), reads.clone());
+                let (result, raw) =
+                    i_slint_compiler::poll_ready(builder.build_with_raw_type_loader(
+                        build_source,
+                        build_request.path,
+                        slint_interpreter::AnimationMode::Static,
+                        i_slint_core::InternalToken,
+                    ));
+                let file_versions = versions.as_ref().borrow().clone();
+                if sender.send((result.into_send(), reads.take(), file_versions)).is_err() {
+                    return;
+                }
+                if let Some(mut raw) = raw {
+                    raw.compiler_config.parsed_sources = None;
+                    let format = if build_request.config.format_utf8 {
+                        i_slint_editor_preview::ByteFormat::Utf8
+                    } else {
+                        i_slint_editor_preview::ByteFormat::Utf16
+                    };
+                    let mut cache = i_slint_editor_preview::DocumentCache::new_from_raw_parts(
+                        raw, None, versions, format,
+                    );
+                    super::load_catalog_sources(&mut cache, &build_sources);
+                    for job in requests {
+                        job(&cache);
+                    }
+                }
             });
         let superseded = || {
             if !is_current_project_generation(project_generation) {
@@ -324,6 +368,7 @@ pub(super) async fn compile(
                 reads.iter().filter_map(|url| Some((url.clone(), sources.get(url)?.clone()))),
             );
             *source_file_versions.as_ref().borrow_mut() = versions;
+            model_worker = Some(ModelWorker(jobs));
             Some((result, raw))
         } else {
             None
@@ -342,8 +387,12 @@ pub(super) async fn compile(
                 .await
         }
     };
-    let (diagnostics, compiled, no_component) =
+    let (diagnostics, mut compiled, no_component) =
         preview_output(result, raw_type_loader, named_component);
+
+    if let Some(compiled) = &mut compiled {
+        compiled.worker = model_worker;
+    }
 
     Some(PreviewCompilation {
         diagnostics,

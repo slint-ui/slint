@@ -193,6 +193,7 @@ export component ElementPalette inherits Rectangle {
             accessible-name: @tr("Search elements");
         }
 
+        if Api.catalog-loading && !root.image-mode: MutedLabel { text: @tr("Loading components…"); }
         if root.image-mode: ElementsUnavailableNotice { }
 
         ElementPaletteRows {

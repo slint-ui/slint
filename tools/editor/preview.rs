@@ -34,7 +34,6 @@ use i_slint_live_preview::protocol::{
 use lsp_types::Url;
 use slint::{LogicalPosition, LogicalSize, PlatformError, SharedString, ToSharedString};
 use slint_interpreter::{ComponentDefinition, ComponentHandle, ComponentInstance};
-use std::borrow::BorrowMut;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -282,6 +281,7 @@ pub struct PreviewState {
     pending_documents: HashSet<Url>,
     workspace_edit_timeout: slint::Timer,
     known_components: Vec<ComponentInformation>,
+    model_worker: Option<compile::ModelWorker>,
     preview_loading_delay_timer: Option<slint::Timer>,
     initial_live_data: preview_data::PreviewDataMap,
     current_live_data: preview_data::PreviewDataMap,
@@ -362,6 +362,7 @@ impl PreviewState {
         self.selected = None;
         self.notify_editor_about_selection_after_update = false;
         self.known_components.clear();
+        self.model_worker = None;
         self.initial_live_data.clear();
         self.current_live_data.clear();
         self.inspector_edit = None;
@@ -372,6 +373,7 @@ impl PreviewState {
             api.set_current_element(Default::default());
             properties_api.set_properties(Default::default());
             api.set_selection(ui::Selection { highlight_index: -1, ..Default::default() });
+            api.set_catalog_loading(false);
             ui::ui_set_project_components(&api, &[]);
             ui::ui_set_preview_data(&api, Default::default(), None);
             outline::reset_outline(&api, None);
@@ -2133,68 +2135,99 @@ fn finish_parsing() {
     ui::diagnostics::set_compiling(false);
 }
 
+fn load_catalog_sources(
+    document_cache: &mut i_slint_editor_preview::DocumentCache,
+    source_code: &SourceCodeCache,
+) {
+    for (url, cache_entry) in source_code {
+        if SourcePath::from_url(url).file_name() == Some(i_slint_compiler::project_file::FILE_NAME)
+        {
+            continue;
+        }
+        let mut diag = diagnostics::BuildDiagnostics::default();
+        if document_cache.get_document(url).is_none() {
+            i_slint_editor_preview::util::poll_once(document_cache.load_url(
+                url,
+                cache_entry.version,
+                cache_entry.code.to_string(),
+                &mut diag,
+            ));
+        }
+    }
+}
+
+fn collect_catalog(
+    document_cache: &i_slint_editor_preview::DocumentCache,
+) -> Vec<ComponentInformation> {
+    let mut components = Vec::new();
+    component_catalog::builtin_components(document_cache, &mut components);
+    component_catalog::all_exported_components(
+        document_cache,
+        &mut |ci| !ci.is_global && !ci.is_interface,
+        &mut components,
+    );
+    for widget in element_catalog::WIDGETS {
+        if !components.iter().any(|ci| ci.is_std_widget && ci.name == widget.type_name) {
+            components.push(component_catalog::std_widgets_info(widget.type_name, false));
+        }
+    }
+
+    for url in document_cache.all_urls().filter(|u| u.scheme() != "builtin") {
+        component_catalog::file_local_components(document_cache, &url, &mut components);
+    }
+
+    components
+}
+
+fn publish_catalog(components: Vec<ComponentInformation>) {
+    PREVIEW_STATE.with_borrow_mut(|state| {
+        state.known_components = components;
+        if let Some(api) = state.api.upgrade() {
+            ui::ui_set_project_components(&api, &state.known_components);
+            api.set_catalog_loading(false);
+        }
+    });
+}
+
 fn previewed_component_changed() {
-    // TODO: Return early on !success (see previous finish_parsing implementation)
-    let (Some(previewed_url), preview_component, source_code) =
-        PREVIEW_STATE.with_borrow(|preview_state| {
-            let pc = preview_state.current_component();
-            (
-                pc.as_ref().map(|pc| pc.url.clone()),
-                pc.as_ref().and_then(|pc| pc.component.clone()),
-                preview_state.source_code.clone(),
-            )
-        })
-    else {
+    let Some(component) = PREVIEW_STATE.with_borrow(|state| state.current_component()) else {
         return;
     };
-
-    if let Some(document_cache) = document_cache() {
-        let mut document_cache = document_cache.snapshot().unwrap();
-
-        for (url, cache_entry) in &source_code {
-            if SourcePath::from_url(url).file_name()
-                == Some(i_slint_compiler::project_file::FILE_NAME)
-            {
-                continue;
-            }
-            let mut diag = diagnostics::BuildDiagnostics::default();
-            if document_cache.get_document(url).is_none() {
-                i_slint_editor_preview::util::poll_once(document_cache.load_url(
-                    url,
-                    cache_entry.version,
-                    cache_entry.code.to_string(),
-                    &mut diag,
-                ));
-            }
+    let previewed_url = component.url;
+    let preview_component = component.component;
+    if let Some(mut document_cache) = document_cache() {
+        let worker = PREVIEW_STATE.with_borrow(|state| state.model_worker.clone());
+        if let Some(worker) = worker {
+            let current = Rc::downgrade(&document_cache);
+            let result = worker.request(collect_catalog);
+            PREVIEW_STATE.with_borrow(|state| {
+                if let Some(api) = state.api.upgrade() {
+                    api.set_catalog_loading(state.known_components.is_empty());
+                }
+            });
+            slint::spawn_local(async move {
+                let catalog = result.await;
+                if PREVIEW_STATE
+                    .with_borrow(document_cache_from)
+                    .is_some_and(|cache| current.ptr_eq(&Rc::downgrade(&cache)))
+                {
+                    publish_catalog(catalog.unwrap_or_default());
+                }
+            })
+            .unwrap();
+        } else {
+            let mut snapshot = document_cache.snapshot().unwrap();
+            let sources = PREVIEW_STATE.with_borrow(|state| state.source_code.clone());
+            load_catalog_sources(&mut snapshot, &sources);
+            publish_catalog(collect_catalog(&snapshot));
+            document_cache = Rc::new(snapshot);
+            PREVIEW_STATE
+                .with_borrow(|state| state.document_cache.replace(Some(document_cache.clone())));
         }
-
         let uses_widgets = document_cache.uses_widgets(&previewed_url);
-
-        let mut components = Vec::new();
-        component_catalog::builtin_components(&document_cache, &mut components);
-        component_catalog::all_exported_components(
-            &document_cache,
-            &mut |ci| !ci.is_global && !ci.is_interface,
-            &mut components,
-        );
-        for widget in element_catalog::WIDGETS {
-            if !components.iter().any(|ci| ci.is_std_widget && ci.name == widget.type_name) {
-                components.push(component_catalog::std_widgets_info(widget.type_name, false));
-            }
-        }
-
-        for url in document_cache.all_urls().filter(|u| u.scheme() != "builtin") {
-            component_catalog::file_local_components(&document_cache, &url, &mut components);
-        }
-
         apply_live_preview_data();
 
         PREVIEW_STATE.with_borrow_mut(|preview_state| {
-            preview_state.known_components = components;
-
-            let document_cache = Rc::new(document_cache);
-            preview_state.document_cache.borrow_mut().replace(Some(document_cache.clone()));
-
             let preview_data = preview_state
                 .component_instance()
                 .map(|component_instance| {
@@ -2212,7 +2245,6 @@ fn previewed_component_changed() {
                     ui::palette::set_palette(&properties_api, palettes);
                 }
                 ui::ui_set_uses_widgets(&api, uses_widgets);
-                ui::ui_set_project_components(&api, &preview_state.known_components);
                 let component =
                     document_cache.component(&previewed_url, preview_component.as_deref());
                 outline::reset_outline(&api, component);
@@ -2488,6 +2520,7 @@ pub fn load_preview(preview_component: PreviewComponent, behavior: LoadBehavior)
 
 /// A successful compilation of the previewed component.
 struct Compiled {
+    worker: Option<compile::ModelWorker>,
     definition: ComponentDefinition,
     /// The tree as the user wrote it, which the `DocumentCache` of the preview is built from.
     raw_type_loader: i_slint_compiler::typeloader::TypeLoader,
@@ -3063,7 +3096,7 @@ fn update_preview_area(
         let shared_overrides = preview_state.debug_hook_overrides.clone();
         let weak_api = preview_state.api.clone();
 
-        if let Some(Compiled { definition, raw_type_loader, resources }) = compiled {
+        if let Some(Compiled { definition, raw_type_loader, resources, worker }) = compiled {
             preview_state.resources = resources;
             let document_cache =
                 Rc::new(i_slint_editor_preview::DocumentCache::new_from_raw_parts(
@@ -3082,6 +3115,7 @@ fn update_preview_area(
                 definition,
                 Box::new(move |instance| {
                     shared_document_cache.replace(Some(document_cache.clone()));
+                    PREVIEW_STATE.with_borrow_mut(|state| state.model_worker = worker.clone());
                     shared_overrides.install_for_instance(
                         &instance,
                         scheme_hook.as_ref(),
