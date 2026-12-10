@@ -611,11 +611,16 @@ fn prepare_forwarding(
         .borrow_mut()
         .set_binding(contracts[source].length.name().clone(), length_binding);
 
-    let defaults = inherited_defaults(target, &forwarding.group);
+    let defaults = if target.slot.is_default {
+        inherited_entries(target, &forwarding.group)
+    } else {
+        inherited_defaults(target, &forwarding.group)
+    };
     if !slot_collections::validate_children(&slot, &defaults, diag) {
         return false;
     }
-    if !defaults.is_empty() {
+    // Inlining retains the receiver's inherited default collection children.
+    if !target.slot.is_default && !defaults.is_empty() {
         let default_owner = defaults[0].borrow().enclosing_component.upgrade().unwrap();
         let defaults = super::inlining::duplicate_elements(&defaults, &owner);
         for child in &defaults {
@@ -1259,14 +1264,16 @@ fn connect(
         let actual_name = {
             let child = child.borrow();
             let property = child.lookup_property(&name, PropertyLookupMode::ComponentLocal);
-            if !property.is_valid() {
-                diag.push_error(
-                    format!(
-                        "'{}' has no property '{name}' required by the expansion of '{}'",
-                        child.base_type, contract.slot.name
-                    ),
-                    &*child,
-                );
+            if !property.is_valid() && child.slot_expansion.is_none() {
+                if !contract.slot.is_typed() {
+                    diag.push_error(
+                        format!(
+                            "'{}' has no property '{name}' required by the expansion of '{}'",
+                            child.base_type, contract.slot.name
+                        ),
+                        &*child,
+                    );
+                }
                 continue;
             }
             property.internal_or_resolved_name()

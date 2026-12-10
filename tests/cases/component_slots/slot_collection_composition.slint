@@ -113,7 +113,7 @@ export component TestCase inherits Window {
             first := Entry { title: "First"; }
             second := Entry { title: "Second"; }
         }
-        named := Named { entries << Entry { title: "Named"; } }
+        named := Named { entries << [Entry { title: "Named"; }] }
         repeated := Outer {
             for index in root.model-count: Entry { title: "Repeated \{index}"; }
         }

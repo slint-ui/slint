@@ -35,7 +35,7 @@ component Header inherits Rectangle {
 }
 
 component Host {
-    default slot <[Entry]> items << Page { title: "Fallback"; }
+    slot <[Entry]> items << [Page { title: "Fallback"; }]
     out property <int> length: items.length;
     out property <int> last-index: -1;
     VerticalLayout {
@@ -71,8 +71,10 @@ component Outer {
 
 component PresetHost inherits Host {
     in property <string> prefix;
-    first := Page { title: root.prefix; value: 3; }
-    Page { title: first.title + " next"; value: first.value + 1; }
+    items << [
+        first := Page { title: root.prefix; value: 3; }
+        Page { title: first.title + " next"; value: first.value + 1; }
+    ]
 }
 
 component PresetWrapper {
@@ -82,7 +84,15 @@ component PresetWrapper {
     PresetHost { prefix: root.prefix; items << pages; }
 }
 
-component RepeatedHost inherits Host {
+component RepeatedSink {
+    default slot <[Entry]> items;
+    VerticalLayout {
+        for item in items: Header { text: "Header: \{item.title}: \{item.value}"; }
+        for item in items: item { }
+    }
+}
+
+component RepeatedHost inherits RepeatedSink {
     in property <[string]> model;
     for title in root.model: Page { title: title; }
 }
@@ -94,7 +104,10 @@ component RepeatedWrapper {
     RepeatedHost { model: root.model; items << pages; }
 }
 
-component PresetOuter inherits Outer { Page { title: "Inherited"; } }
+component PresetOuter inherits Outer {
+    inherited-page := Page { title: "Inherited"; }
+    out property <int> inherited-position: inherited-page.position;
+}
 
 component NominalWrapper {
     slot <[Page]> pages;
@@ -133,12 +146,13 @@ export component TestCase inherits Window {
         && repeated.length == 2 && repeated.inner-length == 2
         && first.position == 0 && second.position == 1
         && receiver-preset.length == 2 && receiver-repeated.length == 2
-        && inherited.length == 1 && inherited-replaced.length == 1 && inherited-cleared.length == 0
+        && inherited.length == 1 && inherited-appended.length == 2
+        && inherited-appended.inherited-position == 0 && appended-page.position == 1
         && nominal.length == 1 && any.length == 2
-        && ConstructionCount.pages == 12 && ConstructionCount.headers == 19;
+        && ConstructionCount.pages == 13 && ConstructionCount.headers == 21;
     VerticalLayout {
         omitted := Outer { }
-        cleared := Outer { pages << { } }
+        cleared := Wrapper { entries << [] }
         supplied := Outer {
             first := Page { title: "A"; }
             second := Page { title: "B"; }
@@ -147,8 +161,7 @@ export component TestCase inherits Window {
         receiver-preset := PresetWrapper { prefix: root.prefix; }
         receiver-repeated := RepeatedWrapper { model: root.default-model; }
         inherited := PresetOuter { }
-        inherited-replaced := PresetOuter { Page { title: "Replacement"; } }
-        inherited-cleared := PresetOuter { pages << { } }
+        inherited-appended := PresetOuter { appended-page := Page { title: "Appended"; } }
         nominal := NominalWrapper { }
         any := AnyWrapper { Rectangle { } Text { text: "Any"; } }
     }
@@ -160,8 +173,8 @@ use slint_testing::ElementHandle;
 use slint::Model;
 use slint::platform::PointerEventButton;
 let instance = TestCase::new().unwrap();
-assert_eq!(instance.get_constructions(), 12);
-assert_eq!(instance.get_headers(), 19);
+assert_eq!(instance.get_constructions(), 13);
+assert_eq!(instance.get_headers(), 21);
 assert_eq!(instance.get_repeated_length(), 2);
 assert!(instance.get_test());
 instance.invoke_activate_second();

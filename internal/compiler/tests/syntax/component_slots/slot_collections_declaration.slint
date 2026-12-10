@@ -123,8 +123,8 @@ export component ScalarToCollection {
 //                  >     <error{Declare both 'content' and 'items' as collection slots to forward a collection}
 }
 export component ForwardedDefault {
-    slot <[Entry]> entries << Rectangle { in property <int> value; }
-//                                       >                                    <error{Remove the default content of the forwarded slot 'entries'; set it on the target slot 'items' instead}
+    slot <[Entry]> entries << [Rectangle { in property <int> value; }]
+//                             >                                    <error{Remove the default content of the forwarded slot 'entries'; set it on the target slot 'items' instead}
     Base { items << entries; }
 }
 export component ForwardedAndPlaced {
