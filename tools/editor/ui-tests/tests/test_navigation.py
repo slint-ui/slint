@@ -206,26 +206,40 @@ def test_file_tree_limits_rename_error_to_edited_row(
     fixture_project: Path,
 ) -> None:
     source = fixture_project / "Main.slint"
+    target = fixture_project / "zzzz-rename.slint"
+    target.write_bytes(source.read_bytes())
     with launch_editor(editor_binary, editor_environment, source) as editor:
         wait_for_source(source, source.read_bytes())
         window = first_window(editor)
         file_row(window, source).invoke_accessible_default_action()
+        press_key(window, keys.End)
         press_key(window, keys.Return if sys.platform == "darwin" else keys.F2)
-        input = element(
-            window, "Rename Main.slint", role=slint_testing.AccessibleRole.TextInput
+        tree = element(window, "Files", role=slint_testing.AccessibleRole.Tree)
+        row = element(tree, str(target), role=slint_testing.AccessibleRole.ListItem)
+        rename_input = element(
+            window, f"Rename {target.name}", role=slint_testing.AccessibleRole.TextInput
         )
-        input_y = input.absolute_position.y
-        row_height = file_row(window, source).size.height
+        input_offset = rename_input.absolute_position.y - row.absolute_position.y
+        row_height = row.size.height
 
         press_key(window, keys.Backspace)
         press_keys(window, "bad/name")
         press_key(window, keys.Return)
 
-        expect(query(window, "Enter a valid file name")).to_be_visible()
         message = element(window, "Enter a valid file name")
-        assert input.absolute_position.y == input_y
-        assert file_row(window, source).size.height > row_height
-        assert message.absolute_position.y >= input_y + input.size.height
+        assert (
+            rename_input.absolute_position.y - row.absolute_position.y == input_offset
+        )
+        assert row.size.height > row_height
+        assert (
+            message.absolute_position.y
+            >= rename_input.absolute_position.y + rename_input.size.height
+        )
+        assert row.absolute_rect.y >= tree.absolute_rect.y - 1
+        assert (
+            row.absolute_rect.y + row.absolute_rect.height
+            <= tree.absolute_rect.y + tree.absolute_rect.height + 1
+        )
 
 
 def test_file_tree_opens_sibling_component(
@@ -258,9 +272,8 @@ def test_file_tree_highlights_only_new_slint_file(
         wait_for_source(source, source.read_bytes())
         window = first_window(editor)
         file_row(window, source).single_click(slint_testing.PointerEventButton.Left)
-        element(
-            window, "New Slint file", role=slint_testing.AccessibleRole.Button
-        ).single_click(slint_testing.PointerEventButton.Left)
+        press_shortcut(window, keys.Shift, keys.Tab)
+        press_key(window, keys.Space)
         created = wait_until(lambda: set(fixture_project.glob("*.slint")) - existing)
         assert len(created) == 1
         (created,) = created
@@ -288,6 +301,10 @@ def test_file_tree_highlights_only_new_slint_file(
         assert selected != row_background(sibling)
         assert row_background(source) != selected
         assert not file_row(window, source).accessible_item_selected
+
+        press_key(window, keys.Tab)
+        press_key(window, keys.Return if sys.platform == "darwin" else keys.F2)
+        expect(query(window, f"Rename {created.name}")).to_be_visible()
 
 
 def test_file_tree_follows_unused_image_rename_and_delete(

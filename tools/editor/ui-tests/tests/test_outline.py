@@ -191,18 +191,25 @@ def test_outline_changes_element_parent_with_exact_source(
 
 
 @pytest.mark.parametrize(
-    ("key", "initial", "target", "selection"),
+    ("key", "up_keys", "initial", "target", "selection"),
     [
-        (keys.Return, "child-a", "child-b", "Selected Text"),
-        (keys.Space, "sibling-a", "sibling-b", "Selected Image"),
+        (keys.Return, (keys.UpArrow,), "child-a", "child-b", "Selected Text"),
+        (
+            keys.Space,
+            (keys.Shift, keys.UpArrow),
+            "sibling-a",
+            "sibling-b",
+            "Selected Image",
+        ),
     ],
-    ids=["return", "space"],
+    ids=["return-up", "space-shift-up"],
 )
 def test_outline_keyboard_selection_synchronizes_editor(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
     key: str,
+    up_keys: tuple[str, ...],
     initial: str,
     target: str,
     selection: str,
@@ -219,7 +226,7 @@ def test_outline_keyboard_selection_synchronizes_editor(
         press_key(window, key)
         expect(row).to_be_selected()
         element(window, selection, role=slint_testing.AccessibleRole.Region)
-        press_shortcut(window, keys.Shift, keys.UpArrow)
+        press_shortcut(window, *up_keys)
         press_key(window, key)
         expect(outline_row(window, initial)).to_be_selected()
         element(window, "Selected Rectangle", role=slint_testing.AccessibleRole.Region)
@@ -459,6 +466,52 @@ def test_outline_gap_matches_drop_destination(
             slint_testing.PointerMoveEvent(slint_testing.LogicalPosition(x=1, y=1))
         )
         wait_until(lambda: not elements(window, "Hovered Image"))
+
+
+def test_outline_reveals_focused_row_with_drag_gap(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source = fixture_project / "OutlineCases.slint"
+    snapshot = SourceSnapshot.capture(fixture_project)
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, source.read_bytes())
+        window = first_window(editor)
+        divider = element(window, "Outline pane resize")
+        divider.accessible_value = "186"
+        expect(divider).to_have_value("186 px")
+
+        tree = element(
+            window, "Current file outline", role=slint_testing.AccessibleRole.List
+        )
+        start = center(outline_row(window, "child-b"))
+        target = outline_row(window, "sibling-a")
+        end = slint_testing.LogicalPosition(
+            x=target.absolute_position.x + 24,
+            y=drop_position(window, "sibling-a", "before").y,
+        )
+        button = slint_testing.PointerEventButton.Left
+        window.dispatch_event(slint_testing.PointerPressEvent(start, button))
+        window.dispatch_event(
+            slint_testing.PointerMoveEvent(
+                slint_testing.LogicalPosition(x=start.x + 10, y=start.y)
+            )
+        )
+        window.dispatch_event(slint_testing.PointerMoveEvent(end))
+        element(window, "Outline insertion preview")
+
+        select_outline_row(window, "child-a")
+        press_key(window, keys.End)
+        last = outline_row(window, "sibling-b").absolute_rect
+        viewport = tree.absolute_rect
+        assert last.y >= viewport.y - 1
+        assert last.y + last.height <= viewport.y + viewport.height + 1
+        element(window, "Outline insertion preview")
+
+        press_key(window, keys.Escape)
+        window.dispatch_event(slint_testing.PointerReleaseEvent(end, button))
+        snapshot.assert_unchanged()
 
 
 def outline_image(

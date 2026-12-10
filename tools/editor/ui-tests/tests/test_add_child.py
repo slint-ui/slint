@@ -13,6 +13,7 @@ from ui_driver import (
     element,
     first_window,
     launch_editor,
+    outline_row,
     press_key,
     press_shortcut,
     query,
@@ -155,8 +156,10 @@ def test_outline_child_menu_acts_on_the_focused_row(
         )
         snapshot.wait_for_applied(added, relative_path=TAB_SOURCE)
 
-        select_outline_row(window, "tabs")
+        tabs = select_outline_row(window, "tabs")
         press_key(window, keys.RightArrow)
+        assert tabs.accessible_item_selected
+        assert not outline_row(window, "first-tab").accessible_item_selected
         press_shortcut(window, keys.Shift, keys.F10)
         press_key(window, keys.DownArrow)
         press_key(window, keys.Return)
@@ -164,6 +167,7 @@ def test_outline_child_menu_acts_on_the_focused_row(
             added, b'first-tab := Tab {\n            title: "Tab 1";\n        }', b""
         )
         snapshot.wait_for_applied(removed, relative_path=TAB_SOURCE)
+        expect(tabs).to_be_selected()
 
 
 @pytest.mark.parametrize(

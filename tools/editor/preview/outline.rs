@@ -331,6 +331,15 @@ pub fn setup(api: &ui::Api<'_>, api_weak: slint::Weak<ui::Api<'static>>) {
     api.on_outline_can_drop(|data, target_uri, target_offset, location| {
         can_drop(data, target_uri, target_offset, location)
     });
+    api.on_outline_remove_child(|uri, offset| {
+        let (Ok(uri), Ok(offset)) = (Url::parse(uri.as_str()), u32::try_from(offset)) else {
+            return;
+        };
+        super::delete_element(&object_tree::ElementLocation {
+            path: uri.into(),
+            offset: offset.into(),
+        });
+    });
     api.on_outline_add_child(|target_uri, target_offset| {
         if let Some((edit, inserted)) = add_child_edit(target_uri, target_offset)
             && preview::send_workspace_edit("Add child".to_string(), edit, true)

@@ -386,6 +386,7 @@ export global Api {
     callback outline-drop(data: data-transfer, uri: string, offset: int, location: DropLocation);
     callback outline-can-drop(data: data-transfer, uri: string, offset: int, location: DropLocation) -> bool;
     callback outline-add-child(uri: string, offset: int);
+    callback outline-remove-child(uri: string, offset: int);
 
     // ## File Tree
     in-out property <bool> startup-wizard-visible;

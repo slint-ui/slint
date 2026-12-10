@@ -522,7 +522,7 @@ export component EditorTreeView inherits FocusScope {
     pure callback row-parent(int) -> int;
     callback row-expanded-changed(int, bool);
     callback row-add-child-requested(string, int);
-    callback row-remove-child-requested();
+    callback row-remove-child-requested(string, int);
 
     horizontal-stretch: 1;
     accessible-role: AccessibleRole.list;
@@ -542,13 +542,7 @@ export component EditorTreeView inherits FocusScope {
 
     function focus-row(index: int) {
         root.focused-row-index = index;
-        let height = Metrics.outline-row-height;
-        let y = tree.content-y + index * height;
-        if y < 0px {
-            tree.content-y -= y;
-        } else if y + height > tree.visible-height {
-            tree.content-y -= y + height - tree.visible-height;
-        }
+        tree.ensure-row-visible(index, ScrollBehavior.instant);
     }
 
     pure function child-action-label(element-type: string) -> string {
@@ -567,12 +561,7 @@ export component EditorTreeView inherits FocusScope {
         if root.adds-child(node.element-type) {
             root.row-add-child-requested(node.uri, node.offset);
         } else {
-            if root.current-source-uri != node.uri || root.current-offset != node.offset {
-                root.row-current-requested(node.uri, node.offset);
-            }
-            if root.current-source-uri == node.uri && root.current-offset == node.offset {
-                root.row-remove-child-requested();
-            }
+            root.row-remove-child-requested(node.uri, node.offset);
         }
     }
 
@@ -605,6 +594,9 @@ export component EditorTreeView inherits FocusScope {
 
     focus-changed-event(reason) => {
         root.keyboard-focus = root.has-focus && reason == FocusReason.tab-navigation;
+        if root.keyboard-focus && root.rows.length > 0 {
+            root.focus-row(min(root.focused-row-index, root.rows.length - 1));
+        }
     }
 
     key-pressed(event) => {
