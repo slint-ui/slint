@@ -215,11 +215,11 @@ def test_outline_keyboard_selection_synchronizes_editor(
         select_outline_row(window, initial)
         row = outline_row(window, target)
         assert not row.accessible_item_selected
-        press_key(window, keys.Tab)
+        press_key(window, keys.DownArrow)
         press_key(window, key)
         expect(row).to_be_selected()
         element(window, selection, role=slint_testing.AccessibleRole.Region)
-        press_shortcut(window, keys.Shift, keys.Tab)
+        press_shortcut(window, keys.Shift, keys.UpArrow)
         press_key(window, key)
         expect(outline_row(window, initial)).to_be_selected()
         element(window, "Selected Rectangle", role=slint_testing.AccessibleRole.Region)

@@ -187,6 +187,7 @@ export component OutlinePane inherits Rectangle {
                         row-current-requested(uri, offset) => {
                             Api.outline-select-element(uri, offset, true);
                         }
+                        row-parent(row-index) => { return Api.outline-parent-row(row-index); }
                         row-expanded-changed(row-index, expanded) => {
                             Api.outline-set-expanded(row-index, expanded);
                         }

@@ -67,6 +67,16 @@ pub fn setup(
         }
     });
 
+    let project_weak_for_row_index = project_weak.clone();
+    api.on_file_tree_row_index(move |path| {
+        let Some(project) = project_weak_for_row_index.upgrade() else { return -1 };
+        let rows = project.get_file_tree();
+        rows.iter()
+            .position(|row| if path.is_empty() { row.is_selected } else { row.path == path })
+            .and_then(|index| i32::try_from(index).ok())
+            .unwrap_or(-1)
+    });
+
     let controller_for_toggle = controller.clone();
     let project_weak_for_toggle = project_weak.clone();
     api.on_file_tree_toggle(move |path| {

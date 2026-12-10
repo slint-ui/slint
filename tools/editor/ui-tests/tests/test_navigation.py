@@ -348,8 +348,11 @@ def test_file_tree_switches_image_and_component_surfaces(
         window = first_window(editor)
         element(window, "Editor canvas", role=slint_testing.AccessibleRole.Main)
         assert not elements(window, str(image))
+        select_outline_row(window, "root-rectangle")
         file_row(window, assets).invoke_accessible_default_action()
-        file_row(window, image).invoke_accessible_default_action()
+        press_key(window, keys.RightArrow)
+        press_key(window, keys.DownArrow)
+        press_key(window, keys.Space)
         image_editor = element(
             window, "Image asset editor", role=slint_testing.AccessibleRole.Main
         )

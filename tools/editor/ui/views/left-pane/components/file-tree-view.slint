@@ -14,7 +14,8 @@ component FileTreeRow inherits Rectangle {
     in property <FileTreeNode> node;
     in property <int> max-gutter-columns: 8;
     in property <bool> tree-has-hover: false;
-    in property <bool> keyboard-current: false;
+    in property <int> row-index;
+    in property <bool> keyboard-focused;
     in property <bool> editing: false;
     in property <length> rename-right-extension;
     in-out property <string> rename-name;
@@ -37,38 +38,26 @@ component FileTreeRow inherits Rectangle {
 
     callback row-hover-changed(string, bool);
     callback row-focus-requested(string);
-    callback rename-started(string);
+    callback row-activated(FileTreeNode);
+    callback rename-started(FileTreeNode);
     callback rename-finished();
     callback rename-submitted();
-
-    function focus-if-current() {
-        if root.keyboard-current && !root.editing {
-            row-focus.focus();
-        }
-    }
-
-    init => {
-        focus-if-current();
-    }
-
-    changed keyboard-current => {
-        focus-if-current();
-    }
 
     height: root.style.row.height + (rename-error == "" ? 0px : rename-notice.height + 2 * Metrics.space-compact);
     horizontal-stretch: 1;
     border-radius: root.style.row.radius;
-    background: node.is-selected || row-focus.has-focus || root.keyboard-current ? root.style.row.selected-background : touch.has-hover ? root.style.row.hover-background : transparent;
+    background: node.is-selected
+        ? root.style.row.selected-background : touch.has-hover ? root.style.row.hover-background : transparent;
+    border-width: root.keyboard-focused ? Metrics.focus-width : 0px;
+    border-color: Colors.focus;
     accessible-role: AccessibleRole.list-item;
     accessible-label: root.node.path;
+    accessible-item-index: root.row-index;
     accessible-description: root.diagnostic-description;
     accessible-item-selectable: !root.folder;
     accessible-item-selected: root.node.is-selected;
     accessible-expanded: root.folder && root.node.is-expanded;
-    accessible-action-default => {
-        root.focus-row();
-        root.activate();
-    }
+    accessible-action-default => { root.row-activated(root.node); }
     accessible-action-expand => {
         if root.folder {
             Api.file-tree-toggle(root.node.path);
@@ -77,26 +66,6 @@ component FileTreeRow inherits Rectangle {
 
     changed row-has-hover => {
         root.row-hover-changed(root.node.path, root.row-has-hover);
-    }
-
-    function activate() {
-        if root.folder {
-            Api.file-tree-toggle(root.node.path);
-        } else {
-            Api.file-tree-select(root.node.path);
-        }
-    }
-
-    function focus-row() {
-        root.row-focus-requested(root.node.path);
-        row-focus.focus();
-    }
-
-    function begin-rename() {
-        if !root.folder {
-            root.rename-name = root.node.label;
-            root.rename-started(root.node.path);
-        }
     }
 
     function open-in-file-manager-name() -> string {
@@ -109,23 +78,9 @@ component FileTreeRow inherits Rectangle {
         return @tr("Open Containing Folder");
     }
 
-    row-focus := FocusScope {
+    Rectangle {
         y: 0px;
         height: root.style.row.height;
-        focus-on-click: false;
-
-        key-pressed(event) => {
-            if !root.folder && ((Platform.os == OperatingSystemType.macos && event.text == Key.Return)
-                    || (Platform.os != OperatingSystemType.macos && event.text == Key.F2)) {
-                root.begin-rename();
-                return accept;
-            }
-            if Platform.os != OperatingSystemType.macos && event.text == Key.Return {
-                root.activate();
-                return accept;
-            }
-            return reject;
-        }
 
         HorizontalLayout {
             cross-axis-alignment: center;
@@ -235,7 +190,6 @@ component FileTreeRow inherits Rectangle {
                 }
                 if event.text == Key.Escape {
                     root.rename-finished();
-                    row-focus.focus();
                     return accept;
                 }
                 return reject;
@@ -258,8 +212,8 @@ component FileTreeRow inherits Rectangle {
             MenuItem {
                 title: @tr("Rename");
                 activated => {
-                    root.focus-row();
-                    root.begin-rename();
+                    root.row-focus-requested(root.node.path);
+                    root.rename-started(root.node);
                 }
             }
             MenuItem {
@@ -286,13 +240,10 @@ component FileTreeRow inherits Rectangle {
 
         touch := TouchArea {
             enabled: !root.editing;
-            clicked => {
-                root.focus-row();
-                root.activate();
-            }
+            clicked => { root.row-activated(root.node); }
             pointer-event(event) => {
                 if !root.folder && event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
-                    root.focus-row();
+                    root.row-focus-requested(root.node.path);
                     context-menu.show({ x: self.mouse-x, y: self.mouse-y });
                 }
             }
@@ -305,24 +256,71 @@ component FileTreeRow inherits Rectangle {
     }
 }
 
-export component FileTreeView inherits Rectangle {
+export component FileTreeView inherits FocusScope {
     in property <TreeStyle> style: Style.tree;
     in property <length> rename-right-extension;
     private property <string> hovered-row-key: "";
     private property <string> focused-row-key: "";
+    private property <int> focused-row-index: {
+        if Project.file-tree.length == 0 { return -1; }
+        let index = Api.file-tree-row-index(root.focused-row-key);
+        return index >= 0 ? index : max(0, Api.file-tree-row-index(""));
+    }
+    private property <bool> keyboard-focus;
     private property <string> editing-row-key: "";
     private property <string> rename-name: "";
     private property <string> rename-error: "";
     private property <bool> tree-has-hover: hovered-row-key != "";
-    private property <string> selected-project-file: Project.selected-project-file;
-
-    changed selected-project-file => {
-        root.focused-row-key = "";
-    }
-
     horizontal-stretch: 1;
+    focus-on-click: false;
     accessible-role: AccessibleRole.tree;
     accessible-label: @tr("Files");
+    accessible-delegate-focus: root.focused-row-index;
+    accessible-item-count: Project.file-tree.length;
+
+    focus-changed-event(reason) => {
+        root.keyboard-focus = root.has-focus && reason == FocusReason.tab-navigation;
+        if root.keyboard-focus && root.focused-row-index >= 0 {
+            root.reveal-row(root.focused-row-index);
+        }
+    }
+
+    key-pressed(event) => {
+        let index = root.focused-row-index;
+        if !root.has-focus || index < 0 || event.modifiers.control || event.modifiers.alt || event.modifiers.meta {
+            return reject;
+        }
+        let node = Project.file-tree[index];
+        let folder = node.kind == FileTreeNodeKind.folder;
+        let macos = Platform.os == OperatingSystemType.macos;
+        if event.text == Key.UpArrow || event.text == Key.DownArrow {
+            root.move-focus(clamp(index + (event.text == Key.UpArrow ? -1 : 1), 0, Project.file-tree.length - 1));
+        } else if event.text == Key.Home || event.text == Key.End {
+            root.move-focus(event.text == Key.Home ? 0 : Project.file-tree.length - 1);
+        } else if event.text == Key.RightArrow {
+            if folder && node.has-children && !node.is-expanded {
+                Api.file-tree-toggle(node.path);
+            } else if folder && index + 1 < Project.file-tree.length
+                && Project.file-tree[index + 1].parent-path == node.path {
+                root.move-focus(index + 1);
+            }
+        } else if event.text == Key.LeftArrow {
+            if folder && node.is-expanded {
+                Api.file-tree-toggle(node.path);
+            } else if node.parent-path != "" {
+                let parent-index = Api.file-tree-row-index(node.parent-path);
+                if parent-index >= 0 { root.move-focus(parent-index); }
+            }
+        } else if !folder && ((macos && event.text == Key.Return) || (!macos && event.text == Key.F2)) {
+            root.begin-rename(node);
+        } else if event.text == Key.Return || event.text == Key.Space {
+            root.activate(node);
+        } else {
+            return reject;
+        }
+        root.keyboard-focus = true;
+        return accept;
+    }
 
     tree := ListView {
         width: parent.width;
@@ -331,30 +329,28 @@ export component FileTreeView inherits Rectangle {
         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
         vertical-scrollbar-policy: ScrollBarPolicy.always-off;
 
-        for row in Project.file-tree: FileTreeRow {
+        for row[i] in Project.file-tree: FileTreeRow {
             style: root.style;
             width: tree.visible-width - root.rename-right-extension;
             node: row;
             tree-has-hover: root.tree-has-hover;
-            keyboard-current: row.path == root.focused-row-key;
+            row-index: i;
+            keyboard-focused: root.has-focus && root.keyboard-focus && i == root.focused-row-index;
             editing: row.path == root.editing-row-key;
             rename-right-extension: root.rename-right-extension;
             rename-name <=> root.rename-name;
             rename-error: row.path == root.editing-row-key ? root.rename-error : "";
             row-hover-changed(path, has-hover) => { root.update-hovered-row(path, has-hover); }
-            row-focus-requested(path) => {
-                if root.editing-row-key != "" && root.editing-row-key != path {
-                    root.submit-rename();
-                }
-                root.focused-row-key = path;
+            row-focus-requested(path) => { root.focus-file(path); }
+            row-activated(node) => {
+                root.focus-file(node.path);
+                root.activate(node);
             }
-            rename-started(path) => {
-                root.rename-error = "";
-                root.editing-row-key = path;
-            }
+            rename-started(node) => { root.begin-rename(node); }
             rename-finished => {
                 root.rename-error = "";
                 root.editing-row-key = "";
+                root.focus();
             }
             rename-submitted => { root.submit-rename(); }
         }
@@ -368,6 +364,44 @@ export component FileTreeView inherits Rectangle {
         content-x <=> tree.content-x;
         content-y <=> tree.content-y;
         scrolled => { tree.scrolled(); }
+    }
+
+    function reveal-row(index: int) {
+        let height = root.style.row.height;
+        let y = tree.content-y + index * height;
+        if y < 0px {
+            tree.content-y -= y;
+        } else if y + height > tree.visible-height {
+            tree.content-y -= y + height - tree.visible-height;
+        }
+    }
+
+    function move-focus(index: int) {
+        root.focused-row-key = Project.file-tree[index].path;
+        root.reveal-row(index);
+    }
+
+    function focus-file(path: string) {
+        if root.editing-row-key != "" && root.editing-row-key != path {
+            root.submit-rename();
+        }
+        root.focused-row-key = path;
+        root.keyboard-focus = false;
+        root.focus();
+    }
+
+    function activate(node: FileTreeNode) {
+        if node.kind == FileTreeNodeKind.folder {
+            Api.file-tree-toggle(node.path);
+        } else {
+            Api.file-tree-select(node.path);
+        }
+    }
+
+    function begin-rename(node: FileTreeNode) {
+        root.rename-name = node.label;
+        root.rename-error = "";
+        root.editing-row-key = node.path;
     }
 
     function submit-rename() {

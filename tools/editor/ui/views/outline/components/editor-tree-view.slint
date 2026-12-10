@@ -4,7 +4,7 @@
 import { ListView } from "std-widgets.slint";
 import { ButtonBase } from "../../../../../headless/headless.slint";
 import { AppState } from "../../../app-state.slint";
-import { Style, Metrics, TreeStyle, TreeRowStyle } from "../../../style.slint";
+import { Style, Colors, Metrics, TreeStyle, TreeRowStyle } from "../../../style.slint";
 import { Api, DropLocation, OutlineTreeNode } from "../../../api.slint";
 import { ElementVisuals } from "../../../element-visuals.slint";
 import { Icons } from "../../../icons/index.slint";
@@ -49,6 +49,9 @@ component EditorTreeRow {
     in property <string> hovered-source-uri;
     in property <int> hovered-offset: -1;
     in property <bool> editing-id;
+    in property <bool> keyboard-focused;
+    in property <string> child-action-label;
+    in property <bool> adds-child;
 
     in property <bool> hide-drag-source;
     in property <bool> gap-before;
@@ -65,11 +68,11 @@ component EditorTreeRow {
     callback drag-started();
     callback row-hover-changed(int, bool);
     callback expanded-changed(int, bool);
-    callback add-child-requested(string, int);
+    callback child-action-requested();
+    callback child-menu-requested(Point);
     callback id-edit-requested();
     callback id-edit-finished(string, int, string);
     callback id-edit-cancelled();
-    callback remove-child-requested();
 
     property <bool> current: node.uri == current-source-uri && node.offset == current-offset;
     property <int> level-safe: max(1, node.indent-level + 1);
@@ -87,17 +90,7 @@ component EditorTreeRow {
     property <length> gap-height: root.gap-before || root.gap-after ? Metrics.outline-row-height : 0px;
     property <length> content-y: root.gap-before ? root.gap-height : 0px;
     property <image> row-icon: ElementVisuals.for-kind(node.icon-kind).icon;
-    property <string> add-child-label: !root.current ? ""
-        : root.node.element-type == "TabWidget" ? @tr("Add Tab")
-        : root.node.element-type == "RadioGroup" ? @tr("Add Radio Button")
-        : "";
-    property <bool> show-add-child: root.add-child-label != "";
-
-    property <string> remove-child-label: !root.current ? ""
-        : root.node.element-type == "Tab" ? @tr("Remove Tab")
-        : root.node.element-type == "RadioButton" ? @tr("Remove Radio Button")
-        : "";
-    property <bool> show-remove-child: root.remove-child-label != "";
+    private property <bool> show-child-action: root.current && root.child-action-label != "";
 
     height: Metrics.outline-row-height + root.gap-height;
     vertical-stretch: 0;
@@ -212,8 +205,8 @@ component EditorTreeRow {
                         && root.active-drop-location == DropLocation.onto
                         && !root.pointer-in-gap
                         ? root.style.drop-border-width
-                        : 0px;
-                    border-color: root.style.row.accent;
+                        : root.keyboard-focused ? Metrics.focus-width : 0px;
+                    border-color: root.keyboard-focused ? Colors.focus : root.style.row.accent;
                     background: root.current
                         ? root.style.row.selected-background
                         : row-drop.has-drag
@@ -317,6 +310,9 @@ component EditorTreeRow {
                                     x: position.x - root.absolute-position.x,
                                     y: position.y - root.absolute-position.y,
                                 };
+                            } else if event.kind == PointerEventKind.down && event.button == PointerEventButton.right
+                                && root.child-action-label != "" && !root.editing-id {
+                                root.child-menu-requested(root.pointer-window-position());
                             }
                         }
                         clicked => {
@@ -456,27 +452,18 @@ component EditorTreeRow {
                             }
                         }
 
-                        if root.show-add-child || root.show-remove-child: Rectangle {
+                        if root.show-child-action: Rectangle {
                             width: root.style.row.hit-size;
                         }
                     }
 
-                    if root.show-add-child: OutlineChildButton {
+                    if root.show-child-action: OutlineChildButton {
                         x: parent.width - self.width - root.style.row.padding-inline;
                         y: root.content-y + (Metrics.outline-row-height - self.height) / 2;
                         style: root.style.row;
-                        text: root.add-child-label;
-                        icon: Icons.plus;
-                        clicked => { root.add-child-requested(root.node.uri, root.node.offset); }
-                    }
-
-                    if root.show-remove-child: OutlineChildButton {
-                        x: parent.width - self.width - root.style.row.padding-inline;
-                        y: root.content-y + (Metrics.outline-row-height - self.height) / 2;
-                        style: root.style.row;
-                        text: root.remove-child-label;
-                        icon: Icons.trash;
-                        clicked => { root.remove-child-requested(); }
+                        text: root.child-action-label;
+                        icon: root.adds-child ? Icons.plus : Icons.trash;
+                        clicked => { root.child-action-requested(); }
                     }
 
                     if root.gap-before || root.gap-after: OutlineDragRow {
@@ -521,6 +508,9 @@ export component EditorTreeView inherits FocusScope {
         && root.drag-pointer.y < tree.absolute-position.y + tree.height;
     private property <int> hovered-row-index: -1;
     private property <int> focused-row-index: 0;
+    private property <bool> keyboard-focus;
+    private property <int> child-menu-index: -1;
+    private property <OutlineTreeNode> child-menu-node;
     private property <string> editing-uri;
     private property <int> editing-offset: -1;
 
@@ -529,6 +519,7 @@ export component EditorTreeView inherits FocusScope {
     callback row-dropped(DropEvent, string, int, DropLocation) -> DragAction;
     callback row-current-requested(string, int);
     callback drag-started();
+    pure callback row-parent(int) -> int;
     callback row-expanded-changed(int, bool);
     callback row-add-child-requested(string, int);
     callback row-remove-child-requested();
@@ -536,7 +527,7 @@ export component EditorTreeView inherits FocusScope {
     horizontal-stretch: 1;
     accessible-role: AccessibleRole.list;
     accessible-label: root.accessible-name;
-    accessible-delegate-focus: root.focused-row-index;
+    accessible-delegate-focus: min(root.focused-row-index, root.rows.length - 1);
     accessible-item-count: root.rows.length;
 
     changed show-gap => {
@@ -551,13 +542,47 @@ export component EditorTreeView inherits FocusScope {
 
     function focus-row(index: int) {
         root.focused-row-index = index;
-        let height = tree.content-height / root.rows.length;
+        let height = Metrics.outline-row-height;
         let y = tree.content-y + index * height;
         if y < 0px {
             tree.content-y -= y;
         } else if y + height > tree.visible-height {
             tree.content-y -= y + height - tree.visible-height;
         }
+    }
+
+    pure function child-action-label(element-type: string) -> string {
+        if element-type == "TabWidget" { return @tr("Add Tab"); }
+        if element-type == "RadioGroup" { return @tr("Add Radio Button"); }
+        if element-type == "Tab" { return @tr("Remove Tab"); }
+        if element-type == "RadioButton" { return @tr("Remove Radio Button"); }
+        return "";
+    }
+
+    pure function adds-child(element-type: string) -> bool {
+        return element-type == "TabWidget" || element-type == "RadioGroup";
+    }
+
+    function activate-child-action(node: OutlineTreeNode) {
+        if root.adds-child(node.element-type) {
+            root.row-add-child-requested(node.uri, node.offset);
+        } else {
+            if root.current-source-uri != node.uri || root.current-offset != node.offset {
+                root.row-current-requested(node.uri, node.offset);
+            }
+            if root.current-source-uri == node.uri && root.current-offset == node.offset {
+                root.row-remove-child-requested();
+            }
+        }
+    }
+
+    function show-child-menu(index: int, position: Point) -> bool {
+        let node = root.rows[index];
+        if root.child-action-label(node.element-type) == "" { return false; }
+        root.child-menu-index = index;
+        root.child-menu-node = node;
+        child-menu.show(position);
+        return true;
     }
 
     function edit-id(index: int) {
@@ -578,21 +603,65 @@ export component EditorTreeView inherits FocusScope {
         activated => root.edit-id(root.focused-row-index);
     }
 
+    focus-changed-event(reason) => {
+        root.keyboard-focus = root.has-focus && reason == FocusReason.tab-navigation;
+    }
+
     key-pressed(event) => {
-        if event.text == Key.Tab {
-            let next = root.focused-row-index + (event.modifiers.shift ? -1 : 1);
-            if next >= 0 && next < root.rows.length {
-                root.focus-row(next);
-                return accept;
+        if root.rows.length == 0 || event.modifiers.control || event.modifiers.alt || event.modifiers.meta {
+            return reject;
+        }
+        let index = min(root.focused-row-index, root.rows.length - 1);
+        let node = root.rows[index];
+        if event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) {
+            root.keyboard-focus = true;
+            return root.show-child-menu(index, {
+                x: root.style.row.padding-inline,
+                y: (tree.content-y + (index + 1) * Metrics.outline-row-height).clamp(0px, tree.visible-height),
+            }) ? accept : reject;
+        }
+        if event.text == Key.UpArrow || event.text == Key.DownArrow {
+            root.focus-row(clamp(index + (event.text == Key.UpArrow ? -1 : 1), 0, root.rows.length - 1));
+        } else if event.text == Key.Home || event.text == Key.End {
+            root.focus-row(event.text == Key.Home ? 0 : root.rows.length - 1);
+        } else if event.text == Key.RightArrow {
+            if node.has-children && !node.is-expanded {
+                root.row-expanded-changed(index, true);
+            } else if node.has-children && index + 1 < root.rows.length
+                && root.rows[index + 1].indent-level > node.indent-level {
+                root.focus-row(index + 1);
+            }
+        } else if event.text == Key.LeftArrow {
+            if node.has-children && node.is-expanded {
+                root.row-expanded-changed(index, false);
+            } else {
+                let parent-index = root.row-parent(index);
+                if parent-index >= 0 { root.focus-row(parent-index); }
+            }
+        } else if event.text == Key.Return || event.text == Key.Space {
+            root.row-current-requested(node.uri, node.offset);
+        } else {
+            return reject;
+        }
+        root.keyboard-focus = true;
+        return accept;
+    }
+
+    child-menu := ContextMenuArea {
+        enabled: false;
+        Menu {
+            MenuItem {
+                title: root.child-action-label(root.child-menu-node.element-type);
+                activated => {
+                    let node = root.child-menu-node;
+                    let current-node = root.rows[root.child-menu-index];
+                    if current-node.uri == node.uri && current-node.offset == node.offset
+                        && current-node.element-type == node.element-type {
+                        root.activate-child-action(node);
+                    }
+                }
             }
         }
-        if (event.text == Key.Return || event.text == Key.Space)
-            && root.focused-row-index >= 0 && root.focused-row-index < root.rows.length {
-            let node = root.rows[root.focused-row-index];
-            root.row-current-requested(node.uri, node.offset);
-            return accept;
-        }
-        return reject;
     }
 
     tree := ListView {
@@ -603,6 +672,9 @@ export component EditorTreeView inherits FocusScope {
             width: tree.visible-width;
             node <=> row;
             row-index: i;
+            keyboard-focused: root.keyboard-focus && root.has-focus && i == min(root.focused-row-index, root.rows.length - 1);
+            child-action-label: root.child-action-label(row.element-type);
+            adds-child: root.adds-child(row.element-type);
             hovered-source-uri: root.hovered-source-uri;
             hovered-offset: root.hovered-offset;
             editing-id: row.uri == root.editing-uri && row.offset == root.editing-offset;
@@ -640,6 +712,7 @@ export component EditorTreeView inherits FocusScope {
                 return root.row-dropped(event, uri, offset, location);
             }
             current-requested(uri, offset) => {
+                root.keyboard-focus = false;
                 root.focus-row(i);
                 root.row-current-requested(uri, offset);
                 root.focus();
@@ -659,8 +732,15 @@ export component EditorTreeView inherits FocusScope {
             expanded-changed(row-index, expanded) => {
                 root.row-expanded-changed(row-index, expanded);
             }
-            add-child-requested(uri, offset) => {
-                root.row-add-child-requested(uri, offset);
+            child-action-requested => { root.activate-child-action(row); }
+            child-menu-requested(position) => {
+                root.keyboard-focus = false;
+                root.focus-row(i);
+                root.focus();
+                root.show-child-menu(i, {
+                    x: position.x - child-menu.absolute-position.x,
+                    y: position.y - child-menu.absolute-position.y,
+                });
             }
             id-edit-requested => {
                 root.edit-id(i);
@@ -671,9 +751,6 @@ export component EditorTreeView inherits FocusScope {
             }
             id-edit-cancelled => {
                 root.end-id-edit();
-            }
-            remove-child-requested => {
-                root.row-remove-child-requested();
             }
         }
     }
