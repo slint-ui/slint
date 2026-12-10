@@ -525,9 +525,9 @@ mod tests {
     #[test]
     fn collection_constraints_in_document_diagnostics() {
         for (constraint, supplied, expected_error) in [
-            ("implements Entry", "Rectangle { }", Some("Cannot implement 'Entry'")),
+            ("Entry", "Rectangle { }", Some("Cannot implement 'Entry'")),
             ("Item", "Rectangle { }", Some("requires 'Item'")),
-            ("implements Entry", "Item { }", None),
+            ("Entry", "Item { }", None),
             ("Item", "Item { }", None),
         ] {
             let mut cache = crate::test::empty_document_cache_with_experimental();
