@@ -13,7 +13,6 @@ const CORNERS: [&str; 4] = [
 
 pub(super) struct Edit {
     key: String,
-    validation: Option<Rc<()>>,
     properties: Vec<PropertyEdit>,
 }
 
@@ -81,24 +80,17 @@ fn current_target() -> Option<(ElementRcNode, Url, SourceFileVersion, String)> {
 }
 
 pub(super) fn cancel() {
-    // A subsequent control may cancel its own preview while a previous commit is validating.
-    if PREVIEW_STATE.with_borrow(|state| {
-        state.validating_edit
-            && state.inspector_edit.as_ref().is_some_and(|edit| edit.validation.is_some())
-    }) {
-        return;
+    let edit = PREVIEW_STATE.with_borrow_mut(|state| state.inspector_edit.take());
+    if let Some(edit) = edit {
+        restore_hooks(edit);
     }
-    clear_staged();
 }
 
-fn clear_staged() {
-    let (edit, overrides) = PREVIEW_STATE
-        .with_borrow_mut(|state| (state.inspector_edit.take(), state.debug_hook_overrides.clone()));
-    if let Some(edit) = edit {
-        for property_edit in edit.properties {
-            if let Some(property) = overrides.lookup(&property_edit.override_id) {
-                property.as_ref().set(property_edit.previous_override);
-            }
+fn restore_hooks(edit: Edit) {
+    let overrides = PREVIEW_STATE.with_borrow(|state| state.debug_hook_overrides.clone());
+    for property_edit in edit.properties {
+        if let Some(property) = overrides.lookup(&property_edit.override_id) {
+            property.as_ref().set(property_edit.previous_override);
         }
     }
     if let Some(instance) = component_instance() {
@@ -267,12 +259,7 @@ pub(super) fn preview_property(name: SharedString, value: ui::PropertyEditValue)
     let property = overrides.get_or_create(&override_id);
     let previous_override = property.as_ref().get();
     PREVIEW_STATE.with_borrow_mut(|state| {
-        let edit = state.inspector_edit.get_or_insert_with(|| Edit {
-            key,
-            validation: None,
-            properties: Vec::new(),
-        });
-        edit.validation = None;
+        let edit = state.inspector_edit.get_or_insert_with(|| Edit { key, properties: Vec::new() });
         if let Some(property_edit) =
             edit.properties.iter_mut().find(|property_edit| property_edit.name == name.as_str())
         {
@@ -350,29 +337,27 @@ pub(super) fn commit_with(accepted: impl FnOnce() + 'static) -> bool {
         cancel();
         return false;
     };
-    let ticket = Rc::new(());
-    PREVIEW_STATE.with_borrow_mut(|state| {
-        state.inspector_edit.as_mut().unwrap().validation = Some(ticket.clone())
+    // A click can commit a picker and select another element before the worker replies.
+    // The submitted edit owns its overrides until the source is accepted or rejected.
+    let (staged, model) = PREVIEW_STATE.with_borrow_mut(|state| {
+        (
+            state.inspector_edit.take().unwrap(),
+            document_cache_from(state).map(|c| Rc::downgrade(&c)),
+        )
     });
     super::validate_edit(edit, move |valid, edit| {
-        if !PREVIEW_STATE.with_borrow(|state| {
-            state
-                .inspector_edit
-                .as_ref()
-                .and_then(|edit| edit.validation.as_ref())
-                .is_some_and(|active| Rc::ptr_eq(active, &ticket))
-        }) {
-            return false;
-        }
-        let sent = valid
-            && target(&key).is_some()
-            && send_workspace_edit("Editing properties".into(), edit, false);
-        if sent && file_edit_pending() {
-            PREVIEW_STATE.with_borrow_mut(|state| state.inspector_edit.take());
+        let sent = valid && send_workspace_edit("Editing properties".into(), edit, false);
+        if sent {
             notify_property_changed();
             accepted();
-        } else {
-            refresh();
+        } else if model
+            .zip(document_cache())
+            .is_some_and(|(old, current)| old.ptr_eq(&Rc::downgrade(&current)))
+        {
+            restore_hooks(staged);
+            if target(&key).is_some() {
+                refresh();
+            }
         }
         sent
     })
@@ -432,7 +417,7 @@ pub(super) fn invalidate() {
 }
 
 pub(super) fn refresh() {
-    clear_staged();
+    cancel();
     let properties_api = PREVIEW_STATE.with_borrow(|state| state.properties.upgrade());
     if let Some(properties_api) = properties_api {
         properties_api
