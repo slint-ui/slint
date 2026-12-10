@@ -2328,8 +2328,10 @@ async fn reload_timer_function(project_generation: u64) {
             })
         else {
             tracing::debug!("Preview: no queued component to reload");
-            PREVIEW_STATE
-                .with_borrow_mut(|state| state.loading_state = PreviewFutureState::Pending);
+            PREVIEW_STATE.with_borrow_mut(|state| {
+                state.loading_state = PreviewFutureState::Pending;
+                undo_redo::update_controls(state);
+            });
             break;
         };
         // An empty style lets the compiler apply its own default (and SLINT_STYLE);
@@ -2358,6 +2360,7 @@ async fn reload_timer_function(project_generation: u64) {
             PreviewFutureState::Loading => {
                 PREVIEW_STATE.with_borrow_mut(|preview_state| {
                     preview_state.loading_state = PreviewFutureState::Pending;
+                    undo_redo::update_controls(preview_state);
                 });
                 break;
             }
@@ -2464,6 +2467,7 @@ pub fn load_preview(preview_component: PreviewComponent, behavior: LoadBehavior)
             }
         }
         preview_state.loading_state = PreviewFutureState::PreLoading;
+        undo_redo::update_controls(preview_state);
         let project_generation = preview_state.project_generation;
 
         preview_state

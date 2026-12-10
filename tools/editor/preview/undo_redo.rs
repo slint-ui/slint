@@ -251,16 +251,16 @@ pub(super) fn update_controls(state: &PreviewState) {
         .current_previewed_component
         .as_ref()
         .and_then(|component| state.history.timelines.get(&component.url));
+    let ready = text_edit_ready(state);
     api.set_has_restore(
-        !edit_pending(state)
+        ready
             && state
                 .current_component()
                 .is_some_and(|component| state.history.snapshots.contains_key(&component.url)),
     );
-    api.set_has_undo(!edit_pending(state) && timeline.is_some_and(|timeline| timeline.current > 0));
+    api.set_has_undo(ready && timeline.is_some_and(|timeline| timeline.current > 0));
     api.set_has_redo(
-        !edit_pending(state)
-            && timeline.is_some_and(|timeline| timeline.current + 1 < timeline.entries.len()),
+        ready && timeline.is_some_and(|timeline| timeline.current + 1 < timeline.entries.len()),
     );
 }
 
