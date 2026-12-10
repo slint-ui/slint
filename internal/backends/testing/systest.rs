@@ -292,9 +292,7 @@ fn screenshot_window(
     let Some(proto::request_to_aut::Msg::RequestTakeSnapshot(snapshot)) = &request.msg else {
         return None;
     };
-    if std::env::var_os("SLINT_TEST_FRAME_TIMINGS").is_none() {
-        return None;
-    }
+    std::env::var_os("SLINT_TEST_FRAME_TIMINGS")?;
     let index = handle_to_index(snapshot.window_handle?).ok()?;
     introspection::shared_state().window_adapter(index).ok()
 }
