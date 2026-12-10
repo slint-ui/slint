@@ -21,7 +21,10 @@ pub(super) fn declaration(
     let interface = node.QualifiedName().and_then(|ty| {
         let name = QualifiedTypeName::from_node(ty.clone()).to_smolstr();
         match tr.lookup_element(&name) {
-            Ok(ElementType::Component(c)) if c.is_interface() => Some(c),
+            Ok(ElementType::Component(c)) if c.is_interface() => {
+                c.used.set(true);
+                Some(c)
+            }
             Ok(element_type)
                 if matches!(&element_type, ElementType::Component(c) if !c.is_global())
                     || matches!(&element_type, ElementType::Builtin(b) if !b.is_global) =>
@@ -93,30 +96,29 @@ pub(crate) fn lookup_slot(component: &Rc<Component>, name: &str) -> Option<Decla
     })
 }
 
-pub(crate) fn validate_assignments(root: &ElementRc, diag: &mut BuildDiagnostics) {
-    recurse_elem(root, &(), &mut |parent, _| {
+pub(crate) fn validate_assignments(owner: &Component, diag: &mut BuildDiagnostics) {
+    let insertion_points = owner.child_insertion_points.borrow();
+    recurse_elem(&owner.root_element, &(), &mut |parent, _| {
         let parent = parent.borrow();
         let ElementType::Component(component) = &parent.base_type else { return };
         for child in &parent.children {
-            let name = child.borrow().slot_target.clone();
-            if let Some(name) = name {
-                validate_assignment(component, &name, child, diag);
-            }
+            let element = child.borrow();
+            let Some(name) = &element.slot_target else { continue };
+            let Some(slot) = lookup_slot(component, name).filter(|slot| !slot.is_collection) else {
+                continue;
+            };
+            let forwarding =
+                insertion_points.get(element.id.as_str()).and_then(|point| match &point.node {
+                    ChildInsertionPointNode::SlotForwarding(node)
+                        if Rc::ptr_eq(&point.parent, child) =>
+                    {
+                        Some(&**node)
+                    }
+                    _ => None,
+                });
+            validate_slot_child(&slot, &element, forwarding, diag);
         }
     });
-}
-
-pub(super) fn validate_assignment(
-    component: &Rc<Component>,
-    name: &str,
-    element: &ElementRc,
-    diag: &mut BuildDiagnostics,
-) {
-    let Some(slot) = lookup_slot(component, name) else { return };
-    if slot.is_collection {
-        return;
-    }
-    validate_child(&slot, element, diag);
 }
 
 pub(super) fn validate_child(
@@ -124,15 +126,25 @@ pub(super) fn validate_child(
     element: &ElementRc,
     diag: &mut BuildDiagnostics,
 ) -> bool {
-    let element = element.borrow();
+    validate_slot_child(slot, &element.borrow(), None, diag)
+}
+
+fn validate_slot_child(
+    slot: &DeclaredSlot,
+    element: &Element,
+    forwarding: Option<&SyntaxNode>,
+    diag: &mut BuildDiagnostics,
+) -> bool {
     if let Some(interface) = &slot.interface {
-        return element.debug.first().is_none_or(|debug| {
+        let node = forwarding.or_else(|| element.debug.first().map(|debug| &*debug.node));
+        return node.is_none_or(|node| {
             interfaces::validate_interface_implementation(
-                &element,
+                element,
                 &interface.root_element,
                 &interface.id,
-                &debug.node.clone().into(),
+                node,
                 &interfaces::ImplementBinding::OnSelf,
+                forwarding.map(|_| element.id.as_str()),
                 diag,
             )
         });
@@ -146,7 +158,7 @@ pub(super) fn validate_child(
                 "{subject} '{}' requires '{expected}' or a component inheriting it, but got '{}'",
                 slot.name, element.base_type
             ),
-            &*element,
+            element,
         );
         return false;
     }
@@ -177,13 +189,24 @@ pub(super) fn create_placeholder(
     name: &SmolStr,
     parent: &ElementRc,
     insertion_points: &mut BTreeMap<String, ChildrenInsertionPoint>,
-    slots: &[DeclaredSlot],
+    slots: &mut [DeclaredSlot],
     legacy: bool,
     diag: &mut BuildDiagnostics,
     tr: &TypeRegister,
 ) -> bool {
     if slots.iter().any(|s| &s.name == name && s.is_collection) {
         diag.push_error(format!("Expand collection slot '{name}' with a 'for' loop"), node);
+        Element::mark_placeholder_rejected(slots, name);
+        return true;
+    }
+    if let ElementType::Component(base) = &parent.borrow().base_type
+        && super::slot_collections::default_collection(base).is_some()
+    {
+        diag.push_error(
+            format!("The slot '{name}' is not allowed as a child of '{}'", base.id),
+            node,
+        );
+        Element::mark_placeholder_rejected(slots, name);
         return true;
     }
     let Some(constraint) =
@@ -222,6 +245,7 @@ pub(super) fn create_placeholder(
         tr,
         Some(constraint),
     ) else {
+        Element::mark_placeholder_rejected(slots, name);
         return true;
     };
     proxy.borrow_mut().is_typed_slot = true;
@@ -274,6 +298,7 @@ pub(super) fn create_forwarding(
         if let Some(slot) = source_slot {
             diag.push_note(format!("The slot '{source}' is declared here"), &slot.name_node);
         }
+        Element::mark_placeholder_rejected(slots, source);
         return false;
     };
     if let Some(target_slot) = target_slot {
@@ -286,20 +311,15 @@ pub(super) fn create_forwarding(
                     )
                 {
                     diag.push_error(
-                        format!("Forwarded slot '{source}' has an incompatible interface"),
+                        format!(
+                            "Declare slot '{source}' with '{}' or an interface that inherits it",
+                            interface.id
+                        ),
                         node,
                     );
+                    Element::mark_placeholder_rejected(slots, source);
                     return false;
                 }
-            } else if !interfaces::validate_interface_implementation(
-                &Element { base_type: source_type.clone(), ..Default::default() },
-                &interface.root_element,
-                &interface.id,
-                node,
-                &interfaces::ImplementBinding::OnSelf,
-                diag,
-            ) {
-                return false;
             }
         } else if !inherits_type(source_type.clone(), target_slot.component_type.as_ref().unwrap())
         {
@@ -315,6 +335,7 @@ pub(super) fn create_forwarding(
     }
     if parent.borrow().children.iter().any(|c| c.borrow().slot_target.as_ref() == Some(target)) {
         diag.push_error(format!("Duplicate assignment to slot '{target}'"), node);
+        Element::mark_placeholder_rejected(slots, source);
         return false;
     }
     let proxy = Element {
@@ -725,7 +746,7 @@ impl Element {
         for (name, ChildrenInsertionPoint { node, .. }) in insertion_points {
             Self::mark_placeholder_rejected(declared_slots, &name);
             diagnostics.push_error(
-                format!("{} cannot appear in {context}", slot_error_subject(&name)),
+                format!("{} cannot appear in {context}", node.error_subject(&name)),
                 &node,
             );
         }

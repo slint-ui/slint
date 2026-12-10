@@ -450,7 +450,7 @@ pub fn error_on_slot_in_inner_builtin(
             diag.push_error(
                 format!(
                     "{} is not allowed as a child of '{}'",
-                    slot_error_subject(name),
+                    cip.node.error_subject(name),
                     builtin.name
                 ),
                 &cip.node,
@@ -501,6 +501,7 @@ pub enum ChildInsertionPointNode {
     ChildrenPlaceHolder(syntax_nodes::ChildrenPlaceholder),
     SlotPlaceholder(syntax_nodes::SubElement),
     SlotForwarding(syntax_nodes::Expression),
+    CollectionExpansion { slot_name: SmolStr, node: syntax_nodes::SubElement },
 }
 
 impl ChildInsertionPointNode {
@@ -510,6 +511,14 @@ impl ChildInsertionPointNode {
             Self::ChildrenPlaceHolder(node) => node,
             Self::SlotPlaceholder(node) => node,
             Self::SlotForwarding(node) => node,
+            Self::CollectionExpansion { node, .. } => node,
+        }
+    }
+
+    pub fn error_subject(&self, name: &str) -> String {
+        match self {
+            Self::CollectionExpansion { slot_name, .. } => format!("Collection slot '{slot_name}'"),
+            _ => slot_error_subject(name),
         }
     }
 }
@@ -872,7 +881,10 @@ impl Component {
             });
             if !expanded && !slot.has_rejected_placeholder {
                 diagnostics.push_error(
-                    format!("Place collection slot '{}' with a 'for' loop", slot.name),
+                    format!(
+                        "Collection slot '{0}' is declared but not used. Expand it with a 'for' loop, such as 'for item in {0}: item {{ }}'",
+                        slot.name
+                    ),
                     &slot.name_node,
                 );
             }
@@ -2216,7 +2228,10 @@ impl Element {
     }
 
     fn mark_placeholder_rejected(declared_slots: &mut [DeclaredSlot], name: &str) {
-        if let Some(slot) = declared_slots.iter_mut().find(|slot| slot.insertion_name() == name) {
+        if let Some(slot) = declared_slots
+            .iter_mut()
+            .find(|slot| slot.name == name || slot.insertion_name() == name)
+        {
             slot.has_rejected_placeholder = true;
         }
     }

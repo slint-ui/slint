@@ -65,7 +65,7 @@ export component InvalidBody {
 //                            >           <error{Slot expansions only accept property bindings and callback connections}
 }
 export component MissingExpansion { default slot <[Entry]> items; }
-//                                                         >   <error{Place collection slot 'items' with a 'for' loop}
+//                                                         >   <error{Collection slot 'items' is declared but not used. Expand it with a 'for' loop, such as 'for item in items: item { }'}
 export component DuplicateExpansion {
     default slot <[Entry]> items;
     for item in items: item { }
@@ -84,4 +84,21 @@ export component Base {
 }
 export component Redeclared inherits Base { default slot <[Entry]> items; }
 //                                                                 >   <error{A component can only declare one default slot}
+export component CollectionUsedAsPlaceholder {
+    default slot <[*]> items;
+    items { }
+//  >       <error{Expand collection slot 'items' with a 'for' loop}
+}
+export component ConditionalExpansion {
+    default slot <[*]> items;
+    if true: VerticalLayout { for item in items: item { } }
+//                                               >      <error{Collection slot 'items' cannot appear in a conditional element}
+}
+export component SlotNamedLikeElement {
+    default slot <[*]> items;
+//                     >   <error{duplicated element id 'items'}
+    items := Rectangle { }
+//           >        <error{duplicated element id 'items'}
+    VerticalLayout { for item in items: item { } }
+}
 export component Test inherits Window { }

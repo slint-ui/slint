@@ -69,11 +69,8 @@ export component WrongForwarding {
     slot <Other> input;
     Host {
         control << input;
-//                 >   <error{Forwarded slot 'input' has an incompatible interface}
-
+//                 >   <error{Declare slot 'input' with 'Interaction' or an interface that inherits it}
     }
-
-    input { }
 }
 
 interface DerivedInteraction inherits Interaction {
@@ -89,9 +86,8 @@ export component ReverseForwarding {
     slot <Interaction> input;
     DerivedHost {
         control << input;
-//                 >   <error{Forwarded slot 'input' has an incompatible interface}
+//                 >   <error{Declare slot 'input' with 'DerivedInteraction' or an interface that inherits it}
     }
-    input { }
 }
 
 component ForwardingHost {
@@ -108,7 +104,7 @@ interface Shadowable {
     @shadowable in property <int> value;
 }
 
-export interface IncompatibleShadow inherits Shadowable {
+interface IncompatibleShadow inherits Shadowable {
     @shadowable in property <string> value;
 //                                   >   <warning{'value' shadows the inherited property of the same name}
 //                           >    <^note{'IncompatibleShadow' declares 'value' here, 'Shadowable' expects '@shadowable in property <int> value;'}
@@ -122,7 +118,27 @@ component ShadowableHost {
 export component IncompatibleShadowForwarding {
     slot <IncompatibleShadow> input;
     ShadowableHost { control << input; }
-//  >                                  <error{Cannot implement 'Shadowable'.↵- 'value' must be a 'int' property (found a 'string' property)}
+//                              >   <error{Cannot forward slot 'input' to interface 'Shadowable'.↵- 'value' must be a 'int' property (found a 'string' property)}
+}
+
+interface DeprecatedBase {
+    @deprecated("Use 'replacement' instead") @shadowable in property <int> value;
+}
+
+interface DeprecatedDerived inherits DeprecatedBase {
+    @shadowable in property <int> value;
+//                                >   <warning{The property 'value' has been deprecated in 'DeprecatedBase': Use 'replacement' instead. Deprecate it here to silence this warning}
+//                                >   <^warning{'value' shadows the inherited property of the same name}
+}
+
+component DeprecatedHost {
+    slot <DeprecatedBase> control;
+    control { }
+}
+
+export component DeprecatedForwarding {
+    slot <DeprecatedDerived> input;
+    DeprecatedHost { control << input; }
 }
 
 export component CannotReadExtraMembers {

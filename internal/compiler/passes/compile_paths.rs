@@ -145,7 +145,7 @@ pub fn check_derived_paths(
             diag.push_error(
                 format!(
                     "{} cannot be placed in a Path that already has path elements",
-                    slot_error_subject(name)
+                    cip.node.error_subject(name)
                 ),
                 &cip.node,
             );

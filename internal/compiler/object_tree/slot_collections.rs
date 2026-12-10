@@ -99,7 +99,7 @@ pub(super) fn create_expansion(
     let Some(name) = Element::slot_forwarding_expr_identifier(&node.Expression()) else {
         return false;
     };
-    let Some(slot) = slots.iter().find(|s| s.is_collection && s.name == name).cloned() else {
+    let Some(slot) = slots.iter_mut().find(|s| s.is_collection && s.name == name) else {
         return false;
     };
     let mut parent_type = parent.borrow().base_type.clone();
@@ -125,10 +125,12 @@ pub(super) fn create_expansion(
             format!("Expand slot '{name}' with 'for child[index] in {name}: child {{ ... }}'"),
             &node,
         );
+        slot.has_rejected_placeholder = true;
         return true;
     }
     if supplied_name.as_ref() != Some(&entry_id) {
         diag.push_error("Generating collection views is not supported yet".into(), &body);
+        slot.has_rejected_placeholder = true;
         return true;
     }
     if node.SubElement().child_token(SyntaxKind::ColonEqual).is_some() {
@@ -136,12 +138,14 @@ pub(super) fn create_expansion(
             "A collection placement cannot declare an element identifier".into(),
             &node,
         );
+        slot.has_rejected_placeholder = true;
         return true;
     }
     let insertion_name = slot.insertion_name();
     if let Some(existing) = insertion_points.get(insertion_name) {
         diag.push_error(format!("The slot '{name}' can only appear once in an element"), &node);
         diag.push_note(format!("The slot '{name}' is already used here"), &existing.node);
+        slot.has_rejected_placeholder = true;
         return true;
     }
     for child in body.children() {
@@ -174,6 +178,7 @@ pub(super) fn create_expansion(
         tr,
         Some(base),
     ) else {
+        slot.has_rejected_placeholder = true;
         return true;
     };
     let index_property =
@@ -182,7 +187,7 @@ pub(super) fn create_expansion(
         PropertyVisibility::Output;
     template.borrow_mut().slot_expansion = Some(SlotExpansion {
         node: node.clone(),
-        slot_name: name,
+        slot_name: name.clone(),
         entry_id,
         index_id: node
             .RepeatedIndex()
@@ -195,10 +200,13 @@ pub(super) fn create_expansion(
         ChildrenInsertionPoint {
             parent: parent.clone(),
             insertion_index: parent.borrow().children.len(),
-            node: ChildInsertionPointNode::SlotPlaceholder(node.SubElement()),
+            node: ChildInsertionPointNode::CollectionExpansion {
+                slot_name: name.clone(),
+                node: node.SubElement(),
+            },
         },
     );
     parent.borrow_mut().children.push(template);
-    Element::place_slot_default(&slot.name, parent, slots, legacy, diag, tr);
+    Element::place_slot_default(&name, parent, slots, legacy, diag, tr);
     true
 }
