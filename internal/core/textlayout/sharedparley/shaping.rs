@@ -278,6 +278,12 @@ pub(super) struct PlainTextSource {
     builder: LayoutWithoutLineBreaksBuilder,
 }
 
+impl PlainTextSource {
+    pub(super) fn line_height_factor(&self) -> Option<f32> {
+        self.builder.line_height_factor
+    }
+}
+
 pub(super) fn create_text_paragraphs(
     layout_builder: &LayoutWithoutLineBreaksBuilder,
     font_context: &mut FontContext,
@@ -339,7 +345,7 @@ pub(super) fn shape_plain_text(
         TextParagraph::new(paragraph_text, range.clone(), layout, Vec::new(), Vec::new())
     });
     let old_len = paragraphs.len();
-    paragraphs.reserve_exact(ranges.len().saturating_sub(old_len));
+    paragraphs.reserve(ranges.len().saturating_sub(old_len));
     paragraphs.splice(prefix..old_len - suffix, changed);
     for (paragraph, range) in paragraphs.iter_mut().zip(ranges) {
         paragraph.range = range;
@@ -457,7 +463,14 @@ pub(super) fn shape_paragraphs(
     font_context: &RefCell<FontContext>,
     previous: Option<(Vec<TextParagraph>, PlainTextSource)>,
 ) -> (Vec<TextParagraph>, Option<PlainTextSource>) {
-    let builder = shaping_builder(text, item_rc, text_wrap, scale_factor);
+    let mut builder = shaping_builder(text, item_rc, text_wrap, scale_factor);
+    // The line height doesn't change the width, so a width-only measurement keeps the one the
+    // previous paragraphs were shaped with, to reuse them.
+    if text.measures_width_only()
+        && let Some((_, source)) = &previous
+    {
+        builder.line_height_factor = source.line_height_factor();
+    }
     let content = text.text();
     let link_color = match content {
         PlainOrStyledText::Plain(_) => Color::default(),
