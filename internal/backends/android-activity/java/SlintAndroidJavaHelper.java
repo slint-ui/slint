@@ -411,8 +411,18 @@ class SlintInputView extends View {
 
         @Override
         public boolean sendKeyEvent(android.view.KeyEvent event) {
+            // System keys such as Back don't edit text, so they needn't stay ordered with the text
+            // updates. Android's dispatch lets them reach the activity when Slint ignores them.
+            if (event.isSystem()) {
+                return super.sendKeyEvent(event);
+            }
             SlintInputView.this.didChangeEditingState(mConnectionEditable);
-            SlintAndroidJavaHelper.inputMethodKeyEvent(event.getKeyCode(), event.getAction(), event.getRepeatCount());
+            int unicodeChar = event.getUnicodeChar();
+            if ((unicodeChar & android.view.KeyCharacterMap.COMBINING_ACCENT) != 0) {
+                unicodeChar = 0;
+            }
+            SlintAndroidJavaHelper.inputMethodKeyEvent(event.getKeyCode(), unicodeChar, event.getAction(),
+                    event.getRepeatCount());
             return true;
         }
 
@@ -1012,7 +1022,7 @@ public class SlintAndroidJavaHelper {
     public static native void updateText(String text, int cursorPosition, int anchorPosition, int preeditStart,
             int preeditEnd);
 
-    public static native void inputMethodKeyEvent(int keyCode, int action, int repeatCount);
+    public static native void inputMethodKeyEvent(int keyCode, int unicodeChar, int action, int repeatCount);
 
     public static native void setNightMode(int nightMode);
 

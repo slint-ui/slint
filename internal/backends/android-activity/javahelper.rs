@@ -185,7 +185,7 @@ bind_java_type! {
             fn = callback_set_font_scale,
         },
         pub static fn input_method_key_event {
-            sig = (key_code: jint, action: jint, repeat_count: jint) -> (),
+            sig = (key_code: jint, unicode_char: jint, action: jint, repeat_count: jint) -> (),
             fn = callback_input_method_key_event,
         },
         pub static fn update_text {
@@ -775,12 +775,18 @@ fn callback_input_method_key_event<'local>(
     _env: &mut Env<'local>,
     _class: JClass<'local>,
     key_code: jint,
+    unicode_char: jint,
     action: jint,
     repeat_count: jint,
 ) -> Result<(), jni::errors::Error> {
     i_slint_core::api::invoke_from_event_loop(move || {
         if let Some(adaptor) = CURRENT_WINDOW.with_borrow(|x| x.upgrade()) {
-            adaptor.dispatch_input_method_key(key_code as u32, action as u32, repeat_count > 0);
+            adaptor.dispatch_input_method_key(
+                key_code as u32,
+                unicode_char as u32,
+                action as u32,
+                repeat_count > 0,
+            );
         }
     })
     .unwrap();

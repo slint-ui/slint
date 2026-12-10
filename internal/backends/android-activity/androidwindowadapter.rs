@@ -888,9 +888,22 @@ impl AndroidWindowAdapter {
         key_window_event(text, key_event.action(), key_event.repeat_count() > 0)
     }
 
-    pub(crate) fn dispatch_input_method_key(&self, key_code: u32, action: u32, repeat: bool) {
-        let Some(event) = map_key_code(Keycode::from(key_code))
-            .and_then(|text| key_window_event(text, KeyAction::from(action), repeat))
+    /// Dispatches a key that the input method sent through `InputConnection.sendKeyEvent()`.
+    /// `unicode_char` is `KeyEvent.getUnicodeChar()`, which already honors the meta state
+    /// (so Shift+A gives "A"), or 0 if the key produces no character.
+    pub(crate) fn dispatch_input_method_key(
+        &self,
+        key_code: u32,
+        unicode_char: u32,
+        action: u32,
+        repeat: bool,
+    ) {
+        let text = char::from_u32(unicode_char)
+            .filter(|c| *c != '\0' && (!c.is_control() || matches!(c, '\t' | '\n' | '\r')))
+            .map(SharedString::from)
+            .or_else(|| map_key_code(Keycode::from(key_code)));
+        let Some(event) =
+            text.and_then(|text| key_window_event(text, KeyAction::from(action), repeat))
         else {
             return;
         };
