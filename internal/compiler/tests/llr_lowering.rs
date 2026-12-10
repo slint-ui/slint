@@ -127,3 +127,90 @@ fn animation_enabled_also_checks_the_motion_preference() {
         assert!(reads_the_motion_preference(rhs), "{enabled:?}");
     }
 }
+
+#[cfg(any(feature = "rust", feature = "cpp", feature = "renderer-software"))]
+const UNUSED_ASSET_SOURCE: &str = r#"
+component GeneralSlider {
+    property <bool> enable: true;
+    in property <image> icon-unused: @image-url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='2' height='2' id='unused'/>");
+    in property <image> icon-used: @image-url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4' id='used'/>");
+
+    Image {
+        source: enable ? icon-used : icon-unused;
+    }
+}
+
+export component InputEx inherits Window {
+    GeneralSlider { }
+}
+"#;
+
+#[cfg(feature = "rust")]
+#[test]
+fn unused_embedded_assets_are_not_generated_in_rust() {
+    // Regression test for #10728: unused assets that survive object-tree passes
+    // used to remain in the generated code after LLR optimization dropped their references.
+    let mut diagnostics = BuildDiagnostics::default();
+    let syntax_node = parse(UNUSED_ASSET_SOURCE.into(), None, None, &mut diagnostics);
+    let mut config = CompilerConfiguration::new(OutputFormat::Rust);
+    config.embed_resources = i_slint_compiler::EmbedResourcesKind::EmbedAllResources;
+    let (doc, diagnostics, loader) =
+        i_slint_compiler::poll_ready(compile_syntax_node(syntax_node, diagnostics, config));
+    assert!(!diagnostics.has_errors(), "{:?}", diagnostics.to_string_vec());
+    let mut output = Vec::new();
+    generator::generate(OutputFormat::Rust, &mut output, None, &doc, &loader.compiler_config)
+        .unwrap();
+    let generated = String::from_utf8(output).unwrap();
+    assert!(generated.contains("SLINT_EMBEDDED_RESOURCE_0"), "{generated}");
+    assert!(!generated.contains("SLINT_EMBEDDED_RESOURCE_1"), "{generated}");
+    assert!(generated.contains("id='used'"), "{generated}");
+    assert!(!generated.contains("id='unused'"), "{generated}");
+}
+
+#[cfg(feature = "cpp")]
+#[test]
+fn unused_embedded_assets_are_not_generated_in_cpp() {
+    let mut diagnostics = BuildDiagnostics::default();
+    let syntax_node = parse(UNUSED_ASSET_SOURCE.into(), None, None, &mut diagnostics);
+    let mut config = CompilerConfiguration::new(OutputFormat::Cpp(Default::default()));
+    config.embed_resources = i_slint_compiler::EmbedResourcesKind::EmbedAllResources;
+    let (doc, diagnostics, loader) =
+        i_slint_compiler::poll_ready(compile_syntax_node(syntax_node, diagnostics, config));
+    assert!(!diagnostics.has_errors(), "{:?}", diagnostics.to_string_vec());
+    let mut output = Vec::new();
+    generator::generate(
+        OutputFormat::Cpp(Default::default()),
+        &mut output,
+        None,
+        &doc,
+        &loader.compiler_config,
+    )
+    .unwrap();
+    let generated = String::from_utf8(output).unwrap();
+    assert!(generated.contains("slint_embedded_resource_0"), "{generated}");
+    assert!(!generated.contains("slint_embedded_resource_1"), "{generated}");
+}
+
+#[cfg(feature = "renderer-software")]
+#[test]
+fn unused_embedded_textures_are_omitted_from_pre_rendered_resources() {
+    let mut diagnostics = BuildDiagnostics::default();
+    let syntax_node = parse(UNUSED_ASSET_SOURCE.into(), None, None, &mut diagnostics);
+    let mut config = CompilerConfiguration::new(OutputFormat::Interpreter);
+    config.embed_resources = i_slint_compiler::EmbedResourcesKind::EmbedTextures;
+    let (doc, diagnostics, loader) =
+        i_slint_compiler::poll_ready(compile_syntax_node(syntax_node, diagnostics, config));
+    assert!(!diagnostics.has_errors(), "{:?}", diagnostics.to_string_vec());
+    let unit = llr::lower_to_item_tree::lower_to_item_tree(&doc, &loader.compiler_config);
+    let pre_rendered = i_slint_compiler::embedded_resources::pre_rendered_resources(&unit);
+    let textures: Vec<_> = pre_rendered
+        .iter()
+        .filter_map(|r| match r {
+            Some(i_slint_common::pre_rendered::PreRenderedResource::Texture(t)) => Some(t),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(textures.len(), 1);
+    assert_eq!(textures[0].original_size.width, 4);
+    assert_eq!(textures[0].original_size.height, 4);
+}

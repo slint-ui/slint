@@ -1,6 +1,9 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+use crate::builtin_functions::BuiltinFunction;
+use crate::embedded_resources::EmbeddedResourcesIdx;
+use crate::expression_types::ImageReference;
 use crate::llr::*;
 use typed_index_collections::TiVec;
 
@@ -30,23 +33,22 @@ pub fn remove_unused(root: &mut CompilationUnit) {
     struct RemoveUnusedMappings {
         sc_mappings: ScMappings,
         glob_mappings: GlobMappings,
+        resource_mapping: TiVec<EmbeddedResourcesIdx, Option<EmbeddedResourcesIdx>>,
     }
-    let mappings = RemoveUnusedMappings {
-        sc_mappings: root
-            .sub_components
-            .iter_mut()
-            .map(|sc| create_mapping(&mut sc.properties, &mut sc.callbacks, &mut sc.functions))
-            .collect(),
-        glob_mappings: root
-            .globals
-            .iter_mut()
-            .map(|g| {
-                clean_vec(&mut g.const_properties, &g.properties);
-                clean_vec(&mut g.prop_analysis, &g.properties);
-                create_mapping(&mut g.properties, &mut g.callbacks, &mut g.functions)
-            })
-            .collect(),
-    };
+    let sc_mappings: ScMappings = root
+        .sub_components
+        .iter_mut()
+        .map(|sc| create_mapping(&mut sc.properties, &mut sc.callbacks, &mut sc.functions))
+        .collect();
+    let glob_mappings: GlobMappings = root
+        .globals
+        .iter_mut()
+        .map(|g| {
+            clean_vec(&mut g.const_properties, &g.properties);
+            clean_vec(&mut g.prop_analysis, &g.properties);
+            create_mapping(&mut g.properties, &mut g.callbacks, &mut g.functions)
+        })
+        .collect();
 
     let state = visitor::VisitorState::new(root);
 
@@ -55,10 +57,10 @@ pub fn remove_unused(root: &mut CompilationUnit) {
             MemberReference::Relative { parent_level, local_reference } => {
                 assert_eq!(*parent_level, 0);
                 let idx = state.follow_sub_components(idx, &local_reference.sub_component_path);
-                mappings.sc_mappings[idx].keep(&local_reference.reference)
+                sc_mappings[idx].keep(&local_reference.reference)
             }
             MemberReference::Global { global_index, member } => {
-                mappings.glob_mappings[*global_index].keep(member)
+                glob_mappings[*global_index].keep(member)
             }
         };
 
@@ -77,7 +79,7 @@ pub fn remove_unused(root: &mut CompilationUnit) {
         sc.change_callbacks.retain(|(x, _)| keep(x));
         sc.const_properties.retain(|x| {
             let idx = state.follow_sub_components(idx, &x.sub_component_path);
-            mappings.sc_mappings[idx].keep(&x.reference)
+            sc_mappings[idx].keep(&x.reference)
         });
         sc.prop_analysis.retain(|x, v| {
             v.property_init = v.property_init.and_then(|x| property_init_mapping[x]);
@@ -90,8 +92,30 @@ pub fn remove_unused(root: &mut CompilationUnit) {
         sc.testable_properties.retain(|_, v| !v.is_empty());
     }
     for (idx, g) in root.globals.iter_mut_enumerated() {
-        g.init_values.retain(|x, _| mappings.glob_mappings[idx].keep(x));
+        g.init_values.retain(|x, _| glob_mappings[idx].keep(x));
     }
+
+    let resource_mapping = if root.embedded_file_resources.is_empty() {
+        TiVec::new()
+    } else {
+        struct CollectUsedResources(TiVec<EmbeddedResourcesIdx, bool>);
+        impl visitor::Visitor for CollectUsedResources {
+            fn visit_embedded_resource_idx(&mut self, id: &mut EmbeddedResourcesIdx) {
+                self.0[*id] = true;
+            }
+        }
+        let mut collector =
+            CollectUsedResources(TiVec::from(vec![false; root.embedded_file_resources.len()]));
+        visitor::visit_compilation_unit(root, &state, &mut collector);
+        let mut idx = 0;
+        create_vec_mapping(&mut root.embedded_file_resources, |_| {
+            let used = collector.0[EmbeddedResourcesIdx(idx)];
+            idx += 1;
+            used
+        })
+    };
+
+    let mappings = RemoveUnusedMappings { sc_mappings, glob_mappings, resource_mapping };
 
     macro_rules! remap_index {
         ($method:ident, $idx:ty, $field:ident) => {
@@ -123,6 +147,10 @@ pub fn remove_unused(root: &mut CompilationUnit) {
         remap_index!(visit_property_idx, PropertyIdx, prop_mapping);
         remap_index!(visit_callback_idx, CallbackIdx, callback_mapping);
         remap_index!(visit_function_idx, FunctionIdx, function_mapping);
+
+        fn visit_embedded_resource_idx(&mut self, id: &mut EmbeddedResourcesIdx) {
+            *id = self.resource_mapping[*id].unwrap();
+        }
     }
     let mut visitor = &mappings;
     visitor::visit_compilation_unit(root, &state, &mut visitor);
@@ -194,6 +222,8 @@ mod visitor {
             _state: &VisitorState,
         ) {
         }
+
+        fn visit_embedded_resource_idx(&mut self, _id: &mut EmbeddedResourcesIdx) {}
     }
 
     pub struct VisitorState {
@@ -250,6 +280,7 @@ mod visitor {
             has_debug_info: _,
             type_exports: _,
             translations: _,
+            embedded_file_resources: _,
         }: &mut crate::llr::CompilationUnit,
         state: &VisitorState,
         visitor: &mut (impl Visitor + ?Sized),
@@ -567,17 +598,37 @@ mod visitor {
         state: &VisitorState,
         visitor: &mut (impl Visitor + ?Sized),
     ) {
-        expr.visit_recursive_mut(&mut |expr| {
-            let p = match expr {
-                Expression::PropertyReference(p) => p,
-                Expression::CallBackCall { callback, .. } => callback,
-                Expression::FunctionCall { function, .. } => function,
-                Expression::PropertyAssignment { property, .. } => property,
-                Expression::LayoutCacheAccess { layout_cache_prop, .. } => layout_cache_prop,
-                Expression::GridRepeaterCacheAccess { layout_cache_prop, .. } => layout_cache_prop,
-                _ => return,
-            };
-            visit_member_reference(p, scope, state, visitor);
+        expr.visit_recursive_mut(&mut |expr| match expr {
+            Expression::PropertyReference(p)
+            | Expression::CallBackCall { callback: p, .. }
+            | Expression::FunctionCall { function: p, .. }
+            | Expression::PropertyAssignment { property: p, .. }
+            | Expression::LayoutCacheAccess { layout_cache_prop: p, .. }
+            | Expression::GridRepeaterCacheAccess { layout_cache_prop: p, .. } => {
+                visit_member_reference(p, scope, state, visitor);
+            }
+            Expression::ImageReference {
+                resource_ref:
+                    ImageReference::EmbeddedData { resource_id, .. }
+                    | ImageReference::EmbeddedTexture { resource_id },
+                ..
+            } => {
+                visitor.visit_embedded_resource_idx(resource_id);
+            }
+            Expression::BuiltinFunctionCall {
+                function:
+                    BuiltinFunction::RegisterCustomFontByMemory
+                    | BuiltinFunction::RegisterBitmapFont,
+                arguments,
+                ..
+            } => {
+                if let [Expression::NumberLiteral(resource_id)] = arguments.as_mut_slice() {
+                    let mut idx = EmbeddedResourcesIdx(*resource_id as usize);
+                    visitor.visit_embedded_resource_idx(&mut idx);
+                    *resource_id = idx.0 as f64;
+                }
+            }
+            _ => {}
         });
     }
 
@@ -752,5 +803,133 @@ export component Foo inherits Window {
                 "property {kept} should have been kept, got {names:?}"
             );
         }
+    }
+
+    fn lower_with_embedded_resources(
+        source: &str,
+        inline_all_elements: bool,
+    ) -> crate::llr::CompilationUnit {
+        let mut config =
+            crate::CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+        config.embed_resources = crate::EmbedResourcesKind::EmbedAllResources;
+        config.inline_all_elements = inline_all_elements;
+        crate::llr::lower_test_source_with_config(source, config)
+    }
+
+    fn embedded_data_ids(unit: &crate::llr::CompilationUnit) -> Vec<usize> {
+        let mut ids = Vec::new();
+        unit.for_each_expression(&mut |e, _| {
+            e.borrow().visit_recursive(&mut |expr| {
+                if let crate::llr::Expression::ImageReference {
+                    resource_ref:
+                        crate::expression_types::ImageReference::EmbeddedData { resource_id, .. },
+                    ..
+                } = expr
+                {
+                    ids.push(resource_id.0);
+                }
+            });
+        });
+        ids
+    }
+
+    #[test]
+    fn unused_embedded_resources_are_removed_and_remapped() {
+        let cases = [
+            // Object-tree constant propagation drops the false branch before lowering (#10728).
+            (
+                true,
+                r#"
+component GeneralSlider {
+    property <bool> enable: true;
+    in property <image> icon-unused: @image-url("data:image/svg+xml,<svg id='unused'/>");
+    in property <image> icon-used: @image-url("data:image/svg+xml,<svg id='used'/>");
+    Image { source: enable ? icon-used : icon-unused; }
+}
+export component InputEx inherits Window { GeneralSlider { } }
+"#,
+            ),
+            // LLR inlining folds the single-call function and constant condition, then recounts.
+            (
+                false,
+                r#"
+export component InputEx inherits Window {
+    pure function always-true() -> bool { true }
+    property <image> icon-unused: @image-url("data:image/svg+xml,<svg id='unused'/>");
+    property <image> icon-used: @image-url("data:image/svg+xml,<svg id='used'/>");
+    Image { source: always-true() ? icon-used : icon-unused; }
+}
+"#,
+            ),
+            // Unused asset in a private global is removed while the used one is compacted.
+            (
+                true,
+                r#"
+global Icons {
+    out property <image> unused: @image-url("data:image/svg+xml,<svg id='unused'/>");
+    out property <image> used: @image-url("data:image/svg+xml,<svg id='used'/>");
+}
+export component InputEx inherits Window {
+    Image { source: Icons.used; }
+}
+"#,
+            ),
+        ];
+
+        for (inline_all_elements, source) in cases {
+            let unit = lower_with_embedded_resources(source, inline_all_elements);
+            assert_eq!(unit.embedded_file_resources.len(), 1, "{source}");
+            let crate::embedded_resources::EmbeddedResourcesKind::DataUriPayload(bytes, _) = &unit
+                .embedded_file_resources[crate::embedded_resources::EmbeddedResourcesIdx(0)]
+            .kind
+            else {
+                panic!("expected DataUriPayload");
+            };
+            assert_eq!(bytes, b"<svg id='used'/>");
+            assert_eq!(embedded_data_ids(&unit), vec![0]);
+        }
+    }
+
+    #[test]
+    fn embedded_font_resource_index_is_remapped() {
+        let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let mut config =
+            crate::CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+        config.embed_resources = crate::EmbedResourcesKind::EmbedAllResources;
+        config.library_paths = std::collections::HashMap::from([(
+            "fonts".into(),
+            manifest_dir.join("../common/sharedfontique"),
+        )]);
+        let source = r#"
+import "@fonts/Inter-VariableFont.ttf";
+component Holder {
+    property <bool> enable: false;
+    in property <image> icon-unused: @image-url("data:image/svg+xml,<svg id='unused'/>");
+    Image { source: enable ? icon-unused : @image-url(""); }
+}
+export component App inherits Window { Holder { } }
+"#;
+        let unit = crate::llr::lower_test_source_with_config(source, config);
+        assert_eq!(unit.embedded_file_resources.len(), 1);
+        assert!(matches!(
+            unit.embedded_file_resources[crate::embedded_resources::EmbeddedResourcesIdx(0)].kind,
+            crate::embedded_resources::EmbeddedResourcesKind::FileData
+        ));
+
+        let mut font_ids = Vec::new();
+        unit.for_each_expression(&mut |e, _| {
+            e.borrow().visit_recursive(&mut |expr| {
+                if let crate::llr::Expression::BuiltinFunctionCall {
+                    function: crate::builtin_functions::BuiltinFunction::RegisterCustomFontByMemory,
+                    arguments,
+                    ..
+                } = expr
+                    && let [crate::llr::Expression::NumberLiteral(id)] = arguments.as_slice()
+                {
+                    font_ids.push(*id as usize);
+                }
+            });
+        });
+        assert_eq!(font_ids, vec![0]);
     }
 }

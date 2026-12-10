@@ -222,18 +222,26 @@ fn builtin_function_cost(function: &BuiltinFunction) -> isize {
     }
 }
 
-pub fn inline_simple_expressions(root: &CompilationUnit) {
+pub fn inline_simple_expressions(root: &CompilationUnit) -> bool {
     // Counter to give each inlined function's argument locals a unique name.
     let mut counter = 0usize;
+    let mut folded_condition = false;
     root.for_each_expression(&mut |e, ctx| {
-        inline_simple_expressions_in_expression(&mut e.borrow_mut(), ctx, &mut counter)
-    })
+        inline_simple_expressions_in_expression(
+            &mut e.borrow_mut(),
+            ctx,
+            &mut counter,
+            &mut folded_condition,
+        )
+    });
+    folded_condition
 }
 
 fn inline_simple_expressions_in_expression(
     expr: &mut Expression,
     ctx: &EvaluationContext,
     counter: &mut usize,
+    folded_condition: &mut bool,
 ) {
     // Inline a call to a function that is called exactly once: move its body to the call site.
     if let Expression::FunctionCall { function, .. } = expr {
@@ -279,7 +287,7 @@ fn inline_simple_expressions_in_expression(
             };
             // Inline further within the freshly inlined body (nested single calls,
             // constant properties now visible at the call site, ...).
-            inline_simple_expressions_in_expression(expr, ctx, counter);
+            inline_simple_expressions_in_expression(expr, ctx, counter, folded_condition);
             return;
         }
     }
@@ -336,29 +344,33 @@ fn inline_simple_expressions_in_expression(
         let mut links = Vec::new();
         let mut node = std::mem::replace(expr, Expression::CodeBlock(Vec::new()));
         while let Expression::Condition { mut condition, mut true_expr, false_expr } = node {
-            inline_simple_expressions_in_expression(&mut condition, ctx, counter);
-            inline_simple_expressions_in_expression(&mut true_expr, ctx, counter);
+            inline_simple_expressions_in_expression(&mut condition, ctx, counter, folded_condition);
+            inline_simple_expressions_in_expression(&mut true_expr, ctx, counter, folded_condition);
             links.push((condition, true_expr));
             node = *false_expr;
         }
-        inline_simple_expressions_in_expression(&mut node, ctx, counter);
+        inline_simple_expressions_in_expression(&mut node, ctx, counter, folded_condition);
         for (condition, true_expr) in links.into_iter().rev() {
             node = Expression::Condition { condition, true_expr, false_expr: Box::new(node) };
-            fold_constant_expression(&mut node, ctx);
+            fold_constant_expression(&mut node, ctx, folded_condition);
         }
         *expr = node;
         return;
     }
 
-    expr.visit_mut(|e| inline_simple_expressions_in_expression(e, ctx, counter));
+    expr.visit_mut(|e| inline_simple_expressions_in_expression(e, ctx, counter, folded_condition));
 
-    fold_constant_expression(expr, ctx);
+    fold_constant_expression(expr, ctx, folded_condition);
 }
 
 /// Folds a comparison of two literals, and a condition on a literal,
 /// such as `vertical == vertical ? 200 : 32` once inlining replaced a constant property.
 /// clang rejects the C++ `Vertical == Vertical` with `-Wtautological-compare`.
-fn fold_constant_expression(expr: &mut Expression, ctx: &EvaluationContext) {
+fn fold_constant_expression(
+    expr: &mut Expression,
+    ctx: &EvaluationContext,
+    folded_condition: &mut bool,
+) {
     match expr {
         Expression::BinaryExpression { lhs, rhs, op } => {
             if let Some(value) = fold_literal_comparison(lhs, *op, rhs) {
@@ -372,6 +384,7 @@ fn fold_constant_expression(expr: &mut Expression, ctx: &EvaluationContext) {
             }
             let taken = if take_true { true_expr } else { false_expr };
             *expr = std::mem::replace(&mut **taken, Expression::CodeBlock(Vec::new()));
+            *folded_condition = true;
         }
         _ => {}
     }
