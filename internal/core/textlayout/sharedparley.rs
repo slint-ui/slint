@@ -174,8 +174,7 @@ use cache::cached_paragraphs;
 use layout::{Layout, LayoutOptions, layout};
 use selection::{SelectionRendering, SelectionSpans};
 use shaping::{
-    Brush, LayoutWithoutLineBreaksBuilder, create_text_paragraphs, shape_paragraphs,
-    shaping_builder,
+    Brush, LayoutWithoutLineBreaksBuilder, TextSource, shape_paragraphs, shaping_builder,
 };
 
 /// Lays out the shaped text of an item and runs `f` over the result.
@@ -703,43 +702,42 @@ fn text_content_widths_impl(
     // Reads the text, the font request and the line limit, so the cache entry depends on all
     // three. Nothing else feeds the widths: the wrap mode, the width and the color don't.
     // Reads them before borrowing the font context; see `shape_paragraphs`.
-    let compute = || {
+    let compute = |previous| {
         let layout_builder =
             shaping::content_widths_builder(text_item.font_request(item_rc), scale_factor);
-        let text = text_item.text();
+        let source = TextSource::new(text_item.text(), layout_builder, Color::default());
         let line_limit = text_item.line_limit();
 
-        let paragraphs_without_linebreaks = create_text_paragraphs(
-            &layout_builder,
-            &mut ctx.font_context().borrow_mut(),
-            text,
-            Color::default(),
-        );
+        let mut font_context = ctx.font_context().borrow_mut();
+        let paragraphs = shaping::paragraph_content_widths(&source, &mut font_context, previous);
 
         // No line breaking needed: parley derives the content widths from the break
         // opportunities. Paragraphs stack vertically, so both widths are the widest.
         // Without wrapping each paragraph is one line, so a line limit drops the paragraphs
         // that are not drawn, from both widths.
-        let (min, max) = paragraphs_without_linebreaks
+        let (min, max) = paragraphs
             .iter()
             .take(line_limit.unwrap_or(usize::MAX))
-            .fold((0., 0.), |(min, max), p| {
-                let w = p.layout.calculate_content_widths();
-                (f32::max(min, w.min), f32::max(max, w.max))
-            });
-        crate::renderer::ContentWidths {
-            min: PhysicalLength::new(min) / scale_factor,
-            max: PhysicalLength::new(max) / scale_factor,
+            .fold((0., 0.), |(min, max), w| (f32::max(min, w.min), f32::max(max, w.max)));
+        cache::CachedContentWidths {
+            widths: crate::renderer::ContentWidths {
+                min: PhysicalLength::new(min) / scale_factor,
+                max: PhysicalLength::new(max) / scale_factor,
+            },
+            paragraphs,
+            source,
+            font_generation: font_context.font_generation,
         }
     };
 
     // Without a window there is no way to notice a scale factor change, and the shaped
     // advances are in physical pixels, so an entry kept across one would be wrong.
     let Some((cache, window_adapter)) = cache.zip(window_adapter) else {
-        return Some(compute());
+        return Some(compute(None).widths);
     };
     cache.clear_if_scale_factor_changed(window_adapter.window());
-    Some(cache.content_widths(item_rc, compute))
+    let font_generation = ctx.font_context().borrow().font_generation;
+    Some(cache.content_widths(item_rc, font_generation, compute))
 }
 
 pub fn char_size(
