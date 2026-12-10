@@ -87,8 +87,8 @@ pub(super) fn lower_slot_collections(
                     }
                 }
             });
-            if let Some(template) = &template {
-                forward_owner_element_calls(component, template, symbols, diag);
+            for expansion in template.iter().chain(projections.iter().map(|view| &view.template)) {
+                forward_owner_element_calls(component, expansion, symbols, diag);
             }
             let metadata = component
                 .root_element
@@ -383,86 +383,94 @@ fn forward_owner_element_calls(
     symbols: &SymbolCounters,
     diag: &mut BuildDiagnostics,
 ) {
+    let mut local_elements = HashSet::new();
+    recurse_elem_no_borrow(template, &(), &mut |element, _| {
+        local_elements.insert(Rc::as_ptr(element));
+    });
     let enclosing = Rc::downgrade(owner);
     let captured_element = |argument: &Expression| match argument {
         Expression::ElementReference(element) => element.upgrade().filter(|element| {
-            !Rc::ptr_eq(element, template)
+            !local_elements.contains(&Rc::as_ptr(element))
                 && Weak::ptr_eq(&element.borrow().enclosing_component, &enclosing)
         }),
         _ => None,
     };
-    visit_element_expressions(template, |expression, _, _| {
-        expression.visit_recursive_mut(&mut |expression| {
-            let Expression::FunctionCall {
-                function: Callable::Builtin(builtin),
-                arguments,
-                source_location,
-            } = expression
-            else {
-                return;
-            };
-            if !arguments.iter().any(|argument| {
-                captured_element(argument)
-                    .is_some_and(|element| !Rc::ptr_eq(&element, &owner.root_element))
-            }) {
-                return;
-            }
-            if arguments.iter().any(|argument| {
-                argument.ty() == Type::ElementReference && captured_element(argument).is_none()
-            }) {
-                diag.push_error(
-                    "A collection expansion cannot pass its entry to a function on an internal element".into(),
-                    &*source_location,
-                );
-                return;
-            }
+    let mut forward_call = |expression: &mut Expression| {
+        let Expression::FunctionCall {
+            function: Callable::Builtin(builtin),
+            arguments,
+            source_location,
+        } = expression
+        else {
+            return;
+        };
+        if !arguments.iter().any(|argument| {
+            captured_element(argument)
+                .is_some_and(|element| !Rc::ptr_eq(&element, &owner.root_element))
+        }) {
+            return;
+        }
+        if arguments.iter().any(|argument| {
+            argument.ty() == Type::ElementReference && captured_element(argument).is_none()
+        }) {
+            diag.push_error(
+                "A collection expansion cannot pass its entry to a function on an internal element"
+                    .into(),
+                &*source_location,
+            );
+            return;
+        }
 
-            let mut parameter_types = Vec::new();
-            let mut call_arguments = Vec::new();
-            let body_arguments = std::mem::take(arguments)
-                .into_iter()
-                .map(|argument| {
-                    if captured_element(&argument).is_some() {
-                        argument
-                    } else {
-                        let ty = argument.ty();
-                        let index = parameter_types.len();
-                        parameter_types.push(ty.clone());
-                        call_arguments.push(argument);
-                        Expression::FunctionParameterReference { index, ty }
-                    }
-                })
-                .collect();
-            let name = symbols.generate_name("collection_element_call_");
-            let mut root = owner.root_element.borrow_mut();
-            root.property_declarations.insert(
-                name.clone(),
-                PropertyDeclaration {
-                    property_type: Type::Function(Arc::new(Function {
-                        args: parameter_types,
-                        return_type: builtin.ty().return_type.clone(),
-                        arg_names: Vec::new(),
-                    })),
-                    pure: Some(builtin.is_pure()),
-                    synthesized: true,
-                    ..Default::default()
-                },
-            );
-            root.set_binding(
-                name.clone(),
-                Expression::FunctionCall {
-                    function: Callable::Builtin(builtin.clone()),
-                    arguments: body_arguments,
-                    source_location: source_location.clone(),
+        let mut parameter_types = Vec::new();
+        let mut call_arguments = Vec::new();
+        let body_arguments = std::mem::take(arguments)
+            .into_iter()
+            .map(|argument| {
+                if captured_element(&argument).is_some() {
+                    argument
+                } else {
+                    let ty = argument.ty();
+                    let index = parameter_types.len();
+                    parameter_types.push(ty.clone());
+                    call_arguments.push(argument);
+                    Expression::FunctionParameterReference { index, ty }
                 }
-                .into(),
-            );
-            drop(root);
-            *expression = Expression::FunctionCall {
-                function: Callable::Function(NamedReference::new(&owner.root_element, name)),
-                arguments: call_arguments,
+            })
+            .collect();
+        let name = symbols.generate_name("collection_element_call_");
+        let mut root = owner.root_element.borrow_mut();
+        root.property_declarations.insert(
+            name.clone(),
+            PropertyDeclaration {
+                property_type: Type::Function(Arc::new(Function {
+                    args: parameter_types,
+                    return_type: builtin.ty().return_type.clone(),
+                    arg_names: Vec::new(),
+                })),
+                pure: Some(builtin.is_pure()),
+                synthesized: true,
+                ..Default::default()
+            },
+        );
+        root.set_binding(
+            name.clone(),
+            Expression::FunctionCall {
+                function: Callable::Builtin(builtin.clone()),
+                arguments: body_arguments,
                 source_location: source_location.clone(),
-            };
+            }
+            .into(),
+        );
+        drop(root);
+        *expression = Expression::FunctionCall {
+            function: Callable::Function(NamedReference::new(&owner.root_element, name)),
+            arguments: call_arguments,
+            source_location: source_location.clone(),
+        };
+    };
+    recurse_elem_no_borrow(template, &(), &mut |element, _| {
+        visit_element_expressions(element, |expression, _, _| {
+            expression.visit_recursive_mut(&mut forward_call);
         });
     });
 }

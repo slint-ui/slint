@@ -22,6 +22,7 @@ component Group {
     in property <string> suffix;
     out property <int> length: entries.length;
     out property <int> last-index: -1;
+    out property <int> cursor: input.cursor-position-byte-offset;
     default slot <[Entry]> entries;
     helper := Rectangle { property <int> delta: 3; }
     VerticalLayout {
@@ -36,6 +37,8 @@ component Group {
                     clicked => {
                         entry.value += helper.delta;
                         root.last-index = index;
+                        input.focus();
+                        input.set-selection-offsets(index, index + 1);
                     }
                 }
             }
@@ -49,6 +52,7 @@ component Group {
         Rectangle {
             for entry in entries: entry { }
         }
+        input := TextInput { text: "abc"; }
     }
 }
 
@@ -73,6 +77,8 @@ export component TestCase inherits Window {
     out property <int> second-value: second.value;
     out property <int> other-value: other.value;
     out property <int> last-index: primary.last-index;
+    out property <int> primary-cursor: primary.cursor;
+    out property <int> secondary-cursor: secondary.cursor;
     out property <bool> test: primary.length == 2 && secondary.length == 1;
     public function rename() {
         first.title = "Renamed";
@@ -120,6 +126,8 @@ let second = ElementHandle::find_by_accessible_label(&instance, "Second A").next
 second.mock_single_click(PointerEventButton::Left);
 assert_eq!(instance.get_second_value(), 3);
 assert_eq!(instance.get_last_index(), 1);
+assert_eq!(instance.get_primary_cursor(), 2);
+assert_eq!(instance.get_secondary_cursor(), 0);
 assert_eq!(instance.get_constructions(), 4);
 ```
 */

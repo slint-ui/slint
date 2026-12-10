@@ -828,6 +828,9 @@ impl Snapshotter {
         use expression_tree::Expression;
         match expr {
             Expression::PropertyReference(nr) => Expression::PropertyReference(nr.snapshot(self)),
+            Expression::SlotCollectionMetadata(nr) => {
+                Expression::SlotCollectionMetadata(nr.snapshot(self))
+            }
             Expression::ElementReference(el) => {
                 Expression::ElementReference(if let Some(el) = el.upgrade() {
                     Rc::downgrade(&el)

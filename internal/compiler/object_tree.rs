@@ -581,7 +581,13 @@ impl SlotExpansion {
         let Some(slot) = &self.projection_slot else {
             return template.clone();
         };
-        template.borrow().children.iter().find(|child| &child.borrow().id == slot).unwrap().clone()
+        template
+            .borrow()
+            .children
+            .iter()
+            .find(|child| &child.borrow().id == slot)
+            .expect("collection view must have an entry placeholder")
+            .clone()
     }
 }
 
