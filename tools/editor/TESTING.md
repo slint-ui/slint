@@ -52,7 +52,7 @@ The runner measures tests serially. On Linux without a display, use
 The measurement uses Winit with Skia because the headless test backend renders only on snapshot requests.
 The timer includes event processing from the turn requesting the redraw through the completed render.
 It pauses while the event loop waits, including when Winit defers the redraw to a later turn.
-It also excludes synchronous screenshot capture and encoding requested by the system-test client.
+It also excludes the active time spent capturing, encoding, and sending a screenshot to the system-test client.
 Pytest excludes the first rendered frame of each test. A frame is slow if it takes strictly more than 1/30 s.
 With `--frame-times`, the run passes the frame-time budget when fewer than 1% of all measured frames are slow
 in the initial run and at most 100 distinct tests contain a slow frame in both attempts.
