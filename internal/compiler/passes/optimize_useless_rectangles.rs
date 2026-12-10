@@ -29,10 +29,10 @@ pub fn optimize_useless_rectangles(root_component: &Rc<Component>) {
 
             let enclosing = parent.enclosing_component.upgrade().unwrap();
 
-            for popup in enclosing.popup_windows.borrow_mut().iter_mut() {
-                if Rc::ptr_eq(&popup.parent_element, &elem) {
+            for sub_window in enclosing.sub_windows.borrow_mut().iter_mut() {
+                if Rc::ptr_eq(&sub_window.parent_element, &elem) {
                     // parent element is use for x/y, and the position of the removed element is 0,0
-                    popup.parent_element = parent_.clone();
+                    sub_window.parent_element = parent_.clone();
                 }
             }
 
@@ -47,7 +47,10 @@ pub fn optimize_useless_rectangles(root_component: &Rc<Component>) {
 /// Check that this is a element we can optimize
 fn can_optimize(elem: &ElementRc) -> bool {
     let element = elem.borrow();
-    if element.is_flickable_content || element.has_popup_child || element.is_component_placeholder {
+    if element.is_flickable_content
+        || element.has_sub_window_child
+        || element.is_component_placeholder
+    {
         return false;
     };
 
@@ -121,8 +124,11 @@ export component Foo {
         None,
         &mut test_diags,
     );
-    let (doc, diag, _) =
-        spin_on::spin_on(crate::compile_syntax_node(doc_node, test_diags, compiler_config.clone()));
+    let (doc, diag, _) = crate::poll_ready(crate::compile_syntax_node(
+        doc_node,
+        test_diags,
+        compiler_config.clone(),
+    ));
     assert!(!diag.has_errors(), "slint compile error {:#?}", diag.to_string_vec());
     crate::llr::lower_to_item_tree::lower_to_item_tree(&doc, &compiler_config);
 

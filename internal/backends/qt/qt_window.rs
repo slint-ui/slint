@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-// cSpell: ignore CBDT frameless glyf qbrush qdrag qimage qpointf qreal qvariant qwidgetsize sbix svgz Nesw qsize qstring
+// cSpell: ignore CBDT frameless glyf qbrush qdrag qimage qpointf qvariant qwidgetsize sbix svgz Nesw qsize qstring
 
 use cpp::*;
 use i_slint_common::sharedfontique::HashedBlob;
@@ -479,7 +479,7 @@ cpp! {{
             case Qt::ImCurrentSelection: return ime_text.mid(qMin(ime_cursor, ime_anchor), qAbs(ime_cursor - ime_anchor));
             case Qt::ImAnchorPosition: return ime_anchor;
             case Qt::ImTextBeforeCursor: return ime_text.left(ime_cursor);
-            case Qt::ImTextAfterCursor: return ime_text.right(ime_cursor);
+            case Qt::ImTextAfterCursor: return ime_text.mid(ime_cursor);
             default: break;
             }
             return QWidget::inputMethodQuery(query);
@@ -490,13 +490,13 @@ cpp! {{
                 return;
             QString commit_string = event->commitString();
             QString preedit_string = event->preeditString();
-            int replacement_start = event->replacementStart();
             QStringView ime_text(this->ime_text);
-            replacement_start = replacement_start < 0 ?
-                -ime_text.mid(ime_cursor,-replacement_start).toUtf8().size() :
-                ime_text.mid(ime_cursor,replacement_start).toUtf8().size();
-            int replacement_length = qMax(0, event->replacementLength());
-            ime_text.mid(ime_cursor + replacement_start, replacement_length).toUtf8().size();
+            int utf16_start = qBound(0, ime_cursor + event->replacementStart(), int(ime_text.size()));
+            int utf16_length = qBound(0, event->replacementLength(), int(ime_text.size()) - utf16_start);
+            int replacement_start = utf16_start < ime_cursor ?
+                -ime_text.mid(utf16_start, ime_cursor - utf16_start).toUtf8().size() :
+                ime_text.mid(ime_cursor, utf16_start - ime_cursor).toUtf8().size();
+            int replacement_length = ime_text.mid(utf16_start, utf16_length).toUtf8().size();
             int preedit_cursor = -1;
             for (const QInputMethodEvent::Attribute &attribute: event->attributes()) {
                 if (attribute.type == QInputMethodEvent::Cursor) {
@@ -1409,6 +1409,7 @@ impl GlyphRenderer for QtItemRenderer<'_> {
         synthesis: &fontique::Synthesis,
         brush: Self::PlatformBrush,
         y_offset: sharedparley::PhysicalLength,
+        _baseline: sharedparley::PhysicalLength,
         glyphs_it: &mut dyn Iterator<Item = sharedparley::parley::layout::Glyph>,
     ) {
         let stroke = matches!(brush, GlyphBrush::Stroke(_));
@@ -1744,17 +1745,13 @@ impl FontCache {
         pixel_size: f32,
         synthesis: &fontique::Synthesis,
     ) -> Option<QRawFont> {
-        let variation_settings = synthesis.variation_settings();
-        if variation_settings.is_empty() {
+        let mut variation_settings = synthesis.variation_settings().peekable();
+        if variation_settings.peek().is_none() {
             return self.default_instance(font, pixel_size);
         }
         let family = self.ensure_registered(font)?;
         let (tags, values): (Vec<u32>, Vec<f32>) = variation_settings
-            .iter()
-            .map(|&(tag, value)| {
-                let bytes = tag.to_be_bytes();
-                (u32::from_be_bytes(bytes), value)
-            })
+            .map(|(tag, value)| (u32::from_be_bytes(tag.to_bytes()), value))
             .unzip();
         let raw_font = raw_font_with_variations(&family, pixel_size, &tags, &values);
         if raw_font.is_valid() { Some(raw_font) } else { self.font(font) }
@@ -2338,8 +2335,6 @@ pub struct QtWindow {
 
     // Last icon image set on the window
     window_icon_cache_key: RefCell<Option<ImageCacheKey>>,
-
-    parent: Weak<QtWindow>,
 }
 
 impl Drop for QtWindow {
@@ -2353,7 +2348,7 @@ impl Drop for QtWindow {
 }
 
 impl QtWindow {
-    pub fn new(parent: Weak<QtWindow>) -> Rc<Self> {
+    pub fn new() -> Rc<Self> {
         let rc = Rc::new_cyclic(|self_weak| {
             let window_ptr = self_weak.clone().into_raw();
             let widget_ptr = cpp! {unsafe [window_ptr as "void*"] -> QWidgetPtr as "std::unique_ptr<QWidget, QWidgetDeleteLater>" {
@@ -2375,7 +2370,6 @@ impl QtWindow {
                 text_layout_cache: Default::default(),
                 tree_structure_changed: RefCell::new(false),
                 window_icon_cache_key: Default::default(),
-                parent,
             }
         });
         let widget_ptr = rc.widget_ptr();
@@ -2849,10 +2843,6 @@ fn into_qsize(logical_size: i_slint_core::api::LogicalSize) -> qttypes::QSize {
 }
 
 impl WindowAdapterInternal for QtWindow {
-    fn get_parent(&self) -> Option<Rc<dyn WindowAdapter>> {
-        self.parent.clone().upgrade().map(|rc| rc as _)
-    }
-
     fn start_drag(&self, request: &DragRequest) -> bool {
         let widget_ptr = self.widget_ptr();
 
@@ -2978,7 +2968,7 @@ impl WindowAdapterInternal for QtWindow {
         &self,
         window_kind: WindowKind,
     ) -> Option<Rc<dyn WindowAdapter>> {
-        let child_window = QtWindow::new(self.self_weak.clone());
+        let child_window = QtWindow::new();
         let child_ptr = child_window.widget_ptr();
         let parent_ptr = self.widget_ptr();
 

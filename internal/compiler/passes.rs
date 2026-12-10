@@ -29,7 +29,6 @@ mod focus_handling;
 pub mod generate_item_indices;
 pub mod infer_aliases_types;
 mod inject_debug_hooks;
-pub use inject_debug_hooks::property_id;
 mod inlining;
 mod key_bindings;
 mod listview;
@@ -39,12 +38,12 @@ mod lower_component_container;
 pub(crate) mod lower_layout;
 mod lower_menus;
 mod lower_platform;
-mod lower_popups;
 mod lower_property_to_element;
 mod lower_radiogroup;
 mod lower_repeated_rows;
 mod lower_shadows;
 mod lower_states;
+mod lower_sub_windows;
 mod lower_tabwidget;
 mod lower_text_input_interface;
 mod lower_timers;
@@ -117,11 +116,11 @@ pub async fn run_passes(
 
     // Inject debug hooks early — before any lowering or inlining — so source element identity
     // is preserved and hooks can be attributed to the correct source location.
-    if let Some(random_state) = &type_loader.compiler_config.debug_hooks {
+    if type_loader.compiler_config.debug_hooks {
         let root_components = doc.exported_roots().collect::<Vec<_>>();
+        inject_debug_hooks::inject_global_debug_hooks(type_loader);
         inject_debug_hooks::inject_debug_hooks(
             &root_components,
-            random_state,
             &symbol_counters,
             &mut forwarded_references,
         );
@@ -158,7 +157,7 @@ pub async fn run_passes(
         lower_text_input_interface::lower_text_input_interface(component);
         compile_paths::check_derived_paths(component, &doc.local_registry, diag);
         repeater_component::process_repeater_components(component);
-        lower_popups::lower_popups(component, &doc.local_registry, diag);
+        lower_sub_windows::lower_sub_windows(component, &doc.local_registry, diag);
         collect_init_code::collect_init_code(component);
         lower_timers::lower_timers(component, diag);
         lower_menus::remove_root_menus(component);
@@ -295,9 +294,7 @@ pub async fn run_passes(
         // traversal.
         // Also keep the rectangles when debug hooks are enabled: their (synthetic) hooks are
         // what makes the elements live-editable, and removing the element would drop them.
-        if !type_loader.compiler_config.debug_info
-            && type_loader.compiler_config.debug_hooks.is_none()
-        {
+        if !type_loader.compiler_config.debug_info && !type_loader.compiler_config.debug_hooks {
             optimize_useless_rectangles::optimize_useless_rectangles(component);
         }
         move_declarations::move_declarations(component);
@@ -322,7 +319,7 @@ pub async fn run_passes(
     // default) or sit on a property that exists at runtime. An orphan would abort the
     // interpreter at instantiation ("unknown property ..."); catch it here with a source
     // location instead.
-    if type_loader.compiler_config.debug_hooks.is_some() && !diag.has_errors() {
+    if type_loader.compiler_config.debug_hooks && !diag.has_errors() {
         doc.visit_all_used_components(|component| {
             inject_debug_hooks::validate_no_orphan_synthetic_hooks(component);
         });

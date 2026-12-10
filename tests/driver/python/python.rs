@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 // cSpell: ignore PYTHONPATH
-use i_slint_compiler::{diagnostics::BuildDiagnostics, *};
+use i_slint_compiler::{diagnostics::BuildDiagnostics, source_path::SourcePath, *};
 use std::error::Error;
 use std::io::Write;
 use std::path::PathBuf;
@@ -38,15 +38,15 @@ pub fn test(testcase: &test_driver_lib::TestCase) -> Result<(), Box<dyn Error>> 
         &testcase.absolute_path,
         &source,
     )?;
-    compiler_config.input_project_directory = Some(project_directory.path().to_path_buf());
+    compiler_config.input_project_directory = Some(SourcePath::new(project_directory.path()));
     if source.contains("//bundle-translations") {
         compiler_config.bundled_translations_path =
             Some(testcase.absolute_path.parent().unwrap().to_path_buf());
         compiler_config.translation_domain =
             Some(testcase.absolute_path.file_stem().unwrap().to_str().unwrap().to_string());
     }
-    let (root_component, diag, loader) = spin_on::spin_on(compile_source(
-        &i_slint_compiler::source_path::SourcePath::new(&testcase.absolute_path),
+    let (root_component, diag, loader) = i_slint_compiler::poll_ready(compile_source(
+        &SourcePath::new(&testcase.absolute_path),
         source.clone(),
         BuildDiagnostics::default(),
         compiler_config,

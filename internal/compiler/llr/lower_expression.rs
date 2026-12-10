@@ -379,9 +379,12 @@ fn lower_linear_gradient(
     expression: &tree_Expression,
     ctx: &mut ExpressionLoweringCtx<'_>,
 ) -> llr_Expression {
-    let tree_Expression::LinearGradient { angle, stops } = expression else { unreachable!() };
+    let tree_Expression::LinearGradient { angle, color_space, stops } = expression else {
+        unreachable!()
+    };
     llr_Expression::LinearGradient {
         angle: Box::new(lower_expression(angle, ctx)),
+        color_space: *color_space,
         stops: stops
             .iter()
             .map(|(a, b)| (lower_expression(a, ctx), lower_expression(b, ctx)))
@@ -393,7 +396,7 @@ fn lower_radial_gradient(
     expression: &tree_Expression,
     ctx: &mut ExpressionLoweringCtx<'_>,
 ) -> llr_Expression {
-    let tree_Expression::RadialGradient { center, shape, stops } = expression else {
+    let tree_Expression::RadialGradient { center, shape, color_space, stops } = expression else {
         unreachable!()
     };
     llr_Expression::RadialGradient {
@@ -401,6 +404,7 @@ fn lower_radial_gradient(
             (Box::new(lower_expression(cx, ctx)), Box::new(lower_expression(cy, ctx)))
         }),
         shape: shape.map(|r| lower_expression(r, ctx)),
+        color_space: *color_space,
         stops: stops
             .iter()
             .map(|(a, b)| (lower_expression(a, ctx), lower_expression(b, ctx)))
@@ -412,7 +416,8 @@ fn lower_conic_gradient(
     expression: &tree_Expression,
     ctx: &mut ExpressionLoweringCtx<'_>,
 ) -> llr_Expression {
-    let tree_Expression::ConicGradient { from_angle, center, stops } = expression else {
+    let tree_Expression::ConicGradient { from_angle, center, color_space, stops } = expression
+    else {
         unreachable!()
     };
     llr_Expression::ConicGradient {
@@ -420,6 +425,7 @@ fn lower_conic_gradient(
         center: center.as_ref().map(|(cx, cy)| {
             (Box::new(lower_expression(cx, ctx)), Box::new(lower_expression(cy, ctx)))
         }),
+        color_space: *color_space,
         stops: stops
             .iter()
             .map(|(a, b)| (lower_expression(a, ctx), lower_expression(b, ctx)))
@@ -677,7 +683,7 @@ fn lower_listview_ensure_row_visible(
 /// component is the parent item's enclosing component, which is not always the parent item
 /// itself (it may be a nested sub-component instance), so this reference must be resolved
 /// separately from the parent item used for positioning.
-fn lower_popup_owner(
+fn lower_sub_window_owner(
     e: &ElementWeak,
     ctx: &mut ExpressionLoweringCtx,
 ) -> (Rc<Component>, llr_Expression, usize) {
@@ -690,7 +696,7 @@ fn lower_popup_owner(
         ctx,
     );
     let popup_index = parent_component
-        .popup_windows
+        .sub_windows
         .borrow()
         .iter()
         .position(|p| Rc::ptr_eq(&p.component, &pop_comp))
@@ -703,11 +709,13 @@ fn lower_show_popup_window(
     ctx: &mut ExpressionLoweringCtx,
 ) -> llr_Expression {
     if let [tree_Expression::ElementReference(e)] = args {
-        let (parent_component, owner_ref, popup_index) = lower_popup_owner(e, ctx);
-        let popup_list = parent_component.popup_windows.borrow();
-        let popup = &popup_list[popup_index];
+        let (parent_component, owner_ref, popup_index) = lower_sub_window_owner(e, ctx);
+        let sub_windows = parent_component.sub_windows.borrow();
+        let sub_window = &sub_windows[popup_index];
+        let popup =
+            sub_window.as_popup().expect("ShowPopupWindow on a sub-window that isn't a popup");
         let item_ref = lower_expression(
-            &tree_Expression::ElementReference(Rc::downgrade(&popup.parent_element)),
+            &tree_Expression::ElementReference(Rc::downgrade(&sub_window.parent_element)),
             ctx,
         );
 
@@ -738,7 +746,7 @@ fn lower_close_popup_window(
     ctx: &mut ExpressionLoweringCtx,
 ) -> llr_Expression {
     if let [tree_Expression::ElementReference(e)] = args {
-        let (_, owner_ref, popup_index) = lower_popup_owner(e, ctx);
+        let (_, owner_ref, popup_index) = lower_sub_window_owner(e, ctx);
         llr_Expression::BuiltinFunctionCall {
             function: BuiltinFunction::ClosePopupWindow,
             arguments: vec![llr_Expression::NumberLiteral(popup_index as _), owner_ref],

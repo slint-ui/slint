@@ -4,6 +4,7 @@
 // cSpell: ignore descr
 
 mod code_actions;
+mod color;
 pub mod completion;
 mod formatting;
 mod goto;
@@ -21,7 +22,6 @@ use i_slint_compiler::object_tree::ElementRc;
 use i_slint_compiler::parser::{
     SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize, syntax_nodes,
 };
-#[cfg(any(feature = "preview-builtin", feature = "preview-external"))]
 use i_slint_compiler::source_path::SourcePath;
 #[cfg(any(feature = "preview-external", feature = "preview-engine"))]
 use i_slint_live_preview::protocol::PreviewComponent;
@@ -34,12 +34,11 @@ use i_slint_live_preview::protocol::{LspToPreviewMessage, SourceFileVersion};
 
 use lsp_types::TextDocumentPositionParams;
 use lsp_types::{
-    ClientCapabilities, CodeActionProviderCapability, CodeLens, CodeLensOptions, Color,
-    ColorInformation, ColorPresentation, Command, CompletionOptions, DocumentSymbol,
-    DocumentSymbolResponse, InitializeParams, InitializeResult, OneOf, Position,
-    PrepareRenameResponse, RenameOptions, SemanticTokensFullOptions, SemanticTokensLegend,
-    SemanticTokensOptions, ServerCapabilities, ServerInfo, TextDocumentSyncCapability, TextEdit,
-    Url, WorkDoneProgressOptions,
+    ClientCapabilities, CodeActionProviderCapability, CodeLens, CodeLensOptions, Command,
+    CompletionOptions, DocumentSymbol, DocumentSymbolResponse, InitializeParams, InitializeResult,
+    OneOf, Position, PrepareRenameResponse, RenameOptions, SemanticTokensFullOptions,
+    SemanticTokensLegend, SemanticTokensOptions, ServerCapabilities, ServerInfo,
+    TextDocumentSyncCapability, TextEdit, Url, WorkDoneProgressOptions,
     request::{
         CodeActionRequest, CodeLensRequest, ColorPresentationRequest, Completion, DocumentColor,
         DocumentHighlightRequest, DocumentSymbolRequest, ExecuteCommand, Formatting,
@@ -525,32 +524,11 @@ pub fn register_request_handlers(rh: &mut RequestHandler) {
         Ok(None::<serde_json::Value>)
     });
     rh.register::<DocumentColor>(|params, ctx| {
-        Ok(get_document_color(&mut ctx.session.document_cache, &params.text_document)
+        Ok(color::get_document_color(&mut ctx.session.document_cache, &params.text_document)
             .unwrap_or_default())
     });
-    rh.register::<ColorPresentationRequest>(|params, _ctx| {
-        // Convert the color from the color picker to a string representation. This could try to produce a minimal
-        // representation.
-        let requested_color = params.color;
-
-        let color_literal = if requested_color.alpha < 1. {
-            format!(
-                "#{:0>2x}{:0>2x}{:0>2x}{:0>2x}",
-                (requested_color.red * 255.) as u8,
-                (requested_color.green * 255.) as u8,
-                (requested_color.blue * 255.) as u8,
-                (requested_color.alpha * 255.) as u8
-            )
-        } else {
-            format!(
-                "#{:0>2x}{:0>2x}{:0>2x}",
-                (requested_color.red * 255.) as u8,
-                (requested_color.green * 255.) as u8,
-                (requested_color.blue * 255.) as u8,
-            )
-        };
-
-        Ok(vec![ColorPresentation { label: color_literal, ..Default::default() }])
+    rh.register::<ColorPresentationRequest>(|params, ctx| {
+        Ok(color::color_presentations(&ctx.session.document_cache, params))
     });
     rh.register::<DocumentSymbolRequest>(|params, ctx| {
         Ok(get_document_symbols(&mut ctx.session.document_cache, &params.text_document))
@@ -681,6 +659,38 @@ fn extract_param<T: serde::de::DeserializeOwned>(
     })
 }
 
+/// The workspace folders that the client sent when it initialized the server.
+/// Without any, it falls back to the deprecated `root_uri`, then to `root_path`,
+/// which editors in single-folder mode still send.
+/// Returns an empty `Vec` if the client sent none of them.
+#[allow(deprecated)] // root_uri / root_path are deprecated but widely used
+pub fn resolve_workspace_folders(
+    init_param: &lsp_types::InitializeParams,
+) -> Vec<lsp_types::WorkspaceFolder> {
+    if let Some(folders) = init_param.workspace_folders.as_ref()
+        && !folders.is_empty()
+    {
+        return folders.clone();
+    }
+    if let Some(uri) = init_param.root_uri.as_ref() {
+        return vec![lsp_types::WorkspaceFolder { uri: uri.clone(), name: String::new() }];
+    }
+    if let Some(path) = init_param.root_path.as_ref()
+        && let Some(uri) = SourcePath::new(path).to_url()
+    {
+        return vec![lsp_types::WorkspaceFolder { uri, name: String::new() }];
+    }
+    Vec::new()
+}
+
+/// The directories of the workspace folders that the client sent.
+pub fn workspace_roots(init_param: &lsp_types::InitializeParams) -> Vec<SourcePath> {
+    resolve_workspace_folders(init_param)
+        .iter()
+        .map(|folder| SourcePath::from_url(&folder.uri))
+        .collect()
+}
+
 #[cfg(any(feature = "preview-builtin", feature = "preview-external"))]
 pub fn show_preview_command(
     params: &[serde_json::Value],
@@ -699,37 +709,21 @@ pub fn show_preview_command(
 
     tracing::debug!("Show preview: url={}, component={:?}", url, component);
     let source = SourcePath::from_url(&url);
-    let root = match source.as_native_path() {
-        Some(path) => ctx
-            .session
-            .find_project_file_path_for(path)
-            .map_err(|error| LspError {
-                code: LspErrorCode::RequestFailed,
-                message: format!("Cannot find project file for {}: {error}", path.display()),
-            })?
-            .and_then(|manifest| SourcePath::File(manifest).to_url()?.join(".").ok()),
-        None => None,
-    };
+    let root = ctx.session.project_root_for(&source).map_err(|error| LspError {
+        code: LspErrorCode::RequestFailed,
+        message: format!("Cannot find project file for {source}: {error}"),
+    })?;
     ctx.session.show_preview(0, PreviewComponent { url, component }, root);
 
     Ok(())
 }
 
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    any(feature = "preview-builtin", feature = "preview-external")
-))]
+#[cfg(any(feature = "preview-builtin", feature = "preview-external"))]
 pub fn sync_preview_project_root(
     session: &mut editor_preview::EditorSession,
 ) -> std::io::Result<()> {
     let Some(component) = session.primary_preview().component().cloned() else { return Ok(()) };
-    let source = SourcePath::from_url(&component.url);
-    let root = match source.as_native_path() {
-        Some(path) => session
-            .find_project_file_path_for(path)?
-            .and_then(|manifest| SourcePath::File(manifest).to_url()?.join(".").ok()),
-        None => None,
-    };
+    let root = session.project_root_for(&SourcePath::from_url(&component.url))?;
     if session.primary_preview().project_root() != root.as_ref() {
         session.show_preview(0, component, root);
     }
@@ -1132,39 +1126,6 @@ pub fn token_at_offset(doc: &syntax_nodes::Document, offset: TextSize) -> Option
     Some(token)
 }
 
-fn get_document_color(
-    document_cache: &mut editor_preview::DocumentCache,
-    text_document: &lsp_types::TextDocumentIdentifier,
-) -> Option<Vec<ColorInformation>> {
-    let mut result = Vec::new();
-    let doc = document_cache.get_document(&text_document.uri)?;
-    let root_node = doc.node.as_ref()?;
-    let mut token = root_node.first_token()?;
-    loop {
-        if token.kind() == SyntaxKind::ColorLiteral {
-            (|| -> Option<()> {
-                let range = util::token_to_lsp_range(&token, document_cache.format);
-                let col = i_slint_common::color_parsing::parse_color_literal(token.text())?;
-                let shift = |s: u32| -> f32 { ((col >> s) & 0xff) as f32 / 255. };
-                result.push(ColorInformation {
-                    range,
-                    color: Color {
-                        alpha: shift(24),
-                        red: shift(16),
-                        green: shift(8),
-                        blue: shift(0),
-                    },
-                });
-                Some(())
-            })();
-        }
-        token = match token.next_token() {
-            Some(token) => token,
-            None => break Some(result),
-        }
-    }
-}
-
 /// Retrieve the document outline
 fn get_document_symbols(
     document_cache: &mut editor_preview::DocumentCache,
@@ -1501,7 +1462,8 @@ fn parse_configuration(
                     ));
                 }
             }
-            // SlintPad sets it. Elsewhere, the project file decides, as it does for the build.
+            // SlintPad sets it for files without a project file.
+            // Elsewhere, the project file decides, as it does for the build.
             if cfg!(any(target_arch = "wasm32", test))
                 && let Some(value) = config_object.get("edition")
             {
@@ -1521,12 +1483,12 @@ fn parse_configuration(
     }
     let overrides = SessionConfigOverrides {
         hide_ui,
+        default_edition: edition,
         compiler: i_slint_compiler::project_file::Overrides {
             project: i_slint_compiler::project_file::ProjectFileData {
                 include_paths,
                 library_paths,
                 experimental_features: experimental,
-                edition,
                 ..Default::default()
             },
             style,
@@ -1693,7 +1655,7 @@ pub mod tests {
             SlintEdition { minor: SlintEdition::current().minor + 1, ..SlintEdition::current() };
         let (overrides, warnings) = parse_configuration(vec![serde_json::json!({})]);
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(overrides.compiler.project.edition, None);
+        assert_eq!(overrides.default_edition, None);
         for (value, expected) in [
             (serde_json::json!("1.18"), Some(SlintEdition { major: 1, minor: 18 })),
             (serde_json::json!("1.10"), Some(SlintEdition::FIRST)),
@@ -1704,7 +1666,8 @@ pub mod tests {
             let (overrides, warnings) =
                 parse_configuration(vec![serde_json::json!({ "edition": value })]);
             assert!(warnings.is_empty(), "{warnings:?}");
-            assert_eq!(overrides.compiler.project.edition, expected, "{value}");
+            assert_eq!(overrides.default_edition, expected, "{value}");
+            assert_eq!(overrides.compiler.project.edition, None);
         }
     }
 
@@ -1946,55 +1909,10 @@ pub mod tests {
         // In that case, make sure we do not return an error, as that would crash the LSP.
         // The reload_document function is a best-effort anyway.
         let mut ctx = test::mock_context();
-        spin_on::spin_on(
+        i_slint_compiler::poll_ready(
             ctx.session.reload_document(Url::parse("file:///non/existent/file.slint").unwrap()),
         )
         .expect("reload_document failed");
-    }
-
-    #[test]
-    fn test_text_document_color_no_color_set() {
-        let (mut dc, uri, _) = loaded_document_cache(
-            r#"
-            component Main inherits Rectangle { }
-            "#
-            .into(),
-        );
-
-        let result = get_document_color(&mut dc, &lsp_types::TextDocumentIdentifier { uri })
-            .expect("Color Vec was returned");
-        assert!(result.is_empty());
-    }
-
-    #[test]
-    fn test_text_document_color_rgba_color() {
-        let (mut dc, uri, _) = loaded_document_cache(
-            r#"
-            component Main inherits Rectangle {
-                background: #1200FF80;
-            }
-            "#
-            .into(),
-        );
-
-        let result = get_document_color(&mut dc, &lsp_types::TextDocumentIdentifier { uri })
-            .expect("Color Vec was returned");
-
-        assert_eq!(result.len(), 1);
-
-        let start = &result[0].range.start;
-        assert_eq!(start.line, 2);
-        assert_eq!(start.character, 28); // TODO: Why is this not 30?
-
-        let end = &result[0].range.end;
-        assert_eq!(end.line, 2);
-        assert_eq!(end.character, 37); // TODO: Why is this not 39?
-
-        let color = &result[0].color;
-        assert_eq!(f64::trunc(color.red as f64 * 255.0), 18.0);
-        assert_eq!(f64::trunc(color.green as f64 * 255.0), 0.0);
-        assert_eq!(f64::trunc(color.blue as f64 * 255.0), 255.0);
-        assert_eq!(f64::trunc(color.alpha as f64 * 255.0), 128.0);
     }
 
     #[test]
@@ -2202,6 +2120,7 @@ enum {}
         let (mut ctx, messages) = mock_context_with_preview_capture();
         ctx.session.preview_config = i_slint_live_preview::protocol::PreviewConfig {
             hide_ui: Some(true),
+            default_edition: Some(i_slint_compiler::project_file::SlintEdition::V1_19),
             overrides: i_slint_compiler::project_file::Overrides {
                 style: Some("custom-style".into()),
                 project: i_slint_compiler::project_file::ProjectFileData {
@@ -2255,11 +2174,19 @@ enum {}
         let outer_manifest_url = Url::from_file_path(&outer_manifest).unwrap();
         let nested_manifest_url = Url::from_file_path(&nested_manifest).unwrap();
         let (mut context, messages) = mock_context_with_preview_capture();
-        context.session.set_workspace_roots(vec![outer_root.to_path_buf()]);
-        spin_on::spin_on(context.session.load_document(source.into(), outer_source_url, None))
-            .unwrap();
-        spin_on::spin_on(context.session.load_document(source.into(), source_url.clone(), None))
-            .unwrap();
+        context.session.set_workspace_roots(vec![SourcePath::new(outer_root)]);
+        i_slint_compiler::poll_ready(context.session.load_document(
+            source.into(),
+            outer_source_url,
+            None,
+        ))
+        .unwrap();
+        i_slint_compiler::poll_ready(context.session.load_document(
+            source.into(),
+            source_url.clone(),
+            None,
+        ))
+        .unwrap();
         messages.borrow_mut().clear();
 
         show_preview_command(&[serde_json::to_value(&source_url).unwrap()], &mut context).unwrap();
@@ -2294,7 +2221,7 @@ enum {}
         drop(replay);
 
         std::fs::remove_file(&nested_manifest).unwrap();
-        spin_on::spin_on(context.session.trigger_file_watcher(
+        i_slint_compiler::poll_ready(context.session.trigger_file_watcher(
             nested_manifest_url,
             i_slint_live_preview::file_watcher::FileChangeKind::Deleted,
         ))
@@ -2312,7 +2239,7 @@ enum {}
         }));
 
         std::fs::remove_file(&outer_manifest).unwrap();
-        spin_on::spin_on(context.session.trigger_file_watcher(
+        i_slint_compiler::poll_ready(context.session.trigger_file_watcher(
             outer_manifest_url,
             i_slint_live_preview::file_watcher::FileChangeKind::Deleted,
         ))
@@ -2325,7 +2252,7 @@ enum {}
         ));
 
         std::fs::write(&outer_manifest, r#"{"edition":"1.20"}"#).unwrap();
-        spin_on::spin_on(context.session.reload_document(source_url)).unwrap();
+        i_slint_compiler::poll_ready(context.session.reload_document(source_url)).unwrap();
         messages.borrow_mut().clear();
         sync_preview_project_root(&mut context.session).unwrap();
         assert!(
@@ -2353,17 +2280,49 @@ enum {}
         let inner_url = Url::from_file_path(&inner_source).unwrap();
         for workspace_roots in [vec![outer.clone(), inner.clone()], Vec::new()] {
             let (mut context, _) = mock_context_with_preview_capture();
-            context.session.set_workspace_roots(workspace_roots);
+            context
+                .session
+                .set_workspace_roots(workspace_roots.into_iter().map(SourcePath::new).collect());
             for url in [&outer_url, &inner_url] {
-                spin_on::spin_on(context.session.load_document(code.into(), url.clone(), None))
-                    .unwrap();
+                i_slint_compiler::poll_ready(context.session.load_document(
+                    code.into(),
+                    url.clone(),
+                    None,
+                ))
+                .unwrap();
             }
             assert_eq!(
-                context.session.find_project_file_path_for(&outer_source).unwrap(),
-                Some(outer.join("slint-project.json"))
+                context.session.project_root_for(&SourcePath::new(&outer_source)).unwrap(),
+                Some(SourcePath::new(&outer))
             );
-            assert_eq!(context.session.find_project_file_path_for(&inner_source).unwrap(), None);
+            assert_eq!(
+                context.session.project_root_for(&SourcePath::new(&inner_source)).unwrap(),
+                None
+            );
         }
+    }
+
+    #[cfg(any(feature = "preview-builtin", feature = "preview-external"))]
+    #[test]
+    fn preview_root_of_a_url_is_its_open_project_file() {
+        let project_url = Url::parse("slintpad:/project/slint-project.json").unwrap();
+        let source_url = Url::parse("slintpad:/project/ui/main.slint").unwrap();
+        let (mut context, messages) = mock_context_with_preview_capture();
+        context.session.set_workspace_roots(vec![SourcePath::new("slintpad:/")]);
+        i_slint_compiler::poll_ready(context.session.open_document(
+            r#"{"edition":"1.19"}"#.into(),
+            project_url,
+            None,
+        ))
+        .unwrap();
+        messages.borrow_mut().clear();
+
+        show_preview_command(&[serde_json::to_value(&source_url).unwrap()], &mut context).unwrap();
+        let root_url = Url::parse("slintpad:/project/").unwrap();
+        assert!(matches!(
+            messages.borrow().first(),
+            Some(LspToPreviewMessage::OpenProject { root: Some(root) }) if root == &root_url
+        ));
     }
 
     #[cfg(all(unix, any(feature = "preview-builtin", feature = "preview-external")))]
@@ -2381,7 +2340,7 @@ enum {}
         assert!(error.message.contains(&source_url.to_file_path().unwrap().display().to_string()));
         assert!(messages.borrow().is_empty());
 
-        let previous_root = Url::from_directory_path(directory.path()).unwrap();
+        let previous_root = SourcePath::new(directory.path());
         context.session.show_preview(
             0,
             PreviewComponent { url: source_url, component: None },

@@ -11,6 +11,7 @@ import slint_testing
 from canvas_interactions import (
     center,
     center_canvas_selection,
+    hover_fixture_element,
     manual_drag,
     manual_radius_drag,
     manual_rotation_drag,
@@ -300,6 +301,62 @@ def test_canvas_scroll_and_space_pan(
         window.dispatch_event(slint_testing.PointerReleaseEvent(end, button))
         window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Space))
         assert frame.absolute_position.x == pytest.approx(before.x + 24)
+        original.assert_unchanged()
+
+
+@pytest.mark.parametrize(
+    ("file_name", "row"),
+    [
+        ("Main.slint", "root-rectangle"),
+        ("RotatedCanvasCases.slint", "rotated-free-rectangle"),
+    ],
+)
+def test_middle_drag_pans_without_editing(
+    editor_binary, editor_environment, fixture_project, file_name, row
+):
+    source = fixture_project / file_name
+    original = SourceSnapshot.capture(fixture_project)
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, source.read_bytes())
+        window = first_window(editor)
+        select_outline_row(window, row)
+        center_canvas_selection(window)
+        frame = element(window, "Selected Rectangle")
+        left = slint_testing.PointerEventButton.Left
+
+        before = frame.absolute_position
+        start = center(element(window, "Rectangle move handle"))
+        end = slint_testing.LogicalPosition(x=start.x + 30, y=start.y - 20)
+        window.drag_and_drop(start, end, slint_testing.PointerEventButton.Middle)
+        assert frame.absolute_position.x == pytest.approx(before.x + 30)
+        assert frame.absolute_position.y == pytest.approx(before.y - 20)
+
+        canvas = element(window, "Editor canvas")
+        blank = slint_testing.LogicalPosition(
+            x=canvas.absolute_position.x + 10, y=canvas.absolute_position.y + 10
+        )
+        window.dispatch_event(slint_testing.PointerPressEvent(blank, left))
+        window.dispatch_event(slint_testing.PointerReleaseEvent(blank, left))
+        expect(query(window, "Selected Rectangle")).to_be_hidden()
+        original.assert_unchanged()
+
+
+def test_middle_drag_hover_follows_pointer(
+    editor_binary, editor_environment, fixture_project
+):
+    source = fixture_project / "Main.slint"
+    original = SourceSnapshot.capture(fixture_project)
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, source.read_bytes())
+        window = first_window(editor)
+        start = center(hover_fixture_element(window, "Text"))
+        middle = slint_testing.PointerEventButton.Middle
+        end = slint_testing.LogicalPosition(x=start.x + 130, y=start.y)
+        window.dispatch_event(slint_testing.PointerPressEvent(start, middle))
+        window.dispatch_event(slint_testing.PointerMoveEvent(end))
+        element(window, "Hovered Text")
+        expect(query(window, "Hovered Rectangle")).to_be_hidden()
+        window.dispatch_event(slint_testing.PointerReleaseEvent(end, middle))
         original.assert_unchanged()
 
 

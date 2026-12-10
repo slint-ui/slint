@@ -621,7 +621,6 @@ fn lower_sub_component(
                             super::debug_info::ItemDebugInfo {
                                 source_location,
                                 qualified_id: element_debug_info.qualified_id.clone(),
-                                element_hash: element_debug_info.element_hash,
                             }
                         })
                         .collect();
@@ -719,9 +718,14 @@ fn lower_sub_component(
         for tw in &binding.two_way_bindings {
             sub_component.two_way_bindings.push(match tw {
                 crate::expression_tree::TwoWayBinding::Property { property, field_access } => {
+                    let prop1 = prop.clone();
+                    let prop2 = ctx.map_property_reference(property);
+                    if prop1 == prop2 && field_access.is_empty() {
+                        continue;
+                    }
                     TwoWayBinding {
-                        prop1: prop.local(),
-                        prop2: ctx.map_property_reference(property),
+                        prop1,
+                        prop2,
                         field_access: field_access.clone(),
                         is_model: None,
                     }
@@ -730,7 +734,7 @@ fn lower_sub_component(
                     repeated_element,
                     field_access,
                 } => TwoWayBinding {
-                    prop1: prop.local(),
+                    prop1: prop.clone(),
                     prop2: super::lower_expression::repeater_special_property(
                         repeated_element,
                         component,
@@ -783,23 +787,18 @@ fn lower_sub_component(
             .get(p)
             .is_none_or(|a| a.is_set || a.is_set_externally)
             && let Some(anim) = binding.animation.as_ref()
+            && let Animation::Static(anim) =
+                super::lower_expression::lower_animation(anim, &mut ctx)
         {
-            match super::lower_expression::lower_animation(anim, &mut ctx) {
-                Animation::Static(anim) => {
-                    sub_component.animations.insert(prop.local(), anim);
-                }
-                Animation::Transition(_) => {
-                    // Cannot set a property with a transition anyway
-                }
-            }
+            sub_component.animations.insert(prop.local(), anim);
         }
     });
 
-    sub_component.popup_windows = component
-        .popup_windows
+    sub_component.sub_windows = component
+        .sub_windows
         .borrow()
         .iter()
-        .map(|popup| lower_popup_component(popup, &mut ctx, compiler_config))
+        .map(|sub_window| lower_sub_window(sub_window, &mut ctx, compiler_config))
         .collect();
 
     sub_component.menu_item_trees = component
@@ -838,7 +837,7 @@ fn new_sub_component(
         items: Default::default(),
         repeated: Default::default(),
         component_containers: Default::default(),
-        popup_windows: Default::default(),
+        sub_windows: Default::default(),
         menu_item_trees: Vec::new(),
         timers: Default::default(),
         sub_components: Default::default(),
@@ -1435,26 +1434,31 @@ fn lower_repeated_component_body(
     }
 }
 
-fn lower_popup_component(
-    popup: &object_tree::PopupWindow,
+fn lower_sub_window(
+    sub_window: &object_tree::SubWindow,
     ctx: &mut ExpressionLoweringCtx,
     compiler_config: &CompilerConfiguration,
-) -> PopupWindow {
-    let sc = lower_sub_component(&popup.component, ctx.state, Some(&ctx.inner), compiler_config);
-    use super::Expression::PropertyReference as PR;
-    let position = super::lower_expression::make_struct(
-        BuiltinStruct::LogicalPosition,
-        [
-            ("x", PR(sc.mapping.map_property_reference(&popup.x, ctx.state))),
-            ("y", PR(sc.mapping.map_property_reference(&popup.y, ctx.state))),
-        ],
-    );
-
+) -> SubWindow {
+    let sc =
+        lower_sub_component(&sub_window.component, ctx.state, Some(&ctx.inner), compiler_config);
+    let kind = match &sub_window.kind {
+        object_tree::SubWindowKind::Popup(popup) => {
+            use super::Expression::PropertyReference as PR;
+            let position = super::lower_expression::make_struct(
+                BuiltinStruct::LogicalPosition,
+                [
+                    ("x", PR(sc.mapping.map_property_reference(&popup.x, ctx.state))),
+                    ("y", PR(sc.mapping.map_property_reference(&popup.y, ctx.state))),
+                ],
+            );
+            SubWindowKind::Popup { position: position.into(), is_tooltip: popup.is_tooltip }
+        }
+    };
     let item_tree = ItemTree {
-        tree: make_tree(ctx.state, &popup.component.root_element, &sc, &[]),
+        tree: make_tree(ctx.state, &sub_window.component.root_element, &sc, &[]),
         root: ctx.state.push_sub_component(sc),
     };
-    PopupWindow { item_tree, position: position.into(), is_tooltip: popup.is_tooltip }
+    SubWindow { item_tree, kind }
 }
 
 fn lower_timer(timer: &object_tree::Timer, ctx: &ExpressionLoweringCtx) -> Timer {
@@ -1856,9 +1860,12 @@ mod tests {
         let mut compiler_config = CompilerConfiguration::new(OutputFormat::Interpreter);
         compiler_config.debug_info = true;
         compiler_config.inline_all_elements = inline_all_elements;
-        compiler_config.debug_hooks = debug_hooks.then(std::hash::RandomState::new);
-        let (document, diagnostics, type_loader) =
-            spin_on::spin_on(crate::compile_syntax_node(syntax_node, diagnostics, compiler_config));
+        compiler_config.debug_hooks = debug_hooks;
+        let (document, diagnostics, type_loader) = crate::poll_ready(crate::compile_syntax_node(
+            syntax_node,
+            diagnostics,
+            compiler_config,
+        ));
         assert!(!diagnostics.has_errors(), "{:?}", diagnostics.to_string_vec());
         (document, type_loader.compiler_config)
     }
@@ -1896,7 +1903,7 @@ export component TestCase inherits Window {
                         element
                             .debug
                             .iter()
-                            .map(|entry| (entry.qualified_id.clone(), entry.element_hash))
+                            .map(|entry| entry.qualified_id.clone())
                             .collect::<Vec<_>>(),
                     );
                 }
@@ -1913,10 +1920,7 @@ export component TestCase inherits Window {
             .expect("inlined item debug entries");
 
         assert_eq!(
-            entries
-                .iter()
-                .map(|entry| (entry.qualified_id.clone(), entry.element_hash))
-                .collect::<Vec<_>>(),
+            entries.iter().map(|entry| entry.qualified_id.clone()).collect::<Vec<_>>(),
             expected_identities.unwrap()
         );
         let instance_entry = entries
@@ -2141,7 +2145,7 @@ export component TestCase inherits Window {
             &mut diags,
         );
         let (doc, diag, _) =
-            spin_on::spin_on(crate::compile_syntax_node(doc_node, diags, config.clone()));
+            crate::poll_ready(crate::compile_syntax_node(doc_node, diags, config.clone()));
         assert!(!diag.has_errors(), "compile error: {:#?}", diag.to_string_vec());
         (doc, config)
     }

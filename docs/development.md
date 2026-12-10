@@ -71,16 +71,34 @@ Run `cargo xtask --help` for the full list.
 
 ### `ai-plugins`
 
-The Slint skill and marketplace manifests shipped to AI coding assistants (Claude Code,
-Codex, Cursor, Antigravity); see [ai-plugins/skills/slint/SKILL.md](../ai-plugins/skills/slint/SKILL.md).
-Each assistant reads its own manifest: `.claude-plugin/`, `.codex-plugin/`, `.cursor-plugin/`, and, for
-Antigravity, `plugin.json` and `mcp_config.json` at the `ai-plugins` root.
-`mcp/slint-preview` is an MCP App that shows `.slint` source as a live preview in the conversation.
-Its `channel.json` selects the WebAssembly interpreter:
-`snapshot` loads the `master` build from `snapshots.slint.dev`, and `release` loads the plugin's version from `releases.slint.dev`.
-The [slint-ui/ai-plugins](https://github.com/slint-ui/ai-plugins) mirror sets `release` on its `master` branch, synced from `release/1`.
-The separate [slint-ui/ai-plugins-nightly](https://github.com/slint-ui/ai-plugins-nightly) repository keeps `snapshot` on `master`, synced from the monorepo's `master`.
-Run the preview unit tests with `mise run test:ai-plugins`.
+The standalone [Slint skill](../ai-plugins/skills/slint/SKILL.md) lives at `ai-plugins/skills/slint/`.
+Codex, Claude Code, and VS Code Agents use the same marketplace entry, which installs `ai-plugins/mcp/`.
+VS Code Agents reads `ai-plugins/mcp/.plugin/plugin.json` and shares `codex-skills/` with Codex.
+It starts the preview server with interactive previews enabled.
+Claude Code loads `claude-skills/` and starts the preview server with `--headless`.
+Keep the project discovery and documentation lookup instructions aligned across both skills.
+Antigravity installs `ai-plugins/mcp/` from its GitHub URL, with the manifest in `.antigravity-plugin/` and the MCP servers in `mcp_config.json`.
+It shares `codex-skills/` with Codex.
+Antigravity starts the preview server with `--headless`, because its MCP App views can't compile WebAssembly ([ext-apps#605](https://github.com/modelcontextprotocol/ext-apps/issues/605)).
+Cursor has its manifest at the `ai-plugins` root, next to an Antigravity manifest for installs from the repository root.
+
+`mcp/slint-preview` contains the MCP App that shows `.slint` source as a live preview in the conversation.
+The "Publish AI plugins" workflow packages the plugin with `scripts/prepare_ai_plugins.sh` and pushes it to one of two mirrors.
+The nightly snapshot runs it on the commit it builds.
+A nightly publishes to the [nightly mirror](https://github.com/slint-ui/ai-plugins-nightly), and a release to the [release mirror](https://github.com/slint-ui/ai-plugins).
+Run the workflow by hand to publish the branch you run it on right away.
+The release mirror selects `release` in `mcp/slint-preview/channel.json`.
+The nightly mirror selects `snapshot`.
+Its marketplace name is `slint-nightly`, and its version has a `-nightly.<UTC timestamp>` suffix.
+In both mirrors, the `claude-directory` branch holds a copy of `mcp/` at the root, with its own README, for the Claude plugin directory.
+To see what the script would publish, run it against a clean clone of a mirror and look at the diff.
+
+The MCP server checks and renders source with a separate software Wasm build before publication.
+Use Node.js 24 to build and run the checker.
+Run `pnpm build:checker` in `ai-plugins/mcp/slint-preview` to place its release JS, Wasm, and package metadata under `checker/`.
+Include that generated directory when packaging the plugin; the server loads it lazily when `check_slint` is called.
+The browser card keeps using the hosted interpreter selected by `channel.json`.
+Run the preview unit tests and the Node rendering test with `mise run test:ai-plugins`.
 
 ## Documentation
 

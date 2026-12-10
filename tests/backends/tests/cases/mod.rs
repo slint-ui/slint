@@ -5,6 +5,7 @@ pub mod change_handlers;
 pub mod context_menu;
 pub mod menubar;
 pub mod platform_uses_mock_data;
+pub mod popup_nested_close;
 pub mod popupwindow_location;
 pub mod popupwindow_size;
 pub mod popupwindow_size2;

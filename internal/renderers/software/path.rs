@@ -4,10 +4,11 @@
 //! Path rendering support for the software renderer using zeno
 
 use super::PhysicalRect;
-use super::draw_functions::{LineClip, PremultipliedRgbaColor, TargetPixel, interpolate_color};
-use super::{
-    AnyGradientCommand, PhysicalLength, PhysicalRegion, RoundedClip, ShapeClip, shape_clips,
+use super::draw_functions::{
+    LineClip, draw_gradients_line, for_each_scratch_pixel, interpolate_color,
 };
+use super::target_pixel::{PremultipliedRgbaColor, TargetPixel};
+use super::{Paint, PhysicalLength, PhysicalRegion, RoundedClip, ShapeClip, shape_clips};
 use alloc::vec;
 use alloc::vec::Vec;
 use zeno::{Cap, Fill, Join, Mask, Stroke, Style};
@@ -59,13 +60,6 @@ pub fn convert_path_data_to_zeno(
     }
 
     commands
-}
-
-/// What a path's coverage mask is filled with.
-pub enum Paint {
-    Solid(PremultipliedRgbaColor),
-    /// Gradient commands, each with the rect it's placed in.
-    Gradient(Vec<(PhysicalRect, AnyGradientCommand)>),
 }
 
 /// Common rendering logic for both filled and stroked paths.
@@ -204,15 +198,12 @@ fn draw_mask<T: TargetPixel>(
                         line,
                         run,
                         |scratch, chunk| {
-                            for (rect, gradient) in gradients {
-                                gradient.as_command::<T>().draw_scratch_line(
-                                    rect,
-                                    line_number,
-                                    scratch,
-                                    chunk.start as i16 - rect.min_x(),
-                                    rect.max_x() - chunk.end as i16,
-                                );
-                            }
+                            draw_gradients_line(
+                                gradients,
+                                line_number,
+                                scratch,
+                                chunk.start as i16..chunk.end as i16,
+                            );
                         },
                         |x| mask_row[x - x_start] as u32,
                     );
@@ -227,22 +218,12 @@ fn draw_mask<T: TargetPixel>(
 fn blend_with_coverage<T: TargetPixel>(
     buffer: &mut [T],
     range: core::ops::Range<usize>,
-    mut draw: impl FnMut(&mut [PremultipliedRgbaColor], core::ops::Range<usize>),
+    draw: impl FnMut(&mut [PremultipliedRgbaColor], core::ops::Range<usize>),
     coverage: impl Fn(usize) -> u32,
 ) {
-    // Bounds the stack scratch buffer.
-    const CHUNK: usize = 16;
-    let mut scratch = [PremultipliedRgbaColor::default(); CHUNK];
-    for start in range.clone().step_by(CHUNK) {
-        let chunk = start..(start + CHUNK).min(range.end);
-        let scratch = &mut scratch[..chunk.len()];
-        scratch.fill(PremultipliedRgbaColor::default());
-        draw(scratch, chunk.clone());
-        for (x, color) in chunk.zip(scratch.iter()) {
-            let color = interpolate_color(coverage(x), PremultipliedRgbaColor::default(), *color);
-            buffer[x].blend(color);
-        }
-    }
+    for_each_scratch_pixel(range, draw, |x, color| {
+        buffer[x].blend(interpolate_color(coverage(x), PremultipliedRgbaColor::default(), color));
+    });
 }
 
 /// Render a filled path
@@ -281,13 +262,13 @@ pub fn render_filled_path<T: TargetPixel>(
     );
 }
 
-#[derive(Clone, Copy)]
-pub struct StrokeStyle<'a> {
+#[derive(Clone)]
+pub struct StrokeStyle {
     pub width: f32,
     pub line_cap: i_slint_core::items::LineCap,
     pub line_join: i_slint_core::items::LineJoin,
     pub miter_limit: f32,
-    pub dash_array: &'a [f32],
+    pub dash_array: Vec<f32>,
     pub dash_offset: f32,
 }
 
@@ -308,7 +289,7 @@ pub fn render_stroked_path<T: TargetPixel>(
     rounded_clips: &[RoundedClip],
     clips: &mut Vec<ShapeClip>,
     paint: &Paint,
-    stroke_style: StrokeStyle<'_>,
+    stroke_style: &StrokeStyle,
     buffer: &mut impl crate::target_pixel_buffer::TargetPixelBuffer<TargetPixel = T>,
 ) {
     let mut stroke = Stroke::new(stroke_style.width);
@@ -324,7 +305,7 @@ pub fn render_stroked_path<T: TargetPixel>(
             i_slint_core::items::LineJoin::Miter | _ => Join::Miter,
         })
         .miter_limit(stroke_style.miter_limit)
-        .dash(stroke_style.dash_array, stroke_style.dash_offset);
+        .dash(&stroke_style.dash_array, stroke_style.dash_offset);
 
     let style = Style::Stroke(stroke);
     render_path_with_style(

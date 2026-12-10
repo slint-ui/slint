@@ -10,6 +10,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import slint_testing
+from ui_driver import launch_editor
 from ui_reporting import TestReport, current_report
 
 UI_TEST_ROOT = Path(__file__).resolve().parents[1]
@@ -52,8 +54,15 @@ def fixture_project(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def radial_scene(tmp_path: Path) -> Path:
-    path = tmp_path / "RadialGradientScene.slint"
+def canvas_scene_directory(tmp_path: Path) -> Path:
+    # These gesture coordinates assume a 390 × 720 artboard.
+    shutil.copy(FIXTURE_PROJECT / "slint-project.json", tmp_path)
+    return tmp_path
+
+
+@pytest.fixture
+def radial_scene(canvas_scene_directory: Path) -> Path:
+    path = canvas_scene_directory / "RadialGradientScene.slint"
     path.write_text("""export component RadialGradientScene inherits Window {
     width: 400px;
     height: 400px;
@@ -65,6 +74,16 @@ def radial_scene(tmp_path: Path) -> Path:
 }
 """)
     return path
+
+
+@pytest.fixture
+def debugger_editor(
+    editor_binary: Path, editor_environment: dict[str, str], radial_scene: Path
+) -> Iterator[slint_testing.Application]:
+    with launch_editor(
+        editor_binary, editor_environment, radial_scene, ["--debugger"]
+    ) as editor:
+        yield editor
 
 
 def replay_pause_seconds(value: str) -> float:

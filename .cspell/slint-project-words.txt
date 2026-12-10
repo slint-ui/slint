@@ -129,6 +129,7 @@ cpos
 cppbuild
 cppdocs
 cppreference
+crtc
 CSPRNG
 cstyle
 Csvg
@@ -190,6 +191,7 @@ DYLD
 eabi
 eabihf
 Eeprom
+EINVAL
 eiusmod
 ELCDIF
 elems
@@ -205,6 +207,7 @@ epoll
 entrancy
 enummember
 eprintln
+ERANGE
 esope
 espidf
 esplash
@@ -255,6 +258,7 @@ fooo
 FOURCC
 fract
 framebuffers
+frdm
 freetype
 frontends
 frontmatter
@@ -381,6 +385,7 @@ librsvg
 libseat
 libslint
 libstdc
+libsystemd
 libudev
 libuv
 libtest
@@ -421,6 +426,7 @@ maturin
 mcp
 mcus
 MCUX
+mcxn
 mdbook
 memsize
 menuconfig
@@ -434,6 +440,7 @@ mipidsi
 miscompile
 modalnavigationdrawer
 modelprop
+modesetting
 monomorphizes
 MOSI
 msgctx
@@ -471,6 +478,7 @@ noopener
 Nord
 noseat
 nostrud
+notdef
 notexist
 noto
 nsview
@@ -481,6 +489,7 @@ NUMS
 Nunito
 NVIC
 nvim
+nxpdebugmbox
 O_WRONLY
 objc
 objfile
@@ -536,11 +545,13 @@ pyfunction
 pymethods
 pymodule
 pyobject
+pyocd
 pypi
 pypiserver
 pyproject
 pystruct
 pytest
+qreal
 qskinny
 qtbase
 qtsvg
@@ -590,6 +601,7 @@ rustup
 Rustybuzz
 safeui
 Schukat
+scanline
 scanout
 sclk
 scopeguard

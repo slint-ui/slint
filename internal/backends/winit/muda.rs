@@ -805,10 +805,10 @@ fn install_event_handler_if_necessary(
     if !MUDA_SET_EVENT_HANDLER_INSTALLED.load(Ordering::Relaxed) {
         let proxy = proxy.clone();
         let event_queue = event_queue.clone();
-        muda::MenuEvent::set_event_handler(Some(move |e| {
+        muda::MenuEvent::set_event_handler(Some(Arc::new(move |e| {
             event_queue.lock().unwrap().push_back(CustomEvent::Muda(e));
             proxy.wake_up();
-        }));
+        })));
 
         MUDA_SET_EVENT_HANDLER_INSTALLED.store(true, Ordering::Relaxed);
     }

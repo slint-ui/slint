@@ -1,0 +1,104 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// A press closes the popups opened from a no-auto-close popup,
+// both for a press in the main window and in the no-auto-close popup.
+// Covers native and non-native popups.
+//
+// main window
+// └── outer (no-auto-close)
+//     └── inner (close-on-click-outside)
+
+export component TestCase inherits Window {
+    width: 300px;
+    height: 300px;
+
+    callback show-outer();
+    show-outer => {
+        outer.show();
+    }
+
+    outer := PopupWindow {
+        width: 100px;
+        height: 100px;
+        close-policy: no-auto-close;
+
+        TouchArea {
+            width: 50px;
+            height: 50px;
+            clicked => {
+                inner.show();
+            }
+        }
+
+        inner := PopupWindow {
+            x: 0;
+            y: 0;
+            width: 30px;
+            height: 30px;
+            close-policy: close-on-click-outside;
+        }
+    }
+
+    out property <bool> test: true;
+}
+
+/*
+```rust
+// Native popup windows.
+let instance = TestCase::new().unwrap();
+slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(true));
+
+instance.invoke_show_outer();
+let [outer] = &slint_testing::native_popup_windows(instance.window()).unwrap()[..] else { panic!("the outer popup") };
+let outer = outer.clone();
+
+// A click in the main window closes only the inner popup.
+slint_testing::testing_backend::send_mouse_click(25., 25., &outer);
+assert_eq!(slint_testing::native_popup_windows(instance.window()).unwrap().len(), 2, "the inner popup opens");
+slint_testing::send_mouse_click(&instance, 250., 250.);
+let open = slint_testing::native_popup_windows(instance.window()).unwrap();
+assert_eq!(open.len(), 1, "only the inner popup closes");
+assert!(std::rc::Rc::ptr_eq(&open[0], &outer));
+
+// A click in the outer popup, outside the inner one, closes the inner popup.
+slint_testing::testing_backend::send_mouse_click(25., 25., &outer);
+assert_eq!(slint_testing::native_popup_windows(instance.window()).unwrap().len(), 2, "the inner popup opens");
+slint_testing::testing_backend::send_mouse_click(90., 90., &outer);
+let open = slint_testing::native_popup_windows(instance.window()).unwrap();
+assert_eq!(open.len(), 1, "only the inner popup closes");
+assert!(std::rc::Rc::ptr_eq(&open[0], &outer));
+```
+
+```rust
+// Non-native popups, shown inside the main window.
+use slint_testing::{PopupWindowLocation, WindowInner};
+
+fn open_popups(window: &slint::Window) -> usize {
+    let popups = WindowInner::from_pub(window).active_popups();
+    assert!(
+        popups.iter().all(|p| matches!(p.location, PopupWindowLocation::ChildWindow(_))),
+        "the popups should be shown inside the main window"
+    );
+    popups.len()
+}
+
+let instance = TestCase::new().unwrap();
+slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(false));
+let window = instance.window();
+
+instance.invoke_show_outer();
+
+// A click in the main window closes only the inner popup.
+slint_testing::send_mouse_click(&instance, 25., 25.);
+assert_eq!(open_popups(window), 2, "the inner popup opens");
+slint_testing::send_mouse_click(&instance, 250., 250.);
+assert_eq!(open_popups(window), 1, "only the inner popup closes");
+
+// A click in the outer popup, outside the inner one, closes the inner popup.
+slint_testing::send_mouse_click(&instance, 25., 25.);
+assert_eq!(open_popups(window), 2, "the inner popup opens");
+slint_testing::send_mouse_click(&instance, 90., 90.);
+assert_eq!(open_popups(window), 1, "only the inner popup closes");
+```
+*/

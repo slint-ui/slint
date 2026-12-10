@@ -636,6 +636,13 @@ impl ItemRc {
         comp_ref_pin.as_ref().item_element_infos(self.index, &mut result).then_some(result)
     }
 
+    /// Returns whether this item was declared by a `.slint` element,
+    /// as opposed to synthesized by the compiler, such as the `Clip` of a `clip` property.
+    /// Returns false without debug info.
+    pub fn has_element_info(&self) -> bool {
+        self.raw_element_infos().is_some_and(|infos| !infos.is_empty())
+    }
+
     pub fn element_count(&self) -> Option<usize> {
         self.raw_element_infos().map(|s| s.as_str().split("/").count())
     }
@@ -1150,14 +1157,21 @@ impl ItemRc {
         })
     }
 
-    /// Returns the inverse of the children transform.
+    /// Maps `point` from the coordinates of this item's parent to those of its children,
+    /// the inverse of `step_transform`.
     ///
-    /// None if children_transform is None or in the case of
-    /// non-invertible transforms (which should be extremely rare).
-    pub fn inverse_children_transform(&self) -> Option<ItemTransform> {
-        self.children_transform()
-            // Should practically always be possible.
-            .and_then(|child_transform| child_transform.inverse())
+    /// Returns `None` if the children transform can't be inverted, such as with `transform-scale: 0`.
+    pub fn map_to_children(
+        &self,
+        point: LogicalPoint,
+        supports_transformations: bool,
+    ) -> Option<LogicalPoint> {
+        let point = point - self.geometry().origin.to_vector();
+        if supports_transformations && let Some(transform) = self.children_transform() {
+            Some(transform.inverse()?.transform_point(point.cast()).cast())
+        } else {
+            Some(point)
+        }
     }
 
     /// Scrolls every `Flickable` ancestor up to the nearest popup by the smallest amount that brings `self` into view.
