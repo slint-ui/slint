@@ -875,6 +875,10 @@ pub struct CompilationUnit {
     #[cfg_attr(feature = "serde", serde(skip))]
     pub type_exports: Vec<TypeExport>,
     pub translations: Option<crate::translations::Translations>,
+    /// Embedded resources referenced by this compilation unit after LLR optimization passes prune
+    /// unused entries. Indices here are remapped and differ from
+    /// [`crate::object_tree::Document::embedded_file_resources`], which `slint-sc` and depfile
+    /// generation continue to use.
     #[cfg_attr(feature = "serde", serde(skip))]
     pub embedded_file_resources: TiVec<
         crate::embedded_resources::EmbeddedResourcesIdx,

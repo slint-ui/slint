@@ -64,7 +64,8 @@ pub struct EmbeddedResources {
     pub kind: EmbeddedResourcesKind,
 }
 
-/// Index of an [`EmbeddedResources`] entry in [`crate::object_tree::Document::embedded_file_resources`].
+/// Index of an [`EmbeddedResources`] entry in [`crate::object_tree::Document::embedded_file_resources`],
+/// or in [`crate::llr::CompilationUnit::embedded_file_resources`] after LLR lowering and pruning.
 #[derive(
     Debug,
     Clone,
