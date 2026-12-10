@@ -508,10 +508,11 @@ Both the wrapper and receiver can generate views of the same entries.
 Lengths, indexes, bindings, and component identity are preserved through forwarding chains.
 Entries must satisfy both collections' constraints.
 
-Omitting content keeps the receiver's defaults; an explicit empty assignment clears them.
+Omitting content keeps the receiver's defaults.
+Use `<< []` on a named source slot to clear them.
 Set defaults on the receiver, as with other forwarded slots.
 A forwarded repeater with an empty model stays empty.
-Unlike forwarding, a placement loop supplies a list explicitly, so an empty loop removes the receiver's defaults.
+An empty composition supplies zero entries to the receiver.
 
 ### Collection Limits
 

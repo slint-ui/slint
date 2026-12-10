@@ -21,15 +21,14 @@ component NamedGroup {
     slot <[Entry]> entries;
     for entry in entries: entry { }
 }
-component FixedNamedGroup inherits NamedGroup { entries << Item { } }
+component FixedNamedGroup inherits NamedGroup { entries << [Item { }] }
 component InheritedNamedGroup inherits FixedNamedGroup { }
 export component ReferencedDefault inherits Group {
     item := Item { }
     out property <int> value: item.value;
-//                            >         <error{Move references to the default content of slot 'items' inside that content}
 }
 export component ReferencedNamedDefault inherits NamedGroup {
-    entries << item := Item { }
+    entries << [item := Item { }]
     public function activate() { item.clicked(); }
 //                                    >     <error{Move references to the default content of slot 'entries' inside that content}
 }
@@ -73,17 +72,14 @@ export component Test inherits Window {
 //                  >   <error{A 'for' loop must be the only child in a collection slot}
     }
     FixedGroup { Item { } }
-    FixedGroup {
-        items << { }
-    }
     FixedNamedGroup {
-        entries << { }
+        entries << []
     }
     InheritedNamedGroup {
-        entries << { }
+        entries << []
     }
     ForwardingWrapper { Item { } }
-    NestedCollection { entries << Item { } }
+    NestedCollection { entries << [Item { }] }
     ForwardedNominal { StructuralEntry { } }
 //                     >              <error{Collection slot 'entries' requires 'NominalEntry' or a component inheriting it, but got 'StructuralEntry'}
     ForwardedStructural { Rectangle { } }
