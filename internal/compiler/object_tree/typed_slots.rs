@@ -303,23 +303,22 @@ pub(super) fn create_forwarding(
     };
     if let Some(target_slot) = target_slot {
         if let Some(interface) = &target_slot.interface {
-            if let Some(source_interface) = source_slot.and_then(|slot| slot.interface.as_ref()) {
-                if !Rc::ptr_eq(source_interface, interface)
-                    && !interfaces::inherits_from(
-                        &source_interface.root_element,
-                        &interface.root_element,
-                    )
-                {
-                    diag.push_error(
-                        format!(
-                            "Declare slot '{source}' with '{}' or an interface that inherits it",
-                            interface.id
-                        ),
-                        node,
-                    );
-                    Element::mark_placeholder_rejected(slots, source);
-                    return false;
-                }
+            if let Some(source_interface) = source_slot.and_then(|slot| slot.interface.as_ref())
+                && !Rc::ptr_eq(source_interface, interface)
+                && !interfaces::inherits_from(
+                    &source_interface.root_element,
+                    &interface.root_element,
+                )
+            {
+                diag.push_error(
+                    format!(
+                        "Declare slot '{source}' with '{}' or an interface that inherits it",
+                        interface.id
+                    ),
+                    node,
+                );
+                Element::mark_placeholder_rejected(slots, source);
+                return false;
             }
         } else if !inherits_type(source_type.clone(), target_slot.component_type.as_ref().unwrap())
         {
