@@ -27,7 +27,6 @@ class FrameBudget:
     measured: int = 0
     slow: int = 0
     affected: dict[str, str] = field(default_factory=dict)
-
     reruns: dict[str, str] = field(default_factory=dict)
     confirmed: set[str] = field(default_factory=set)
     rerunning: bool = False
@@ -35,7 +34,11 @@ class FrameBudget:
     @property
     def exceeded(self) -> bool:
         too_many_slow_frames = self.measured > 0 and self.slow * 100 >= self.measured
-        return too_many_slow_frames or len(self.confirmed) > 100
+        return (
+            too_many_slow_frames
+            or len(self.confirmed) > 100
+            or self.affected.keys() != self.reruns.keys()
+        )
 
 
 FRAME_BUDGET = pytest.StashKey[FrameBudget]()
@@ -52,7 +55,11 @@ def pytest_configure(config: pytest.Config) -> None:
 def pytest_runtestloop(session: pytest.Session):
     result = yield
     budget = session.config.stash.get(FRAME_BUDGET, None)
-    if budget is not None and budget.affected and not (session.shouldstop or session.shouldfail):
+    if (
+        budget is not None
+        and budget.affected
+        and not (session.shouldstop or session.shouldfail)
+    ):
         budget.rerunning = True
         for item in session.items:
             if item.nodeid not in budget.affected:
@@ -62,9 +69,6 @@ def pytest_runtestloop(session: pytest.Session):
             for report in reports:
                 if not report.passed:
                     item.ihook.pytest_runtest_logreport(report=report)
-            if item.nodeid not in budget.reruns:
-                budget.reruns[item.nodeid] = "no frame measurement"
-                session.testsfailed += 1
             if session.shouldstop or session.shouldfail:
                 break
     return result
@@ -85,7 +89,9 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
         terminalreporter.write_line("No frames measured after warm-up.")
         return
     for nodeid, detail in budget.affected.items():
-        terminalreporter.write_line(f"{nodeid}: {detail}; rerun: {budget.reruns.get(nodeid, 'not run')}")
+        terminalreporter.write_line(
+            f"{nodeid}: {detail}; rerun: {budget.reruns.get(nodeid, 'no measurement')}"
+        )
     result = "FAILED" if budget.exceeded else "PASSED"
     terminalreporter.write_line(
         f"{result}: {budget.slow}/{budget.measured} frames over 1/30 s "
