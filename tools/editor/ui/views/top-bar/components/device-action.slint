@@ -10,6 +10,8 @@ export component DeviceAction inherits Rectangle {
     in property <bool> enabled <=> button.enabled;
     in property <string> accessible-name: root.label;
     in property <string> description;
+    in property <bool> selectable;
+    in property <bool> selected;
     out property <bool> hovered <=> button.hovered;
     callback activated <=> button.clicked;
 
@@ -18,6 +20,8 @@ export component DeviceAction inherits Rectangle {
         height: parent.height;
         accessible-label: root.accessible-name;
         accessible-description: root.description;
+        accessible-item-selectable: root.selectable;
+        accessible-item-selected: root.selected;
         background << Rectangle {
             border-radius: Metrics.radius-medium;
             border-width: button.has-focus ? Metrics.border-width : 0px;

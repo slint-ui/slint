@@ -354,7 +354,21 @@ def test_file_tree_switches_image_and_component_surfaces(
             window, "Image asset editor", role=slint_testing.AccessibleRole.Main
         )
         assert image_editor.accessible_description == "assets/checker.svg"
-        element(window, "Preview", role=slint_testing.AccessibleRole.Button)
+        modes = element(
+            image_editor,
+            "Image editor modes",
+            role=slint_testing.AccessibleRole.TabList,
+        )
+        preview = element(modes, "Preview", role=slint_testing.AccessibleRole.Tab)
+        nine_slice = element(modes, "9 Slice", role=slint_testing.AccessibleRole.Tab)
+        expect(preview).to_be_selected()
+        expect(nine_slice).to_be_selected(False)
+        preview.single_click(slint_testing.PointerEventButton.Left)
+        press_key(window, keys.RightArrow)
+        expect(nine_slice).to_be_selected()
+        press_key(window, keys.LeftArrow)
+        expect(preview).to_be_selected()
+        expect(nine_slice).to_be_selected(False)
         file_fields = elements(
             image_editor, "File", role=slint_testing.AccessibleRole.Text
         )

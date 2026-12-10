@@ -1,0 +1,30 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { ButtonBase } from "../../../../../headless/headless.slint";
+
+export component ColorSwatchButton inherits FocusScope {
+    in property <string> label <=> button.text;
+    out property <bool> button-focused: button.has-focus;
+    callback clicked();
+
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    forward-focus: button;
+
+    public function activate() { button.activate(); }
+
+    button := ButtonBase {
+        width: root.width;
+        height: root.height;
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+            if !self.has-focus { self.focus(); }
+        }
+
+        content << Rectangle {
+            @children
+        }
+    }
+}
