@@ -184,7 +184,7 @@ pub(super) async fn parse_source(
 ) {
     let named_component = component.is_some();
     let request = PreviewBuild {
-        parsed_sources: Default::default(),
+        parsed_sources: PREVIEW_STATE.with_borrow(|state| state.parsed_sources.clone()),
         config,
         path: path.clone(),
         version,
@@ -230,7 +230,7 @@ pub(super) async fn compile(
     let named_component = component.component.is_some();
     let compile_inputs = Rc::downgrade(inputs);
     let request = PreviewBuild {
-        parsed_sources: Default::default(),
+        parsed_sources: PREVIEW_STATE.with_borrow(|state| state.parsed_sources.clone()),
         config,
         path: path.clone(),
         version,

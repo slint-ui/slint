@@ -289,6 +289,7 @@ pub struct PreviewState {
     text_edit_session: Option<inline_text_edit::Session>,
 
     source_code: SourceCodeCache,
+    parsed_sources: i_slint_compiler::typeloader::ParsedSources,
     input_revision: u64,
     resources: HashSet<Url>,
     dependencies: HashSet<Url>,
@@ -529,6 +530,7 @@ fn reset_project_state(root: Option<Url>) {
         state.workspace_edit_timeout.stop();
         state.text_edit_session = None;
         state.source_code.clear();
+        state.parsed_sources = Default::default();
         state.dependencies.clear();
         state.preview_loading_delay_timer = None;
         state.current_load_behavior = None;

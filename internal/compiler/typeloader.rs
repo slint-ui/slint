@@ -1082,7 +1082,7 @@ fn is_within(root: &SourcePath, file: &SourcePath) -> bool {
     }
 }
 
-/// Syntax from one compilation that a second compiler can reuse for the same source and edition.
+/// The latest successfully parsed syntax per path, reusable for identical source and edition.
 #[derive(Clone, Default)]
 pub struct ParsedSources(
     std::sync::Arc<
