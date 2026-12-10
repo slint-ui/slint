@@ -141,7 +141,7 @@ impl PreviewBuild {
         })
     }
 
-    fn from_snapshot(
+    fn compiler_for_snapshot(
         &self,
         sources: Arc<SourceCodeCache>,
         reads: Rc<RefCell<HashSet<Url>>>,
@@ -283,7 +283,7 @@ pub(super) async fn compile(
             std::thread::Builder::new().name("slint-editor-compiler".into()).spawn(move || {
                 let reads = Rc::new(RefCell::new(HashSet::new()));
                 let (builder, versions) =
-                    build_request.from_snapshot(build_sources.clone(), reads.clone());
+                    build_request.compiler_for_snapshot(build_sources.clone(), reads.clone());
                 let (result, raw) =
                     i_slint_compiler::poll_ready(builder.build_with_raw_type_loader(
                         build_source,
@@ -343,7 +343,7 @@ pub(super) async fn compile(
         let result = slint_interpreter::CompilationResult::from(sent);
         let model_reads = Rc::new(RefCell::new(HashSet::new()));
         let (analyzer, model_versions) =
-            request.from_snapshot(sources.clone(), model_reads.clone());
+            request.compiler_for_snapshot(sources.clone(), model_reads.clone());
         // The worker has parsed the snapshot. Reuse its syntax on the UI thread, where
         // the editable model and its Rc-backed object tree live.
         let raw = if result.components().next().is_some() {
