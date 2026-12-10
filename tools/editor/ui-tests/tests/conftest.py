@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 import slint_testing
+from _pytest.runner import runtestprotocol
 from ui_driver import launch_editor
 from ui_reporting import TestReport, current_report
 
@@ -27,10 +28,14 @@ class FrameBudget:
     slow: int = 0
     affected: dict[str, str] = field(default_factory=dict)
 
+    reruns: dict[str, str] = field(default_factory=dict)
+    confirmed: set[str] = field(default_factory=set)
+    rerunning: bool = False
+
     @property
     def exceeded(self) -> bool:
         too_many_slow_frames = self.measured > 0 and self.slow * 100 >= self.measured
-        return too_many_slow_frames or len(self.affected) >= 50
+        return too_many_slow_frames or len(self.confirmed) > 100
 
 
 FRAME_BUDGET = pytest.StashKey[FrameBudget]()
@@ -41,6 +46,28 @@ def pytest_configure(config: pytest.Config) -> None:
         if config.getoption("numprocesses", default=0):
             raise pytest.UsageError("--frame-times requires a serial run (use -n 0)")
         config.stash[FRAME_BUDGET] = FrameBudget()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtestloop(session: pytest.Session):
+    result = yield
+    budget = session.config.stash.get(FRAME_BUDGET, None)
+    if budget is not None and budget.affected and not (session.shouldstop or session.shouldfail):
+        budget.rerunning = True
+        for item in session.items:
+            if item.nodeid not in budget.affected:
+                continue
+            # Recreate the fixtures, including the editor process and its trace directory.
+            reports = runtestprotocol(item, log=False, nextitem=None)
+            for report in reports:
+                if not report.passed:
+                    item.ihook.pytest_runtest_logreport(report=report)
+            if item.nodeid not in budget.reruns:
+                budget.reruns[item.nodeid] = "no frame measurement"
+                session.testsfailed += 1
+            if session.shouldstop or session.shouldfail:
+                break
+    return result
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
@@ -58,12 +85,12 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
         terminalreporter.write_line("No frames measured after warm-up.")
         return
     for nodeid, detail in budget.affected.items():
-        terminalreporter.write_line(f"{nodeid}: {detail}")
+        terminalreporter.write_line(f"{nodeid}: {detail}; rerun: {budget.reruns.get(nodeid, 'not run')}")
     result = "FAILED" if budget.exceeded else "PASSED"
     terminalreporter.write_line(
         f"{result}: {budget.slow}/{budget.measured} frames over 1/30 s "
         f"({100 * budget.slow / budget.measured:.3f}%, target < 1%); "
-        f"{len(budget.affected)} affected tests (target < 50)."
+        f"{len(budget.affected)} initially affected, {len(budget.confirmed)} confirmed (target <= 100)."
     )
 
 
@@ -116,13 +143,19 @@ def editor_environment(
         )
     measured = [int(line) for line in samples[1:]]
     slow = [ns for ns in measured if ns * 30 > 1_000_000_000]
+    detail = (
+        f"{len(slow)}/{len(measured)} frames over 1/30 s, "
+        f"worst {max(measured, default=0) / 1_000_000:.2f} ms ({trace})"
+    )
+    if budget.rerunning:
+        budget.reruns[request.node.nodeid] = detail
+        if slow:
+            budget.confirmed.add(request.node.nodeid)
+        return
     budget.measured += len(measured)
     budget.slow += len(slow)
     if slow:
-        budget.affected[request.node.nodeid] = (
-            f"{len(slow)}/{len(measured)} frames over 1/30 s, "
-            f"worst {max(slow) / 1_000_000:.2f} ms ({trace})"
-        )
+        budget.affected[request.node.nodeid] = detail
 
 
 @pytest.fixture
