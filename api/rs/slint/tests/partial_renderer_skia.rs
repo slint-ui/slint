@@ -1177,3 +1177,45 @@ fn opacity_layer_child_change_after_scrolling_into_view() {
     ui.set_inner_color(GREEN.into());
     assert_skia_repaints(&window, &[(10, 20, 20, 10)]);
 }
+
+#[test]
+fn text_measured_before_a_new_surface_follows_its_text() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <string> label: "All 0";
+            out property <length> line-width: line.preferred-width;
+            out property <length> wrapped-height: wrapped.preferred-height;
+            VerticalLayout {
+                alignment: start;
+                HorizontalLayout {
+                    alignment: start;
+                    line := Text { text: root.label; }
+                }
+                wrapped := Text { width: 60px; text: root.label; wrap: word-wrap; }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    i_slint_backend_testing::configure_test_fonts();
+    let (ui, window) = show_in_skia_window(Ui::new, 200, 100);
+    let narrow = ui.get_line_width();
+    let short = ui.get_wrapped_height();
+
+    window.renderer.set_surface(Box::new(
+        i_slint_renderer_skia::software_surface::SoftwareSurface::from(
+            window.render_buffer.clone(),
+        ),
+    ));
+    ui.set_label("All 1000 and then some more words".into());
+
+    assert!(
+        ui.get_line_width() > narrow,
+        "the width stayed at the text measured before the surface"
+    );
+    assert!(
+        ui.get_wrapped_height() > short,
+        "the height stayed at the text measured before the surface"
+    );
+}

@@ -40,6 +40,13 @@ struct CachedParagraphs {
     last_used: u32,
 }
 
+impl CachedParagraphs {
+    fn evict(&mut self) {
+        self.paragraphs = None;
+        self.line_breaking = None;
+    }
+}
+
 type InnerTextLayoutCache = crate::item_rendering::ItemCache<CachedParagraphs>;
 
 /// Entry count above which [`TextLayoutCache::sweep`] runs (~4.7KB per entry).
@@ -98,9 +105,11 @@ impl TextLayoutCache {
         self.inner.component_destroyed(component);
         self.content_widths.component_destroyed(component);
     }
+    /// Drops the shaped text of every item, for a renderer that releases its resources.
+    /// Whatever measured a text through the cache keeps following later changes to it.
     pub fn clear_all(&self) {
-        self.inner.clear_all();
-        self.content_widths.clear_all();
+        self.inner.for_each_mut(CachedParagraphs::evict);
+        self.entry_count_estimate.set(0);
     }
 
     /// Returns the cached content widths of `item_rc`, computing them on a miss.
@@ -136,8 +145,7 @@ impl TextLayoutCache {
             let keep = generation.wrapping_sub(entry.last_used) <= 1;
             kept += keep as usize;
             if !keep {
-                entry.paragraphs = None;
-                entry.line_breaking = None;
+                entry.evict();
             }
         });
         self.entry_count_estimate.set(kept);
