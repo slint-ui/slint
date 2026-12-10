@@ -33,6 +33,25 @@ fn is_python_keyword(word: &str) -> bool {
     keywords.contains(word)
 }
 
+/// Returns `value` as a single-quoted Python string literal.
+fn string_literal(value: &str) -> String {
+    let mut literal = String::with_capacity(value.len() + 2);
+    literal.push('\'');
+    for c in value.chars() {
+        match c {
+            '\\' => literal.push_str("\\\\"),
+            '\'' => literal.push_str("\\'"),
+            '\n' => literal.push_str("\\n"),
+            '\r' => literal.push_str("\\r"),
+            '\t' => literal.push_str("\\t"),
+            c if c.is_control() => literal.push_str(&format!("\\x{:02x}", c as u32)),
+            c => literal.push(c),
+        }
+    }
+    literal.push('\'');
+    literal
+}
+
 pub fn ident(ident: &str) -> SmolStr {
     let mut new_ident = SmolStr::from(ident);
     if ident.contains('-') {
@@ -631,8 +650,8 @@ pub fn generate(
             let path = std::fs::canonicalize(path).or_else(|_| std::path::absolute(path))?;
             let path = pathdiff::diff_paths(&path, &destination_path).unwrap_or(path);
             std::io::Result::Ok(format!(
-                "os.path.join(os.path.dirname(__file__), r'{}')",
-                path.to_string_lossy()
+                "os.path.join(os.path.dirname(__file__), {})",
+                string_literal(&path.to_string_lossy())
             ))
         };
 
@@ -644,7 +663,7 @@ pub fn generate(
                 .map(|path| {
                     // A relative include path is relative to the importing file
                     if path.is_relative() {
-                        Ok(format!("r'{}'", path.to_string_lossy()))
+                        Ok(string_literal(&path.to_string_lossy()))
                     } else {
                         relative_path(path)
                     }
@@ -657,16 +676,18 @@ pub fn generate(
                 .library_paths
                 .iter()
                 .sorted_by(|(a, _), (b, _)| a.cmp(b))
-                .map(|(name, path)| Ok(format!("r'{name}': {}", relative_path(path)?)))
+                .map(|(name, path)| {
+                    Ok(format!("{}: {}", string_literal(name), relative_path(path)?))
+                })
                 .collect::<std::io::Result<Vec<_>>>()?;
             extra_arguments += &format!(", library_paths={{{}}}", library_paths.join(", "));
         }
 
         file.imports.push(SmolStr::new_static("os"));
         file.trailing_code.push(format_smolstr!(
-            "globals().update(vars(slint._load_file_checked(path=os.path.join(os.path.dirname(__file__), r'{}'), expected_api_base64_compressed=r'{}', generated_file=__file__{})))",
-            relative_input_path.to_string_lossy(),
-            base64_api_str,
+            "globals().update(vars(slint._load_file_checked(path=os.path.join(os.path.dirname(__file__), {}), expected_api_base64_compressed={}, generated_file=__file__{})))",
+            string_literal(&relative_input_path.to_string_lossy()),
+            string_literal(&base64_api_str),
             extra_arguments
         ));
     }
