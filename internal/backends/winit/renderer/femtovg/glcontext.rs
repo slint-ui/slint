@@ -72,7 +72,8 @@ impl OpenGLContext {
         // rendering anything at all. So we don't want to limit the configurations we get to see early on.
         // Commented out due to https://github.com/rust-windowing/glutin/issues/1640
         #[cfg(target_os = "macos")]
-        let config_template_builder = config_template_builder.with_transparency(true);
+        let config_template_builder =
+            config_template_builder.with_transparency(true).with_api(glutin::config::Api::OPENGL);
 
         let display_builder = glutin_winit::DisplayBuilder::new()
             .with_preference(glutin_winit::ApiPreference::FallbackEgl)
