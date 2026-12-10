@@ -65,7 +65,7 @@ export component Test inherits Window {
     Group { Item { clicked => { } } }
 //          >   <error{Callback 'clicked' has handlers in both the slot expansion and its supplied component}
     Group { if true: Item { } }
-//                   >   <error{Conditional children are not supported in collection slots yet}
+//                   >   <error{Conditional children are not supported in collection slots yet. Use a 'for' loop over a model with zero or one row}
     Group {
         Item { }
         for i in 2: Item { }
