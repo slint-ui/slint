@@ -353,14 +353,17 @@ impl EventLoopState {
             any(target_arch = "wasm32", ios_and_friends) => {
                 let shared_backend_data = self.shared_backend_data.clone();
                 winit_loop
-                    .run_app(self)
+                    .run_app(Box::new(self))
                     .map_err(|e| format!("Error running winit event loop: {e}"))?;
                 // On wasm, run_app registers the app and returns immediately.
                 // On iOS, run_app blocks until the app exits.
                 Ok(Self::new(shared_backend_data, None))
             }
             _ => {
-                winit::event_loop::run_on_demand::EventLoopExtRunOnDemand::run_app_on_demand(&mut winit_loop, &mut self)
+                winit_loop
+                    .run_on_demand_ext()
+                    .ok_or_else(|| PlatformError::from("The winit event loop can't run on demand"))?
+                    .run_app_on_demand(&mut self)
                     .map_err(|e| format!("Error running winit event loop: {e}"))?;
 
                 // Keep the EventLoop instance alive and re-use it in future invocations of run_event_loop().
@@ -383,8 +386,6 @@ impl EventLoopState {
         timeout: Option<std::time::Duration>,
     ) -> Result<(Self, winit::event_loop::pump_events::PumpStatus), corelib::platform::PlatformError>
     {
-        use winit::event_loop::pump_events::EventLoopExtPumpEvents as _;
-
         let not_running_loop_instance = self
             .shared_backend_data
             .not_running_event_loop
@@ -405,7 +406,10 @@ impl EventLoopState {
             exit_requested: false,
         });
 
-        let mut result = winit_loop.pump_app_events(timeout, &mut self);
+        let mut result = winit_loop
+            .pump_events_ext()
+            .ok_or_else(|| PlatformError::from("The winit event loop can't pump events"))?
+            .pump_app_events(timeout, &mut self);
 
         if self.pump.take().is_some_and(|pump| pump.exit_requested) {
             result = winit::event_loop::pump_events::PumpStatus::Exit(0);
@@ -433,7 +437,7 @@ impl EventLoopState {
             .ok_or_else(|| PlatformError::from("Nested event loops are not supported"))?;
 
         not_running_loop_instance
-            .run_app(self)
+            .run_app(Box::new(self))
             .map_err(|e| format!("Error running winit event loop: {e}"))?;
 
         Ok(())
