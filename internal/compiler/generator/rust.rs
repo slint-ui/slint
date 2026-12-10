@@ -2285,6 +2285,8 @@ fn generate_sub_component_body(
 
     let default = quote!(::core::default::Default::default());
     let parent_init = parent_ctx.map(|_| quote!(parent: #default,));
+    let collection_source_init =
+        collection_source_field.as_ref().map(|_| quote!(collection_source: #default,));
     quote!(
         impl ::core::default::Default for #inner_component_id {
             // Not inlined, so the optimizer can build each nested sub-component in place
@@ -2301,6 +2303,7 @@ fn generate_sub_component_body(
                     #(#repeater_names: #default,)*
                     #(#change_tracker_names: #default,)*
                     #(#timer_names: #default,)*
+                    #collection_source_init
                     self_weak: #default,
                     #parent_init
                     globals: #default,
@@ -3663,7 +3666,9 @@ fn resolve_repeater_instance(
         let __collection_repeater = (#path #field).apply_pin(__collection_owner);
         __collection_repeater.track_model_changes();
         __collection_repeater.track_instance_changes();
-        __collection_repeater.ensure_updated(|| #repeated_id::new(__collection_owner.self_weak.get().unwrap().clone()).unwrap().into());
+        __collection_repeater.ensure_updated(
+            || #repeated_id::new(sp::unwrap(__collection_owner.self_weak.get()).clone()).into()
+        );
         usize::try_from(#index).ok().and_then(|index| __collection_repeater.instance_at(index))
     });
     parent_path.map_or_else(
