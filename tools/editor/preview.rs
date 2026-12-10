@@ -2328,10 +2328,6 @@ async fn reload_timer_function(project_generation: u64) {
             })
         else {
             tracing::debug!("Preview: no queued component to reload");
-            PREVIEW_STATE.with_borrow_mut(|state| {
-                state.loading_state = PreviewFutureState::Pending;
-                undo_redo::update_controls(state);
-            });
             break;
         };
         // An empty style lets the compiler apply its own default (and SLINT_STYLE);
@@ -2357,13 +2353,7 @@ async fn reload_timer_function(project_generation: u64) {
         }
 
         match PREVIEW_STATE.with_borrow(|preview_state| preview_state.loading_state) {
-            PreviewFutureState::Loading => {
-                PREVIEW_STATE.with_borrow_mut(|preview_state| {
-                    preview_state.loading_state = PreviewFutureState::Pending;
-                    undo_redo::update_controls(preview_state);
-                });
-                break;
-            }
+            PreviewFutureState::Loading => break,
             PreviewFutureState::NeedsReload => {
                 PREVIEW_STATE.with_borrow_mut(|preview_state| {
                     preview_state.loading_state = PreviewFutureState::PreLoading;
@@ -2379,6 +2369,8 @@ async fn reload_timer_function(project_generation: u64) {
 
 fn preview_instance_ready() {
     let (selection, notify_editor) = PREVIEW_STATE.with_borrow_mut(|state| {
+        state.loading_state = PreviewFutureState::Pending;
+        undo_redo::update_controls(state);
         (
             state
                 .text_edit_session
