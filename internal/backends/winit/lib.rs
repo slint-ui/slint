@@ -618,42 +618,42 @@ impl SharedBackendData {
         })
     }
 
-    // Disable automatic keyboard shortcut localization on macOS by injecting
-    // applicationShouldAutomaticallyLocalizeKeyEquivalents: into winit's delegate class.
-    //
-    // This is necessary to make the keyboard shortcuts declared in Slint work as intended on macOS, instead of being automatically localized by the system.
-    //
-    // This is done at runtime because winit 0.30 doesn't allow replacing its delegate.
-    // TODO: Replace with a proper delegate class when upgrading to the next winit version.
+    /// Installs an application delegate that keeps macOS from localizing the keyboard shortcuts
+    /// declared in Slint.
     #[cfg(target_os = "macos")]
     fn disable_macos_automatic_shortcut_localization() {
-        use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
-        use objc2::sel;
+        use objc2::rc::Retained;
+        use objc2::runtime::{NSObject, ProtocolObject};
+        use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
+        use objc2_app_kit::{NSApplication, NSApplicationDelegate};
+        use objc2_foundation::NSObjectProtocol;
 
-        unsafe extern "C-unwind" fn should_not_localize(
-            _this: *mut AnyObject,
-            _cmd: Sel,
-            _app: *mut AnyObject,
-        ) -> Bool {
-            Bool::NO
-        }
+        define_class!(
+            #[unsafe(super(NSObject))]
+            #[thread_kind = MainThreadOnly]
+            #[name = "SlintApplicationDelegate"]
+            struct ApplicationDelegate;
 
-        let sel = sel!(applicationShouldAutomaticallyLocalizeKeyEquivalents:);
-        if let Some(cls) = AnyClass::get(c"WinitApplicationDelegate")
-            && cls.instance_method(sel).is_none()
-        {
-            unsafe {
-                objc2::ffi::class_addMethod(
-                    (cls as *const AnyClass).cast_mut(),
-                    sel,
-                    core::mem::transmute::<
-                        unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> Bool,
-                        Imp,
-                    >(should_not_localize),
-                    c"B@:@".as_ptr(),
-                );
+            unsafe impl NSObjectProtocol for ApplicationDelegate {}
+
+            unsafe impl NSApplicationDelegate for ApplicationDelegate {
+                #[unsafe(method(applicationShouldAutomaticallyLocalizeKeyEquivalents:))]
+                fn should_localize_key_equivalents(&self, _application: &NSApplication) -> bool {
+                    false
+                }
             }
+        );
+
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let application = NSApplication::sharedApplication(mtm);
+        if application.delegate().is_some() {
+            return;
         }
+        let delegate: Retained<ApplicationDelegate> =
+            unsafe { msg_send![ApplicationDelegate::alloc(mtm), init] };
+        application.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        // `NSApplication` doesn't retain its delegate.
+        std::mem::forget(delegate);
     }
 
     pub fn register_window(&self, id: winit::window::WindowId, window: Rc<WinitWindowAdapter>) {
