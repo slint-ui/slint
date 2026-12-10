@@ -8,7 +8,7 @@ set -eu
 if [ "${1:-}" = "--visible" ]; then
     shift
     export SLINT_EDITOR_UI_TEST_BACKEND=winit-skia
-else
+elif ! printf '%s\n' "$@" | grep -Fxq -e '--frame-times'; then
     worker_count=$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '1\n')
     if [ "$worker_count" -gt 4 ]; then
         worker_count=4

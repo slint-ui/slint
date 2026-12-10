@@ -129,6 +129,7 @@ impl winit::application::ApplicationHandler<SlintEvent> for EventLoopState {
         window_id: winit::window::WindowId,
         event: WindowEvent,
     ) {
+        let _event = self.shared_backend_data.frame_timings.as_ref().map(|timings| timings.event());
         let Some(window) = self.shared_backend_data.window_by_id(window_id) else {
             if let Some(handler) = self.custom_application_handler.as_mut() {
                 handler.window_event(event_loop, window_id, None, None, &event);
@@ -168,6 +169,7 @@ impl winit::application::ApplicationHandler<SlintEvent> for EventLoopState {
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: SlintEvent) {
+        let _event = self.shared_backend_data.frame_timings.as_ref().map(|timings| timings.event());
         match event.0 {
             CustomEvent::UserEvent(user_callback) => {
                 user_callback();
@@ -222,6 +224,9 @@ impl winit::application::ApplicationHandler<SlintEvent> for EventLoopState {
     }
 
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: winit::event::StartCause) {
+        if let Some(timings) = &self.shared_backend_data.frame_timings {
+            timings.wake();
+        }
         if matches!(
             self.custom_application_handler.as_mut().map_or(EventResult::Propagate, |handler| {
                 handler.new_events(event_loop, cause)
@@ -237,6 +242,10 @@ impl winit::application::ApplicationHandler<SlintEvent> for EventLoopState {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let _pause_clock = self.shared_backend_data.frame_timings.as_ref().map(|timings| {
+            timings.wake();
+            scopeguard::guard(timings, |timings| timings.sleep())
+        });
         self.shared_backend_data.flush_pending_mouse_move();
         // For the windows hidden outside of a window event, from a timer for example.
         self.shared_backend_data.warn_about_windows_kept_alive();
