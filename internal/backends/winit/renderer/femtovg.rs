@@ -19,7 +19,7 @@ use i_slint_renderer_femtovg::{FemtoVGRenderer, FemtoVGRendererExt};
 
 use winit::event_loop::ActiveEventLoop;
 #[cfg(all(target_arch = "wasm32", supports_opengl))]
-use winit::platform::web::WindowExtWebSys;
+use winit::platform::web::WindowExtWeb;
 
 use super::WinitCompatibleRenderer;
 
@@ -84,10 +84,10 @@ impl super::WinitCompatibleRenderer for GlutinFemtoVGRenderer {
 
     fn resume(
         &self,
-        active_event_loop: &ActiveEventLoop,
+        active_event_loop: &dyn ActiveEventLoop,
         window_attributes: winit::window::WindowAttributes,
         _window_adapter_weak: std::rc::Weak<crate::winitwindowadapter::WinitWindowAdapter>,
-    ) -> Result<Arc<winit::window::Window>, PlatformError> {
+    ) -> Result<Arc<dyn winit::window::Window>, PlatformError> {
         #[cfg(not(target_arch = "wasm32"))]
         let (winit_window, opengl_context) = glcontext::OpenGLContext::new_context(
             window_attributes,
@@ -96,19 +96,20 @@ impl super::WinitCompatibleRenderer for GlutinFemtoVGRenderer {
         )?;
 
         #[cfg(target_arch = "wasm32")]
-        let winit_window = Arc::new(active_event_loop.create_window(window_attributes).map_err(
-            |winit_os_error| {
+        let winit_window: Arc<dyn winit::window::Window> = active_event_loop
+            .create_window(window_attributes)
+            .map_err(|winit_os_error| {
                 PlatformError::from(format!(
-                    "FemtoVG Renderer: Could not create winit window wrapper for DOM canvas: {}",
-                    winit_os_error
+                    "FemtoVG Renderer: Could not create winit window wrapper for DOM canvas: {winit_os_error}"
                 ))
-            },
-        )?);
+            })?
+            .into();
 
         #[cfg(target_family = "wasm")]
-        let html_canvas = winit_window
+        let html_canvas: web_sys::HtmlCanvasElement = winit_window
             .canvas()
-            .ok_or_else(|| "FemtoVG Renderer: winit didn't return a canvas")?;
+            .ok_or_else(|| "FemtoVG Renderer: winit didn't return a canvas")?
+            .clone();
 
         self.renderer.set_opengl_context(
             #[cfg(not(target_arch = "wasm32"))]
@@ -267,19 +268,12 @@ impl WinitCompatibleRenderer for WGPUFemtoVGRenderer {
 
     fn resume(
         &self,
-        active_event_loop: &ActiveEventLoop,
+        active_event_loop: &dyn ActiveEventLoop,
         window_attributes: winit::window::WindowAttributes,
         window_adapter_weak: std::rc::Weak<crate::winitwindowadapter::WinitWindowAdapter>,
-    ) -> Result<Arc<winit::window::Window>, PlatformError> {
+    ) -> Result<Arc<dyn winit::window::Window>, PlatformError> {
         let transparent = window_attributes.transparent;
-        let winit_window = Arc::new(active_event_loop.create_window(window_attributes).map_err(
-            |winit_os_error| {
-                PlatformError::from(format!(
-                    "Error creating native window for FemtoVG rendering: {}",
-                    winit_os_error
-                ))
-            },
-        )?);
+        let winit_window = super::create_window(active_event_loop, window_attributes, "FemtoVG")?;
 
         let requested_graphics_api = self.requested_graphics_api.clone();
         let window_handle = Box::new(winit_window.clone())
@@ -328,7 +322,7 @@ impl WinitCompatibleRenderer for WGPUFemtoVGRenderer {
 #[cfg(feature = "renderer-femtovg-wgpu")]
 fn finalize_wgpu_init(
     window_adapter_weak: &std::rc::Weak<crate::winitwindowadapter::WinitWindowAdapter>,
-    winit_window: &Arc<winit::window::Window>,
+    winit_window: &Arc<dyn winit::window::Window>,
     instance: i_slint_core::graphics::wgpu_31::wgpu::Instance,
     adapter: i_slint_core::graphics::wgpu_31::wgpu::Adapter,
     device: i_slint_core::graphics::wgpu_31::wgpu::Device,
@@ -344,7 +338,6 @@ fn finalize_wgpu_init(
         .downcast_ref::<WGPUFemtoVGRenderer>()
         .unwrap();
 
-    use crate::winit_compat::WindowSurfaceSizeExt;
     let slint_size =
         crate::winitwindowadapter::physical_size_to_slint(&winit_window.surface_size());
     this.renderer.configure_surface_from_init_result(

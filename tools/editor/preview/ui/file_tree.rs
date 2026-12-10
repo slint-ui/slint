@@ -188,7 +188,7 @@ pub(super) fn open_file_manager(
 /// winit delivers the token asynchronously as `WindowEvent::ActivationTokenDone`.
 #[cfg(target_os = "linux")]
 fn open_directory_with_activation_token(path: &Path, window: &slint::Window) {
-    use slint::winit_030::{EventResult, WinitWindowAccessor as _, winit};
+    use slint::winit_031::{EventResult, WinitWindowAccessor as _, winit};
     use winit::platform::startup_notify::WindowExtStartupNotify as _;
 
     let Some(serial) =
