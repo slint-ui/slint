@@ -2487,7 +2487,11 @@ impl Element {
 
     /// [`crate::lookup::did_you_mean`] among the properties that a binding can set.
     fn did_you_mean_property(&self, name: &str) -> String {
-        let declared = self.property_declarations.iter().map(|(k, d)| d.declared_name(k).clone());
+        let declared = self
+            .property_declarations
+            .iter()
+            .filter(|(_, d)| d.property_type != Type::ElementReference)
+            .map(|(k, d)| d.declared_name(k).clone());
         let inherited = self.base_type.property_list().into_iter().map(|(name, _)| name);
         let reserved =
             crate::typeregister::reserved_properties().map(|(name, ..)| SmolStr::new_static(name));
@@ -2527,8 +2531,23 @@ impl Element {
     ) {
         for (name_token, b) in bindings {
             let unresolved_name = crate::parser::normalize_identifier(name_token.text());
-            let lookup_result =
+            let mut lookup_result =
                 self.lookup_property(&unresolved_name, PropertyLookupMode::ComponentLocal);
+            if lookup_result.property_type == Type::Invalid
+                && is_texture_source_binding(&b)
+                && self.builtin_type().is_some_and(|b| b.name == "ShaderEffect")
+            {
+                self.property_declarations.insert(
+                    unresolved_name.clone(),
+                    PropertyDeclaration {
+                        property_type: Type::ElementReference,
+                        node: Some(name_token.parent()),
+                        ..Default::default()
+                    },
+                );
+                lookup_result =
+                    self.lookup_property(&unresolved_name, PropertyLookupMode::ComponentLocal);
+            }
             #[cfg(feature = "slint-sc")]
             if b.kind() == SyntaxKind::TwoWayBinding {
                 diag.slint_sc_error("Two-way bindings are", &b);
@@ -2542,7 +2561,12 @@ impl Element {
                                 let msg = if let Some(suggestion) = css_property_suggestion(&unresolved_name, &self.base_type) {
                                     suggestion
                                 } else {
-                                    let hint = self.did_you_mean_property(&unresolved_name);
+                                    let hint = self
+                                        .builtin_type()
+                                        .filter(|b| b.name == "ShaderEffect")
+                                        .and_then(|_| lone_identifier(&b))
+                                        .map(|id| format!(". To bind a texture, use '@texture({id})'"))
+                                        .unwrap_or_else(|| self.did_you_mean_property(&unresolved_name));
                                     if self.base_type.to_smolstr() == "Empty" {
                                         format!( "Unknown property {unresolved_name}{hint}")
                                     } else {
@@ -3126,6 +3150,24 @@ impl Element {
         );
         infos
     }
+}
+
+/// Whether `binding` is `@texture(...)`, such as `photo: @texture(my-image);`, which binds a
+/// texture of a `ShaderEffect`.
+fn is_texture_source_binding(binding: &SyntaxNode) -> bool {
+    syntax_nodes::BindingExpression::new(binding.clone())
+        .and_then(|b| b.Expression())
+        .is_some_and(|e| e.AtTexture().is_some())
+}
+
+/// The identifier that `binding` consists of, such as `photo` in `source: photo;`.
+fn lone_identifier(binding: &SyntaxNode) -> Option<SmolStr> {
+    let name =
+        syntax_nodes::BindingExpression::new(binding.clone())?.Expression()?.QualifiedName()?;
+    let mut identifiers =
+        name.children_with_tokens().filter(|t| t.kind() == SyntaxKind::Identifier);
+    let id = identifiers.next()?.into_token()?;
+    identifiers.next().is_none().then(|| SmolStr::new(id.text()))
 }
 
 /// For FlexboxLayout, suggest Slint property names for CSS properties.

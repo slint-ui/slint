@@ -274,6 +274,10 @@ impl GraphicsBackend for WGPUBackend {
         self.queue.borrow().as_ref().unwrap().submit(commands);
     }
 
+    fn wgpu_31_device_and_queue(&self) -> Option<(wgpu::Device, wgpu::Queue)> {
+        Some((self.device.borrow().clone()?, self.queue.borrow().clone()?))
+    }
+
     fn present_surface(
         &self,
         surface: Self::WindowSurface,
@@ -518,6 +522,10 @@ impl GraphicsBackend for WgpuTextureBackend {
 
     fn submit_commands(&self, commands: <Self::Renderer as femtovg::Renderer>::CommandBuffer) {
         self.queue.submit(commands);
+    }
+
+    fn wgpu_31_device_and_queue(&self) -> Option<(wgpu::Device, wgpu::Queue)> {
+        Some((self.device.clone(), self.queue.clone()))
     }
 
     fn present_surface(

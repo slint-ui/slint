@@ -1,0 +1,297 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+import { ScrollView, Slider } from "std-widgets.slint";
+
+// What the effects sample through their shaders.
+component Scene inherits Rectangle {
+    in property <color> accent: #3d8bfd;
+
+    border-radius: 14px;
+    clip: true;
+    background: #1b2a4a;
+
+    for i in 6: Rectangle {
+        x: parent.width * (0.1 + 0.16 * i);
+        y: parent.height * (0.62 + mod(i, 2) * 0.12);
+        width: 18px + i * 4px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: accent.with-alpha(0.25 + i * 0.1);
+    }
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 2px;
+        alignment: start;
+
+        Text {
+            text: "Slint";
+            font-size: 44px;
+            font-weight: 800;
+            color: white;
+        }
+
+        Text {
+            text: "ShaderEffect";
+            font-size: 15px;
+            color: accent.brighter(60%);
+        }
+    }
+}
+
+component Card inherits VerticalLayout {
+    in property <string> name;
+    in property <string> description;
+    in property <length> media-height: 180px;
+
+    spacing: 10px;
+
+    Rectangle {
+        height: root.media-height;
+        @children
+    }
+
+    Text {
+        text: root.name;
+        font-size: 16px;
+        font-weight: 700;
+        color: #e8ecf4;
+    }
+
+    Text {
+        text: root.description;
+        font-size: 12px;
+        color: #8a93a6;
+        wrap: word-wrap;
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Slint Shader Effects";
+    background: #0d1018;
+    preferred-width: 980px;
+    preferred-height: 960px;
+
+    property <duration> time: animation-tick();
+    property <float> intensity: intensity-slider.value / 100;
+
+    property <bool> narrow: self.width < 640px;
+    property <length> page-padding: self.narrow ? 16px : 32px;
+    property <length> card-spacing: self.narrow ? 24px : 28px;
+    property <length> content-width: scroll-view.visible-width - 2 * self.page-padding;
+    property <int> columns: self.content-width >= 860px ? 3 : self.content-width >= 520px ? 2 : 1;
+    property <length> card-width: (self.content-width - (self.columns - 1) * self.card-spacing) / self.columns;
+    property <length> media-height: clamp(self.card-width * 0.56, 180px, 240px);
+
+    property <length> bar-height: 56px;
+    property <length> bar-margin: 16px;
+
+    // What the glass bar shows, at half the resolution, since it blurs it anyway.
+    page := ShaderEffectSource {
+        texture-scale: 0.5;
+
+        Rectangle {
+            background: root.background;
+        }
+
+        scroll-view := ScrollView {
+            VerticalLayout {
+                width: scroll-view.visible-width;
+                // The ScrollView scrolls over the minimum height, and the FlexboxLayout measures
+                // the minimum height of wrapped text at its own width instead of each card's.
+                min-height: self.preferred-height;
+                padding: root.page-padding;
+                padding-bottom: root.page-padding + root.bar-height + root.bar-margin;
+                spacing: root.narrow ? 20px : 32px;
+                alignment: start;
+
+                VerticalLayout {
+                    spacing: 4px;
+
+                    Text {
+                        text: "Shader Effects";
+                        font-size: root.narrow ? 24px : 28px;
+                        font-weight: 800;
+                        color: white;
+                    }
+
+                    Text {
+                        text: "WGSL fragment shaders sample Slint elements. Hover or touch the ripple and the lens, and see the page through the glass bar.";
+                        font-size: 14px;
+                        color: #8a93a6;
+                        wrap: word-wrap;
+                    }
+                }
+
+                FlexboxLayout {
+                    spacing: root.card-spacing;
+                    cross-axis-alignment: start;
+
+                    Card {
+                        width: root.card-width;
+                        media-height: root.media-height;
+                        name: "Ripple";
+                        description: "Moves where it samples the content, around the pointer position from a 'TouchArea'.";
+                        ShaderEffect {
+                            in property <duration> time: root.time;
+                            in property <Point> center: touch.has-hover ? { x: touch.mouse-x, y: touch.mouse-y } : { x: self.width / 2, y: self.height / 2 };
+                            in property <float> intensity: root.intensity;
+                            fragment-shader: @wgsl-url("shaders/ripple.wgsl");
+                            Scene { }
+                            touch := TouchArea { }
+                        }
+                    }
+
+                    Card {
+                        width: root.card-width;
+                        media-height: root.media-height;
+                        name: "Glow";
+                        description: "Draws beyond the element's bounds, into the margin that 'extend' adds.";
+                        ShaderEffect {
+                            in property <duration> time: root.time;
+                            in property <color> glow-color: #46fec8;
+                            in property <float> intensity: root.intensity * 1.4;
+                            extend: 28px;
+                            fragment-shader: @wgsl-url("shaders/glow.wgsl");
+                            Scene { }
+                        }
+                    }
+
+                    Card {
+                        width: root.card-width;
+                        media-height: root.media-height;
+                        name: "Pixelate";
+                        description: "Samples the content once per cell, with the cell size from a 'length' property.";
+                        ShaderEffect {
+                            in property <length> cell-size: 1px + 15px * root.intensity * (0.5 + 0.5 * sin(root.time / 2s * 180deg));
+                            fragment-shader: @wgsl-url("shaders/pixelate.wgsl");
+                            Scene { }
+                        }
+                    }
+
+                    Card {
+                        width: root.card-width;
+                        media-height: root.media-height;
+                        name: "Transition";
+                        description: "Burns from one element to another, each bound to its own texture with '@texture'.";
+                        ShaderEffect {
+                            in property <float> progress: 0.5 + 0.5 * sin(root.time / 3s * 180deg);
+                            in property <float> edge-width: 0.02 + 0.1 * root.intensity;
+                            in property <color> edge-color: #ff8a3d;
+                            fragment-shader: @wgsl-url("shaders/transition.wgsl");
+                            before: @texture(day);
+                            after: @texture(night);
+                            day := Scene { }
+                            night := Scene {
+                                accent: #f5a623;
+                            }
+                        }
+                    }
+
+                    Card {
+                        width: root.card-width;
+                        media-height: root.media-height;
+                        name: "CRT";
+                        description: "Bends the sampling position, and animates the scanlines from a 'duration' property.";
+                        ShaderEffect {
+                            in property <duration> time: root.time;
+                            in property <float> intensity: root.intensity;
+                            fragment-shader: @wgsl-url("shaders/crt.wgsl");
+                            Scene { }
+                        }
+                    }
+
+                    Card {
+                        width: root.card-width;
+                        media-height: root.media-height;
+                        name: "Magnifier";
+                        description: "Samples a 'ShaderEffectSource' at three times its resolution, while the element still renders in place.";
+                        // Three times the resolution, so that the lens shows sharp text.
+                        magnified-scene := ShaderEffectSource {
+                            texture-scale: 3;
+                            Scene { }
+                        }
+
+                        ShaderEffect {
+                            property <float> phase: root.time / 6s;
+                            in property <Point> center: lens-touch.has-hover ? { x: lens-touch.mouse-x, y: lens-touch.mouse-y } : {
+                                x: self.width * (0.4 + 0.25 * cos(self.phase * 360deg)),
+                                y: self.height * (0.35 + 0.12 * sin(self.phase * 720deg)),
+                            };
+                            in property <length> radius: 48px;
+                            in property <float> zoom: 1 + 2 * root.intensity;
+                            fragment-shader: @wgsl-url("shaders/magnifier.wgsl");
+                            page: @texture(magnified-scene);
+                            lens-touch := TouchArea { }
+                        }
+                    }
+
+                    Card {
+                        width: root.card-width;
+                        media-height: root.media-height;
+                        name: "Plasma";
+                        description: "Computes every pixel from the time alone, without sampling a texture.";
+                        ShaderEffect {
+                            in property <duration> time: root.time;
+                            in property <float> intensity: root.intensity;
+                            fragment-shader: @wgsl-url("shaders/plasma.wgsl");
+                        }
+
+                        Text {
+                            text: "Plasma";
+                            font-size: 36px;
+                            font-weight: 800;
+                            color: white;
+                        }
+                    }
+
+                    Card {
+                        width: root.card-width;
+                        media-height: root.media-height;
+                        name: "Snow";
+                        description: "Gives each cell of a falling grid one flake, so the cost per pixel stays fixed.";
+                        ShaderEffect {
+                            in property <duration> time: root.time;
+                            in property <float> intensity: root.intensity;
+                            fragment-shader: @wgsl-url("shaders/snow.wgsl");
+                            Scene { }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        width: min(root.width - 2 * root.bar-margin, 420px);
+        height: root.bar-height;
+        y: root.height - self.height - root.bar-margin;
+
+        ShaderEffect {
+            in property <length> radius: self.height / 2;
+            in property <float> intensity: root.intensity;
+            extend: 18px;
+            fragment-shader: @wgsl-url("shaders/glass.wgsl");
+            page: @texture(page);
+        }
+
+        HorizontalLayout {
+            padding-left: 22px;
+            padding-right: 22px;
+            spacing: 12px;
+
+            Text {
+                text: "Intensity";
+                color: white;
+                vertical-alignment: center;
+            }
+
+            intensity-slider := Slider {
+                minimum: 0;
+                maximum: 100;
+                value: 70;
+            }
+        }
+    }
+}

@@ -377,6 +377,7 @@ pub fn to_value(
         | Type::Easing
         | Type::PathData
         | Type::ArrayOfCoord
+        | Type::ArrayOfImage
         | Type::ArrayOfU16
         | Type::ElementReference
         | Type::MouseCursor

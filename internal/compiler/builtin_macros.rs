@@ -652,6 +652,7 @@ fn to_debug_string(
         | Type::Function { .. }
         | Type::ElementReference
         | Type::ArrayOfCoord
+        | Type::ArrayOfImage
         | Type::ArrayOfU16
         | Type::Model
         | Type::PathData

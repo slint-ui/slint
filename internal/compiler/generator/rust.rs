@@ -192,6 +192,7 @@ pub fn rust_primitive_type(ty: &Type) -> Option<proc_macro2::TokenStream> {
         Type::Keys => Some(quote!(sp::Keys)),
         Type::Brush => Some(quote!(slint::Brush)),
         Type::ArrayOfCoord => Some(quote!(sp::SharedVector<sp::Coord>)),
+        Type::ArrayOfImage => Some(quote!(sp::SharedVector<sp::Image>)),
         Type::ArrayOfU16 => Some(quote!(sp::SharedVector<u16>)),
         _ => None,
     }
@@ -3852,6 +3853,8 @@ fn compile_expression_to_value(expr: &Expression, ctx: &EvaluationContext) -> To
             | Expression::EnumerationValue(..)
             | Expression::Closure { .. }
             | Expression::DashArray(..)
+            | Expression::PackedFloats(..)
+            | Expression::PackedImages(..)
             // compile to their branches or last expression compiled as a value
             | Expression::Condition { .. }
             | Expression::CodeBlock(..) => true,
@@ -4168,6 +4171,14 @@ fn compile_expression(expr: &Expression, ctx: &EvaluationContext) -> TokenStream
         Expression::DashArray(dash_array) => {
             (|| quote!(sp::SharedVector::<sp::Coord>::from_slice(&[#((#dash_array) as sp::Coord),*])))(
             )
+        }
+        Expression::PackedFloats(values) => {
+            let values = values.iter().map(|value| compile_expression(value, ctx));
+            quote!(sp::SharedVector::<sp::Coord>::from_slice(&[#((#values) as sp::Coord),*]))
+        }
+        Expression::PackedImages(values) => {
+            let values = values.iter().map(|value| compile_expression(value, ctx));
+            quote!(sp::SharedVector::<sp::Image>::from_slice(&[#(#values),*]))
         }
         // Generated code has no debug hooks; use the wrapped expression.
         Expression::DebugHook { expression, .. } => compile_expression(expression, ctx),
@@ -4890,25 +4901,36 @@ fn compile_builtin_function_call(
                 let context = access_context(ctx);
                 quote!(&#context)
             });
-            let (item, arguments) = llr::split_element_argument(&function, arguments);
-            let arg_types = &ty.args[usize::from(item.is_some())..];
-            let args = arguments.iter().zip(arg_types).map(|(a, ty)| {
-                let a = compile_expression_to_value(a, ctx);
-                if ty.as_unit_product().is_some() { quote!((#a) as _) } else { a }
-            });
-            let call = |item| {
-                let args = context.into_iter().chain(item).chain(args);
-                quote!(sp::builtin_functions::#name(#(#args),*))
-            };
-            match item {
-                None => call(None),
-                Some(pr) => item_owner(pr).map_or_default(|owner| {
-                    let (item, item_rc) = native_item_from_owner(pr, ctx, &owner);
-                    call(Some(quote!(
-                        sp::builtin_functions::ItemArg { item: #item, rc: #item_rc }.into()
-                    )))
-                }),
+            let mut elements = Vec::new();
+            let args = llr::builtin_arguments(&function, arguments)
+                .into_iter()
+                .zip(&ty.args)
+                .enumerate()
+                .map(|(index, (argument, ty))| match argument {
+                    llr::BuiltinArgument::Element(element) => {
+                        let id = format_ident!("item_{index}");
+                        elements.push((id.clone(), element));
+                        quote!(#id.into())
+                    }
+                    llr::BuiltinArgument::Value(a) => {
+                        let a = compile_expression_to_value(a, ctx);
+                        if ty.as_unit_product().is_some() { quote!((#a) as _) } else { a }
+                    }
+                })
+                .collect::<Vec<_>>();
+            let args = context.into_iter().chain(args);
+            let mut call = quote!(sp::builtin_functions::#name(#(#args),*));
+            // Each element's component may be gone.
+            for (id, element) in elements.into_iter().rev() {
+                call = item_owner(element).map_or_default(|owner| {
+                    let (item, item_rc) = native_item_from_owner(element, ctx, &owner);
+                    quote!({
+                        let #id = sp::builtin_functions::ItemArg { item: #item, rc: #item_rc };
+                        #call
+                    })
+                });
             }
+            call
         })(),
         BuiltinFunction::SetFocusItem => (|| {
             if let [Expression::PropertyReference(pr)] = arguments {

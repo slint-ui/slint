@@ -1,0 +1,17 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// The top shows the texels of an image property, exactly, over a gray background.
+// The bottom strip is green when `sample_texture_at_level` clamps a level beyond the image's last one.
+//ignore: software, software-embed-assets, interpreter-embed-assets, skia, anyrender, vello_cpu
+
+export component TestCase inherits Window {
+    width: 32px;
+    height: 24px;
+    background: rgb(64, 64, 64);
+
+    ShaderEffect {
+        in property <image> texels: @image-url("texels.png");
+        fragment-shader: @wgsl-url("image-texture.wgsl");
+    }
+}

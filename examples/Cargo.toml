@@ -26,6 +26,7 @@ members = [
   'opengl_underlay',
   'plotter',
   'runtime_key_bindings/rust',
+  'shader-effects',
   'slide_puzzle',
   'speedometer/rust',
   'system-tray',

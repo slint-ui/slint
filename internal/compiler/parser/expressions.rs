@@ -264,6 +264,7 @@ fn parse_closure(p: &mut impl Parser) {
 #[cfg_attr(test, parser_test)]
 /// ```test
 /// @image-url("/foo/bar.png")
+/// @texture(photo)
 /// @linear-gradient(0deg, blue, red)
 /// @conic-gradient(blue 0deg, red 180deg)
 /// @tr("foo", bar)
@@ -273,6 +274,12 @@ fn parse_at_keyword(p: &mut impl Parser) {
     match p.nth(1).as_str() {
         "image-url" | "image_url" => {
             parse_image_url(p);
+        }
+        "wgsl-url" | "wgsl_url" => {
+            parse_wgsl_url(p);
+        }
+        "texture" => {
+            parse_texture(p);
         }
         "linear-gradient" | "linear_gradient" => {
             parse_gradient(p);
@@ -728,6 +735,55 @@ fn parse_keys(p: &mut impl Parser) {
                 break;
             }
         }
+    }
+}
+
+#[cfg_attr(test, parser_test)]
+/// ```test,AtWgslUrl
+/// @wgsl-url("effect.wgsl")
+/// @wgsl-url("effect.wgsl",)
+/// ```
+fn parse_wgsl_url(p: &mut impl Parser) {
+    let mut p = p.start_node(SyntaxKind::AtWgslUrl);
+    p.consume(); // "@"
+    p.consume(); // "wgsl-url"
+    if !(p.expect(SyntaxKind::LParent)) {
+        return;
+    }
+    let peek = p.peek();
+    if peek.kind() != SyntaxKind::StringLiteral
+        || !peek.as_str().starts_with('"')
+        || !peek.as_str().ends_with('"')
+    {
+        p.error("@wgsl-url must contain a plain path as a string literal, without any '\\{}' expressions");
+        p.until(SyntaxKind::RParent);
+        return;
+    }
+    p.expect(SyntaxKind::StringLiteral);
+    p.test(SyntaxKind::Comma);
+    if !p.test(SyntaxKind::RParent) {
+        p.error("Expected ')'");
+        p.until(SyntaxKind::RParent);
+    }
+}
+
+#[cfg_attr(test, parser_test)]
+/// ```test,AtTexture
+/// @texture(photo)
+/// @texture(photo,)
+/// ```
+fn parse_texture(p: &mut impl Parser) {
+    let mut p = p.start_node(SyntaxKind::AtTexture);
+    p.consume(); // "@"
+    p.consume(); // "texture"
+    if !(p.expect(SyntaxKind::LParent)) {
+        return;
+    }
+    parse_expression(&mut *p);
+    p.test(SyntaxKind::Comma);
+    if !p.test(SyntaxKind::RParent) {
+        p.error("Expected ')'");
+        p.until(SyntaxKind::RParent);
     }
 }
 

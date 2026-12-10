@@ -717,7 +717,7 @@ fn build(l: &mut Loader) {
         //! Like in CSS, inside an element with an `opacity` below 1 or with `cache-rendering-hint`,
         //! only that element's content is blurred.
         //! The rectangle's own `opacity` doesn't limit what's blurred; it fades the blurred backdrop with the rectangle.
-        //! Currently only supported by the Skia renderer; other renderers draw the rectangle without the blur.
+        //! The FemtoVG and Skia renderers support it; other renderers draw the rectangle without the blur.
         //!
         //! Blurring is expensive: it re-reads and filters every pixel beneath the rectangle each time the area is redrawn.
         //!
@@ -2630,6 +2630,65 @@ fn build(l: &mut Loader) {
     element! {
         @is_internal @expands_to_parent_geometry @constant_layout_info(1.)
         Layer: Layer
+    }
+
+    item! { ShaderEffect: Empty {
+        /// The WGSL source of the fragment shader, usually `@wgsl-url("effect.wgsl")`.
+        /// It must be known at compile time.
+        in property <string> fragment-shader;
+        /// How far the shader's output reaches beyond each edge of the element.
+        /// \default 0px
+        in property <length> extend;
+        /// How far the output reaches beyond the left edge. Defaults to `extend`.
+        in property <length> extend-left;
+        /// How far the output reaches beyond the top edge. Defaults to `extend`.
+        in property <length> extend-top;
+        /// How far the output reaches beyond the right edge. Defaults to `extend`.
+        in property <length> extend-right;
+        /// How far the output reaches beyond the bottom edge. Defaults to `extend`.
+        in property <length> extend-bottom;
+        @fake in property <[float]> uniform-data;
+        @fake in property <[float]> texture-bindings;
+        @fake in property <[float]> sampler-bindings;
+        @fake in property <[image]> image-data;
+        @fake in property <[float]> image-bindings;
+    } }
+
+    element! {
+        /// `ShaderEffect` draws the output of a WGSL fragment shader.
+        ///
+        /// Each `texture_2d<f32>` of the shader samples the element that the property with the
+        /// texture's name refers to, such as `photo: @texture(my-image);`, or holds the image of
+        /// the `image` property with that name.
+        /// The children of the `ShaderEffect` only show through such a texture.
+        /// Each member of the shader's uniform struct gets the value of the property with the same name,
+        /// with `_` written as `-`.
+        /// Only renderers based on wgpu run the shader; the others draw the children unchanged.
+        /// \draft
+        @experimental_feature(ShaderEffects) @expands_to_parent_geometry @constant_layout_info(1.)
+        ShaderEffect: ShaderEffect
+    }
+
+    item! { ShaderEffectSource: Empty {
+        /// Whether the children render where they are.
+        /// When `false`, they only show through a `ShaderEffect`.
+        /// \default true
+        in property <bool> render-in-place: true;
+        /// Whether a `ShaderEffect` that samples the children sees their changes.
+        /// When `false`, the effect keeps the texture from the first time it rendered them.
+        /// \default true
+        in property <bool> live: true;
+        /// The resolution of the texture, relative to the window's.
+        /// Values below `1` make a blur or a glow cheaper; values above `1` let a magnifier show more detail.
+        /// \default 1
+        in property <float> texture-scale: 1;
+    } }
+
+    element! {
+        /// `ShaderEffectSource` wraps elements that a `ShaderEffect` samples as a texture.
+        /// \draft
+        @experimental_feature(ShaderEffects) @expands_to_parent_geometry @constant_layout_info(1.)
+        ShaderEffectSource: ShaderEffectSource
     }
 
     element! {

@@ -209,6 +209,15 @@ pub fn lower_expression(
             expression: Box::new(lower_expression(expression, ctx)),
         },
         tree_Expression::DashArray(dash_array) => llr_Expression::DashArray(dash_array.clone()),
+        tree_Expression::PackedFloats(values) => llr_Expression::PackedFloats(
+            values.iter().map(|value| lower_expression(value, ctx)).collect(),
+        ),
+        tree_Expression::PackedImages(values) => llr_Expression::PackedImages(
+            values.iter().map(|value| lower_expression(value, ctx)).collect(),
+        ),
+        tree_Expression::WgslReference { .. } => {
+            panic!("internal error: `lower_shader_effects` replaces every @wgsl-url")
+        }
     }
 }
 

@@ -1,0 +1,36 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+
+component Ripple inherits ShaderEffect {
+    in property <duration> time;
+    in property <length> amplitude: 4px;
+    in property <color> tint: red;
+    in property <bool> on: true;
+    in property <{x: length, y: length}> center;
+    in property <percent> fraction: 50%;
+    fragment-shader: @wgsl-url("valid.wgsl");
+}
+
+export component Test inherits Window {
+    property <length> misplaced: @texture(hello);
+//                               >             <error{'@texture' can only bind a texture of a 'ShaderEffect', such as 'source: @texture(photo);'}
+
+    Ripple {
+        source: 42px;
+//      >    <error{Unknown property source in Ripple}
+    }
+
+    Ripple {
+        source: hello;
+//      >    <error{Unknown property source in Ripple. To bind a texture, use '@texture(hello)'}
+//              >   <^error{Cannot take reference of an element}
+    }
+
+    Ripple {
+        source: @texture(42px);
+//                       >  <error{'@texture' takes the id of an element, such as '@texture(photo)'}
+    }
+
+    hello := Text { text: "Hello"; }
+}

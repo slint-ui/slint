@@ -1,0 +1,73 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+component Wave inherits ShaderEffect {
+    in property <duration> time;
+    in property <length> amplitude: 4px;
+    in property <color> tint: red;
+    in property <bool> on: true;
+    in property <{x: length, y: length}> center;
+    in property <percent> fraction: 50%;
+    in property <string> label;
+    fragment-shader: @wgsl-url("effect_valid.wgsl");
+}
+
+export component Test inherits Window {
+    Wave {
+        time: animation-tick();
+        mask: @texture(hello);
+        hello := Text { text: "Hello"; }
+    }
+
+    ShaderEffect {
+        in property <string> label;
+        fragment-shader: @wgsl-url("effect_bad_property.wgsl");
+    }
+
+    ShaderEffect {
+        fragment-shader: @wgsl-url("effect_bad_signature.wgsl");
+    }
+
+    ShaderEffect {
+        fragment-shader: @wgsl-url("effect_unknown.wgsl");
+    }
+
+    ShaderEffect {
+        fragment-shader: @wgsl-url("effect_redefinition.wgsl");
+        Rectangle { }
+    }
+
+    ShaderEffect {
+        fragment-shader: "fn main() -> vec4<f32> { return vec4(1.0); }";
+//                       >                                             <error{The shader needs a function 'fn effect(uv: vec2<f32>, pos: vec2<f32>) -> vec4<f32>', or a '@fragment' entry point}
+    }
+
+    ShaderEffect {
+        in property <float> amount;
+        fragment-shader: "fn effect(uv: vec2<f32>) -> vec4<f32> {\n    return vec4(amount, uv, nope);\n}";
+//                       >                                                                               <error{no definition in scope for identifier: `nope`: unknown identifier (at line 2, column 29 of the shader)}
+    }
+
+    ShaderEffect {
+        in property <image> photo;
+        fragment-shader: "fn effect(uv: vec2<f32>, pos: vec2<f32>) -> vec4<f32> { return sample_texture(photo, uv) + sample_texture_at_level(photo, uv, 2.0) + load(photo, vec2<i32>(pos)); }";
+    }
+
+    ShaderEffect {
+        in property <image> photo;
+        fragment-shader: "fn effect(pos: vec2<f32>) -> vec4<f32> { return sample_element(photo, pos); }";
+//                       >                                                                              <error{'sample_element' can't read the image 'photo', which has no position. Use 'sample_texture(photo, uv)' with 'uv' from 0 to 1 (at line 1, column 64 of the shader)}
+    }
+
+    ShaderEffect {
+        in property <image> photo;
+        fragment-shader: "fn effect(uv: vec2<f32>) -> vec4<f32> { return vec4(photo); }";
+//                       >                                                              <error{The image 'photo' can only be read with 'sample_texture', 'sample_texture_at_level', or 'load' (at line 1, column 53 of the shader)}
+    }
+
+    ShaderEffect {
+        in property <float> photo;
+//      >                        <error{The shader reads 'photo' as a texture, but the property 'photo' has type 'float'. Use an 'image' property, or bind an element with 'photo: @texture(element-id);'}
+        fragment-shader: "fn effect(uv: vec2<f32>) -> vec4<f32> { return sample_texture(photo, uv); }";
+    }
+}

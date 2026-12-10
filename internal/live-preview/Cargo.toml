@@ -96,7 +96,13 @@ protocol = [
   "dep:base64",
 ]
 file-watcher = ["dep:notify", "dep:i-slint-compiler"]
-live-component = ["file-watcher", "dep:slint-interpreter", "dep:i-slint-core", "slint-interpreter/bundle-translations"]
+live-component = [
+  "file-watcher",
+  "dep:slint-interpreter",
+  "dep:i-slint-core",
+  "slint-interpreter/bundle-translations",
+  "i-slint-compiler/shader-effects",
+]
 ffi = ["live-component", "slint-interpreter/ffi"]
 preview-session = [
   "protocol",

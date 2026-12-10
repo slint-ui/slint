@@ -507,6 +507,8 @@ module.exports = grammar({
           $.value,
           $.gradient_call,
           $.image_call,
+          $.wgsl_call,
+          $.texture_call,
           $.reference_identifier,
           $.simple_identifier,
           $.function_call,
@@ -865,6 +867,24 @@ module.exports = grammar({
         "(",
         field("image", $.string_value),
         optional(seq(",", "nine-slice", "(", repeat($.int_value), ")")),
+        ")",
+      ),
+
+    wgsl_call: ($) =>
+      seq(
+        field("name", "@wgsl-url"),
+        "(",
+        field("shader", $.string_value),
+        optional(","),
+        ")",
+      ),
+
+    texture_call: ($) =>
+      seq(
+        field("name", "@texture"),
+        "(",
+        field("element", $.expression),
+        optional(","),
         ")",
       ),
 
