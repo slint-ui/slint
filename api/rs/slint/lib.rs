@@ -895,11 +895,45 @@ pub mod fontique_013 {
     ///     // ...
     /// }
     /// ```
-    pub fn shared_collection() -> fontique::Collection {
-        i_slint_backend_selector::with_global_context(|ctx| {
-            ctx.font_context().borrow().collection.clone()
+    ///
+    /// The returned [`SharedCollection`] dereferences to the [`fontique::Collection`]. When it's dropped,
+    /// Slint shapes and lays out all text again, so text that's already visible picks up the new fonts and
+    /// fallbacks.
+    pub fn shared_collection() -> SharedCollection {
+        i_slint_backend_selector::with_global_context(|ctx| SharedCollection {
+            collection: ctx.font_context().borrow().collection.clone(),
+            context: ctx.clone(),
         })
         .unwrap()
+    }
+
+    /// The font collection returned by [`shared_collection()`].
+    ///
+    /// It dereferences to the [`fontique::Collection`]. Dropping it makes Slint shape and lay out
+    /// all text again, so that fonts and fallbacks registered through it are used by text that's
+    /// already visible.
+    pub struct SharedCollection {
+        collection: fontique::Collection,
+        context: i_slint_backend_selector::SlintContext,
+    }
+
+    impl core::ops::Deref for SharedCollection {
+        type Target = fontique::Collection;
+        fn deref(&self) -> &Self::Target {
+            &self.collection
+        }
+    }
+
+    impl core::ops::DerefMut for SharedCollection {
+        fn deref_mut(&mut self) -> &mut Self::Target {
+            &mut self.collection
+        }
+    }
+
+    impl Drop for SharedCollection {
+        fn drop(&mut self) {
+            self.context.mark_fonts_dirty();
+        }
     }
 
     /// Sets the font collection used for text rendering in the current thread's context.
