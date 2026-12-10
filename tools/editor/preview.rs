@@ -507,7 +507,8 @@ fn delete_document(url: &lsp_types::Url) {
         preview_state.source_code.remove(url);
         (
             preview_state.current_previewed_component.clone(),
-            preview_state.dependencies.contains(url),
+            preview_state.dependencies.contains(url)
+                || (preview_state.model_worker.is_some() && url.path().ends_with(".slint")),
         )
     });
 
@@ -776,7 +777,8 @@ fn set_contents(url: &VersionedUrl, content: String) {
         let dependency = preview_state.dependencies.contains(url.url());
         let invalidate =
             (selected_document && (changed || version_changed)) || (dependency && changed);
-        let reload = (dependency && changed).then(|| preview_state.current_component()).flatten();
+        let catalog_source = preview_state.model_worker.is_some() && url.url().path().ends_with(".slint");
+        let reload = ((dependency || catalog_source) && changed).then(|| preview_state.current_component()).flatten();
         let received_pending = changed && preview_state.received_document(url.url());
         (reload, invalidate, received_pending)
     });
@@ -998,6 +1000,8 @@ fn rename_component(
     let Some(document_cache) = document_cache() else {
         return;
     };
+    // A rename also updates references in files outside the preview's import graph.
+    let document_cache = project_model(&document_cache);
     let Some(document) = document_cache.get_document(&old_url) else {
         return;
     };
@@ -1034,7 +1038,12 @@ fn rename_component(
         });
         // Update which component to show after refresh from the editor.
 
-        send_workspace_edit(format!("Rename component {old_name} to {new_name}"), edit, true);
+        send_workspace_edit_with_cache(
+            &document_cache,
+            format!("Rename component {old_name} to {new_name}"),
+            edit,
+            true,
+        );
     }
 }
 
@@ -2116,6 +2125,15 @@ fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit:
     let Some(document_cache) = document_cache() else {
         return false;
     };
+    send_workspace_edit_with_cache(&document_cache, label, edit, test_edit)
+}
+
+fn send_workspace_edit_with_cache(
+    document_cache: &i_slint_editor_preview::DocumentCache,
+    label: String,
+    edit: lsp_types::WorkspaceEdit,
+    test_edit: bool,
+) -> bool {
     let mut fingerprints = std::collections::BTreeMap::new();
     let result = PREVIEW_STATE.with_borrow(|state| {
         let sources = text_edit::EditIterator::new(&edit)
@@ -2123,7 +2141,7 @@ fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit:
             .collect::<HashSet<_>>()
             .into_iter()
             .map(|url| {
-                let source = workspace_edit_source_file(&document_cache, &state.source_code, &url)?;
+                let source = workspace_edit_source_file(document_cache, &state.source_code, &url)?;
                 fingerprints.insert(url.clone(), crate::fingerprint(source.source()?.as_bytes()));
                 Some((url, source))
             })
@@ -2145,7 +2163,7 @@ fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit:
     let documents: Vec<_> = result.iter().map(|edited| edited.url.clone()).collect();
 
     if test_edit {
-        let test_result = drop_location::edited_text_compiles(&document_cache, result);
+        let test_result = drop_location::edited_text_compiles(document_cache, result);
         match test_result {
             CompilationResult::ChangeCompiles => {}
             CompilationResult::ChangeFails => return false,
@@ -2220,6 +2238,15 @@ fn load_catalog_sources(
     }
 }
 
+fn project_model(
+    cache: &i_slint_editor_preview::DocumentCache,
+) -> Rc<i_slint_editor_preview::DocumentCache> {
+    let mut snapshot = cache.snapshot().unwrap();
+    let sources = PREVIEW_STATE.with_borrow(|state| state.source_code.clone());
+    load_catalog_sources(&mut snapshot, &sources);
+    Rc::new(snapshot)
+}
+
 fn collect_catalog(
     document_cache: &i_slint_editor_preview::DocumentCache,
 ) -> Vec<ComponentInformation> {
@@ -2271,20 +2298,24 @@ fn previewed_component_changed() {
             });
             slint::spawn_local(async move {
                 let catalog = result.await;
-                if PREVIEW_STATE
+                let Some(model) = PREVIEW_STATE
                     .with_borrow(document_cache_from)
-                    .is_some_and(|cache| current.ptr_eq(&Rc::downgrade(&cache)))
-                {
-                    publish_catalog(catalog.unwrap_or_default());
+                    .filter(|model| current.ptr_eq(&Rc::downgrade(model)))
+                else {
+                    return;
+                };
+                if !PREVIEW_STATE.with_borrow(|state| state.input_revision == worker.revision) {
+                    reload_preview();
+                    return;
                 }
+                publish_catalog(
+                    catalog.unwrap_or_else(|_| collect_catalog(&project_model(&model))),
+                );
             })
             .unwrap();
         } else {
-            let mut snapshot = document_cache.snapshot().unwrap();
-            let sources = PREVIEW_STATE.with_borrow(|state| state.source_code.clone());
-            load_catalog_sources(&mut snapshot, &sources);
-            publish_catalog(collect_catalog(&snapshot));
-            document_cache = Rc::new(snapshot);
+            document_cache = project_model(&document_cache);
+            publish_catalog(collect_catalog(&document_cache));
             PREVIEW_STATE
                 .with_borrow(|state| state.document_cache.replace(Some(document_cache.clone())));
         }
@@ -3512,7 +3543,8 @@ mod tests {
     #[test]
     fn component_catalog_snapshot_excludes_project_manifests() {
         i_slint_backend_testing::init_no_event_loop();
-        reset_preview_state(Default::default());
+        let messages = Rc::new(RefCell::new(Vec::new()));
+        reset_preview_state(messages.clone());
         let main = Url::parse("file:///snapshot/main.slint").unwrap();
         let manifest = Url::parse("file:///snapshot/slint-project.json").unwrap();
         let extra = Url::parse("file:///snapshot/extra.slint").unwrap();
@@ -3539,6 +3571,11 @@ mod tests {
                     .insert(url, SourceCodeCacheEntry { version: Some(2), code: source.into() });
             }
         });
+        assert!(document_cache().unwrap().get_document(&extra).is_none());
+        rename_component("Extra".into(), extra.as_str().into(), "Renamed".into());
+        assert!(messages.borrow().iter().any(|message| matches!(message,
+            PreviewToLspMessage::SendWorkspaceEdit { fingerprints, .. } if fingerprints.contains_key(&extra)
+        )));
         previewed_component_changed();
         let snapshot = document_cache().unwrap();
         assert!(snapshot.get_document(&extra).is_some());

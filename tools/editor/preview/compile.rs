@@ -20,7 +20,10 @@ type ModelJob = Box<dyn FnOnce(&i_slint_editor_preview::DocumentCache) + Send>;
 
 /// Owns the editable compiler graph on the compiler thread for this preview.
 #[derive(Clone)]
-pub(super) struct ModelWorker(std::sync::mpsc::Sender<ModelJob>);
+pub(super) struct ModelWorker {
+    jobs: std::sync::mpsc::Sender<ModelJob>,
+    pub revision: u64,
+}
 
 impl ModelWorker {
     pub fn request<T: Send + 'static>(
@@ -28,7 +31,7 @@ impl ModelWorker {
         job: impl FnOnce(&i_slint_editor_preview::DocumentCache) -> T + Send + 'static,
     ) -> tokio::sync::oneshot::Receiver<T> {
         let (send, receive) = tokio::sync::oneshot::channel();
-        let _ = self.0.send(Box::new(move |model| {
+        let _ = self.jobs.send(Box::new(move |model| {
             if !send.is_closed() {
                 let _ = send.send(job(model));
             }
@@ -368,7 +371,7 @@ pub(super) async fn compile(
                 reads.iter().filter_map(|url| Some((url.clone(), sources.get(url)?.clone()))),
             );
             *source_file_versions.as_ref().borrow_mut() = versions;
-            model_worker = Some(ModelWorker(jobs));
+            model_worker = Some(ModelWorker { jobs, revision });
             Some((result, raw))
         } else {
             None
