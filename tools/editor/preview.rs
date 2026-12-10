@@ -2572,7 +2572,7 @@ async fn reload_preview_impl(
         source,
         &inputs,
     )
-    .await?
+    .await
     else {
         return Ok(());
     };

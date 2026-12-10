@@ -10,7 +10,6 @@ use i_slint_compiler::{EmbedResourcesKind, diagnostics, source_path::SourcePath}
 use i_slint_editor_preview::document_cache::{OpenImportCallback, SourceFileVersionMap};
 use i_slint_live_preview::protocol::{PreviewComponent, PreviewConfig, SourceFileVersion};
 use lsp_types::Url;
-use slint::PlatformError;
 use std::{cell::RefCell, collections::HashSet, rc::Rc, sync::Arc};
 
 fn current_project_root() -> Option<SourcePath> {
@@ -226,7 +225,7 @@ pub(super) async fn compile(
     version: SourceFileVersion,
     source: Option<String>,
     inputs: &Rc<RefCell<SourceCodeCache>>,
-) -> Result<Option<PreviewCompilation>, PlatformError> {
+) -> Option<PreviewCompilation> {
     let named_component = component.component.is_some();
     let compile_inputs = Rc::downgrade(inputs);
     let request = PreviewBuild {
@@ -244,17 +243,18 @@ pub(super) async fn compile(
     });
     let (builder, source_file_versions) = request.compiler(loader.clone());
     let open_import_callback = Some(loader);
-    let mut output = None;
-    if !cfg!(target_arch = "wasm32") && resource_url_mapper().is_none() {
+    let output = 'native: {
+        if cfg!(target_arch = "wasm32") || resource_url_mapper().is_some() || source.is_none() {
+            break 'native None;
+        }
         let (sources, revision) = PREVIEW_STATE
             .with_borrow(|state| (Arc::new(state.source_code.clone()), state.input_revision));
         let build_sources = sources.clone();
         let build_request = request.clone();
         let build_source = source.clone();
         let (sender, receiver) = tokio::sync::oneshot::channel();
-        std::thread::Builder::new()
-            .name("slint-editor-compiler".into())
-            .spawn(move || {
+        let worker =
+            std::thread::Builder::new().name("slint-editor-compiler".into()).spawn(move || {
                 let reads = Rc::new(RefCell::new(HashSet::new()));
                 let (builder, versions) = build_request.from_snapshot(build_sources, reads.clone());
                 let result = i_slint_compiler::poll_ready(builder.build_preview(
@@ -263,8 +263,7 @@ pub(super) async fn compile(
                     i_slint_core::InternalToken,
                 ));
                 let _ = sender.send((result.into_send(), reads.take(), versions.take()));
-            })
-            .map_err(|e| PlatformError::Other(e.to_string()))?;
+            });
         let superseded = || {
             if !is_current_project_generation(project_generation) {
                 return true;
@@ -280,42 +279,40 @@ pub(super) async fn compile(
             }
             changed || queued
         };
-        let worker = async {
-            let (sent, reads, versions) =
-                receiver.await.map_err(|e| PlatformError::Other(e.to_string()))?;
-            Ok::<_, PlatformError>((
-                slint_interpreter::CompilationResult::from(sent),
-                reads,
-                versions,
-            ))
+        let response = match worker {
+            Ok(_) => receiver.await.map_err(std::io::Error::other),
+            Err(error) => Err(error),
         };
+        if superseded() {
+            return None;
+        }
+        let (sent, reads, versions) = match response {
+            Ok(completed) => completed,
+            Err(error) => {
+                tracing::warn!(%error, "Preview compiler worker unavailable");
+                break 'native None;
+            }
+        };
+        let result = slint_interpreter::CompilationResult::from(sent);
         let model_reads = Rc::new(RefCell::new(HashSet::new()));
         let (analyzer, model_versions) =
             request.from_snapshot(sources.clone(), model_reads.clone());
-        let model = analyzer.analyze_for_preview(
-            source.clone(),
-            path.clone(),
-            PreviewBuild::analysis_checkpoint(),
-            i_slint_core::InternalToken,
-        );
-        futures_util::pin_mut!(model, worker);
-        // Both views of the snapshot can be prepared in parallel. Invalid or superseded
-        // compilations need no editing model.
-        let ((result, reads, versions), raw) =
-            match futures_util::future::select(worker, model).await {
-                futures_util::future::Either::Left((completed, model)) => {
-                    let completed = completed?;
-                    if superseded() {
-                        return Ok(None);
-                    }
-                    let raw =
-                        if completed.0.components().next().is_some() { model.await } else { None };
-                    (completed, raw)
-                }
-                futures_util::future::Either::Right((raw, worker)) => (worker.await?, raw),
-            };
+        // The worker has parsed the snapshot. Reuse its syntax on the UI thread, where
+        // the editable model and its Rc-backed object tree live.
+        let raw = if result.components().next().is_some() {
+            analyzer
+                .analyze_for_preview(
+                    source.clone(),
+                    path.clone(),
+                    PreviewBuild::analysis_checkpoint(),
+                    i_slint_core::InternalToken,
+                )
+                .await
+        } else {
+            None
+        };
         if superseded() {
-            return Ok(None);
+            return None;
         }
         PREVIEW_STATE.with_borrow_mut(|state| state.dependencies.extend(reads.iter().cloned()));
         // Local file moves may change import resolution between the two traversals.
@@ -327,9 +324,11 @@ pub(super) async fn compile(
                 reads.iter().filter_map(|url| Some((url.clone(), sources.get(url)?.clone()))),
             );
             *source_file_versions.as_ref().borrow_mut() = versions;
-            output = Some((result, raw));
+            Some((result, raw))
+        } else {
+            None
         }
-    }
+    };
     let (result, raw_type_loader) = match output {
         Some(output) => output,
         None => {
@@ -346,11 +345,11 @@ pub(super) async fn compile(
     let (diagnostics, compiled, no_component) =
         preview_output(result, raw_type_loader, named_component);
 
-    Ok(Some(PreviewCompilation {
+    Some(PreviewCompilation {
         diagnostics,
         compiled,
         open_import_callback,
         source_file_versions,
         no_component,
-    }))
+    })
 }
