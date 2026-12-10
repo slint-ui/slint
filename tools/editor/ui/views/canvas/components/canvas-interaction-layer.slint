@@ -12,6 +12,7 @@ import { ShadowSession } from "../../shadow-picker/index.slint";
 import { FillSession } from "../../color-picker/index.slint";
 import { BorderRadiusFrame } from "border-radius-frame.slint";
 import { MoveResizeFrame } from "move-resize-frame.slint";
+import { CanvasPanTarget } from "canvas-pan-area.slint";
 
 component CanvasOutline inherits Rectangle {
     in property <SelectionRectangle> geometry;
@@ -347,7 +348,7 @@ component HoverCanvasFrame inherits MoveResizeFrame {
     ]
 }
 
-export component CanvasInteractionLayer inherits TouchArea {
+export component CanvasInteractionLayer inherits CanvasPanTarget {
     in property <bool> shift-pressed;
     // The preview area, in the layer's coordinates.
     // The layer itself covers the whole canvas, so elements placed outside the root stay reachable.
@@ -361,7 +362,7 @@ export component CanvasInteractionLayer inherits TouchArea {
         && root.accepted-preview.identity == Snapping.selection-identity()
         ? root.accepted-preview.guides : [];
     private property <int> preview-generation: Hover.preview-generation;
-    mouse-cursor: EditorCursors.canvas-default;
+    idle-cursor: EditorCursors.canvas-default;
 
     changed preview-generation => {
         root.refresh-hover();
@@ -405,6 +406,7 @@ export component CanvasInteractionLayer inherits TouchArea {
         Api.highlight-positions(Api.current-element.source-uri, Api.current-element.offset);
 
     private property <Point> hover-window-position;
+    private property <Point> hover-pointer-travel;
     private property <float> zoom: CanvasView.zoom;
     changed zoom => { root.refresh-hover(); }
     private property <Point> canvas-origin: content.absolute-position;
@@ -473,8 +475,8 @@ export component CanvasInteractionLayer inherits TouchArea {
     function refresh-hover() {
         if root.has-hover && root.hover-enabled {
             root.update-hover({
-                x: root.hover-window-position.x - canvas-origin.x,
-                y: root.hover-window-position.y - canvas-origin.y,
+                x: root.hover-window-position.x + CanvasView.pointer-travel.x - root.hover-pointer-travel.x - canvas-origin.x,
+                y: root.hover-window-position.y + CanvasView.pointer-travel.y - root.hover-pointer-travel.y - canvas-origin.y,
             });
         }
     }
@@ -484,6 +486,7 @@ export component CanvasInteractionLayer inherits TouchArea {
             x: canvas-origin.x + position.x,
             y: canvas-origin.y + position.y,
         };
+        root.hover-pointer-travel = CanvasView.pointer-travel;
         CanvasView.pointer = CanvasView.to-preview(position);
         CanvasView.pointer-inside = true;
         if root.text-editing || FillSession.canvas-active || ShadowSession.canvas-visible || root.hover-selection-active || root.pressed {
@@ -513,7 +516,7 @@ export component CanvasInteractionLayer inherits TouchArea {
         }
         root.select-at-position(position);
     }
-    pointer-event(event) => {
+    canvas-pointer-event(event) => {
         if event.kind == PointerEventKind.move {
             root.update-hover({
                 x: self.mouse-x - root.content-origin.x,

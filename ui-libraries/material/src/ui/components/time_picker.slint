@@ -115,7 +115,9 @@ component Clock {
             height: root.picker_diameter;
             value: val;
             selected: index == root.current_index;
-            accessible_role: button;
+            accessible_role: radio_button;
+            accessible_checkable: true;
+            accessible_checked: self.selected;
             accessible_label: @tr("{} Hours or minutes of {}", val, root.total);
             accessible_action_default => {
                 self.clicked();
@@ -376,7 +378,9 @@ export component TimePickerPopup inherits PopupWindow {
 
     property <bool> keyboard_mode;
     property <bool> minutes_selected;
-    property <bool> am_selected: true;
+    property <bool> am_selected: root.current_time.hour < 12;
+    property <int> shown_hour: root.use-24_hour_format ? root.current_time.hour : mod(root.current_time.hour + 11, 12) + 1;
+    property <int> clock_value: root.minutes_selected ? root.current_time.minute : root.shown_hour;
     property <[int]> twelfth_hour_model: [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
     property <[int]> use-24_hour_format_model: [
         12,
@@ -408,6 +412,7 @@ export component TimePickerPopup inherits PopupWindow {
     property <[int]> current_model: root.get_current_model();
     property <int> current_index: root.minutes_selected ? root.index_of_minute(root.current_time.minute) : root.index_of_hour(root.current_time.hour);
     property <Time> current_time: root.time;
+    property <int> time_minute_of_day: root.time.hour * 60 + root.time.minute;
     property <int> time_picker_hour: hour_time_picker.text.to_float();
     property <int> time_picker_minute:  minute_time_picker.text.to_float();
     property <bool> horizontal: root.width >= MaterialStyleMetrics.size_572;
@@ -442,7 +447,7 @@ export component TimePickerPopup inherits PopupWindow {
                     hour_time_picker := TimePickerInput {
                         read_only: !root.keyboard_mode;
                         checked: self.read_only && !root.minutes_selected;
-                        text: root.current_time.hour;
+                        text: root.shown_hour;
 
                         accessible_role: AccessibleRole.text_input;
                         accessible_value: self.text;
@@ -485,7 +490,7 @@ export component TimePickerPopup inherits PopupWindow {
                         am_selected: root.am_selected;
 
                         update-period(am) => {
-                            root.am-selected = am;
+                            root.set_period(am);
                         }
                     }
                 }
@@ -515,7 +520,7 @@ export component TimePickerPopup inherits PopupWindow {
                     horizontal: true;
 
                     update-period(am) => {
-                        root.am-selected = am;
+                        root.set_period(am);
                     }
                 }
             }
@@ -525,7 +530,7 @@ export component TimePickerPopup inherits PopupWindow {
                 two_columns: !root.minutes_selected && root.use-24_hour_format;
                 current_index: root.current_index;
                 total: root.minutes_selected ? 60 : root.use-24_hour_format ? 24 : 12;
-                current_value: root.minutes_selected ? root.current_time.minute : root.current_time.hour;
+                current_value: root.clock_value;
 
                 current_index_changed(index) => {
                     root.update_time_by_item(index);
@@ -547,7 +552,7 @@ export component TimePickerPopup inherits PopupWindow {
             two_columns: !root.minutes_selected && root.use-24_hour_format;
             current_index: root.current_index;
             total: root.minutes_selected ? 60 : root.use-24_hour_format ? 24 : 12;
-            current_value: root.minutes_selected ? root.current_time.minute : root.current_time.hour;
+            current_value: root.clock_value;
             height: self.width;
 
             current_index_changed(index) => {
@@ -592,31 +597,41 @@ export component TimePickerPopup inherits PopupWindow {
     }
 
     public function get_current_time() -> Time {
-        if root.keyboard_mode {
-            if !root.use-24_hour_format && !root.am_selected {
-                if root.current_time.hour == 12 {
-                    return { hour: 0, minute: root.current_time.minute };
-                }
+        root.with_second(root.keyboard_mode ? root.typed_time() : root.current_time)
+    }
 
-                return { hour: root.current_time.hour + 12, minute: root.current_time.minute };
-            }
-
-            return root.current_time;
+    pure function with_second(time: Time) -> Time {
+        {
+            hour: time.hour,
+            minute: time.minute,
+            second: time.hour == root.time.hour && time.minute == root.time.minute ? root.time.second : 0
         }
-
-        return { hour: root.time_picker_hour, minute: root.time_picker_minute };
     }
 
     changed keyboard_mode => {
-        if root.keyboard_mode {
-            return;
+        if !root.keyboard_mode {
+            root.update_time(root.typed_time());
         }
-
-        root.update_time(min(root.time_picker_hour, root.use-24_hour_format ? 23 : 12), min(root.time_picker_minute, 59));
     }
 
-    changed time => {
-        root.current_time = root.time;
+    // Not `changed time`: a time bound to a clock would reset the user's pick every second.
+    changed time_minute_of_day => {
+        root.update_time(root.time);
+    }
+
+    pure function typed_time() -> Time {
+        {
+            hour: root.apply_period(min(root.time_picker_hour, root.use-24_hour_format ? 23 : 12), root.am_selected),
+            minute: min(root.time_picker_minute, 59)
+        }
+    }
+
+    pure function apply_period(hour: int, am: bool) -> int {
+        root.use-24_hour_format ? hour : mod(hour, 12) + (am ? 0 : 12)
+    }
+
+    function set_period(am: bool) {
+        root.current_time = { hour: root.apply_period(root.current_time.hour, am), minute: root.current_time.minute };
     }
 
     function update_time_by_item(index: int) {
@@ -625,17 +640,17 @@ export component TimePickerPopup inherits PopupWindow {
 
     function update_time_by_value(value: int) {
         if root.minutes_selected {
-            root.update_time(root.current_time.hour, value);
+            root.update_time({ hour: root.current_time.hour, minute: value });
             return;
         }
 
-        root.update_time(value, root.current_time.minute);
+        root.update_time({ hour: root.apply_period(value, root.am_selected), minute: root.current_time.minute });
     }
 
-    function update_time(hour: int, minute: int) {
-        root.current_time = { hour: hour, minute: minute };
-        hour_time_picker.text = root.current_time.hour;
-        minute_time_picker.text = minute;
+    function update_time(time: Time) {
+        root.current_time = time;
+        hour_time_picker.text = root.shown_hour;
+        minute_time_picker.text = time.minute;
     }
 
     pure function index_of_minute(minute: int) -> int {
@@ -647,16 +662,16 @@ export component TimePickerPopup inherits PopupWindow {
     }
 
     pure function index_of_hour(hour: int) -> int {
+        if !root.use-24_hour_format {
+            return mod(hour, 12);
+        }
+
         if hour == 12 {
             return 0;
         }
 
         if hour == 0 {
             return 12;
-        }
-
-        if !root.use-24_hour_format && hour > 12 {
-            return hour - 12;
         }
 
         hour
