@@ -270,7 +270,6 @@ impl LayoutWithoutLineBreaksBuilder {
                 last_object = Some(index);
                 builder.push_inline_box(parley::InlineBox {
                     id: id as u64,
-                    kind: parley::InlineBoxKind::InFlow,
                     index,
                     width: padding,
                     height: 0.,

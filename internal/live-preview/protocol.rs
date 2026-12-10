@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+mod debugger;
 mod lsp_to_preview;
 pub mod pairing;
 mod preview_to_lsp;
@@ -9,6 +10,10 @@ pub mod session;
 mod snapshot_tests;
 mod versioned_url;
 
+pub use debugger::{
+    DebuggerToPreviewMessage, DebuggerToPreviewNotification, PreviewToDebuggerMessage,
+    PreviewToDebuggerNotification, SystemTestHandle, SystemTestMessage,
+};
 pub use lsp_to_preview::{
     LspToPreview, LspToPreviewMessage, PreviewComponent, PreviewConfig, RemoteConnectionState,
 };
@@ -28,7 +33,9 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[cfg(any(feature = "file-watcher", feature = "preview-session"))]
 mod diagnostics_adapter;
 #[cfg(any(feature = "file-watcher", feature = "preview-session"))]
-pub use diagnostics_adapter::{diagnostic_url, diagnostics_by_url, to_lsp_diagnostic};
+pub use diagnostics_adapter::{
+    LspSuggestion, diagnostic_url, diagnostics_by_url, to_lsp_diagnostics,
+};
 
 pub type SourceFileVersion = Option<i32>;
 pub const SERVICE_TYPE: &str = "_slint-preview._tcp.local.";

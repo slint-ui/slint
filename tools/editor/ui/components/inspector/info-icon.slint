@@ -1,48 +1,31 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { ButtonBase } from "../../../../headless/headless.slint";
 import { Icons } from "../../icons/index.slint";
 import { Style, Metrics, InfoIconStyle } from "../../style.slint";
 
-export component InspectorInfoIcon inherits Rectangle {
+export component InspectorInfoIcon inherits ButtonBase {
     in property <InfoIconStyle> style: Style.info-icon;
     in property <string> label: @tr("More information");
-    callback activated;
 
     width: root.style.size;
     height: root.style.size;
-    border-radius: root.style.size / 2;
-    border-width: icon-focus.has-focus ? Metrics.focus-width : Metrics.border-width;
-    border-color: touch.has-hover || icon-focus.has-focus ? root.style.accent : root.style.border;
-    background: touch.has-hover || icon-focus.has-focus ? root.style.hover : transparent;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-action-default => {
-        root.activated();
+    text: root.label;
+    focus-on-click: true;
+
+    background << Rectangle {
+        border-radius: root.style.size / 2;
+        border-width: root.has-focus ? Metrics.focus-width : Metrics.border-width;
+        border-color: root.hovered || root.has-focus ? root.style.accent : root.style.border;
+        background: root.hovered || root.has-focus ? root.style.hover : transparent;
     }
 
-    icon-focus := FocusScope {
-        key-pressed(event) => {
-            if event.text == Key.Return || event.text == Key.Space {
-                root.activated();
-                return accept;
-            }
-            return reject;
-        }
-    }
-
-    Image {
+    content << Image {
         y: (parent.height - self.height) / 2 - 0.5px;
         width: root.style.text.size;
         height: root.style.text.size;
         source: Icons.info-letter;
-        colorize: touch.has-hover || icon-focus.has-focus ? root.style.accent : root.style.foreground;
-    }
-
-    touch := TouchArea {
-        clicked => {
-            icon-focus.focus();
-            root.activated();
-        }
+        colorize: root.hovered || root.has-focus ? root.style.accent : root.style.foreground;
     }
 }

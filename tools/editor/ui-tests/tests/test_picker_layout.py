@@ -26,6 +26,8 @@ from ui_driver import (
     wait_until,
 )
 
+pytestmark = pytest.mark.usefixtures("canvas_scene_directory")
+
 
 @pytest.mark.parametrize("kind", ["linear", "radial", "conic"])
 @pytest.mark.parametrize("count", [2, 32])
@@ -139,7 +141,7 @@ def test_pickers_drag_independently_and_reopen_beside_current_anchor(
         assert stop.absolute_position == stop_position
         click_picker_button(window, "Close Stop color")
         handle = control(window, "Move Fill picker")
-        gesture(window, center(handle), shifted(center(handle), x=-50, y=30))
+        gesture(window, center(handle), shifted(center(handle), x=-50, y=-30))
         click_picker_button(window, "Edit stop 1 color")
         wait_until(
             lambda: (

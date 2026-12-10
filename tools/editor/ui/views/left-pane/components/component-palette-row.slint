@@ -1,0 +1,82 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Style, Metrics, PaletteRowStyle } from "../../../style.slint";
+import { ElementVisuals } from "../../../element-visuals.slint";
+import { Api, ElementKind } from "../../../api.slint";
+import { AppState } from "../../../app-state.slint";
+
+export component ComponentPaletteRow inherits Rectangle {
+    in property <PaletteRowStyle> style: Style.palette-row;
+    in property <ElementKind> kind;
+    in property <string> label;
+    in property <string> source-uri;
+    in property <bool> enabled: true;
+    in property <bool> drag-enabled: true;
+    callback drag-started();
+
+    property <bool> dragging: dragger.dragging;
+    property <bool> active: root.enabled && (root.dragging || touch.pressed);
+    property <bool> hovered: root.enabled && touch.has-hover && !root.dragging;
+
+    height: root.style.height;
+    horizontal-stretch: 1;
+    border-radius: root.style.radius;
+    background: root.active ? root.style.selected : root.hovered ? root.style.hover : transparent;
+    opacity: !root.enabled ? root.style.disabled-opacity : root.dragging ? root.style.drag-opacity : 1;
+    accessible-role: AccessibleRole.list-item;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled && root.drag-enabled;
+
+    function pointer-window-position() -> Point {
+        return {
+            x: touch.absolute-position.x + touch.mouse-x,
+            y: touch.absolute-position.y + touch.mouse-y,
+        };
+    }
+
+    HorizontalLayout {
+        padding-left: Metrics.space-regular;
+        padding-right: Metrics.space-regular;
+        spacing: Metrics.space-regular;
+        cross-axis-alignment: center;
+
+        Image {
+            width: Metrics.icon-large;
+            height: Metrics.icon-large;
+            source: ElementVisuals.for-kind(root.kind).icon;
+            colorize: root.active ? root.style.selected-foreground : root.style.foreground;
+            opacity: root.active ? 1 : root.style.icon-opacity;
+        }
+
+        Text {
+            text: root.label;
+            overflow: elide;
+            color: root.active ? root.style.selected-foreground : root.style.foreground;
+            font-size: root.style.text.size;
+            font-weight: root.style.text.weight;
+            horizontal-stretch: 1;
+        }
+    }
+
+    dragger := DragArea {
+        enabled: root.enabled && root.drag-enabled && !AppState.palette-drag-cancelled;
+        data: Api.new-component-data(root.label, root.source-uri);
+        allow-copy: true;
+
+        changed dragging => {
+            if self.dragging {
+                AppState.palette-drag-cancelled = false;
+                AppState.palette-drag-label = root.label;
+                AppState.update-palette-drag(root.kind, root.pointer-window-position());
+                root.drag-started();
+            } else {
+                AppState.finish-palette-drag();
+            }
+        }
+
+        touch := TouchArea {
+            enabled: root.enabled && root.drag-enabled;
+        }
+    }
+}

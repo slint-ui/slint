@@ -47,21 +47,21 @@ pub mod opengl_surface;
 
 #[cfg(skia_wgpu_vulkan)]
 mod vulkan_handle;
-#[cfg(feature = "wgpu-29")]
-pub mod wgpu_29_surface;
 #[cfg(feature = "wgpu-30")]
 pub mod wgpu_30_surface;
-#[cfg(any(feature = "wgpu-29", feature = "wgpu-30"))]
+#[cfg(feature = "wgpu-31")]
+pub mod wgpu_31_surface;
+#[cfg(any(feature = "wgpu-30", feature = "wgpu-31"))]
 mod wgpu_renderer;
-#[cfg(feature = "wgpu-29")]
-pub use wgpu_renderer::SkiaWGPU29Renderer;
-#[cfg(any(feature = "wgpu-29", feature = "wgpu-30"))]
+#[cfg(feature = "wgpu-30")]
+pub use wgpu_renderer::SkiaWGPU30Renderer;
+#[cfg(feature = "wgpu-30")]
 #[allow(deprecated)]
 pub use wgpu_renderer::SkiaWGPURenderer;
-#[cfg(any(feature = "wgpu-29", feature = "wgpu-30"))]
+#[cfg(any(feature = "wgpu-30", feature = "wgpu-31"))]
 pub use wgpu_renderer::SkiaWGPURendererGeneric;
-#[cfg(feature = "wgpu-30")]
-pub use wgpu_renderer::{SkiaWGPU30Renderer, SkiaWGPU30RendererExt};
+#[cfg(feature = "wgpu-31")]
+pub use wgpu_renderer::{SkiaWGPU31RenderTarget, SkiaWGPU31Renderer, SkiaWGPU31RendererExt};
 
 use itemrenderer::to_skia_rect;
 pub use skia_safe;
@@ -91,7 +91,7 @@ pub(crate) enum TextureEncoding {
 }
 
 impl TextureEncoding {
-    #[cfg(any(feature = "wgpu-29", feature = "wgpu-30"))]
+    #[cfg(any(feature = "wgpu-30", feature = "wgpu-31"))]
     pub(crate) fn from_format_is_srgb(is_srgb: bool) -> Self {
         if is_srgb { Self::Srgb } else { Self::Unorm }
     }
@@ -221,26 +221,22 @@ fn default_wgpu_surface_factory(
     transparent: bool,
 ) -> Result<Box<dyn Surface>, PlatformError> {
     core::cfg_select! {
-        feature = "wgpu-30" => {
-            surface_factory::<wgpu_30_surface::WGPUSurface>(
-                context,
-                window_handle,
-                display_handle,
-                size,
-                requested_graphics_api,
-                transparent,
-            )
-        }
-        _ => {
-            surface_factory::<wgpu_29_surface::WGPUSurface>(
-                context,
-                window_handle,
-                display_handle,
-                size,
-                requested_graphics_api,
-                transparent,
-            )
-        }
+        feature = "wgpu-31" => surface_factory::<wgpu_31_surface::WGPUSurface>(
+            context,
+            window_handle,
+            display_handle,
+            size,
+            requested_graphics_api,
+            transparent,
+        ),
+        _ => surface_factory::<wgpu_30_surface::WGPUSurface>(
+            context,
+            window_handle,
+            display_handle,
+            size,
+            requested_graphics_api,
+            transparent,
+        ),
     }
 }
 
@@ -310,10 +306,9 @@ fn create_default_surface(
     requested_graphics_api: Option<RequestedGraphicsAPI>,
     transparent: bool,
 ) -> Result<Box<dyn Surface>, PlatformError> {
-    #[cfg(feature = "unstable-wgpu-29")]
-    if matches!(requested_graphics_api, Some(RequestedGraphicsAPI::WGPU29(..))) {
-        // user explicitly asked for wgpu29 even if 30 is enabled
-        return surface_factory::<wgpu_29_surface::WGPUSurface>(
+    #[cfg(feature = "unstable-wgpu-30")]
+    if matches!(requested_graphics_api, Some(RequestedGraphicsAPI::WGPU30(..))) {
+        return surface_factory::<wgpu_30_surface::WGPUSurface>(
             context,
             window_handle,
             display_handle,
@@ -322,10 +317,9 @@ fn create_default_surface(
             transparent,
         );
     }
-    #[cfg(feature = "unstable-wgpu-30")]
-    if matches!(requested_graphics_api, Some(RequestedGraphicsAPI::WGPU30(..))) {
-        // this is also what would happen if we got the default wgpu surface since 30 is newest
-        return surface_factory::<wgpu_30_surface::WGPUSurface>(
+    #[cfg(feature = "unstable-wgpu-31")]
+    if matches!(requested_graphics_api, Some(RequestedGraphicsAPI::WGPU31(..))) {
+        return surface_factory::<wgpu_31_surface::WGPUSurface>(
             context,
             window_handle,
             display_handle,
@@ -414,10 +408,10 @@ fn create_partial_renderer_state(
 #[derive(Default)]
 struct SkiaSharedContextInner {
     // Weak: the surfaces own these, see `SharedWgpuState`.
-    #[cfg(feature = "wgpu-29")]
-    wgpu_29_state: RefCell<Weak<wgpu_29_surface::SharedWgpuState>>,
     #[cfg(feature = "wgpu-30")]
     wgpu_30_state: RefCell<Weak<wgpu_30_surface::SharedWgpuState>>,
+    #[cfg(feature = "wgpu-31")]
+    wgpu_31_state: RefCell<Weak<wgpu_31_surface::SharedWgpuState>>,
 }
 
 /// This data structure contains data that's intended to be shared across several instances of SkiaRenderer.
@@ -446,7 +440,8 @@ pub struct SkiaRenderer {
     pre_present_callback: RefCell<Option<Box<dyn FnMut()>>>,
     partial_rendering_state: Option<PartialRenderingState>,
     dirty_region_debug_mode: DirtyRegionDebugMode,
-    /// Tracking dirty regions indexed by buffer age - 1. More than 3 back buffers aren't supported, but also unlikely to happen.
+    /// The dirty regions of the last frames, most recent first.
+    /// A buffer of age n misses the first n - 1, so ages above 4 get a full repaint.
     dirty_region_history: RefCell<[DirtyRegion; 3]>,
     shared_context: SkiaSharedContext,
 }
@@ -570,12 +565,12 @@ impl SkiaRenderer {
         )
     }
 
-    #[cfg(feature = "wgpu-29")]
-    /// Creates a new SkiaRenderer that will always use Skia's WGPU 29.x renderer.
-    pub fn default_wgpu_29(context: &SkiaSharedContext) -> Self {
+    #[cfg(feature = "wgpu-31")]
+    /// Creates a new SkiaRenderer that will always use Skia's WGPU 31.x renderer.
+    pub fn default_wgpu_31(context: &SkiaSharedContext) -> Self {
         Self::new_with_surface_factory(
             context,
-            surface_factory::<wgpu_29_surface::WGPUSurface>,
+            surface_factory::<wgpu_31_surface::WGPUSurface>,
             create_partial_renderer_state(None),
         )
     }
@@ -779,7 +774,7 @@ impl SkiaRenderer {
         back_buffer_age: u8,
         surface: Option<&dyn Surface>,
         window: &i_slint_core::api::Window,
-        invoke_rendering_notifier: bool,
+        for_display: bool,
     ) -> Result<Option<DirtyRegion>, PlatformError> {
         skia_canvas.rotate(rotation_angle_degrees, None);
         skia_canvas.translate(translation);
@@ -794,14 +789,14 @@ impl SkiaRenderer {
                     back_buffer_age,
                     surface,
                     window,
-                    invoke_rendering_notifier,
+                    for_display,
                     components,
                     post_render,
                 )
             })
             .unwrap_or(Ok(None));
 
-        if invoke_rendering_notifier && let Some(surface) = surface {
+        if for_display && let Some(surface) = surface {
             self.with_rendering_notifier(|callback| {
                 surface.with_graphics_api(&mut |api| {
                     callback.notify(RenderingState::AfterRendering, &api)
@@ -819,7 +814,7 @@ impl SkiaRenderer {
         back_buffer_age: u8,
         surface: Option<&dyn Surface>,
         window: &i_slint_core::api::Window,
-        invoke_rendering_notifier: bool,
+        for_display: bool,
         components: &[(ItemTreeWeak, LogicalPoint)],
         post_render: &dyn Fn(&mut dyn ItemRenderer),
     ) -> Result<Option<DirtyRegion>, PlatformError> {
@@ -853,14 +848,16 @@ impl SkiaRenderer {
             let mut partial_renderer;
             let mut dirty_region_to_visualize = None;
 
-            if let Some(partial_rendering_state) = self.partial_rendering_state() {
+            if let Some(partial_rendering_state) =
+                self.partial_rendering_state().filter(|_| for_display)
+            {
                 partial_renderer =
                     partial_rendering_state.create_partial_renderer(skia_item_renderer);
 
                 let mut dirty_region_history = self.dirty_region_history.borrow_mut();
 
                 let buffer_dirty_region = if back_buffer_age > 0
-                    && back_buffer_age as usize - 1 < dirty_region_history.len()
+                    && back_buffer_age as usize - 1 <= dirty_region_history.len()
                 {
                     // The dirty region is the union of all the previous dirty regions
                     Some(
@@ -886,6 +883,13 @@ impl SkiaRenderer {
                     .and_then(|m| m.overlay_rect())
                 {
                     partial_renderer.dirty_region.add_rect(overlay_rect);
+                }
+
+                // Skia's GPU backend clips to more than one rectangle with a stencil mask,
+                // which costs more than painting the gaps between them.
+                if gr_context.is_some() {
+                    partial_renderer.dirty_region =
+                        partial_renderer.dirty_region.bounding_rect().into();
                 }
 
                 if matches!(self.dirty_region_debug_mode, DirtyRegionDebugMode::Log) {
@@ -947,7 +951,7 @@ impl SkiaRenderer {
                 }
             }
 
-            if invoke_rendering_notifier && self.has_rendering_notifier.get() {
+            if for_display && self.has_rendering_notifier.get() {
                 // For the BeforeRendering rendering notifier callback it's important that this happens *after* clearing
                 // the back buffer, in order to allow the callback to provide its own rendering of the background.
                 // Skia's clear() will merely schedule a clear call, so flush right away to make it immediate.
@@ -1212,7 +1216,7 @@ pub trait Surface {
         None
     }
 
-    #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+    #[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
     fn import_wgpu_texture(
         &self,
         _canvas: &skia_safe::Canvas,
@@ -1262,6 +1266,9 @@ pub trait SkiaRendererExt {
         translation: (f32, f32),
         surface_size: PhysicalWindowSize,
     ) -> Result<DrawOutcome, i_slint_core::platform::PlatformError>;
+
+    /// Repaints only what changed in each frame, for a surface that reports its buffer age.
+    fn enable_partial_rendering(&mut self);
 }
 
 impl SkiaRendererExt for SkiaRenderer {
@@ -1272,5 +1279,9 @@ impl SkiaRendererExt for SkiaRenderer {
         surface_size: PhysicalWindowSize,
     ) -> Result<DrawOutcome, i_slint_core::platform::PlatformError> {
         self.internal_render_transformed(rotation_angle_degrees, translation, surface_size)
+    }
+
+    fn enable_partial_rendering(&mut self) {
+        self.partial_rendering_state = Some(Default::default());
     }
 }

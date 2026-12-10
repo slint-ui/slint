@@ -10,11 +10,11 @@
 //! Most of the code for the resolving actually lies in the expression_tree module
 
 use crate::builtin_functions::BuiltinFunction;
-use crate::diagnostics::{BuildDiagnostics, Spanned};
+use crate::diagnostics::{BuildDiagnostics, Help, Spanned, Suggestion};
 use crate::element_type::{ElementType, PropertyLookupMode};
 use crate::expression_tree::*;
 use crate::expression_types::{
-    ImageReference, OperatorClass, RadialGradientShape, Unit, operator_class,
+    GradientColorSpace, ImageReference, OperatorClass, RadialGradientShape, Unit, operator_class,
 };
 use crate::langtype::{self, KeyboardModifiers, Struct, StructName, Type};
 use crate::lookup::{LookupCtx, LookupObject, LookupResult, LookupResultCallable};
@@ -30,7 +30,9 @@ use core::num::IntErrorKind;
 use smol_str::{SmolStr, ToSmolStr};
 use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
+use std::str::FromStr;
 use std::sync::Arc;
+use strum::IntoEnumIterator;
 use unicode_segmentation::UnicodeSegmentation;
 
 mod remove_noop;
@@ -986,6 +988,65 @@ impl Expression {
         let grad_token = node.child_token(SyntaxKind::Identifier).unwrap();
         let grad_text = grad_token.text();
 
+        let header_len =
+            all_subs.iter().position(|n| n.kind() == SyntaxKind::Comma).unwrap_or(all_subs.len());
+        let mut color_space = GradientColorSpace::Srgb;
+        let mut had_color_space_clause = false;
+        for clause in node.ColorInterpolation() {
+            if had_color_space_clause {
+                ctx.diag.push_error("Only one 'in <color-space>' is allowed".into(), &clause);
+                return Expression::Invalid;
+            }
+            had_color_space_clause = true;
+            if header_len < all_subs.len()
+                && clause.text_range().start() > all_subs[header_len].text_range().start()
+            {
+                ctx.diag.push_error(
+                    "'in <color-space>' must be in the gradient header, before the first comma"
+                        .into(),
+                    &clause,
+                );
+                return Expression::Invalid;
+            }
+            // CSS joins the header and the color space with `||`, so it goes first or last.
+            let header_before = all_subs
+                .iter()
+                .take(header_len)
+                .filter(|n| n.text_range().end() <= clause.text_range().start())
+                .count();
+            if header_before != 0 && header_before != header_len {
+                ctx.diag.push_error(
+                    "'in <color-space>' must be at the start or the end of the gradient header, which ends at the first comma"
+                        .into(),
+                    &clause,
+                );
+                return Expression::Invalid;
+            }
+            let Some(space_token) =
+                clause.children_with_tokens().filter(|t| t.kind() == SyntaxKind::Identifier).nth(1)
+            else {
+                ctx.diag.push_error("Expected a color space after 'in'".into(), &clause);
+                return Expression::Invalid;
+            };
+            let space_text = space_token.as_token().unwrap().text();
+            color_space = match GradientColorSpace::from_str(space_text) {
+                Ok(space) => space,
+                Err(()) => {
+                    let expected = GradientColorSpace::iter()
+                        .map(|space| format!("'{space}'"))
+                        .collect::<Vec<_>>();
+                    ctx.diag.push_error(
+                        format!(
+                            "'{space_text}' is not a valid color space, expected one of {}",
+                            expected.join(", ")
+                        ),
+                        &space_token,
+                    );
+                    return Expression::Invalid;
+                }
+            };
+        }
+
         // Helper: parse two consecutive length expressions at positions idx and idx+1
         let parse_at_center = |idx: usize,
                                ctx: &mut LookupCtx|
@@ -1006,24 +1067,38 @@ impl Expression {
         };
 
         let (grad_kind, stops_start_idx) = if grad_text.starts_with("linear") {
-            let angle_expr = match all_subs.first() {
-                Some(e) if e.kind() == SyntaxKind::Expression => {
-                    syntax_nodes::Expression::from(e.as_node().unwrap().clone())
-                }
-                _ => {
-                    ctx.diag.push_error("Expected angle expression".into(), &node);
+            if had_color_space_clause
+                && all_subs.first().is_some_and(|s| s.kind() == SyntaxKind::Comma)
+            {
+                // CSS allows omitting the angle when `in <space>` is given; it then
+                // defaults to "to bottom" (180deg), same as when the whole header is omitted.
+                (
+                    GradKind::Linear {
+                        angle: Box::new(Expression::NumberLiteral(180., Unit::Deg)),
+                    },
+                    1,
+                )
+            } else {
+                let angle_expr = match all_subs.first() {
+                    Some(e) if e.kind() == SyntaxKind::Expression => {
+                        syntax_nodes::Expression::from(e.as_node().unwrap().clone())
+                    }
+                    _ => {
+                        ctx.diag.push_error("Expected angle expression".into(), &node);
+                        return Expression::Invalid;
+                    }
+                };
+                if all_subs.get(1).is_none_or(|s| s.kind() != SyntaxKind::Comma) {
+                    ctx.diag.push_error(
+                        "Angle expression must be an angle followed by a comma".into(),
+                        &node,
+                    );
                     return Expression::Invalid;
                 }
-            };
-            if all_subs.get(1).is_none_or(|s| s.kind() != SyntaxKind::Comma) {
-                ctx.diag.push_error(
-                    "Angle expression must be an angle followed by a comma".into(),
-                    &node,
-                );
-                return Expression::Invalid;
+                let angle =
+                    Box::new(Expression::from_expression_node_as(angle_expr, Type::Angle, ctx));
+                (GradKind::Linear { angle }, 2)
             }
-            let angle = Box::new(Expression::from_expression_node_as(angle_expr, Type::Angle, ctx));
-            (GradKind::Linear { angle }, 2)
         } else if grad_text.starts_with("radial") {
             let is_ellipse = match all_subs.first() {
                 Some(NodeOrToken::Node(node)) if node.text().to_string().trim() == "ellipse" => {
@@ -1207,11 +1282,12 @@ impl Expression {
             };
 
             // Expect a comma after the header (if any header elements were present)
-            if (idx > 0) && all_subs.get(idx).is_none_or(|s| s.kind() != SyntaxKind::Comma) {
+            let header_present = had_color_space_clause || idx > 0;
+            if header_present && all_subs.get(idx).is_none_or(|s| s.kind() != SyntaxKind::Comma) {
                 ctx.diag.push_error("gradient header must be followed by a comma".into(), &node);
                 return Expression::Invalid;
             }
-            let stops_start = if idx > 0 { idx + 1 } else { 0 };
+            let stops_start = if header_present { idx + 1 } else { 0 };
             (GradKind::Conic { from_angle, center }, stops_start)
         } else {
             // Parser should have ensured we have one of the linear, radial or conic gradient
@@ -1336,9 +1412,9 @@ impl Expression {
         }
 
         match grad_kind {
-            GradKind::Linear { angle } => Expression::LinearGradient { angle, stops },
+            GradKind::Linear { angle } => Expression::LinearGradient { angle, color_space, stops },
             GradKind::Radial { center, shape } => {
-                Expression::RadialGradient { center, shape, stops }
+                Expression::RadialGradient { center, shape, color_space, stops }
             }
             GradKind::Conic { from_angle, center } => {
                 let node = NodeOrToken::from(node);
@@ -1373,6 +1449,7 @@ impl Expression {
                 Expression::ConicGradient {
                     from_angle: Box::new(from_angle_degrees),
                     center,
+                    color_space,
                     stops: normalized_stops,
                 }
             }
@@ -2761,7 +2838,11 @@ fn lookup_qualified_name_node(
                     .lookup(ctx, &crate::parser::normalize_identifier(first_str))
                     .is_some()
                 {
-                    ctx.diag.push_error(format!("Unknown unqualified identifier '{}'. Use space before the '-' if you meant a subtraction", first.text()), &node);
+                    ctx.diag.push_error_with_help(
+                        format!("Unknown unqualified identifier '{}'", first.text()),
+                        &node,
+                        subtraction_help(&first),
+                    );
                     return None;
                 }
             }
@@ -2771,12 +2852,11 @@ fn lookup_qualified_name_node(
                 if let Some(e) = e
                     && e.lookup(ctx, &first_str).is_some()
                 {
-                    ctx.diag.push_error(
-                        format!(
-                            "Unknown unqualified identifier '{0}'. Did you mean '{prefix}.{0}'?",
-                            first.text()
-                        ),
+                    let qualified = format!("{prefix}.{}", first.text());
+                    ctx.diag.push_error_with_help(
+                        format!("Unknown unqualified identifier '{}'", first.text()),
                         &node,
+                        crate::lookup::did_you_mean_help(&first, [qualified]),
                     );
                     return None;
                 }
@@ -2785,18 +2865,17 @@ fn lookup_qualified_name_node(
             if it.next().is_some() {
                 ctx.diag.push_error(format!("Cannot access id '{}'", first.text()), &node);
             } else {
-                let mut parts = crate::lookup::enum_or_color_suggestions(ctx, &first_str)
-                    .iter()
-                    .map(|s| format!("'{s}'"))
-                    .collect::<Vec<_>>();
-                let hint = match parts.pop() {
-                    None => crate::lookup::did_you_mean_entry(ctx, &global_lookup, &first_str),
-                    Some(last) if parts.is_empty() => format!(". Did you mean {last}?"),
-                    Some(last) => format!(". Did you mean {} or {last}?", parts.join(", ")),
-                };
-                ctx.diag.push_error(
-                    format!("Unknown unqualified identifier '{}'{hint}", first.text()),
+                let qualified = crate::lookup::enum_or_color_suggestions(ctx, &first_str);
+                let help = crate::lookup::did_you_mean_help(&first, qualified).or_else(|| {
+                    crate::lookup::did_you_mean_help(
+                        &first,
+                        crate::lookup::did_you_mean_entry(ctx, &global_lookup, &first_str),
+                    )
+                });
+                ctx.diag.push_error_with_help(
+                    format!("Unknown unqualified identifier '{}'", first.text()),
                     &node,
+                    help,
                 );
             }
             return None;
@@ -2897,10 +2976,14 @@ fn continue_lookup_within_element(
     let second = if let Some(second) = it.next() {
         second
     } else if matches!(ctx.property_type, Type::ElementReference) {
+        if elem.borrow().slot_collection {
+            ctx.diag.push_error("A child collection is not an element".into(), &node);
+            return None;
+        }
         return Some(Expression::ElementReference(Rc::downgrade(elem)).into());
     } else {
         // Try to recover in case we wanted to access a property
-        let mut rest = String::new();
+        let mut help = None;
         if let Some(LookupResult::Expression {
             expression: Expression::PropertyReference(nr),
             ..
@@ -2920,18 +3003,32 @@ fn continue_lookup_within_element(
                 }
             };
             if !id.is_empty() {
-                rest =
-                    format!(". Use '{id}.{}' to access the property with the same name", nr.name());
+                let replacement = format!("{id}.{}", nr.name());
+                help = Some(Help::new(
+                    format!("Use '{replacement}' to access the property with the same name"),
+                    [Suggestion::replace(&node, replacement)],
+                ));
             }
         } else if let Some(qualified) =
             crate::lookup::TypeSpecificLookup::qualified_name(ctx, &elem.borrow().id)
         {
-            rest = format!(". Did you mean '{qualified}'?");
+            help = crate::lookup::did_you_mean_help(&node, [qualified]);
         }
-        ctx.diag.push_error(format!("Cannot take reference of an element{rest}"), &node);
+        ctx.diag.push_error_with_help("Cannot take reference of an element".into(), &node, help);
         return None;
     };
     let prop_name = crate::parser::normalize_identifier(second.text());
+    if elem.borrow().slot_collection {
+        if let Some(length) = elem.lookup(ctx, &prop_name) {
+            return maybe_lookup_object(length, it, ctx);
+        }
+        ctx.diag.push_error(
+            "A slot collection only exposes its 'length'; access each child inside its expansion"
+                .into(),
+            &second,
+        );
+        return None;
+    }
 
     let is_local_element = ctx.is_local_element(elem);
     let mode = if is_local_element {
@@ -3029,8 +3126,8 @@ fn continue_lookup_within_element(
             LookupResult::from(callable).into()
         }
     } else {
-        let suggestion = crate::lookup::did_you_mean_entry(ctx, elem, &prop_name);
-        let mut err = |extra: &str| {
+        let candidate = crate::lookup::did_you_mean_entry(ctx, elem, &prop_name);
+        let mut err = |help: Option<Help>| {
             let what = match &elem.borrow().base_type {
                 ElementType::Global | ElementType::Interface(_) => {
                     let enclosing_type = elem.borrow().enclosing_component.upgrade().unwrap();
@@ -3044,9 +3141,10 @@ fn continue_lookup_within_element(
                     return;
                 }
             };
-            ctx.diag.push_error(
-                format!("{} does not have a property '{}'{}", what, second.text(), extra),
+            ctx.diag.push_error_with_help(
+                format!("{} does not have a property '{}'", what, second.text()),
                 &second,
+                help,
             );
         };
         if let Some(minus_pos) = second.text().find('-') {
@@ -3060,13 +3158,21 @@ fn continue_lookup_within_element(
                 .property_type
                 != Type::Invalid
             {
-                err(". Use space before the '-' if you meant a subtraction");
+                err(Some(subtraction_help(&second)));
                 return None;
             }
         }
-        err(&suggestion);
+        err(crate::lookup::did_you_mean_help(&second, candidate));
         None
     }
+}
+
+/// Splitting `token`, such as `a-b`, at its first '-' into a subtraction.
+fn subtraction_help(token: &crate::parser::SyntaxToken) -> Help {
+    Help::new(
+        "Use space before the '-' if you meant a subtraction",
+        [Suggestion::replace(token, token.text().replacen('-', " - ", 1))],
+    )
 }
 
 fn maybe_lookup_object(
@@ -3085,11 +3191,18 @@ fn maybe_lookup_object(
                 if let Some(minus_pos) = next.text().find('-')
                     && base.lookup(ctx, &SmolStr::new(&next.text()[0..minus_pos])).is_some()
                 {
-                    ctx.diag.push_error(format!("Cannot access the field '{}'. Use space before the '-' if you meant a subtraction", next.text()), &next);
+                    ctx.diag.push_error_with_help(
+                        format!("Cannot access the field '{}'", next.text()),
+                        &next,
+                        subtraction_help(&next),
+                    );
                     return None;
                 }
 
-                let suggestion = crate::lookup::did_you_mean_entry(ctx, &base, &next_str);
+                let help = crate::lookup::did_you_mean_help(
+                    &next,
+                    crate::lookup::did_you_mean_entry(ctx, &base, &next_str),
+                );
                 match base {
                     LookupResult::Callable(LookupResultCallable::Callable(Callable::Callback(
                         ..,
@@ -3097,28 +3210,26 @@ fn maybe_lookup_object(
                     LookupResult::Callable(..) => {
                         ctx.diag.push_error("Cannot access fields of a function".into(), &next)
                     }
-                    LookupResult::Enumeration(enumeration) => ctx.diag.push_error(
+                    LookupResult::Enumeration(enumeration) => ctx.diag.push_error_with_help(
                         format!(
-                            "'{}' is not a member of the enum {}{suggestion}",
+                            "'{}' is not a member of the enum {}",
                             next.text(),
                             enumeration.name
                         ),
                         &next,
+                        help,
                     ),
 
                     LookupResult::Namespace(ns) => {
-                        ctx.diag.push_error(
-                            format!(
-                                "'{}' is not a member of the namespace {}{suggestion}",
-                                next.text(),
-                                ns
-                            ),
+                        ctx.diag.push_error_with_help(
+                            format!("'{}' is not a member of the namespace {}", next.text(), ns),
                             &next,
+                            help,
                         );
                     }
                     LookupResult::Expression { expression, .. } => {
                         let ty_descr = match expression.ty() {
-                            Type::Struct { .. } => suggestion,
+                            Type::Struct { .. } => String::new(),
                             Type::Float32
                                 if ctx.property_type == Type::Model
                                     && matches!(
@@ -3133,11 +3244,12 @@ fn maybe_lookup_object(
                                 )
                             }
 
-                            ty => format!(" of {ty}{suggestion}"),
+                            ty => format!(" of {ty}"),
                         };
-                        ctx.diag.push_error(
+                        ctx.diag.push_error_with_help(
                             format!("Cannot access the field '{}'{}", next.text(), ty_descr),
                             &next,
+                            help,
                         );
                     }
                 }
@@ -3326,7 +3438,11 @@ fn resolve_two_way_bindings_for_element(
     if !to_infer.is_empty() {
         let mut elem_mut = elem.borrow_mut();
         for (prop_name, inferred) in to_infer {
-            let decl = elem_mut.property_declarations.get_mut(&prop_name).unwrap();
+            // Passes didn't run on a base component from a dependency with errors
+            let Some(decl) = elem_mut.property_declarations.get_mut(&prop_name) else {
+                assert!(diag.has_errors());
+                continue;
+            };
             if inferred.is_property_type() {
                 decl.property_type = inferred;
             } else {

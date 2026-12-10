@@ -28,12 +28,12 @@ fi
 [ -n "$VERSION" ] && [ "$VERSION" != "null" ] || die "could not determine Visual Editor version from Cargo metadata"
 
 # Picks the publishing prefix under visual-editor.slint.dev, and with it the
-# feed the build points at. Nightly stamps every build so it supersedes the one
-# before; stable keeps the plain Cargo version.
+# feed the build points at. Nightly and beta stamp every build so it supersedes
+# the one before; stable keeps the plain Cargo version.
 CHANNEL="${SLINT_EDITOR_CHANNEL:-nightly}"
 case "$CHANNEL" in
-    nightly | stable) ;;
-    *) die "unknown channel: $CHANNEL, expected nightly or stable" ;;
+    nightly | beta | stable) ;;
+    *) die "unknown channel: $CHANNEL, expected nightly, beta or stable" ;;
 esac
 
 # CFBundleVersion, and the only thing Sparkle compares to decide an update is
@@ -49,11 +49,11 @@ BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y.%m%d.%H%M)}"
 
 # CFBundleShortVersionString, shown in Sparkle's dialog and in Get Info. This is
 # cosmetic, the comparison runs on BUILD_NUMBER alone.
-if [ "$CHANNEL" = stable ]; then
-    DISPLAY_VERSION="${DISPLAY_VERSION:-$VERSION}"
-else
-    DISPLAY_VERSION="${DISPLAY_VERSION:-$VERSION+$BUILD_NUMBER}"
-fi
+case "$CHANNEL" in
+    stable) DISPLAY_VERSION="${DISPLAY_VERSION:-$VERSION}" ;;
+    beta) DISPLAY_VERSION="${DISPLAY_VERSION:-$VERSION-beta+$BUILD_NUMBER}" ;;
+    *) DISPLAY_VERSION="${DISPLAY_VERSION:-$VERSION+$BUILD_NUMBER}" ;;
+esac
 
 # scripts/download-sparkle.sh puts the framework in the repository root, which is
 # also where .cargo/config.toml points the build at.
@@ -67,14 +67,14 @@ STAGE_DIR="$BUILD_DIR/dmg-stage"
 MOUNT_DIR="$BUILD_DIR/dmg-mount"
 APP_PATH="$ARCHIVE_PATH/Products/Applications/$APP_NAME.app"
 STAGED_APP_PATH="$STAGE_DIR/$APP_NAME.app"
-# Every nightly DMG gets its own name. Old ones stay in the bucket, so the name
-# has to be unique for the appcast to keep pointing at the right bytes, and a
-# unique name is also what lets it be cached forever.
-if [ "$CHANNEL" = stable ]; then
-    DMG_NAME="$DMG_BASENAME-$VERSION-macos-arm64.dmg"
-else
-    DMG_NAME="$DMG_BASENAME-$VERSION-$BUILD_NUMBER-macos-arm64.dmg"
-fi
+# Every nightly and beta DMG gets its own name. Old ones stay in the bucket, so
+# the name has to be unique for the appcast to keep pointing at the right bytes,
+# and a unique name is also what lets it be cached forever.
+case "$CHANNEL" in
+    stable) DMG_NAME="$DMG_BASENAME-$VERSION-macos-arm64.dmg" ;;
+    beta) DMG_NAME="$DMG_BASENAME-$VERSION-beta-$BUILD_NUMBER-macos-arm64.dmg" ;;
+    *) DMG_NAME="$DMG_BASENAME-$VERSION-$BUILD_NUMBER-macos-arm64.dmg" ;;
+esac
 DMG_PATH="${DMG_PATH:-$DIST_DIR/$DMG_NAME}"
 DMG_BACKGROUND_SOURCE="$PROJECT_DIR/packaging/macos/dmg-background.svg"
 NOTARY_LOG="$BUILD_DIR/notarization-log.json"

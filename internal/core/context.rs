@@ -110,6 +110,12 @@ impl PlatformContext {
         activated
     }
 
+    pub(crate) fn run_change_handlers_once(&self) -> bool {
+        let mut ran = false;
+        self.for_each_context(|ctx| ran |= ctx.0.change_handler_queue.run_once());
+        ran
+    }
+
     pub(crate) fn next_timer_timeout(&self) -> Option<crate::animations::Instant> {
         let mut next = None;
         self.for_each_context(|ctx| {
@@ -173,12 +179,19 @@ pub(crate) struct SlintContextInner {
     pub(crate) log_message_handler: RefCell<Option<crate::debug_log::LogMessageHandler>>,
     #[cfg(feature = "shared-parley")]
     pub(crate) font_context: core::cell::RefCell<crate::textlayout::sharedparley::FontContext>,
+    /// Read whenever the font context is accessed, and marked dirty when fonts or fallbacks
+    /// change, so that text shaped and measured with the previous fonts is redone.
+    #[cfg(feature = "shared-parley")]
+    #[pin]
+    fonts_dirty: Property<()>,
     #[cfg(feature = "shared-swash")]
     pub(crate) swash_scale_context: core::cell::RefCell<swash::scale::ScaleContext>,
 
     /// The timers registered on this context. Shared, so that `Timer` handles can hold a
     /// `Weak` to the list they registered in without knowing which context owns it.
     pub(crate) timers: crate::timers::TimerListRc,
+
+    pub(crate) change_handler_queue: crate::properties::ChangeHandlerQueue,
 }
 
 /// This context is meant to hold the state and the backend.
@@ -235,6 +248,8 @@ impl SlintContext {
             platform_context,
 
             translations_dirty: Property::new_named(0, "SlintContext::translations"),
+            #[cfg(feature = "shared-parley")]
+            fonts_dirty: Property::new_named((), "SlintContext::fonts"),
             translations_bundle: Default::default(),
             #[cfg(feature = "tr")]
             external_translator: Default::default(),
@@ -257,6 +272,7 @@ impl SlintContext {
             #[cfg(feature = "shared-swash")]
             swash_scale_context: core::cell::RefCell::new(swash::scale::ScaleContext::new()),
             timers,
+            change_handler_queue: Default::default(),
         }));
         // The list's deadlines are measured on this context's clock from now on. Done after
         // construction because it needs a handle to the context that owns it.
@@ -270,6 +286,12 @@ impl SlintContext {
     /// Setting a platform creates the context, and creating a component needs a platform.
     pub fn current() -> Option<Self> {
         GLOBAL_CONTEXT.try_with(|slot| slot.get().cloned()).ok().flatten()
+    }
+
+    /// The queue for the change trackers of this context's components.
+    /// [`Self::run_change_handlers`] runs it.
+    pub fn change_handler_queue(&self) -> &crate::properties::ChangeHandlerQueue {
+        &self.0.change_handler_queue
     }
 
     /// Return a reference to the platform abstraction
@@ -293,12 +315,24 @@ impl SlintContext {
         Ok(adapter)
     }
 
-    /// Return a reference to the font context
+    /// Return a reference to the font context.
+    ///
+    /// This registers a dependency on the registered fonts, so that the current binding or
+    /// cache entry is invalidated by [`Self::mark_fonts_dirty`].
     #[cfg(feature = "shared-parley")]
     pub fn font_context(
         &self,
     ) -> &core::cell::RefCell<crate::textlayout::sharedparley::FontContext> {
+        self.0.as_ref().project_ref().fonts_dirty.get();
         &self.0.font_context
+    }
+
+    /// Call after fonts or fallbacks were changed in the font collection, so that all text
+    /// is shaped, measured, and rendered again with the new fonts.
+    #[cfg(feature = "shared-parley")]
+    pub fn mark_fonts_dirty(&self) {
+        self.0.font_context.borrow_mut().forget_resolved_fonts();
+        self.0.as_ref().project_ref().fonts_dirty.mark_dirty();
     }
 
     /// Return a reference to the swash scale context
@@ -369,7 +403,18 @@ impl SlintContext {
         let now = crate::animations::Instant::now(self);
         crate::animations::update_animations(now);
         self.platform_context().activate_timers(now);
-        crate::properties::ChangeTracker::run_change_handlers();
+        self.run_change_handlers();
+    }
+
+    /// Runs the pending change handlers of every context on this context's platform,
+    /// looping until none is left (up to an internal limit).
+    pub fn run_change_handlers(&self) {
+        for _ in 0..10 {
+            if !self.platform_context().run_change_handlers_once() {
+                return;
+            }
+        }
+        crate::debug_log!("Slint: long changed callback chain detected");
     }
 
     /// How long the event loop driving this context's platform can go to sleep,

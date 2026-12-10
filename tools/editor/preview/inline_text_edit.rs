@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 use super::*;
+use i_slint_compiler::parser::{SyntaxKind, SyntaxToken};
 
 pub(super) struct Session {
     pub(super) target: ElementSelection,
     initial_text: SharedString,
     original_color: slint::Brush,
-    pending_edit: Option<(lsp_types::WorkspaceEdit, SharedString)>,
+    submitted: bool,
 }
 
 struct Target {
@@ -15,7 +16,6 @@ struct Target {
     text: SharedString,
     color: slint::Brush,
     scale: f32,
-    grow_width: bool,
 }
 
 pub(super) fn setup(editor: &ui::EditorUi) {
@@ -24,22 +24,20 @@ pub(super) fn setup(editor: &ui::EditorUi) {
     global.on_commit(commit);
 }
 
-fn source_text(node: &ElementRcNode) -> Option<SharedString> {
+fn source_text_literal(node: &ElementRcNode) -> Option<SyntaxToken> {
     node.with_element_node(|element| {
         if element.QualifiedName()?.text().to_string().trim() != "Text" {
             return None;
         }
-        let binding = element.children().find(|child| {
-            child.kind() == i_slint_compiler::parser::SyntaxKind::Binding
-                && child.child_text(i_slint_compiler::parser::SyntaxKind::Identifier).as_deref()
-                    == Some("text")
+        let binding = element.Binding().find(|binding| {
+            binding.child_text(SyntaxKind::Identifier).as_deref() == Some("text")
         })?;
-        let expression = binding
-            .child_node(i_slint_compiler::parser::SyntaxKind::BindingExpression)?
-            .child_node(i_slint_compiler::parser::SyntaxKind::Expression)?;
-        let literal = expression.child_text(i_slint_compiler::parser::SyntaxKind::StringLiteral)?;
-        i_slint_compiler::literals::unescape_string(&literal)
-            .map(|text| SharedString::from(text.as_str()))
+        let expression = binding.BindingExpression().Expression()?;
+        if let Some(translation) = expression.AtTr() {
+            translation.child_token(SyntaxKind::StringLiteral)
+        } else {
+            expression.child_token(SyntaxKind::StringLiteral)
+        }
     })
 }
 
@@ -50,11 +48,9 @@ fn masked_properties(selection: &ElementSelection) -> [ElementProperty; 2] {
 
 fn source_target(selection: &ElementSelection) -> Option<(ElementRcNode, SharedString)> {
     let node = selection.as_element_node()?;
-    let text = source_text(&node)?;
-    if text.contains('\n') || text.contains('\r') {
-        return None;
-    }
-    Some((node, text))
+    let literal = source_text_literal(&node)?;
+    let text = i_slint_compiler::literals::unescape_string(literal.text())?;
+    Some((node, text.as_str().into()))
 }
 
 pub(super) fn reseed_mask() {
@@ -63,22 +59,25 @@ pub(super) fn reseed_mask() {
         if source_target(&session.target).is_none() {
             return;
         }
-        let mut overrides = (*state.debug_hook_overrides).borrow_mut();
-        for override_id in masked_properties(&session.target) {
-            overrides.insert(
-                override_id,
-                Box::pin(i_slint_core::Property::new(Some(
-                    slint_interpreter::Value::Brush(slint::Brush::default()).into(),
-                ))),
-            );
+        for id in masked_properties(&session.target) {
+            state
+                .debug_hook_overrides
+                .set_override(&id, Some(slint_interpreter::Value::Brush(slint::Brush::default())));
         }
     });
+}
+
+fn set_override(id: &ElementProperty, value: Option<slint_interpreter::Value>) {
+    PREVIEW_STATE.with_borrow(|state| state.debug_hook_overrides.set_override(id, value));
+    if let Some(instance) = component_instance() {
+        instance.window().request_redraw();
+    }
 }
 
 fn target() -> Option<Target> {
     let selection = selected_element()?;
     let instance = component_instance()?;
-    let (source_node, text) = source_target(&selection)?;
+    let (_, text) = source_target(&selection)?;
     let item = instance.component_item(
         &selection.location,
         selection.instance_index,
@@ -114,19 +113,11 @@ fn target() -> Option<Target> {
     };
     let color_override = selection.location.property("color");
     let available = PREVIEW_STATE
-        .with_borrow(|state| (*state.debug_hook_overrides).borrow().contains_key(&color_override));
+        .with_borrow(|state| state.debug_hook_overrides.lookup(&color_override).is_some());
     if !available {
         return None;
     }
-    let api = PREVIEW_STATE.with_borrow(|state| state.api.upgrade())?;
-    let grow_width = !source_node.with_element_node(|element| {
-        element.children().any(|child| {
-            child.kind() == i_slint_compiler::parser::SyntaxKind::Binding
-                && child.child_text(i_slint_compiler::parser::SyntaxKind::Identifier).as_deref()
-                    == Some("width")
-        })
-    }) && api.get_selection().is_resizable;
-    Some(Target { selection, text, color, scale: scale_y, grow_width })
+    Some(Target { selection, text, color, scale: scale_y })
 }
 
 pub(super) fn notify_finished(accepted: bool) {
@@ -139,7 +130,7 @@ pub(super) fn notify_finished(accepted: bool) {
     }
 }
 
-fn finish(accepted: bool, accepted_text: Option<SharedString>) {
+fn finish(accepted: bool) {
     let session = PREVIEW_STATE.with_borrow_mut(|state| {
         if let Some(selection) = state.selected.as_mut() {
             selection.editing_text = false;
@@ -147,11 +138,6 @@ fn finish(accepted: bool, accepted_text: Option<SharedString>) {
         state.text_edit_session.take()
     });
     if let Some(session) = session {
-        if let Some(text) = accepted_text
-            && let Some((node, _)) = source_target(&session.target)
-        {
-            set_override(&node.property("text"), Some(slint_interpreter::Value::String(text)));
-        }
         for override_id in masked_properties(&session.target) {
             set_override(&override_id, None);
         }
@@ -188,10 +174,7 @@ pub(super) fn refresh() {
             (
                 state.editor_ui.as_ref().map(|editor| editor.clone_strong()),
                 state.text_edit_session.is_some(),
-                state
-                    .text_edit_session
-                    .as_ref()
-                    .is_some_and(|session| session.pending_edit.is_some()),
+                state.text_edit_session.as_ref().is_some_and(|session| session.submitted),
             )
         });
         if let Some(editor) = editor {
@@ -199,6 +182,13 @@ pub(super) fn refresh() {
             global.set_active(active);
             global.set_commit_pending(pending);
         }
+        return;
+    }
+    if PREVIEW_STATE.with_borrow(|state| {
+        state.pending_documents.is_empty()
+            && state.text_edit_session.as_ref().is_some_and(|session| session.submitted)
+    }) {
+        finish(true);
         return;
     }
     let target = target();
@@ -219,8 +209,7 @@ pub(super) fn refresh() {
         }
     }
     let (editor, pending, active, obsolete_override) = PREVIEW_STATE.with_borrow_mut(|state| {
-        let pending =
-            state.text_edit_session.as_ref().is_some_and(|session| session.pending_edit.is_some());
+        let pending = state.text_edit_session.as_ref().is_some_and(|session| session.submitted);
         let obsolete_override = if target.is_none() && !pending && !undo_redo::edit_pending(state) {
             if let Some(selection) = state.selected.as_mut() {
                 selection.editing_text = false;
@@ -253,7 +242,6 @@ pub(super) fn refresh() {
         let global = editor.global::<ui::InlineTextEdit>();
         global.set_can_edit(target.is_some());
         global.set_scale(target.as_ref().map(|target| target.scale).unwrap_or(1.0));
-        global.set_grow_width(target.as_ref().is_some_and(|target| target.grow_width));
         global.set_active(active);
         global.set_commit_pending(pending);
     }
@@ -273,7 +261,7 @@ fn start_session(target: &Target) {
             target: selection,
             initial_text: target.text.clone(),
             original_color: target.color.clone(),
-            pending_edit: None,
+            submitted: false,
         });
     });
 }
@@ -307,12 +295,12 @@ fn commit(text: SharedString) -> bool {
     });
     let Some((selection, initial_text)) = session else { return true };
     if PREVIEW_STATE.with_borrow(|state| {
-        state.text_edit_session.as_ref().is_some_and(|session| session.pending_edit.is_some())
+        state.text_edit_session.as_ref().is_some_and(|session| session.submitted)
     }) {
         return true;
     }
     if text == initial_text {
-        finish(true, None);
+        finish(true);
         return true;
     }
     if PREVIEW_STATE.with_borrow(|state| state.loading_state != PreviewFutureState::Pending) {
@@ -332,37 +320,32 @@ fn commit(text: SharedString) -> bool {
     if !current_source {
         return false;
     }
-    if document_cache
+    let Some(literal) = document_cache
         .element_at_offset(&url, selection.location.offset)
         .as_ref()
-        .and_then(source_text)
-        == Some(text.clone())
+        .and_then(source_text_literal)
+    else {
+        return false;
+    };
+    if i_slint_compiler::literals::unescape_string(literal.text()).as_deref() == Some(text.as_str())
     {
-        finish(true, None);
+        finish(true);
         return true;
     }
     let version = document_cache.document_version(&url);
-    let code = ui::convert_simple_string(text.clone()).to_string();
-    let Some(edit) = properties::update_element_properties(
-        &document_cache,
-        i_slint_editor_preview::editing::VersionedPosition::new(
-            VersionedUrl::new(url, version),
-            selection.location.offset,
-        ),
-        vec![i_slint_editor_preview::editing::PropertyChange::new("text", code)],
-    ) else {
-        return false;
-    };
-    PREVIEW_STATE.with_borrow_mut(|state| {
-        if let Some(session) = state.text_edit_session.as_mut() {
-            session.pending_edit = Some((edit.clone(), text));
-        }
-    });
+    let edit = i_slint_editor_preview::editing::create_workspace_edit(
+        url,
+        version,
+        vec![lsp_types::TextEdit::new(
+            util::token_to_lsp_range(&literal, document_cache.format),
+            ui::convert_simple_string(text).to_string(),
+        )],
+    );
     let submitted = send_workspace_edit("Edit text".into(), edit, true);
-    if !submitted {
+    if submitted {
         PREVIEW_STATE.with_borrow_mut(|state| {
             if let Some(session) = state.text_edit_session.as_mut() {
-                session.pending_edit = None;
+                session.submitted = true;
             }
         });
     }
@@ -370,30 +353,21 @@ fn commit(text: SharedString) -> bool {
     submitted
 }
 
-pub(super) fn workspace_edit_finished(edit: &lsp_types::WorkspaceEdit, applied: bool) -> bool {
-    let submitted_text = PREVIEW_STATE.with_borrow_mut(|state| {
-        let session = state.text_edit_session.as_mut()?;
-        if session.pending_edit.as_ref().map(|(pending_edit, _)| pending_edit) != Some(edit) {
-            return None;
-        }
-        let (_, text) = session.pending_edit.take()?;
-        if !applied {
-            state.workspace_edit_sent = false;
-        }
-        Some(text)
+pub(super) fn release_for_retry() {
+    let was_submitted = PREVIEW_STATE.with_borrow_mut(|state| {
+        state
+            .text_edit_session
+            .as_mut()
+            .is_some_and(|session| std::mem::take(&mut session.submitted))
     });
-    let Some(submitted_text) = submitted_text else { return false };
-    if applied {
-        finish(true, Some(submitted_text));
-    } else {
+    if was_submitted {
         refresh();
         notify_finished(false);
     }
-    true
 }
 
 pub(super) fn discard() {
-    finish(false, None);
+    finish(false);
 }
 
 #[cfg(test)]
@@ -452,7 +426,7 @@ export component Win inherits Window {
             });
             state.debug_hook_overrides.clone()
         });
-        install_debug_hook_callback(&instance, overrides);
+        overrides.install_debug_hook_callback(&instance);
         let runtime_property = |item: &i_slint_core::items::ItemRc, name: &str| {
             slint_interpreter::ComponentInstance::item_property(
                 item,
@@ -544,24 +518,29 @@ export component Win inherits Window {
             super::super::preview_instance_ready();
             assert_eq!(selected_element(), selection);
         }
+        let reloaded_source = code
+            .replace("Runtime", "Reloaded")
+            .replace("\"Source\"", "\"Draft\"")
+            .replace("font-italic: true;", "font-italic: true; color: #1268ab;");
         let reloaded = super::super::test::reinterpret_test_with_sources(
             "fluent",
-            HashMap::from([(
-                path.clone(),
-                code.replace("Runtime", "Reloaded")
-                    .replace("\"Source\"", "\"Draft\"")
-                    .replace("font-italic: true;", "font-italic: true; color: #1268ab;"),
-            )]),
+            HashMap::from([(path.clone(), reloaded_source.clone())]),
         );
+        PREVIEW_STATE.with_borrow_mut(|state| {
+            state.source_code.insert(
+                path.to_url().unwrap(),
+                SourceCodeCacheEntry { version: Some(24), code: reloaded_source.clone() },
+            );
+        });
         let overrides = PREVIEW_STATE.with_borrow(|state| state.debug_hook_overrides.clone());
-        (*overrides).borrow_mut().clear();
-        install_debug_hook_callback(&reloaded, overrides.clone());
+        overrides.clear();
+        overrides.install_debug_hook_callback(&reloaded);
         reseed_mask();
         let [color_override, _] = PREVIEW_STATE.with_borrow(|state| {
             masked_properties(&state.text_edit_session.as_ref().unwrap().target)
         });
         assert_eq!(
-            (*overrides).borrow().get(&color_override).unwrap().as_ref().get(),
+            overrides.lookup(&color_override).unwrap().as_ref().get(),
             Some(slint_interpreter::Value::Brush(slint::Brush::default()).into())
         );
         PREVIEW_STATE.with_borrow(|state| state.handle.replace(Some(reloaded.clone_strong())));
@@ -603,32 +582,16 @@ export component Win inherits Window {
         assert!(commit("Edited".into()));
         assert!(editor.global::<ui::InlineTextEdit>().get_active());
         assert!(editor.global::<ui::InlineTextEdit>().get_commit_pending());
-        let edit = PREVIEW_STATE.with_borrow(|state| {
-            state.text_edit_session.as_ref().unwrap().pending_edit.clone().unwrap().0
-        });
-        assert!(workspace_edit_finished(&edit, false));
+        i_slint_backend_testing::mock_elapsed_time(WORKSPACE_EDIT_TIMEOUT_MS - 1);
+        assert!(file_edit_pending());
+        i_slint_backend_testing::mock_elapsed_time(1);
+        assert!(!file_edit_pending());
         assert!(editor.global::<ui::InlineTextEdit>().get_active());
         assert!(!editor.global::<ui::InlineTextEdit>().get_commit_pending());
-        assert_eq!(
-            runtime_property(&item, "text"),
-            Some(slint_interpreter::Value::String("Reloaded".into()))
-        );
-        assert_eq!(
-            runtime_property(&item, "color"),
-            Some(slint_interpreter::Value::Brush(slint::Brush::default()))
-        );
-        assert_eq!(
-            runtime_property(&item, "stroke"),
-            Some(slint_interpreter::Value::Brush(slint::Brush::default()))
-        );
-        assert!(item.is_visible());
-        assert!(commit("Edited".into()));
-        let edit = PREVIEW_STATE.with_borrow(|state| {
-            state.text_edit_session.as_ref().unwrap().pending_edit.clone().unwrap().0
-        });
+        assert_eq!(to_lsp.0.borrow().len(), 1);
         assert!(commit("Edited".into()));
         assert_eq!(to_lsp.0.borrow().len(), 2);
-        assert!(workspace_edit_finished(&edit, true));
+        set_contents(&VersionedUrl::new(path.to_url().unwrap(), None), reloaded_source.clone());
         assert_eq!(runtime_property(&item, "stroke"), Some(original_stroke.clone()));
         assert_eq!(
             runtime_property(&item, "color"),
@@ -640,7 +603,7 @@ export component Win inherits Window {
         );
         assert!(!editor.global::<ui::InlineTextEdit>().get_active());
         assert!(item.is_visible());
-        PREVIEW_STATE.with_borrow_mut(|state| state.workspace_edit_sent = false);
+
         let cache = document_cache().unwrap();
         let source_file = &cache
             .get_document(&path.to_url().unwrap())
@@ -666,25 +629,11 @@ export component Win inherits Window {
             )
             .unwrap();
         assert_eq!(begin().text, "Plain");
-        for applied in [false, true] {
-            assert!(commit("Accepted plain".into()));
-            assert_eq!(
-                runtime_property(&plain_item, "text"),
-                Some(slint_interpreter::Value::String("Plain".into()))
-            );
-            let edit = PREVIEW_STATE.with_borrow(|state| {
-                state.text_edit_session.as_ref().unwrap().pending_edit.clone().unwrap().0
-            });
-            assert!(workspace_edit_finished(&edit, applied));
-            let expected = if applied { "Accepted plain" } else { "Plain" };
-            assert_eq!(
-                runtime_property(&plain_item, "text"),
-                Some(slint_interpreter::Value::String(expected.into()))
-            );
-        }
+        assert!(commit("Accepted plain".into()));
+        set_contents(&VersionedUrl::new(path.to_url().unwrap(), None), reloaded_source.clone());
+        assert!(!editor.global::<ui::InlineTextEdit>().get_active());
         assert!(plain_item.is_visible());
         PREVIEW_STATE.with_borrow_mut(|state| {
-            state.workspace_edit_sent = false;
             state.selected = Some(ElementSelection {
                 location: ElementLocation { path: path.clone(), offset: offset.into() },
                 instance_index: 0,
@@ -719,6 +668,5 @@ export component Win inherits Window {
         assert!(!global.get_commit_pending());
         assert!(!global.get_can_edit());
         assert_eq!(global.get_scale(), 1.0);
-        assert!(!global.get_grow_width());
     }
 }

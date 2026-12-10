@@ -693,6 +693,15 @@ impl ComponentCompiler {
         self.config.style.as_ref()
     }
 
+    /// Selects the edition whose language behavior to use, as its major and minor version,
+    /// such as `(1, 19)`.
+    ///
+    /// This wins over the edition of the project file.
+    /// If the edition is older than 1.18 or newer than this version of Slint, compilation fails.
+    pub fn set_edition(&mut self, edition: (u32, u32)) {
+        self.overrides.project.edition = Some(edition.into());
+    }
+
     /// The domain used for translations
     pub fn set_translation_domain(&mut self, domain: String) {
         self.config.translation_domain = Some(domain);
@@ -1976,6 +1985,18 @@ impl ComponentInstance {
         location: &i_slint_compiler::object_tree::ElementLocation,
     ) -> Vec<crate::highlight::HighlightedRect> {
         crate::highlight::component_positions(self.inner.vrc(), location)
+    }
+
+    /// Returns the geometry of `item`, an item of this instance or of a component it contains,
+    /// or `None` if `item` is empty.
+    #[doc(hidden)]
+    #[cfg(all(feature = "internal", feature = "internal-highlight"))]
+    pub fn item_position(
+        &self,
+        item: &i_slint_core::items::ItemRc,
+        _: i_slint_core::InternalToken,
+    ) -> Option<crate::highlight::HighlightedRect> {
+        crate::highlight::item_geometry(item, &vtable::VRc::into_dyn(self.inner.vrc().clone()))
     }
 
     #[doc(hidden)]

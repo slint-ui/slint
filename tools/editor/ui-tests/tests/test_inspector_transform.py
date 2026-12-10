@@ -11,7 +11,7 @@ import slint_testing
 from canvas_interactions import center
 from editor_sync import wait_for_source
 from inspector_interactions import edit_field as edit_inspector_field
-from inspector_interactions import slider_position
+from inspector_interactions import inspector_field, slider_position
 from inspector_interactions import wait_for_field as wait_for_inspector_field
 from slint_testing import keys
 from source_snapshot import SourceSnapshot
@@ -214,7 +214,7 @@ def test_corner_field_scrubs_with_transient_preview(
         select_element(window, "Rectangle")
         if index >= 0:
             action(window, "Separate corners")
-        field = element(window, label, role=slint_testing.AccessibleRole.TextInput)
+        field = inspector_field(window, label, slint_testing.AccessibleRole.TextInput)
         rect = field.absolute_rect
         start = slint_testing.LogicalPosition(
             x=rect.x + rect.width * position, y=rect.y + rect.height / 2
@@ -401,8 +401,8 @@ def test_invalid_transform_input_preserves_source(
         snapshot.assert_unchanged()
 
 
-def point(knob, angle):
-    position = knob.absolute_position
+def point(dial, angle):
+    position = dial.absolute_position
     return slint_testing.LogicalPosition(
         x=position.x + 16 + 12 * math.sin(math.radians(angle)),
         y=position.y + 16 - 12 * math.cos(math.radians(angle)),
@@ -419,7 +419,7 @@ def point(knob, angle):
         ("pointer", 350),
     ],
 )
-def test_knob_crosses_zero_with_transient_preview(
+def test_dial_crosses_zero_with_transient_preview(
     editor_binary, editor_environment, fixture_project, cancel, initial
 ):
     baseline = prepare(fixture_project, rotation=f"{initial}deg")
@@ -429,9 +429,9 @@ def test_knob_crosses_zero_with_transient_preview(
     ) as app:
         window = first_window(app)
         select_element(window, "Rectangle")
-        knob = element(window, "Rotation knob")
-        assert knob.size.width == 32 and knob.size.height == 32
-        start, end = point(knob, 350), point(knob, 10)
+        dial = element(window, "Rotation dial")
+        assert dial.size.width == 32 and dial.size.height == 32
+        start, end = point(dial, 350), point(dial, 10)
         window.dispatch_event(
             slint_testing.PointerPressEvent(
                 start, slint_testing.PointerEventButton.Left
@@ -493,7 +493,7 @@ def test_rotation_under_rotated_parent_is_parent_relative(
 
 
 @pytest.mark.parametrize("shift,expected", [(False, "33"), (True, "47")])
-def test_knob_keyboard_step(
+def test_dial_keyboard_step(
     editor_binary, editor_environment, fixture_project, shift, expected
 ):
     baseline = prepare(fixture_project)
@@ -503,8 +503,8 @@ def test_knob_keyboard_step(
     ) as app:
         window = first_window(app)
         select_element(window, "Rectangle")
-        knob = element(window, "Rotation knob")
-        start = point(knob, 32)
+        dial = element(window, "Rotation dial")
+        start = point(dial, 32)
         window.dispatch_event(
             slint_testing.PointerPressEvent(
                 start, slint_testing.PointerEventButton.Left
@@ -526,7 +526,7 @@ def test_knob_keyboard_step(
         )
 
 
-def test_selection_change_cancels_knob_drag(
+def test_selection_change_cancels_dial_drag(
     editor_binary, editor_environment, fixture_project
 ):
     prepare(fixture_project)
@@ -536,8 +536,8 @@ def test_selection_change_cancels_knob_drag(
     ) as app:
         window = first_window(app)
         select_element(window, "Rectangle")
-        knob = element(window, "Rotation knob")
-        start, end = point(knob, 32), point(knob, 62)
+        dial = element(window, "Rotation dial")
+        start, end = point(dial, 32), point(dial, 62)
         window.dispatch_event(
             slint_testing.PointerPressEvent(
                 start, slint_testing.PointerEventButton.Left
@@ -701,7 +701,7 @@ def test_corner_slider_preserves_fractional_value_and_clamps_endpoint(
         wait_for_field(window, "All corner radii", "48.5")
 
 
-def test_knob_shift_drag_snaps_and_retains_keyboard_focus(
+def test_dial_shift_drag_snaps_and_retains_keyboard_focus(
     editor_binary, editor_environment, fixture_project
 ):
     baseline = prepare(fixture_project)
@@ -711,8 +711,8 @@ def test_knob_shift_drag_snaps_and_retains_keyboard_focus(
     ) as app:
         window = first_window(app)
         select_element(window, "Rectangle")
-        knob = element(window, "Rotation knob")
-        start, end = point(knob, 90), point(knob, 108)
+        dial = element(window, "Rotation dial")
+        start, end = point(dial, 90), point(dial, 108)
         window.dispatch_event(
             slint_testing.PointerPressEvent(
                 start, slint_testing.PointerEventButton.Left
@@ -746,7 +746,7 @@ def test_knob_shift_drag_snaps_and_retains_keyboard_focus(
         snapshot.wait_for_applied(baseline, relative_path=SOURCE)
 
 
-def test_source_reload_cancels_knob_gesture(
+def test_source_reload_cancels_dial_gesture(
     editor_binary, editor_environment, fixture_project
 ):
     baseline = prepare(fixture_project)
@@ -757,8 +757,8 @@ def test_source_reload_cancels_knob_gesture(
         window = first_window(app)
         wait_for_source(fixture_project / SOURCE, baseline)
         select_element(window, "Rectangle")
-        knob = element(window, "Rotation knob")
-        start, end = point(knob, 32), point(knob, 62)
+        dial = element(window, "Rotation dial")
+        start, end = point(dial, 32), point(dial, 62)
         window.dispatch_event(
             slint_testing.PointerPressEvent(
                 start, slint_testing.PointerEventButton.Left
@@ -826,8 +826,8 @@ def test_undo_while_dragging_cancels_release(
                 baseline.replace(b"32deg", b"42deg"), relative_path=SOURCE
             )
             wait_for_field(window, "Rotation", "42")
-        knob = element(window, "Rotation knob")
-        start, end = point(knob, 32), point(knob, 62)
+        dial = element(window, "Rotation dial")
+        start, end = point(dial, 32), point(dial, 62)
         window.dispatch_event(
             slint_testing.PointerPressEvent(
                 start, slint_testing.PointerEventButton.Left
@@ -899,8 +899,8 @@ def test_rotation_release_keeps_preview_until_reload(
     ) as app:
         window = first_window(app)
         select_element(window, "Rectangle")
-        knob = element(window, "Rotation knob")
-        start, end = point(knob, 90), point(knob, 108)
+        dial = element(window, "Rotation dial")
+        start, end = point(dial, 90), point(dial, 108)
         window.dispatch_event(
             slint_testing.PointerPressEvent(
                 start, slint_testing.PointerEventButton.Left

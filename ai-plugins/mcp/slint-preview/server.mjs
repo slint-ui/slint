@@ -10,7 +10,9 @@ import { readFileSync } from "node:fs";
 import { extname, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createInterface } from "node:readline";
+import { systemColorScheme } from "./system-color-scheme.mjs";
 
+const headless = process.argv.slice(2).includes("--headless");
 const VIEW_URI = "ui://slint/preview.html";
 const VIEW_MIME_TYPE = "text/html;profile=mcp-app";
 const VIEW_START_TIMEOUT_MS = Number(
@@ -63,26 +65,42 @@ const icons = [
     },
 ];
 
-const tools = [
+const widgetStyles = [
+    ...["fluent", "material", "cupertino", "cosmic"].flatMap((style) => [
+        style,
+        `${style}-light`,
+        `${style}-dark`,
+    ]),
+    "native",
+];
+
+const colorSchemes = ["light", "dark"];
+
+const headlessTools = [
     {
         name: "check_slint",
         title: "Check Slint",
         icons,
         description:
-            "Compile Slint source and render its initial frame with the MCP Wasm software interpreter. " +
-            "Inspect all diagnostics and the returned PNG before publishing. " +
+            "Compile Slint source and render its initial frame with the MCP Wasm interpreter. " +
+            "Inspect all diagnostics and the returned PNG" +
+            (headless ? ". " : " before publishing. ") +
             "Pass path for a saved file with imports, images, and optional projectRoot, or source for a snippet. " +
-            "Set prepare_preview to retain a successful check for 15 minutes; publish_preview accepts its previewId. " +
+            (headless
+                ? ""
+                : "Set prepare_preview to retain a successful check for 15 minutes; publish_preview accepts its previewId. ") +
             "The MCP checker supports PNG, JPEG, SVG, and SVGZ images.",
         inputSchema: {
             type: "object",
             properties: {
-                prepare_preview: {
-                    type: "boolean",
-                    default: false,
-                    description:
-                        "Retain successful checked inputs for publish_preview.",
-                },
+                ...(!headless && {
+                    prepare_preview: {
+                        type: "boolean",
+                        default: false,
+                        description:
+                            "Retain successful checked inputs for publish_preview.",
+                    },
+                }),
                 path: {
                     type: "string",
                     description:
@@ -100,8 +118,15 @@ const tools = [
                 },
                 style: {
                     type: "string",
-                    enum: ["fluent", "material", "cupertino", "cosmic"],
+                    enum: widgetStyles,
                     description: "Widget style for std-widgets.slint.",
+                },
+                colorScheme: {
+                    type: "string",
+                    enum: colorSchemes,
+                    description:
+                        `Sets Palette.color-scheme for the check${headless ? "" : " and the preview"}, such as dark when asked for the dark mode version. ` +
+                        "Only what reads Palette.color-scheme changes.",
                 },
             },
             oneOf: [{ required: ["path"] }, { required: ["source"] }],
@@ -113,6 +138,9 @@ const tools = [
             openWorldHint: false,
         },
     },
+];
+
+const mcpAppTools = [
     {
         name: "publish_preview",
         title: "Publish Slint Preview",
@@ -200,6 +228,8 @@ const tools = [
         _meta: { ui: { visibility: ["app"] } },
     },
 ];
+
+const tools = headless ? headlessTools : [...headlessTools, ...mcpAppTools];
 
 const preparations = new Map();
 const PREPARATION_TTL_MS = 15 * 60 * 1000;
@@ -331,14 +361,23 @@ const toolCalls = {
         ) {
             throw rpcError(-32602, "'prepare_preview' must be a boolean");
         }
-        if (
-            args.style !== undefined &&
-            !["fluent", "material", "cupertino", "cosmic"].includes(args.style)
-        ) {
+        if (headless && args.prepare_preview !== undefined) {
+            throw rpcError(-32602, "'prepare_preview' is unavailable in headless mode");
+        }
+        if (args.style === "qt") {
             throw rpcError(
                 -32602,
-                "'style' must be fluent, material, cupertino, or cosmic",
+                "The Qt style requires a Qt backend, which the Wasm checker does not have",
             );
+        }
+        if (args.style !== undefined && !widgetStyles.includes(args.style)) {
+            throw rpcError(
+                -32602,
+                `'style' must be one of: ${widgetStyles.join(", ")}`,
+            );
+        }
+        if (args.colorScheme !== undefined && !colorSchemes.includes(args.colorScheme)) {
+            throw rpcError(-32602, `'colorScheme' must be one of: ${colorSchemes.join(", ")}`);
         }
         let checked;
         try {
@@ -424,17 +463,22 @@ const toolCalls = {
         removePreparation(args.previewId);
         if (!previews.has(args.previewId)) registerPreview(args.previewId);
         latestPreviewId = args.previewId;
+        const structuredContent = {
+            previewId: args.previewId,
+            preview: preparation.input,
+        };
+        // The view needs these inputs again whenever the host rebuilds the card.
+        // Claude restores a saved card with only `content` and `isError`,
+        // so `content` repeats the JSON, as the MCP spec recommends for structured results.
+        // Claude shows the model either the text or `structuredContent`, never both.
+        //
+        // For Codex, we used to use the _meta key, which isn't presented to the model.
+        // However, Claude does not present the _meta key to the preview again when reloading.
+        // So we have to use structuredContent anyhow for Claude, which makes the _meta key
+        // redundant.
         return {
-            content: [
-                {
-                    type: "text",
-                    text: `Requested Slint preview ${args.previewId}. Use the screenshot returned by check_slint for the visual review.`,
-                },
-            ],
-            _meta: {
-                "slint/previewId": args.previewId,
-                "slint/preview": preparation.input,
-            },
+            content: [{ type: "text", text: JSON.stringify(structuredContent) }],
+            structuredContent,
         };
     },
     get_preview_screenshot: async (args) => {
@@ -593,11 +637,11 @@ const handlers = {
     ping: () => ({}),
     "tools/list": () => ({ tools }),
     "tools/call": (params) => {
-        const call = toolCalls[params?.name];
-        if (!call) {
-            throw rpcError(-32602, `Unknown tool: ${params?.name}`);
+        const name = params?.name;
+        if (!tools.some((tool) => tool.name === name)) {
+            throw rpcError(-32602, `Unknown tool: ${name}`);
         }
-        return call(params.arguments ?? {});
+        return toolCalls[name](params.arguments ?? {});
     },
     "resources/list": () => ({
         resources: [
@@ -648,6 +692,11 @@ function rpcError(code, message) {
 
 function send(message) {
     process.stdout.write(JSON.stringify(message) + "\n");
+}
+
+// D-Bus may need to start the desktop portal before the first check.
+if (process.platform === "linux") {
+    void systemColorScheme();
 }
 
 createInterface({ input: process.stdin }).on("line", (line) => {

@@ -56,11 +56,23 @@ pub struct ResolvedFont {
     pub natural_line_height_ratio: Option<f32>,
 }
 
+/// The position in `face`'s variation space that fontique synthesizes for `font`.
+fn variation_location(
+    face: &skrifa::FontRef,
+    font: &fontique::QueryFont,
+) -> skrifa::instance::Location {
+    face.axes().location(
+        font.synthesis
+            .variation_settings()
+            .map(|(tag, value)| (skrifa::Tag::new(&tag.to_bytes()), value)),
+    )
+}
+
 impl ResolvedFont {
     fn new(font: fontique::QueryFont) -> Self {
         let natural_line_height_ratio =
             skrifa::FontRef::from_index(font.blob.data(), font.index).ok().and_then(|face| {
-                let location = face.axes().location(font.synthesis.variation_settings());
+                let location = variation_location(&face, &font);
                 let metrics = face.metrics(skrifa::instance::Size::unscaled(), &location);
                 let units_per_em = metrics.units_per_em as f32;
                 (units_per_em > 0.0)
@@ -104,6 +116,11 @@ impl FontContext {
     /// Forgets the memoized fonts, so that fonts registered through a clone of the shared
     /// collection, which the collection doesn't report, are seen from the next frame on.
     pub fn begin_frame(&mut self) {
+        self.forget_resolved_fonts();
+    }
+
+    /// Forgets the memoized fonts, see [`Self::query_font`].
+    pub fn forget_resolved_fonts(&mut self) {
         self.resolved_fonts.clear();
     }
 
@@ -180,7 +197,6 @@ fn with_text_layout<R>(
     f: impl FnOnce(&Layout) -> R,
 ) -> Option<R> {
     let ctx = crate::window::WindowInner::from_pub(window).try_context()?;
-    let font_context = ctx.font_context();
 
     let text_wrap = layout_builder.text_wrap;
     let scale_factor = layout_builder.scale_factor;
@@ -191,8 +207,11 @@ fn with_text_layout<R>(
         layout_builder.line_height_factor,
         text.measures_width_only(),
         window,
-        &|| shape_paragraphs(text, item_rc, text_wrap, scale_factor, font_context),
+        // Get the font context inside the closure, so that the cache entry depends on the
+        // registered fonts (see `SlintContext::font_context`).
+        &|| shape_paragraphs(text, item_rc, text_wrap, scale_factor, ctx.font_context()),
     );
+    let font_context = ctx.font_context();
 
     let line_breaking = guard.take_line_breaking();
     let layout = layout(
@@ -692,7 +711,7 @@ pub fn char_size(
 
     let pixel_size = font_request.pixel_size.unwrap_or(DEFAULT_FONT_SIZE);
 
-    let location = face.axes().location(font.synthesis.variation_settings());
+    let location = variation_location(&face, font);
 
     let glyph_metrics = skrifa::metrics::GlyphMetrics::new(
         &face,
@@ -736,7 +755,7 @@ pub fn font_metrics(
     let font = &font.font;
 
     let face = skrifa::FontRef::from_index(font.blob.data(), font.index).unwrap();
-    let location = face.axes().location(font.synthesis.variation_settings());
+    let location = variation_location(&face, font);
     let metrics = face.metrics(skrifa::instance::Size::unscaled(), &location);
 
     let units_per_em = metrics.units_per_em as f32;
