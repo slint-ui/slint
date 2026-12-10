@@ -1736,17 +1736,13 @@ impl FontCache {
         pixel_size: f32,
         synthesis: &fontique::Synthesis,
     ) -> Option<QRawFont> {
-        let variation_settings = synthesis.variation_settings();
-        if variation_settings.is_empty() {
+        let mut variation_settings = synthesis.variation_settings().peekable();
+        if variation_settings.peek().is_none() {
             return self.default_instance(font, pixel_size);
         }
         let family = self.ensure_registered(font)?;
         let (tags, values): (Vec<u32>, Vec<f32>) = variation_settings
-            .iter()
-            .map(|&(tag, value)| {
-                let bytes = tag.to_be_bytes();
-                (u32::from_be_bytes(bytes), value)
-            })
+            .map(|(tag, value)| (u32::from_be_bytes(tag.to_bytes()), value))
             .unzip();
         let raw_font = raw_font_with_variations(&family, pixel_size, &tags, &values);
         if raw_font.is_valid() { Some(raw_font) } else { self.font(font) }

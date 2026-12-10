@@ -1,50 +1,33 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { ButtonBase } from "../../../../../headless/headless.slint";
 import { Style, Metrics, Typography, ImageTabsStyle } from "../../../style.slint";
 
-export component ImageEditorTab inherits Rectangle {
+export component ImageEditorTab inherits ButtonBase {
     in property <ImageTabsStyle> style: Style.image-tabs;
     in property <string> label;
     in property <bool> selected;
-    callback clicked;
-
     height: root.style.height;
     horizontal-stretch: 1;
-    border-radius: root.style.radius;
-    border-width: tab-focus.has-focus ? Metrics.focus-width : selected ? Metrics.border-width : 0px;
-    border-color: tab-focus.has-focus ? root.style.focus-border : root.style.normal.border;
-    background: selected ? root.style.selected.background : touch.has-hover || tab-focus.has-focus ? root.style.hover.background : transparent;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-checked: root.selected;
-    accessible-action-default => {
-        root.clicked();
+    text: root.label;
+    checked: root.selected;
+    accessible-checkable: true;
+    focus-on-click: true;
+
+    background << Rectangle {
+        border-radius: root.style.radius;
+        border-width: root.has-focus ? Metrics.focus-width : root.selected ? Metrics.border-width : 0px;
+        border-color: root.has-focus ? root.style.focus-border : root.style.normal.border;
+        background: root.selected ? root.style.selected.background : root.hovered || root.has-focus ? root.style.hover.background : transparent;
     }
 
-    tab-focus := FocusScope {
-        key-pressed(event) => {
-            if event.text == Key.Return || event.text == Key.Space {
-                root.clicked();
-                return accept;
-            }
-            return reject;
-        }
-    }
-
-    Text {
+    content << Text {
         text: root.label;
         color: root.selected ? root.style.selected.foreground : root.style.normal.foreground;
         font-size: Typography.control.size;
         font-weight: root.selected ? FontWeight.extra-bold : FontWeight.semi-bold;
         horizontal-alignment: center;
         vertical-alignment: center;
-    }
-
-    touch := TouchArea {
-        clicked => {
-            tab-focus.focus();
-            root.clicked();
-        }
     }
 }

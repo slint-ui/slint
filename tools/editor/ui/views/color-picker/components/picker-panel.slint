@@ -103,6 +103,7 @@ export component InspectorPickerPanel inherits FloatingSurface {
                 x: i * (Style.field.height + Metrics.space-small);
                 width: Style.field.height; height: Style.field.height;
                 selected: root.gradient == gradient;
+                accessible-checkable: true;
                 label: gradient ? @tr("Gradient") : @tr("Solid");
                 Image { width: 18px; height: 18px;
                     source: gradient ? Icons.fill-gradient : Icons.fill-solid;

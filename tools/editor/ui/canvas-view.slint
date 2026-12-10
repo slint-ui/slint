@@ -78,6 +78,9 @@ export global CanvasView {
     in-out property <bool> manipulating;
     in-out property <bool> panning;
     in-out property <bool> space-pressed;
+    private property <Point> pan-start;
+    private property <Point> pan-press;
+    out property <Point> pointer-travel;
     in-out property <SelectionRectangle> selection;
     // Position of the selected element while arrow keys move it, until `selection` catches up.
     in-out property <bool> nudging;
@@ -98,6 +101,38 @@ export global CanvasView {
     public pure function to-preview(point: Point) -> Point {
         return { x: point.x / self.zoom, y: point.y / self.zoom };
     }
+
+    public function pan-pointer-event(event: PointerEvent, position: Point, left-button: bool) -> bool {
+        if event.kind == PointerEventKind.down && self.navigation-enabled
+            && (event.button == PointerEventButton.middle || (left-button && event.button == PointerEventButton.left)) {
+            self.pan-start = self.pan;
+            self.pan-press = position;
+            self.panning = true;
+            return true;
+        }
+        if !self.panning { return false; }
+        if event.kind == PointerEventKind.move {
+            let pan = {
+                x: self.pan-start.x + position.x - self.pan-press.x,
+                y: self.pan-start.y + position.y - self.pan-press.y,
+            };
+            self.pointer-travel = {
+                x: self.pointer-travel.x + pan.x - self.pan.x,
+                y: self.pointer-travel.y + pan.y - self.pan.y,
+            };
+            self.pan = pan;
+        } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+            self.panning = false;
+        }
+        return true;
+    }
+
+    public function cancel-pan() {
+        if self.panning { self.pan = self.pan-start; }
+        self.panning = false;
+        self.space-pressed = false;
+    }
+
     public function scroll(event: PointerScrollEvent, position: Point) -> EventResult {
         if !self.navigation-enabled || self.panning { return accept; }
         if event.modifiers.shift {
