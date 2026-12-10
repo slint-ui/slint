@@ -1408,21 +1408,16 @@ fn drop_component_with_geometry(
 }
 
 fn dropped_image(data: &DataTransfer) -> Option<(std::path::PathBuf, slint::Image)> {
-    thread_local! {
-        static CACHE: RefCell<Option<(std::path::PathBuf, Option<std::time::SystemTime>, slint::Image)>> =
-            const { RefCell::new(None) };
-    }
     let path = data.file_paths().ok()?.find(|path| ui::file_tree::is_image_file(path))?;
-    let modified = std::fs::metadata(path).and_then(|metadata| metadata.modified()).ok();
-    CACHE.with_borrow_mut(|cache| {
-        if cache.as_ref().is_none_or(|(cached, cached_modified, _)| {
-            cached != path || *cached_modified != modified
-        }) {
-            let image = slint::Image::load_from_path(path).ok()?;
-            *cache = Some((path.to_path_buf(), modified, image));
-        }
-        cache.as_ref().map(|(path, _, image)| (path.clone(), image.clone()))
-    })
+    let shown = PREVIEW_STATE
+        .with_borrow(|preview_state| preview_state.api.upgrade())
+        .map(|api| api.get_drop_image().image)
+        .filter(|image| image.path() == Some(path));
+    let image = match shown {
+        Some(image) => image,
+        None => slint::Image::load_from_path(path).ok()?,
+    };
+    Some((path.to_path_buf(), image))
 }
 
 fn image_drop_geometry(image: &slint::Image, position: LogicalPoint) -> Option<LogicalRect> {
