@@ -375,11 +375,11 @@ fn move_cursor(redo: bool) {
 }
 
 pub(super) fn edit_pending(state: &super::PreviewState) -> bool {
-    !state.pending_documents.is_empty()
+    state.validating_edit || !state.pending_documents.is_empty()
 }
 
 pub(super) fn text_edit_ready(state: &super::PreviewState) -> bool {
-    state.pending_documents.is_empty() && state.loading_state == super::PreviewFutureState::Pending
+    !edit_pending(state) && state.loading_state == super::PreviewFutureState::Pending
 }
 
 #[cfg(test)]

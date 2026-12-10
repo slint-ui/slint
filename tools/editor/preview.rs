@@ -287,7 +287,7 @@ pub struct PreviewState {
     initial_live_data: preview_data::PreviewDataMap,
     current_live_data: preview_data::PreviewDataMap,
     inspector_edit: Option<inspector::Edit>,
-    binding_request: u64,
+    validating_edit: bool,
     text_edit_session: Option<inline_text_edit::Session>,
 
     source_code: SourceCodeCache,
@@ -533,6 +533,7 @@ fn reset_project_state(root: Option<Url>) {
         state.clear_preview();
         state.history = Default::default();
         state.pending_documents.clear();
+        state.validating_edit = false;
         state.workspace_edit_timeout.stop();
         state.text_edit_session = None;
         state.source_code.clear();
@@ -1110,20 +1111,14 @@ fn set_code_bindings(
     else {
         return false;
     };
-    let (request, properties) = PREVIEW_STATE.with_borrow_mut(|state| {
-        state.binding_request = state.binding_request.wrapping_add(1);
-        (
-            state.binding_request,
-            state.properties.upgrade().map(|api| api.get_inspector_generation()),
-        )
-    });
+    let properties = PREVIEW_STATE
+        .with_borrow(|state| state.properties.upgrade().map(|p| p.get_inspector_generation()));
     validate_edit(edit, move |valid, edit| {
         let sent = valid && send_workspace_edit("Edit properties".into(), edit, false);
         if sent {
             notify_property_changed();
         } else if PREVIEW_STATE.with_borrow(|state| {
-            state.binding_request == request
-                && state.inspector_edit.is_none()
+            state.inspector_edit.is_none()
                 && properties.is_some_and(|generation| {
                     state
                         .properties
@@ -2069,11 +2064,12 @@ fn validate_edit(
     edit: lsp_types::WorkspaceEdit,
     complete: impl FnOnce(bool, lsp_types::WorkspaceEdit) -> bool + 'static,
 ) -> bool {
-    validate_edit_while(edit, || true, complete)
+    validate_edit_while(edit, true, || true, complete)
 }
 
 fn validate_edit_while(
     edit: lsp_types::WorkspaceEdit,
+    commit: bool,
     needed: impl FnOnce() -> bool + Send + 'static,
     complete: impl FnOnce(bool, lsp_types::WorkspaceEdit) -> bool + 'static,
 ) -> bool {
@@ -2093,6 +2089,12 @@ fn validate_edit_while(
     let Ok(changes) = text_edit::apply_workspace_edit(&cache, &edit) else {
         return complete(false, edit);
     };
+    if commit {
+        PREVIEW_STATE.with_borrow_mut(|state| {
+            state.validating_edit = true;
+            undo_redo::update_controls(state);
+        });
+    }
     let result = worker.request(move |model| {
         if needed() {
             drop_location::edited_text_compiles(model, changes)
@@ -2103,7 +2105,10 @@ fn validate_edit_while(
     let cache = Rc::downgrade(&cache);
     slint::spawn_local(async move {
         let verdict = result.await;
-        let current = PREVIEW_STATE.with_borrow(|state| {
+        let current = PREVIEW_STATE.with_borrow_mut(|state| {
+            if commit && state.project_generation == project {
+                state.validating_edit = false;
+            }
             (state.project_generation == project
                 && state.input_revision == revision
                 && undo_redo::text_edit_ready(state))
@@ -2116,6 +2121,9 @@ fn validate_edit_while(
                 != CompilationResult::ChangeFails
         });
         complete(valid, edit);
+        if commit {
+            PREVIEW_STATE.with_borrow(undo_redo::update_controls);
+        }
     })
     .unwrap();
     true
@@ -4486,11 +4494,12 @@ export component Main inherits Rectangle {
         let document_cache = Rc::new(document_cache);
         let offset = SOURCE.find("Rectangle {").unwrap() as i32;
         for kind in ["single", "batch"] {
-            for case in ["valid", "stale", "pending", "invalid"] {
+            for case in ["valid", "stale", "pending", "validating", "invalid"] {
                 let messages = Rc::new(RefCell::new(Vec::new()));
                 reset_preview_state(messages.clone());
                 PREVIEW_STATE.with_borrow_mut(|state| {
                     state.document_cache.replace(Some(document_cache.clone()));
+                    state.validating_edit = case == "validating";
                     if case == "pending" {
                         state.pending_documents.insert(url.clone());
                     }

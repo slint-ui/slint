@@ -81,6 +81,17 @@ fn current_target() -> Option<(ElementRcNode, Url, SourceFileVersion, String)> {
 }
 
 pub(super) fn cancel() {
+    // A subsequent control may cancel its own preview while a previous commit is validating.
+    if PREVIEW_STATE.with_borrow(|state| {
+        state.validating_edit
+            && state.inspector_edit.as_ref().is_some_and(|edit| edit.validation.is_some())
+    }) {
+        return;
+    }
+    clear_staged();
+}
+
+fn clear_staged() {
     let (edit, overrides) = PREVIEW_STATE
         .with_borrow_mut(|state| (state.inspector_edit.take(), state.debug_hook_overrides.clone()));
     if let Some(edit) = edit {
@@ -421,7 +432,7 @@ pub(super) fn invalidate() {
 }
 
 pub(super) fn refresh() {
-    cancel();
+    clear_staged();
     let properties_api = PREVIEW_STATE.with_borrow(|state| state.properties.upgrade());
     if let Some(properties_api) = properties_api {
         properties_api

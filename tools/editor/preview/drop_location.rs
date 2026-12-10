@@ -790,6 +790,7 @@ pub(super) fn request_drop_hint(edit: lsp_types::WorkspaceEdit, mark: Option<Dro
     show_drop_hint(false, &None);
     preview::validate_edit_while(
         edit,
+        false,
         move || pending.strong_count() > 0,
         move |allowed, _| {
             let mark = preview::PREVIEW_STATE.with_borrow_mut(|state| {
