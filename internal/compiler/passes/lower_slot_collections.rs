@@ -178,7 +178,9 @@ pub(super) fn lower_slot_collections(
                 .find(|e| e.borrow().repeated.as_ref().is_some_and(|r| r.is_conditional_element))
             {
                 diag.push_error(
-                    "Conditional children are not supported in collection slots yet".into(),
+                    "Conditional children are not supported in collection slots yet. \
+                     Use a 'for' loop over a model with zero or one row"
+                        .into(),
                     &*child.borrow(),
                 );
                 continue;
