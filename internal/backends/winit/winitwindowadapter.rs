@@ -2771,6 +2771,7 @@ impl WindowAdapterInternal for WinitWindowAdapter {
             let mut window_attributes = WindowAttributes::default()
                 .with_title("child window")
                 .with_decorations(false)
+                .with_transparent(true)
                 .with_visible(true)
                 .with_active(window_kind != WindowKind::ToolTip)
                 .with_window_type(WindowType::Popup)
