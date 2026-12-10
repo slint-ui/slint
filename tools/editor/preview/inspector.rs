@@ -89,7 +89,12 @@ pub(super) fn cancel() {
 fn restore_hooks(edit: Edit) {
     let overrides = PREVIEW_STATE.with_borrow(|state| state.debug_hook_overrides.clone());
     for property_edit in edit.properties {
-        if let Some(property) = overrides.lookup(&property_edit.override_id) {
+        // Only inspector overrides carry an expression. A canvas gesture or reset
+        // may already have replaced this one while the worker validated the edit.
+        if let Some(property) = overrides.lookup(&property_edit.override_id)
+            && property.as_ref().get().and_then(|value| value.expression).as_deref()
+                == Some(property_edit.expression.as_str())
+        {
             property.as_ref().set(property_edit.previous_override);
         }
     }
