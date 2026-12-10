@@ -1841,7 +1841,13 @@ pub fn create_wrap_in_layout_workspace_edit(
 
 #[cfg(test)]
 mod tests {
+    use i_slint_compiler::parser::{TextRange, TextSize};
+    use i_slint_compiler::source_path::SourcePath;
+
+    use std::collections::HashMap;
+
     use i_slint_core::lengths::{LogicalPoint, LogicalRect, LogicalSize};
+    use i_slint_editor_preview::{editing::text_edit, test, util};
 
     #[test]
     fn dropped_image_is_centered_on_the_pointer_at_its_natural_size() {
@@ -1866,13 +1872,6 @@ mod tests {
             LogicalRect::new(LogicalPoint::new(0.0, 50.0), LogicalSize::new(400.0, 200.0)),
         );
     }
-
-    use i_slint_compiler::parser::{TextRange, TextSize};
-    use i_slint_compiler::source_path::SourcePath;
-
-    use std::collections::HashMap;
-
-    use i_slint_editor_preview::{editing::text_edit, test, util};
 
     pub const DEMO_CODE: &str = r#"import { Button } from "std-widgets.slint";
 

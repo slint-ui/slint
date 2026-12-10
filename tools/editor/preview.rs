@@ -1409,16 +1409,19 @@ fn drop_component_with_geometry(
 
 fn dropped_image(data: &DataTransfer) -> Option<(std::path::PathBuf, slint::Image)> {
     thread_local! {
-        static CACHE: RefCell<Option<(std::path::PathBuf, slint::Image)>> =
+        static CACHE: RefCell<Option<(std::path::PathBuf, Option<std::time::SystemTime>, slint::Image)>> =
             const { RefCell::new(None) };
     }
     let path = data.file_paths().ok()?.find(|path| ui::file_tree::is_image_file(path))?;
+    let modified = std::fs::metadata(path).and_then(|metadata| metadata.modified()).ok();
     CACHE.with_borrow_mut(|cache| {
-        if cache.as_ref().is_none_or(|(cached, _)| cached != path) {
+        if cache.as_ref().is_none_or(|(cached, cached_modified, _)| {
+            cached != path || *cached_modified != modified
+        }) {
             let image = slint::Image::load_from_path(path).ok()?;
-            *cache = Some((path.to_path_buf(), image));
+            *cache = Some((path.to_path_buf(), modified, image));
         }
-        cache.clone()
+        cache.as_ref().map(|(path, _, image)| (path.clone(), image.clone()))
     })
 }
 
@@ -1491,10 +1494,10 @@ fn project_image(image: &Path, project_root: &Path) -> Option<std::path::PathBuf
     (0..).find_map(|index| {
         let suffix = if index == 0 { String::new() } else { format!("-{index}") };
         let candidate = directory.join(format!("{stem}{suffix}{extension}"));
-        match std::fs::read(&candidate) {
-            Ok(existing) if existing == contents => Some(Some(candidate)),
-            Ok(_) => None,
+        match std::fs::metadata(&candidate) {
             Err(_) => Some(std::fs::write(&candidate, &contents).ok().map(|_| candidate)),
+            Ok(metadata) if metadata.len() != contents.len() as u64 => None,
+            Ok(_) => (std::fs::read(&candidate).ok()? == contents).then_some(Some(candidate)),
         }
     })?
 }
