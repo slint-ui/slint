@@ -13,6 +13,7 @@ const CORNERS: [&str; 4] = [
 
 pub(super) struct Edit {
     key: String,
+    validation: Option<Rc<()>>,
     properties: Vec<PropertyEdit>,
 }
 
@@ -255,7 +256,12 @@ pub(super) fn preview_property(name: SharedString, value: ui::PropertyEditValue)
     let property = overrides.get_or_create(&override_id);
     let previous_override = property.as_ref().get();
     PREVIEW_STATE.with_borrow_mut(|state| {
-        let edit = state.inspector_edit.get_or_insert_with(|| Edit { key, properties: Vec::new() });
+        let edit = state.inspector_edit.get_or_insert_with(|| Edit {
+            key,
+            validation: None,
+            properties: Vec::new(),
+        });
+        edit.validation = None;
         if let Some(property_edit) =
             edit.properties.iter_mut().find(|property_edit| property_edit.name == name.as_str())
         {
@@ -307,6 +313,10 @@ fn changed_properties(
 }
 
 pub(super) fn commit_properties() -> bool {
+    commit_with(|| {})
+}
+
+pub(super) fn commit_with(accepted: impl FnOnce() + 'static) -> bool {
     let staged = PREVIEW_STATE.with_borrow(|state| {
         state.inspector_edit.as_ref().map(|edit| (edit.key.clone(), edit.properties.clone()))
     });
@@ -322,19 +332,39 @@ pub(super) fn commit_properties() -> bool {
     let changes = changed_properties(&node, &changes);
     if changes.is_empty() {
         cancel();
+        accepted();
         return true;
     }
-    let accepted = property_edit(node, url, version, changes)
-        .is_some_and(|edit| send_workspace_edit("Editing properties".into(), edit, true));
-    if accepted && file_edit_pending() {
-        notify_property_changed();
-        PREVIEW_STATE.with_borrow_mut(|state| {
-            state.inspector_edit.take();
-        });
-    } else {
+    let Some(edit) = property_edit(node, url, version, changes) else {
         cancel();
-    }
-    accepted
+        return false;
+    };
+    let ticket = Rc::new(());
+    PREVIEW_STATE.with_borrow_mut(|state| {
+        state.inspector_edit.as_mut().unwrap().validation = Some(ticket.clone())
+    });
+    super::validate_edit(edit, move |valid, edit| {
+        if !PREVIEW_STATE.with_borrow(|state| {
+            state
+                .inspector_edit
+                .as_ref()
+                .and_then(|edit| edit.validation.as_ref())
+                .is_some_and(|active| Rc::ptr_eq(active, &ticket))
+        }) {
+            return false;
+        }
+        let sent = valid
+            && target(&key).is_some()
+            && send_workspace_edit("Editing properties".into(), edit, false);
+        if sent && file_edit_pending() {
+            PREVIEW_STATE.with_borrow_mut(|state| state.inspector_edit.take());
+            notify_property_changed();
+            accepted();
+        } else {
+            refresh();
+        }
+        sent
+    })
 }
 
 fn fill_value(

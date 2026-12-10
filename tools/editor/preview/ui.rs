@@ -257,6 +257,13 @@ pub fn initialize_editor(
     properties_api.on_inspector_preview(super::inspector::preview_property);
     properties_api.on_inspector_preview_code(super::inspector::preview_code_property);
     properties_api.on_inspector_commit(super::inspector::commit_properties);
+    properties_api.on_inspector_commit_fill(|fill| {
+        super::inspector::commit_with(move || {
+            if let Some(api) = super::PREVIEW_STATE.with_borrow(|s| s.properties.upgrade()) {
+                api.invoke_add_recent_fill(fill);
+            }
+        })
+    });
     properties_api.on_inspector_cancel(super::inspector::cancel);
     let editor_weak = editor_ui.as_weak();
     properties_api.on_dismiss_fill_picker(move |position, button| {
@@ -273,7 +280,6 @@ pub fn initialize_editor(
             }
         });
     });
-    properties_api.on_test_code_binding(super::test_code_binding);
     properties_api.on_set_code_binding(super::set_code_binding);
     properties_api.on_set_code_bindings(|url, version, offset, bindings| {
         super::set_code_bindings(url, version, offset, bindings.iter())
@@ -3081,7 +3087,6 @@ mod tests {
         let mut selection = api.get_selection();
         selection.highlight_index = 0;
         api.set_selection(selection);
-        properties_api.on_test_code_binding(|_, _, _, _, _| true);
         let commits = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let recorded = commits.clone();
         properties_api.on_set_code_binding(move |_, _, _, name, value| {

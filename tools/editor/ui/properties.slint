@@ -205,15 +205,19 @@ export global Properties {
     callback inspector-preview(name: string, value: PropertyEditValue) -> bool;
     callback inspector-preview-code(name: string, kind: PropertyEditKind, code: string) -> bool;
     callback inspector-commit() -> bool;
+    callback inspector-commit-fill(fill: FillData) -> bool;
+    inspector-commit-fill(fill) => {
+        if !Properties.inspector-commit() { return false; }
+        Properties.add-recent-fill(fill);
+        return true;
+    }
     callback inspector-cancel();
 
     // Source Bindings
-    pure callback test-code-binding(element-url: string, element-version: int, element-offset: int, property-name: string, property-value: string) -> bool;
     pure callback set-code-binding(element-url: string, element-version: int, element-offset: int, property-name: string, property-value: string) -> bool;
     pure callback set-code-bindings(element-url: string, element-version: int, element-offset: int, bindings: [CodeBinding]) -> bool;
     public function commit-code-binding(element: ElementInformation, name: string, value: string) -> bool {
         return value != "" && element.source-uri != ""
-            && Properties.test-code-binding(element.source-uri, element.source-version, element.offset, name, value)
             && Properties.set-code-binding(element.source-uri, element.source-version, element.offset, name, value);
     }
 
@@ -290,10 +294,8 @@ export global Properties {
                 || !Properties.inspector-preview(prefix + "spread", { kind: PropertyEditKind.number, number: 0, unit: "px" })
                 || !Properties.inspector-preview(prefix + "offset-x", { kind: PropertyEditKind.number, number: 0, unit: "px" })
                 || !Properties.inspector-preview(prefix + "offset-y", { kind: PropertyEditKind.number, number: 8, unit: "px" })
-                || !Properties.inspector-commit() {
+                || !Properties.inspector-commit-fill(fill) {
                 Properties.inspector-cancel();
-            } else {
-                Properties.add-recent-fill(fill);
             }
             return;
         }

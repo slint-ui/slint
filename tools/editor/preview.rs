@@ -286,6 +286,7 @@ pub struct PreviewState {
     initial_live_data: preview_data::PreviewDataMap,
     current_live_data: preview_data::PreviewDataMap,
     inspector_edit: Option<inspector::Edit>,
+    binding_request: u64,
     text_edit_session: Option<inline_text_edit::Session>,
 
     source_code: SourceCodeCache,
@@ -1064,29 +1065,6 @@ fn evaluate_bindings(
     )
 }
 
-fn test_code_binding(
-    element_url: slint::SharedString,
-    element_version: i32,
-    element_offset: i32,
-    property_name: slint::SharedString,
-    property_value: slint::SharedString,
-) -> bool {
-    let Some(edit) = evaluate_bindings(
-        element_url,
-        element_version,
-        element_offset,
-        [ui::CodeBinding { name: property_name, value: property_value }],
-    ) else {
-        return false;
-    };
-
-    let Some(document_cache) = document_cache() else {
-        return false;
-    };
-
-    drop_location::workspace_edit_compiles(&document_cache, &edit) != CompilationResult::ChangeFails
-}
-
 fn set_code_binding(
     element_url: slint::SharedString,
     element_version: i32,
@@ -1117,13 +1095,35 @@ fn set_code_bindings(
     element_offset: i32,
     bindings: impl IntoIterator<Item = ui::CodeBinding>,
 ) -> bool {
-    notify_property_changed();
-
     let Some(edit) = evaluate_bindings(element_url, element_version, element_offset, bindings)
     else {
         return false;
     };
-    send_workspace_edit("Edit properties".to_string(), edit, true)
+    let (request, properties) = PREVIEW_STATE.with_borrow_mut(|state| {
+        state.binding_request = state.binding_request.wrapping_add(1);
+        (
+            state.binding_request,
+            state.properties.upgrade().map(|api| api.get_inspector_generation()),
+        )
+    });
+    validate_edit(edit, move |valid, edit| {
+        let sent = valid && send_workspace_edit("Edit properties".into(), edit, false);
+        if sent {
+            notify_property_changed();
+        } else if PREVIEW_STATE.with_borrow(|state| {
+            state.binding_request == request
+                && state.inspector_edit.is_none()
+                && properties.is_some_and(|generation| {
+                    state
+                        .properties
+                        .upgrade()
+                        .is_some_and(|p| p.get_inspector_generation() == generation)
+                })
+        }) {
+            inspector::refresh();
+        }
+        sent
+    })
 }
 
 /// Turns whitespace into `-` and drops every character that would make the text an invalid Slint identifier.
@@ -2046,6 +2046,42 @@ fn workspace_edit_source_file(
     } else {
         Some(document_cache.get_document(url)?.node.as_ref()?.source_file.clone())
     }
+}
+
+/// The callback runs on the UI thread after validating the edit against this preview.
+fn validate_edit(
+    edit: lsp_types::WorkspaceEdit,
+    complete: impl FnOnce(bool, lsp_types::WorkspaceEdit) -> bool + 'static,
+) -> bool {
+    let Some(cache) = document_cache() else { return complete(false, edit) };
+    let (worker, revision, project) = PREVIEW_STATE.with_borrow(|state| {
+        (state.model_worker.clone(), state.input_revision, state.project_generation)
+    });
+    let Some(worker) = worker else {
+        return complete(
+            drop_location::workspace_edit_compiles(&cache, &edit) != CompilationResult::ChangeFails,
+            edit,
+        );
+    };
+    let Ok(changes) = text_edit::apply_workspace_edit(&cache, &edit) else {
+        return complete(false, edit);
+    };
+    let result = worker.request(move |model| drop_location::edited_text_compiles(model, changes));
+    let cache = Rc::downgrade(&cache);
+    slint::spawn_local(async move {
+        let valid = matches!(
+            result.await,
+            Ok(CompilationResult::ChangeCompiles | CompilationResult::NoChange)
+        ) && PREVIEW_STATE.with_borrow(|state| {
+            state.project_generation == project
+                && state.input_revision == revision
+                && document_cache_from(state).is_some_and(|c| cache.ptr_eq(&Rc::downgrade(&c)))
+                && undo_redo::text_edit_ready(state)
+        });
+        complete(valid, edit);
+    })
+    .unwrap();
+    true
 }
 
 fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit: bool) -> bool {
@@ -4394,17 +4430,6 @@ export component Main inherits Rectangle {
                 let version = if case == "stale" { 0 } else { 1 };
                 let name: SharedString =
                     if case == "invalid" { "unknown" } else { "background" }.into();
-                assert_eq!(
-                    test_code_binding(
-                        url.as_str().into(),
-                        version,
-                        offset,
-                        name.clone(),
-                        "#12345678".into(),
-                    ),
-                    case == "valid" || case == "pending",
-                );
-                assert!(messages.borrow().is_empty());
                 let accepted = match kind {
                     "single" => set_code_binding(
                         url.as_str().into(),
@@ -4434,7 +4459,7 @@ export component Main inherits Rectangle {
                                 if event.get("type") == Some(&serde_json::json!("property_changed"))
                         ))
                         .count(),
-                    1
+                    usize::from(case == "valid")
                 );
                 let edits: Vec<_> = messages
                     .iter()
