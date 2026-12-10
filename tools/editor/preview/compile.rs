@@ -37,6 +37,7 @@ impl PreviewBuild {
 
         let cc = builder.compiler_configuration(i_slint_core::InternalToken);
         i_slint_editor_preview::document_cache::configure_preview(cc, self.component.clone());
+        cc.parsed_sources = Some(self.parsed_sources.clone());
         cc.resource_url_mapper = resource_url_mapper();
         cc.embed_resources = EmbedResourcesKind::ListAllResources;
         cc.debug_hooks = true;
@@ -122,7 +123,7 @@ impl PreviewBuild {
         sources: Arc<SourceCodeCache>,
         reads: Rc<RefCell<HashSet<Url>>>,
     ) -> (slint_interpreter::Compiler, Rc<RefCell<SourceFileVersionMap>>) {
-        let (mut builder, versions) = self.compiler(Rc::new(move |path| {
+        self.compiler(Rc::new(move |path| {
             let result = path
                 .to_url()
                 .ok_or_else(|| std::io::Error::other("Expected a source URL"))
@@ -132,10 +133,7 @@ impl PreviewBuild {
                         .map(|entry| (entry.version, entry.code.to_string()))
                 });
             Box::pin(async move { Some(result) })
-        }));
-        builder.compiler_configuration(i_slint_core::InternalToken).parsed_sources =
-            Some(self.parsed_sources.clone());
-        (builder, versions)
+        }))
     }
 }
 
