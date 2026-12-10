@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { ElementVisuals } from "element-visuals.slint";
-import { ElementKind } from "api.slint";
+import { Api, ElementKind } from "api.slint";
 import { Metrics } from "style.slint";
 
 export global EditorWindow {
@@ -49,11 +49,13 @@ export global AppState {
     }
 
     public function finish-palette-drag() {
+        Api.clear-drop-hint();
         self.palette-drag-kind = ElementKind.none;
         self.palette-drag-cancelled = false;
     }
 
     public function cancel-palette-drag() {
+        Api.clear-drop-hint();
         if self.palette-drag-kind != ElementKind.none {
             self.palette-drag-cancelled = true;
             self.palette-drag-kind = ElementKind.none;
@@ -61,6 +63,7 @@ export global AppState {
     }
 
     public function cancel-outline-drag() {
+        Api.clear-drop-hint();
         if self.outline-drag-active {
             self.outline-drag-cancelled = true;
             self.outline-drag-active = false;
@@ -93,6 +96,7 @@ export global AppState {
     }
 
     public function finish-outline-drag() {
+        Api.clear-drop-hint();
         self.outline-drag-active = false;
     }
 }

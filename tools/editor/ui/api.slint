@@ -365,6 +365,8 @@ export global Api {
     pure callback highlight-positions(source-uri: string, offset: int) -> [SelectionRectangle];
     in-out property <Selection> selection;
     in property <bool> catalog-loading;
+    in property <bool> drop-hint-allowed: true;
+    callback clear-drop-hint();
     in-out property <DropMark> drop-mark;
     // The actual preview
     in-out property <component-factory> preview-area;

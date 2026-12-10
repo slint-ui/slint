@@ -206,6 +206,7 @@ pub fn initialize_editor(
     super::snapping::setup(editor_ui);
     let lsp = to_lsp.clone();
     api.on_can_drop(super::can_drop_component);
+    api.on_clear_drop_hint(super::drop_location::clear_drop_hint);
     api.on_new_component_data(super::new_component_data);
     api.on_move_element_instance_data(|uri: SharedString, offset: i32| -> DataTransfer {
         let Ok(offset) = offset.try_into() else {

@@ -104,7 +104,7 @@ export component EditorCanvas inherits TouchArea {
         y: root.preview-origin.y;
         width: root.preview-size.width;
         height: root.preview-size.height;
-        DropArea {
+        canvas-drop := DropArea {
             can-drop(event) => {
                 if !Diagnostics.preview-editable || AppState.palette-drag-cancelled {
                     return DragAction.none;
@@ -117,7 +117,6 @@ export component EditorCanvas inherits TouchArea {
                             y: self.absolute-position.y + event.position.y,
                         },
                     );
-                    return DragAction.copy;
                 }
                 let preview = CanvasView.to-preview(event.position);
                 return Api.can-drop(event.data, preview.x, preview.y, true)
@@ -145,7 +144,7 @@ export component EditorCanvas inherits TouchArea {
         }
 
         property <DropMark> drop-mark: Api.drop-mark;
-        if drop-mark.x1 >= 0.0 || drop-mark.y1 >= 0.0 || drop-mark.x2 >= 0.0 || drop-mark.y2 >= 0.0: Rectangle {
+        if canvas-drop.has-drag && (drop-mark.x1 >= 0.0 || drop-mark.y1 >= 0.0 || drop-mark.x2 >= 0.0 || drop-mark.y2 >= 0.0): Rectangle {
             x: min(drop-mark.x1, drop-mark.x2) * CanvasView.zoom;
             y: min(drop-mark.y1, drop-mark.y2) * CanvasView.zoom;
             width: max((drop-mark.x2 - drop-mark.x1).abs() * CanvasView.zoom, 2px);

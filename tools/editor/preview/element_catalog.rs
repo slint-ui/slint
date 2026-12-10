@@ -317,7 +317,6 @@ mod tests {
             insert_info: drop_location::insert_position_at_end(&target).unwrap(),
             target_element_node: target,
             drop_mark: None,
-            child_index: 0,
         };
         for entry in PRIMITIVES {
             let component =

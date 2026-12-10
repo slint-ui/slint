@@ -282,6 +282,7 @@ pub struct PreviewState {
     workspace_edit_timeout: slint::Timer,
     known_components: Vec<ComponentInformation>,
     model_worker: Option<compile::ModelWorker>,
+    drop_hint: Option<drop_location::DropHint>,
     preview_loading_delay_timer: Option<slint::Timer>,
     initial_live_data: preview_data::PreviewDataMap,
     current_live_data: preview_data::PreviewDataMap,
@@ -364,6 +365,7 @@ impl PreviewState {
         self.notify_editor_about_selection_after_update = false;
         self.known_components.clear();
         self.model_worker = None;
+        self.drop_hint = None;
         self.initial_live_data.clear();
         self.current_live_data.clear();
         self.inspector_edit = None;
@@ -1317,7 +1319,7 @@ fn can_drop_component(data: DataTransfer, x: f32, y: f32, on_drop_area: bool) ->
     };
 
     if !on_drop_area {
-        set_drop_mark(&None);
+        drop_location::clear_drop_hint();
         return false;
     }
 
@@ -1418,16 +1420,21 @@ fn submit_component_drop(
     component_name: String,
     kind: ui::ElementKind,
 ) {
-    if send_workspace_edit(format!("Add element {component_name}"), edit, false) {
-        set_selected_element(
-            Some(ElementSelection {
-                location: inserted,
-                instance_index: 0,
-                editing_text: kind == ui::ElementKind::Text,
-            }),
-            SelectionNotification::AfterUpdate,
-        );
-    }
+    validate_edit(edit, move |valid, edit| {
+        let sent =
+            valid && send_workspace_edit(format!("Add element {component_name}"), edit, false);
+        if sent {
+            set_selected_element(
+                Some(ElementSelection {
+                    location: inserted,
+                    instance_index: 0,
+                    editing_text: kind == ui::ElementKind::Text,
+                }),
+                SelectionNotification::AfterUpdate,
+            );
+        }
+        sent
+    });
 }
 
 fn placeholder_node_text(selected: &i_slint_editor_preview::ElementRcNode) -> String {
@@ -2053,6 +2060,17 @@ fn validate_edit(
     edit: lsp_types::WorkspaceEdit,
     complete: impl FnOnce(bool, lsp_types::WorkspaceEdit) -> bool + 'static,
 ) -> bool {
+    validate_edit_while(edit, || true, complete)
+}
+
+fn validate_edit_while(
+    edit: lsp_types::WorkspaceEdit,
+    needed: impl FnOnce() -> bool + Send + 'static,
+    complete: impl FnOnce(bool, lsp_types::WorkspaceEdit) -> bool + 'static,
+) -> bool {
+    if !PREVIEW_STATE.with_borrow(undo_redo::text_edit_ready) {
+        return complete(false, edit);
+    }
     let Some(cache) = document_cache() else { return complete(false, edit) };
     let (worker, revision, project) = PREVIEW_STATE.with_borrow(|state| {
         (state.model_worker.clone(), state.input_revision, state.project_generation)
@@ -2066,17 +2084,27 @@ fn validate_edit(
     let Ok(changes) = text_edit::apply_workspace_edit(&cache, &edit) else {
         return complete(false, edit);
     };
-    let result = worker.request(move |model| drop_location::edited_text_compiles(model, changes));
+    let result = worker.request(move |model| {
+        if needed() {
+            drop_location::edited_text_compiles(model, changes)
+        } else {
+            CompilationResult::ChangeFails
+        }
+    });
     let cache = Rc::downgrade(&cache);
     slint::spawn_local(async move {
-        let valid = matches!(
-            result.await,
-            Ok(CompilationResult::ChangeCompiles | CompilationResult::NoChange)
-        ) && PREVIEW_STATE.with_borrow(|state| {
-            state.project_generation == project
+        let verdict = result.await;
+        let current = PREVIEW_STATE.with_borrow(|state| {
+            (state.project_generation == project
                 && state.input_revision == revision
-                && document_cache_from(state).is_some_and(|c| cache.ptr_eq(&Rc::downgrade(&c)))
-                && undo_redo::text_edit_ready(state)
+                && undo_redo::text_edit_ready(state))
+            .then(|| document_cache_from(state))
+            .flatten()
+            .filter(|model| cache.ptr_eq(&Rc::downgrade(model)))
+        });
+        let valid = current.is_some_and(|model| {
+            verdict.unwrap_or_else(|_| drop_location::workspace_edit_compiles(&model, &edit))
+                != CompilationResult::ChangeFails
         });
         complete(valid, edit);
     })
@@ -2950,7 +2978,7 @@ fn set_selected_element(
         (layout_kind, parent_layout_kind, is_root, type_name)
     };
 
-    set_drop_mark(&None);
+    drop_location::clear_drop_hint();
 
     let element_node = selection.as_ref().and_then(|s| s.as_element_node());
     let notify_editor_about_selection_after_update =
@@ -3151,7 +3179,10 @@ fn update_preview_area(
                 definition,
                 Box::new(move |instance| {
                     shared_document_cache.replace(Some(document_cache.clone()));
-                    PREVIEW_STATE.with_borrow_mut(|state| state.model_worker = worker.clone());
+                    PREVIEW_STATE.with_borrow_mut(|state| {
+                        state.model_worker = worker.clone();
+                        state.drop_hint = None;
+                    });
                     shared_overrides.install_for_instance(
                         &instance,
                         scheme_hook.as_ref(),
