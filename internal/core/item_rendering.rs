@@ -189,10 +189,7 @@ impl<T> ItemCache<T> {
         &self,
         item_rc: &ItemRc,
         update_fn: impl FnOnce() -> T,
-    ) -> std::cell::RefMut<'_, T>
-    where
-        T: Default,
-    {
+    ) -> std::cell::RefMut<'_, T> {
         self.get_or_update_cache_entry_ref_unless(item_rc, |_| update_fn(), |_| false)
     }
 
@@ -200,16 +197,14 @@ impl<T> ItemCache<T> {
     /// `is_stale` returns `true` for the cached one.
     ///
     /// `update_fn` receives the value it replaces, if any, so it can reuse parts of it.
-    /// The entry is updated in place, so whatever depends on it keeps being notified of changes.
+    /// The entry keeps its dependency tracker, so whatever depends on it keeps being notified of
+    /// changes.
     pub fn get_or_update_cache_entry_ref_unless(
         &self,
         item_rc: &ItemRc,
         update_fn: impl FnOnce(Option<T>) -> T,
         is_stale: impl FnOnce(&T) -> bool,
-    ) -> std::cell::RefMut<'_, T>
-    where
-        T: Default,
-    {
+    ) -> std::cell::RefMut<'_, T> {
         let component = &(**item_rc.item_tree()) as *const _;
         let index = item_rc.index();
 
@@ -217,25 +212,25 @@ impl<T> ItemCache<T> {
             let mut borrowed = self.map.borrow_mut();
             match borrowed.entry(component).or_default().entry(index) {
                 std::collections::hash_map::Entry::Occupied(mut entry) => {
-                    let entry = entry.get_mut();
-                    let stale = is_stale(&entry.data);
-                    let mut tracker = entry.dependency_tracker.take();
-                    let pinned_tracker =
-                        tracker.get_or_insert_with(|| Box::pin(Default::default())).as_ref();
-                    let previous = (stale || pinned_tracker.is_dirty())
-                        .then(|| core::mem::take(&mut entry.data));
-                    drop(borrowed);
-                    let recompute = || update_fn(previous);
-                    let maybe_new_data = if stale {
-                        Some(pinned_tracker.evaluate(recompute))
+                    let cached = entry.get_mut();
+                    let stale = is_stale(&cached.data);
+                    let tracker = cached
+                        .dependency_tracker
+                        .get_or_insert_with(|| Box::pin(Default::default()))
+                        .as_ref();
+                    if !stale && !tracker.is_dirty() {
+                        tracker.register_as_dependency_to_current_binding();
                     } else {
-                        pinned_tracker.evaluate_if_dirty(recompute)
-                    };
-                    let mut borrowed = self.map.borrow_mut();
-                    let e = borrowed.get_mut(&component).unwrap().get_mut(&index).unwrap();
-                    e.dependency_tracker = tracker;
-                    if let Some(new_data) = maybe_new_data {
-                        e.data = new_data;
+                        let crate::graphics::CachedGraphicsData { data, dependency_tracker } =
+                            entry.remove();
+                        drop(borrowed);
+                        let tracker = dependency_tracker.unwrap();
+                        let data = tracker.as_ref().evaluate(|| update_fn(Some(data)));
+                        let new_entry = crate::graphics::CachedGraphicsData {
+                            data,
+                            dependency_tracker: Some(tracker),
+                        };
+                        self.map.borrow_mut().get_mut(&component).unwrap().insert(index, new_entry);
                     }
                 }
                 std::collections::hash_map::Entry::Vacant(_) => {

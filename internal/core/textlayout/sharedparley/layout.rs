@@ -32,7 +32,8 @@ pub(super) struct LayoutOptions {
     pub(super) max_height: Option<LogicalLength>,
     /// Maximum number of visible lines across all paragraphs.
     pub(super) max_lines: Option<usize>,
-    pub(super) horizontal_align: TextHorizontalAlignment,
+    /// `None` when only the size is needed, which doesn't depend on the alignment.
+    pub(super) horizontal_align: Option<TextHorizontalAlignment>,
     pub(super) vertical_align: TextVerticalAlignment,
     pub(super) text_overflow: TextOverflow,
 }
@@ -47,7 +48,7 @@ impl LayoutOptions {
             max_width,
             max_height,
             max_lines: None,
-            horizontal_align: text_input.horizontal_alignment(),
+            horizontal_align: Some(text_input.horizontal_alignment()),
             vertical_align: text_input.vertical_alignment(),
             text_overflow: TextOverflow::Clip,
         }
@@ -63,7 +64,7 @@ impl LayoutOptions {
 struct LineBreakingInputs {
     max_physical_width: Option<PhysicalLength>,
     /// The alignment as parley receives it, so `Start` and `Left` don't spuriously differ.
-    alignment: parley::Alignment,
+    alignment: Option<parley::Alignment>,
     max_lines: Option<usize>,
     text_overflow: TextOverflow,
 }
@@ -72,7 +73,7 @@ impl LineBreakingInputs {
     fn new(options: &LayoutOptions, max_physical_width: Option<PhysicalLength>) -> Self {
         Self {
             max_physical_width,
-            alignment: match options.horizontal_align {
+            alignment: options.horizontal_align.map(|align| match align {
                 TextHorizontalAlignment::Start | TextHorizontalAlignment::Left => {
                     parley::Alignment::Left
                 }
@@ -80,7 +81,7 @@ impl LineBreakingInputs {
                 TextHorizontalAlignment::End | TextHorizontalAlignment::Right => {
                     parley::Alignment::Right
                 }
-            },
+            }),
             max_lines: options.max_lines,
             text_overflow: options.text_overflow,
         }
@@ -171,8 +172,8 @@ pub(super) fn layout(
 
     // Without wrapping, parley only uses the width to align the lines,
     // and left-aligned left-to-right lines don't move.
-    let width_aligns_only =
-        layout_builder.text_wrap == TextWrap::NoWrap && inputs.alignment == parley::Alignment::Left;
+    let width_aligns_only = layout_builder.text_wrap == TextWrap::NoWrap
+        && matches!(inputs.alignment, None | Some(parley::Alignment::Left));
     let mut para_y = 0.0;
     for para in paragraphs.iter_mut() {
         let max_width =
@@ -261,10 +262,18 @@ pub(super) fn unconstrained_size(paragraphs: &mut [TextParagraph]) -> (PhysicalS
 
 impl TextParagraph {
     /// Breaks and aligns the lines, unless they already are for these inputs.
-    fn break_lines(&mut self, max_width: Option<PhysicalLength>, alignment: parley::Alignment) {
-        if self.broken_for == Some((max_width, alignment)) {
+    /// With no `alignment`, lines broken for any alignment serve.
+    fn break_lines(
+        &mut self,
+        max_width: Option<PhysicalLength>,
+        alignment: Option<parley::Alignment>,
+    ) {
+        if self.broken_for.is_some_and(|(width, broken_alignment)| {
+            width == max_width && alignment.is_none_or(|alignment| alignment == broken_alignment)
+        }) {
             return;
         }
+        let alignment = alignment.unwrap_or(parley::Alignment::Left);
         self.layout.set_alignment(alignment, parley::AlignmentOptions::default());
         self.layout.break_all_lines(max_width.map(|width| width.get()));
         if max_width.is_none() {
@@ -279,7 +288,7 @@ impl TextParagraph {
     fn unconstrained_size(&mut self) -> (PhysicalSize, bool) {
         let broke = self.unconstrained_size.is_none();
         if broke {
-            self.break_lines(None, parley::Alignment::Left);
+            self.break_lines(None, None);
         }
         (self.unconstrained_size.unwrap_or_default(), broke)
     }

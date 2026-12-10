@@ -352,7 +352,8 @@ fn width_dependent_line_height() {
     assert!(window.draw_if_needed(|renderer| {
         miss_count = render_and_get_miss_count(renderer);
     }));
-    assert_eq!(miss_count, 2, "Expected one shaping without the factor for the width, one with it");
+    assert_eq!(miss_count, 1, "The width measurement should reuse the factor it was shaped with");
+    assert!((ui.get_spaced_height() - 2.0 * ui.get_natural_height()).abs() < 1.0);
 }
 
 #[test]

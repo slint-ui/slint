@@ -203,7 +203,7 @@ fn with_text_layout<R>(
 ) -> Option<R> {
     let ctx = crate::window::WindowInner::from_pub(window).try_context()?;
 
-    let mut guard = shape_cached(cache, item_rc, text, layout_builder, window, &ctx);
+    let mut guard = shape_cached(cache, item_rc, text, layout_builder, window, ctx);
     let font_context = ctx.font_context();
     let line_breaking = guard.take_line_breaking();
     let layout = layout(
@@ -263,7 +263,7 @@ fn unconstrained_text_size(
 ) -> Option<PhysicalSize> {
     let ctx = crate::window::WindowInner::from_pub(window).try_context()?;
 
-    let mut guard = shape_cached(cache, Some(item_rc), text, layout_builder, window, &ctx);
+    let mut guard = shape_cached(cache, Some(item_rc), text, layout_builder, window, ctx);
     let mut paragraphs = guard.take();
     let (size, broke_lines) = layout::unconstrained_size(&mut paragraphs);
     let line_breaking = guard.take_line_breaking().filter(|_| !broke_lines);
@@ -389,7 +389,7 @@ fn with_render_text_layout<R>(
         text,
         &layout_builder,
         LayoutOptions {
-            horizontal_align,
+            horizontal_align: Some(horizontal_align),
             vertical_align,
             max_height: Some(size.height_length()),
             max_width: Some(size.width_length()),
@@ -663,7 +663,7 @@ fn text_size_impl(
             max_width,
             max_height: None,
             max_lines: line_limit,
-            horizontal_align: TextHorizontalAlignment::Left,
+            horizontal_align: None,
             vertical_align: TextVerticalAlignment::Top,
             text_overflow: TextOverflow::Clip,
         },
@@ -738,7 +738,7 @@ fn text_content_widths_impl(
     let Some((cache, window_adapter)) = cache.zip(window_adapter) else {
         return Some(compute());
     };
-    cache.clear_if_stale(window_adapter.window(), ctx.font_context());
+    cache.clear_if_scale_factor_changed(window_adapter.window());
     Some(cache.content_widths(item_rc, compute))
 }
 
