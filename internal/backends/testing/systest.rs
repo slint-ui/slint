@@ -135,11 +135,13 @@ impl TestingClient {
                     window_handle
                         .ok_or_else(|| "grab window request missing window handle".to_string())?,
                 )?;
-                Resp::TakeSnapshotResponse(dispatch::take_snapshot(
-                    state,
-                    window_index,
-                    &image_mime_type,
-                )?)
+                let adapter = state.window_adapter(window_index)?;
+                let start = std::time::Instant::now();
+                let response = dispatch::take_snapshot(state, window_index, &image_mime_type);
+                if let Some(internal) = adapter.internal(i_slint_core::InternalToken) {
+                    internal.exclude_test_capture_time(start.elapsed());
+                }
+                Resp::TakeSnapshotResponse(response?)
             }
             Req::RequestElementClick(proto::RequestElementClick {
                 element_handle,

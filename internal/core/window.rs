@@ -233,6 +233,9 @@ pub(crate) struct NativePendingDrag {
 // TODO: add events for window receiving and loosing focus
 #[doc(hidden)]
 pub trait WindowAdapterInternal: core::any::Any {
+    /// Discount a synchronous system-test screenshot from frame measurements.
+    fn exclude_test_capture_time(&self, _elapsed: core::time::Duration) {}
+
     /// This function is called by the generated code when a component and therefore its tree of items are created.
     fn register_item_tree(&self, _: ItemTreeRefPin) {}
 

@@ -49,6 +49,12 @@ impl FrameTimings {
         }
     }
 
+    pub(super) fn exclude_test_capture_time(&self, elapsed: Duration) {
+        if let Some(start) = self.awake_since.get() {
+            self.awake_since.set(Some(start + elapsed));
+        }
+    }
+
     pub(super) fn turn_start(&self) -> Duration {
         self.previous_turns.get()
     }
