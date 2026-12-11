@@ -3570,7 +3570,8 @@ fn build(l: &mut Loader) {
             /// when dismissed by a click, by a selection, or by a programmatic `close()`.
             ///
             /// The popup only exists while it's open, so a `changed is-open` handler inside it never runs.
-            /// To react when the popup opens or closes, bind `is-open` to a property outside the popup,
+            /// Handle `closed` to react when the popup closes.
+            /// To also react when it opens, bind `is-open` to a property outside the popup,
             /// and handle changes of that property:
             ///
             /// ```slint
@@ -3590,6 +3591,9 @@ fn build(l: &mut Loader) {
             /// }
             /// ```
             out property <bool> is-open;
+            /// Invoked after the popup closes, however it was closed.
+            /// The popup is destroyed by then, so the handler can only access elements outside of it.
+            callback closed();
             /// Show the popup on the screen.
             function show() { BuiltinFunction.ShowPopupWindow }
             /// Closes the popup. Use this if you set the `close-policy` property to `no-auto-close`.
