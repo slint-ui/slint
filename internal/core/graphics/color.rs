@@ -441,6 +441,47 @@ impl core::fmt::Display for Color {
     }
 }
 
+/// The error returned when a string can't be parsed as a [`Color`].
+#[cfg(feature = "std")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParseColorError(());
+
+#[cfg(feature = "std")]
+impl core::fmt::Display for ParseColorError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("The string isn't a valid color")
+    }
+}
+
+#[cfg(feature = "std")]
+impl std::error::Error for ParseColorError {}
+
+/// Parses a color the way a `.slint` file writes it:
+/// a hex code such as `#rgb`, `#rgba`, `#rrggbb`, or `#rrggbbaa`,
+/// or a CSS color name such as `red` or `cornflowerblue`.
+/// Color names are case-insensitive, and leading and trailing whitespace is ignored.
+///
+/// ```
+/// # use i_slint_core::graphics::Color;
+/// let color: Color = "#ff000080".parse().unwrap();
+/// assert_eq!(color, Color::from_argb_u8(0x80, 0xff, 0, 0));
+/// assert_eq!("Blue".parse::<Color>(), Ok(Color::from_rgb_u8(0, 0, 0xff)));
+/// assert!("#12".parse::<Color>().is_err());
+/// ```
+#[cfg(feature = "std")]
+impl core::str::FromStr for Color {
+    type Err = ParseColorError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        use i_slint_common::color_parsing::{named_colors, parse_color_literal};
+        let s = s.trim();
+        parse_color_literal(s)
+            .or_else(|| named_colors().get(s.to_ascii_lowercase().as_str()).copied())
+            .map(Color::from_argb_encoded)
+            .ok_or(ParseColorError(()))
+    }
+}
+
 /// HsvaColor stores the hue, saturation, value and alpha components of a color
 /// in the HSV color space as `f32 ` fields.
 /// This is merely a helper struct for use with [`Color`].
@@ -1048,6 +1089,19 @@ pub(crate) mod ffi {
     #[unsafe(no_mangle)]
     pub extern "C" fn slint_color_from_hsva(h: f32, s: f32, v: f32, a: f32) -> Color {
         Color::from_hsva(h, s, v, a)
+    }
+
+    #[cfg(feature = "std")]
+    #[unsafe(no_mangle)]
+    pub extern "C" fn slint_color_from_string(
+        string: crate::slice::Slice<u8>,
+        out: &mut Color,
+    ) -> bool {
+        let Some(color) = core::str::from_utf8(&string).ok().and_then(|s| s.parse().ok()) else {
+            return false;
+        };
+        *out = color;
+        true
     }
 
     #[unsafe(no_mangle)]
