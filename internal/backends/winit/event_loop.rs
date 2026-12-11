@@ -65,6 +65,7 @@ pub struct EventLoopState {
     /// Set while `pump_events` runs.
     pump: Option<PumpState>,
     /// Set from the first `pump_events` of a run until it returns `PumpStatus::Exit`.
+    #[cfg(all(not(target_arch = "wasm32"), not(ios_and_friends)))]
     pump_run_active: bool,
 
     custom_application_handler: Option<Box<dyn crate::CustomApplicationHandler>>,
@@ -79,6 +80,7 @@ impl EventLoopState {
             shared_backend_data,
             loop_error: Default::default(),
             pump: None,
+            #[cfg(all(not(target_arch = "wasm32"), not(ios_and_friends)))]
             pump_run_active: false,
             custom_application_handler,
         }
