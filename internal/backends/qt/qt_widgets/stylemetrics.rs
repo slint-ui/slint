@@ -32,6 +32,7 @@ struct StyleChangeListener : QWidget {
 pub struct NativeStyleMetrics {
     pub layout_spacing: Property<LogicalLength>,
     pub layout_padding: Property<LogicalLength>,
+    pub scrollbar_overlap: Property<LogicalLength>,
     pub text_cursor_width: Property<LogicalLength>,
     pub window_background: Property<Color>,
     pub default_text_color: Property<Color>,
@@ -64,6 +65,7 @@ impl NativeStyleMetrics {
         Rc::pin(NativeStyleMetrics {
             layout_spacing: Default::default(),
             layout_padding: Default::default(),
+            scrollbar_overlap: Default::default(),
             text_cursor_width: Default::default(),
             window_background: Default::default(),
             default_text_color: Default::default(),

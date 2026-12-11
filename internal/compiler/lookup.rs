@@ -669,8 +669,9 @@ pub fn check_extra_deprecated(
             .first()
             .and_then(|x| x.node.source_file())
             .is_none_or(|x| x.path().is_builtin())
-        && !name.starts_with("layout-"))
-    .then(|| format_smolstr!("Please use 'Palette.{name}' instead"))
+        && borrow.lookup_property(name, PropertyLookupMode::ComponentLocal).property_type
+            != Type::LogicalLength)
+        .then(|| format_smolstr!("Please use 'Palette.{name}' instead"))
 }
 
 fn expression_from_reference(

@@ -4,6 +4,7 @@
 import { CupertinoPalette, Icons } from "styling.slint";
 
 import { ScrollViewInterface } from "../common/std-widget-interfaces.slint";
+import { StyleMetrics } from "style-base.slint";
 
 export component ScrollBar inherits Rectangle {
     in property <bool> enabled;
@@ -147,7 +148,7 @@ export component ScrollView {
         enabled: root.enabled;
         x: parent.width  - self.width;
         y: 0;
-        width: self.has-hover ? 20px : 12px;
+        width: self.has-hover ? StyleMetrics.scrollbar-overlap + flickable.x : 12px;
         height: horizontal-bar.visible ? parent.height - horizontal-bar.height : parent.height;
         horizontal: false;
         maximum:  flickable.content-height - flickable.height;

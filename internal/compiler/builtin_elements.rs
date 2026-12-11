@@ -4193,6 +4193,7 @@ fn build(l: &mut Loader) {
     item! { NativeStyleMetrics {
         out property <length> layout-spacing;
         out property <length> layout-padding;
+        out property <length> scrollbar-overlap;
         out property <length> text-cursor-width;
         out property <color> window-background;
         out property <color> default-text-color;
