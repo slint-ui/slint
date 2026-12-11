@@ -197,20 +197,20 @@ export const ImageData = {
     /**
      * Loads the image from the file at `path`.
      *
-     * @throws {Error} if the file can't be read or decoded.
+     * @throws {Error} if the file can't be read or isn't a supported image.
      */
     loadFromPath(path: string): ImageData {
         return napi.SlintImageData.loadFromPath(path);
     },
 
     /**
-     * Decodes the image from `data`, the content of an image file.
+     * Loads the image from `data`, the content of an image file.
      *
      * `format` is the lowercase file extension of the data, such as `"png"` or `"svg"`.
      * Without it, the format is guessed from the data.
      * Only SVG data that starts with `<?xml` or `<svg` is recognized.
      *
-     * @throws {Error} if the data can't be decoded.
+     * @throws {Error} if the data isn't a supported image.
      */
     loadFromData(data: Uint8Array, format?: string): ImageData {
         return napi.SlintImageData.loadFromData(data, format);
