@@ -16,6 +16,8 @@ export component SnackBar inherits PopupWindow {
     in property <string> text;
     in property <string> action_text;
     in property <bool> has_close_button;
+    // How long the snack bar stays open. It stays until it's closed if this is 0.
+    in property <duration> duration;
 
     close_policy: no_auto_close;
 
@@ -82,6 +84,15 @@ export component SnackBar inherits PopupWindow {
         triggered => {
             snack_bar.y = root.height - root.insets.bottom - snack_bar.height - MaterialStyleMetrics.padding_30;
             self.running = false;
+        }
+    }
+
+    Timer {
+        interval: root.duration;
+        running: root.duration > 0ms;
+
+        triggered => {
+            root.close();
         }
     }
 
