@@ -7,6 +7,48 @@ use std::path::{Path, PathBuf};
 
 // cSpell: ignore compat constexpr corelib cstdint deps sharedvector pathdata
 
+trait WriteIsoCpp {
+    /// Like `write_to_file`, but declares the tag of tagged unions as a plain member.
+    /// cbindgen wraps it in an anonymous struct, which ISO C++ doesn't allow (mozilla/cbindgen#829).
+    /// It also moves the `;` of each cfg-guarded field before its `#endif` (mozilla/cbindgen#1058).
+    fn write_iso_cpp_to_file(self, path: &Path) -> anyhow::Result<()>;
+}
+
+impl WriteIsoCpp for cbindgen::Bindings {
+    fn write_iso_cpp_to_file(self, path: &Path) -> anyhow::Result<()> {
+        let mut generated = Vec::new();
+        self.write(&mut generated);
+        let generated = String::from_utf8(generated).context("cbindgen generated invalid UTF-8")?;
+        let lines: Vec<&str> = generated.split_inclusive('\n').collect();
+        let mut out = String::with_capacity(generated.len());
+        let mut i = 0;
+        while i < lines.len() {
+            let line = lines[i];
+            if line.trim() == "struct {"
+                && lines.get(i + 1).is_some_and(|l| l.trim() == "Tag tag;")
+                && lines.get(i + 2).is_some_and(|l| l.trim() == "};")
+            {
+                out.push_str(&line[..line.len() - line.trim_start().len()]);
+                out.push_str("Tag tag;\n");
+                i += 3;
+                continue;
+            }
+            if line.trim() == ";" && out.ends_with("\n#endif\n") {
+                out.truncate(out.len() - "\n#endif\n".len());
+                out.push_str(";\n#endif\n");
+            } else {
+                out.push_str(line);
+            }
+            i += 1;
+        }
+        if std::fs::read(path).ok().as_deref() != Some(out.as_bytes()) {
+            std::fs::write(path, out)
+                .with_context(|| format!("Unable to write {}", path.display()))?;
+        }
+        Ok(())
+    }
+}
+
 fn enums(path: &Path) -> anyhow::Result<()> {
     let mut enums_priv = BufWriter::new(
         std::fs::File::create(path.join("slint_enums_internal.h"))
@@ -660,7 +702,7 @@ fn gen_corelib(
         .with_after_include("namespace slint { struct SharedString; struct StyledText; }")
         .generate()
         .context("Unable to generate bindings for slint_string_internal.h")?
-        .write_to_file(include_dir.join("slint_string_internal.h"));
+        .write_iso_cpp_to_file(&include_dir.join("slint_string_internal.h"))?;
 
     cbindgen::Builder::new()
         .with_config(config.clone())
@@ -668,7 +710,7 @@ fn gen_corelib(
         .with_after_include("namespace slint { template<typename T> struct SharedVector; }")
         .generate()
         .context("Unable to generate bindings for slint_sharedvector_internal.h")?
-        .write_to_file(include_dir.join("slint_sharedvector_internal.h"));
+        .write_iso_cpp_to_file(&include_dir.join("slint_sharedvector_internal.h"))?;
 
     let mut properties_config = config.clone();
     properties_config.export.exclude.clear();
@@ -684,7 +726,7 @@ fn gen_corelib(
         .with_after_include("namespace slint { class Color; class Brush; }")
         .generate()
         .context("Unable to generate bindings for slint_properties_internal.h")?
-        .write_to_file(include_dir.join("slint_properties_internal.h"));
+        .write_iso_cpp_to_file(&include_dir.join("slint_properties_internal.h"))?;
 
     // slint_timer_internal.h:
     let timer_config = {
@@ -709,7 +751,7 @@ fn gen_corelib(
         .with_src(crate_dir.join("timers.rs"))
         .generate()
         .context("Unable to generate bindings for slint_timer_internal.h")?
-        .write_to_file(include_dir.join("slint_timer_internal.h"));
+        .write_iso_cpp_to_file(&include_dir.join("slint_timer_internal.h"))?;
 
     for (rust_types, internal_header, prelude) in [
         (
@@ -948,7 +990,7 @@ fn gen_corelib(
             .with_include("private/slint_enums_internal.h")
             .generate()
             .with_context(|| format!("Unable to generate bindings for {internal_header}"))?
-            .write_to_file(include_dir.join(internal_header));
+            .write_iso_cpp_to_file(&include_dir.join(internal_header))?;
     }
 
     // Generate a header file with some public API (enums, etc.)
@@ -1004,7 +1046,7 @@ fn gen_corelib(
         ))
         .generate()
         .context("Unable to generate bindings for slint_generated_public.h")?
-        .write_to_file(include_dir.join("slint_generated_public.h"));
+        .write_iso_cpp_to_file(&include_dir.join("slint_generated_public.h"))?;
 
     config.export.body.insert(
         "ItemTreeNode".to_owned(),
@@ -1143,8 +1185,8 @@ namespace slint {
         )
         .with_trailer(gen_item_declarations(&items))
         .generate()
-        .expect("Unable to generate bindings")
-        .write_to_file(include_dir.join("slint_internal.h"));
+        .context("Unable to generate bindings for slint_internal.h")?
+        .write_iso_cpp_to_file(&include_dir.join("slint_internal.h"))?;
 
     Ok(())
 }
@@ -1217,7 +1259,7 @@ fn gen_backend_qt(
         .with_trailer(gen_item_declarations(&items))
         .generate()
         .context("Unable to generate bindings for slint_qt_internal.h")?
-        .write_to_file(include_dir.join("slint_qt_internal.h"));
+        .write_iso_cpp_to_file(&include_dir.join("slint_qt_internal.h"))?;
 
     Ok(())
 }
@@ -1239,7 +1281,7 @@ fn gen_testing(
         .with_crate(crate_dir)
         .generate()
         .context("Unable to generate bindings for slint_testing_internal.h")?
-        .write_to_file(include_dir.join("slint_testing_internal.h"));
+        .write_iso_cpp_to_file(&include_dir.join("slint_testing_internal.h"))?;
 
     Ok(())
 }
@@ -1274,7 +1316,7 @@ namespace slint::cbindgen_private {
         )
         .generate()
         .context("Unable to generate bindings for slint_platform_internal.h")?
-        .write_to_file(include_dir.join("slint_platform_internal.h"));
+        .write_iso_cpp_to_file(&include_dir.join("slint_platform_internal.h"))?;
 
     Ok(())
 }
@@ -1336,7 +1378,7 @@ fn gen_interpreter(
         .with_crate(crate_dir.clone())
         .generate()
         .context("Unable to generate bindings for slint_interpreter_generated_public.h")?
-        .write_to_file(include_dir.join("slint_interpreter_generated_public.h"));
+        .write_iso_cpp_to_file(&include_dir.join("slint_interpreter_generated_public.h"))?;
 
     let mut live_preview_dir = root_dir.to_owned();
     live_preview_dir.extend(["internal", "live-preview"].iter());
@@ -1363,7 +1405,7 @@ fn gen_interpreter(
         )
         .generate()
         .context("Unable to generate bindings for slint_interpreter_internal.h")?
-        .write_to_file(include_dir.join("slint_interpreter_internal.h"));
+        .write_iso_cpp_to_file(&include_dir.join("slint_interpreter_internal.h"))?;
 
     Ok(())
 }
