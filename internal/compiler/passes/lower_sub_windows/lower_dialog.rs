@@ -157,27 +157,47 @@ pub fn lower_dialog_layout(
                                     matches!(c.value_expression(), Expression::Invalid)
                                 })
                             {
-                                dialog_element
-                                    .borrow_mut()
-                                    .property_declarations
-                                    .entry(format_smolstr!("{}-clicked", kind))
-                                    .or_insert_with(|| PropertyDeclaration {
-                                        property_type: clicked_ty,
-                                        node: None,
-                                        expose_in_public_api: true,
-                                        is_alias: Some(NamedReference::new(
-                                            layout_child,
-                                            SmolStr::new_static("clicked"),
-                                        )),
-                                        visibility: PropertyVisibility::InOut,
-                                        pure: None,
-                                        shadowed_name: None,
-                                        shadowable: false,
-                                        testable: false,
-                                        moved_from: None,
-                                        deprecated: None,
-                                        synthesized: false,
-                                    });
+                                let name = format_smolstr!("{}-clicked", kind);
+                                let has_two_way_binding = dialog_element
+                                    .borrow()
+                                    .binding(&name)
+                                    .is_some_and(|b| !b.two_way_bindings.is_empty());
+                                let clicked = NamedReference::new(
+                                    layout_child,
+                                    SmolStr::new_static("clicked"),
+                                );
+                                let mut dialog = dialog_element.borrow_mut();
+                                match dialog.property_declarations.get_mut(&name) {
+                                    Some(_) if has_two_way_binding => {}
+                                    Some(decl) if decl.property_type == clicked_ty => {
+                                        decl.is_alias.get_or_insert(clicked);
+                                    }
+                                    Some(decl) => diag.push_warning(
+                                        format!(
+                                            "The '{kind}' StandardButton isn't connected to '{name}' because it isn't declared as 'callback {name}()'"
+                                        ),
+                                        &decl.node,
+                                    ),
+                                    None => {
+                                        dialog.property_declarations.insert(
+                                            name,
+                                            PropertyDeclaration {
+                                                property_type: clicked_ty,
+                                                node: None,
+                                                expose_in_public_api: true,
+                                                is_alias: Some(clicked),
+                                                visibility: PropertyVisibility::InOut,
+                                                pure: None,
+                                                shadowed_name: None,
+                                                shadowable: false,
+                                                testable: false,
+                                                moved_from: None,
+                                                deprecated: None,
+                                                synthesized: false,
+                                            },
+                                        );
+                                    }
+                                }
                             }
                         }
                     } else {

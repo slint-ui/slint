@@ -23,6 +23,12 @@ export component TestCase inherits Dialog {
         dialog-button-role: action;
     }
 
+    // Declared so that the dialog can call it; the ok button still calls it too (#5693).
+    callback ok-clicked;
+    in-out property <int> ok-count;
+    ok-clicked => { ok-count += 1; }
+    public function click-ok() { ok-button.clicked(); }
+
     property <length> buttons_y: mainwidget.y + mainwidget.height + 8px;
 
     // The interpreter in test mode assumes Windows layout: Reset, Accept, Action, Reject, Apply, Help
@@ -42,6 +48,8 @@ export component TestCase inherits Dialog {
 let instance = TestCase::new().unwrap();
 instance.on_help_clicked(|| { dbg!() });
 instance.on_cancel_clicked(|| { dbg!() });
+instance.invoke_click_ok();
+assert_eq!(instance.get_ok_count(), 1);
 ```
 
 ```cpp
@@ -49,6 +57,8 @@ auto handle = TestCase::create();
 const TestCase &instance = *handle;
 instance.on_help_clicked([] { });
 instance.on_cancel_clicked([] { });
+instance.invoke_click_ok();
+assert_eq(instance.get_ok_count(), 1);
 ```
 
 */
