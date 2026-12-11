@@ -585,7 +585,11 @@ pub fn generate(
         .ok_or_else(|| std::io::Error::other("Cannot determine path of the main file"))?;
     let file_name =
         main_file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let input = compiler_config.input_project_directory.as_deref().unwrap_or(main_file);
+    let input = compiler_config
+        .input_project_directory
+        .as_ref()
+        .and_then(|directory| directory.as_native_path())
+        .unwrap_or(main_file);
     let runtime_path = config.runtime_path.clone().unwrap_or_else(|| {
         input.file_name().map_or_else(|| ".".into(), |n| n.to_string_lossy().into_owned())
     });

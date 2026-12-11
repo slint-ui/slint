@@ -85,7 +85,7 @@ fn generate(
     config.library_paths = test_driver_lib::extract_library_paths(&source)
         .map(|(name, path)| (name.to_string(), crate_dir.join(path)))
         .collect();
-    config.input_project_directory = Some(project.to_path_buf());
+    config.input_project_directory = Some(source_path::SourcePath::new(project));
     if source.contains("//bundle-translations") {
         config.bundled_translations_path = path.parent().map(Path::to_path_buf);
         config.translation_domain =
