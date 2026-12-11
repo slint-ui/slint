@@ -2164,10 +2164,6 @@ impl Item for TooltipArea {
         let next_hover = !matches!(event, MouseEvent::Exit);
         self.set_hover_state(next_hover, self_rc);
 
-        if next_hover && !self.popup_visible.get() && matches!(event, MouseEvent::Moved { .. }) {
-            self.schedule_show(self_rc);
-        }
-
         // Observe without claiming: siblings still receive the event; the routing tracks
         // this item on its observers side-list and delivers Exit when the pointer leaves.
         InputEventFilterResult::ForwardAndObserve
