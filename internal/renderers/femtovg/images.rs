@@ -7,6 +7,7 @@ use std::rc::Rc;
 use i_slint_core::graphics::BorrowedOpenGLTexture;
 #[cfg(feature = "image-pixel-format-rgb565")]
 use i_slint_core::graphics::Rgb8Pixel;
+use i_slint_core::graphics::cache::SvgCache;
 use i_slint_core::graphics::euclid;
 use i_slint_core::graphics::{ImageCacheKey, IntSize, SharedImageBuffer, SharedPixelBuffer};
 use i_slint_core::items::ImageTiling;
@@ -142,6 +143,7 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
         target_size_for_scalable_source: Option<euclid::Size2D<u32, PhysicalPx>>,
         scaling: ImageRendering,
         tiling: (ImageTiling, ImageTiling),
+        svg_cache: &SvgCache,
     ) -> Option<Rc<Self>> {
         let image_flags = base_image_flags(scaling, tiling);
 
@@ -223,8 +225,8 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
                     .unwrap()
             }
             _ => {
-                let buffer =
-                    image.render_to_premultiplied_buffer(target_size_for_scalable_source)?;
+                let buffer = svg_cache
+                    .render_to_premultiplied_buffer(image, target_size_for_scalable_source)?;
                 // femtovg has no 16-bit texture format; expand to RGB8 for the upload.
                 #[cfg(feature = "image-pixel-format-rgb565")]
                 let buffer = if let SharedImageBuffer::RGB565(b) = &buffer {
@@ -288,21 +290,20 @@ impl<R: femtovg::Renderer + TextureImporter> Default for TextureCache<R> {
 }
 
 impl<R: femtovg::Renderer + TextureImporter> TextureCache<R> {
-    // Look up the given image cache key in the image cache and upgrade the weak reference to a strong one if found,
-    // otherwise a new image is created/loaded from the given callback.
+    /// Returns the texture of `cache_key`, or makes it with `create`.
+    /// A texture without a key isn't cached.
     pub(crate) fn lookup_image_in_cache_or_create(
         &mut self,
-        cache_key: TextureCacheKey,
-        image_create_fn: impl Fn() -> Option<Rc<Texture<R>>>,
+        cache_key: Option<TextureCacheKey>,
+        create: impl FnOnce() -> Option<Rc<Texture<R>>>,
     ) -> Option<Rc<Texture<R>>> {
+        let Some(cache_key) = cache_key else { return create() };
         Some(match self.0.entry(cache_key) {
             std::collections::hash_map::Entry::Occupied(existing_entry) => {
                 existing_entry.get().clone()
             }
             std::collections::hash_map::Entry::Vacant(vacant_entry) => {
-                let new_image = image_create_fn()?;
-                vacant_entry.insert(new_image.clone());
-                new_image
+                vacant_entry.insert(create()?).clone()
             }
         })
     }
