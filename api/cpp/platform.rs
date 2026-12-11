@@ -313,8 +313,6 @@ pub unsafe extern "C" fn slint_platform_register(
         invoke_from_event_loop,
     };
     i_slint_core::platform::set_platform(Box::new(p)).unwrap();
-    #[cfg(all(feature = "tracing", any(target_os = "espidf", target_arch = "xtensa")))]
-    crate::trace::install();
     #[cfg(any(feature = "mcp", feature = "system-testing"))]
     i_slint_backend_selector::init_testing_backends();
 }
@@ -657,12 +655,6 @@ mod software_renderer {
             let buffer = core::slice::from_raw_parts_mut(buffer as *mut Rgb565Pixel, buffer_len);
             (*(recorded as *const RecordedRasterCommands)).rasterize(buffer)
         }
-    }
-
-    #[cfg(feature = "experimental")]
-    #[unsafe(no_mangle)]
-    pub extern "C" fn slint_texture_pixel_format_bpp(format: TexturePixelFormat) -> usize {
-        format.bpp()
     }
 
     #[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]

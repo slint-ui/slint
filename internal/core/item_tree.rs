@@ -207,7 +207,6 @@ pub type ItemTreeWeak = vtable::VWeak<ItemTreeVTable, Dyn>;
 /// instantiated. Call this before non-rendering tree walks that use
 /// `first_child` / `next_sibling`.
 /// Returns `true` if any instance was created or removed.
-#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
 pub fn ensure_item_tree_instantiated(item_tree: &vtable::VRc<ItemTreeVTable>) -> bool {
     vtable::VRc::borrow_pin(item_tree).as_ref().ensure_instantiated()
 }
@@ -717,7 +716,6 @@ impl ItemRc {
         })
     }
 
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     pub fn geometry(&self) -> LogicalRect {
         let comp_ref_pin = vtable::VRc::borrow_pin(&self.item_tree);
         comp_ref_pin.as_ref().item_geometry(self.index)
@@ -725,7 +723,6 @@ impl ItemRc {
 
     /// Returns the rendering bounding rect for that particular item in the parent's item coordinate
     /// (same coordinate system as the geometry)
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     pub fn bounding_rect(
         &self,
         geometry: &LogicalRect,
@@ -1148,7 +1145,6 @@ impl ItemRc {
 
     /// Returns the transform to apply to children to map them into the local coordinate space of this item.
     /// Typically this is None, but rotation for example may return Some.
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     pub fn children_transform(&self) -> Option<ItemTransform> {
         self.downcast::<crate::items::Transform>().map(|transform_item| {
             let item = transform_item.as_pin_ref();
@@ -1161,14 +1157,21 @@ impl ItemRc {
         })
     }
 
-    /// Returns the inverse of the children transform.
+    /// Maps `point` from the coordinates of this item's parent to those of its children,
+    /// the inverse of `step_transform`.
     ///
-    /// None if children_transform is None or in the case of
-    /// non-invertible transforms (which should be extremely rare).
-    pub fn inverse_children_transform(&self) -> Option<ItemTransform> {
-        self.children_transform()
-            // Should practically always be possible.
-            .and_then(|child_transform| child_transform.inverse())
+    /// Returns `None` if the children transform can't be inverted, such as with `transform-scale: 0`.
+    pub fn map_to_children(
+        &self,
+        point: LogicalPoint,
+        supports_transformations: bool,
+    ) -> Option<LogicalPoint> {
+        let point = point - self.geometry().origin.to_vector();
+        if supports_transformations && let Some(transform) = self.children_transform() {
+            Some(transform.inverse()?.transform_point(point.cast()).cast())
+        } else {
+            Some(point)
+        }
     }
 
     /// Scrolls every `Flickable` ancestor up to the nearest popup by the smallest amount that brings `self` into view.
@@ -1814,6 +1817,7 @@ mod tests {
     use crate::items::{Clip, Transform, WindowItem};
     use crate::lengths::LogicalLength;
     use crate::lengths::LogicalSize;
+    use core::assert_matches;
     use euclid::Point2D;
     use std::{boxed::Box, rc::Rc, vec};
 
@@ -3463,10 +3467,10 @@ mod tests {
         // Check if the first item is a dynamic tree!
         let comp_ref_pin = vtable::VRc::borrow_pin(&root.item_tree);
         let item_tree_array = crate::item_tree::ItemTreeNodeArray::new(&comp_ref_pin);
-        assert!(matches!(
+        assert_matches!(
             item_tree_array.get(1).expect("Must be one element"),
             ItemTreeNode::DynamicTree { .. }
-        ));
+        );
         // Because of the dynamic tree, the item tree is not the same as for the root
         let first_child_of_first_child = first_child.first_child().expect("We have one child");
 

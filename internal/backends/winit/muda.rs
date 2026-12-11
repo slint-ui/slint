@@ -4,7 +4,6 @@
 // cSpell: ignore nsapp
 use super::CustomEvent;
 use super::WinitWindowAdapter;
-use crate::SlintEvent;
 use core::pin::Pin;
 use i_slint_core::api::LogicalPosition;
 use i_slint_core::items::MenuEntry;
@@ -15,13 +14,12 @@ use i_slint_core::properties::{PropertyDirtyHandler, PropertyTracker};
 use itertools::EitherOrBoth;
 use itertools::Itertools;
 use muda::ContextMenu;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Weak;
 use std::sync::atomic::Ordering;
 use std::sync::atomic::{AtomicBool, AtomicU64};
-use winit::event_loop::EventLoopProxy;
+use std::sync::{Arc, Mutex};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use winit::window::Window;
 
 // Infinite menu depth is possible, but we want to limit the amount of items passed to muda.
 const MAX_DEPTH: u32 = 15;
@@ -359,11 +357,12 @@ fn update_app_menu(
 impl MudaAdapter {
     pub fn setup(
         menubar: &vtable::VRc<MenuVTable>,
-        winit_window: &Window,
-        proxy: EventLoopProxy<SlintEvent>,
+        winit_window: &dyn winit::window::Window,
+        proxy: &winit::event_loop::EventLoopProxy,
+        event_queue: &Arc<Mutex<VecDeque<CustomEvent>>>,
         window_adapter_weak: Weak<WinitWindowAdapter>,
     ) -> Self {
-        install_event_handler_if_necessary(proxy);
+        install_event_handler_if_necessary(proxy, event_queue);
 
         let tracker =
             Some(Box::pin(PropertyTracker::new_with_dirty_handler(MudaPropertyTracker {
@@ -386,11 +385,12 @@ impl MudaAdapter {
 
     pub fn show_context_menu(
         context_menu: &vtable::VRc<MenuVTable>,
-        winit_window: &Window,
+        winit_window: &dyn winit::window::Window,
         position: LogicalPosition,
-        proxy: EventLoopProxy<SlintEvent>,
+        proxy: &winit::event_loop::EventLoopProxy,
+        event_queue: &Arc<Mutex<VecDeque<CustomEvent>>>,
     ) -> Option<Self> {
-        install_event_handler_if_necessary(proxy);
+        install_event_handler_if_necessary(proxy, event_queue);
 
         let mut s = Self {
             map: Default::default(),
@@ -407,8 +407,10 @@ impl MudaAdapter {
         match winit_window.window_handle().ok()?.as_raw() {
             #[cfg(target_os = "windows")]
             RawWindowHandle::Win32(handle) => {
-                let position = i_slint_core::api::WindowPosition::Logical(position);
-                let position = crate::winitwindowadapter::position_to_winit(&position);
+                let position = muda::dpi::Position::Logical(muda::dpi::LogicalPosition::new(
+                    position.x as f64,
+                    position.y as f64,
+                ));
                 unsafe {
                     s.menu
                         .as_ref()
@@ -421,11 +423,14 @@ impl MudaAdapter {
             RawWindowHandle::AppKit(handle) => {
                 // muda assumes a non-flipped NSView and flips Y internally. But winit's view
                 // has isFlipped=true, so we pre-flip Y to compensate.
-                let h =
-                    winit_window.inner_size().to_logical::<f64>(winit_window.scale_factor()).height;
-                let position = Some(winit::dpi::Position::Logical(
-                    winit::dpi::LogicalPosition::new(position.x as f64, h - position.y as f64),
-                ));
+                let h = winit_window
+                    .surface_size()
+                    .to_logical::<f64>(winit_window.scale_factor())
+                    .height;
+                let position = Some(muda::dpi::Position::Logical(muda::dpi::LogicalPosition::new(
+                    position.x as f64,
+                    h - position.y as f64,
+                )));
                 unsafe {
                     s.menu
                         .as_ref()
@@ -440,7 +445,7 @@ impl MudaAdapter {
 
     pub fn rebuild_menu(
         &mut self,
-        winit_window: &Window,
+        winit_window: &dyn winit::window::Window,
         menu_tree: Option<&vtable::VRc<MenuVTable>>,
         muda_type: MudaType,
     ) {
@@ -494,7 +499,7 @@ impl MudaAdapter {
                         menu
                     });
 
-                    let window_id = u64::from(winit_window.id()).to_string();
+                    let window_id = winit_window.id().into_raw().to_string();
 
                     // On macOS, the application menu comes first in the menu bar
                     #[cfg(target_os = "macos")]
@@ -569,7 +574,7 @@ impl MudaAdapter {
     #[cfg(target_os = "windows")]
     pub fn set_menubar_theme(
         &self,
-        winit_window: &Window,
+        winit_window: &dyn winit::window::Window,
         theme: i_slint_core::items::ColorScheme,
     ) {
         let theme = match theme {
@@ -731,7 +736,7 @@ pub fn parse_menu_item_id(
     let (generation, entry) = entry.split_once('|')?;
     let (entry, muda_type) = entry.split_once('|')?;
     Some((
-        winit::window::WindowId::from(window.parse::<u64>().ok()?),
+        winit::window::WindowId::from_raw(window.parse::<usize>().ok()?),
         generation.parse().ok()?,
         entry.parse().ok()?,
         muda_type.parse().ok()?,
@@ -788,16 +793,22 @@ fn keys_to_accelerator(
     Some(KeyAccelerator::new(modifiers, key))
 }
 
-fn install_event_handler_if_necessary(proxy: EventLoopProxy<SlintEvent>) {
+fn install_event_handler_if_necessary(
+    proxy: &winit::event_loop::EventLoopProxy,
+    event_queue: &Arc<Mutex<VecDeque<CustomEvent>>>,
+) {
     // `MenuEvent::set_event_handler()` in `muda` seems to use `OnceCell`, which is an
     // can only be set a single time.  Therefore, we need to take care to only call this
     // a single time
     //
     // Arguably, `set_event_handler()` is unsafe
     if !MUDA_SET_EVENT_HANDLER_INSTALLED.load(Ordering::Relaxed) {
-        muda::MenuEvent::set_event_handler(Some(move |e| {
-            let _ = proxy.send_event(SlintEvent(CustomEvent::Muda(e)));
-        }));
+        let proxy = proxy.clone();
+        let event_queue = event_queue.clone();
+        muda::MenuEvent::set_event_handler(Some(Arc::new(move |e| {
+            event_queue.lock().unwrap().push_back(CustomEvent::Muda(e));
+            proxy.wake_up();
+        })));
 
         MUDA_SET_EVENT_HANDLER_INSTALLED.store(true, Ordering::Relaxed);
     }
@@ -910,7 +921,10 @@ mod tests {
     fn native_menu_ids_round_trip() {
         for menu_type in [MudaType::Menubar, MudaType::Context] {
             let id = menu_item_id("42", 17, 3, menu_type);
-            assert_eq!(parse_menu_item_id(&id), Some((42.into(), 17, 3, menu_type)));
+            assert_eq!(
+                parse_menu_item_id(&id),
+                Some((winit::window::WindowId::from_raw(42), 17, 3, menu_type))
+            );
         }
         for id in [
             "",

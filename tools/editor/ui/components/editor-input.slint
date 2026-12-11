@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { Icons } from "../icons/index.slint";
+import { EditorTooltip } from "editor-tooltip.slint";
 import { InputSurface } from "input-surface.slint";
 import { ButtonBase } from "../../../headless/headless.slint";
 import { Metrics } from "../style.slint";
@@ -227,7 +228,7 @@ export component EditorInput inherits InputSurface {
                     }
                     input.focus();
                 }
-                Tooltip { text: @markdown("\{root.clear-label}"); }
+                EditorTooltip { hovered: clear.hovered; text: root.clear-label; }
             }
 
             if root.suffix != "" && root.suffix-width == 0px: Text {

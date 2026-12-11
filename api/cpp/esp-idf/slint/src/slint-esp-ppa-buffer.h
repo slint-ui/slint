@@ -6,13 +6,18 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <utility>
 #include "slint-platform.h"
 #include "driver/ppa.h"
 #include "esp_cache.h"
+#include "esp_log.h"
 #include "esp_memory_utils.h"
+
+namespace {
 
 // A frame buffer that hands opaque solid fills, and blends of unscaled, unrotated embedded images,
 // to the Pixel-Processing Accelerator.
@@ -29,8 +34,12 @@ public:
     using DrawRectangleArgs = slint::platform::SoftwareRenderer::DrawRectangleArgs;
     using DrawTextureArgs = slint::platform::SoftwareRenderer::DrawTextureArgs;
 
-    // Returns nothing when the PPA can't register its clients.
-    static std::optional<PpaFrameBuffer> create()
+    // Returns nothing, and logs why, when the PPA can't register its clients or can't draw into
+    // one of the frame buffers.
+    // The PPA driver rejects a buffer whose address or size isn't aligned to the cache line,
+    // so this fills the first pixel of each frame buffer black to find out.
+    static std::optional<PpaFrameBuffer> create(std::span<const std::span<Pixel>> frame_buffers,
+                                                std::size_t stride)
     {
         ppa_client_config_t fill_config = {}, blend_config = {};
         fill_config.oper_type = PPA_OPERATION_FILL;
@@ -38,16 +47,36 @@ public:
         PpaFrameBuffer buffer;
         if (ppa_register_client(&fill_config, &buffer.fill_client) != ESP_OK
             || ppa_register_client(&blend_config, &buffer.blend_client) != ESP_OK) {
+            ESP_LOGW(log_tag, "The PPA can't register its clients");
             return std::nullopt;
         }
-        return std::make_optional(std::move(buffer));
+        for (auto frame_buffer : frame_buffers) {
+            if (!(esp_ptr_dma_capable(frame_buffer.data())
+                  || esp_ptr_dma_ext_capable(frame_buffer.data()))) {
+                ESP_LOGW(log_tag, "The DMA can't reach the frame buffers, so the PPA can't draw");
+                return std::nullopt;
+            }
+            buffer.set_target(frame_buffer, stride);
+            ppa_fill_oper_config_t config = {};
+            buffer.set_output(config.out, 0, 0, 1);
+            config.out.fill_cm = PPA_FILL_COLOR_MODE_RGB565;
+            config.fill_block_w = 1;
+            config.fill_block_h = 1;
+            config.fill_argb_color.val = 0xff000000;
+            config.mode = PPA_TRANS_MODE_BLOCKING;
+            if (ppa_do_fill(buffer.fill_client, &config) != ESP_OK) {
+                ESP_LOGW(log_tag, "The PPA rejects the frame buffers, so it can't draw");
+                return std::nullopt;
+            }
+        }
+        return buffer;
     }
 
     PpaFrameBuffer(PpaFrameBuffer &&other) noexcept { *this = std::move(other); }
     PpaFrameBuffer &operator=(PpaFrameBuffer &&other) noexcept
     {
         std::swap(pixels, other.pixels);
-        std::swap(width, other.width);
+        std::swap(stride, other.stride);
         std::swap(fill_client, other.fill_client);
         std::swap(blend_client, other.blend_client);
         return *this;
@@ -62,18 +91,19 @@ public:
         }
     }
 
-    void set_target(std::span<Pixel> target, std::size_t target_width)
+    void set_target(std::span<Pixel> target, std::size_t target_stride)
     {
         pixels = target;
-        width = target_width;
+        stride = target_stride;
     }
 
+    // A whole line, padding included: the renderer takes the stride from the length of line 0.
     std::span<Pixel> line_slice(std::size_t line) override
     {
-        return pixels.subspan(line * width, width);
+        return pixels.subspan(line * stride, stride);
     }
 
-    std::size_t num_lines() override { return pixels.size() / width; }
+    std::size_t num_lines() override { return pixels.size() / stride; }
 
     bool fill_background(const slint::Brush &brush, const PhysicalRegion &clip) override
     {
@@ -99,17 +129,24 @@ public:
     bool draw_texture(const DrawTextureArgs &texture, const PhysicalRegion &clip) override
     {
         using Format = slint::cbindgen_private::TexturePixelFormat;
-        const bool alpha_map = texture.pixel_format == Format::AlphaMap;
+        bool alpha_map;
         ppa_blend_color_mode_t color_mode;
+        std::size_t bytes_per_pixel;
         switch (texture.pixel_format) {
         case Format::Bgra:
+            alpha_map = false;
             color_mode = PPA_BLEND_COLOR_MODE_ARGB8888;
+            bytes_per_pixel = 4;
             break;
         case Format::Rgb:
+            alpha_map = false;
             color_mode = PPA_BLEND_COLOR_MODE_RGB888;
+            bytes_per_pixel = 3;
             break;
         case Format::AlphaMap:
+            alpha_map = true;
             color_mode = PPA_BLEND_COLOR_MODE_A8;
+            bytes_per_pixel = 1;
             break;
         default:
             return false;
@@ -129,13 +166,11 @@ public:
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
         ppa_blend_oper_config_t config = {
             .in_bg = { .buffer = pixels.data(),
-                       .pic_w = uint32_t(width),
+                       .pic_w = uint32_t(stride),
                        .pic_h = uint32_t(num_lines()),
                        .blend_cm = PPA_BLEND_COLOR_MODE_RGB565 },
             .in_fg = { .buffer = texture.image_data,
-                       .pic_w = uint32_t(texture.byte_stride
-                                         / slint::cbindgen_private::slint_texture_pixel_format_bpp(
-                                                 texture.pixel_format)),
+                       .pic_w = uint32_t(texture.byte_stride / bytes_per_pixel),
                        .pic_h = texture.height,
                        .blend_cm = color_mode },
             .out = { .blend_cm = PPA_BLEND_COLOR_MODE_RGB565 },
@@ -148,8 +183,10 @@ public:
         };
 #pragma GCC diagnostic pop
         const int x0 = texture.dst_x, y0 = texture.dst_y;
+        // An opaque RGB image is copied, so drawing it again gives the same pixels.
+        const bool redraw_is_safe = texture.pixel_format == Format::Rgb && alpha == 255;
         return for_each_clipped(x0, y0, x0 + texture.dst_width, y0 + texture.dst_height, clip,
-                                [&](int left, int top, int right, int bottom) {
+                                redraw_is_safe, [&](int left, int top, int right, int bottom) {
                                     config.in_bg.block_w = config.in_fg.block_w = right - left;
                                     config.in_bg.block_h = config.in_fg.block_h = bottom - top;
                                     config.in_bg.block_offset_x = left;
@@ -157,8 +194,6 @@ public:
                                     config.in_fg.block_offset_x = left - x0;
                                     config.in_fg.block_offset_y = top - y0;
                                     set_output(config.out, left, top, bottom);
-                                    SLINT_TRACE_FIELD("px", (right - left) * (bottom - top));
-                                    SLINT_TRACE_SPAN("ppa_blend");
                                     return ppa_do_blend(blend_client, &config) == ESP_OK;
                                 });
     }
@@ -175,17 +210,32 @@ private:
     }
 
     // Calls `f` with each part of the rectangle inside `clip`, until it returns false.
+    // A failure is logged. The renderer draws the whole command again when this returns false.
+    // That is harmless when drawing over finished parts gives the same pixels
+    // (`redraw_is_safe`) or when no part is finished yet. Otherwise a blend would apply twice,
+    // so this returns true and the rest stays undrawn.
     template<typename F>
-    static bool for_each_clipped(int x0, int y0, int x1, int y1, const PhysicalRegion &clip, F f)
+    static bool for_each_clipped(int x0, int y0, int x1, int y1, const PhysicalRegion &clip,
+                                 bool redraw_is_safe, F f)
     {
+        bool drew_any = false;
         for (auto rect : clip.rectangles()) {
             const int left = std::max(x0, int(rect.origin.x));
             const int top = std::max(y0, int(rect.origin.y));
             const int right = std::min(x1, int(rect.origin.x) + int(rect.size.width));
             const int bottom = std::min(y1, int(rect.origin.y) + int(rect.size.height));
-            if (left < right && top < bottom && !f(left, top, right, bottom)) {
-                return false;
+            if (left >= right || top >= bottom) {
+                continue;
             }
+            if (!f(left, top, right, bottom)) {
+                if (!drew_any || redraw_is_safe) {
+                    ESP_LOGW(log_tag, "The PPA failed, so the software renderer draws it");
+                    return false;
+                }
+                ESP_LOGE(log_tag, "The PPA failed after drawing part of a region");
+                return true;
+            }
+            drew_any = true;
         }
         return true;
     }
@@ -199,13 +249,13 @@ private:
     {
         out.buffer = pixels.data();
         out.buffer_size = pixels.size_bytes();
-        out.pic_w = width;
+        out.pic_w = stride;
         out.pic_h = num_lines();
         out.block_offset_x = x;
         out.block_offset_y = top;
         constexpr std::uintptr_t rounding = 256;
-        const auto start = reinterpret_cast<std::uintptr_t>(pixels.data() + top * width);
-        const auto end = reinterpret_cast<std::uintptr_t>(pixels.data() + bottom * width);
+        const auto start = reinterpret_cast<std::uintptr_t>(pixels.data() + top * stride);
+        const auto end = reinterpret_cast<std::uintptr_t>(pixels.data() + bottom * stride);
         const auto aligned_start = start & ~(rounding - 1);
         const auto aligned_end = (end + rounding - 1) & ~(rounding - 1);
         esp_cache_msync(reinterpret_cast<void *>(aligned_start), aligned_end - aligned_start,
@@ -215,7 +265,7 @@ private:
     bool fill_clipped(int x0, int y0, int x1, int y1, slint::Color color,
                       const PhysicalRegion &clip)
     {
-        return for_each_clipped(x0, y0, x1, y1, clip,
+        return for_each_clipped(x0, y0, x1, y1, clip, true,
                                 [&](int left, int top, int right, int bottom) {
                                     ppa_fill_oper_config_t config = {};
                                     set_output(config.out, left, top, bottom);
@@ -224,16 +274,19 @@ private:
                                     config.fill_block_h = bottom - top;
                                     config.fill_argb_color.val = 0xff000000 | rgb888(color);
                                     config.mode = PPA_TRANS_MODE_BLOCKING;
-                                    SLINT_TRACE_FIELD("px", (right - left) * (bottom - top));
-                                    SLINT_TRACE_SPAN("ppa_fill");
                                     return ppa_do_fill(fill_client, &config) == ESP_OK;
                                 });
     }
 
     PpaFrameBuffer() = default;
 
+    static constexpr const char *log_tag = "slint_platform";
+
     std::span<Pixel> pixels;
-    std::size_t width = 0;
+    // More than the screen's width when each line has padding after its pixels.
+    std::size_t stride = 0;
     ppa_client_handle_t fill_client = nullptr;
     ppa_client_handle_t blend_client = nullptr;
 };
+
+} // namespace

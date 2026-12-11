@@ -84,14 +84,6 @@ impl PreparedTextures {
     /// Returns `None` when there's nothing to prepare, and the caller draws `texture` as it is:
     /// it's unrotated and at its destination size already, whatever its pixel format is,
     /// or it can't be prepared, or the cache is full.
-    #[cfg_attr(
-        feature = "tracing",
-        tracing::instrument(
-            name = "get_prepared_texture",
-            skip_all,
-            fields(w = texture.dst_width, h = texture.dst_height)
-        )
-    )]
     pub(crate) fn get(&mut self, texture: &DrawTextureArgs) -> Option<DrawTextureArgs> {
         let source = texture.source();
         if texture.rotation == RenderingRotation::NoRotation
@@ -151,14 +143,6 @@ impl PreparedTextures {
     /// Draws `texture` at its destination size, unrotated, into a buffer of `P` pixels,
     /// in memory from `alloc`, or from the heap without one.
     /// Returns `None` for textures that are tiled or colorized.
-    #[cfg_attr(
-        feature = "tracing",
-        tracing::instrument(
-            name = "prepare_texture",
-            skip_all,
-            fields(w = texture.dst_width, h = texture.dst_height)
-        )
-    )]
     fn prepare<P>(texture: &DrawTextureArgs, alloc: Option<Alloc>) -> Option<SharedImageBuffer>
     where
         P: TargetPixel + Clone + Default,

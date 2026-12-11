@@ -48,7 +48,17 @@ enum EditorToSessionMessage {
     AttachSpringboardUi(slint::Weak<editor_preview::springboard_ui::Springboard<'static>>),
     SwitchProject(Project),
     CloseProject,
+    #[cfg(feature = "debugger")]
+    Debugger {
+        id: u64,
+        message: i_slint_live_preview::protocol::DebuggerToPreviewMessage,
+    },
+    #[cfg(feature = "debugger")]
+    DebuggerNotification(i_slint_live_preview::protocol::DebuggerToPreviewNotification),
 }
+
+type DebuggerEvents =
+    tokio::sync::mpsc::UnboundedReceiver<editor_preview::springboard::DebuggerEvent>;
 
 fn main() -> Result<()> {
     tracing_subscriber::fmt()
@@ -66,7 +76,7 @@ fn main() -> Result<()> {
 
     let headless = headless_requested();
     // Set up the Slint backend (installing the macOS unified-title-bar hook)
-    select_backend(headless)?;
+    init_native_platform(headless)?;
 
     let editor_ui = preview::ui::create_ui()?;
     editor_ui.on_quit_requested(|| {
@@ -102,9 +112,12 @@ fn main() -> Result<()> {
         let Some(editor_ui) = editor_ui_weak.upgrade() else {
             return false;
         };
-        let session_sender = start_editor_session(&editor_ui, project, startup::load_settings());
+        let (session_sender, debugger_events) =
+            start_editor_session(&editor_ui, project, startup::load_settings());
         #[cfg(feature = "debugger")]
-        debugger::connect(&editor_ui, session_sender.clone(), open_debugger);
+        debugger::connect(&editor_ui, session_sender.clone(), debugger_events, open_debugger);
+        #[cfg(not(feature = "debugger"))]
+        drop(debugger_events);
         *session_slot = Some(session_sender);
         true
     });
@@ -204,7 +217,7 @@ fn headless_requested() -> bool {
     })
 }
 
-fn select_backend(headless: bool) -> std::result::Result<(), slint::PlatformError> {
+fn init_native_platform(headless: bool) -> std::result::Result<(), slint::PlatformError> {
     if headless {
         return i_slint_backend_selector::with_platform(|_| Ok(()));
     }
@@ -225,7 +238,7 @@ fn start_editor_session(
     editor_ui: &preview::ui::EditorUi,
     project: Project,
     settings: preview::settings::VisualEditorSettings,
-) -> crossbeam_channel::Sender<EditorToSessionMessage> {
+) -> (crossbeam_channel::Sender<EditorToSessionMessage>, DebuggerEvents) {
     let (to_lsp, from_preview) = crossbeam_channel::unbounded();
     let (to_editor_session, from_editor_preview) = crossbeam_channel::unbounded();
     let preview_global = editor_ui.global::<preview::ui::Preview>();
@@ -243,18 +256,21 @@ fn start_editor_session(
         as Rc<dyn editor_preview::PreviewToLsp + 'static>;
     preview::ui::initialize_editor(editor_ui, &to_lsp, "");
     preview::initialize(editor_ui, to_lsp, settings);
+    let (to_debugger, debugger_events) = tokio::sync::mpsc::unbounded_channel();
     start_lsp_thread(
         vec![from_preview],
         from_editor_preview,
+        to_debugger,
         project,
         preview_window::arguments_provider(editor_ui.as_weak()),
     );
-    to_editor_session
+    (to_editor_session, debugger_events)
 }
 
 fn start_lsp_thread(
     from_previews: Vec<crossbeam_channel::Receiver<PreviewToLspMessage>>,
     from_editor_preview: crossbeam_channel::Receiver<EditorToSessionMessage>,
+    to_debugger: tokio::sync::mpsc::UnboundedSender<editor_preview::springboard::DebuggerEvent>,
     project: Project,
     prepare_arguments: editor_preview::springboard::LocalPreviewArguments,
 ) {
@@ -265,9 +281,10 @@ fn start_lsp_thread(
             .build()
             .unwrap();
         let local_set = tokio::task::LocalSet::new();
-        if let Err(err) = local_set
-            .block_on(&rt, lsp_main(from_previews, from_editor_preview, project, prepare_arguments))
-        {
+        if let Err(err) = local_set.block_on(
+            &rt,
+            lsp_main(from_previews, from_editor_preview, to_debugger, project, prepare_arguments),
+        ) {
             tracing::error!("{err}");
             std::process::exit(1);
         }
@@ -305,6 +322,7 @@ async fn receive_preview_message(
 async fn lsp_main(
     from_previews: Vec<crossbeam_channel::Receiver<PreviewToLspMessage>>,
     from_editor: crossbeam_channel::Receiver<EditorToSessionMessage>,
+    to_debugger: tokio::sync::mpsc::UnboundedSender<editor_preview::springboard::DebuggerEvent>,
     project: Project,
     prepare_arguments: editor_preview::springboard::LocalPreviewArguments,
 ) -> Result<()> {
@@ -332,8 +350,6 @@ async fn lsp_main(
         #[cfg(not(target_os = "macos"))]
         on_started: None,
     };
-    // TODO: pass the events to `debugger::DebuggerWindow` once it has a tool that sends requests.
-    let (to_debugger, _) = tokio::sync::mpsc::unbounded_channel();
     let springboard = editor_preview::springboard::Springboard::new(
         local_preview,
         from_run_preview_sender,
@@ -414,6 +430,14 @@ async fn lsp_main(
                     }
                     Some(EditorToSessionMessage::CloseProject) => {
                         stop_run_preview(&mut session).await;
+                    }
+                    #[cfg(feature = "debugger")]
+                    Some(EditorToSessionMessage::Debugger { id, message }) => {
+                        springboard.send_debugger_message(id, message);
+                    }
+                    #[cfg(feature = "debugger")]
+                    Some(EditorToSessionMessage::DebuggerNotification(notification)) => {
+                        springboard.send_debugger_notification(notification);
                     }
                     None => break Ok(()),
                 }
@@ -635,8 +659,7 @@ async fn handle_preview_message(
             tracing::debug!("Ignoring message from preview: {message:?}");
         }
         SendWorkspaceEdit { label, edit } => {
-            let applied = handle_workspace_edit(session, label.as_deref(), edit).await;
-            preview::workspace_edit_finished(edit.clone(), applied);
+            handle_workspace_edit(session, preview_index, label.as_deref(), edit).await;
         }
     }
 }
@@ -737,6 +760,96 @@ fn canonical_preview_component(
 
 async fn handle_workspace_edit(
     session: &mut editor_preview::EditorSession,
+    preview_index: usize,
+    label: Option<&str>,
+    edit: &lsp_types::WorkspaceEdit,
+) {
+    if let Some(lsp_types::DocumentChanges::Operations(operations)) = &edit.document_changes {
+        if let Err(error) = apply_file_operations(session, preview_index, operations).await {
+            tracing::error!("Failed to apply workspace edit: {error}");
+        }
+    } else {
+        apply_text_edits(session, label, edit).await;
+    }
+}
+
+async fn apply_file_operations(
+    session: &mut editor_preview::EditorSession,
+    preview_index: usize,
+    operations: &[lsp_types::DocumentChangeOperation],
+) -> std::result::Result<(), String> {
+    use lsp_types::{DocumentChangeOperation::Op, ResourceOp};
+
+    let root = session
+        .primary_preview()
+        .project_root()
+        .and_then(SourcePath::as_native_path)
+        .ok_or_else(|| tr::tr!("No project available"))?
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    let project_path = |uri: &Url| {
+        let path = uri.to_file_path().map_err(|_| tr::tr!("Expected a local file"))?;
+        if !path
+            .parent()
+            .and_then(|parent| parent.canonicalize().ok())
+            .is_some_and(|parent| parent.starts_with(&root))
+        {
+            return Err(tr::tr!("File is outside the project"));
+        }
+        Ok(path)
+    };
+    for operation in operations {
+        let (source, target) = match operation {
+            Op(ResourceOp::Rename(rename)) => (&rename.old_uri, Some(&rename.new_uri)),
+            Op(ResourceOp::Delete(delete)) => (&delete.uri, None),
+            _ => return Err(format!("Unsupported workspace edit operation: {operation:?}")),
+        };
+        apply_file_operation(
+            &project_path(source)?,
+            target.map(project_path).transpose()?.as_deref(),
+        )?;
+        if Some(source) == target {
+            continue;
+        }
+        if let Some(current) = session.primary_preview().component()
+            && &current.url == source
+            && let Some(url) =
+                target.cloned().or_else(|| session.project_main_urls().find(|url| url != source))
+        {
+            let component =
+                PreviewComponent { url, component: target.and(current.component.clone()) };
+            open_preview(session, PRIMARY_PREVIEW_INDEX, component, Some(SourcePath::new(&root)))
+                .await;
+        }
+        session.send_to_preview(
+            preview_index,
+            &LspToPreviewMessage::ForgetFile { url: source.clone() },
+        );
+    }
+    Ok(())
+}
+
+fn apply_file_operation(path: &Path, target: Option<&Path>) -> std::result::Result<(), String> {
+    if !std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file()) {
+        return Err(tr::tr!("Expected a regular file"));
+    }
+    let Some(target) = target else {
+        return std::fs::remove_file(path)
+            .map_err(|error| tr::tr!("Could not delete file: {}", error));
+    };
+    if path == target {
+        return Ok(());
+    }
+    match std::fs::symlink_metadata(target) {
+        Ok(_) => return Err(tr::tr!("A file with that name already exists")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.to_string()),
+    }
+    std::fs::rename(path, target).map_err(|error| tr::tr!("Could not rename file: {}", error))
+}
+
+async fn apply_text_edits(
+    session: &mut editor_preview::EditorSession,
     label: Option<&str>,
     edit: &lsp_types::WorkspaceEdit,
 ) -> bool {
@@ -822,7 +935,71 @@ async fn handle_workspace_edit(
 mod tests {
     use super::*;
     use i_slint_compiler::poll_ready;
+    use std::assert_matches;
     use std::collections::{HashMap, HashSet};
+
+    use std::fs;
+
+    #[test]
+    fn file_operations_use_the_result_of_the_previous_move() {
+        let project = tempfile::tempdir().unwrap();
+        let folder = project.path().join("components");
+        fs::create_dir(&folder).unwrap();
+        let source = project.path().join("panel.slint");
+        let target = folder.join("panel.slint");
+        fs::write(&source, "").unwrap();
+        let target_uri = Url::from_file_path(&target).unwrap();
+        let operations: Vec<lsp_types::DocumentChangeOperation> = serde_json::from_value(serde_json::json!([
+            { "kind": "rename", "oldUri": Url::from_file_path(&source).unwrap(), "newUri": target_uri },
+            { "kind": "delete", "uri": target_uri }
+        ])).unwrap();
+
+        let mut session = new_editor_session();
+        session.attach_preview(
+            recording_previews().0[0].clone(),
+            None,
+            Some(SourcePath::new(project.path())),
+        );
+        poll_ready(apply_file_operations(&mut session, PRIMARY_PREVIEW_INDEX, &operations))
+            .unwrap();
+        assert!(!source.exists());
+        assert!(!target.exists());
+    }
+
+    #[test]
+    fn rename_file_does_not_replace_existing_file() {
+        let tree = tempfile::tempdir().unwrap();
+        let source = tree.path().join("source.slint");
+        let target = tree.path().join("target.slint");
+        fs::write(&target, "keep").unwrap();
+        fs::write(&source, "").unwrap();
+
+        assert_eq!(
+            apply_file_operation(&source, Some(&target)).unwrap_err(),
+            "A file with that name already exists"
+        );
+        assert!(source.exists());
+        assert_eq!(fs::read_to_string(target).unwrap(), "keep");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rename_file_does_not_replace_dangling_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let tree = tempfile::tempdir().unwrap();
+        let source = tree.path().join("source.slint");
+        let target = tree.path().join("target.slint");
+        symlink("missing.slint", &target).unwrap();
+        fs::write(&source, "").unwrap();
+
+        assert_eq!(
+            apply_file_operation(&source, Some(&target)).unwrap_err(),
+            "A file with that name already exists"
+        );
+        assert!(source.exists());
+        assert!(fs::symlink_metadata(target).unwrap().file_type().is_symlink());
+    }
 
     fn count_file_contents(messages: &[LspToPreviewMessage]) -> HashMap<Url, usize> {
         let mut counts = HashMap::new();
@@ -947,8 +1124,9 @@ mod tests {
             LspToPreviewMessage::SetContents { url, .. }
                 if url.url() == &Url::from_file_path(&manifest).unwrap()
         )));
-        assert!(
-            matches!(messages.last(), Some(LspToPreviewMessage::ShowPreview(target)) if target == &component)
+        assert_matches!(
+            messages.last(),
+            Some(LspToPreviewMessage::ShowPreview(target)) if target == &component,
         );
     }
 
@@ -1181,7 +1359,7 @@ mod tests {
                     new_text: width.to_string(),
                 }],
             );
-            assert!(poll_ready(handle_workspace_edit(&mut session, None, &edit)));
+            assert!(poll_ready(apply_text_edits(&mut session, None, &edit)));
             assert!(session.document_cache.get_document(&url).is_none());
             assert_eq!(
                 std::fs::read_to_string(&path).unwrap(),
@@ -1194,7 +1372,7 @@ mod tests {
             None,
             vec![lsp_types::TextEdit { range: lsp_types::Range::default(), new_text: "{}".into() }],
         );
-        assert!(!poll_ready(handle_workspace_edit(&mut session, None, &edit)));
+        assert!(!poll_ready(apply_text_edits(&mut session, None, &edit)));
         assert!(!path.exists());
     }
 
@@ -1220,7 +1398,7 @@ mod tests {
             editor_preview::editing::create_text_document_edit(url, None, vec![edit.clone()]),
             editor_preview::editing::create_text_document_edit(missing, None, vec![edit]),
         ]);
-        assert!(!poll_ready(handle_workspace_edit(&mut session, Some("Resize"), &edit)));
+        assert!(!poll_ready(apply_text_edits(&mut session, Some("Resize"), &edit)));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
     }
 
@@ -1235,7 +1413,7 @@ mod tests {
         let (preview_index, message) = runtime.block_on(receive_preview_message(&mut receivers));
 
         assert_eq!(preview_index, 1);
-        assert!(matches!(message, Some(PreviewToLspMessage::Pong)));
+        assert_matches!(message, Some(PreviewToLspMessage::Pong));
         drop(primary_sender);
     }
 
@@ -1394,10 +1572,10 @@ mod tests {
         assert_eq!(session.primary_preview().component().cloned(), Some(target));
         assert!(session.previews()[RUN_PREVIEW_INDEX].component().cloned().is_none());
         assert!(Rc::ptr_eq(session.previews()[RUN_PREVIEW_INDEX].to_preview(), &old_run_preview));
-        assert!(matches!(
+        assert_matches!(
             messages[PRIMARY_PREVIEW_INDEX].borrow().first(),
             Some(LspToPreviewMessage::OpenProject { .. })
-        ));
+        );
     }
 
     #[test]
@@ -1580,10 +1758,10 @@ mod tests {
             assert!(messages[PRIMARY_PREVIEW_INDEX].borrow().is_empty());
             let run_messages = messages[RUN_PREVIEW_INDEX].borrow();
             if preview_index == PRIMARY_PREVIEW_INDEX {
-                assert!(matches!(
+                assert_matches!(
                     run_messages.as_slice(),
                     [LspToPreviewMessage::HighlightFromEditor { url: None, offset: 0 }]
-                ));
+                );
             } else {
                 assert!(run_messages.is_empty());
             }
@@ -1605,10 +1783,11 @@ mod tests {
             assert!(messages[PRIMARY_PREVIEW_INDEX].borrow().is_empty());
             let run_messages = messages[RUN_PREVIEW_INDEX].borrow();
             if preview_index == PRIMARY_PREVIEW_INDEX {
-                assert!(matches!(
+                assert_matches!(
                     run_messages.as_slice(),
-                    [LspToPreviewMessage::HighlightFromEditor { url: Some(u), offset: 42 }] if *u == url
-                ));
+                    [LspToPreviewMessage::HighlightFromEditor { url: Some(u), offset: 42 }]
+                        if *u == url,
+                );
             } else {
                 assert!(run_messages.is_empty());
             }
@@ -1667,18 +1846,16 @@ mod tests {
 
         assert!(messages[PRIMARY_PREVIEW_INDEX].borrow().is_empty());
         let run_messages = messages[RUN_PREVIEW_INDEX].borrow();
-        assert!(
-            matches!(
-                run_messages.as_slice(),
-                [
-                    LspToPreviewMessage::SetContents { url: served, .. },
-                    LspToPreviewMessage::ForgetFile { url: refused_in_project },
-                    LspToPreviewMessage::ForgetFile { url: refused_outside },
-                ] if served.url() == &inside
+        assert_matches!(
+            run_messages.as_slice(),
+            [
+                LspToPreviewMessage::SetContents { url: served, .. },
+                LspToPreviewMessage::ForgetFile { url: refused_in_project },
+                LspToPreviewMessage::ForgetFile { url: refused_outside },
+            ]
+                if served.url() == &inside
                     && refused_in_project == &unreferenced
-                    && refused_outside == &outside
-            ),
-            "{run_messages:?}"
+                    && refused_outside == &outside,
         );
     }
 }

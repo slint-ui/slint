@@ -31,20 +31,19 @@ opengl = []
 # It feeds an apple-target-gated dependency of wgpu-core, so it's inert elsewhere.
 vulkan = [
   "skia-safe/vulkan",
-  "wgpu-30",
-  "wgpu-30/vulkan",
-  "wgpu-30/vulkan-portability",
-  "wgpu-29?/vulkan",
-  "wgpu-29?/vulkan-portability",
+  "wgpu-30?/vulkan",
+  "wgpu-30?/vulkan-portability",
+  "wgpu-31?/vulkan",
+  "wgpu-31?/vulkan-portability",
 ]
 kms = ["softbuffer/kms"]
-# wgpu-{29,30} enables the wgpu surface module for internal use (e.g. linuxkms DRM rendering), as well as
+# wgpu-{30,31} enable the wgpu surface module for internal use (e.g. linuxkms DRM rendering), as well as
 # the explicit graphics APIs: Direct3D 12 on Windows, Metal on Apple, Vulkan on apple and other unix
-wgpu-29 = ["i-slint-core/wgpu-29", "dep:wgpu-29", "dep:windows-core", "dep:wgpu-hal-29"]
-unstable-wgpu-29 = ["i-slint-core/unstable-wgpu-29", "wgpu-29"]
-wgpu-30 = ["i-slint-core/wgpu-30", "dep:wgpu-30", "dep:windows-core", "dep:wgpu-hal-30"]
+wgpu-30 = ["i-slint-core/wgpu-30", "dep:wgpu-30", "dep:windows-core"]
 unstable-wgpu-30 = ["i-slint-core/unstable-wgpu-30", "wgpu-30"]
-default = ["softbuffer", "wgpu-30"]
+wgpu-31 = ["i-slint-core/wgpu-31", "dep:wgpu-31", "dep:windows-core"]
+unstable-wgpu-31 = ["i-slint-core/unstable-wgpu-31", "wgpu-31"]
+default = ["softbuffer", "wgpu-31"]
 
 [dependencies]
 i-slint-core = { workspace = true, features = ["default", "box-shadow-cache", "shared-parley", "image-decoders", "svg"] }
@@ -64,8 +63,8 @@ skia-safe = { version = "0.157.0", features = ["gl"] }
 glow = { workspace = true }
 unicode-segmentation = { workspace = true }
 
-wgpu-29 = { workspace = true, optional = true }
 wgpu-30 = { workspace = true, optional = true }
+wgpu-31 = { workspace = true, optional = true }
 
 [target.'cfg(any(not(target_vendor = "apple"), target_os = "macos"))'.dependencies]
 glutin = { workspace = true, default-features = false, features = ["egl", "wgl"] }
@@ -78,8 +77,8 @@ softbuffer = { workspace = true, default-features = false, optional = true }
 windows = { workspace = true, features = ["Win32", "Win32_Graphics", "Win32_Graphics_Dxgi", "Win32_Graphics_Direct3D12", "Win32_Graphics_Direct3D", "Win32_Foundation", "Win32_Graphics_Dxgi_Common"] }
 windows-core = { workspace = true, optional = true }
 skia-safe = { version = "0.157.0", features = ["d3d"] }
-wgpu-29 = { workspace = true, optional = true, features = ["dx12"] }
 wgpu-30 = { workspace = true, optional = true, features = ["dx12"] }
+wgpu-31 = { workspace = true, optional = true, features = ["dx12"] }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 objc2 = { version = "0.6.0" }
@@ -90,22 +89,17 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["CFCGTypes"] }
 skia-safe = { version = "0.157.0", features = ["metal"] }
 
-wgpu-29 = { workspace = true, optional = true, features = ["metal"] }
 wgpu-30 = { workspace = true, optional = true, features = ["metal"] }
-# Version floor for `metal::Queue::as_raw` (used in wgpu_29_surface/metal.rs),
-# which was added in wgpu-hal 29.0.4. Enabled by the `wgpu-29` feature; only
-# declared here (Apple) because that is the only target using the API.
-wgpu-hal-29 = { workspace = true, optional = true }
-wgpu-hal-30 = { workspace = true, optional = true }
+wgpu-31 = { workspace = true, optional = true, features = ["metal"] }
 
 read-fonts = { workspace = true }
 # Pinned to the version that uses the same read-fonts as parley
-write-fonts = { version = "0.55" }
+write-fonts = { version = "0.56" }
 
 [target.'cfg(not(any(target_vendor = "apple", target_family = "windows")))'.dependencies]
 skia-safe = { version = "0.157.0", features = ["gl", "vulkan"] }
-wgpu-29 = { workspace = true, optional = true, features = ["vulkan"] }
 wgpu-30 = { workspace = true, optional = true, features = ["vulkan"] }
+wgpu-31 = { workspace = true, optional = true, features = ["vulkan"] }
 
 [target.aarch64-apple-ios-sim.dependencies]
 # Disabling encoding assertions until https://github.com/madsmtm/objc2/issues/795 is fixed.

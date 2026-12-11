@@ -440,8 +440,8 @@ fn default_config() -> cbindgen::Config {
         ("feature = image-pixel-format-bgra8".into(), "SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8".into()),
         ("feature = owned-pre-rendered-resources".into(), "SLINT_DISABLED_CODE".into()),
         // Disable Rust WGPU specific API feature
-        ("feature = unstable-wgpu-29".into(), "SLINT_DISABLED_CODE".into()),
         ("feature = unstable-wgpu-30".into(), "SLINT_DISABLED_CODE".into()),
+        ("feature = unstable-wgpu-31".into(), "SLINT_DISABLED_CODE".into()),
     ];
     config.defines = defines.into_iter().collect();
     config.structure.associated_constants_in_body = true;

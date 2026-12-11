@@ -1654,7 +1654,8 @@ pub(crate) fn handle_mouse_grab(
         let g = item.geometry();
         event.translate(-g.origin.to_vector());
         if window_adapter.renderer().supports_transformations()
-            && let Some(inverse_transform) = item.inverse_children_transform()
+            && let Some(inverse_transform) =
+                item.children_transform().and_then(|transform| transform.inverse())
         {
             event.transform(inverse_transform);
         }
@@ -1743,19 +1744,13 @@ pub(crate) fn send_exit_events(
     new_input_state.delayed_exit_items.extend(old_input_state.delayed_exit_items.iter().cloned());
     new_input_state.send_delayed_exit_events(window_adapter);
 
+    let supports_transformations = window_adapter.renderer().supports_transformations();
     let mut clipped = false;
     for (idx, it) in old_input_state.item_stack.iter().enumerate() {
         let Some(item) = it.0.upgrade() else { break };
         let g = item.geometry();
         let contains = pos.is_some_and(|p| g.contains(p));
-        if let Some(p) = pos.as_mut() {
-            *p -= g.origin.to_vector();
-            if window_adapter.renderer().supports_transformations()
-                && let Some(inverse_transform) = item.inverse_children_transform()
-            {
-                *p = inverse_transform.transform_point(p.cast()).cast();
-            }
-        }
+        pos = pos.and_then(|p| item.map_to_children(p, supports_transformations));
         if !contains || clipped {
             if item.borrow().as_ref().clips_children() {
                 clipped = true;
@@ -2027,10 +2022,14 @@ fn send_mouse_event_to_item(
     let mut event_for_children = mouse_event.clone();
     // Unapply the translation to go from 'world' space to local space
     event_for_children.translate(-geom.origin.to_vector());
-    if window_adapter.renderer().supports_transformations() {
-        // Unapply other transforms.
-        if let Some(inverse_transform) = item_rc.inverse_children_transform() {
-            event_for_children.transform(inverse_transform);
+    let mut children_reachable = true;
+    // Unapply other transforms.
+    if window_adapter.renderer().supports_transformations()
+        && let Some(transform) = item_rc.children_transform()
+    {
+        match transform.inverse() {
+            Some(inverse_transform) => event_for_children.transform(inverse_transform),
+            None => children_reachable = false,
         }
     }
 
@@ -2084,7 +2083,7 @@ fn send_mouse_event_to_item(
     };
 
     result.item_stack.push((item_rc.downgrade(), filter_result));
-    if forward_to_children {
+    if forward_to_children && children_reachable {
         let mut actual_visitor =
             |component: &ItemTreeRc, index: u32, _: Pin<ItemRef>| -> VisitChildrenResult {
                 let child = ItemRc::new(component.clone(), index);
@@ -2604,12 +2603,16 @@ impl TouchState {
 
                     let current_scale =
                         if initial_distance > 0.0 { dist / initial_distance } else { 1.0 };
+                    // Fingers on one point have neither a scale nor an angle, so the gesture keeps the last ones,
+                    // and continues from them once the fingers separate.
+                    let coincide = current_scale <= 0.0;
                     // ScaleRotateGestureHandler multiplies its scale by `1 + delta`, as for a trackpad's magnification.
-                    let scale_delta = current_scale / last_scale - 1.0;
+                    let scale_delta = if coincide { 0.0 } else { current_scale / last_scale - 1.0 };
 
                     // `.signed()` wraps to [-pi, pi] so crossing the ±180°
                     // atan2 boundary doesn't produce a full-revolution jump.
-                    let rotation_delta = (angle - last_angle).signed().to_degrees();
+                    let rotation_delta =
+                        if coincide { 0.0 } else { (angle - last_angle).signed().to_degrees() };
 
                     // Update the mutable state for next frame.
                     if let GestureRecognitionState::Pinching {
@@ -2617,6 +2620,7 @@ impl TouchState {
                         last_angle: ref mut la,
                         ..
                     } = self.gesture_state
+                        && !coincide
                     {
                         *ls = current_scale;
                         *la = angle;
@@ -2739,6 +2743,7 @@ mod touch_tests {
     extern crate alloc;
     use alloc::vec;
     use alloc::vec::Vec;
+    use core::assert_matches;
 
     use super::*;
     use crate::lengths::LogicalPoint;
@@ -2969,12 +2974,12 @@ mod touch_tests {
         // Finger 2 down → synthesized release for finger 1.
         let evs = state.process(2, pt(200.0, 200.0), TouchPhase::Started, None, Default::default());
         assert_eq!(classify(&evs), vec![Ev::Released(100.0, 200.0)]);
-        assert!(matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. });
 
         // Move finger 2 far enough to trigger pinch (> 8px threshold).
         let evs = state.process(2, pt(220.0, 200.0), TouchPhase::Moved, None, Default::default());
         assert_eq!(classify(&evs), vec![Ev::PinchStarted, Ev::RotationStarted]);
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
     }
 
     #[test]
@@ -2987,7 +2992,7 @@ mod touch_tests {
         // Small movement within threshold.
         let evs = state.process(2, pt(202.0, 200.0), TouchPhase::Moved, None, Default::default());
         assert!(classify(&evs).is_empty());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. });
     }
 
     #[test]
@@ -3000,7 +3005,7 @@ mod touch_tests {
 
         // Move finger 2 to (120, 0) to exceed threshold and start pinching.
         state.process(2, pt(120.0, 0.0), TouchPhase::Moved, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
 
         // Now move finger 2 further to (180, 0).
         // New distance = 180, initial distance (re-snapshotted) = 120.
@@ -3024,6 +3029,25 @@ mod touch_tests {
     }
 
     #[test]
+    fn pinch_continues_after_the_fingers_meet() {
+        let mut state = TouchState::default();
+        state.process(1, pt(0.0, 0.0), TouchPhase::Started, None, Default::default());
+        state.process(2, pt(100.0, 0.0), TouchPhase::Started, None, Default::default());
+        // Pinching, from a distance of 120.
+        state.process(2, pt(120.0, 0.0), TouchPhase::Moved, None, Default::default());
+
+        // The fingers meet: no change, instead of a scale of 0 that a ratio can't leave.
+        let evs = state.process(2, pt(0.0, 0.0), TouchPhase::Moved, None, Default::default());
+        assert_eq!(classify(&evs), vec![Ev::PinchMoved(0.0), Ev::RotationMoved(0.0)]);
+        let evs = state.process(2, pt(0.0, 0.0), TouchPhase::Moved, None, Default::default());
+        assert_eq!(classify(&evs), vec![Ev::PinchMoved(0.0), Ev::RotationMoved(0.0)]);
+
+        // Apart again at 240: twice the distance of the last scale before they met, 1.0.
+        let evs = state.process(2, pt(240.0, 0.0), TouchPhase::Moved, None, Default::default());
+        assert_eq!(classify(&evs), vec![Ev::PinchMoved(1.0), Ev::RotationMoved(0.0)]);
+    }
+
+    #[test]
     fn rotation_produces_correct_deltas() {
         let mut state = TouchState::default();
 
@@ -3034,7 +3058,7 @@ mod touch_tests {
 
         // Move finger 2 far enough to trigger gesture.
         state.process(2, pt(120.0, 0.0), TouchPhase::Moved, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
 
         // Rotate ~45° clockwise: move finger 2 from (120, 0) to roughly
         // (70.7, 70.7) which is at 45° from origin.
@@ -3061,7 +3085,7 @@ mod touch_tests {
 
         // Trigger gesture by moving far enough.
         state.process(2, pt(-120.0, -10.0), TouchPhase::Moved, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
 
         // Rotate across the ±180° boundary: move finger 2 to (-100, 10).
         // New angle = atan2(10, -100) ≈ 174.3°.
@@ -3097,7 +3121,7 @@ mod touch_tests {
         let evs = state.process(2, pt(120.0, 0.0), TouchPhase::Ended, None, Default::default());
         let classified = classify(&evs);
         assert_eq!(classified, vec![Ev::PinchEnded, Ev::RotationEnded, Ev::Pressed(0.0, 0.0)]);
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Idle));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Idle);
         assert_eq!(state.primary_touch_id, Some(1));
     }
 
@@ -3122,14 +3146,14 @@ mod touch_tests {
 
         state.process(1, pt(100.0, 200.0), TouchPhase::Started, None, Default::default());
         state.process(2, pt(200.0, 200.0), TouchPhase::Started, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. });
 
         // Lift finger 2 without exceeding movement threshold.
         let evs = state.process(2, pt(200.0, 200.0), TouchPhase::Ended, None, Default::default());
         let classified = classify(&evs);
         // Remaining finger 1 gets re-pressed.
         assert_eq!(classified, vec![Ev::Pressed(100.0, 200.0)]);
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Idle));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Idle);
         assert_eq!(state.primary_touch_id, Some(1));
     }
 
@@ -3190,11 +3214,11 @@ mod touch_tests {
         // Two fingers at the exact same position → distance = 0.
         state.process(1, pt(100.0, 100.0), TouchPhase::Started, None, Default::default());
         state.process(2, pt(100.0, 100.0), TouchPhase::Started, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. });
 
         // Move one finger far enough to trigger gesture.
         let evs = state.process(2, pt(120.0, 100.0), TouchPhase::Moved, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
         let classified = classify(&evs);
         assert_eq!(classified.len(), 2);
         assert_eq!(classified[0], Ev::PinchStarted);

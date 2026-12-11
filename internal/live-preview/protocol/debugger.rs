@@ -15,7 +15,14 @@ pub enum DebuggerToPreviewNotification {
     /// Enters or leaves inspect mode, in which a click selects an element.
     /// The preview answers a selection with
     /// [`PreviewToDebuggerNotification::InspectSelected`] and leaves inspect mode.
+    /// When it leaves inspect mode without a selection, such as on Escape,
+    /// it sends [`PreviewToDebuggerNotification::InspectModeLeft`].
+    /// Inspect mode lasts across reloads.
     SetInspectMode { enabled: bool },
+    /// Highlights an element, or removes the highlight with `None`.
+    /// Like [`crate::protocol::LspToPreviewMessage::HighlightFromEditor`],
+    /// it replaces the highlight that's shown.
+    HighlightItem { handle: Option<SystemTestHandle> },
 }
 
 /// A message from a preview to the debugger.
@@ -41,6 +48,10 @@ pub enum PreviewToDebuggerNotification {
     /// The user selected an element in inspect mode.
     /// `source` is the file and offset of its definition, when known.
     InspectSelected { handle: SystemTestHandle, source: Option<(lsp_types::Url, u32)> },
+    /// The preview left inspect mode without a selection, such as on Escape.
+    /// It doesn't follow an `InspectSelected`,
+    /// or a [`DebuggerToPreviewNotification::SetInspectMode`] that leaves inspect mode.
+    InspectModeLeft,
 }
 
 /// A `Handle` from `slint_systest.proto`, which identifies an element or a window.
@@ -48,6 +59,20 @@ pub enum PreviewToDebuggerNotification {
 pub struct SystemTestHandle {
     pub index: u64,
     pub generation: u64,
+}
+
+#[cfg(feature = "system-testing")]
+impl From<i_slint_backend_testing::systest::proto::Handle> for SystemTestHandle {
+    fn from(handle: i_slint_backend_testing::systest::proto::Handle) -> Self {
+        Self { index: handle.index, generation: handle.generation }
+    }
+}
+
+#[cfg(feature = "system-testing")]
+impl From<SystemTestHandle> for i_slint_backend_testing::systest::proto::Handle {
+    fn from(handle: SystemTestHandle) -> Self {
+        Self { index: handle.index, generation: handle.generation }
+    }
 }
 
 /// A protobuf-encoded message from `slint_systest.proto`.
