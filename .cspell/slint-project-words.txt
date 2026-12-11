@@ -337,6 +337,7 @@ itertools
 ivars
 Jemalloc
 jemallocator
+jtag
 kateversion
 Kconfig
 KDAB
@@ -553,6 +554,7 @@ pystruct
 pytest
 qreal
 qskinny
+QSPI
 qtbase
 qtsvg
 qttypes
