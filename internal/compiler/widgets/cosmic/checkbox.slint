@@ -26,7 +26,12 @@ export component CheckBox {
     accessible-label: root.text;
     accessible-checked <=> root.checked;
     accessible-role: checkbox;
-    accessible-action-default => { if (root.enabled) {state-layer.clicked();} }
+    accessible-action-default => {
+        if (root.enabled) {
+            root.checked = !root.checked;
+            root.toggled();
+        }
+    }
     forward-focus: state-layer;
 
     states [
@@ -82,6 +87,7 @@ export component CheckBox {
 
                 clicked => {
                     if (root.enabled) {
+                        self.focus();
                         root.checked = !root.checked;
                         root.toggled();
                     }
