@@ -5,6 +5,9 @@
 //! language server and the visual editor.
 
 use i_slint_compiler::diagnostics::BuildDiagnostics;
+use i_slint_compiler::parser::{
+    SyntaxKind, SyntaxToken, TextRange, identifier_text, normalize_identifier, syntax_nodes,
+};
 use i_slint_compiler::project_file::{self, Overrides, ProjectFile, ProjectFileData, SlintEdition};
 use i_slint_live_preview::protocol::PreviewComponent;
 use i_slint_live_preview::{
@@ -1352,9 +1355,76 @@ pub fn collect_diagnostics(
 
     lsp_diags
         .into_iter()
-        .map(|(uri, diagnostics)| {
+        .map(|(uri, mut diagnostics)| {
+            if uri.scheme() != "builtin"
+                && let Some(doc) =
+                    document_cache.get_document(&uri).and_then(|doc| doc.node.as_ref())
+            {
+                let hints = unused_import_diagnostics(doc, &diagnostics, document_cache.format);
+                diagnostics.extend(hints);
+            }
             let version = document_cache.document_version(&uri);
             (uri, version, diagnostics)
+        })
+        .collect()
+}
+
+fn unused_import_diagnostics(
+    doc: &syntax_nodes::Document,
+    diagnostics: &[lsp_types::Diagnostic],
+    format: crate::ByteFormat,
+) -> Vec<lsp_types::Diagnostic> {
+    let to_lsp_range =
+        |range| crate::util::text_range_to_lsp_range(&doc.source_file, range, format);
+    let imports = doc
+        .ImportSpecifier()
+        .filter(|import| {
+            let range = to_lsp_range(import.text_range());
+            !diagnostics.iter().any(|d| {
+                d.severity == Some(lsp_types::DiagnosticSeverity::ERROR)
+                    && d.range.start < range.end
+                    && range.start <= d.range.end
+            })
+        })
+        .filter_map(|import| import.ImportIdentifierList())
+        .flat_map(|list| list.ImportIdentifier())
+        .collect::<Vec<_>>();
+    if imports.is_empty() {
+        return Vec::new();
+    }
+
+    let may_use_import = |token: &SyntaxToken| {
+        !token.parent_ancestors().any(|node| {
+            node.kind() == SyntaxKind::ImportSpecifier
+                || (node.kind() == SyntaxKind::ExportsList
+                    && node.child_node(SyntaxKind::ExportModule).is_some())
+        })
+    };
+    let used_identifiers = std::iter::successors(doc.first_token(), SyntaxToken::next_token)
+        .filter(|token| token.kind() == SyntaxKind::Identifier && may_use_import(token))
+        .map(|token| normalize_identifier(token.text()))
+        .collect::<HashSet<_>>();
+
+    imports
+        .into_iter()
+        .filter_map(|identifier| {
+            let external_name = identifier.ExternalName();
+            let internal_name = identifier.InternalName();
+            let name = internal_name
+                .as_ref()
+                .and_then(|name| identifier_text(name))
+                .or_else(|| identifier_text(&external_name))?;
+            if used_identifiers.contains(&name) {
+                return None;
+            }
+            let end = internal_name.map_or(external_name.text_range(), |n| n.text_range()).end();
+            Some(lsp_types::Diagnostic {
+                range: to_lsp_range(TextRange::new(external_name.text_range().start(), end)),
+                severity: Some(lsp_types::DiagnosticSeverity::HINT),
+                tags: Some(vec![lsp_types::DiagnosticTag::UNNECESSARY]),
+                message: format!("'{name}' is never used, remove it from the import"),
+                ..Default::default()
+            })
         })
         .collect()
 }
@@ -2301,6 +2371,61 @@ mod tests {
     use i_slint_compiler::project_file::FILE_NAME;
     use i_slint_compiler::{ExperimentalFeatures, poll_ready};
     use tempfile::TempDir;
+
+    #[test]
+    fn unused_imports_are_hints() {
+        let directory = TempDir::new().unwrap();
+        let url = Url::from_file_path(directory.path().join("main.slint")).unwrap();
+        let content = r#"import { Button, CheckBox as Check, LineEdit, Slider, SpinBox, Palette } from "std-widgets.slint";
+import {
+    ComboBox, // comment
+    Switch
+} from "std-widgets.slint";
+import { Nope } from "std-widgets.slint";
+import { Missing } from "missing.slint";
+export { SpinBox }
+export { Slider } from "std-widgets.slint";
+export component Main inherits Window {
+    background: Palette.background;
+    Button { }
+    Check { }
+}
+"#;
+        let diagnostics =
+            poll_ready(session().open_document(content.into(), url.clone(), Some(1))).unwrap();
+        let hints = |uri: &Url| {
+            diagnostics
+                .iter()
+                .filter(|(u, ..)| u == uri)
+                .flat_map(|(.., d)| d)
+                .filter(|d| d.severity == Some(lsp_types::DiagnosticSeverity::HINT))
+                .map(|d| (d.message.as_str(), d.range, d.tags.clone()))
+                .collect::<Vec<_>>()
+        };
+        let unused = |name: &str, line, start, end| {
+            (
+                format!("'{name}' is never used, remove it from the import"),
+                lsp_types::Range::new(
+                    lsp_types::Position::new(line, start),
+                    lsp_types::Position::new(line, end),
+                ),
+                Some(vec![lsp_types::DiagnosticTag::UNNECESSARY]),
+            )
+        };
+        let expected = [
+            unused("LineEdit", 0, 36, 44),
+            unused("Slider", 0, 46, 52),
+            unused("ComboBox", 2, 4, 12),
+            unused("Switch", 3, 4, 10),
+        ];
+        assert_eq!(
+            hints(&url),
+            expected.iter().map(|(m, r, t)| (m.as_str(), *r, t.clone())).collect::<Vec<_>>()
+        );
+        for (uri, ..) in diagnostics.iter().filter(|(uri, ..)| uri.scheme() == "builtin") {
+            assert_eq!(hints(uri), [], "{uri}");
+        }
+    }
 
     #[test]
     fn project_file_lookup_uses_nearest_workspace_boundary() {
