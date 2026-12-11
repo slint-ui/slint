@@ -55,7 +55,8 @@ pub(crate) struct PlatformContext {
     /// Process-wide reduced-motion setting, as reported by the backend.
     #[pin]
     motion_preference: Property<MotionPreference>,
-    modifiers: Cell<InternalKeyboardModifierState>,
+    #[pin]
+    modifiers: Property<InternalKeyboardModifierState>,
     #[cfg(all(unix, not(target_os = "macos")))]
     xdg_app_id: RefCell<Option<crate::SharedString>>,
     pub(crate) window_shown_hook:
@@ -86,7 +87,7 @@ impl PlatformContext {
                 MotionPreference::default(),
                 "PlatformContext::motion_preference",
             ),
-            modifiers: Cell::new(Default::default()),
+            modifiers: Property::new_named(Default::default(), "PlatformContext::modifiers"),
             #[cfg(all(unix, not(target_os = "macos")))]
             xdg_app_id: Default::default(),
             window_shown_hook: Default::default(),
@@ -304,8 +305,8 @@ impl SlintContext {
         &*self.platform_context().get_ref().platform
     }
 
-    pub(crate) fn modifiers(&self) -> &Cell<InternalKeyboardModifierState> {
-        &self.platform_context().get_ref().modifiers
+    pub(crate) fn modifiers(&self) -> core::pin::Pin<&Property<InternalKeyboardModifierState>> {
+        self.platform_context().project_ref().modifiers
     }
 
     pub(crate) fn platform_context(&self) -> core::pin::Pin<&PlatformContext> {

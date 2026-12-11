@@ -2187,7 +2187,7 @@ impl WindowInner {
         // should not assume that the modifiers are in the same state.
         if !have_focus {
             self.alt_tap_pending.set(false);
-            self.context().modifiers().take();
+            self.context().modifiers().set(Default::default());
         }
     }
 

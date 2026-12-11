@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-//! This pass lowers the access to the properties of the global TextInputInterface to getters or setter.
+//! This pass lowers the access to the properties of the global TextInputInterface to builtin function calls.
 
 use crate::builtin_functions::BuiltinFunction;
 use crate::expression_tree::Expression;
@@ -17,6 +17,7 @@ pub fn lower_text_input_interface(component: &Rc<Component>) {
                     "text-input-focused" => BuiltinFunction::TextInputFocused,
                     "input-type" => BuiltinFunction::TextInputType,
                     "input-method-hints" => BuiltinFunction::TextInputMethodHints,
+                    "keyboard-modifiers" => BuiltinFunction::KeyboardModifiers,
                     name => unreachable!("Unknown TextInputInterface property {name}"),
                 };
                 *e = Expression::FunctionCall {

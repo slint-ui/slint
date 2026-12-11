@@ -10,7 +10,7 @@
 
 use crate::api::LogicalPosition;
 use crate::graphics::{Brush, Color, HsvaColor, OklchColor, RgbaColorU8};
-use crate::input::Keys;
+use crate::input::{KeyboardModifiers, Keys};
 use crate::item_tree::ItemRc;
 use crate::items::{
     ContextMenu, Flickable, FontMetrics, ItemRef, ItemVTable, OperatingSystemType, ScrollBehavior,
