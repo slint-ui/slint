@@ -63,6 +63,7 @@ pub enum AccessibilityAction {
     /// Select the text between two UTF-8 offsets into the element's text: the first offset is the
     /// anchor, the end that stays put, the second one the focus, the end being moved.
     SetSelectionOffsets(i32, i32),
+    Collapse,
 }
 
 bitflags! {
@@ -77,6 +78,7 @@ bitflags! {
         const ReplaceSelectedText = 1 << 4;
         const SetValue = 1 << 5;
         const SetSelectionOffsets = 1 << 6;
+        const Collapse = 1 << 7;
     }
 }
 

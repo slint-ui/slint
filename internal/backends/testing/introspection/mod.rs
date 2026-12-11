@@ -913,6 +913,7 @@ pub(crate) fn invoke_element_accessibility_action(
             element.invoke_accessible_decrement_action()
         }
         proto::ElementAccessibilityAction::Expand => element.invoke_accessible_expand_action(),
+        proto::ElementAccessibilityAction::Collapse => element.invoke_accessible_collapse_action(),
     }
 }
 

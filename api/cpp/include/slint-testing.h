@@ -498,6 +498,27 @@ public:
         }
     }
 
+    /// Invokes the collapse accessibility action of that element
+    /// (`accessible-action-collapse`).
+    void invoke_accessible_collapse_action() const
+    {
+        if (inner.element_index != 0)
+            return;
+        if (auto item = private_api::upgrade_item_weak(inner.item)) {
+            union CollapseActionHelper {
+                cbindgen_private::AccessibilityAction action;
+                CollapseActionHelper()
+                {
+                    action.tag = cbindgen_private::AccessibilityAction::Tag::Collapse;
+                }
+                ~CollapseActionHelper() { }
+
+            } action;
+            item->item_tree.vtable()->accessibility_action(item->item_tree.borrow(), item->index,
+                                                           &action.action);
+        }
+    }
+
     /// Sets the accessible-value of that element.
     ///
     /// Setting the value will invoke the `accessible-action-set-value` callback.

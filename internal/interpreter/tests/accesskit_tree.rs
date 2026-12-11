@@ -26,6 +26,7 @@ export component TestCase inherits Window {
     in-out property <bool> checked: false;
     in-out property <float> volume: 5;
     in-out property <string> last-action;
+    in-out property <bool> expanded: true;
     callback activated();
 
     VerticalLayout {
@@ -77,6 +78,16 @@ export component TestCase inherits Window {
             accessible-action-increment => { root.volume += 2; }
             accessible-action-decrement => { root.volume -= 2; }
             accessible-action-set-value(v) => { root.volume = v.to-float(); }
+        }
+
+        section := Rectangle {
+            height: 20px;
+            accessible-role: button;
+            accessible-label: "Details";
+            accessible-expandable: true;
+            accessible-expanded: root.expanded;
+            accessible-action-expand => { root.expanded = true; }
+            accessible-action-collapse => { root.expanded = false; }
         }
 
         disabled-button := Rectangle {
@@ -198,6 +209,11 @@ fn new_tree_describes_the_item_tree() {
     assert!(volume.supports_action(Action::Decrement));
     assert!(volume.supports_action(Action::SetValue));
     assert!(!volume.supports_action(Action::Click));
+    assert!(!volume.supports_action(Action::Collapse));
+
+    let (_, details) = node_by_label(&update, "Details");
+    assert!(details.supports_action(Action::Expand));
+    assert!(details.supports_action(Action::Collapse));
 }
 
 #[test]
@@ -315,6 +331,7 @@ fn requests_map_to_accessibility_actions() {
     let (play_id, _) = node_by_label(&update, "Play");
     let (mute_id, _) = node_by_label(&update, "Mute");
     let (volume_id, _) = node_by_label(&update, "Volume");
+    let (details_id, _) = node_by_label(&update, "Details");
 
     let activated = Rc::new(Cell::new(0));
     let counter = activated.clone();
@@ -347,6 +364,11 @@ fn requests_map_to_accessibility_actions() {
     assert_eq!(volume(&f), 8.);
     invoke(&f, request(Action::SetValue, volume_id, Some(ActionData::Value("1".into()))));
     assert_eq!(volume(&f), 1.);
+
+    invoke(&f, request(Action::Collapse, details_id, None));
+    assert_eq!(f.instance.get_property("expanded").unwrap(), Value::Bool(false));
+    invoke(&f, request(Action::Expand, details_id, None));
+    assert_eq!(f.instance.get_property("expanded").unwrap(), Value::Bool(true));
 
     // Unsupported actions, a missing payload and unknown nodes are not translated.
     assert!(f.tree.handle_request(request(Action::ScrollDown, volume_id, None)).is_none());
