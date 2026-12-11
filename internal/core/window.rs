@@ -3256,6 +3256,19 @@ impl WindowInner {
         }
     }
 
+    /// Returns if the window is placed above all other windows
+    pub fn is_always_on_top(&self) -> bool {
+        self.window_item().is_some_and(|window_item| window_item.as_pin_ref().always_on_top())
+    }
+
+    /// Set whether the window is placed above all other windows
+    pub fn set_always_on_top(&self, always_on_top: bool) {
+        if let Some(window_item) = self.window_item() {
+            window_item.as_pin_ref().always_on_top.set(always_on_top);
+            self.update_window_properties()
+        }
+    }
+
     /// Returns the (context global) xdg app id for use with wayland and x11.
     pub fn xdg_app_id(&self) -> Option<SharedString> {
         self.context().xdg_app_id()
@@ -3993,6 +4006,27 @@ pub mod ffi {
         unsafe {
             let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
             window_adapter.window().set_maximized(value)
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_is_always_on_top(
+        handle: *const WindowAdapterRcOpaque,
+    ) -> bool {
+        unsafe {
+            let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
+            window_adapter.window().is_always_on_top()
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_set_always_on_top(
+        handle: *const WindowAdapterRcOpaque,
+        value: bool,
+    ) {
+        unsafe {
+            let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
+            window_adapter.window().set_always_on_top(value)
         }
     }
 

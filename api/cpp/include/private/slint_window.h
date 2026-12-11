@@ -595,6 +595,21 @@ public:
         cbindgen_private::slint_windowrc_set_minimized(&inner.handle(), minimized);
     }
 
+    /// Returns true if the window is set to stay above all other windows.
+    /// It returns the requested state, also on window managers that ignore it.
+    bool is_always_on_top() const
+    {
+        private_api::assert_main_thread();
+        return cbindgen_private::slint_windowrc_is_always_on_top(&inner.handle());
+    }
+    /// Place the window above all other windows, or not.
+    /// This only has an effect on window managers that support it.
+    void set_always_on_top(bool always_on_top)
+    {
+        private_api::assert_main_thread();
+        cbindgen_private::slint_windowrc_set_always_on_top(&inner.handle(), always_on_top);
+    }
+
     /// Dispatch a key press event to the scene.
     ///
     /// Use this when you're implementing your own backend and want to forward user input events.
