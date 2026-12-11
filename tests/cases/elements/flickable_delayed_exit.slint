@@ -83,14 +83,14 @@ assert_eq!(instance.get_tooltip_created(), 0, "the pan must cancel the tooltip t
 ```
 
 ```rust
-// An observer reached again by the delayed press must keep its tooltip timer.
+// The delayed press reaches the observer as a mouse press, which cancels its pending tooltip (#15456).
 use slint::{platform::{WindowEvent, PointerEventButton}, LogicalPosition};
 let instance = TestCase::new().unwrap();
 instance.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(202.0, 125.0), button: PointerEventButton::Left });
 instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(204.0, 125.0) });
 slint_testing::mock_elapsed_time(150);
 slint_testing::mock_elapsed_time(600);
-assert_eq!(instance.get_tooltip_created(), 1);
+assert_eq!(instance.get_tooltip_created(), 0);
 ```
 
 ```rust

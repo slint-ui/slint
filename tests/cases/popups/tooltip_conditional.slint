@@ -106,37 +106,4 @@ slint_testing::mock_elapsed_time(600);
 assert_eq(instance.get_init_count(), 1);
 ```
 
-```js
-var instance = new slint.TestCase({});
-
-// Disabled: hovering (via the move emitted by send_mouse_click) and waiting past
-// the show delay does not instantiate the tooltip content.
-assert.equal(instance.init_count, 0);
-slintlib.private_api.send_mouse_click(instance, 100., 50.);
-slintlib.private_api.mock_elapsed_time(600);
-assert.equal(instance.init_count, 0);
-
-// Move the pointer away (via a click at a different position) so re-entering
-// re-arms the hover timer.
-slintlib.private_api.send_mouse_click(instance, 0., 0.);
-slintlib.private_api.mock_elapsed_time(2000);
-
-// Enable and hover again: the tooltip now shows after the delay.
-instance.tooltip_enabled = true;
-slintlib.private_api.send_mouse_click(instance, 100., 50.);
-slintlib.private_api.mock_elapsed_time(600);
-assert.equal(instance.init_count, 1);
-
-// Disable again while the popup is open: the next layout tears down the
-// area and closes the popup via unregister_item_tree. Re-enter to confirm
-// hover no longer triggers the tooltip.
-instance.tooltip_enabled = false;
-slintlib.private_api.mock_elapsed_time(1);
-slintlib.private_api.send_mouse_click(instance, 0., 0.);
-slintlib.private_api.mock_elapsed_time(2000);
-slintlib.private_api.send_mouse_click(instance, 100., 50.);
-slintlib.private_api.mock_elapsed_time(600);
-assert.equal(instance.init_count, 1);
-```
-
 */
