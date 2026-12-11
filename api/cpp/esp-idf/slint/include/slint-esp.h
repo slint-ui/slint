@@ -112,12 +112,6 @@ struct SlintPlatformConfiguration
     /// The stack size in bytes of the task that rasterizes, if `rasterize_in_separate_task` is set.
     uint32_t raster_task_stack_size = 8192;
 #endif
-#ifdef SLINT_ESP_PPA
-    /// How many fills and how many blends the PPA can have queued at the same time.
-    /// The renderer waits for the PPA when they are all taken.
-    /// A value below 1 counts as 1.
-    uint32_t ppa_max_in_flight = 16;
-#endif
 };
 
 template<typename... Args>
