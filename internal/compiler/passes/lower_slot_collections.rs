@@ -10,6 +10,7 @@ use crate::object_tree::forward_inherited_expression::{
     ForwardedReferenceCache, rebase_expression_to_instance,
 };
 use crate::object_tree::*;
+use crate::parser::syntax_nodes;
 use crate::symbol_counters::SymbolCounters;
 use smol_str::SmolStr;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -23,6 +24,7 @@ struct Contract {
     length: NamedReference,
     metadata: ElementRc,
     projections: Vec<Projection>,
+    forwarding: Option<Forwarding>,
     indexed_members: Vec<IndexedMember>,
 }
 
@@ -32,13 +34,30 @@ impl Contract {
     }
 }
 
-struct Projection {
+#[derive(Clone)]
+struct Forwarding {
+    target: usize,
+    group: ElementRc,
+    node: syntax_nodes::Expression,
+}
+
+struct Composition {
+    source: usize,
+    target: usize,
+    group: ElementRc,
     template: ElementRc,
 }
 
+struct Projection {
+    template: ElementRc,
+    source_projection: Option<usize>,
+}
+
+#[derive(Clone)]
 struct IndexedMember {
     name: SmolStr,
     function: NamedReference,
+    source_projection: Option<usize>,
 }
 
 fn is_member(element: &ElementRc, slot: &DeclaredSlot) -> bool {
@@ -51,7 +70,7 @@ fn targets_slot(element: &ElementRc, slot: &DeclaredSlot) -> bool {
         && !element.slot_collection
         && element.slot_default.as_deref().is_none_or(|name| name == slot.insertion_name())
         && if slot.is_default {
-            element.slot_target.is_none()
+            element.slot_target.as_deref().is_none_or(|name| name == DEFAULT_SLOT_NAME)
         } else {
             element.slot_target.as_ref() == Some(&slot.name)
         }
@@ -88,7 +107,10 @@ pub(super) fn lower_slot_collections(
                     && expansion.slot_name == slot.name
                 {
                     if expansion.projection_slot.is_some() {
-                        projections.push(Projection { template: element.clone() });
+                        projections.push(Projection {
+                            template: element.clone(),
+                            source_projection: None,
+                        });
                     } else {
                         template = Some(element.clone());
                     }
@@ -114,6 +136,7 @@ pub(super) fn lower_slot_collections(
                 length,
                 metadata,
                 projections,
+                forwarding: None,
                 indexed_members: Vec::new(),
             });
         }
@@ -139,8 +162,36 @@ pub(super) fn lower_slot_collections(
             contract.indexed_members.push(IndexedMember {
                 name: name.strip_prefix(slot_collections::INDEXED_MEMBER_PREFIX).unwrap().into(),
                 function,
+                source_projection: None,
             });
         }
+    }
+    for source in 0..contracts.len() {
+        if contracts[source].template.is_some() {
+            continue;
+        }
+        let point = contracts[source]
+            .owner
+            .child_insertion_points
+            .borrow()
+            .get(contracts[source].slot.insertion_name())
+            .cloned();
+        let Some(point) = point else { continue };
+        let forwarding = point
+            .parent
+            .borrow()
+            .forwarded_slots
+            .iter()
+            .find(|forwarding| forwarding.source == contracts[source].slot.name)
+            .cloned();
+        let Some(forwarding) = forwarding else { continue };
+        let Some(target) = contracts.iter().position(|contract| {
+            inherits(&point.parent, &contract.owner) && contract.slot.name == forwarding.target
+        }) else {
+            continue;
+        };
+        contracts[source].forwarding =
+            Some(Forwarding { target, group: point.parent, node: forwarding.expression_node });
     }
     let mut groups = Vec::new();
     let mut seen = HashSet::new();
@@ -188,7 +239,8 @@ pub(super) fn lower_slot_collections(
             if seen.insert(Rc::as_ptr(element))
                 && contracts.iter().any(|c| {
                     inherits(element, &c.owner)
-                        || !c.slot.defaults.is_empty() && Rc::ptr_eq(element, &c.owner.root_element)
+                        || (!c.slot.defaults.is_empty() || c.forwarding.is_some())
+                            && Rc::ptr_eq(element, &c.owner.root_element)
                 })
             {
                 groups.push(element.clone());
@@ -214,21 +266,82 @@ pub(super) fn lower_slot_collections(
         });
     });
 
+    let diagnostics_before_compositions = diag.iter().count();
+    let mut compositions = Vec::new();
+    for group in &groups {
+        for (target, contract) in
+            contracts.iter().enumerate().filter(|(_, c)| inherits(group, &c.owner))
+        {
+            let children: Vec<_> = group
+                .borrow()
+                .children
+                .iter()
+                .filter(|child| targets_slot(child, &contract.slot))
+                .cloned()
+                .collect();
+            for child in &children {
+                if child.borrow().slot_expansion.is_none() {
+                    continue;
+                }
+                let Some(source) = contracts.iter().position(|source| {
+                    source.template.as_ref().is_some_and(|template| Rc::ptr_eq(template, child))
+                        || source
+                            .projections
+                            .iter()
+                            .any(|projection| Rc::ptr_eq(&projection.template, child))
+                }) else {
+                    continue;
+                };
+                if children.len() + inherited_entries(contract, group).len() != 1 {
+                    diag.push_error(
+                        "A collection expansion must be the only child in its target collection"
+                            .into(),
+                        &*child.borrow(),
+                    );
+                    continue;
+                }
+                compositions.push(Composition {
+                    source,
+                    target,
+                    group: group.clone(),
+                    template: child.clone(),
+                });
+            }
+        }
+    }
+    let mut prepared = HashSet::new();
+    let mut active = HashSet::new();
+    for source in 0..contracts.len() {
+        prepare_contract(
+            source,
+            &mut contracts,
+            &compositions,
+            &mut prepared,
+            &mut active,
+            symbols,
+            forwarded_references,
+            diag,
+        );
+    }
+    if diag
+        .iter()
+        .skip(diagnostics_before_compositions)
+        .any(|diagnostic| diagnostic.level() == crate::diagnostics::DiagnosticLevel::Error)
+    {
+        return;
+    }
     let mut projection_defaults = HashMap::<_, Vec<ElementRc>>::new();
     for group in groups {
-        for contract in contracts
-            .iter()
-            .filter(|c| inherits(&group, &c.owner) || Rc::ptr_eq(&group, &c.owner.root_element))
-        {
-            if !Rc::ptr_eq(&group, &contract.owner.root_element)
-                && let Some(child) = group.borrow().children.iter().find(|child| {
-                    targets_slot(child, &contract.slot) && child.borrow().slot_expansion.is_some()
+        for (contract_index, contract) in contracts.iter().enumerate().filter(|(_, c)| {
+            inherits(&group, &c.owner) || Rc::ptr_eq(&group, &c.owner.root_element)
+        }) {
+            if compositions.iter().any(|composition| {
+                composition.target == contract_index && Rc::ptr_eq(&composition.group, &group)
+            }) || contracts.iter().any(|source| {
+                source.forwarding.as_ref().is_some_and(|forwarding| {
+                    forwarding.target == contract_index && Rc::ptr_eq(&forwarding.group, &group)
                 })
-            {
-                diag.push_error(
-                    "Composing collection slots is not supported yet".into(),
-                    &*child.borrow(),
-                );
+            }) {
                 continue;
             }
             let children = collection_children(contract, &group);
@@ -239,6 +352,9 @@ pub(super) fn lower_slot_collections(
                     .iter()
                     .any(|name| name.as_str() == contract.slot.insertion_name())
             {
+                continue;
+            }
+            if !validate_consumers(contract_index, &children, &contracts, &compositions, diag) {
                 continue;
             }
             if let Some(child) = children
@@ -317,6 +433,7 @@ pub(super) fn lower_slot_collections(
                     );
                 }
             }
+            let mut projected_children = vec![Vec::new(); contract.projections.len()];
             for (index, child) in children.iter().enumerate() {
                 let index = if child.borrow().repeated.is_some() {
                     Expression::RepeaterIndexReference { element: Rc::downgrade(child) }
@@ -332,21 +449,47 @@ pub(super) fn lower_slot_collections(
                     forwarded_references,
                     diag,
                 );
-                for projection in &contract.projections {
+                let mut views: Vec<ElementRc> = Vec::with_capacity(contract.projections.len());
+                for (projection_index, projection) in contract.projections.iter().enumerate() {
+                    let source_element = match projection.source_projection {
+                        Some(index) => views
+                            .get(index)
+                            .expect("source projection must precede its dependent view"),
+                        None => child,
+                    };
                     let view = project(
                         contract,
                         &projection.template,
                         &group,
-                        child,
+                        source_element,
                         index.clone(),
                         symbols,
                         forwarded_references,
                     );
+                    views.push(view.clone());
+                    projected_children[projection_index].push(view.clone());
                     if Rc::ptr_eq(&group, &contract.owner.root_element) {
-                        projection_defaults
-                            .entry(Rc::as_ptr(&projection.template))
-                            .or_default()
-                            .push(view);
+                        if let Some(target) = &projection.template.borrow().slot_target {
+                            let name = projection
+                                .template
+                                .borrow()
+                                .slot_expansion
+                                .as_ref()
+                                .unwrap()
+                                .projection_slot
+                                .clone()
+                                .unwrap();
+                            let point = contract.owner.child_insertion_points.borrow()
+                                [name.as_str()]
+                            .clone();
+                            view.borrow_mut().slot_target = Some(target.clone());
+                            point.parent.borrow_mut().children.push(view);
+                        } else {
+                            projection_defaults
+                                .entry(Rc::as_ptr(&projection.template))
+                                .or_default()
+                                .push(view);
+                        }
                     } else {
                         group.borrow_mut().children.push(view);
                     }
@@ -354,7 +497,7 @@ pub(super) fn lower_slot_collections(
             }
             if !contract.indexed_members.is_empty() {
                 let entries = inherited.into_iter().chain(children).collect::<Vec<_>>();
-                connect_indexed_members(contract, &group, &entries);
+                connect_indexed_members(contract, &group, &entries, &projected_children);
             }
         }
     }
@@ -380,6 +523,217 @@ pub(super) fn lower_slot_collections(
             }
         });
     });
+}
+
+fn validate_composed_children(
+    index: usize,
+    children: &[ElementRc],
+    contracts: &[Contract],
+    compositions: &[Composition],
+    diag: &mut BuildDiagnostics,
+) -> bool {
+    slot_collections::validate_children(&contracts[index].slot, children, diag)
+        && validate_consumers(index, children, contracts, compositions, diag)
+}
+
+// The lowering pass rejects cycles in prepare_contract before walking these consumers.
+fn validate_consumers(
+    index: usize,
+    children: &[ElementRc],
+    contracts: &[Contract],
+    compositions: &[Composition],
+    diag: &mut BuildDiagnostics,
+) -> bool {
+    let mut valid = true;
+    if let Some(forwarding) = &contracts[index].forwarding {
+        valid &=
+            validate_composed_children(forwarding.target, children, contracts, compositions, diag);
+    }
+    for composition in compositions.iter().filter(|composition| {
+        composition.source == index
+            && composition
+                .template
+                .borrow()
+                .slot_expansion
+                .as_ref()
+                .unwrap()
+                .projection_slot
+                .is_none()
+    }) {
+        valid &=
+            validate_composed_children(composition.target, children, contracts, compositions, diag);
+    }
+    valid
+}
+
+fn prepare_forwarding(
+    source: usize,
+    contracts: &mut [Contract],
+    symbols: &SymbolCounters,
+    forwarded: &mut ForwardedReferenceCache,
+    diag: &mut BuildDiagnostics,
+) -> bool {
+    let Some(forwarding) = contracts[source].forwarding.clone() else {
+        return true;
+    };
+    let target = &contracts[forwarding.target];
+    let owner = contracts[source].owner.clone();
+    let slot = contracts[source].slot.clone();
+    if let Some(child) =
+        forwarding.group.borrow().children.iter().find(|child| is_member(child, &target.slot))
+    {
+        diag.push_error(
+            format!(
+                "Remove the children supplied to forwarded collection slot '{}'",
+                target.slot.name
+            ),
+            &*child.borrow(),
+        );
+        return false;
+    }
+    let template = super::inlining::duplicate_element(target.template(), &owner);
+    template.borrow_mut().bindings = Default::default();
+    template.borrow_mut().change_callbacks.clear();
+    template.borrow().property_analysis.borrow_mut().clear();
+    template.borrow_mut().slot_expansion.as_mut().unwrap().slot_name = slot.name.clone();
+    let index = Expression::PropertyReference(NamedReference::new(
+        &template,
+        template.borrow().slot_expansion.as_ref().unwrap().index_property.clone(),
+    ));
+    connect(target, &forwarding.group, &template, index, symbols, forwarded, diag);
+
+    let mut length_binding = BindingExpression::from(Expression::Invalid);
+    length_binding
+        .two_way_bindings
+        .push(NamedReference::new(&forwarding.group, target.length.name().clone()).into());
+    owner
+        .root_element
+        .borrow_mut()
+        .set_binding(contracts[source].length.name().clone(), length_binding);
+
+    let defaults = if target.slot.is_default {
+        inherited_entries(target, &forwarding.group)
+    } else {
+        inherited_defaults(target, &forwarding.group)
+    };
+    if !slot_collections::validate_children(&slot, &defaults, diag) {
+        return false;
+    }
+    // Inlining retains the receiver's inherited default collection children.
+    if !target.slot.is_default && !defaults.is_empty() {
+        let default_owner = defaults[0].borrow().enclosing_component.upgrade().unwrap();
+        let defaults = super::inlining::duplicate_elements(&defaults, &owner);
+        for child in &defaults {
+            rebase_element(
+                child,
+                &default_owner.root_element,
+                &forwarding.group,
+                symbols,
+                forwarded,
+            );
+            child.borrow_mut().slot_target = Some(target.slot.insertion_name().into());
+            child.borrow_mut().slot_default = Some(slot.insertion_name().into());
+        }
+        forwarding.group.borrow_mut().children.extend(defaults);
+    }
+    let target_name: SmolStr = target.slot.insertion_name().into();
+    for entry in &mut forwarding.group.borrow_mut().forwarded_slots {
+        if entry.source == slot.name {
+            entry.source = slot.insertion_name().into();
+            entry.target = target_name.clone();
+        }
+    }
+    contracts[source].template = Some(template);
+    forward_projections(source, &forwarding, None, contracts, symbols, forwarded);
+    true
+}
+
+fn forward_projections(
+    source: usize,
+    forwarding: &Forwarding,
+    input_projection: Option<usize>,
+    contracts: &mut [Contract],
+    symbols: &SymbolCounters,
+    forwarded: &mut ForwardedReferenceCache,
+) {
+    let target = &contracts[forwarding.target];
+    let owner = &contracts[source].owner;
+    let slot = &contracts[source].slot;
+    let projection_offset = contracts[source].projections.len();
+    let mut projections = Vec::new();
+    for projection in &target.projections {
+        let view = super::inlining::duplicate_element(&projection.template, owner);
+        rebase_element(&view, &target.owner.root_element, &forwarding.group, symbols, forwarded);
+        let expansion = view.borrow().slot_expansion.clone().unwrap();
+        let target_name = expansion.projection_slot.clone().unwrap();
+        let source_name = symbols.generate_name("$projection-forwarded-");
+        expansion.entry_element(&view).borrow_mut().id = source_name.clone();
+        {
+            let mut view = view.borrow_mut();
+            view.slot_target = Some(target_name.clone());
+            let expansion = view.slot_expansion.as_mut().unwrap();
+            expansion.slot_name = slot.name.clone();
+            expansion.projection_slot = Some(source_name.clone());
+        }
+        let mut declaration = slot.clone();
+        declaration.name = source_name.clone();
+        declaration.is_collection = false;
+        declaration.is_default = false;
+        declaration.interface = None;
+        declaration.component_type = None;
+        declaration.defaults.clear();
+        owner.declared_slots.borrow_mut().push(declaration);
+        owner.child_insertion_points.borrow_mut().insert(
+            source_name.to_string(),
+            ChildrenInsertionPoint {
+                parent: forwarding.group.clone(),
+                insertion_index: 0,
+                node: ChildInsertionPointNode::SlotForwarding(forwarding.node.clone()),
+            },
+        );
+        forwarding.group.borrow_mut().forwarded_slots.push(SlotForwarding {
+            target: target_name,
+            source: source_name,
+            expression_node: forwarding.node.clone(),
+        });
+        projections.push(Projection {
+            template: view,
+            source_projection: projection
+                .source_projection
+                .map(|index| projection_offset + index)
+                .or(input_projection),
+        });
+    }
+    contracts[source].projections.extend(projections);
+    forward_indexed_members(
+        source,
+        forwarding,
+        input_projection,
+        projection_offset,
+        contracts,
+        symbols,
+    );
+}
+
+fn inherited_defaults(contract: &Contract, group: &ElementRc) -> Vec<ElementRc> {
+    let mut element = group.clone();
+    loop {
+        let children = collection_children(contract, &element);
+        if !children.is_empty()
+            || element
+                .borrow()
+                .empty_slot_assignments
+                .iter()
+                .any(|name| name.as_str() == contract.slot.insertion_name())
+            || Rc::ptr_eq(&element, &contract.owner.root_element)
+        {
+            return children;
+        }
+        let ElementType::Component(base) = element.borrow().base_type.clone() else {
+            return Vec::new();
+        };
+        element = base.root_element.clone();
+    }
 }
 
 fn collection_children(contract: &Contract, group: &ElementRc) -> Vec<ElementRc> {
@@ -532,9 +886,59 @@ fn forward_owner_element_calls(
     });
 }
 
-fn connect_indexed_members(contract: &Contract, group: &ElementRc, children: &[ElementRc]) {
+fn forward_indexed_members(
+    source: usize,
+    forwarding: &Forwarding,
+    input_projection: Option<usize>,
+    projection_offset: usize,
+    contracts: &mut [Contract],
+    symbols: &SymbolCounters,
+) {
+    for member in contracts[forwarding.target].indexed_members.clone() {
+        let source_projection =
+            member.source_projection.map(|index| projection_offset + index).or(input_projection);
+        let source_function = if let Some(existing) =
+            contracts[source].indexed_members.iter().find(|existing| {
+                existing.name == member.name && existing.source_projection == source_projection
+            }) {
+            existing.function.clone()
+        } else {
+            let function = slot_collections::create_indexed_reader(
+                &contracts[source].owner.root_element,
+                member.function.ty(),
+                symbols,
+            );
+            contracts[source].indexed_members.push(IndexedMember {
+                name: member.name,
+                function: function.clone(),
+                source_projection,
+            });
+            function
+        };
+        forwarding.group.borrow_mut().set_binding(
+            member.function.name().clone(),
+            Expression::FunctionCall {
+                function: Callable::Function(source_function),
+                arguments: vec![Expression::FunctionParameterReference {
+                    index: 0,
+                    ty: Type::Int32,
+                }],
+                source_location: None,
+            }
+            .into(),
+        );
+    }
+}
+
+fn connect_indexed_members(
+    contract: &Contract,
+    group: &ElementRc,
+    children: &[ElementRc],
+    projections: &[Vec<ElementRc>],
+) {
     for member in &contract.indexed_members {
         let Type::Function(signature) = member.function.ty() else { unreachable!() };
+        let children = member.source_projection.map_or(children, |index| &projections[index]);
         let index = Expression::FunctionParameterReference { index: 0, ty: Type::Int32 };
         let mut result = Expression::default_value_for_type(&signature.return_type);
         for (position, child) in children.iter().enumerate().rev() {
@@ -569,6 +973,152 @@ fn connect_indexed_members(contract: &Contract, group: &ElementRc, children: &[E
         }
         group.borrow_mut().set_binding(member.function.name().clone(), result.into());
     }
+}
+
+fn rebase_element(
+    element: &ElementRc,
+    owner: &ElementRc,
+    group: &ElementRc,
+    symbols: &SymbolCounters,
+    forwarded: &mut ForwardedReferenceCache,
+) {
+    recurse_elem_no_borrow(element, &(), &mut |element, _| {
+        visit_element_expressions(element, |expression, _, _| {
+            expression.visit_recursive_mut(&mut |expression| {
+                if let Expression::ElementReference(reference) = expression
+                    && reference.upgrade().is_some_and(|element| Rc::ptr_eq(&element, owner))
+                {
+                    *reference = Rc::downgrade(group);
+                }
+            });
+        });
+        visit_all_named_references_in_element(element, |reference| {
+            rebase_reference(reference, owner, group, symbols, forwarded);
+        });
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prepare_contract(
+    source: usize,
+    contracts: &mut [Contract],
+    compositions: &[Composition],
+    prepared: &mut HashSet<usize>,
+    active: &mut HashSet<usize>,
+    symbols: &SymbolCounters,
+    forwarded: &mut ForwardedReferenceCache,
+    diag: &mut BuildDiagnostics,
+) {
+    if prepared.contains(&source) {
+        return;
+    }
+    if !active.insert(source) {
+        diag.push_error(
+            "Collection expansion composition cannot be recursive".into(),
+            &contracts[source].slot.name_node,
+        );
+        return;
+    }
+    if let Some(forwarding) = contracts[source].forwarding.clone() {
+        prepare_contract(
+            forwarding.target,
+            contracts,
+            compositions,
+            prepared,
+            active,
+            symbols,
+            forwarded,
+            diag,
+        );
+        if !prepared.contains(&forwarding.target) {
+            return;
+        }
+    }
+    for composition in compositions.iter().filter(|composition| composition.source == source) {
+        prepare_contract(
+            composition.target,
+            contracts,
+            compositions,
+            prepared,
+            active,
+            symbols,
+            forwarded,
+            diag,
+        );
+        if !prepared.contains(&composition.target) {
+            return;
+        }
+        let target = &contracts[composition.target];
+        let expansion = composition.template.borrow().slot_expansion.clone().unwrap();
+        if expansion.projection_slot.is_some()
+            && !validate_composed_children(
+                composition.target,
+                std::slice::from_ref(&composition.template),
+                contracts,
+                compositions,
+                diag,
+            )
+        {
+            continue;
+        }
+        let index = Expression::PropertyReference(NamedReference::new(
+            &composition.template,
+            expansion.index_property,
+        ));
+        connect(target, &composition.group, &composition.template, index, symbols, forwarded, diag);
+        set_length(
+            &composition.group,
+            target.length.name(),
+            Expression::PropertyReference(contracts[source].length.clone()),
+        );
+        composition
+            .group
+            .borrow_mut()
+            .empty_slot_assignments
+            .push(target.slot.insertion_name().into());
+        let name: SmolStr = expansion
+            .projection_slot
+            .unwrap_or_else(|| contracts[source].slot.insertion_name().into());
+        composition.group.borrow_mut().forwarded_slots.push(SlotForwarding {
+            target: target.slot.insertion_name().into(),
+            source: name,
+            expression_node: expansion.node.Expression(),
+        });
+        for projection in &target.projections {
+            composition.group.borrow_mut().empty_slot_assignments.push(
+                projection
+                    .template
+                    .borrow()
+                    .slot_expansion
+                    .as_ref()
+                    .unwrap()
+                    .projection_slot
+                    .clone()
+                    .unwrap(),
+            );
+        }
+        let input_projection = contracts[source]
+            .projections
+            .iter()
+            .position(|projection| Rc::ptr_eq(&projection.template, &composition.template));
+        forward_projections(
+            source,
+            &Forwarding {
+                target: composition.target,
+                group: composition.group.clone(),
+                node: expansion.node.Expression(),
+            },
+            input_projection,
+            contracts,
+            symbols,
+            forwarded,
+        );
+    }
+    if !prepare_forwarding(source, contracts, symbols, forwarded, diag) {
+        return;
+    }
+    active.remove(&source);
+    prepared.insert(source);
 }
 
 fn project(
@@ -714,14 +1264,16 @@ fn connect(
         let actual_name = {
             let child = child.borrow();
             let property = child.lookup_property(&name, PropertyLookupMode::ComponentLocal);
-            if !property.is_valid() {
-                diag.push_error(
-                    format!(
-                        "'{}' has no property '{name}' required by the expansion of '{}'",
-                        child.base_type, contract.slot.name
-                    ),
-                    &*child,
-                );
+            if !property.is_valid() && child.slot_expansion.is_none() {
+                if !contract.slot.is_typed() {
+                    diag.push_error(
+                        format!(
+                            "'{}' has no property '{name}' required by the expansion of '{}'",
+                            child.base_type, contract.slot.name
+                        ),
+                        &*child,
+                    );
+                }
                 continue;
             }
             property.internal_or_resolved_name()
