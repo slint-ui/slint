@@ -51,6 +51,17 @@ export component LineEdit {
         border-color: CupertinoPalette.border;
         border-width: 1px;
         opacity: root.enabled ? 1 : 0.5;
+        TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: MouseCursor.text;
+
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    base.focus-at-edge(self.mouse-x > base.x + base.width / 2);
+                }
+            }
+        }
+
         layout := HorizontalLayout {
             padding-left: 7px;
             padding-right: 7px;
