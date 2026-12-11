@@ -1274,6 +1274,7 @@ pub struct WindowItem {
     pub width: Property<LogicalLength>,
     pub height: Property<LogicalLength>,
     pub safe_area_insets: Property<Edges>,
+    pub active: Property<bool>,
     pub virtual_keyboard_position: Property<LogicalPosition>,
     pub virtual_keyboard_size: Property<crate::api::LogicalSize>,
     pub background: Property<Brush>,
