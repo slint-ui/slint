@@ -48,7 +48,7 @@ fn previous_focus_item(item: ItemRc) -> ItemRc {
 
 /// The window kind when creating a new child window
 #[repr(u8)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum WindowKind {
     /// Tooltip
     ToolTip,

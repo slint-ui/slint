@@ -1296,14 +1296,20 @@ impl From<DragItem> for DataTransfer {
 }
 
 fn can_drop_component(data: DataTransfer, x: f32, y: f32, on_drop_area: bool) -> bool {
-    let Ok(DragItem::NewComponent { type_name, source_uri, .. }) = data.try_into() else {
-        return false;
-    };
-
     if !on_drop_area {
         set_drop_mark(&None);
         return false;
     }
+
+    if let Some((_, image)) = dropped_image(&data) {
+        let geometry = image_drop_geometry(&image, LogicalPoint::new(x, y));
+        set_drop_image(geometry.map(|geometry| (image, geometry)));
+        return geometry.is_some();
+    }
+
+    let Ok(DragItem::NewComponent { type_name, source_uri, .. }) = data.try_into() else {
+        return false;
+    };
 
     let Some(document_cache) = document_cache() else {
         return false;
@@ -1341,6 +1347,11 @@ fn palette_component(type_name: &str, source_uri: &str) -> Option<ComponentInfor
 }
 
 fn drop_component(data: DataTransfer, x: f32, y: f32) {
+    if let Some((path, image)) = dropped_image(&data) {
+        drop_image(&path, &image, LogicalPoint::new(x, y));
+        return;
+    }
+
     let Ok(DragItem::NewComponent { kind, type_name, source_uri }) = data.try_into() else {
         return;
     };
@@ -1394,6 +1405,96 @@ fn drop_component_with_geometry(
     if let Some((edit, inserted, component_name)) = drop_result {
         submit_component_drop(edit, inserted, component_name, kind);
     };
+}
+
+fn dropped_image(data: &DataTransfer) -> Option<(std::path::PathBuf, slint::Image)> {
+    let path = data.file_paths().ok()?.find(|path| ui::file_tree::is_image_file(path))?;
+    let shown = PREVIEW_STATE
+        .with_borrow(|preview_state| preview_state.api.upgrade())
+        .map(|api| api.get_drop_image().image)
+        .filter(|image| image.path() == Some(path));
+    let image = match shown {
+        Some(image) => image,
+        None => slint::Image::load_from_path(path).ok()?,
+    };
+    Some((path.to_path_buf(), image))
+}
+
+fn image_drop_geometry(image: &slint::Image, position: LogicalPoint) -> Option<LogicalRect> {
+    let size = image.size();
+    if size.width == 0 || size.height == 0 {
+        return None;
+    }
+    drop_location::image_drop_geometry(
+        &*document_cache()?,
+        position,
+        &palette_component("Image", "")?,
+        CoreLogicalSize::new(size.width as f32, size.height as f32),
+    )
+}
+
+fn drop_image(path: &Path, image: &slint::Image, position: LogicalPoint) {
+    let Some(geometry) = image_drop_geometry(image, position) else {
+        return;
+    };
+    let Some(document_cache) = document_cache() else {
+        return;
+    };
+    let Some(mut component) = palette_component("Image", "") else {
+        return;
+    };
+    let Some(slint_file) = PREVIEW_STATE
+        .with_borrow(|preview_state| preview_state.current_component())
+        .and_then(|current| current.url.to_file_path().ok())
+    else {
+        return;
+    };
+    let Some(image_path) = image_in_project(path, &slint_file) else {
+        return;
+    };
+    let Some(source) = ui::file_tree::image_url_expression(&slint_file, &image_path) else {
+        return;
+    };
+    component.default_properties =
+        vec![i_slint_editor_preview::editing::PropertyChange::new("source", source)];
+
+    if let Some((edit, inserted)) =
+        drop_location::drop_image_into_root(&document_cache, position, &component, geometry)
+    {
+        submit_component_drop(edit, inserted, component.name, ui::ElementKind::Image);
+    }
+}
+
+fn image_in_project(image: &Path, slint_file: &Path) -> Option<std::path::PathBuf> {
+    let project_root = PREVIEW_STATE
+        .with_borrow(|preview_state| preview_state.current_project_root.clone())
+        .and_then(|root| root.to_file_path().ok())
+        .or_else(|| slint_file.parent().map(Path::to_path_buf))?;
+    project_image(image, &project_root)
+}
+
+fn project_image(image: &Path, project_root: &Path) -> Option<std::path::PathBuf> {
+    let project_root = std::fs::canonicalize(project_root).ok()?;
+    let image = std::fs::canonicalize(image).ok()?;
+    if image.starts_with(&project_root) {
+        return Some(image);
+    }
+
+    let contents = std::fs::read(&image).ok()?;
+    let directory = project_root.join("images");
+    let stem = image.file_stem()?.to_string_lossy();
+    let extension =
+        image.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    std::fs::create_dir_all(&directory).ok()?;
+    (0..).find_map(|index| {
+        let suffix = if index == 0 { String::new() } else { format!("-{index}") };
+        let candidate = directory.join(format!("{stem}{suffix}{extension}"));
+        match std::fs::metadata(&candidate) {
+            Err(_) => Some(std::fs::write(&candidate, &contents).ok().map(|_| candidate)),
+            Ok(metadata) if metadata.len() != contents.len() as u64 => None,
+            Ok(_) => (std::fs::read(&candidate).ok()? == contents).then_some(Some(candidate)),
+        }
+    })?
 }
 
 fn submit_component_drop(
@@ -2871,6 +2972,22 @@ fn convert_diagnostics(
     })
 }
 
+fn set_drop_image(drop_image: Option<(slint::Image, LogicalRect)>) {
+    PREVIEW_STATE.with_borrow(move |preview_state| {
+        let Some(api) = preview_state.api.upgrade() else {
+            return;
+        };
+        let (image, rect) = drop_image.unwrap_or_default();
+        api.set_drop_image(ui::DropImage {
+            image,
+            x: rect.min_x(),
+            y: rect.min_y(),
+            width: rect.width(),
+            height: rect.height(),
+        });
+    })
+}
+
 fn set_drop_mark(mark: &Option<drop_location::DropMark>) {
     PREVIEW_STATE.with_borrow(move |preview_state| {
         let Some(api) = preview_state.api.upgrade() else {
@@ -3258,9 +3375,48 @@ mod tests {
     use i_slint_editor_preview::PreviewToLsp;
     use i_slint_live_preview::protocol::PreviewToLspMessage;
     use slint::Model;
+    use std::assert_matches;
     use std::fs;
     use std::path::PathBuf;
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn image_inside_the_project_is_used_in_place() {
+        let project = tempfile::tempdir().unwrap();
+        let image = project.path().join("assets/logo.png");
+        fs::create_dir_all(image.parent().unwrap()).unwrap();
+        fs::write(&image, b"logo").unwrap();
+
+        assert_eq!(project_image(&image, project.path()), fs::canonicalize(&image).ok());
+        assert!(!project.path().join("images").exists());
+    }
+
+    #[test]
+    fn image_outside_the_project_is_copied_into_its_images_folder() {
+        let project = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let image = outside.path().join("photo.png");
+        fs::write(&image, b"first").unwrap();
+        let images = fs::canonicalize(project.path()).unwrap().join("images");
+
+        assert_eq!(project_image(&image, project.path()), Some(images.join("photo.png")));
+        assert_eq!(fs::read(images.join("photo.png")).unwrap(), b"first");
+
+        assert_eq!(
+            project_image(&image, project.path()),
+            Some(images.join("photo.png")),
+            "dropping the same file again reuses the copy"
+        );
+
+        fs::write(&image, b"second").unwrap();
+        assert_eq!(
+            project_image(&image, project.path()),
+            Some(images.join("photo-1.png")),
+            "a different file with the same name doesn't overwrite the copy"
+        );
+        assert_eq!(fs::read(images.join("photo.png")).unwrap(), b"first");
+        assert_eq!(fs::read(images.join("photo-1.png")).unwrap(), b"second");
+    }
 
     #[test]
     fn test_normalize_element_id() {
@@ -4075,7 +4231,7 @@ mod tests {
 
         element_selection::select_element_at(-10.0, -10.0, false);
         assert!(selected_element().is_none());
-        assert!(matches!(messages.borrow().as_slice(), [PreviewToLspMessage::ClearHighlight]));
+        assert_matches!(messages.borrow().as_slice(), [PreviewToLspMessage::ClearHighlight]);
     }
 
     #[test]
@@ -4107,10 +4263,10 @@ mod tests {
                 assert_eq!(state.notify_editor_about_selection_after_update, notify_after_update);
             });
             if notify_now {
-                assert!(matches!(
+                assert_matches!(
                     messages.borrow().as_slice(),
                     [PreviewToLspMessage::ClearHighlight]
-                ));
+                );
             } else {
                 assert!(messages.borrow().is_empty());
             }
@@ -4228,10 +4384,10 @@ mod tests {
 
             assert!(PREVIEW_STATE.with_borrow(|state| state.selected.is_none()));
             if notify_now {
-                assert!(matches!(
+                assert_matches!(
                     messages.borrow().as_slice(),
                     [PreviewToLspMessage::ClearHighlight]
-                ));
+                );
             } else {
                 assert!(messages.borrow().is_empty());
             }
@@ -4382,10 +4538,10 @@ mod tests {
             PREVIEW_STATE.with_borrow(|state| {
                 assert_eq!(state.current_component(), Some(component));
                 assert_eq!(state.loading_state, PreviewFutureState::PreLoading);
-                assert!(matches!(
+                assert_matches!(
                     state.current_load_behavior,
                     Some(LoadBehavior::BringWindowToFront)
-                ));
+                );
                 assert!(state.preview_loading_delay_timer.as_ref().unwrap().running());
             });
         }
@@ -5232,11 +5388,11 @@ export component Main {
         assert!(request_preview_path(&path, None));
 
         let messages = messages.borrow();
-        assert!(matches!(
+        assert_matches!(
             &messages[..],
             [PreviewToLspMessage::RequestPreview { component }]
-                if component == &PreviewComponent { url: url.clone(), component: None }
-        ));
+                if component == &PreviewComponent { url: url.clone(), component: None },
+        );
 
         let _ = fs::remove_file(path);
     }
@@ -5274,7 +5430,7 @@ export component Main {
 
         let messages = messages.borrow();
         assert_eq!(messages.len(), 1);
-        assert!(matches!(
+        assert_matches!(
             &messages[0],
             PreviewToLspMessage::UpdateUserSettings { name, contents }
                 if name == SETTINGS_FILE
@@ -5284,8 +5440,8 @@ export component Main {
                                 && project.root_path
                                     == dunce::simplified(&root).to_string_lossy().as_ref()
                         })
-                    })
-        ));
+                    }),
+        );
 
         let _ = fs::remove_dir_all(root);
     }

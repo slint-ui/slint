@@ -37,7 +37,7 @@ enum Request {
 }
 
 /// What a subscription observes. `Children(None)` observes the window roots.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Subscription {
     Children(Option<Handle>),
     Properties(Handle),
@@ -658,6 +658,7 @@ fn property(property: proto::TestableProperty) -> DebuggerProperty {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::cell::RefCell;
 
     use super::*;
@@ -1066,10 +1067,10 @@ mod tests {
             respond(&mut inspector, id, properties_response(subscription_id, Vec::new()));
         }
         assert_eq!(unsubscribed(&sent), [200, 201, 202]);
-        assert!(matches!(
+        assert_matches!(
             inspector.subscriptions.get(&203),
-            Some(Subscription::Properties(selected)) if *selected == handle(2)
-        ));
+            Some(Subscription::Properties(selected)) if *selected == handle(2),
+        );
     }
 
     #[test]

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 use crate::builtin_functions::BuiltinFunction;
-use crate::diagnostics::{BuildDiagnostics, SourceLocation, Spanned};
+use crate::diagnostics::{BuildDiagnostics, Help, SourceLocation, Spanned, Suggestion};
 use crate::element_type::{BuiltinElement, PropertyLookupMode};
 use crate::expression_types::{
     EasingCurve, GradientColorSpace, ImageReference, MinMaxOp, MouseCursorInner, OperatorClass,
@@ -12,7 +12,7 @@ use crate::langtype::{ConstantExpression, EnumerationValue, Keys, Struct, Type};
 use crate::lookup::{LookupCtx, TypeSpecificLookup};
 use crate::native_class::{BuiltinPropertyDefault, PropertyVisibility};
 use crate::object_tree::*;
-use crate::parser::{NodeOrToken, SyntaxKind, SyntaxNode};
+use crate::parser::{NodeOrToken, SyntaxKind, SyntaxNode, SyntaxToken};
 use crate::symbol_counters::SymbolCounters;
 use crate::typeregister;
 use core::cell::RefCell;
@@ -248,6 +248,9 @@ pub enum Expression {
 
     /// Reference to the property
     PropertyReference(NamedReference),
+
+    /// A read of a collection length or expansion index, lowered by `lower_slot_collections`.
+    SlotCollectionMetadata(NamedReference),
 
     /// A reference to a specific element. This isn't possible to create in .slint syntax itself, but intermediate passes may generate this
     /// type of expression.
@@ -568,6 +571,7 @@ impl Expression {
     pub fn referenced_property(&self) -> Option<&NamedReference> {
         match self {
             Expression::PropertyReference(nr)
+            | Expression::SlotCollectionMetadata(nr)
             | Expression::FunctionCall {
                 function: Callable::Callback(nr) | Callable::Function(nr),
                 ..
@@ -584,7 +588,7 @@ impl Expression {
             Expression::StringLiteral(_) => Type::String,
             Expression::NumberLiteral(_, unit) => unit.ty(),
             Expression::BoolLiteral(_) => Type::Bool,
-            Expression::PropertyReference(nr) => nr.ty(),
+            Expression::PropertyReference(nr) | Expression::SlotCollectionMetadata(nr) => nr.ty(),
             Expression::ElementReference(_) => Type::ElementReference,
             Expression::RepeaterIndexReference { .. } => Type::Int32,
             Expression::RepeaterModelReference { element } => element
@@ -679,7 +683,7 @@ impl Expression {
             Expression::StringLiteral(_) => {}
             Expression::NumberLiteral(_, _) => {}
             Expression::BoolLiteral(_) => {}
-            Expression::PropertyReference { .. } => {}
+            Expression::PropertyReference(_) | Expression::SlotCollectionMetadata(_) => {}
             Expression::FunctionParameterReference { .. } => {}
             Expression::ElementReference(_) => {}
             Expression::StructFieldAccess { base, .. } => visitor(base),
@@ -826,7 +830,7 @@ impl Expression {
             Expression::StringLiteral(_) => {}
             Expression::NumberLiteral(_, _) => {}
             Expression::BoolLiteral(_) => {}
-            Expression::PropertyReference { .. } => {}
+            Expression::PropertyReference(_) | Expression::SlotCollectionMetadata(_) => {}
             Expression::FunctionParameterReference { .. } => {}
             Expression::ElementReference(_) => {}
             Expression::StructFieldAccess { base, .. } => visitor(base),
@@ -986,7 +990,9 @@ impl Expression {
             Expression::BoolLiteral(_) => true,
             Expression::PropertyReference(nr) => nr.is_constant(),
             Expression::ElementReference(_) => false,
-            Expression::RepeaterIndexReference { .. } => false,
+            Expression::RepeaterIndexReference { .. } | Expression::SlotCollectionMetadata(_) => {
+                false
+            }
             Expression::RepeaterModelReference { .. } => false,
             // Allow functions to be marked as const
             Expression::FunctionParameterReference { .. } => true,
@@ -1354,17 +1360,21 @@ impl Expression {
                 }
             }
         } else {
-            let mut message = format!("Cannot convert {ty} to {target_type}");
+            let message = format!("Cannot convert {ty} to {target_type}");
+            let mut help = None;
             // Explicit error message for unit conversion
             if let Some(from_unit) = ty.default_unit() {
                 if matches!(&target_type, Type::Int32 | Type::Float32 | Type::String) {
-                    message =
-                        format!("{message}. Divide by 1{from_unit} to convert to a plain number");
+                    help = Some(Help::new(
+                        format!("Divide by 1{from_unit} to convert to a plain number"),
+                        [],
+                    ));
                 }
             } else if matches!(target_type, Type::StyledText) && ty.can_convert(&Type::String) {
-                message = format!(
-                    "{message}. Wrap the expression in `@markdown(\"\\{{...}}\")` to convert it explicitly"
-                );
+                help = Some(Help::new(
+                    "Wrap the expression in `@markdown(\"\\{...}\")` to convert it explicitly",
+                    [],
+                ));
             } else if let Some(to_unit) = target_type.default_unit()
                 && matches!(ty, Type::Int32 | Type::Float32)
             {
@@ -1374,14 +1384,20 @@ impl Expression {
                     // Allow conversion from literal 0 to any unit
                     return Expression::NumberLiteral(0., to_unit);
                 }
-                message = format!(
-                    "{message}. Use an unit, or multiply by 1{to_unit} to convert explicitly"
-                );
+                let suggestion = single_token(node)
+                    .filter(|literal| literal.kind() == SyntaxKind::NumberLiteral)
+                    .map(|literal| {
+                        Suggestion::replace(&literal, format!("{}{to_unit}", literal.text()))
+                    });
+                help = Some(Help::new(
+                    format!("Use a unit, or multiply by 1{to_unit} to convert explicitly"),
+                    suggestion,
+                ));
             }
-            if let Some(qualified) = shadowed_value(&target_type, node, diag) {
-                message = format!("{message}. Did you mean '{qualified}'?");
+            if let Some((identifier, qualified)) = shadowed_value(&target_type, node, diag) {
+                help = crate::lookup::did_you_mean_help(&identifier, [qualified]);
             }
-            diag.push_error(message, &node);
+            diag.push_error_with_help(message, &node, help);
             self
         }
     }
@@ -1517,6 +1533,15 @@ impl Expression {
         node: &dyn Spanned,
     ) -> bool {
         match self {
+            Expression::SlotCollectionMetadata(_) => {
+                ctx.diag.push_error(
+                    "Collection metadata is read-only; \
+                     bind a property on the supplied component instead"
+                        .into(),
+                    node,
+                );
+                false
+            }
             Expression::PropertyReference(nr) => {
                 nr.mark_as_set();
                 let mut lookup = nr
@@ -1951,6 +1976,7 @@ pub fn pretty_print(f: &mut dyn std::fmt::Write, expression: &Expression) -> std
         Expression::NumberLiteral(vl, unit) => write!(f, "{vl}{unit}"),
         Expression::BoolLiteral(b) => write!(f, "{b:?}"),
         Expression::PropertyReference(a) => write!(f, "{a:?}"),
+        Expression::SlotCollectionMetadata(a) => write!(f, "collection-metadata({a:?})"),
         Expression::ElementReference(a) => write!(f, "{a:?}"),
         Expression::RepeaterIndexReference { element } => {
             crate::namedreference::pretty_print_element_ref(f, element)
@@ -2201,33 +2227,40 @@ pub fn pretty_print(f: &mut dyn std::fmt::Write, expression: &Expression) -> std
     }
 }
 
-/// The qualified value of `target_type` that `node` names when it's just an identifier,
+/// The token that `node` consists of, if it's just one, ignoring trivia and braces.
+fn single_token(node: Option<&NodeOrToken>) -> Option<SyntaxToken> {
+    let node = node?.as_node()?;
+    let mut tokens = node.descendants_with_tokens().filter_map(|n| n.into_token()).filter(|t| {
+        !matches!(
+            t.kind(),
+            SyntaxKind::Whitespace
+                | SyntaxKind::Comment
+                | SyntaxKind::Semicolon
+                | SyntaxKind::LBrace
+                | SyntaxKind::RBrace
+        )
+    });
+    let (Some(token), None) = (tokens.next(), tokens.next()) else { return None };
+    Some(SyntaxToken { token, source_file: node.source_file.clone() })
+}
+
+/// The identifier that `node` is, with the qualified value of `target_type` it names,
 /// such as `MouseCursor.text` for `text;` or `{ text }`.
 fn shadowed_value(
     target_type: &Type,
     node: Option<&NodeOrToken>,
     diag: &mut BuildDiagnostics,
-) -> Option<SmolStr> {
-    let mut tokens =
-        node?.as_node()?.descendants_with_tokens().filter_map(|n| n.into_token()).filter(|t| {
-            !matches!(
-                t.kind(),
-                SyntaxKind::Whitespace
-                    | SyntaxKind::Comment
-                    | SyntaxKind::Semicolon
-                    | SyntaxKind::LBrace
-                    | SyntaxKind::RBrace
-            )
-        });
-    let (Some(identifier), None) = (tokens.next(), tokens.next()) else { return None };
+) -> Option<(SyntaxToken, SmolStr)> {
+    let identifier = single_token(node)?;
     if identifier.kind() != SyntaxKind::Identifier {
         return None;
     }
     let register = typeregister::TypeRegister::default();
     let mut ctx = LookupCtx::empty_context(&register, diag, Default::default());
     ctx.expected_type = target_type.clone();
-    TypeSpecificLookup::qualified_name(
+    let qualified = TypeSpecificLookup::qualified_name(
         &ctx,
         &crate::parser::normalize_identifier(identifier.text()),
-    )
+    )?;
+    Some((identifier, qualified))
 }

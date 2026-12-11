@@ -1166,6 +1166,7 @@ impl RendererSealed for SoftwareRenderer {
     ) -> Result<(), std::boxed::Box<dyn std::error::Error>> {
         let ctx = self.slint_context().ok_or("slint platform not initialized")?;
         ctx.font_context().borrow_mut().register_static_font(data);
+        ctx.mark_fonts_dirty();
         Ok(())
     }
 
@@ -1178,7 +1179,9 @@ impl RendererSealed for SoftwareRenderer {
         self::fonts::systemfonts::register_font_from_path(
             &mut ctx.font_context().borrow_mut(),
             path,
-        )
+        )?;
+        ctx.mark_fonts_dirty();
+        Ok(())
     }
 
     fn set_window_adapter(&self, window_adapter: &Rc<dyn WindowAdapter>) {
@@ -2229,9 +2232,29 @@ impl RecordedRasterCommands {
             self.num_lines,
             self.pixels_per_line,
         );
-        let mut buffer = TargetPixelSlice { data: buffer, pixel_stride: self.pixels_per_line };
+        self.rasterize_into_buffer(&mut TargetPixelSlice {
+            data: buffer,
+            pixel_stride: self.pixels_per_line,
+        })
+    }
+
+    /// Rasterizes the frame into `buffer`, like [`SoftwareRenderer::render_into_buffer`] renders it.
+    ///
+    /// The buffer has the `pixels_per_line` and `num_lines` that
+    /// [`SoftwareRenderer::record_frame`] recorded the frame for.
+    pub fn rasterize_into_buffer(
+        &self,
+        buffer: &mut impl target_pixel_buffer::TargetPixelBuffer,
+    ) -> PhysicalRegion {
+        assert!(
+            buffer.num_lines() >= self.num_lines
+                && (self.num_lines == 0 || buffer.line_slice(0).len() >= self.pixels_per_line),
+            "buffer is too small for the {} lines of {} pixels that the frame was recorded for",
+            self.num_lines,
+            self.pixels_per_line,
+        );
         let mut rasterizer = BufferRasterizer {
-            buffer: &mut buffer,
+            buffer,
             dirty_range_cache: Vec::new(),
             dirty_region: Default::default(),
             scale_factor: self.scale_factor,
