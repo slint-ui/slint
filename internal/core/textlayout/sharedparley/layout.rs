@@ -55,9 +55,9 @@ impl LayoutOptions {
     }
 }
 
-/// The inputs the line breaking and its derived metrics depend on. Two [`layout`] calls with
-/// equal inputs produce identical breaking for the same shaped paragraphs, so a matching
-/// [`RetainedLineBreaking`] lets [`layout`] skip re-breaking every paragraph. Deliberately absent:
+/// The inputs the line breaking and its derived metrics depend on. Two [`ShapedParagraphs::layout`]
+/// calls with equal inputs produce identical breaking for the same shaped paragraphs, so a matching
+/// [`RetainedLineBreaking`] lets it skip re-breaking every paragraph. Deliberately absent:
 /// `max_height` and the vertical alignment, which only feed the per-call `y_offset` and the
 /// height-based elision cut, both computed on the [`Layout`] itself.
 #[derive(Clone, Copy, PartialEq)]
@@ -133,6 +133,109 @@ fn vertical_offset(
     }
 }
 
+impl RetainedLineBreaking {
+    fn compute(
+        paragraphs: &mut [TextParagraph],
+        builder: &LayoutWithoutLineBreaksBuilder,
+        font_context: &RefCell<FontContext>,
+        inputs: LineBreakingInputs,
+    ) -> Self {
+        let elision_info = if let (TextOverflow::Elide, Some(max_physical_width)) =
+            (inputs.text_overflow, inputs.max_physical_width)
+        {
+            ellipsis_glyph(builder, &mut font_context.borrow_mut()).map(
+                |(ellipsis_glyph, font_for_ellipsis_glyph)| ElisionInfo {
+                    ellipsis_glyph,
+                    font_for_ellipsis_glyph,
+                    max_physical_width,
+                },
+            )
+        } else {
+            None
+        };
+
+        // Without wrapping, parley only uses the width to align the lines,
+        // and left-aligned left-to-right lines don't move.
+        let width_aligns_only = builder.text_wrap == TextWrap::NoWrap
+            && matches!(inputs.alignment, None | Some(parley::Alignment::Left));
+        let mut para_y = 0.0;
+        for para in paragraphs.iter_mut() {
+            let max_width = if width_aligns_only && !para.layout.is_rtl() {
+                None
+            } else {
+                inputs.max_physical_width
+            };
+            para.break_lines(max_width, inputs.alignment);
+            para.y = PhysicalLength::new(para_y);
+            para_y += para.layout.height();
+        }
+
+        let line_limit_cut =
+            inputs.max_lines.and_then(|max_lines| line_limit_cut(paragraphs, max_lines));
+        let max_width = measure_max_width(paragraphs, line_limit_cut);
+        let height = measure_height(paragraphs, line_limit_cut);
+
+        Self { inputs, line_limit_cut, max_width, height, elision_info }
+    }
+}
+
+fn measure_max_width(
+    paragraphs: &[TextParagraph],
+    line_limit_cut: Option<(usize, usize)>,
+) -> PhysicalLength {
+    let visible_paragraph_count =
+        line_limit_cut.map_or(paragraphs.len(), |(last_paragraph, _)| last_paragraph + 1);
+
+    paragraphs
+        .iter()
+        .take(visible_paragraph_count)
+        .enumerate()
+        .map(|(paragraph_index, p)| {
+            // The max width is used for the ellipsis computation when eliding text. We *want* to exclude whitespace
+            // for that, but we can't at the glyph run level, so the glyph runs always *do* include whitespace glyphs,
+            // and as such we must also accept the full width here including trailing whitespace, otherwise text with
+            // trailing whitespace will assigned a smaller width for rendering and thus the ellipsis will be placed.
+            match line_limit_cut {
+                // In the paragraph where the line limit lands, only the kept lines count towards
+                // the width; `full_width()` would also span the dropped lines below the cut. Per
+                // line, mirror parley's `full_width` formula (Slint doesn't use indentation).
+                Some((last_paragraph, last_line)) if paragraph_index == last_paragraph => p
+                    .layout
+                    .lines()
+                    .take(last_line + 1)
+                    .map(|line| {
+                        let metrics = line.metrics();
+                        PhysicalLength::new(metrics.inline_min_coord + metrics.advance)
+                    })
+                    .fold(PhysicalLength::zero(), PhysicalLength::max),
+                _ => PhysicalLength::new(p.layout.full_width()),
+            }
+        })
+        .fold(PhysicalLength::zero(), PhysicalLength::max)
+}
+
+/// With an active line limit, the height only extends to the bottom of the last kept line, so
+/// that the preferred height and vertical alignment are based on what is actually shown.
+fn measure_height(
+    paragraphs: &[TextParagraph],
+    line_limit_cut: Option<(usize, usize)>,
+) -> PhysicalLength {
+    match line_limit_cut {
+        Some((last_paragraph, last_line)) => {
+            let para = &paragraphs[last_paragraph];
+            let line = para
+                .layout
+                .lines()
+                .nth(last_line)
+                .expect("line_limit_cut returns an existing line index");
+            para.y + PhysicalLength::new(line.metrics().block_max_coord)
+        }
+        None => paragraphs
+            .last()
+            .map_or(PhysicalLength::zero(), |p| p.y + PhysicalLength::new(p.layout.height())),
+    }
+}
+
 impl ShapedParagraphs {
     /// Breaks and aligns the paragraphs for `options`, reusing the retained breaking when its
     /// inputs still match. Returns the borrowed [`Layout`] and whether lines had to be broken.
@@ -148,92 +251,12 @@ impl ShapedParagraphs {
         let inputs = LineBreakingInputs::new(&options, max_physical_width);
         let broke_lines = self.line_breaking.as_ref().is_none_or(|b| b.inputs != inputs);
         if broke_lines {
-            let elision_info = if let (TextOverflow::Elide, Some(max_physical_width)) =
-                (options.text_overflow, max_physical_width)
-            {
-                ellipsis_glyph(&self.source.builder, &mut font_context.borrow_mut()).map(
-                    |(ellipsis_glyph, font_for_ellipsis_glyph)| ElisionInfo {
-                        ellipsis_glyph,
-                        font_for_ellipsis_glyph,
-                        max_physical_width,
-                    },
-                )
-            } else {
-                None
-            };
-
-            // Without wrapping, parley only uses the width to align the lines,
-            // and left-aligned left-to-right lines don't move.
-            let width_aligns_only = self.source.builder.text_wrap == TextWrap::NoWrap
-                && matches!(inputs.alignment, None | Some(parley::Alignment::Left));
-            let mut para_y = 0.0;
-            for para in self.paragraphs.iter_mut() {
-                let max_width = if width_aligns_only && !para.layout.is_rtl() {
-                    None
-                } else {
-                    max_physical_width
-                };
-                para.break_lines(max_width, inputs.alignment);
-                para.y = PhysicalLength::new(para_y);
-                para_y += para.layout.height();
-            }
-
-            let line_limit_cut =
-                options.max_lines.and_then(|max_lines| line_limit_cut(&self.paragraphs, max_lines));
-            let visible_paragraph_count = line_limit_cut
-                .map_or(self.paragraphs.len(), |(last_paragraph, _)| last_paragraph + 1);
-
-            let max_width = self
-                .paragraphs
-                .iter()
-                .take(visible_paragraph_count)
-                .enumerate()
-                .map(|(paragraph_index, p)| {
-                    // The max width is used for the ellipsis computation when eliding text. We *want* to exclude whitespace
-                    // for that, but we can't at the glyph run level, so the glyph runs always *do* include whitespace glyphs,
-                    // and as such we must also accept the full width here including trailing whitespace, otherwise text with
-                    // trailing whitespace will assigned a smaller width for rendering and thus the ellipsis will be placed.
-                    match line_limit_cut {
-                        // In the paragraph where the line limit lands, only the kept lines count towards
-                        // the width; `full_width()` would also span the dropped lines below the cut. Per
-                        // line, mirror parley's `full_width` formula (Slint doesn't use indentation).
-                        Some((last_paragraph, last_line)) if paragraph_index == last_paragraph => p
-                            .layout
-                            .lines()
-                            .take(last_line + 1)
-                            .map(|line| {
-                                let metrics = line.metrics();
-                                PhysicalLength::new(metrics.inline_min_coord + metrics.advance)
-                            })
-                            .fold(PhysicalLength::zero(), PhysicalLength::max),
-                        _ => PhysicalLength::new(p.layout.full_width()),
-                    }
-                })
-                .fold(PhysicalLength::zero(), PhysicalLength::max);
-            // With an active line limit, the height only extends to the bottom of the last kept line, so
-            // that the preferred height and vertical alignment are based on what is actually shown.
-            let height = match line_limit_cut {
-                Some((last_paragraph, last_line)) => {
-                    let para = &self.paragraphs[last_paragraph];
-                    let line = para
-                        .layout
-                        .lines()
-                        .nth(last_line)
-                        .expect("line_limit_cut returns an existing line index");
-                    para.y + PhysicalLength::new(line.metrics().block_max_coord)
-                }
-                None => self.paragraphs.last().map_or(PhysicalLength::zero(), |p| {
-                    p.y + PhysicalLength::new(p.layout.height())
-                }),
-            };
-
-            self.line_breaking = Some(RetainedLineBreaking {
+            self.line_breaking = Some(RetainedLineBreaking::compute(
+                &mut self.paragraphs,
+                &self.source.builder,
+                font_context,
                 inputs,
-                line_limit_cut,
-                max_width,
-                height,
-                elision_info,
-            });
+            ));
         }
 
         let breaking = self.line_breaking.as_ref().unwrap();
