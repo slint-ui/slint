@@ -544,6 +544,8 @@ pub struct WinitWindowAdapter {
     >,
 
     winit_window_or_none: RefCell<WinitWindowOrNone>,
+    /// The attributes the adapter was created with.
+    initial_window_attributes: WindowAttributes,
     window_existence_wakers: RefCell<Vec<core::task::Waker>>,
 
     #[cfg(target_os = "macos")]
@@ -600,6 +602,7 @@ impl WinitWindowAdapter {
             fullscreen: Cell::default(),
             #[cfg(target_os = "macos")]
             transparent: Cell::default(),
+            initial_window_attributes: window_attributes.clone(),
             winit_window_or_none: RefCell::new(WinitWindowOrNone::None(window_attributes.into())),
             window_existence_wakers: RefCell::new(Vec::default()),
             size: Cell::default(),
@@ -954,10 +957,19 @@ impl WinitWindowAdapter {
         // and the redraw that requests borrows `winit_window_or_none`.
         self.renderer().suspend()?;
 
-        let mut attributes = Self::window_attributes().unwrap_or_default();
+        let mut attributes = self.initial_window_attributes.clone();
+        attributes.visible = false;
         attributes.surface_size = Some(physical_size_to_winit(self.size.get()).into());
         attributes.position = last_window_rc.outer_position().ok().map(|pos| pos.into());
         *self.winit_window_or_none.borrow_mut() = WinitWindowOrNone::None(attributes.into());
+
+        // The attributes don't carry what `update_window_properties()` applied to the old window.
+        // Reset the values it compares against, so that it applies them again to the new one.
+        self.constraints.take();
+        self.window_level.take();
+        self.fullscreen.take();
+        self.maximized.take();
+        self.minimized.take();
 
         // Note: Don't register the window in inactive_windows for re-creation later, as creating the window
         // on wayland implies making it visible. Unfortunately, winit won't allow creating a window on wayland
