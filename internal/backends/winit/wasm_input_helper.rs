@@ -325,6 +325,7 @@ fn event_text(e: &web_sys::KeyboardEvent, is_apple: bool) -> Option<SharedString
                 "ArrowRight" => return Some(Key::RightArrow.into()),
                 "ArrowDown" => return Some(Key::DownArrow.into()),
                 "Enter" => return Some(Key::Return.into()),
+                "ContextMenu" => return Some(Key::Menu.into()),
                 _ => (),
             }
         };
