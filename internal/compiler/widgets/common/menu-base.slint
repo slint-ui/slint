@@ -33,6 +33,7 @@ export component MenuBarItemBase {
                 label := Text {
                     text: entry.title;
                     color: root.default-foreground;
+                    accessible-role: none;
                 }
             }
 
@@ -139,6 +140,7 @@ export component MenuItemBase {
 
                     if entry.checked: Text {
                         text: "✓";
+                        accessible-role: none;
                     }
 
                     Image {
@@ -154,6 +156,7 @@ export component MenuItemBase {
                     text: entry.title;
                     color: root.default-foreground;
                     vertical-alignment: center;
+                    accessible-role: none;
                 }
 
                 shortcut := Text {
@@ -161,6 +164,7 @@ export component MenuItemBase {
                     color: root.alternate-foreground;
                     vertical-alignment: center;
                     horizontal-alignment: TextHorizontalAlignment.right;
+                    accessible-role: none;
                 }
 
                 if entry.has-sub-menu : Image {

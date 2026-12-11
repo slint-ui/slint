@@ -23,29 +23,54 @@ export component PopupMenuImpl inherits Window {
     background: transparent;
 
     focus-scope := FocusScope {
-        frame := MenuFrame {
-            for entry[index] in entries: MenuItem {
-                entry: entry;
-                is-current: current-highlight == index;
+        accessible-role: menu;
+        accessible-delegate-focus: root.current-highlight;
+        accessible-item-count: root.entries.length;
 
-                changed is-current => {
-                    if self.is-current {
-                        current-highlight-y-pos = self.absolute-position.y - root.absolute-position.y;
+        frame := MenuFrame {
+            for entry[index] in entries: Rectangle {
+                VerticalLayout {
+                    item := MenuItem {
+                        entry: entry;
+                        is-current: current-highlight == index;
+
+                        changed is-current => {
+                            if self.is-current {
+                                current-highlight-y-pos = self.absolute-position.y - root.absolute-position.y;
+                            }
+                        }
+
+                        set-current => {
+                            focus-scope.focus();
+                            root.current-highlight = index;
+                            open-sub-menu-after-timeout.running = true;
+                        }
+
+                        clear-current => {
+                            root.current-highlight = -1;
+                        }
+
+                        activate(entry, y) => {
+                            root.activate(entry, y, index);
+                        }
                     }
                 }
 
-                set-current => {
-                    focus-scope.focus();
-                    root.current-highlight = index;
-                    open-sub-menu-after-timeout.running = true;
-                }
-
-                clear-current => {
-                    root.current-highlight = -1;
-                }
-
-                activate(entry, y) => {
-                    root.activate(entry, y, index);
+                if !entry.is-separator: Rectangle {
+                    accessible-role: menu-item;
+                    accessible-label: entry.title;
+                    accessible-description: entry.shortcut.to-string();
+                    accessible-enabled: entry.enabled;
+                    accessible-checkable: entry.checkable;
+                    accessible-checked: entry.checked;
+                    accessible-expandable: entry.has-sub-menu;
+                    accessible-expanded: root.current-open == index;
+                    accessible-item-index: index;
+                    accessible-action-default => {
+                        if entry.enabled {
+                            root.activate(entry, item.absolute-position.y, index);
+                        }
+                    }
                 }
             }
         }
@@ -167,6 +192,8 @@ export component MenuBarImpl {
         focus-on-click: false;
         focus-on-tab-navigation: false;
         enabled: root.menubar-visible && root.entries.length > 0;
+        accessible-role: menu-bar;
+        accessible-delegate-focus: root.current-index;
 
         focus-gained(reason) => {
             if reason != FocusReason.popup-activation {
@@ -204,6 +231,12 @@ export component MenuBarImpl {
 
                 entry: entry;
                 is-current: focus-scope.has-focus && root.current-index == idx;
+                accessible-role: menu-item;
+                accessible-label: entry.title;
+                accessible-enabled: entry.enabled;
+                accessible-expandable: true;
+                accessible-item-index: idx;
+                accessible-action-default => { self.clicked(); }
 
                 function open() {
                     last-open-entry-index = idx;

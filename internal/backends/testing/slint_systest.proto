@@ -159,6 +159,9 @@ enum AccessibleRole {
     Region = 27;
     Search = 28;
     WindowTitleBar = 29;
+    MenuBar = 30;
+    Menu = 31;
+    MenuItem = 32;
 }
 
 enum RecordedEventResult {
