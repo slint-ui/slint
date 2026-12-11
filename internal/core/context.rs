@@ -651,7 +651,8 @@ pub fn with_existing_context<R>(f: impl FnOnce(&SlintContext) -> R) -> Result<R,
 #[test]
 #[cfg(feature = "std")]
 fn with_existing_context_never_creates_a_platform() {
-    assert!(matches!(with_existing_context(|_| ()), Err(PlatformError::NoPlatform)));
+    use core::assert_matches;
+    assert_matches!(with_existing_context(|_| ()), Err(PlatformError::NoPlatform));
 
     let _ctx = SlintContext::new(Box::new(crate::testing::NoWindowPlatform));
     assert_eq!(with_existing_context(|_| 42).unwrap(), 42);

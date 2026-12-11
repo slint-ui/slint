@@ -3375,6 +3375,7 @@ mod tests {
     use i_slint_editor_preview::PreviewToLsp;
     use i_slint_live_preview::protocol::PreviewToLspMessage;
     use slint::Model;
+    use std::assert_matches;
     use std::fs;
     use std::path::PathBuf;
     use std::{cell::RefCell, rc::Rc};
@@ -4230,7 +4231,7 @@ mod tests {
 
         element_selection::select_element_at(-10.0, -10.0, false);
         assert!(selected_element().is_none());
-        assert!(matches!(messages.borrow().as_slice(), [PreviewToLspMessage::ClearHighlight]));
+        assert_matches!(messages.borrow().as_slice(), [PreviewToLspMessage::ClearHighlight]);
     }
 
     #[test]
@@ -4262,10 +4263,10 @@ mod tests {
                 assert_eq!(state.notify_editor_about_selection_after_update, notify_after_update);
             });
             if notify_now {
-                assert!(matches!(
+                assert_matches!(
                     messages.borrow().as_slice(),
                     [PreviewToLspMessage::ClearHighlight]
-                ));
+                );
             } else {
                 assert!(messages.borrow().is_empty());
             }
@@ -4383,10 +4384,10 @@ mod tests {
 
             assert!(PREVIEW_STATE.with_borrow(|state| state.selected.is_none()));
             if notify_now {
-                assert!(matches!(
+                assert_matches!(
                     messages.borrow().as_slice(),
                     [PreviewToLspMessage::ClearHighlight]
-                ));
+                );
             } else {
                 assert!(messages.borrow().is_empty());
             }
@@ -4537,10 +4538,10 @@ mod tests {
             PREVIEW_STATE.with_borrow(|state| {
                 assert_eq!(state.current_component(), Some(component));
                 assert_eq!(state.loading_state, PreviewFutureState::PreLoading);
-                assert!(matches!(
+                assert_matches!(
                     state.current_load_behavior,
                     Some(LoadBehavior::BringWindowToFront)
-                ));
+                );
                 assert!(state.preview_loading_delay_timer.as_ref().unwrap().running());
             });
         }
@@ -5387,11 +5388,11 @@ export component Main {
         assert!(request_preview_path(&path, None));
 
         let messages = messages.borrow();
-        assert!(matches!(
+        assert_matches!(
             &messages[..],
             [PreviewToLspMessage::RequestPreview { component }]
-                if component == &PreviewComponent { url: url.clone(), component: None }
-        ));
+                if component == &PreviewComponent { url: url.clone(), component: None },
+        );
 
         let _ = fs::remove_file(path);
     }
@@ -5429,7 +5430,7 @@ export component Main {
 
         let messages = messages.borrow();
         assert_eq!(messages.len(), 1);
-        assert!(matches!(
+        assert_matches!(
             &messages[0],
             PreviewToLspMessage::UpdateUserSettings { name, contents }
                 if name == SETTINGS_FILE
@@ -5439,8 +5440,8 @@ export component Main {
                                 && project.root_path
                                     == dunce::simplified(&root).to_string_lossy().as_ref()
                         })
-                    })
-        ));
+                    }),
+        );
 
         let _ = fs::remove_dir_all(root);
     }
