@@ -4,12 +4,14 @@
 import { AppState } from "../../app-state.slint";
 import { Style, Metrics, Colors, Typography, TreeStyle } from "../../style.slint";
 import { Api, Hover, DropLocation, EditorSurfaceMode, ElementKind, OutlineTreeNode } from "../../api.slint";
-import { SectionTitle } from "../../components/index.slint";
+import { PaneFocusScope, SectionTitle } from "../../components/index.slint";
 import { DragPreview } from "../shell/index.slint";
 import { EditorTreeView } from "components/editor-tree-view.slint";
 
-export component OutlinePane inherits Rectangle {
+export component OutlinePane inherits PaneFocusScope {
     in property <TreeStyle> style: Style.tree;
+    in property <int> row-focus-request;
+    accessible-label: @tr("Outline pane");
     property <[OutlineTreeNode]> outline-data <=> Api.outline;
     property <bool> image-mode: Api.editor-surface-mode == EditorSurfaceMode.image;
     private property <Point> palette-pointer: AppState.palette-drag-pointer-position;
@@ -20,6 +22,12 @@ export component OutlinePane inherits Rectangle {
         && root.palette-pointer.y >= root.absolute-position.y
         && root.palette-pointer.y < root.absolute-position.y + root.height;
     callback drag-started();
+
+    changed row-focus-request => {
+        if root.row-focus-request > 0 && (root.image-mode || root.outline-data.length == 0) {
+            root.focus-pane();
+        }
+    }
 
     VerticalLayout {
         padding-right: Style.sidebar-spacing.list-inset;
@@ -156,6 +164,7 @@ export component OutlinePane inherits Rectangle {
 
                     outline-tree := EditorTreeView {
                         vertical-stretch: 1;
+                        focus-request: root.row-focus-request;
                         accessible-name: @tr("Current file outline");
                         rows: root.outline-data;
                         current-source-uri: Api.current-element.source-uri;

@@ -23,6 +23,7 @@ from ui_driver import (
     outline_row,
     press_key,
     press_shortcut,
+    select_outline_row,
 )
 
 POSITIONS = {
@@ -221,4 +222,90 @@ def test_arrow_key_does_not_move_element_in_layout(
         )
         expect(outline_row(window, "layout-rectangle")).to_be_selected()
         press_key(window, keys.RightArrow)
+        snapshot.assert_unchanged(quiescence=0.4)
+
+
+@pytest.mark.parametrize(
+    "pane_shortcut",
+    [(keys.F6,), (keys.Shift, keys.F6)],
+    ids=["forward", "backward"],
+)
+def test_pane_shortcut_reaches_canvas_without_changing_selection(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+    pane_shortcut: tuple[str, ...],
+) -> None:
+    source_file = fixture_project / "Main.slint"
+    baseline = source_file.read_bytes()
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        wait_for_source(source_file, baseline)
+        snapshot = SourceSnapshot.capture(fixture_project)
+        row = select_outline_row(window, "root-rectangle")
+        press_key(window, keys.RightArrow)
+        snapshot.assert_unchanged(quiescence=0.4)
+
+        # The first shortcut moves to Project or Inspector.
+        press_shortcut(window, *pane_shortcut)
+        expect(row).to_be_selected()
+        press_shortcut(window, keys.Shift, keys.RightArrow)
+        snapshot.assert_unchanged(quiescence=0.4)
+
+        press_shortcut(window, *pane_shortcut)
+        expect(row).to_be_selected()
+        press_key(window, keys.RightArrow)
+        snapshot.wait_for_applied(moved_source(baseline, "Rectangle", 1, 0))
+        expect(row).to_be_selected()
+
+
+def test_f6_enters_outline_at_selected_row(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / "Main.slint"
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        wait_for_source(source_file, source_file.read_bytes())
+        snapshot = SourceSnapshot.capture(fixture_project)
+        select_fixture_on_canvas(window, "Text")
+        text = outline_row(window, "root-text")
+        expect(text).to_be_selected()
+
+        press_key(window, keys.F6)
+        press_key(window, keys.F6)
+        press_key(window, keys.DownArrow)
+        expect(text).to_be_selected()
+        press_key(window, keys.Return)
+
+        expect(outline_row(window, "root-image")).to_be_selected()
         snapshot.assert_unchanged()
+
+
+def test_focus_canvas_menu_action_enables_nudging(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / "Main.slint"
+    baseline = source_file.read_bytes()
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        wait_for_source(source_file, baseline)
+        snapshot = SourceSnapshot.capture(fixture_project)
+        row = select_outline_row(window, "root-rectangle")
+
+        button = slint_testing.PointerEventButton.Left
+        element(window, "View").single_click(button)
+        element(window, "Focus Canvas").single_click(button)
+        expect(row).to_be_selected()
+
+        press_shortcut(window, keys.Shift, keys.RightArrow)
+        snapshot.wait_for_applied(moved_source(baseline, "Rectangle", 10, 0))
+
+        snapshot = SourceSnapshot.capture(fixture_project)
+        press_key(window, keys.F6)
+        expect(row).to_be_selected()
+        press_key(window, keys.RightArrow)
+        snapshot.assert_unchanged(quiescence=0.4)

@@ -1,0 +1,42 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Colors, Metrics } from "../style.slint";
+
+export component PaneFocusScope inherits FocusScope {
+    in property <int> focus-request;
+    callback switch-pane(bool);
+    private property <bool> keyboard-focused;
+
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+    accessible-role: AccessibleRole.groupbox;
+
+    public function focus-pane() {
+        root.focus();
+        root.keyboard-focused = root.has-focus;
+    }
+
+    changed focus-request => {
+        if root.focus-request > 0 { root.focus-pane(); }
+    }
+
+    focus-changed-event(reason) => {
+        root.keyboard-focused = root.has-focus && reason == FocusReason.tab-navigation;
+    }
+
+    capture-key-pressed(event) => {
+        if event.text != Key.F6 || event.modifiers.control || event.modifiers.alt || event.modifiers.meta {
+            return reject;
+        }
+        root.switch-pane(event.modifiers.shift);
+        return accept;
+    }
+
+    @children
+
+    if root.has-focus && root.keyboard-focused: Rectangle {
+        border-width: Metrics.focus-width;
+        border-color: Colors.focus;
+    }
+}
