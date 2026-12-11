@@ -39,6 +39,7 @@ export component TextField {
     accessible-role: text-input;
     accessible-enabled: root.enabled;
     accessible-value <=> text;
+    accessible-label: root.label;
     accessible-placeholder-text: placeholder_text;
     accessible-action-set-value(v) => { text = v; edited(v); }
 

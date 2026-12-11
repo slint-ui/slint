@@ -41,6 +41,12 @@ export component ListTile {
 
     min_height: max(MaterialStyleMetrics.size_72, layout.min_height);
 
+    accessible-role: button;
+    accessible-enabled: root.enabled;
+    accessible-label: root.text;
+    accessible-description: root.supporting_text;
+    accessible-action-default => { if root.enabled { state_layer.clicked(); } }
+
     state_layer := StateLayerArea {
         color: root.color;
 

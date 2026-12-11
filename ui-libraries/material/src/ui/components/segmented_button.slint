@@ -26,6 +26,7 @@ component SegmentedItemTemplate {
     accessible-item-selectable: true;
     accessible-item-selected: root.selected;
     accessible-item-index: root.index;
+    accessible-action-default => { base.clicked(); }
 
     if root.selected : Rectangle {
         background: MaterialPalette.secondary_container;

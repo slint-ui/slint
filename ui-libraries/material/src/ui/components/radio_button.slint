@@ -81,11 +81,16 @@ export component RadioButtonTile inherits ListTile {
 
     callback radio_button_clicked();
 
+    accessible-role: AccessibleRole.radio-button;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+
     Rectangle {
         horizontal_stretch: 0;
 
         radio_button := RadioButton {
             enabled: root.enabled;
+            accessible-role: none;
 
             clicked => {
                 root.radio_button_clicked();

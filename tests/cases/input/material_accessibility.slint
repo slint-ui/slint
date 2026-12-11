@@ -1,0 +1,85 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import {
+    CheckBoxTile,
+    CheckState,
+    ListTile,
+    RadioButtonTile,
+    SegmentedButton,
+    Switch,
+    TextField,
+} from "../../../ui-libraries/material/src/material.slint";
+
+export component TestCase inherits Window {
+    width: 600px;
+    height: 600px;
+
+    out property <int> segment: segmented-button.current-index;
+    out property <int> tile-clicks;
+    out property <bool> box-checked: check-box-tile.check-state == CheckState.checked;
+    out property <bool> radio-checked: radio-tile.checked;
+
+    VerticalLayout {
+        Switch { tooltip: "Wi-Fi"; }
+        Switch { tooltip: "unused"; accessible-label: "Bluetooth"; }
+        segmented-button := SegmentedButton { items: [{ text: "Light" }, { text: "Dark" }]; }
+        ListTile {
+            text: "Storage";
+            supporting-text: "12 GB free";
+            clicked => { root.tile-clicks += 1; }
+        }
+        ListTile {
+            text: "Disabled";
+            enabled: false;
+            clicked => { root.tile-clicks += 100; }
+        }
+        check-box-tile := CheckBoxTile { text: "Updates"; }
+        radio-tile := RadioButtonTile {
+            text: "Daily";
+            radio-button-clicked => { self.checked = true; }
+        }
+        TextField { label: "Name"; text: "Olivia"; }
+    }
+}
+
+/*
+```rust
+use slint_testing::{AccessibleRole, ElementQuery};
+
+let instance = TestCase::new().unwrap();
+let find = |role, label: &str| {
+    let mut found: Vec<_> = ElementQuery::from_root(&instance)
+        .match_accessible_role(role)
+        .match_accessible_label(label)
+        .find_all();
+    assert_eq!(found.len(), 1, "{label}");
+    found.pop().unwrap()
+};
+
+find(AccessibleRole::Switch, "Wi-Fi");
+find(AccessibleRole::Switch, "Bluetooth");
+find(AccessibleRole::TextInput, "Name");
+
+find(AccessibleRole::ListItem, "Dark").invoke_accessible_default_action();
+assert_eq!(instance.get_segment(), 1);
+
+let tile = find(AccessibleRole::Button, "Storage");
+assert_eq!(tile.accessible_description().as_deref(), Some("12 GB free"));
+tile.invoke_accessible_default_action();
+assert_eq!(instance.get_tile_clicks(), 1);
+let disabled = find(AccessibleRole::Button, "Disabled");
+assert_eq!(disabled.accessible_enabled(), Some(false));
+disabled.invoke_accessible_default_action();
+assert_eq!(instance.get_tile_clicks(), 1);
+
+let check_box = find(AccessibleRole::Checkbox, "Updates");
+assert_eq!(check_box.accessible_checked(), Some(false));
+check_box.invoke_accessible_default_action();
+assert!(instance.get_box_checked());
+assert_eq!(check_box.accessible_checked(), Some(true));
+
+find(AccessibleRole::RadioButton, "Daily").invoke_accessible_default_action();
+assert!(instance.get_radio_checked());
+```
+*/
