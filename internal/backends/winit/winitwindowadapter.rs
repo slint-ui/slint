@@ -535,6 +535,12 @@ pub struct WinitWindowAdapter {
     /// Indicates if the window is shown, from the perspective of the API user.
     shown: Cell<WindowVisibility>,
     window_level: Cell<winit::window::WindowLevel>,
+    /// The attributes returned by the window attributes hook, to recreate the window with.
+    initial_window_attributes: WindowAttributes,
+    /// The last `no-frame` and resizability that Slint applied, so that a property update
+    /// doesn't overwrite what the window attributes hook set unless the `.slint` value changes.
+    no_frame: Cell<bool>,
+    resizable: Cell<bool>,
     maximized: Cell<bool>,
     minimized: Cell<bool>,
     fullscreen: Cell<bool>,
@@ -622,6 +628,7 @@ impl WinitWindowAdapter {
         #[cfg(all(muda, target_os = "macos"))] muda_enable_default_menu_bar: bool,
         parent: Weak<Self>,
     ) -> Rc<Self> {
+        let has_explicit_size = window_attributes.surface_size.is_some();
         let self_rc = Rc::new_cyclic(|self_weak| Self {
             shared_backend_data: shared_backend_data.clone(),
             window: corelib::api::Window::new(self_weak.clone() as _),
@@ -630,6 +637,9 @@ impl WinitWindowAdapter {
             constraints: Default::default(),
             shown: Default::default(),
             window_level: Default::default(),
+            initial_window_attributes: window_attributes.clone(),
+            no_frame: Cell::new(false),
+            resizable: Cell::new(true),
             maximized: Cell::default(),
             minimized: Cell::default(),
             fullscreen: Cell::default(),
@@ -641,7 +651,7 @@ impl WinitWindowAdapter {
             size: Cell::default(),
             pending_requested_size: Cell::new(None),
             physical_size_before_scale_factor: Cell::new(None),
-            has_explicit_size: Default::default(),
+            has_explicit_size: Cell::new(has_explicit_size),
             pending_resize_event_after_show: Default::default(),
             has_presentable_frame: Default::default(),
             renderer,
@@ -718,8 +728,11 @@ impl WinitWindowAdapter {
     /// what's behind the window, and a frameless one needs it so the rounded corners aren't
     /// filled in.
     #[cfg(target_os = "macos")]
-    fn wants_transparent(window_item: core::pin::Pin<&corelib::items::WindowItem>) -> bool {
-        !window_item.background().is_opaque() || window_item.no_frame()
+    fn wants_transparent(
+        window_item: core::pin::Pin<&corelib::items::WindowItem>,
+        decorated: bool,
+    ) -> bool {
+        !window_item.background().is_opaque() || !decorated
     }
 
     pub fn ensure_window(
@@ -808,7 +821,8 @@ impl WinitWindowAdapter {
 
         #[cfg(target_os = "macos")]
         if let Some(window_item) = WindowInner::from_pub(self.window()).window_item() {
-            let transparent = Self::wants_transparent(window_item.as_pin_ref());
+            let transparent =
+                Self::wants_transparent(window_item.as_pin_ref(), window_attributes.decorations);
             window_attributes = window_attributes.with_transparent(transparent);
             self.transparent.set(transparent);
         }
@@ -990,9 +1004,13 @@ impl WinitWindowAdapter {
         // and the redraw that requests borrows `winit_window_or_none`.
         self.renderer().suspend()?;
 
-        let mut attributes = Self::window_attributes().unwrap_or_default();
+        let mut attributes = self.initial_window_attributes.clone();
+        attributes.visible = false;
         attributes.surface_size = Some(physical_size_to_winit(self.size.get()).into());
         attributes.position = last_window_rc.outer_position().ok().map(|pos| pos.into());
+        attributes.decorations = last_window_rc.is_decorated();
+        attributes.resizable = last_window_rc.is_resizable();
+        attributes.fullscreen = last_window_rc.fullscreen();
         *self.winit_window_or_none.borrow_mut() = WinitWindowOrNone::None(attributes.into());
 
         // Note: Don't register the window in inactive_windows for re-creation later, as creating the window
@@ -2381,13 +2399,16 @@ impl WindowAdapter for WinitWindowAdapter {
             ));
         }
         winit_window_or_none.set_title(&properties.title());
-        winit_window_or_none.set_decorations(!window_item.no_frame());
+        let no_frame = window_item.no_frame();
+        if self.no_frame.replace(no_frame) != no_frame {
+            winit_window_or_none.set_decorations(!no_frame);
+        }
 
         // Follow a background brush that changes while the window is up. The renderer has to
         // come along: its surface keeps or discards the scene's alpha to match the window.
         #[cfg(target_os = "macos")]
         if let WinitWindowOrNone::HasWindow { window, .. } = &*winit_window_or_none {
-            let transparent = Self::wants_transparent(window_item);
+            let transparent = Self::wants_transparent(window_item, window.is_decorated());
             if self.transparent.replace(transparent) != transparent {
                 window.set_transparent(transparent);
                 if let Err(err) = self.renderer.set_transparent(transparent) {
@@ -2493,19 +2514,28 @@ impl WindowAdapter for WinitWindowAdapter {
             return;
         }
 
-        self.constraints.set(new_constraints);
+        let old_constraints = self.constraints.replace(new_constraints);
 
         let resizable = window_is_resizable(new_constraints.min, new_constraints.max);
         // we must call set_resizable before setting the min and max size otherwise setting the min and max size don't work on X11
-        winit_window_or_none.set_resizable(resizable);
+        let resizable_changed = self.resizable.replace(resizable) != resizable;
+        if resizable_changed {
+            winit_window_or_none.set_resizable(resizable);
+        }
         // Important: Filter out (temporary?) zero width/heights, to avoid attempting to create a zero surface. For example, with wayland
         // the client-side rendering ends up passing a zero width/height to the renderer.
         let winit_min_inner =
             new_constraints.min.map(logical_size_to_winit).map(filter_out_zero_width_or_height);
-        winit_window_or_none.set_min_surface_size(winit_min_inner.map(Into::into));
         let winit_max_inner =
             new_constraints.max.map(logical_size_to_winit).map(filter_out_zero_width_or_height);
-        winit_window_or_none.set_max_surface_size(winit_max_inner.map(Into::into));
+        // On X11, the min and max size replace the size hints that make a window non-resizable.
+        if resizable_changed
+            || old_constraints.min != new_constraints.min
+            || old_constraints.max != new_constraints.max
+        {
+            winit_window_or_none.set_min_surface_size(winit_min_inner.map(Into::into));
+            winit_window_or_none.set_max_surface_size(winit_max_inner.map(Into::into));
+        }
 
         if !platform_dictates_window_size() {
             adjust_window_size_to_satisfy_constraints(self, winit_min_inner, winit_max_inner);

@@ -158,6 +158,8 @@ impl BackendSelector {
     /// Configures this builder to use the specified winit hook that will be called before a Window is created.
     ///
     /// It can be used to adjust settings of window that will be created.
+    /// The decorations, resizability, and size set by the hook stay in effect
+    /// until the `Window`'s `no-frame` property, its size constraints, or its size change.
     ///
     /// # Example
     ///
