@@ -24,7 +24,7 @@ use i_slint_core::window::{InputMethodRequest, WindowInner};
 use i_slint_renderer_skia::{SkiaRenderer, SkiaSharedContext};
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 struct LongPressDetection {
     _timer: Timer,
@@ -255,7 +255,7 @@ impl AndroidWindowAdapter {
             window: Window::new(w.clone()),
             renderer: SkiaRenderer::default(&SkiaSharedContext::default()),
             requested_graphics_api: RefCell::new(None),
-            event_queue: Default::default(),
+            event_queue: Arc::new(Mutex::new(Some(Vec::new()))),
             pending_redraw: Default::default(),
             java_helper,
             fullscreen: Cell::new(false),
@@ -276,8 +276,8 @@ impl AndroidWindowAdapter {
     }
 
     pub fn process_event(&self, event: &PollEvent<'_>) -> Result<ControlFlow<()>, PlatformError> {
-        let queue = std::mem::take(&mut *self.event_queue.lock().unwrap());
-        for e in queue {
+        let queue = self.event_queue.lock().unwrap().as_mut().map(std::mem::take);
+        for e in queue.into_iter().flatten() {
             match e {
                 Event::Quit => return Ok(ControlFlow::Break(())),
                 Event::Other(o) => o(),
@@ -356,6 +356,10 @@ impl AndroidWindowAdapter {
                 }
             }
             PollEvent::Main(MainEvent::Destroy) => {
+                // Drop the events after unlocking: what they hold may post to the queue.
+                let pending_events = self.event_queue.lock().unwrap().take();
+                drop(pending_events);
+                WindowInner::from_pub(&self.window).context().drop_spawned_futures();
                 return Ok(ControlFlow::Break(()));
             }
             _ => (),

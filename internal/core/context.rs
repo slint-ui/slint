@@ -63,6 +63,9 @@ pub(crate) struct PlatformContext {
     pub(crate) window_event_hook: RefCell<Option<WindowEventHook>>,
 
     contexts: RefCell<Vec<SlintContextWeak>>,
+
+    #[cfg(all(target_has_atomic = "ptr", feature = "std"))]
+    pub(crate) spawned_futures: crate::future::SpawnedFutures,
 }
 
 impl PlatformContext {
@@ -89,6 +92,8 @@ impl PlatformContext {
             window_shown_hook: Default::default(),
             window_event_hook: Default::default(),
             contexts: Default::default(),
+            #[cfg(all(target_has_atomic = "ptr", feature = "std"))]
+            spawned_futures: Default::default(),
         })
     }
 
@@ -354,6 +359,14 @@ impl SlintContext {
         fut: F,
     ) -> Result<crate::future::JoinHandle<F::Output>, crate::api::EventLoopError> {
         crate::future::spawn_local_with_ctx(self, fut)
+    }
+
+    /// Drops the futures started with [`Self::spawn_local`] that haven't finished.
+    /// Backends call this on the event loop thread when the event loop ended for good.
+    /// The `JoinHandle` of a dropped future never completes.
+    #[cfg(all(target_has_atomic = "ptr", feature = "std"))]
+    pub fn drop_spawned_futures(&self) {
+        self.0.platform_context.spawned_futures.drop_all();
     }
 
     pub fn run_event_loop(&self) -> Result<(), PlatformError> {

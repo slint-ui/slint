@@ -20,6 +20,9 @@ use portable_atomic as atomic;
 enum FutureState<T> {
     Running(Pin<Box<dyn Future<Output = T>>>),
     Finished(Option<T>),
+    /// Dropped by `SlintContext::drop_spawned_futures`: its `JoinHandle` stays pending.
+    #[cfg(feature = "std")]
+    Dropped,
 }
 
 struct FutureRunnerInner<T> {
@@ -57,6 +60,61 @@ unsafe impl<T> Send for FutureRunner<T> {}
 #[allow(unsafe_code)]
 unsafe impl<T> Sync for FutureRunner<T> {}
 
+/// A future started with `spawn_local`, whatever its output type.
+#[cfg(feature = "std")]
+pub(crate) trait SpawnedFuture {
+    /// Drops the future unless it has finished. Call this on the thread that polls it.
+    fn drop_future(&self);
+}
+
+#[cfg(feature = "std")]
+impl<T> SpawnedFuture for FutureRunner<T> {
+    fn drop_future(&self) {
+        let mut inner = self.inner();
+        if matches!(inner.fut, FutureState::Running(_)) {
+            let running = core::mem::replace(&mut inner.fut, FutureState::Dropped);
+            let wakers = core::mem::take(&mut inner.wakers);
+            // The destructor of the future may wake this runner, or query its `JoinHandle`.
+            drop(inner);
+            drop(running);
+            drop(wakers);
+        }
+    }
+}
+
+/// The futures started with `spawn_local` that may still be running.
+#[cfg(feature = "std")]
+#[derive(Default)]
+pub(crate) struct SpawnedFutures(core::cell::RefCell<Vec<alloc::sync::Weak<dyn SpawnedFuture>>>);
+
+#[cfg(feature = "std")]
+impl SpawnedFutures {
+    fn push(&self, future: alloc::sync::Weak<dyn SpawnedFuture>) {
+        let mut futures = self.0.borrow_mut();
+        if futures.len() == futures.capacity() {
+            futures.retain(|f| f.strong_count() > 0);
+            // Room for as many again, so that the pruning is amortized.
+            let live = futures.len();
+            futures.shrink_to(2 * live);
+            futures.reserve(live);
+        }
+        futures.push(future);
+    }
+
+    /// Drops all the futures, including those that their destructors spawn.
+    pub(crate) fn drop_all(&self) {
+        loop {
+            let futures = self.0.take();
+            if futures.is_empty() {
+                break;
+            }
+            for future in futures.iter().filter_map(alloc::sync::Weak::upgrade) {
+                future.drop_future();
+            }
+        }
+    }
+}
+
 impl<T: 'static> Wake for FutureRunner<T> {
     fn wake(self: alloc::sync::Arc<Self>) {
         self.clone().proxy.invoke_from_event_loop(Box::new(move || {
@@ -91,6 +149,7 @@ impl<T: 'static> Wake for FutureRunner<T> {
 /// Can be used to abort the future, or to get the value from a different thread with `.await`
 ///
 /// This trait implements future. Polling it after it finished or aborted may result in a panic.
+/// It never completes if the event loop dropped the future, for example when an Android activity is destroyed.
 pub struct JoinHandle<T>(alloc::sync::Arc<FutureRunner<T>>);
 
 impl<T> Future for JoinHandle<T> {
@@ -109,6 +168,8 @@ impl<T> Future for JoinHandle<T> {
             FutureState::Finished(x) => {
                 Poll::Ready(x.take().expect("Polling completed or aborted JoinHandle"))
             }
+            #[cfg(feature = "std")]
+            FutureState::Dropped => Poll::Pending,
         }
     }
 }
@@ -121,6 +182,8 @@ impl<T> JoinHandle<T> {
         self.0.aborted.store(true, atomic::Ordering::Relaxed);
     }
     /// Checks if the task associated with this `JoinHandle` has finished.
+    ///
+    /// A task that was dropped when the event loop ended for good never finishes.
     pub fn is_finished(&self) -> bool {
         matches!(self.0.inner().fut, FutureState::Finished(_))
     }
@@ -144,6 +207,11 @@ pub(crate) fn spawn_local_with_ctx<F: Future + 'static>(
         aborted: Default::default(),
         proxy: ctx.event_loop_proxy().ok_or(EventLoopError::NoEventLoopProvider)?,
     });
+    #[cfg(feature = "std")]
+    {
+        let weak = alloc::sync::Arc::downgrade(&arc);
+        ctx.platform_context().spawned_futures.push(weak);
+    }
     arc.wake_by_ref();
     Ok(JoinHandle(arc))
 }

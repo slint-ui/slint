@@ -192,3 +192,58 @@ fn wake_after_event_loop_terminated() {
     // "No event loop despite we checked"; now the late wake is simply dropped.
     waker.lock().unwrap().take().unwrap().wake();
 }
+
+#[test]
+fn drop_spawned_futures() {
+    use i_slint_core::SlintContext;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::task::Poll;
+
+    let ctx = SlintContext::new(Box::new(i_slint_backend_testing::TestingBackend::new(
+        i_slint_backend_testing::TestingBackendOptions {
+            mock_time: true,
+            threading: true,
+            ..Default::default()
+        },
+    )));
+    // Runs what was queued before the quit.
+    let run = || {
+        ctx.event_loop_proxy().unwrap().quit_event_loop().unwrap();
+        ctx.run_event_loop().unwrap();
+    };
+
+    let held = Rc::new(());
+    // Stands for a reactor that keeps the waker of a pending future.
+    let reactor_waker = Rc::new(RefCell::new(None));
+    let pending = ctx
+        .spawn_local({
+            let (held, reactor_waker) = (held.clone(), reactor_waker.clone());
+            std::future::poll_fn(move |cx| {
+                let _held = &held;
+                *reactor_waker.borrow_mut() = Some(cx.waker().clone());
+                Poll::<()>::Pending
+            })
+        })
+        .unwrap();
+    let ready = ctx.spawn_local(async { 42 }).unwrap();
+    run();
+    assert_eq!(Rc::strong_count(&held), 2);
+    assert!(!pending.is_finished());
+
+    ctx.drop_spawned_futures();
+    assert_eq!(Rc::strong_count(&held), 1);
+    assert!(!pending.is_finished());
+
+    // A late wake does nothing.
+    reactor_waker.take().unwrap().wake();
+    run();
+
+    // Awaiting a dropped future doesn't panic.
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(std::pin::Pin::new(&mut { pending }).poll(&mut cx).is_pending());
+
+    // The result of a future that had finished is still available.
+    assert!(ready.is_finished());
+    assert_eq!(executor::block_on(ready), 42);
+}
