@@ -5,6 +5,7 @@
 
 use super::shaping::{create_text_paragraphs, paragraph_content_widths, paragraph_ranges};
 use super::*;
+use std::sync::Arc;
 
 fn paragraphs(text: &str) -> Vec<&str> {
     paragraph_ranges(text).map(|r| &text[r]).collect()
