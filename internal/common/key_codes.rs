@@ -126,6 +126,16 @@ macro_rules! for_each_keys {
 //'\u{F746}'	# Help        # #             => Qt_Key_Key_Help         #              ;
 //'\u{F747}'	# ModeSwitch  # #             => Qt_Key_Key_Mode_switch  #            ;
 '\u{F748}'	# Back        # =>             # Qt_Key_Key_Back  #           #    ;
+// Media keys, with the names of https://www.w3.org/TR/uievents-key/#keys-multimedia
+'\u{F749}'	# MediaPlay          # => MediaPlay          # Qt_Key_Key_MediaPlay              # MediaPlay          # XF86_AudioPlay       ;
+'\u{F74A}'	# MediaPause         # => MediaPause         # Qt_Key_Key_MediaPause             # MediaPause         # XF86_AudioPause      ;
+'\u{F74B}'	# MediaPlayPause     # => MediaPlayPause     # Qt_Key_Key_MediaTogglePlayPause   # MediaPlayPause     #                      ;
+'\u{F74C}'	# MediaStop          # => MediaStop          # Qt_Key_Key_MediaStop              # MediaStop          # XF86_AudioStop       ;
+'\u{F74D}'	# MediaTrackNext     # => MediaTrackNext     # Qt_Key_Key_MediaNext              # MediaTrackNext     # XF86_AudioNext       ;
+'\u{F74E}'	# MediaTrackPrevious # => MediaTrackPrevious # Qt_Key_Key_MediaPrevious          # MediaTrackPrevious # XF86_AudioPrev       ;
+'\u{F74F}'	# AudioVolumeUp      # => AudioVolumeUp      # Qt_Key_Key_VolumeUp               # AudioVolumeUp      # XF86_AudioRaiseVolume;
+'\u{F750}'	# AudioVolumeDown    # => AudioVolumeDown    # Qt_Key_Key_VolumeDown             # AudioVolumeDown    # XF86_AudioLowerVolume;
+'\u{F751}'	# AudioVolumeMute    # => AudioVolumeMute    # Qt_Key_Key_VolumeMute             # AudioVolumeMute    # XF86_AudioMute       ;
 
 
 // -------------------- NORMAL KEYS ------------------------------
