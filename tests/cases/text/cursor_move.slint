@@ -378,6 +378,12 @@ check(&[Macos], &[META, ALT, 'f'], "f|oo bar", "foo| bar");
 check(&[Macos], &[META, ALT, SHIFT, 'F'], "f|oo bar", "f^oo| bar");
 check(&[Macos], &[META, ALT, BACKSPACE], "foo bar|", "foo |");
 
+// Not a shortcut, and no text either
+check(ALL, &[CTRL, 'j'], "fo|o", "fo|o");
+check(ALL, &[META, 'j'], "fo|o", "fo|o");
+check(ALL, &[META, SHIFT, 'J'], "fo|o", "fo|o");
+check(ALL, &[SHIFT, 'J'], "fo|o", "foJ|o");
+
 i_slint_core::OPERATING_SYSTEM_OVERRIDE.set(None);
 ```
 */
