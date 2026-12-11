@@ -376,17 +376,8 @@ impl Item for StyledTextItem {
         // The offsets come from the parley layout, so a renderer drawing another one (the
         // software renderer with a bitmap font) gets no mouse selection.
         if self.selectable() && renderer.text_has_parley_layout(self, self_rc) {
-            let offset_at = |position: &LogicalPoint| {
-                crate::textlayout::sharedparley::byte_offset_under_cursor(
-                    scale_factor,
-                    self,
-                    self_rc,
-                    LogicalSize::from_lengths(self.width(), self.height()),
-                    *position * scale_factor,
-                    window_adapter.window(),
-                    renderer.text_layout_cache(),
-                )
-            };
+            let offset_at =
+                |position: &LogicalPoint| self.byte_offset_at(*position, window_adapter, self_rc);
             if let Some(result) = self.selection_mouse_event(
                 event,
                 &find_link,
@@ -581,6 +572,43 @@ impl StyledTextItem {
     ) -> FontMetrics {
         let font_request = self.font_request(self_rc);
         window_adapter.renderer().font_metrics(font_request)
+    }
+
+    /// The byte offset into the raw text of the character closest to `position`,
+    /// or 0 when the renderer doesn't use a layout that can tell.
+    #[cfg_attr(not(feature = "shared-parley"), allow(unused))]
+    pub fn offset_at(
+        self: Pin<&Self>,
+        position: LogicalPoint,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        self_rc: &ItemRc,
+    ) -> i32 {
+        #[cfg(feature = "shared-parley")]
+        if window_adapter.renderer().text_has_parley_layout(self, self_rc) {
+            return self.byte_offset_at(position, window_adapter, self_rc).unwrap_or(0) as i32;
+        }
+        0
+    }
+
+    #[cfg(feature = "shared-parley")]
+    fn byte_offset_at(
+        self: Pin<&Self>,
+        position: LogicalPoint,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        self_rc: &ItemRc,
+    ) -> Option<usize> {
+        let window = window_adapter.window();
+        let scale_factor =
+            crate::lengths::ScaleFactor::new(WindowInner::from_pub(window).scale_factor());
+        crate::textlayout::sharedparley::byte_offset_under_cursor(
+            scale_factor,
+            self,
+            self_rc,
+            LogicalSize::from_lengths(self.width(), self.height()),
+            position * scale_factor,
+            window,
+            window_adapter.renderer().text_layout_cache(),
+        )
     }
 
     /// Whether text is selected, for the `has-selection` property.

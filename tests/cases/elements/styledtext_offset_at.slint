@@ -1,0 +1,77 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// `offset-at()` lets an application select text across several `StyledText`. (#14936)
+export component TestCase inherits Window {
+    width: 400px;
+    height: 200px;
+
+    property <int> press-offset;
+
+    VerticalLayout {
+        first := StyledText { text: @markdown("first **paragraph**"); }
+        second := StyledText { text: @markdown("second\n\nthird"); }
+    }
+
+    TouchArea {
+        changed pressed => {
+            if self.pressed {
+                root.press-offset = first.offset-at({ x: self.pressed-x - first.x, y: self.pressed-y - first.y });
+            }
+        }
+        moved => {
+            first.set-selection-offsets(root.press-offset, first.offset-at({ x: first.width, y: first.height }));
+            second.set-selection-offsets(0, second.offset-at({ x: self.mouse-x - second.x, y: self.mouse-y - second.y }));
+        }
+    }
+
+    out property <bool> has-both: first.has-selection && second.has-selection;
+    public pure function first-at(x: length, y: length) -> int { return first.offset-at({ x: x, y: y }); }
+    public pure function second-at(x: length, y: length) -> int { return second.offset-at({ x: x, y: y }); }
+    out property <length> first-height: first.height;
+    out property <length> second-height: second.height;
+
+    // Evaluated in a binding
+    out property <int> end: first.offset-at({ x: first.width, y: 1px });
+}
+
+/*
+```rust
+use slint::{LogicalPosition, platform::{PointerEventButton, WindowEvent}};
+let instance = TestCase::new().unwrap();
+let h = instance.get_second_height();
+
+assert_eq!(instance.invoke_first_at(0., 1.), 0);
+assert_eq!(instance.invoke_first_at(400., 1.), "first paragraph".len() as i32);
+assert_eq!(instance.get_end(), "first paragraph".len() as i32);
+// Outside of the element, it's the closest character.
+assert_eq!(instance.invoke_first_at(-10., -50.), 0);
+assert_eq!(instance.invoke_first_at(1000., 1000.), "first paragraph".len() as i32);
+
+assert_eq!(instance.invoke_second_at(0., 1.), 0);
+assert_eq!(instance.invoke_second_at(400., 1.), "second".len() as i32);
+assert_eq!(instance.invoke_second_at(400., h - 1.), "second\nthird".len() as i32);
+
+let first_height = instance.get_first_height();
+let button = PointerEventButton::Left;
+instance.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(20., 5.), button });
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(30., first_height + 5.) });
+assert!(instance.get_has_both());
+instance.window().dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(30., first_height + 5.), button });
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert_eq(instance.invoke_first_at(0, 1), 0);
+assert_eq(instance.invoke_first_at(400, 1), 15);
+assert_eq(instance.get_end(), 15);
+```
+
+```js
+let instance = new slint.TestCase({});
+assert.equal(instance.first_at(0, 1), 0);
+assert.equal(instance.first_at(400, 1), 15);
+assert.equal(instance.end, 15);
+```
+*/

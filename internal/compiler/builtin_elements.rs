@@ -1312,6 +1312,12 @@ fn build(l: &mut Loader) {
         function clear-selection() { BuiltinFunction.StyledTextClearSelection }
         /// Copies the selected text to the clipboard.
         function copy() { BuiltinFunction.StyledTextCopy }
+        /// Returns the UTF-8 byte offset of the character closest to `position`, relative to this element.
+        /// Pass it to `set-selection-offsets()`,
+        /// for example to let a selection span several elements.
+        ///
+        /// Returns 0 when the renderer draws the text with a bitmap font.
+        @pure function offset-at(position: Point) -> int { BuiltinFunction.StyledTextOffsetAt }
     } }
 
     element! {
