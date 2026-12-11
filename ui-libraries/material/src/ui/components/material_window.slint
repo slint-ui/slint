@@ -5,12 +5,22 @@ import { MaterialPalette } from "../styling/material_palette.slint";
 
 export global MaterialWindowAdapter {
     in property <bool> disable_hover;
+    /// The overlays keep their content out of these insets.
+    in property <Edges> safe_area_insets;
 }
 
 export component MaterialWindow inherits Window {
     in property <bool> disable_hover;
 
     background: MaterialPalette.background;
+
+    init => {
+        MaterialWindowAdapter.safe_area_insets = root.safe-area-insets;
+    }
+
+    changed safe-area-insets => {
+        MaterialWindowAdapter.safe_area_insets = root.safe-area-insets;
+    }
 
     changed disable_hover => {
         MaterialWindowAdapter.disable_hover = root.disable_hover;

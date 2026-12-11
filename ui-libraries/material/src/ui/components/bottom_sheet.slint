@@ -6,6 +6,7 @@ import { MaterialPalette } from "../styling/material_palette.slint";
 import { MaterialStyleMetrics } from "../styling/material_style_metrics.slint";
 import { Horizontal } from "./horizontal.slint";
 import { MaterialAnimations } from "../styling/material_animations.slint";
+import { MaterialWindowAdapter } from "./material_window.slint";
 import { Modal } from "./modal.slint";
 
 component BottomSheet {
@@ -29,6 +30,7 @@ component BottomSheet {
 
             VerticalLayout {
                 alignment: start;
+                padding_bottom: MaterialWindowAdapter.safe_area_insets.bottom;
 
                 drag_handle := TouchArea {
                     height: MaterialStyleMetrics.size_36;
@@ -78,7 +80,8 @@ export component ModalBottomSheet inherits PopupWindow {
 
             x: (parent.width - self.width) / 2;
             y: parent.height;
-            width: min(MaterialStyleMetrics.size_640, parent.width - 2 * MaterialStyleMetrics.padding_56);
+            width: parent.width < MaterialStyleMetrics.compact_width ? parent.width :
+                min(MaterialStyleMetrics.size_640, parent.width - 2 * MaterialStyleMetrics.padding_56);
 
             @children
 
