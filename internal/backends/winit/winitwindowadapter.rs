@@ -544,7 +544,7 @@ pub struct WinitWindowAdapter {
     >,
 
     winit_window_or_none: RefCell<WinitWindowOrNone>,
-    /// The attributes the adapter was created with.
+    /// The attributes the adapter was created with, including the changes of `Backend::window_attributes_hook`.
     initial_window_attributes: WindowAttributes,
     window_existence_wakers: RefCell<Vec<core::task::Waker>>,
 
