@@ -41,7 +41,6 @@ i-slint-live-preview = { workspace = true, features = ["protocol", "file-watcher
 i-slint-backend-testing = { workspace = true, features = ["system-testing"], optional = true }
 
 by_address = { workspace = true }
-cfg-if = "1"
 clap = { workspace = true }
 clru = { workspace = true }
 crossbeam-channel = "0.5"

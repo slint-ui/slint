@@ -15,6 +15,8 @@ use crate::namedreference::NamedReference;
 use crate::object_tree::*;
 #[cfg(test)]
 use crate::source_path::SourcePath;
+#[cfg(test)]
+use core::assert_matches;
 use smol_str::format_smolstr;
 
 type ConstPropCache = HashMap<NamedReference, Option<Expression>>;
@@ -665,19 +667,13 @@ export component Foo {
     };
 
     // Conversions whose result contains no decimal separator are folded and stay constant
-    assert!(
-        matches!(&binding("int-str").expression, Expression::StringLiteral(s) if s == "n=42"),
-        "{:?}",
-        binding("int-str").expression
-    );
+    assert_matches!(&binding("int-str").expression, Expression::StringLiteral(s) if s == "n=42");
     assert!(is_const("int-str"));
-    assert!(matches!(&binding("calc-str").expression, Expression::StringLiteral(s) if s == "n=42"));
+    assert_matches!(&binding("calc-str").expression, Expression::StringLiteral(s) if s == "n=42");
     assert!(is_const("calc-str"));
-    assert!(
-        matches!(&binding("int-float").expression, Expression::NumberLiteral(n, _) if *n == 42.)
-    );
+    assert_matches!(&binding("int-float").expression, Expression::NumberLiteral(n, _) if *n == 42.);
     assert!(is_const("int-float"));
-    assert!(matches!(&binding("int-is-float").expression, Expression::BoolLiteral(true)));
+    assert_matches!(&binding("int-is-float").expression, Expression::BoolLiteral(true));
     assert!(is_const("int-is-float"));
 
     // Locale-dependent conversions are not folded and their bindings are no longer constant,
@@ -688,7 +684,7 @@ export component Foo {
         binding("float-str").expression
     );
     assert!(!is_const("float-str"));
-    assert!(matches!(&binding("frac-float").expression, Expression::FunctionCall { .. }));
+    assert_matches!(&binding("frac-float").expression, Expression::FunctionCall { .. });
     assert!(!is_const("frac-float"));
 }
 
@@ -829,10 +825,7 @@ export component Foo inherits Window {
     if let Expression::Cast { from, to: _ } = test_binding {
         test_binding = *from;
     }
-    assert!(
-        matches!(test_binding, Expression::NumberLiteral(val, _) if val == 5.0),
-        "Expression should be 5.0: {test_binding:?}"
-    );
+    assert_matches!(test_binding, Expression::NumberLiteral(val, _) if val == 5.0);
 }
 
 #[test]
@@ -856,47 +849,47 @@ fn test_unit_normalization() {
     }
 
     // A literal is stored in its type's canonical unit, not the one it was written in.
-    assert!(matches!(fold("length", "1in"), Expression::NumberLiteral(v, Unit::Px) if v == 96.0));
-    assert!(
-        matches!(fold("duration", "2s"), Expression::NumberLiteral(v, Unit::Ms) if v == 2000.0)
-    );
+    assert_matches!(fold("length", "1in"), Expression::NumberLiteral(v, Unit::Px) if v == 96.0);
+    assert_matches!(fold("duration", "2s"), Expression::NumberLiteral(v, Unit::Ms) if v == 2000.0);
 
     // Mixed units of one type now fold, because they share a canonical unit.
-    assert!(
-        matches!(fold("length", "5px + 5cm"), Expression::NumberLiteral(v, Unit::Px) if v == 194.0),
-        "{:?}",
-        fold("length", "5px + 5cm")
+    assert_matches!(
+        fold("length", "5px + 5cm"),
+        Expression::NumberLiteral(v, Unit::Px) if v == 194.0,
     );
-    assert!(
-        matches!(fold("duration", "1s - 500ms"), Expression::NumberLiteral(v, Unit::Ms) if v == 500.0)
+    assert_matches!(
+        fold("duration", "1s - 500ms"),
+        Expression::NumberLiteral(v, Unit::Ms) if v == 500.0,
     );
-    assert!(
-        matches!(fold("length", "max(12cm, 12px)"), Expression::NumberLiteral(v, Unit::Px) if v == 12.0 * 37.8),
-        "{:?}",
-        fold("length", "max(12cm, 12px)")
+    assert_matches!(
+        fold("length", "max(12cm, 12px)"),
+        Expression::NumberLiteral(v, Unit::Px) if v == 12.0 * 37.8,
     );
 
     // Comparisons fold on the normalized values, so different units compare correctly.
-    assert!(matches!(fold("bool", "12cm == 12px"), Expression::BoolLiteral(false)));
-    assert!(matches!(fold("bool", "1s == 1000ms"), Expression::BoolLiteral(true)));
-    assert!(matches!(fold("bool", "12cm < 12px"), Expression::BoolLiteral(false)));
-    assert!(matches!(fold("bool", "1turn == 360deg"), Expression::BoolLiteral(true)));
+    assert_matches!(fold("bool", "12cm == 12px"), Expression::BoolLiteral(false));
+    assert_matches!(fold("bool", "1s == 1000ms"), Expression::BoolLiteral(true));
+    assert_matches!(fold("bool", "12cm < 12px"), Expression::BoolLiteral(false));
+    assert_matches!(fold("bool", "1turn == 360deg"), Expression::BoolLiteral(true));
 
     // Multiplying by a unitless 0 yields 0 in the other factor's unit.
-    assert!(
-        matches!(fold("length", "10px * 0.0"), Expression::NumberLiteral(v, Unit::Px) if v == 0.0)
+    assert_matches!(
+        fold("length", "10px * 0.0"),
+        Expression::NumberLiteral(v, Unit::Px) if v == 0.0,
     );
-    assert!(
-        matches!(fold("float", "10 * 0.0"), Expression::NumberLiteral(v, Unit::None) if v == 0.0)
+    assert_matches!(
+        fold("float", "10 * 0.0"),
+        Expression::NumberLiteral(v, Unit::None) if v == 0.0,
     );
 
     // Dividing equal units cancels to a unitless ratio.
-    assert!(
-        matches!(fold("float", "3px / 6px"), Expression::NumberLiteral(v, Unit::None) if v == 0.5)
+    assert_matches!(
+        fold("float", "3px / 6px"),
+        Expression::NumberLiteral(v, Unit::None) if v == 0.5,
     );
     // Equality folds for numbers (now via the ordering arm) and bools.
-    assert!(matches!(fold("bool", "1px != 2px"), Expression::BoolLiteral(true)));
-    assert!(matches!(fold("bool", "true == false"), Expression::BoolLiteral(false)));
+    assert_matches!(fold("bool", "1px != 2px"), Expression::BoolLiteral(true));
+    assert_matches!(fold("bool", "true == false"), Expression::BoolLiteral(false));
 }
 
 #[test]
@@ -952,5 +945,5 @@ fn test_fold_layout_info_merge() {
         source_location: None,
     };
     fold_const_expression(&mut expr);
-    assert!(matches!(expr, Expression::BinaryExpression { .. }), "{expr:?}");
+    assert_matches!(expr, Expression::BinaryExpression { .. });
 }

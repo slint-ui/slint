@@ -935,6 +935,7 @@ async fn apply_text_edits(
 mod tests {
     use super::*;
     use i_slint_compiler::poll_ready;
+    use std::assert_matches;
     use std::collections::{HashMap, HashSet};
 
     use std::fs;
@@ -1123,8 +1124,9 @@ mod tests {
             LspToPreviewMessage::SetContents { url, .. }
                 if url.url() == &Url::from_file_path(&manifest).unwrap()
         )));
-        assert!(
-            matches!(messages.last(), Some(LspToPreviewMessage::ShowPreview(target)) if target == &component)
+        assert_matches!(
+            messages.last(),
+            Some(LspToPreviewMessage::ShowPreview(target)) if target == &component,
         );
     }
 
@@ -1411,7 +1413,7 @@ mod tests {
         let (preview_index, message) = runtime.block_on(receive_preview_message(&mut receivers));
 
         assert_eq!(preview_index, 1);
-        assert!(matches!(message, Some(PreviewToLspMessage::Pong)));
+        assert_matches!(message, Some(PreviewToLspMessage::Pong));
         drop(primary_sender);
     }
 
@@ -1570,10 +1572,10 @@ mod tests {
         assert_eq!(session.primary_preview().component().cloned(), Some(target));
         assert!(session.previews()[RUN_PREVIEW_INDEX].component().cloned().is_none());
         assert!(Rc::ptr_eq(session.previews()[RUN_PREVIEW_INDEX].to_preview(), &old_run_preview));
-        assert!(matches!(
+        assert_matches!(
             messages[PRIMARY_PREVIEW_INDEX].borrow().first(),
             Some(LspToPreviewMessage::OpenProject { .. })
-        ));
+        );
     }
 
     #[test]
@@ -1756,10 +1758,10 @@ mod tests {
             assert!(messages[PRIMARY_PREVIEW_INDEX].borrow().is_empty());
             let run_messages = messages[RUN_PREVIEW_INDEX].borrow();
             if preview_index == PRIMARY_PREVIEW_INDEX {
-                assert!(matches!(
+                assert_matches!(
                     run_messages.as_slice(),
                     [LspToPreviewMessage::HighlightFromEditor { url: None, offset: 0 }]
-                ));
+                );
             } else {
                 assert!(run_messages.is_empty());
             }
@@ -1781,10 +1783,11 @@ mod tests {
             assert!(messages[PRIMARY_PREVIEW_INDEX].borrow().is_empty());
             let run_messages = messages[RUN_PREVIEW_INDEX].borrow();
             if preview_index == PRIMARY_PREVIEW_INDEX {
-                assert!(matches!(
+                assert_matches!(
                     run_messages.as_slice(),
-                    [LspToPreviewMessage::HighlightFromEditor { url: Some(u), offset: 42 }] if *u == url
-                ));
+                    [LspToPreviewMessage::HighlightFromEditor { url: Some(u), offset: 42 }]
+                        if *u == url,
+                );
             } else {
                 assert!(run_messages.is_empty());
             }
@@ -1843,18 +1846,16 @@ mod tests {
 
         assert!(messages[PRIMARY_PREVIEW_INDEX].borrow().is_empty());
         let run_messages = messages[RUN_PREVIEW_INDEX].borrow();
-        assert!(
-            matches!(
-                run_messages.as_slice(),
-                [
-                    LspToPreviewMessage::SetContents { url: served, .. },
-                    LspToPreviewMessage::ForgetFile { url: refused_in_project },
-                    LspToPreviewMessage::ForgetFile { url: refused_outside },
-                ] if served.url() == &inside
+        assert_matches!(
+            run_messages.as_slice(),
+            [
+                LspToPreviewMessage::SetContents { url: served, .. },
+                LspToPreviewMessage::ForgetFile { url: refused_in_project },
+                LspToPreviewMessage::ForgetFile { url: refused_outside },
+            ]
+                if served.url() == &inside
                     && refused_in_project == &unreferenced
-                    && refused_outside == &outside
-            ),
-            "{run_messages:?}"
+                    && refused_outside == &outside,
         );
     }
 }
