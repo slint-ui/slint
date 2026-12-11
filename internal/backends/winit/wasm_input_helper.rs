@@ -186,7 +186,15 @@ impl WasmInputHelper {
                     (ctrl_key || e.alt_key()) && !e.get_modifier_state("AltGr");
                 if !is_key_string || is_shortcut_modifiers {
                     // Also let copy/paste/cut through
-                    if !matches!(text.as_str(), "c" | "v" | "x") {
+                    let modifiers = (e.ctrl_key(), e.shift_key(), e.alt_key(), e.meta_key());
+                    let is_clipboard_key = matches!(text.as_str(), "c" | "v" | "x")
+                        || !is_apple
+                            && matches!(
+                                (event_key.as_str(), modifiers),
+                                ("Delete" | "Insert", (false, true, false, false))
+                                    | ("Insert", (true, false, false, false))
+                            );
+                    if !is_clipboard_key {
                         e.prevent_default();
                     }
                 }

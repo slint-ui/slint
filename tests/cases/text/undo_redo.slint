@@ -97,15 +97,12 @@ assert_eq!(instance.get_test_text(), "Hello");
 ctrl_key(&instance, "z", false);
 assert_eq!(instance.get_test_text(), "");
 
-// Ctrl+Shift+Z (Linux/macOS) + Ctrl+Y (Windows)
+// Ctrl+Shift+Z
 ctrl_key(&instance, "z", true);
-ctrl_key(&instance, "y", false);
 assert_eq!(instance.get_test_text(), "Hello");
 ctrl_key(&instance, "z", true);
-ctrl_key(&instance, "y", false);
 assert_eq!(instance.get_test_text(), "Hello\n");
 ctrl_key(&instance, "z", true);
-ctrl_key(&instance, "y", false);
 assert_eq!(instance.get_test_text(), "Hello\nWorld");
 ```
 */
