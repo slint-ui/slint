@@ -623,7 +623,7 @@ impl ImageInner {
     ///
     /// Returns None if the image can't be rendered in a buffer or if the image is empty
     ///
-    /// An encoded raster image is decoded on each call.
+    /// An encoded image is parsed or decoded on each call.
     /// A renderer keeps what it draws in its [`cache::RendererImageCache`] instead.
     pub fn render_to_buffer(
         &self,
