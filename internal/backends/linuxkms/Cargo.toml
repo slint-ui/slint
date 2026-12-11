@@ -61,10 +61,12 @@ renderer-vello = [
   "dep:wgpu-30",
 ]
 libseat = ["dep:libseat"]
-## Handle mouse, touch and keyboard input via libinput. Without this feature the
-## backend renders but receives no input events (and libinput, libudev and
-## libxkbcommon are not needed at build or run time).
-libinput = ["dep:input", "dep:xkbcommon", "dep:libudev-sys", "nix/time"]
+## Handle mouse, touch and keyboard input via libinput.
+libinput = ["libinput-mouse-touch", "dep:xkbcommon"]
+## Handle mouse and touch input via libinput, but not keyboard input, so libxkbcommon
+## isn't needed. Without either feature the backend renders but receives no input
+## events, and libinput and libudev aren't needed at build or run time.
+libinput-mouse-touch = ["dep:input", "dep:libudev-sys", "nix/time"]
 gbm = ["dep:gbm", "dep:gbm-sys"]
 # (internal) Load libinput, libudev, libxkbcommon, and libgbm at run-time instead of linking them.
 dlopen = ["dep:libloading"]

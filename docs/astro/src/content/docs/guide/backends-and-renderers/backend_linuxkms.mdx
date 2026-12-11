@@ -13,7 +13,7 @@ and keyboard input.
  - OpenGL via KMS/DRI.
  - Vulkan via wgpu and the Vulkan KHR Display Extension, or GBM buffers where the driver lacks it.
  - DRM dumb buffers for software rendering, as well as legacy LinuxFB rendering.
- - libinput/libudev for input event handling from mice, touch screens, or keyboards. (optional)
+ - libinput/libudev for input event handling from mice, touch screens, or keyboards, and libxkbcommon for keyboard layouts. (optional)
  - libseat for GPU and input device access without requiring root access. (optional)
 
 ## Dependencies
@@ -27,7 +27,7 @@ features you select. None of them are needed by every configuration:
 | `libseat`               | `libseat-dev`                        | libseat support                     |
 | `libinput`              | `libinput-dev`                       | libinput support                    |
 | `libudev`               | `libudev-dev`                        | libinput support                    |
-| `xkbcommon`             | `libxkbcommon-dev`                   | libinput support                    |
+| `xkbcommon`             | `libxkbcommon-dev`                   | keyboard input with libinput        |
 | `libdlmclient`          | part of [drm-lease-manager](https://github.com/AGLExport/drm-lease-manager) | drm-lease-manager support |
 
 The software renderer needs none of these: it renders through DRM dumb buffers, which Slint drives
@@ -37,8 +37,9 @@ directly without a C library. Font handling is separate from this table and need
 ## Selecting libseat and libinput
 
 libseat provides access to the GPU and to input devices without running as root. libinput delivers
-mouse, touch, and keyboard events. Both are optional, and how you select them differs between Rust
-and C++.
+mouse, touch, and keyboard events.
+Its keyboard input also needs libxkbcommon, which a device without a keyboard can leave out.
+Both are optional, and how you select them differs between Rust and C++.
 
 <Tabs syncKey="dev-language">
 <TabItem label="Rust" icon="seti:rust">
@@ -51,6 +52,7 @@ Disable the default features, select the `compat-1-18` feature, and then combine
 | `backend-linuxkms`                                         | no      | no       |
 | `backend-linuxkms-libseat`                                 | yes     | no       |
 | `backend-linuxkms-libinput`                                | no      | yes      |
+| `backend-linuxkms-libinput-mouse-touch`                    | no      | mouse and touch only |
 | `backend-linuxkms-libseat` and `backend-linuxkms-libinput` | yes     | yes      |
 
 ```toml
@@ -73,16 +75,19 @@ the same combination.
 <TabItem label="C++" icon="seti:cpp">
 
 `SLINT_FEATURE_BACKEND_LINUXKMS` enables the backend with both libraries and turns either off
-when you don't need it. `_LIBSEAT` and `_LIBINPUT` also enable the backend on their own and
-combine, so `SLINT_FEATURE_BACKEND_LINUXKMS` is not a prerequisite:
+when you don't need it. `_LIBSEAT`, `_LIBINPUT`, and `_LIBINPUT_MOUSE_TOUCH` also enable the backend
+on their own and combine, so `SLINT_FEATURE_BACKEND_LINUXKMS` is not a prerequisite.
+`_LIBINPUT_MOUSE_TOUCH` turns `_LIBINPUT` off by default:
 
 | CMake options                                                               | libseat | libinput |
 |-----------------------------------------------------------------------------|---------|----------|
 | `SLINT_FEATURE_BACKEND_LINUXKMS`                                            | yes     | yes      |
 | `SLINT_FEATURE_BACKEND_LINUXKMS` and `..._LIBSEAT=OFF`                      | no      | yes      |
 | `SLINT_FEATURE_BACKEND_LINUXKMS` and `..._LIBSEAT=OFF` `..._LIBINPUT=OFF`   | no      | no       |
+| `SLINT_FEATURE_BACKEND_LINUXKMS` and `..._LIBINPUT_MOUSE_TOUCH`             | yes     | mouse and touch only |
 | `SLINT_FEATURE_BACKEND_LINUXKMS_LIBSEAT`                                    | yes     | no       |
 | `SLINT_FEATURE_BACKEND_LINUXKMS_LIBINPUT`                                   | no      | yes      |
+| `SLINT_FEATURE_BACKEND_LINUXKMS_LIBINPUT_MOUSE_TOUCH`                       | no      | mouse and touch only |
 | `SLINT_FEATURE_BACKEND_LINUXKMS_LIBSEAT` and `..._LIBINPUT`                 | yes     | yes      |
 
 ```bash
@@ -130,7 +135,8 @@ Replace `/dev/tty1` with the affected console; `-u` selects Unicode mode.
 
 libinput reads mouse, touch, and keyboard events from input devices.
 Without libinput, the application renders but receives no input events.
-The <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Backspace</kbd> shortcut for quitting the application is then unavailable.
+With libinput limited to mouse and touch input, it ignores keyboards.
+In either case, the <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Backspace</kbd> shortcut for quitting the application is unavailable.
 Quit the event loop from a timer or another thread instead.
 
 ## Renderers
@@ -237,8 +243,8 @@ lease and renders on it. `SLINT_DRM_LEASE_FD` takes precedence if both are set.
 
 ## Configuring the Keyboard
 
-By default the keyboard layout and model is assumed to be a US model and layout. Set the following
-environment variables to configure support for different keyboards:
+Keyboard input goes through libxkbcommon, which assumes a US keyboard model and layout by default.
+Set the following environment variables to configure support for different keyboards:
 
 * `XKB_DEFAULT_LAYOUT`: A comma separated list of layouts (languages) to include in the keymap.
   See the layouts section in [xkeyboard-config(7)](https://manpages.debian.org/testing/xkb-data/xkeyboard-config.7.en.html) for a list of accepted language codes.

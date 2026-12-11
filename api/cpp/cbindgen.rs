@@ -1458,6 +1458,7 @@ declare_features! {
     backend_linuxkms
     backend_linuxkms_libseat
     backend_linuxkms_libinput
+    backend_linuxkms_libinput_mouse_touch
     renderer_femtovg
     renderer_skia
     renderer_skia_opengl

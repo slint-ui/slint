@@ -17,6 +17,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::rc::Rc;
 
+#[cfg(feature = "libinput")]
 use i_slint_core::SharedString;
 use i_slint_core::animations::Instant;
 use i_slint_core::api::LogicalPosition;
@@ -24,10 +25,12 @@ use i_slint_core::lengths::logical_point_from_api;
 use i_slint_core::platform::{InternalEvent, PlatformError, PointerEventButton, WindowEvent};
 use i_slint_core::window::{WindowAdapter, WindowInner};
 use input::LibinputInterface;
+#[cfg(feature = "libinput")]
 use input::event::keyboard::{KeyState, KeyboardEventTrait};
 use input::event::touch::{TouchEventPosition, TouchEventSlot, TouchEventTrait};
 use nix::sys::time::TimeValLike;
 use nix::time::{ClockId, clock_gettime};
+#[cfg(feature = "libinput")]
 use xkbcommon::*;
 
 use crate::fullscreenwindowadapter::FullscreenWindowAdapter;
@@ -128,6 +131,7 @@ pub struct LibInputHandler<'a> {
     /// more than 5 simultaneous contacts.
     last_touch_positions: [(i32, Option<LogicalPosition>); 5],
     window: &'a RefCell<Option<Rc<FullscreenWindowAdapter>>>,
+    #[cfg(feature = "libinput")]
     keystate: Option<xkb::State>,
     libinput_event_hook: &'a Option<Box<dyn Fn(&::input::Event) -> bool>>,
     input_timestamp_offset: Option<i64>,
@@ -151,6 +155,7 @@ impl<'a> LibInputHandler<'a> {
             mouse_pos: None,
             last_touch_positions: Default::default(),
             window,
+            #[cfg(feature = "libinput")]
             keystate: Default::default(),
             libinput_event_hook,
             input_timestamp_offset: None,
@@ -411,6 +416,7 @@ impl<'a> calloop::EventSource for LibInputHandler<'a> {
                     }
                     _ => {}
                 },
+                #[cfg(feature = "libinput")]
                 input::Event::Keyboard(input::event::KeyboardEvent::Key(key_event)) => {
                     // On Linux key codes have a fixed offset of 8: https://docs.rs/xkbcommon/0.6.0/xkbcommon/xkb/struct.Keycode.html
                     let key_code = xkb::Keycode::new(key_event.key() + 8);
@@ -511,6 +517,7 @@ impl<'a> calloop::EventSource for LibInputHandler<'a> {
     }
 }
 
+#[cfg(feature = "libinput")]
 fn map_key_sym(sym: xkb::Keysym) -> Option<SharedString> {
     macro_rules! keysym_to_string {
         ($($char:literal # $name:ident # $($shifted:ident)? $(=> $($_muda:ident)? # $($_qt:ident)|* # $($_winit:ident $(($_pos:ident))?)|* # $($xkb:ident)|* )? ;)*) => {

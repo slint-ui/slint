@@ -32,6 +32,7 @@ pub fn generate(experimental: bool) -> Result<(), Box<dyn std::error::Error>> {
         backend_linuxkms: true,
         backend_linuxkms_libseat: true,
         backend_linuxkms_libinput: true,
+        backend_linuxkms_libinput_mouse_touch: false,
         renderer_femtovg: true,
         renderer_skia: true,
         renderer_skia_opengl: false,

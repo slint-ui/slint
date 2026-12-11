@@ -57,7 +57,7 @@ mod drmoutput;
     target_os = "linux",
     feature = "dlopen",
     not(test),
-    any(feature = "libinput", feature = "gbm")
+    any(feature = "libinput-mouse-touch", feature = "gbm")
 ))]
 mod dlopen;
 
@@ -153,7 +153,7 @@ use noop_backend::*;
 pub struct BackendBuilder {
     pub(crate) renderer_name: Option<String>,
     pub(crate) requested_graphics_api: Option<i_slint_core::graphics::RequestedGraphicsAPI>,
-    #[cfg(all(target_os = "linux", feature = "libinput"))]
+    #[cfg(all(target_os = "linux", feature = "libinput-mouse-touch"))]
     pub(crate) libinput_event_hook: Option<Box<dyn Fn(&input::Event) -> bool>>,
     #[cfg(target_os = "linux")]
     pub(crate) drm_lease_fd: Option<OwnedFd>,
@@ -173,7 +173,7 @@ impl BackendBuilder {
         self
     }
 
-    #[cfg(all(target_os = "linux", feature = "libinput"))]
+    #[cfg(all(target_os = "linux", feature = "libinput-mouse-touch"))]
     pub fn with_libinput_event_hook(
         mut self,
         event_hook: Box<dyn Fn(&input::Event) -> bool>,

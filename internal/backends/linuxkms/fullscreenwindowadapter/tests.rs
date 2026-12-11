@@ -310,7 +310,7 @@ fn pending_frames_are_flushed_once_no_frame_follows() {
 }
 
 /// The backend opens no devices with libseat and libinput off.
-#[cfg(not(any(feature = "libseat", feature = "libinput")))]
+#[cfg(not(any(feature = "libseat", feature = "libinput-mouse-touch")))]
 mod event_loop {
     use super::*;
 

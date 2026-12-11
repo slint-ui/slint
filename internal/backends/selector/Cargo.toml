@@ -24,6 +24,7 @@ backend-winit-wayland = ["i-slint-backend-winit/wayland"]
 backend-linuxkms = ["i-slint-backend-linuxkms"]
 backend-linuxkms-libseat = ["backend-linuxkms", "i-slint-backend-linuxkms/libseat"]
 backend-linuxkms-libinput = ["backend-linuxkms", "i-slint-backend-linuxkms/libinput"]
+backend-linuxkms-libinput-mouse-touch = ["backend-linuxkms", "i-slint-backend-linuxkms/libinput-mouse-touch"]
 # Pre-1.18 spelling of "input, but no libseat".
 backend-linuxkms-noseat = ["backend-linuxkms-libinput"]
 backend-linuxkms-libdlmclient = ["backend-linuxkms", "i-slint-backend-linuxkms/libdlmclient"]
