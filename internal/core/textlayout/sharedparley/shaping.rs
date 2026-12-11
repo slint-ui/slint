@@ -179,6 +179,30 @@ impl LayoutWithoutLineBreaksBuilder {
         LAYOUT_CONTEXT.with_borrow_mut(|layout_ctx| {
             let mut builder = self.ranged_builder(layout_ctx, font_context, text);
 
+            // Parley tries the emoji font last, after text fonts that often have monochrome glyphs
+            // for some emoji. A family that the application or a span names still comes first.
+            let emoji_ranges = emoji_ranges(text);
+            if !emoji_ranges.is_empty() {
+                let families: Vec<_> = self
+                    .font_request
+                    .as_ref()
+                    .and_then(|font_request| font_request.family.as_ref())
+                    .map(|family| parley::style::FontFamilyName::named(family.as_str()))
+                    .into_iter()
+                    .chain(
+                        core::iter::once(parley::style::GenericFamily::Emoji)
+                            .chain(sharedfontique::FALLBACK_FAMILIES)
+                            .map(parley::style::FontFamilyName::Generic),
+                    )
+                    .collect();
+                for range in emoji_ranges {
+                    builder.push(
+                        parley::style::FontFamily::List(std::borrow::Cow::Borrowed(&families)),
+                        range,
+                    );
+                }
+            }
+
             // filter empty ranges otherwise parley will panic on assert
             for span in formatting.into_iter().filter(|s| !s.range.is_empty()) {
                 match span.style {
@@ -246,6 +270,33 @@ impl LayoutWithoutLineBreaksBuilder {
             builder.build(text)
         })
     }
+}
+
+/// The ranges of `text` that Unicode displays as emoji rather than as text by default.
+pub(super) fn emoji_ranges(text: &str) -> Vec<Range<usize>> {
+    use icu_properties::{CodePointSetData, props};
+    use unicode_segmentation::UnicodeSegmentation;
+    const TEXT_PRESENTATION: char = '\u{fe0e}';
+    const EMOJI_PRESENTATION: char = '\u{fe0f}';
+
+    let emoji_presentation = CodePointSetData::new::<props::EmojiPresentation>();
+    let is_candidate = |c| c == EMOJI_PRESENTATION || emoji_presentation.contains(c);
+    if text.is_ascii() || !text.chars().any(is_candidate) {
+        return Vec::new();
+    }
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    for (start, cluster) in text.grapheme_indices(true) {
+        let is_emoji = !cluster.contains(TEXT_PRESENTATION) && cluster.chars().any(is_candidate);
+        if !is_emoji {
+            continue;
+        }
+        let end = start + cluster.len();
+        match ranges.last_mut() {
+            Some(last) if last.end == start => last.end = end,
+            _ => ranges.push(start..end),
+        }
+    }
+    ranges
 }
 
 /// The line-height ratio, relative to the font size, that every shaped line gets.
