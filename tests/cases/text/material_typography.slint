@@ -1,0 +1,32 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// The Material type scale follows the default font size, with the weights of Material 3.
+// `MaterialWindow` uses 14px where the platform reports no font size. (#15382)
+
+import { MaterialTypography, MaterialWindow } from "../../../ui-libraries/material/src/material.slint";
+
+export component TestCase inherits MaterialWindow {
+    out property <bool> test: MaterialTypography.body_medium.font_size == 14px
+        && abs(MaterialTypography.display_large.font_size - 57px) < 0.01px
+        && MaterialTypography.body_medium.font_weight == 400
+        && MaterialTypography.label_large.font_weight == 500;
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert!(instance.get_test());
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert(instance.get_test());
+```
+
+```js
+let instance = new slint.TestCase({});
+assert(instance.test);
+```
+*/

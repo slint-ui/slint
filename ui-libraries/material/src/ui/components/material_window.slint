@@ -11,6 +11,8 @@ export component MaterialWindow inherits Window {
     in property <bool> disable_hover;
 
     background: MaterialPalette.background;
+    // Only Android and iOS report the system's font size, which 0px keeps.
+    default-font-size: Platform.os == OperatingSystemType.android || Platform.os == OperatingSystemType.ios ? 0px : 14px;
 
     changed disable_hover => {
         MaterialWindowAdapter.disable_hover = root.disable_hover;
