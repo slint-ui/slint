@@ -11,6 +11,7 @@ pub mod popupwindow_size;
 pub mod popupwindow_size2;
 pub mod popupwindow_size_layout;
 pub mod set_size_before_show;
+pub mod show_with_options;
 pub mod text_input_password;
 use std::sync::{
     Arc,

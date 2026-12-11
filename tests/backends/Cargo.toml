@@ -29,6 +29,15 @@ i-slint-core = { workspace = true }
 satchel = "0.3"
 linkme = "0.3"
 test_driver_lib = { path = "../driver/driverlib", features = ["fork-harness"] }
+# To read the native parent of a window.
+raw-window-handle = "0.6"
+
+[target.'cfg(target_os = "windows")'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2 = "0.6.3"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow"] }
 
 [[test]]
 name = "qt"

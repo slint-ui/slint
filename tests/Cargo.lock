@@ -4800,9 +4800,13 @@ dependencies = [
  "i-slint-backend-winit",
  "i-slint-core",
  "linkme",
+ "objc2",
+ "objc2-app-kit",
+ "raw-window-handle",
  "satchel",
  "slint",
  "test_driver_lib",
+ "windows",
 ]
 
 [[package]]
