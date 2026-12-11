@@ -319,7 +319,7 @@ impl FileTreeController {
 
     fn create_new_slint_file(&mut self, project: &Project<'_>) -> std::io::Result<()> {
         let path = create_new_component_file(&self.root)?;
-        self.rescan_and_publish(project);
+        self.scan_and_publish(project);
         if !super::super::request_preview_path(&path, Some(NEW_COMPONENT_NAME.into())) {
             tracing::warn!("Failed to open new Slint file {}", path.display());
         }
@@ -357,7 +357,7 @@ impl FileTreeController {
             self.publish(project);
         } else {
             self.expanded.insert(path);
-            self.rescan_and_publish(project);
+            self.scan_and_publish(project);
         }
     }
 
@@ -399,7 +399,7 @@ impl FileTreeController {
         rows
     }
 
-    fn rescan_and_publish(&mut self, project: &Project<'_>) {
+    fn scan_and_publish(&mut self, project: &Project<'_>) {
         self.scan_generation += 1;
         let generation = self.scan_generation;
         let root = self.root.clone();
@@ -537,7 +537,7 @@ pub(in crate::preview) fn refresh_parent(url: &Url) {
             api.set_editor_surface_mode(EditorSurfaceMode::Component);
         }
     }
-    tree.rescan_and_publish(&project);
+    tree.scan_and_publish(&project);
 }
 
 pub(in crate::preview) fn open_project(
@@ -549,7 +549,7 @@ pub(in crate::preview) fn open_project(
     let Ok(root) = root.to_file_path() else { return };
     let root = std::fs::canonicalize(&root).unwrap_or(root);
     let mut file_tree = FileTreeController::new(root, None);
-    file_tree.rescan_and_publish(project);
+    file_tree.scan_and_publish(project);
     *controller.borrow_mut() = Some(file_tree);
     api.set_editor_surface_mode(EditorSurfaceMode::Component);
     api.set_startup_wizard_visible(false);
@@ -565,7 +565,7 @@ pub(in crate::preview) fn open_preview(
         && let Some(tree) = controller.borrow_mut().as_mut()
         && tree.open_preview(&path)
     {
-        tree.rescan_and_publish(project);
+        tree.scan_and_publish(project);
     }
     api.set_editor_surface_mode(EditorSurfaceMode::Component);
     api.set_startup_wizard_visible(false);
@@ -1129,7 +1129,7 @@ mod tests {
         assert_eq!(labels(&collapsed.iter().collect::<Vec<_>>()), initial_labels);
 
         fs::rename(&source, tree.root.join("zz.slint")).unwrap();
-        controller.rescan_and_publish(&project);
+        controller.scan_and_publish(&project);
         let renamed = project.get_file_tree();
         assert_ne!(renamed, collapsed);
         assert_eq!(renamed.row_count(), collapsed.row_count());
