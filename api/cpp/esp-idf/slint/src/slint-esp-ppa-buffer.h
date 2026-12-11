@@ -5,12 +5,10 @@
 #pragma once
 
 #include <algorithm>
-#include <atomic>
 #include <climits>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <span>
 #include <utility>
@@ -45,17 +43,20 @@ public:
     // one of the frame buffers.
     // The PPA driver rejects a buffer whose address or size isn't aligned to the cache line,
     // so this fills the first pixel of each frame buffer black to find out.
-    // `max_in_flight` is the number of jobs that each of the two clients can have queued.
     static std::optional<PpaFrameBuffer> create(std::span<const std::span<Pixel>> frame_buffers,
-                                                std::size_t stride, uint32_t max_in_flight)
+                                                std::size_t stride)
     {
         PpaFrameBuffer buffer;
-        buffer.max_in_flight = std::max<uint32_t>(max_in_flight, 1);
+        buffer.free_slots = xSemaphoreCreateCounting(max_in_flight, max_in_flight);
+        if (!buffer.free_slots) {
+            ESP_LOGW(log_tag, "The PPA can't allocate its semaphore");
+            return std::nullopt;
+        }
         ppa_client_config_t fill_config = {}, blend_config = {};
         fill_config.oper_type = PPA_OPERATION_FILL;
-        fill_config.max_pending_trans_num = buffer.max_in_flight;
+        fill_config.max_pending_trans_num = max_in_flight;
         blend_config.oper_type = PPA_OPERATION_BLEND;
-        blend_config.max_pending_trans_num = buffer.max_in_flight;
+        blend_config.max_pending_trans_num = max_in_flight;
         if (ppa_register_client(&fill_config, &buffer.fill_client) != ESP_OK
             || ppa_register_client(&blend_config, &buffer.blend_client) != ESP_OK) {
             ESP_LOGW(log_tag, "The PPA can't register its clients");
@@ -97,8 +98,7 @@ public:
         std::swap(stride, other.stride);
         std::swap(fill_client, other.fill_client);
         std::swap(blend_client, other.blend_client);
-        std::swap(in_flight, other.in_flight);
-        std::swap(max_in_flight, other.max_in_flight);
+        std::swap(free_slots, other.free_slots);
         return *this;
     }
     ~PpaFrameBuffer() override
@@ -110,10 +110,24 @@ public:
         if (blend_client) {
             ppa_unregister_client(blend_client);
         }
+        if (free_slots) {
+            vSemaphoreDelete(free_slots);
+        }
     }
 
-    // Waits until the PPA has finished every job it was given.
-    void wait_idle() { wait_until(0); }
+    // Waits until the PPA has finished every job it was given, by taking every slot.
+    void wait_idle()
+    {
+        if (!free_slots) {
+            return;
+        }
+        for (UBaseType_t i = 0; i < max_in_flight; ++i) {
+            xSemaphoreTake(free_slots, portMAX_DELAY);
+        }
+        for (UBaseType_t i = 0; i < max_in_flight; ++i) {
+            xSemaphoreGive(free_slots);
+        }
+    }
 
     void set_target(std::span<Pixel> target, std::size_t target_stride)
     {
@@ -294,69 +308,40 @@ private:
     bool submit(esp_err_t (*operation)(ppa_client_handle_t, const Config *),
                 ppa_client_handle_t client, Config &config)
     {
-        // The driver copies the config and has `max_in_flight` slots for each client.
-        wait_until(max_in_flight - 1);
+        xSemaphoreTake(free_slots, portMAX_DELAY);
         config.mode = PPA_TRANS_MODE_NON_BLOCKING;
-        config.user_data = in_flight.get();
-        in_flight->count.fetch_add(1, std::memory_order_acq_rel);
+        config.user_data = free_slots;
         // In non-blocking mode the driver returns as soon as it has queued the job,
-        // so there is nothing to wait for. `on_done` takes the job off the count.
+        // so there is nothing to wait for. `on_done` gives the slot back.
         if (operation(client, &config) == ESP_OK) {
             return true;
         }
-        in_flight->finish();
+        xSemaphoreGive(free_slots);
         return false;
-    }
-
-    // Blocks until at most `limit` jobs are in flight.
-    void wait_until(int limit)
-    {
-        while (in_flight->count.load(std::memory_order_acquire) > limit) {
-            xSemaphoreTake(in_flight->changed, portMAX_DELAY);
-        }
     }
 
     // Runs in the interrupt of the PPA, when a job has finished.
     static bool on_done(ppa_client_handle_t, ppa_event_data_t *, void *user_data)
     {
-        return static_cast<InFlight *>(user_data)->finish();
+        BaseType_t woken = pdFALSE;
+        xSemaphoreGiveFromISR(static_cast<SemaphoreHandle_t>(user_data), &woken);
+        return woken == pdTRUE;
     }
 
     PpaFrameBuffer() = default;
 
     static constexpr const char *log_tag = "slint_platform";
-    // The jobs in flight, and a semaphore that the interrupt gives whenever one finishes.
-    // It lives on the heap, so that the interrupt finds it after the buffer moved.
-    struct InFlight
-    {
-        std::atomic<int> count { 0 };
-        SemaphoreHandle_t changed = xSemaphoreCreateBinary();
-        ~InFlight() { vSemaphoreDelete(changed); }
-
-        // Takes a finished job off the count: the one place that does. Also used when the driver
-        // doesn't take a job. Returns whether the interrupt should yield.
-        bool finish()
-        {
-            count.fetch_sub(1, std::memory_order_acq_rel);
-            if (xPortInIsrContext()) {
-                BaseType_t woken = pdFALSE;
-                xSemaphoreGiveFromISR(changed, &woken);
-                return woken == pdTRUE;
-            } else {
-                xSemaphoreGive(changed);
-                return false;
-            }
-        }
-    };
+    // The jobs that each client can have queued. Each client has this many slots in the driver,
+    // and `free_slots` counts them down for both clients together, so a client never runs out.
+    static constexpr UBaseType_t max_in_flight = 8;
 
     std::span<Pixel> pixels;
     // More than the screen's width when each line has padding after its pixels.
     std::size_t stride = 0;
     ppa_client_handle_t fill_client = nullptr;
     ppa_client_handle_t blend_client = nullptr;
-    std::unique_ptr<InFlight> in_flight = std::make_unique<InFlight>();
-    // The jobs that each client can have in flight.
-    int max_in_flight;
+    // The slots that no job holds. `submit()` takes one and `on_done` gives it back.
+    SemaphoreHandle_t free_slots = nullptr;
 };
 
 } // namespace
