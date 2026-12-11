@@ -8,7 +8,7 @@ import { Diagnostics } from "../../../diagnostics.slint";
 import { Icons } from "../../../icons/index.slint";
 import { MutedLabel, PrimerTextInput, EditorScrollView, SidebarNotice } from "../../../components/index.slint";
 import { ComponentPaletteRow } from "component-palette-row.slint";
-import { ElementPaletteTabs } from "element-palette-tabs.slint";
+import { UnderlineTabs } from "underline-tabs.slint";
 
 component ElementPaletteGroup inherits VerticalLayout {
     vertical-stretch: 0;
@@ -120,7 +120,10 @@ export component ElementPalette inherits Rectangle {
         padding: Style.sidebar-spacing.padding;
         padding-bottom: 0px;
 
-        tabs := ElementPaletteTabs { }
+        tabs := UnderlineTabs {
+            labels: [@tr("Primitives"), @tr("Libraries")];
+            accessible-label: @tr("Element sources");
+        }
 
         search := PrimerTextInput {
             placeholder: tabs.selected == 0 ? @tr("Search primitives…") : @tr("Search libraries…");
