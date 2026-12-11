@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  "ignore": ["api/wasm-interpreter/pkg/**"],
+  "ignore": ["api/cpp/docs/.venv/**", "api/wasm-interpreter/pkg/**", "tools/lsp/pkg/**"],
   "ignoreDependencies": [
     "@interpreter/slint_wasm_interpreter.js",
     "@interpreter/slint_wasm_interpreter_bg.wasm"

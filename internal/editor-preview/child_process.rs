@@ -261,6 +261,7 @@ pub fn run_with_window_setup(
 pub(crate) mod tests {
     use super::*;
     use crate::LspToPreview;
+    use std::assert_matches;
     use std::io::{BufRead, Write};
 
     pub(crate) fn fixture_config(name: &str) -> (PathBuf, Vec<OsString>) {
@@ -309,25 +310,34 @@ pub(crate) mod tests {
         true
     }
 
+    /// Answers each system-test request with an empty response,
+    /// and echoes every other message as a `DebugMessage`.
     #[test]
     #[ignore]
     fn echo_child() {
+        use i_slint_live_preview::protocol::{
+            DebuggerToPreviewMessage, PreviewToDebuggerMessage, SystemTestMessage,
+        };
+
         if !fixture_started() {
             return;
         }
         for line in std::io::stdin().lock().lines() {
             let line = line.unwrap();
-            if matches!(serde_json::from_str(&line), Ok(LspToPreviewMessage::Quit)) {
-                std::process::exit(0);
-            }
-            println!(
-                "{}",
-                serde_json::to_string(&PreviewToLspMessage::DebugMessage {
-                    location: None,
-                    message: line,
-                })
-                .unwrap()
-            );
+            let reply = match serde_json::from_str(&line) {
+                Ok(LspToPreviewMessage::Quit) => std::process::exit(0),
+                Ok(LspToPreviewMessage::Debugger {
+                    id,
+                    message: DebuggerToPreviewMessage::SystemTestRequest(_),
+                }) => PreviewToLspMessage::Debugger {
+                    id,
+                    message: PreviewToDebuggerMessage::SystemTestResponse(Ok(SystemTestMessage(
+                        Vec::new(),
+                    ))),
+                },
+                _ => PreviewToLspMessage::DebugMessage { location: None, message: line },
+            };
+            println!("{}", serde_json::to_string(&reply).unwrap());
             std::io::stdout().flush().unwrap();
         }
     }
@@ -357,7 +367,7 @@ pub(crate) mod tests {
             panic!("Expected process ID");
         };
         let process_id = message.parse().unwrap();
-        assert!(matches!(receive(receiver).await, PreviewToLspMessage::RequestState { .. }));
+        assert_matches!(receive(receiver).await, PreviewToLspMessage::RequestState { .. });
         process_id
     }
 
@@ -380,11 +390,11 @@ pub(crate) mod tests {
         transport.start_preview().unwrap();
         let process_id = started(&mut receiver).await;
         transport.send_running(&LspToPreviewMessage::ShowPreview(component()));
-        assert!(matches!(receive(&mut receiver).await, PreviewToLspMessage::DebugMessage { .. }));
+        assert_matches!(receive(&mut receiver).await, PreviewToLspMessage::DebugMessage { .. });
         assert_eq!(ui_queue.try_recv().unwrap(), process_id);
         assert!(ui_queue.try_recv().is_err());
         transport.send_running(&LspToPreviewMessage::Quit);
-        assert!(matches!(receive(&mut receiver).await, PreviewToLspMessage::Exited));
+        assert_matches!(receive(&mut receiver).await, PreviewToLspMessage::Exited);
         assert_reaped(process_id);
     }
 
@@ -401,11 +411,12 @@ pub(crate) mod tests {
         let PreviewToLspMessage::DebugMessage { message, .. } = receive(&mut receiver).await else {
             panic!("Expected forwarded preview request");
         };
-        assert!(
-            matches!(serde_json::from_str(&message), Ok(LspToPreviewMessage::ShowPreview(current)) if current == component())
+        assert_matches!(
+            serde_json::from_str(&message),
+            Ok(LspToPreviewMessage::ShowPreview(current)) if current == component(),
         );
         transport.send(&LspToPreviewMessage::Quit);
-        assert!(matches!(receive(&mut receiver).await, PreviewToLspMessage::Exited));
+        assert_matches!(receive(&mut receiver).await, PreviewToLspMessage::Exited);
         assert_reaped(process_id);
         transport.send_running(&LspToPreviewMessage::ShowPreview(component()));
         assert!(receiver.try_recv().is_err());
@@ -424,7 +435,7 @@ pub(crate) mod tests {
         };
         assert_eq!(message.typ, lsp_types::MessageType::ERROR);
         assert!(message.message.contains("https://github.com/slint-ui/slint/issues"));
-        assert!(matches!(receive(&mut receiver).await, PreviewToLspMessage::Exited));
+        assert_matches!(receive(&mut receiver).await, PreviewToLspMessage::Exited);
         assert_reaped(process_id);
     }
 
@@ -436,7 +447,7 @@ pub(crate) mod tests {
         transport.send(&LspToPreviewMessage::ShowPreview(component()));
         let process_id = started(&mut receiver).await;
         drop(transport);
-        assert!(matches!(receive(&mut receiver).await, PreviewToLspMessage::Exited));
+        assert_matches!(receive(&mut receiver).await, PreviewToLspMessage::Exited);
         assert_reaped(process_id);
     }
 }

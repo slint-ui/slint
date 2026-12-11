@@ -1,0 +1,113 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { ButtonBase } from "../../../headless/headless.slint";
+import { Style, Metrics, SegmentedControlStyle } from "../style.slint";
+import { EditorTooltip } from "editor-tooltip.slint";
+
+component Segment inherits ButtonBase {
+    in property <SegmentedControlStyle> style;
+    in property <string> tooltip;
+    in property <bool> leading;
+    private property <length> radius: max(0px, root.style.radius - root.style.border-width);
+    private property <length> start-radius: root.leading ? root.radius : 0px;
+    private property <length> end-radius: root.leading ? 0px : root.radius;
+    vertical-stretch: 1;
+    horizontal-stretch: 1;
+    focus-on-click: true;
+    accessible-checkable: true;
+    accessible-description: root.tooltip;
+
+    background << Rectangle {
+        border-top-left-radius: root.start-radius;
+        border-bottom-left-radius: root.start-radius;
+        border-top-right-radius: root.end-radius;
+        border-bottom-right-radius: root.end-radius;
+        background: root.checked ? root.style.selected-background
+            : root.hovered || root.pressed ? root.style.hover-background : transparent;
+        if root.focus-visible: Rectangle {
+            border-top-left-radius: root.start-radius;
+            border-bottom-left-radius: root.start-radius;
+            border-top-right-radius: root.end-radius;
+            border-bottom-right-radius: root.end-radius;
+            border-width: Metrics.focus-width;
+            border-color: root.style.focus-border;
+        }
+    }
+    content << Image {
+        width: Metrics.icon-large;
+        height: Metrics.icon-large;
+        source: root.icon;
+        colorize: root.checked ? root.style.foreground : root.style.muted;
+    }
+}
+
+export component SegmentedControl inherits FocusScope {
+    in property <SegmentedControlStyle> style: Style.segmented-control;
+    in property <image> first-icon;
+    in property <string> first-label;
+    in property <image> second-icon;
+    in property <string> second-label;
+    in property <int> selected-index: -1;
+    in property <string> tooltip;
+    callback chosen(int);
+    width: 2 * root.style.width;
+    height: root.style.height;
+    opacity: root.enabled ? 1 : Metrics.disabled-opacity;
+    focus-on-tab-navigation: false;
+    accessible-role: groupbox;
+
+    key-pressed(event) => {
+        if !root.enabled { return reject; }
+        if event.text == Key.LeftArrow || event.text == Key.Home {
+            root.chosen(0);
+            first.focus();
+            return accept;
+        }
+        if event.text == Key.RightArrow || event.text == Key.End {
+            root.chosen(1);
+            second.focus();
+            return accept;
+        }
+        return reject;
+    }
+
+    Rectangle {
+        border-radius: root.style.radius;
+        background: root.style.background;
+        border-width: root.style.border-width;
+        border-color: root.style.border;
+        hover := TouchArea {
+            HorizontalLayout {
+                padding: root.style.border-width;
+                first := Segment {
+                    style: root.style;
+                    leading: true;
+                    enabled: root.enabled;
+                    icon: root.first-icon;
+                    text: root.first-label;
+                    tooltip: root.tooltip;
+                    checked: root.selected-index == 0;
+                    focus-on-tab-navigation: root.selected-index != 1;
+                    clicked => { root.chosen(0); }
+                }
+                second := Segment {
+                    style: root.style;
+                    enabled: root.enabled;
+                    icon: root.second-icon;
+                    text: root.second-label;
+                    tooltip: root.tooltip;
+                    checked: root.selected-index == 1;
+                    focus-on-tab-navigation: root.selected-index == 1;
+                    clicked => { root.chosen(1); }
+                }
+            }
+        }
+        if root.selected-index < 0: Rectangle {
+            width: Metrics.hairline-width;
+            height: parent.height - 2 * Metrics.space-compact;
+            background: root.style.divider;
+        }
+        EditorTooltip { hovered: hover.has-hover; text: root.tooltip; }
+    }
+}

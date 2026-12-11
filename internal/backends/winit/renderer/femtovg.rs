@@ -19,7 +19,7 @@ use i_slint_renderer_femtovg::{FemtoVGRenderer, FemtoVGRendererExt};
 
 use winit::event_loop::ActiveEventLoop;
 #[cfg(all(target_arch = "wasm32", supports_opengl))]
-use winit::platform::web::WindowExtWebSys;
+use winit::platform::web::WindowExtWeb;
 
 use super::WinitCompatibleRenderer;
 
@@ -84,10 +84,10 @@ impl super::WinitCompatibleRenderer for GlutinFemtoVGRenderer {
 
     fn resume(
         &self,
-        active_event_loop: &ActiveEventLoop,
+        active_event_loop: &dyn ActiveEventLoop,
         window_attributes: winit::window::WindowAttributes,
         _window_adapter_weak: std::rc::Weak<crate::winitwindowadapter::WinitWindowAdapter>,
-    ) -> Result<Arc<winit::window::Window>, PlatformError> {
+    ) -> Result<Arc<dyn winit::window::Window>, PlatformError> {
         #[cfg(not(target_arch = "wasm32"))]
         let (winit_window, opengl_context) = glcontext::OpenGLContext::new_context(
             window_attributes,
@@ -96,19 +96,20 @@ impl super::WinitCompatibleRenderer for GlutinFemtoVGRenderer {
         )?;
 
         #[cfg(target_arch = "wasm32")]
-        let winit_window = Arc::new(active_event_loop.create_window(window_attributes).map_err(
-            |winit_os_error| {
+        let winit_window: Arc<dyn winit::window::Window> = active_event_loop
+            .create_window(window_attributes)
+            .map_err(|winit_os_error| {
                 PlatformError::from(format!(
-                    "FemtoVG Renderer: Could not create winit window wrapper for DOM canvas: {}",
-                    winit_os_error
+                    "FemtoVG Renderer: Could not create winit window wrapper for DOM canvas: {winit_os_error}"
                 ))
-            },
-        )?);
+            })?
+            .into();
 
         #[cfg(target_family = "wasm")]
-        let html_canvas = winit_window
+        let html_canvas: web_sys::HtmlCanvasElement = winit_window
             .canvas()
-            .ok_or_else(|| "FemtoVG Renderer: winit didn't return a canvas")?;
+            .ok_or_else(|| "FemtoVG Renderer: winit didn't return a canvas")?
+            .clone();
 
         self.renderer.set_opengl_context(
             #[cfg(not(target_arch = "wasm32"))]
@@ -199,15 +200,15 @@ impl GlutinFemtoVGRenderer {
 }
 
 #[cfg(feature = "renderer-femtovg-wgpu")]
-fn wgpu_backends_to_avoid() -> i_slint_core::graphics::wgpu_30::wgpu::Backends {
+fn wgpu_backends_to_avoid() -> i_slint_core::graphics::wgpu_31::wgpu::Backends {
     // On WASM keep GL so wgpu can fall through to WebGL when WebGPU is missing.
     #[cfg(not(target_arch = "wasm32"))]
     {
-        i_slint_core::graphics::wgpu_30::default_backends_to_avoid()
+        i_slint_core::graphics::wgpu_31::default_backends_to_avoid()
     }
     #[cfg(target_arch = "wasm32")]
     {
-        i_slint_core::graphics::wgpu_30::wgpu::Backends::empty()
+        i_slint_core::graphics::wgpu_31::wgpu::Backends::empty()
     }
 }
 
@@ -222,7 +223,7 @@ impl WGPUFemtoVGRenderer {
     pub fn new_suspended(
         shared_backend_data: &Rc<crate::SharedBackendData>,
     ) -> Result<Box<dyn WinitCompatibleRenderer>, PlatformError> {
-        if !i_slint_core::graphics::wgpu_30::any_wgpu30_adapters_with_gpu(
+        if !i_slint_core::graphics::wgpu_31::any_wgpu31_adapters_with_gpu(
             shared_backend_data.requested_graphics_api.clone(),
             wgpu_backends_to_avoid(),
         ) {
@@ -267,23 +268,16 @@ impl WinitCompatibleRenderer for WGPUFemtoVGRenderer {
 
     fn resume(
         &self,
-        active_event_loop: &ActiveEventLoop,
+        active_event_loop: &dyn ActiveEventLoop,
         window_attributes: winit::window::WindowAttributes,
         window_adapter_weak: std::rc::Weak<crate::winitwindowadapter::WinitWindowAdapter>,
-    ) -> Result<Arc<winit::window::Window>, PlatformError> {
+    ) -> Result<Arc<dyn winit::window::Window>, PlatformError> {
         let transparent = window_attributes.transparent;
-        let winit_window = Arc::new(active_event_loop.create_window(window_attributes).map_err(
-            |winit_os_error| {
-                PlatformError::from(format!(
-                    "Error creating native window for FemtoVG rendering: {}",
-                    winit_os_error
-                ))
-            },
-        )?);
+        let winit_window = super::create_window(active_event_loop, window_attributes, "FemtoVG")?;
 
         let requested_graphics_api = self.requested_graphics_api.clone();
         let window_handle = Box::new(winit_window.clone())
-            as Box<dyn i_slint_core::graphics::wgpu_30::wgpu::DisplayAndWindowHandle>;
+            as Box<dyn i_slint_core::graphics::wgpu_31::wgpu::DisplayAndWindowHandle>;
         let winit_window_for_size = winit_window.clone();
 
         let context = {
@@ -294,7 +288,7 @@ impl WinitCompatibleRenderer for WGPUFemtoVGRenderer {
             i_slint_core::window::WindowInner::from_pub(window_adapter.window()).context().clone()
         };
 
-        i_slint_core::graphics::wgpu_30::init_instance_adapter_device_queue_surface_then(
+        i_slint_core::graphics::wgpu_31::init_instance_adapter_device_queue_surface_then(
             &context,
             window_handle,
             requested_graphics_api,
@@ -328,12 +322,12 @@ impl WinitCompatibleRenderer for WGPUFemtoVGRenderer {
 #[cfg(feature = "renderer-femtovg-wgpu")]
 fn finalize_wgpu_init(
     window_adapter_weak: &std::rc::Weak<crate::winitwindowadapter::WinitWindowAdapter>,
-    winit_window: &Arc<winit::window::Window>,
-    instance: i_slint_core::graphics::wgpu_30::wgpu::Instance,
-    adapter: i_slint_core::graphics::wgpu_30::wgpu::Adapter,
-    device: i_slint_core::graphics::wgpu_30::wgpu::Device,
-    queue: i_slint_core::graphics::wgpu_30::wgpu::Queue,
-    surface: i_slint_core::graphics::wgpu_30::wgpu::Surface<'static>,
+    winit_window: &Arc<dyn winit::window::Window>,
+    instance: i_slint_core::graphics::wgpu_31::wgpu::Instance,
+    adapter: i_slint_core::graphics::wgpu_31::wgpu::Adapter,
+    device: i_slint_core::graphics::wgpu_31::wgpu::Device,
+    queue: i_slint_core::graphics::wgpu_31::wgpu::Queue,
+    surface: i_slint_core::graphics::wgpu_31::wgpu::Surface<'static>,
     transparent: bool,
 ) -> Result<(), PlatformError> {
     let Some(window_adapter) = window_adapter_weak.upgrade() else {
@@ -344,7 +338,6 @@ fn finalize_wgpu_init(
         .downcast_ref::<WGPUFemtoVGRenderer>()
         .unwrap();
 
-    use crate::winit_compat::WindowSurfaceSizeExt;
     let slint_size =
         crate::winitwindowadapter::physical_size_to_slint(&winit_window.surface_size());
     this.renderer.configure_surface_from_init_result(

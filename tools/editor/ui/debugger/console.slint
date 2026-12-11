@@ -1,0 +1,257 @@
+// Copyright © Klarälvdalens Datakonsult AB, a KDAB Group company, info@kdab.com, author Robin Cramer <robin.cramer@kdab.com>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { ListView } from "std-widgets.slint";
+import { ButtonBase } from "../../../headless/headless.slint";
+import { Style, Metrics, Typography, Colors } from "../style.slint";
+import { Icons } from "../icons/index.slint";
+import { DiagnosticLevel } from "../diagnostics.slint";
+import { PrimerTextInput, Switch } from "../components/index.slint";
+import { InspectorIconButton } from "../components/inspector/index.slint";
+import { DebuggerConsoleApi, DebuggerConsoleRow } from "api.slint";
+
+component LevelLabel inherits Text {
+    in property <DiagnosticLevel> level;
+
+    text: root.level == DiagnosticLevel.Error ? @tr("error")
+        : root.level == DiagnosticLevel.Warning ? @tr("warning")
+        : root.level == DiagnosticLevel.Info ? @tr("info")
+        : root.level == DiagnosticLevel.Note ? @tr("note")
+        : @tr("debug");
+    color: root.level == DiagnosticLevel.Error ? Colors.danger
+        : root.level == DiagnosticLevel.Warning ? Colors.warning
+        : Colors.muted;
+    font-size: Typography.control.size;
+}
+
+component ToolbarButton inherits ButtonBase {
+    width: label.preferred-width + 2 * Metrics.space-regular;
+    height: Metrics.control-compact;
+
+    background << Rectangle {
+        border-radius: Metrics.radius-small;
+        border-width: Metrics.border-width;
+        border-color: root.checked || root.focus-visible ? Colors.accent : Colors.border;
+        background: root.checked ? Colors.selection
+            : root.hovered ? Style.tree.row.hover-background
+            : transparent;
+    }
+
+    label := Text {
+        width: root.width;
+        height: root.height;
+        text: root.text;
+        color: root.checked || !root.checkable ? Colors.foreground : Colors.muted;
+        font-size: Typography.control.size;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component ConsoleRow inherits Rectangle {
+    in property <DebuggerConsoleRow> data;
+    in property <length> level-width;
+    callback clicked(toggle: bool, extend: bool);
+    callback location-clicked();
+
+    min-height: Style.tree.row.height;
+    background: root.data.selected ? Style.tree.row.selected-background
+        : touch.has-hover ? Style.tree.row.hover-background
+        : transparent;
+    accessible-role: list-item;
+    accessible-label: "\{level.text} \{root.data.location} \{root.data.entry.message}";
+    accessible-item-selectable: true;
+    accessible-item-selected: root.data.selected;
+
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.clicked(event.modifiers.control, event.modifiers.shift);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Metrics.space-medium;
+        padding-right: Metrics.space-medium;
+        padding-top: Metrics.space-small;
+        padding-bottom: Metrics.space-small;
+        spacing: Metrics.space-regular;
+
+        level := LevelLabel {
+            width: root.level-width;
+            level: root.data.entry.level;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.data.entry.message;
+            color: Colors.foreground;
+            font-size: Typography.control.size;
+            wrap: word-wrap;
+        }
+
+        if root.data.location != "": Text {
+            horizontal-stretch: 0;
+            max-width: root.width * 40%;
+            text: root.data.location;
+            color: location-touch.has-hover ? Colors.accent : Colors.muted;
+            font-size: Typography.control.size;
+            overflow: elide;
+            accessible-role: button;
+            accessible-enabled: root.data.can-open;
+            accessible-action-default => { root.location-clicked(); }
+
+            location-touch := TouchArea {
+                enabled: root.data.can-open;
+                mouse-cursor: pointer;
+                clicked => { root.location-clicked(); }
+            }
+        }
+    }
+}
+
+export component Console inherits VerticalLayout {
+    HorizontalLayout {
+        height: Metrics.control-medium;
+        padding-left: Metrics.space-medium;
+        padding-right: Metrics.space-medium;
+        spacing: Metrics.space-small;
+        alignment: stretch;
+
+        PrimerTextInput {
+            width: 180px;
+            y: (parent.height - self.height) / 2;
+            height: Metrics.control-compact;
+            placeholder: @tr("Filter");
+            accessible-name: @tr("Filter the console");
+            text <=> DebuggerConsoleApi.filter-text;
+            changed text => { DebuggerConsoleApi.filter-changed(); }
+        }
+
+        ToolbarButton {
+            y: (parent.height - self.height) / 2;
+            text: @tr("Errors");
+            checkable: true;
+            checked <=> DebuggerConsoleApi.show-errors;
+            clicked => { DebuggerConsoleApi.filter-changed(); }
+        }
+
+        ToolbarButton {
+            y: (parent.height - self.height) / 2;
+            text: @tr("Warnings");
+            checkable: true;
+            checked <=> DebuggerConsoleApi.show-warnings;
+            clicked => { DebuggerConsoleApi.filter-changed(); }
+        }
+
+        ToolbarButton {
+            y: (parent.height - self.height) / 2;
+            text: @tr("Info");
+            checkable: true;
+            checked <=> DebuggerConsoleApi.show-infos;
+            clicked => { DebuggerConsoleApi.filter-changed(); }
+        }
+
+        ToolbarButton {
+            y: (parent.height - self.height) / 2;
+            text: @tr("Debug");
+            checkable: true;
+            checked <=> DebuggerConsoleApi.show-debug;
+            clicked => { DebuggerConsoleApi.filter-changed(); }
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        Text {
+            text: @tr("Auto clear");
+            color: Colors.muted;
+            font-size: Typography.control.size;
+            vertical-alignment: center;
+        }
+
+        Switch {
+            y: (parent.height - self.height) / 2;
+            accessible-label: @tr("Auto clear");
+            checked <=> DebuggerConsoleApi.auto-clear;
+            toggled => { DebuggerConsoleApi.auto-clear-changed(); }
+        }
+
+        ToolbarButton {
+            y: (parent.height - self.height) / 2;
+            text: @tr("Copy");
+            clicked => { DebuggerConsoleApi.copy-selection(); }
+        }
+
+        InspectorIconButton {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.trash;
+            label: @tr("Clear the console");
+            focus-on-click: false;
+            clicked => { DebuggerConsoleApi.clear(); }
+        }
+    }
+
+    Rectangle {
+        height: Metrics.border-width;
+        background: Colors.border;
+    }
+
+    rows := FocusScope {
+        vertical-stretch: 1;
+
+        property <length> level-width: max(error.preferred-width, warning.preferred-width,
+            info.preferred-width, note.preferred-width, debug.preferred-width);
+        error := LevelLabel { level: DiagnosticLevel.Error; visible: false; }
+        warning := LevelLabel { level: DiagnosticLevel.Warning; visible: false; }
+        info := LevelLabel { level: DiagnosticLevel.Info; visible: false; }
+        note := LevelLabel { level: DiagnosticLevel.Note; visible: false; }
+        debug := LevelLabel { level: DiagnosticLevel.Debug; visible: false; }
+
+        KeyBinding {
+            keys: @keys(Control + C);
+            activated => { DebuggerConsoleApi.copy-selection(); }
+        }
+
+        if DebuggerConsoleApi.rows.length == 0: Text {
+            text: DebuggerConsoleApi.filter-text != "" || !DebuggerConsoleApi.show-errors
+                || !DebuggerConsoleApi.show-warnings || !DebuggerConsoleApi.show-infos
+                || !DebuggerConsoleApi.show-debug
+                ? @tr("No matching output.") : @tr("No output.");
+            color: Colors.muted;
+            font-size: Typography.body.size;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        ListView {
+            property <bool> follow-new-rows: true;
+            property <bool> empty: DebuggerConsoleApi.rows.length == 0;
+            changed empty => {
+                if self.empty {
+                    self.follow-new-rows = true;
+                    self.content-y = 0;
+                }
+            }
+            property <length> bottom: min(0px, self.visible-height - self.content-height);
+            changed bottom => {
+                if self.follow-new-rows {
+                    self.content-y = self.bottom;
+                }
+            }
+            changed content-y => {
+                self.follow-new-rows = self.content-y <= self.bottom + 1px;
+            }
+
+            for row[index] in DebuggerConsoleApi.rows: ConsoleRow {
+                data: row;
+                level-width: rows.level-width;
+                clicked(toggle, extend) => {
+                    rows.focus();
+                    DebuggerConsoleApi.row-clicked(index, toggle, extend);
+                }
+                location-clicked => { DebuggerConsoleApi.location-clicked(index); }
+            }
+        }
+    }
+}

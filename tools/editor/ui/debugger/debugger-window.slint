@@ -2,13 +2,31 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { Style, Metrics, Typography, Colors } from "../style.slint";
-import { ShellTitleBar } from "../components/title-bar.slint";
-import { ViewerControls } from "../components/viewer-controls.slint";
+import { HorizontalResizeDivider, ShellTitleBar, TooltipOverlay } from "../components/index.slint";
+import { ViewerControls } from "../views/top-bar/index.slint";
+import { Inspector } from "inspector.slint";
+import { Console } from "console.slint";
+export {
+    DebuggerApi,
+    DebuggerConsoleApi,
+    DebuggerConsoleRow,
+    DebuggerElementRow,
+    DebuggerProperty,
+    DebuggerPropertiesStatus,
+    DebuggerTreeStatus,
+} from "api.slint";
 
 export component DebuggerUi inherits Window {
     in property <bool> can-start;
     in property <bool> busy;
     callback perform-native-window-zoom() -> bool;
+    /// Scrolls the element tree to show `row`.
+    public function scroll-to-row(row: int) { inspector.scroll-to-row(row); }
+
+    private property <length> default-console-height: 200px;
+    private property <length> console-height: self.default-console-height;
+    private property <length> console-height-at-press;
+    private property <length> console-height-maximum: max(Style.panes.minimum, self.height - title-bar.height - Style.panes.resize-hit-size - Style.panes.minimum);
 
     preferred-width: Style.shell.width;
     preferred-height: Style.shell.height;
@@ -18,7 +36,13 @@ export component DebuggerUi inherits Window {
     background: Colors.background;
     default-font-family: Typography.family;
 
+    // Positioned, so the console's maximum height can depend on the window's height.
     VerticalLayout {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+
         title-bar := ShellTitleBar {
             zoom-requested => {
                 if !root.perform-native-window-zoom() {
@@ -45,8 +69,27 @@ export component DebuggerUi inherits Window {
             }
         }
 
-        main-pane := Rectangle {
+        inspector := Inspector {
             vertical-stretch: 1;
         }
+
+        HorizontalResizeDivider {
+            resize-label: @tr("Console pane resize");
+            value: min(root.console-height, root.console-height-maximum);
+            value-maximum: root.console-height-maximum;
+            drag-started => { root.console-height-at-press = self.value; }
+            dragged(delta) => {
+                root.console-height = (root.console-height-at-press - delta)
+                    .clamp(Style.panes.minimum, root.console-height-maximum);
+            }
+            value-set(height) => { root.console-height = height; }
+            reset-requested => { root.console-height = root.default-console-height; }
+        }
+
+        Console {
+            height: min(root.console-height, root.console-height-maximum);
+        }
     }
+
+    TooltipOverlay { }
 }

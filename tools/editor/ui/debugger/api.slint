@@ -1,0 +1,86 @@
+// Copyright © Klarälvdalens Datakonsult AB, a KDAB Group company, info@kdab.com, author Robin Cramer <robin.cramer@kdab.com>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Diagnostic } from "../diagnostics.slint";
+
+/// A visible row of the element tree, flattened in display order.
+export struct DebuggerElementRow {
+    type-name: string,
+    id: string,
+    depth: int,
+    has-children: bool,
+    expanded: bool,
+    selected: bool,
+}
+
+export struct DebuggerProperty {
+    name: string,
+    type-name: string,
+    value: string,
+    /// False when the value has no string encoding, such as a struct or model.
+    has-value: bool,
+}
+
+export enum DebuggerTreeStatus {
+    loading,
+    not-running,
+    compile-failed,
+    failed,
+    no-debug-info,
+    loaded,
+}
+
+export enum DebuggerPropertiesStatus {
+    not-selected,
+    loading,
+    /// The preview carries no property information.
+    unavailable,
+    loaded,
+    element-gone,
+    failed,
+}
+
+export global DebuggerApi {
+    in property <[DebuggerElementRow]> elements;
+    in property <DebuggerTreeStatus> tree-status;
+    in property <string> selected-type-name;
+    in property <string> selected-id;
+    in property <[DebuggerProperty]> properties;
+    in property <DebuggerPropertiesStatus> properties-status;
+    /// Whether the preview is in inspect mode, where a click selects an element.
+    in property <bool> inspecting;
+    /// True while a running preview shows a loaded element tree.
+    in property <bool> can-inspect;
+    callback inspect-toggled();
+    callback element-clicked(row: int);
+    /// `row` is -1 when the pointer leaves the rows.
+    callback element-hovered(row: int);
+}
+
+/// A row of the console that passes the filter.
+export struct DebuggerConsoleRow {
+    entry: Diagnostic,
+    /// The file relative to the project root, with the line and column.
+    location: string,
+    /// Whether clicking the location opens it in the visual editor.
+    can-open: bool,
+    selected: bool,
+}
+
+export global DebuggerConsoleApi {
+    /// The current diagnostics, then the `debug()` output.
+    in property <[DebuggerConsoleRow]> rows;
+    in-out property <bool> auto-clear: true;
+    callback auto-clear-changed();
+    in-out property <string> filter-text;
+    in-out property <bool> show-errors: true;
+    in-out property <bool> show-warnings: true;
+    /// Shows the info and note diagnostics.
+    in-out property <bool> show-infos: true;
+    in-out property <bool> show-debug: true;
+    callback filter-changed();
+    callback row-clicked(row: int, toggle: bool, extend: bool);
+    callback location-clicked(row: int);
+    callback clear();
+    callback copy-selection();
+}

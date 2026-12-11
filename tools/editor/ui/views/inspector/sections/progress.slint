@@ -1,0 +1,21 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { InspectorSection } from "../../../components/inspector/index.slint";
+import { InspectorBooleanPropertyRow } from "../components/boolean-property-row.slint";
+import { InspectorNumericPropertyRow } from "../components/numeric-property-row.slint";
+
+export component InspectorProgressSection inherits InspectorSection {
+    title: @tr("Progress");
+
+    InspectorBooleanPropertyRow {
+        label: @tr("Indeterminate");
+        property-name: "indeterminate";
+    }
+
+    InspectorNumericPropertyRow {
+        label: @tr("Progress");
+        accessible-name: @tr("Progress value");
+        property-name: "progress";
+    }
+}

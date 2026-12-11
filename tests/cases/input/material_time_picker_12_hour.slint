@@ -1,0 +1,261 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// The Material TimePickerPopup hands back the time shown: AM/PM applied with the 12-hour
+// clock, on the dial and in keyboard mode; a time set while it is open replaces the shown
+// one, and the supplied seconds stay while the hour and minute do.
+
+import {
+    TimePickerPopup,
+    Time,
+} from "../../../ui-libraries/material/src/ui/components/time_picker.slint";
+export { Time }
+export component TestCase inherits Window {
+    width: 800px;
+    height: 800px;
+
+    in property <Time> time;
+    in property <bool> use-24-hour-format: true;
+    out property <Time> picked: { hour: 99 };
+
+    public function show() {
+        portrait.show();
+    }
+    public function hide() {
+        portrait.close();
+    }
+    public function show-landscape() {
+        landscape.show();
+    }
+
+    portrait := TimePickerPopup {
+        x: 0;
+        y: 0;
+        width: 400px;
+        height: 700px;
+        time: root.time;
+        use_24_hour_format: root.use-24-hour-format;
+
+        ok => {
+            root.picked = self.get_current_time();
+        }
+    }
+
+    landscape := TimePickerPopup {
+        x: 0;
+        y: 0;
+        width: 700px;
+        height: 500px;
+        time: root.time;
+        use_24_hour_format: root.use-24-hour-format;
+
+        ok => {
+            root.picked = self.get_current_time();
+        }
+    }
+}
+
+/*
+
+```rust
+use slint::platform::PointerEventButton;
+use slint_testing::ElementHandle;
+let hm = |hour: i32, minute: i32| Time { hour, minute, ..Default::default() };
+let open_in = |landscape: bool, use_24_hour_format: bool, time: Time| {
+    let instance = TestCase::new().unwrap();
+    instance.set_use_24_hour_format(use_24_hour_format);
+    instance.set_time(time);
+    if landscape { instance.invoke_show_landscape() } else { instance.invoke_show() }
+    instance
+};
+let open = |use_24_hour_format: bool, hour: i32, minute: i32| {
+    open_in(false, use_24_hour_format, hm(hour, minute))
+};
+let find = |instance: &TestCase, label: &str| {
+    ElementHandle::find_by_accessible_label(instance, label).next().unwrap_or_else(|| panic!("no element {label}"))
+};
+// Clicks at the given fraction of the element's width and height (AM/PM halves).
+let click = |instance: &TestCase, e: &ElementHandle, fx: f32, fy: f32| {
+    let (p, s) = (e.absolute_position(), e.size());
+    slint_testing::send_mouse_click(instance, p.x + s.width * fx, p.y + s.height * fy);
+};
+let value = |instance: &TestCase, label: &str| find(instance, label).accessible_value().unwrap().to_string();
+let pm_shown = |instance: &TestCase| find(instance, "AM or PM").accessible_checked() == Some(false);
+let dial_item = |instance: &TestCase, hour: i32| {
+    let total = if instance.get_use_24_hour_format() { 24 } else { 12 };
+    find(instance, &format!("{hour} Hours or minutes of {total}"))
+};
+let on_dial = |instance: &TestCase, hour: i32| dial_item(instance, hour).accessible_checked() == Some(true);
+// The keyboard toggle is the dialog's only icon button.
+let toggle_keyboard = |instance: &TestCase| {
+    ElementHandle::find_by_element_type_name(instance, "IconButton").next().unwrap().mock_single_click(PointerEventButton::Left);
+};
+let type_in = |instance: &TestCase, label: &str, text: &str| {
+    find(instance, label).mock_single_click(PointerEventButton::Left);
+    // Clears up to two digits on both sides of the cursor: End doesn't move it on macOS.
+    let delete: char = slint::platform::Key::Delete.into();
+    slint_testing::send_keyboard_string_sequence(instance, &format!("\u{8}\u{8}{delete}{delete}{text}"));
+    assert_eq!(value(instance, label), text);
+};
+// Portrait stacks AM above PM.
+let tap_period = |instance: &TestCase, pm: bool| {
+    click(instance, &find(instance, "AM or PM"), 0.5, if pm { 0.75 } else { 0.25 });
+};
+let dial = |instance: &TestCase, hour: i32| dial_item(instance, hour).invoke_accessible_default_action();
+let ok_with_second = |instance: &TestCase| {
+    find(instance, "Ok").invoke_accessible_default_action();
+    let time = instance.get_picked();
+    (time.hour, time.minute, time.second)
+};
+let ok = |instance: &TestCase| {
+    let (hour, minute, _) = ok_with_second(instance);
+    (hour, minute)
+};
+// Sets the time while the popup is open and lets its change handlers run.
+let tick = |instance: &TestCase, time: Time| {
+    instance.set_time(time);
+    slint_testing::mock_elapsed_time(1);
+};
+// Opens at `hour`:`minute`, types `h`:`m` in keyboard mode and taps AM or PM if given.
+let enter = |use_24_hour_format: bool, (hour, minute): (i32, i32), (h, m): (&str, &str), pm: Option<bool>| {
+    let instance = open(use_24_hour_format, hour, minute);
+    toggle_keyboard(&instance);
+    type_in(&instance, "hour", h);
+    type_in(&instance, "minute", m);
+    if let Some(pm) = pm {
+        tap_period(&instance, pm);
+    }
+    instance
+};
+let typed = |use_24_hour_format, opened, entered, pm| ok(&enter(use_24_hour_format, opened, entered, pm));
+
+// Keyboard mode hands back the typed time, AM/PM applied.
+assert_eq!(typed(true, (8, 45), ("14", "30"), None), (14, 30));
+assert_eq!(typed(false, (8, 45), ("3", "15"), Some(true)), (15, 15));
+assert_eq!(typed(false, (8, 45), ("3", "15"), None), (3, 15));
+assert_eq!(typed(false, (20, 45), ("12", "00"), Some(false)), (0, 0));
+assert_eq!(typed(false, (8, 45), ("12", "00"), Some(true)), (12, 0));
+
+// The popup opens in the time's period, the hour field shows 1 to 12.
+let instance = open(false, 15, 20);
+assert_eq!(value(&instance, "hour"), "3");
+assert!(pm_shown(&instance));
+assert!(on_dial(&instance, 3));
+assert_eq!(ok(&instance), (15, 20));
+let instance = open(false, 0, 10);
+assert_eq!(value(&instance, "hour"), "12");
+assert!(!pm_shown(&instance));
+assert!(on_dial(&instance, 12));
+assert_eq!(ok(&instance), (0, 10));
+let instance = open(false, 12, 30);
+assert_eq!(value(&instance, "hour"), "12");
+assert!(pm_shown(&instance));
+toggle_keyboard(&instance);
+assert_eq!(ok(&instance), (12, 30));
+
+// An hour picked on the dial keeps the period.
+let instance = open(false, 20, 45);
+dial(&instance, 2);
+assert_eq!(ok(&instance), (14, 45));
+let instance = open(false, 20, 45);
+dial(&instance, 12);
+assert_eq!(ok(&instance), (12, 45));
+
+// AM/PM moves the time by twelve hours; the hour shown stays.
+let instance = open(false, 8, 45);
+tap_period(&instance, true);
+assert_eq!(value(&instance, "hour"), "8");
+assert_eq!(ok(&instance), (20, 45));
+tap_period(&instance, false);
+assert_eq!(ok(&instance), (8, 45));
+// Midnight is 12 on the dial.
+let instance = open(false, 12, 30);
+tap_period(&instance, false);
+assert!(on_dial(&instance, 12));
+assert_eq!(ok(&instance), (0, 30));
+// In keyboard mode the typed hour stays.
+let instance = open(false, 8, 45);
+toggle_keyboard(&instance);
+type_in(&instance, "hour", "3");
+tap_period(&instance, true);
+assert_eq!(value(&instance, "hour"), "3");
+
+// Back on the dial, the typed time stays, period included.
+let instance = enter(false, (8, 45), ("3", "15"), Some(true));
+toggle_keyboard(&instance);
+assert_eq!(value(&instance, "hour"), "3");
+assert!(pm_shown(&instance));
+assert_eq!(ok(&instance), (15, 15));
+let instance = enter(true, (8, 45), ("14", "30"), None);
+toggle_keyboard(&instance);
+assert_eq!((value(&instance, "hour"), value(&instance, "minute")), ("14".into(), "30".into()));
+assert_eq!(ok(&instance), (14, 30));
+assert_eq!(ok(&open(true, 8, 45)), (8, 45));
+
+// Reopened with another time after the dial was used, the popup shows the new time.
+let instance = open(false, 8, 45);
+dial(&instance, 2);
+instance.invoke_hide();
+instance.set_time(hm(15, 20));
+instance.invoke_show();
+assert_eq!(value(&instance, "hour"), "3");
+assert!(pm_shown(&instance));
+assert_eq!(ok(&instance), (15, 20));
+
+// The time changing while the popup is open, after the dial was used, shows and returns
+// the new time.
+let instance = open(true, 8, 45);
+dial(&instance, 2);
+tick(&instance, hm(15, 20));
+assert_eq!((value(&instance, "hour"), value(&instance, "minute")), ("15".into(), "20".into()));
+assert_eq!(ok(&instance), (15, 20));
+let instance = open(false, 8, 45);
+dial(&instance, 2);
+tick(&instance, hm(15, 20));
+assert_eq!(value(&instance, "hour"), "3");
+assert!(pm_shown(&instance));
+assert_eq!(ok(&instance), (15, 20));
+
+// The seconds stay while the hour and minute do, on the dial and in keyboard mode; a
+// changed hour or minute starts at second 0.
+let at = Time { hour: 8, minute: 45, second: 37 };
+let open_at = || open_in(false, true, at.clone());
+assert_eq!(ok_with_second(&open_at()), (8, 45, 37));
+let instance = open_at();
+toggle_keyboard(&instance);
+assert_eq!(ok_with_second(&instance), (8, 45, 37));
+let instance = open_at();
+dial(&instance, 8);
+assert_eq!(ok_with_second(&instance), (8, 45, 37));
+let instance = open_at();
+dial(&instance, 9);
+assert_eq!(ok_with_second(&instance), (9, 45, 0));
+let instance = open_at();
+toggle_keyboard(&instance);
+type_in(&instance, "minute", "46");
+assert_eq!(ok_with_second(&instance), (8, 46, 0));
+assert_eq!(ok_with_second(&open_in(false, false, Time { hour: 20, minute: 45, second: 37 })), (20, 45, 37));
+
+// A new second alone keeps what was picked or typed; a new hour or minute replaces typed text.
+let instance = open_at();
+dial(&instance, 9);
+tick(&instance, Time { second: 38, ..at.clone() });
+assert_eq!(value(&instance, "hour"), "9");
+assert_eq!(ok_with_second(&instance), (9, 45, 0));
+let instance = open_at();
+toggle_keyboard(&instance);
+type_in(&instance, "hour", "9");
+tick(&instance, Time { second: 38, ..at.clone() });
+assert_eq!(value(&instance, "hour"), "9");
+assert_eq!(ok_with_second(&instance), (9, 45, 0));
+tick(&instance, Time { hour: 15, minute: 20, second: 12 });
+assert_eq!((value(&instance, "hour"), value(&instance, "minute")), ("15".into(), "20".into()));
+assert_eq!(ok_with_second(&instance), (15, 20, 12));
+
+// Landscape puts AM left of PM.
+let instance = open_in(true, false, hm(8, 45));
+click(&instance, &find(&instance, "AM or PM"), 0.75, 0.5);
+assert_eq!(ok(&instance), (20, 45));
+```
+
+*/

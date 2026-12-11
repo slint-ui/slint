@@ -837,8 +837,10 @@ impl AccessKitTree {
                 | Role::NumberInput
                 | Role::PasswordInput
                 | Role::SearchInput
+                | Role::RadioButton
                 | Role::Slider
                 | Role::SpinButton
+                | Role::Switch
                 | Role::Tab
                 | Role::TextInput
         ) {

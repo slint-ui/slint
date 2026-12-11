@@ -14,7 +14,7 @@ struct Request {
 
 fn response(request: &Request) -> serde_json::Value {
     super::PREVIEW_STATE.with_borrow(|state| {
-        let busy = state.workspace_edit_sent
+        let busy = !state.pending_documents.is_empty()
             || !state.pending_history.is_empty()
             || !matches!(state.loading_state, super::PreviewFutureState::Pending);
         let cache = super::document_cache_from(state);
@@ -83,7 +83,7 @@ mod tests {
             false,
             i_slint_compiler::ExperimentalFeatures::default(),
         );
-        let request = Request { id: 42, sources: [(url, new.into())].into() };
+        let request = Request { id: 42, sources: [(url.clone(), new.into())].into() };
         PREVIEW_STATE.with_borrow_mut(|state| {
             *state = PreviewState::default();
             state.document_cache.replace(Some(std::rc::Rc::new(old_cache)));
@@ -96,11 +96,11 @@ mod tests {
         assert_eq!(response(&request)["ready"], false);
         PREVIEW_STATE.with_borrow_mut(|state| {
             state.loading_state = PreviewFutureState::Pending;
-            state.workspace_edit_sent = true;
+            state.pending_documents.insert(url.clone());
         });
         assert_eq!(response(&request)["ready"], false);
         PREVIEW_STATE.with_borrow_mut(|state| {
-            state.workspace_edit_sent = false;
+            state.pending_documents.clear();
             state.pending_history.push_back(false);
         });
         assert_eq!(response(&request)["ready"], false);

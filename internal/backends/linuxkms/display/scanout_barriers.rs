@@ -33,7 +33,7 @@ use std::os::fd::{FromRawFd, OwnedFd};
 
 use ash::vk;
 use i_slint_core::platform::PlatformError;
-use wgpu_30 as wgpu;
+use wgpu_31 as wgpu;
 
 use crate::renderer::dmabuf::{EXTERNAL_SEMAPHORE_FD, vulkan_device, wait_for_gpu};
 
@@ -299,7 +299,7 @@ impl ScanoutBarriers {
     }
 
     /// Whether rendering has stopped, see [`Self::wait_after_failure`].
-    #[cfg(skia_wgpu_30)]
+    #[cfg(skia_wgpu_31)]
     pub fn has_stopped(&self) -> bool {
         self.stopped.get().is_some()
     }
@@ -410,6 +410,7 @@ mod tests {
                 format: wgpu::TextureFormat::Bgra8Unorm,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
         })
     }

@@ -329,6 +329,7 @@ pub trait RendererSealed {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let ctx = self.slint_context().ok_or("slint platform not initialized")?;
         ctx.font_context().borrow_mut().register_static_font(data);
+        ctx.mark_fonts_dirty();
         Ok(())
     }
 
@@ -357,6 +358,7 @@ pub trait RendererSealed {
         let contents = std::fs::read(requested_path)?;
         let ctx = self.slint_context().ok_or("slint platform not initialized")?;
         ctx.font_context().borrow_mut().register_fonts(contents.into());
+        ctx.mark_fonts_dirty();
         Ok(())
     }
 
@@ -369,7 +371,9 @@ pub trait RendererSealed {
     #[cfg(feature = "owned-pre-rendered-resources")]
     fn register_shared_bitmap_font(
         &self,
-        _font: &Rc<crate::graphics::BitmapFont<crate::graphics::OwnedStorage>>,
+        _font: &crate::shared_pointer::SharedPtr<
+            crate::graphics::BitmapFont<crate::graphics::OwnedStorage>,
+        >,
     ) {
         crate::debug_log!("{NO_BITMAP_FONT_SUPPORT}");
     }

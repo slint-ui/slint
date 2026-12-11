@@ -970,14 +970,16 @@ impl<'a, S: PaintScene> AnyrenderItemRenderer<'a, S> {
                 let mut peniko_gradient = peniko::Gradient::new_linear(
                     to_kurbo_point(gradient.start),
                     to_kurbo_point(gradient.end),
-                );
+                )
+                .with_interpolation_cs(to_peniko_color_space(gradient.color_space));
                 peniko_gradient.stops = to_peniko_stops(&gradient.stops);
 
                 (peniko_gradient.into(), None)
             }
             ResolvedBrush::RadialGradient(gradient) => {
                 let mut peniko_gradient =
-                    peniko::Gradient::new_radial(kurbo::Point::new(0., 0.), 1.0);
+                    peniko::Gradient::new_radial(kurbo::Point::new(0., 0.), 1.0)
+                        .with_interpolation_cs(to_peniko_color_space(gradient.color_space));
                 peniko_gradient.stops = to_peniko_stops(&gradient.stops);
 
                 // A unit circle at the origin, scaled to the radii and moved to the center,
@@ -1000,7 +1002,8 @@ impl<'a, S: PaintScene> AnyrenderItemRenderer<'a, S> {
                 let center = kurbo::Point::new(gradient.center.x as f64, gradient.center.y as f64);
 
                 let mut peniko_gradient =
-                    peniko::Gradient::new_sweep(center, 0., 360f32.to_radians());
+                    peniko::Gradient::new_sweep(center, 0., 360f32.to_radians())
+                        .with_interpolation_cs(to_peniko_color_space(gradient.color_space));
                 peniko_gradient.stops = to_peniko_stops(&gradient.stops);
 
                 // Sweep gradients start at 3 o'clock (east); Slint's 0° is at
@@ -1085,6 +1088,18 @@ impl<'a, S: PaintScene> AnyrenderItemRenderer<'a, S> {
         );
         self.scene.pop_layer();
         self.scene.pop_layer();
+    }
+}
+
+fn to_peniko_color_space(
+    color_space: i_slint_core::graphics::GradientColorSpace,
+) -> peniko::color::ColorSpaceTag {
+    use i_slint_core::graphics::GradientColorSpace;
+    match color_space {
+        GradientColorSpace::Srgb => peniko::color::ColorSpaceTag::Srgb,
+        GradientColorSpace::Oklch => peniko::color::ColorSpaceTag::Oklch,
+        GradientColorSpace::Oklab => peniko::color::ColorSpaceTag::Oklab,
+        GradientColorSpace::Hsl => peniko::color::ColorSpaceTag::Hsl,
     }
 }
 
@@ -1222,9 +1237,6 @@ fn load_image(
                 image_buffer_to_peniko_image(&buffer)
             },
         ),
-        // Backend storage is only produced by other renderers in the same
-        // process; their data is not usable here.
-        ImageInner::BackendStorage(..) => None,
         ImageInner::NineSlice(n) => load_image(
             n.image(),
             target_size_fn,

@@ -77,3 +77,22 @@ fn pot_fixtures() {
 
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
+
+#[test]
+fn piped_errors_have_no_colors() {
+    let tmp = tempfile::tempdir().unwrap();
+    let input = tmp.path().join("main.slint");
+    std::fs::write(&input, "export component Main { width: ; }").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_slint-tr-extractor"))
+        .arg("-o")
+        .arg(tmp.path().join("main.pot"))
+        .arg(&input)
+        .env_remove("NO_COLOR")
+        .env_remove("CLICOLOR_FORCE")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(stderr.contains("invalid expression"), "{stderr}");
+    assert!(!stderr.contains('\x1b'), "{stderr}");
+}
