@@ -22,3 +22,10 @@ Defines the default layout spacing. This spacing is also used by `VerticalBox`, 
 <SlintProperty propName="layout-padding" typeName="length" propertyVisibility="out">
 Defines the default layout padding. This padding is also used by `VerticalBox`, `HorizontalBox` and `GridBox`.
 </SlintProperty>
+
+### scrollbar-overlap
+<SlintProperty propName="scrollbar-overlap" typeName="length" propertyVisibility="out">
+The width that the vertical scroll bar of a `ScrollView` or `ListView` covers at the right edge of the content, at its widest.
+Leave this much room at the end of a row to keep the scroll bar from hiding it.
+It's 0 in the styles that place the scroll bar beside the content, such as `material` and `qt`.
+</SlintProperty>
