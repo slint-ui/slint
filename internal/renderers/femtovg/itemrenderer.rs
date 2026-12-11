@@ -31,7 +31,7 @@ use i_slint_core::{Brush, Color, ImageInner, SharedString};
 use crate::images::TextureImporter;
 
 use super::PhysicalSize;
-use super::images::{Texture, TextureCacheKey};
+use super::images::{ImageTexture, Texture, TextureCacheKey};
 use super::{PhysicalBorderRadius, PhysicalLength, PhysicalPoint, PhysicalRect, font_cache};
 
 pub(super) type FemtovgBoxShadowCache<R> = BoxShadowCache<ItemGraphicsCacheEntry<R>>;
@@ -41,11 +41,12 @@ pub type CanvasRc<R> = Rc<RefCell<Canvas<R>>>;
 
 pub enum ItemGraphicsCacheEntry<R: femtovg::Renderer + TextureImporter> {
     Texture(Rc<Texture<R>>),
+    Image(ImageTexture<R>),
     ColorizedImage {
         // This original image Rc is kept here to keep the image in the shared image cache, so that
         // changes to the colorization brush will not require re-uploading the image.
-        _original_image: Rc<Texture<R>>,
-        colorized_image: Rc<Texture<R>>,
+        _original_image: ImageTexture<R>,
+        colorized_image: ImageTexture<R>,
     },
 }
 
@@ -53,6 +54,7 @@ impl<R: femtovg::Renderer + TextureImporter> Clone for ItemGraphicsCacheEntry<R>
     fn clone(&self) -> Self {
         match self {
             Self::Texture(arg0) => Self::Texture(arg0.clone()),
+            Self::Image(arg0) => Self::Image(arg0.clone()),
             Self::ColorizedImage { _original_image, colorized_image } => Self::ColorizedImage {
                 _original_image: _original_image.clone(),
                 colorized_image: colorized_image.clone(),
@@ -62,10 +64,19 @@ impl<R: femtovg::Renderer + TextureImporter> Clone for ItemGraphicsCacheEntry<R>
 }
 
 impl<R: femtovg::Renderer + TextureImporter> ItemGraphicsCacheEntry<R> {
-    fn as_texture(&self) -> &Rc<Texture<R>> {
+    fn as_texture(&self) -> Option<&Rc<Texture<R>>> {
         match self {
-            ItemGraphicsCacheEntry::Texture(image) => image,
-            ItemGraphicsCacheEntry::ColorizedImage { colorized_image, .. } => colorized_image,
+            ItemGraphicsCacheEntry::Texture(texture) => Some(texture),
+            ItemGraphicsCacheEntry::Image(..) | ItemGraphicsCacheEntry::ColorizedImage { .. } => {
+                None
+            }
+        }
+    }
+    fn as_image(&self) -> Option<&ImageTexture<R>> {
+        match self {
+            ItemGraphicsCacheEntry::Texture(..) => None,
+            ItemGraphicsCacheEntry::Image(image) => Some(image),
+            ItemGraphicsCacheEntry::ColorizedImage { colorized_image, .. } => Some(colorized_image),
         }
     }
     fn is_colorized_image(&self) -> bool {
@@ -623,8 +634,8 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
             },
         );
 
-        let shadow_image = match &cache_entry {
-            Some(cached_shadow_image) => cached_shadow_image.as_texture(),
+        let shadow_image = match cache_entry.as_ref().and_then(|entry| entry.as_texture()) {
+            Some(cached_shadow_image) => cached_shadow_image,
             None => return, // Zero width or height shadow
         };
 
@@ -858,7 +869,11 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
         });
         let image_id = match cache_entry {
             Some(ItemGraphicsCacheEntry::Texture(texture)) => texture.id,
-            Some(ItemGraphicsCacheEntry::ColorizedImage { .. }) => unreachable!(),
+            Some(
+                ItemGraphicsCacheEntry::Image(..) | ItemGraphicsCacheEntry::ColorizedImage { .. },
+            ) => {
+                unreachable!()
+            }
             None => return,
         };
         let mut canvas = self.canvas.borrow_mut();
@@ -922,22 +937,21 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
             return;
         };
 
-        let image_id = cached_image.id;
         let image_size = cached_image.size().unwrap_or_default().cast();
 
-        let (source_width, source_height) = (image_size.width, image_size.height);
-
-        let fill_paint =
-            femtovg::Paint::image(image_id, 0., 0., image_size.width, image_size.height, 0.0, 1.0)
-                // We preserve the rectangular shape of the image, so there's no need to apply anti-aliasing
-                // at the edges
-                .with_anti_alias(false);
-
-        let mut path = femtovg::Path::new();
-        path.rect(0., 0., source_width, source_height);
-
         self.canvas.borrow_mut().save_with(|canvas| {
-            canvas.fill_path(&path, &fill_paint);
+            // We preserve the rectangular shape of the image, so there's no need to apply anti-aliasing
+            // at the edges
+            Self::fill_image(
+                canvas,
+                &cached_image,
+                image_size,
+                euclid::Rect::from_size(image_size),
+                Point::default(),
+                image_size,
+                false,
+                false,
+            );
         })
     }
 
@@ -1407,51 +1421,81 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
 
     fn colorize_image(
         &self,
-        original_cache_entry: ItemGraphicsCacheEntry<R>,
+        original_image: ImageTexture<R>,
         colorize_brush: Brush,
         scaling: ImageRendering,
         tiling: (ImageTiling, ImageTiling),
     ) -> ItemGraphicsCacheEntry<R> {
         if colorize_brush.is_transparent() {
-            return original_cache_entry;
+            return ItemGraphicsCacheEntry::Image(original_image);
         };
-        let original_image = original_cache_entry.as_texture();
 
         let image_size = match original_image.size() {
             Some(size) => size,
-            None => return original_cache_entry,
+            None => return ItemGraphicsCacheEntry::Image(original_image),
         };
 
-        let scaling_flags = super::images::base_image_flags(scaling, tiling);
+        // We fill the entire image, there is no need to apply anti-aliasing around the edges
+        let brush_paint = match self
+            .brush_to_paint(colorize_brush, PhysicalSize::from_untyped(image_size.cast()))
+        {
+            Some(paint) => paint.with_anti_alias(false),
+            None => return ItemGraphicsCacheEntry::Image(original_image),
+        };
 
-        let image_id = original_image.id;
+        let colorized_image = match &original_image {
+            ImageTexture::Single(texture) => ImageTexture::Single(self.colorize_texture(
+                texture.id,
+                IntRect::from_size(image_size.cast()),
+                &brush_paint,
+                super::images::base_image_flags(scaling, tiling),
+            )),
+            ImageTexture::Tiled(tiles) => {
+                let flags = super::images::base_image_flags(scaling, Default::default());
+                ImageTexture::Tiled(Rc::new(tiles.map(|tile| {
+                    self.colorize_texture(tile.texture.id, tile.texture_rect, &brush_paint, flags)
+                })))
+            }
+        };
+
+        ItemGraphicsCacheEntry::ColorizedImage { _original_image: original_image, colorized_image }
+    }
+
+    /// Returns a copy of the texture `image_id`, which holds the `texture_rect` of an image,
+    /// painted with `brush_paint` where the image is opaque.
+    /// The brush paint is in the coordinates of the whole image.
+    fn colorize_texture(
+        &self,
+        image_id: femtovg::ImageId,
+        texture_rect: IntRect,
+        brush_paint: &femtovg::Paint,
+        image_flags: femtovg::ImageFlags,
+    ) -> Rc<Texture<R>> {
         let colorized_image = self
             .canvas
             .borrow_mut()
             .create_image_empty(
-                image_size.width as usize,
-                image_size.height as usize,
+                texture_rect.width() as usize,
+                texture_rect.height() as usize,
                 femtovg::PixelFormat::Rgba8,
-                femtovg::ImageFlags::PREMULTIPLIED | scaling_flags,
+                femtovg::ImageFlags::PREMULTIPLIED | image_flags,
             )
             .expect("internal error allocating temporary texture for image colorization");
 
-        let image_size: Size = image_size.cast();
+        let texture_rect: euclid::default::Rect<f32> = texture_rect.cast();
 
         let mut image_rect = femtovg::Path::new();
-        image_rect.rect(0., 0., image_size.width, image_size.height);
-
-        // We fill the entire image, there is no need to apply anti-aliasing around the edges
-        let brush_paint =
-            match self.brush_to_paint(colorize_brush, PhysicalSize::from_untyped(image_size)) {
-                Some(paint) => paint.with_anti_alias(false),
-                None => return original_cache_entry,
-            };
+        image_rect.rect(
+            texture_rect.min_x(),
+            texture_rect.min_y(),
+            texture_rect.width(),
+            texture_rect.height(),
+        );
 
         self.canvas.borrow_mut().save_with(|canvas| {
             canvas.reset();
             canvas.scale(1., -1.); // Image are rendered upside down
-            canvas.translate(0., -image_size.height);
+            canvas.translate(-texture_rect.min_x(), -texture_rect.max_y());
             canvas.set_render_target(femtovg::RenderTarget::Image(colorized_image));
 
             canvas.global_composite_operation(femtovg::CompositeOperation::Copy);
@@ -1459,24 +1503,108 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
                 &image_rect,
                 &femtovg::Paint::image(
                     image_id,
-                    0.,
-                    0.,
-                    image_size.width,
-                    image_size.height,
+                    texture_rect.min_x(),
+                    texture_rect.min_y(),
+                    texture_rect.width(),
+                    texture_rect.height(),
                     0.,
                     1.0,
                 ),
             );
 
             canvas.global_composite_operation(femtovg::CompositeOperation::SourceIn);
-            canvas.fill_path(&image_rect, &brush_paint);
+            canvas.fill_path(&image_rect, brush_paint);
 
             canvas.set_render_target(self.current_render_target());
         });
 
-        ItemGraphicsCacheEntry::ColorizedImage {
-            _original_image: original_image.clone(),
-            colorized_image: Texture::adopt(&self.canvas, colorized_image),
+        Texture::adopt(&self.canvas, colorized_image)
+    }
+
+    /// Fills the rectangle from the origin to `size` with the `region` of `image`, scaled to
+    /// `image_size`, so that the region starts at `region_origin`.
+    /// With `repeat`, copies of the region cover the rectangle.
+    /// A single texture can only draw itself whole and repeats only if its flags say so.
+    fn fill_image(
+        canvas: &mut Canvas<R>,
+        image: &ImageTexture<R>,
+        image_size: Size,
+        region: euclid::default::Rect<f32>,
+        region_origin: Point,
+        size: Size,
+        anti_alias: bool,
+        repeat: bool,
+    ) {
+        let tiles = match image {
+            ImageTexture::Single(texture) => {
+                let mut path = femtovg::Path::new();
+                path.rect(0., 0., size.width, size.height);
+                let paint = femtovg::Paint::image(
+                    texture.id,
+                    region_origin.x - region.min_x(),
+                    region_origin.y - region.min_y(),
+                    image_size.width,
+                    image_size.height,
+                    0.,
+                    1.0,
+                )
+                .with_anti_alias(anti_alias);
+                canvas.fill_path(&path, &paint);
+                return;
+            }
+            ImageTexture::Tiled(tiles) => tiles,
+        };
+
+        let scale: euclid::default::Vector2D<f32> = euclid::vec2(
+            image_size.width / tiles.size.width as f32,
+            image_size.height / tiles.size.height as f32,
+        );
+        let scaled = |rect: IntRect| {
+            let rect = rect.cast::<f32>();
+            euclid::Rect::new(
+                euclid::point2(rect.min_x() * scale.x, rect.min_y() * scale.y),
+                euclid::size2(rect.width() * scale.x, rect.height() * scale.y),
+            )
+        };
+
+        let copy_origins = |origin: f32, region_length: f32, length: f32| {
+            let (first, count) = if repeat {
+                let first = origin - (origin / region_length).ceil() * region_length;
+                (first, ((length - first) / region_length).ceil().max(0.) as usize)
+            } else {
+                (origin, 1)
+            };
+            (0..count).map(move |i| first + i as f32 * region_length)
+        };
+        let fill_rect = euclid::Rect::from_size(size);
+
+        for y in copy_origins(region_origin.y, region.height(), size.height) {
+            for x in copy_origins(region_origin.x, region.width(), size.width) {
+                let offset = euclid::point2(x, y) - region.origin;
+                for tile in &tiles.tiles {
+                    let Some(rect) = scaled(tile.rect)
+                        .intersection(&region)
+                        .and_then(|rect| rect.translate(offset).intersection(&fill_rect))
+                    else {
+                        continue;
+                    };
+                    let texture_rect = scaled(tile.texture_rect).translate(offset);
+                    let mut path = femtovg::Path::new();
+                    path.rect(rect.min_x(), rect.min_y(), rect.width(), rect.height());
+                    // Anti-aliasing would let the background show through at the seams.
+                    let paint = femtovg::Paint::image(
+                        tile.texture.id,
+                        texture_rect.min_x(),
+                        texture_rect.min_y(),
+                        texture_rect.width(),
+                        texture_rect.height(),
+                        0.,
+                        1.0,
+                    )
+                    .with_anti_alias(false);
+                    canvas.fill_path(&path, &paint);
+                }
+            }
         }
     }
 
@@ -1551,16 +1679,15 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
                         tiling,
                     )
                 })
-                .map(ItemGraphicsCacheEntry::Texture)
-                .map(|cache_entry| {
-                    self.colorize_image(cache_entry, item.colorize(), image_rendering, tiling)
-                })
+                .map(|image| self.colorize_image(image, item.colorize(), image_rendering, tiling))
             });
 
             // Check if the image in the cache is loaded. If not, don't draw any image and we'll return
             // later when the callback from load_html_image has issued a repaint
             let Some(cached_image) = image_cache_entry else { return };
-            let Some(texture_size) = cached_image.as_texture().size() else { return };
+            let Some(texture_size) = cached_image.as_image().and_then(|image| image.size()) else {
+                return;
+            };
 
             // It's possible that our item cache contains an image but it's not colorized yet because it was only
             // placed there via the `image_size` function (which doesn't colorize). So we may have to invalidate our
@@ -1584,10 +1711,9 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
                 continue;
             }
 
-            break cached_image.as_texture().clone();
+            break cached_image.as_image().unwrap().clone();
         };
 
-        let image_id = cached_image.id;
         let orig_size = image.size().cast::<f32>();
         let buf_size = cached_image.size().unwrap_or_default().cast::<f32>();
         let source_clip_rect = item.source_clip().unwrap_or(IntRect::from_size(orig_size.cast()));
@@ -1627,16 +1753,25 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
         });
 
         for fit in fits {
-            let (image_id, origin, texture_size) =
-                if fit.tiled.is_some() && fit.clip_rect.size.cast() != orig_size {
+            let tiled = fit.tiled.unwrap_or_default();
+            let tiled_origin = euclid::point2(-(tiled.x as f32), -(tiled.y as f32));
+            let repeats_clip = fit.tiled.is_some() && fit.clip_rect.size.cast() != orig_size;
+            let scaled_clip_rect = euclid::rect(
+                scale_w * fit.clip_rect.origin.x as f32,
+                scale_h * fit.clip_rect.origin.y as f32,
+                scale_w * fit.clip_rect.width() as f32,
+                scale_h * fit.clip_rect.height() as f32,
+            );
+            let max_texture_size = super::images::max_texture_size(&self.canvas) as f32;
+            let clip_fits_texture = scaled_clip_rect.width() <= max_texture_size
+                && scaled_clip_rect.height() <= max_texture_size;
+            let (image, image_size, region, region_origin) = match &cached_image {
+                _ if repeats_clip && clip_fits_texture => {
                     let scaling_flags = match item.rendering() {
                         ImageRendering::Pixelated => femtovg::ImageFlags::NEAREST,
                         ImageRendering::Smooth | _ => femtovg::ImageFlags::empty(),
                     };
-                    let texture_size = euclid::size2(
-                        scale_w * fit.clip_rect.width() as f32,
-                        scale_h * fit.clip_rect.height() as f32,
-                    );
+                    let texture_size = scaled_clip_rect.size;
 
                     let clipped_image = self
                         .canvas
@@ -1652,55 +1787,45 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
                         )
                         .expect("internal error allocating temporary texture for image tiling");
 
-                    let mut image_rect = femtovg::Path::new();
-                    image_rect.rect(0., 0., texture_size.width, texture_size.height);
                     self.canvas.borrow_mut().save_with(|canvas| {
                         canvas.reset();
                         canvas.scale(1., -1.); // Image are rendered upside down
-                        canvas.translate(0., -scale_h * (fit.clip_rect.height() as f32));
+                        canvas.translate(0., -texture_size.height);
                         canvas.set_render_target(femtovg::RenderTarget::Image(clipped_image));
                         canvas.global_composite_operation(femtovg::CompositeOperation::Copy);
-                        canvas.fill_path(
-                            &image_rect,
-                            &femtovg::Paint::image(
-                                image_id,
-                                -scale_w * fit.clip_rect.origin.x as f32,
-                                -scale_h * fit.clip_rect.origin.y as f32,
-                                buf_size.cast().width,
-                                buf_size.cast().height,
-                                0.,
-                                1.0,
-                            ),
+                        Self::fill_image(
+                            canvas,
+                            &cached_image,
+                            buf_size,
+                            euclid::Rect::from_size(buf_size),
+                            -scaled_clip_rect.origin,
+                            texture_size,
+                            true,
+                            false,
                         );
                         canvas.set_render_target(self.current_render_target());
                     });
-                    self.textures_to_delete_after_flush
-                        .borrow_mut()
-                        .push(Texture::adopt(&self.canvas, clipped_image));
-                    (clipped_image, Default::default(), texture_size)
-                } else {
-                    let origin = euclid::default::Point2D::new(
-                        scale_w * fit.clip_rect.origin.x as f32,
-                        scale_h * fit.clip_rect.origin.y as f32,
-                    );
-                    (image_id, origin, buf_size)
-                };
-            let tiled = fit.tiled.unwrap_or_default();
-            let fill_paint = femtovg::Paint::image(
-                image_id,
-                -origin.x - tiled.x as f32,
-                -origin.y - tiled.y as f32,
-                texture_size.width,
-                texture_size.height,
-                0.0,
-                1.0,
-            )
-            .with_anti_alias(fit.source_to_target_x != 1. || fit.source_to_target_y != 0.);
-
-            let mut path = femtovg::Path::new();
-            path.rect(
-                0.,
-                0.,
+                    let clipped_image = Texture::adopt(&self.canvas, clipped_image);
+                    self.textures_to_delete_after_flush.borrow_mut().push(clipped_image.clone());
+                    (
+                        ImageTexture::Single(clipped_image),
+                        texture_size,
+                        euclid::Rect::from_size(texture_size),
+                        tiled_origin,
+                    )
+                }
+                // A clipped region too big for one texture is repeated tile by tile.
+                ImageTexture::Tiled(..) if repeats_clip => {
+                    (cached_image.clone(), buf_size, scaled_clip_rect, tiled_origin)
+                }
+                _ => (
+                    cached_image.clone(),
+                    buf_size,
+                    euclid::Rect::from_size(buf_size),
+                    tiled_origin - scaled_clip_rect.origin.to_vector(),
+                ),
+            };
+            let path_size = euclid::size2(
                 scale_w * fit.size.width / fit.source_to_target_x,
                 scale_h * fit.size.height / fit.source_to_target_y,
             );
@@ -1708,7 +1833,16 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
             self.canvas.borrow_mut().save_with(|canvas| {
                 canvas.translate(fit.offset.x, fit.offset.y);
                 canvas.scale(fit.source_to_target_x / scale_w, fit.source_to_target_y / scale_h);
-                canvas.fill_path(&path, &fill_paint);
+                Self::fill_image(
+                    canvas,
+                    &image,
+                    image_size,
+                    region,
+                    region_origin,
+                    path_size,
+                    fit.source_to_target_x != 1. || fit.source_to_target_y != 0.,
+                    fit.tiled.is_some(),
+                );
             })
         }
 
