@@ -4081,6 +4081,7 @@ fn build(l: &mut Loader) {
     item! { NativeSlider {
         in property <bool> enabled: true;
         out property <bool> has-focus;
+        @shadowable out property <bool> pressed;
         in-out property <float> value;
         in property <float> minimum;
         in property <float> maximum: 100;

@@ -4,7 +4,7 @@
 // Widget members added after 1.18 are `@shadowable`, so components that declared a member
 // with the same name keep compiling, with a warning.
 
-import { ListView, StandardTableView, TextEdit } from "std-widgets.slint";
+import { ListView, Slider, StandardTableView, TextEdit } from "std-widgets.slint";
 
 export component MyTextEdit inherits TextEdit {
     public function undo() -> string { "shadowed" }
@@ -24,4 +24,9 @@ export component MyListView inherits ListView {
     callback ensure-row-visible(int);
 //           >                <warning{'ensure-row-visible' shadows the inherited function of the same name}
     for i in 10: Rectangle { height: 10px; }
+}
+
+export component MySlider inherits Slider {
+    in property <int> pressed;
+//                    >     <warning{'pressed' shadows the inherited property of the same name}
 }
