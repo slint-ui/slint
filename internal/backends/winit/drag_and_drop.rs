@@ -95,16 +95,12 @@ pub(crate) fn dropped_file_paths(_uris: &[String]) -> Option<Vec<std::path::Path
     None
 }
 
-/// Decode the encoded image bytes of an incoming drag, without going through the
-/// image cache.
+/// Returns the image of an incoming drag, from its encoded `bytes`.
 pub(crate) fn decode_dropped_image(
     bytes: &[u8],
     extension_hint: Option<&str>,
 ) -> Option<corelib::graphics::Image> {
-    corelib::graphics::load_image_from_dynamic_data(
-        bytes.into(),
-        extension_hint.unwrap_or_default().as_bytes().into(),
-    )
+    corelib::graphics::Image::load_from_data(bytes, extension_hint).ok()
 }
 
 /// Map a winit drag action to Slint's `DragAction`. A `None` (e.g. unknown) action becomes
