@@ -1085,7 +1085,11 @@ impl PreEditSelection {
 #[derive(Clone)]
 enum UndoItemKind {
     TextInsert,
-    TextRemove,
+    /// The cursor and anchor are those from before the removal
+    TextRemove {
+        cursor: usize,
+        anchor: usize,
+    },
 }
 
 #[repr(C)]
@@ -1093,8 +1097,6 @@ enum UndoItemKind {
 struct UndoItem {
     pos: usize,
     text: SharedString,
-    cursor: usize,
-    anchor: usize,
     kind: UndoItemKind,
 }
 
@@ -1480,53 +1482,14 @@ impl Item for TextInput {
                     return KeyEventResult::EventIgnored;
                 }
 
-                // save real anchor/cursor for undo/redo
-                let (real_cursor, real_anchor) = {
-                    let text = self.text();
-                    (self.cursor_position(&text), self.anchor_position(&text))
-                };
-
                 if !self.accept_text_input(event.key_event.text.as_str(), window_adapter) {
                     return KeyEventResult::EventIgnored;
                 }
 
-                self.delete_selection(
-                    access,
-                    window_adapter,
-                    self_rc,
-                    TextChangeNotify::SkipCallbacks,
-                );
-
-                let mut text: String = self.text().into();
-
-                // FIXME: respect grapheme boundaries
-                let insert_pos = self.selection_anchor_and_cursor().1;
-                text.insert_str(insert_pos, &event.key_event.text);
-
-                self.add_undo_item(UndoItem {
-                    pos: insert_pos,
-                    text: event.key_event.text.clone(),
-                    cursor: real_cursor,
-                    anchor: real_anchor,
-                    kind: UndoItemKind::TextInsert,
-                });
-
-                self.as_ref().set_text_internal(access, text.into());
-                let new_cursor_pos = (insert_pos + event.key_event.text.len()) as i32;
-                self.as_ref().anchor_position_byte_offset.set(new_cursor_pos);
-                self.set_cursor_position(
-                    new_cursor_pos,
-                    true,
-                    TextChangeNotify::TriggerCallbacks,
-                    window_adapter,
-                    self_rc,
-                );
-
                 // Keep the cursor visible when inserting text. Blinking should only occur when
                 // nothing is entered or the cursor isn't moved.
-                self.as_ref().show_cursor(window_adapter);
-
-                Self::FIELD_OFFSETS.edited().apply_pin(self).call(&());
+                self.show_cursor(window_adapter);
+                self.insert(access, &event.key_event.text, window_adapter, self_rc);
 
                 KeyEventResult::EventAccepted
             }
@@ -2256,9 +2219,7 @@ impl TextInput {
         self.add_undo_item(UndoItem {
             pos: anchor,
             text: removed_text,
-            cursor: real_cursor,
-            anchor: real_anchor,
-            kind: UndoItemKind::TextRemove,
+            kind: UndoItemKind::TextRemove { cursor: real_cursor, anchor: real_anchor },
         });
 
         if trigger_callbacks == TextChangeNotify::TriggerCallbacks {
@@ -2371,11 +2332,6 @@ impl TextInput {
             return;
         }
 
-        let (real_cursor, real_anchor) = {
-            let text = self.text();
-            (self.cursor_position(&text), self.anchor_position(&text))
-        };
-
         self.delete_selection(access, window_adapter, self_rc, TextChangeNotify::SkipCallbacks);
         let mut text: String = self.text().into();
         let cursor_pos = self.selection_anchor_and_cursor().1;
@@ -2390,8 +2346,6 @@ impl TextInput {
         self.add_undo_item(UndoItem {
             pos: cursor_pos,
             text: inserted_text,
-            cursor: real_cursor,
-            anchor: real_anchor,
             kind: UndoItemKind::TextInsert,
         });
 
@@ -2778,7 +2732,7 @@ impl TextInput {
                         items.push(item);
                     }
                 }
-                (UndoItemKind::TextRemove, UndoItemKind::TextRemove)
+                (UndoItemKind::TextRemove { .. }, UndoItemKind::TextRemove { .. })
                     if item.pos + item.text.len() == last.pos =>
                 {
                     last.pos = item.pos;
@@ -2811,37 +2765,26 @@ impl TextInput {
             return;
         };
 
-        match last.kind {
+        let mut text: String = self.text().into();
+        let (cursor, anchor) = match last.kind {
             UndoItemKind::TextInsert => {
-                let text: String = self.text().into();
-                let text = [text.split_at(last.pos).0, text.split_at(last.pos + last.text.len()).1]
-                    .concat();
-                self.set_text_internal(access, text.into());
-
-                self.anchor_position_byte_offset.set(last.anchor as i32);
-                self.set_cursor_position(
-                    last.cursor as i32,
-                    true,
-                    TextChangeNotify::TriggerCallbacks,
-                    window_adapter,
-                    self_rc,
-                );
+                text.replace_range(last.pos..last.pos + last.text.len(), "");
+                (last.pos, last.pos)
             }
-            UndoItemKind::TextRemove => {
-                let mut text: String = self.text().into();
+            UndoItemKind::TextRemove { cursor, anchor } => {
                 text.insert_str(last.pos, &last.text);
-                self.set_text_internal(access, text.into());
-
-                self.anchor_position_byte_offset.set(last.anchor as i32);
-                self.set_cursor_position(
-                    last.cursor as i32,
-                    true,
-                    TextChangeNotify::TriggerCallbacks,
-                    window_adapter,
-                    self_rc,
-                );
+                (cursor, anchor)
             }
-        }
+        };
+        self.set_text_internal(access, text.into());
+        self.anchor_position_byte_offset.set(anchor as i32);
+        self.set_cursor_position(
+            cursor as i32,
+            true,
+            TextChangeNotify::TriggerCallbacks,
+            window_adapter,
+            self_rc,
+        );
         self.undo_items.set(items);
 
         let mut redo = self.redo_items.take();
@@ -2870,7 +2813,7 @@ impl TextInput {
                 text.insert_str(last.pos, &last.text);
                 end
             }
-            UndoItemKind::TextRemove => {
+            UndoItemKind::TextRemove { .. } => {
                 text.replace_range(last.pos..end, "");
                 last.pos
             }

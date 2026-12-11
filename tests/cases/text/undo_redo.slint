@@ -119,6 +119,18 @@ instance.invoke_do_redo();
 assert_eq!(instance.get_test_text(), "Hello\nWord");
 assert_eq!(instance.get_test_cursor_pos(), 9);
 assert!(!instance.get_has_selection());
+
+// Undoing a replaced selection first removes the new text, then brings the old one back selected
+instance.invoke_do_select_all();
+slint_testing::send_keyboard_string_sequence(&instance, "x");
+assert_eq!(instance.get_test_text(), "x");
+instance.invoke_do_undo();
+assert_eq!(instance.get_test_text(), "");
+assert_eq!(instance.get_test_cursor_pos(), 0);
+assert!(!instance.get_has_selection());
+instance.invoke_do_undo();
+assert_eq!(instance.get_test_text(), "Hello\nWord");
+assert!(instance.get_has_selection());
 ```
 */
 
