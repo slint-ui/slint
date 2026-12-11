@@ -38,6 +38,8 @@ mod images;
 mod itemrenderer;
 #[cfg(feature = "opengl")]
 pub mod opengl;
+#[cfg(test)]
+mod tests;
 #[cfg(feature = "wgpu-31")]
 pub mod wgpu;
 #[cfg(feature = "wgpu-31")]
@@ -380,12 +382,8 @@ impl<B: GraphicsBackend> RendererSealed for FemtoVGRenderer<B> {
         _items: &mut dyn Iterator<Item = Pin<i_slint_core::items::ItemRef<'_>>>,
     ) -> Result<(), i_slint_core::platform::PlatformError> {
         self.text_layout_cache.component_destroyed(component);
-        if !self.graphics_cache.is_empty() || !self.layer_cache.is_empty() {
-            self.graphics_backend.with_graphics_api(|_| {
-                self.graphics_cache.component_destroyed(component);
-                self.layer_cache.component_destroyed(component);
-            })?;
-        }
+        self.graphics_cache.component_destroyed(component);
+        self.layer_cache.component_destroyed(component);
         Ok(())
     }
 
