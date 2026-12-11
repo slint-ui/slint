@@ -403,6 +403,9 @@ pub async fn run_passes(
             &mut diag.all_loaded_files,
         ) {
             Ok(builder) => {
+                if type_loader.compiler_config.missing_translations_are_errors {
+                    builder.report_missing_translations(doc, diag);
+                }
                 doc.translation_builder = Some(builder);
             }
             Err(err) => {
