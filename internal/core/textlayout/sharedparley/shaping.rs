@@ -91,30 +91,7 @@ impl ParagraphShaper {
         }
 
         if let Some(ref font_request) = self.font_request {
-            let mut fallback_family_iter = sharedfontique::FALLBACK_FAMILIES
-                .into_iter()
-                .map(parley::style::FontFamilyName::Generic);
-
-            let font_families: &[parley::style::FontFamilyName] = if let Some(family) =
-                &font_request.family
-            {
-                let mut iter =
-                    core::iter::once(parley::style::FontFamilyName::named(family.as_str()))
-                        .chain(fallback_family_iter);
-                &core::array::from_fn::<
-                    _,
-                    { sharedfontique::FALLBACK_FAMILIES.as_slice().len() + 1 },
-                    _,
-                >(|_| iter.next().unwrap())
-            } else {
-                &core::array::from_fn::<_, { sharedfontique::FALLBACK_FAMILIES.as_slice().len() }, _>(
-                    |_| fallback_family_iter.next().unwrap(),
-                )
-            };
-
-            builder.push_default(parley::style::FontFamily::List(std::borrow::Cow::Borrowed(
-                font_families,
-            )));
+            push_font_families(&mut builder, font_request.family.as_deref());
 
             if let Some(weight) = font_request.weight {
                 builder.push_default(parley::StyleProperty::FontWeight(
@@ -246,6 +223,23 @@ impl ParagraphShaper {
             builder.build(text)
         })
     }
+}
+
+/// Sets the default font family list on `builder`, prepending `family` to the fallback list.
+fn push_font_families(builder: &mut parley::RangedBuilder<'_, Brush>, family: Option<&str>) {
+    const FALLBACK_COUNT: usize = sharedfontique::FALLBACK_FAMILIES.len();
+    let mut fallbacks =
+        sharedfontique::FALLBACK_FAMILIES.into_iter().map(parley::style::FontFamilyName::Generic);
+
+    let families: &[parley::style::FontFamilyName] = match family {
+        Some(name) => {
+            let mut iter =
+                core::iter::once(parley::style::FontFamilyName::named(name)).chain(fallbacks);
+            &core::array::from_fn::<_, { FALLBACK_COUNT + 1 }, _>(|_| iter.next().unwrap())
+        }
+        None => &core::array::from_fn::<_, FALLBACK_COUNT, _>(|_| fallbacks.next().unwrap()),
+    };
+    builder.push_default(parley::style::FontFamily::List(std::borrow::Cow::Borrowed(families)));
 }
 
 /// The line-height ratio, relative to the font size, that every shaped line gets.
