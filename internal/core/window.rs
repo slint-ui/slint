@@ -884,6 +884,7 @@ impl WindowInner {
             .map(|internal| internal.safe_area_inset())
             .unwrap_or_default();
         self.set_window_item_safe_area(inset.to_logical(scale_factor));
+        self.set_window_item_active(self.active());
         window_adapter.request_redraw();
         let weak = Rc::downgrade(&window_adapter);
         self.context().single_shot(Default::default(), move || {
@@ -1968,6 +1969,7 @@ impl WindowInner {
     /// This results in WindowFocusReceived and WindowFocusLost events.
     pub fn set_active(&self, have_focus: bool) {
         self.pinned_fields.as_ref().project_ref().active.set(have_focus);
+        self.set_window_item_active(have_focus);
 
         let event = if have_focus {
             FocusEvent::FocusIn(FocusReason::WindowActivation)
@@ -2899,6 +2901,12 @@ impl WindowInner {
             {
                 window_item.safe_area_insets.set(inset.into());
             }
+        }
+    }
+
+    fn set_window_item_active(&self, active: bool) {
+        if let Some(window_item) = self.window_item() {
+            window_item.as_pin_ref().active.set(active);
         }
     }
 

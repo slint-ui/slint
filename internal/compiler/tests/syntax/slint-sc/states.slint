@@ -5,7 +5,7 @@
 // only properties that are in the subset, and carries no transition.
 
 export component Test inherits Window {
-    in-out property <bool> active;
+    in-out property <bool> highlighted;
     r := Rectangle { ta := TouchArea { } }
 
     states [
@@ -13,7 +13,7 @@ export component Test inherits Window {
         always: { r.background: #0f0; }
 //      >    <error{A state without a 'when' condition is not supported in Slint SC}
 
-        on when active: {
+        on when highlighted: {
             //#sls.state.change.subset
             r.border-width: 2px;
 //          >            <error{The property 'r.border-width' is not supported in Slint SC}
