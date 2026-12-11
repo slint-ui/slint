@@ -86,7 +86,8 @@ struct State {
 pub struct GLItemRenderer<'a, R: femtovg::Renderer + TextureImporter> {
     graphics_cache: &'a ItemGraphicsCache<R>,
     layer_cache: &'a LayerCache<R>,
-    texture_cache: &'a RefCell<super::images::TextureCache<R>>,
+    texture_cache: &'a super::images::TextureCache<R>,
+    svg_cache: &'a i_slint_core::graphics::cache::SvgCache,
     box_shadow_cache: &'a FemtovgBoxShadowCache<R>,
     canvas: CanvasRc<R>,
     // Textures from layering or tiling that were scheduled for rendering where we can't delete the femtovg::ImageId yet
@@ -893,32 +894,25 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
 
         let target_size_for_scalable_source = image_inner.is_svg().then(|| target_size.cast());
 
-        let Some(cached_image) = TextureCacheKey::new(
-            image_inner,
-            target_size_for_scalable_source,
-            Default::default(),
-            Default::default(),
-        )
-        .and_then(|cache_key| {
-            self.texture_cache.borrow_mut().lookup_image_in_cache_or_create(cache_key, || {
+        let Some(cached_image) = super::images::cached_texture(
+            self.texture_cache,
+            TextureCacheKey::new(
+                image_inner,
+                target_size_for_scalable_source,
+                Default::default(),
+                Default::default(),
+            ),
+            || {
                 Texture::new_from_image(
                     image_inner,
                     &self.canvas,
                     target_size_for_scalable_source,
                     Default::default(),
                     Default::default(),
+                    self.svg_cache,
                 )
-            })
-        })
-        .or_else(|| {
-            Texture::new_from_image(
-                image_inner,
-                &self.canvas,
-                target_size_for_scalable_source,
-                Default::default(),
-                Default::default(),
-            )
-        }) else {
+            },
+        ) else {
             return;
         };
 
@@ -1246,12 +1240,12 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
         canvas: &CanvasRc<R>,
         graphics_cache: &'a ItemGraphicsCache<R>,
         layer_cache: &'a LayerCache<R>,
-        texture_cache: &'a RefCell<super::images::TextureCache<R>>,
+        texture_cache: &'a super::images::TextureCache<R>,
+        svg_cache: &'a i_slint_core::graphics::cache::SvgCache,
         box_shadow_cache: &'a FemtovgBoxShadowCache<R>,
         text_layout_cache: &'a sharedparley::TextLayoutCache,
         window: &'a i_slint_core::api::Window,
-        width: u32,
-        height: u32,
+        window_size: i_slint_core::api::PhysicalSize,
         render_target: femtovg::RenderTarget,
     ) -> Self {
         let scale_factor = ScaleFactor::new(window.scale_factor());
@@ -1259,6 +1253,7 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
             graphics_cache,
             layer_cache,
             texture_cache,
+            svg_cache,
             box_shadow_cache,
             canvas: canvas.clone(),
             textures_to_delete_after_flush: Default::default(),
@@ -1268,7 +1263,8 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
             state: vec![State {
                 scissor: LogicalRect::new(
                     LogicalPoint::default(),
-                    PhysicalSize::new(width as f32, height as f32) / scale_factor,
+                    PhysicalSize::new(window_size.width as f32, window_size.height as f32)
+                        / scale_factor,
                 ),
                 global_alpha: 1.,
                 current_render_target: render_target,
@@ -1522,35 +1518,25 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
 
                 let image_rendering = item.rendering();
 
-                TextureCacheKey::new(
-                    image_inner,
-                    target_size_for_scalable_source,
-                    image_rendering,
-                    tiling,
-                )
-                .and_then(|cache_key| {
-                    self.texture_cache.borrow_mut().lookup_image_in_cache_or_create(
-                        cache_key,
-                        || {
-                            Texture::new_from_image(
-                                image_inner,
-                                &self.canvas,
-                                target_size_for_scalable_source,
-                                image_rendering,
-                                tiling,
-                            )
-                        },
-                    )
-                })
-                .or_else(|| {
-                    Texture::new_from_image(
+                super::images::cached_texture(
+                    self.texture_cache,
+                    TextureCacheKey::new(
                         image_inner,
-                        &self.canvas,
                         target_size_for_scalable_source,
                         image_rendering,
                         tiling,
-                    )
-                })
+                    ),
+                    || {
+                        Texture::new_from_image(
+                            image_inner,
+                            &self.canvas,
+                            target_size_for_scalable_source,
+                            image_rendering,
+                            tiling,
+                            self.svg_cache,
+                        )
+                    },
+                )
                 .map(ItemGraphicsCacheEntry::Texture)
                 .map(|cache_entry| {
                     self.colorize_image(cache_entry, item.colorize(), image_rendering, tiling)
