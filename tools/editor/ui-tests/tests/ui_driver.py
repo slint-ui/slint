@@ -6,6 +6,7 @@
 import contextlib
 import json
 import sys
+import time
 from collections.abc import Iterator
 from io import BytesIO
 from pathlib import Path
@@ -336,17 +337,21 @@ def file_row(window: slint_testing.Window, path: Path) -> slint_testing.Element:
     top = rect.y
     bottom = top + rect.height
     scroll_step = max(1, min(250, tree.size.height / 2))
-    for delta in [0, 10000] + [-scroll_step] * 32:
-        if delta:
-            window.dispatch_event(
-                slint_testing.PointerScrolledEvent(
-                    center(tree), delta_x=0, delta_y=delta
+    deadline = time.monotonic() + 5
+    while True:
+        for delta in [0, 10000] + [-scroll_step] * 32:
+            if delta:
+                window.dispatch_event(
+                    slint_testing.PointerScrolledEvent(
+                        center(tree), delta_x=0, delta_y=delta
+                    )
                 )
-            )
-        rows = elements(tree, str(path), role=role)
-        if len(rows) == 1 and top < center(rows[0]).y < bottom:
-            return element(tree, str(path), role=role)
-    raise AssertionError(f"No visible file row for {path!s}")
+            rows = elements(tree, str(path), role=role)
+            if len(rows) == 1 and top < center(rows[0]).y < bottom:
+                return element(tree, str(path), role=role)
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"No visible file row for {path!s}")
+        time.sleep(0.05)
 
 
 def palette_row(window: slint_testing.Window, kind: str) -> slint_testing.Element:

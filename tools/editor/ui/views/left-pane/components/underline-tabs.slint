@@ -6,9 +6,13 @@ import { Colors, Metrics, Typography } from "../../../style.slint";
 export component UnderlineTabs inherits FocusScope {
     in property <[string]> labels;
     in-out property <int> selected;
+    private property <bool> focus-visible;
     height: 32px;
     accessible-role: tab-list;
 
+    focus-changed-event(reason) => {
+        root.focus-visible = self.has-focus && reason == FocusReason.tab-navigation;
+    }
     key-pressed(event) => {
         if event.modifiers.control || event.modifiers.alt || event.modifiers.meta { return reject; }
         if event.text == Key.LeftArrow { root.selected = mod(root.selected + root.labels.length - 1, root.labels.length); return accept; }
@@ -32,10 +36,14 @@ export component UnderlineTabs inherits FocusScope {
 
             touch := TouchArea {
                 mouse-cursor: pointer;
-                clicked => { root.selected = index; }
+                clicked => {
+                    root.selected = index;
+                    root.focus();
+                    root.focus-visible = false;
+                }
             }
 
-            if root.has-focus && tab-item.checked: Rectangle {
+            if root.focus-visible && tab-item.checked: Rectangle {
                 x: -Metrics.space-tight;
                 y: Metrics.space-tight;
                 width: parent.width + 2 * Metrics.space-tight;
