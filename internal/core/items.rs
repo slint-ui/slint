@@ -2276,14 +2276,14 @@ impl TooltipArea {
         if !self.has_hover() {
             return;
         }
-        self.show.call(&());
+        crate::properties::evaluate_no_tracking(|| self.show.call(&()));
         self.popup_visible.set(true);
     }
 
     fn hide_now(self: Pin<&Self>, window: &WindowInner) {
         self.timer.stop();
         if self.popup_visible.replace(false) {
-            self.hide.call(&());
+            crate::properties::evaluate_no_tracking(|| self.hide.call(&()));
             window.tooltip_hidden_at.set(Some(crate::animations::Instant::now(window.context())));
         }
     }
