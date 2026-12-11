@@ -1,11 +1,9 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-//! `Window::show_with_options`: the parent link, the fallback for a backend without parent windows,
+//! `Window::show_with_options` beyond `tests/cases/elements/window_actions.slint`:
 //! that Escape in the window leaves the parent's popups alone,
-//! that a window that is already up can't be given a parent afterwards,
-//! that a parent that no longer exists is ignored,
-//! and that a backend gets the options also without a parent.
+//! and how a backend with parent windows gets the options.
 
 use i_slint_core::window::{WindowAdapter, WindowAdapterInternal, WindowInner};
 use slint::PhysicalSize;
@@ -20,10 +18,6 @@ slint::slint! {
     export component MainWindow inherits Window {
         width: 100px;
         height: 100px;
-        out property <int> clicks;
-        TouchArea {
-            clicked => { clicks += 1; }
-        }
         popup := PopupWindow {
             width: 20px;
             height: 20px;
@@ -39,38 +33,6 @@ fn has_parent(window: &slint::Window, parent: &slint::Window) -> bool {
     WindowInner::from_pub(window).parent_window_adapter().is_some_and(|p| Rc::ptr_eq(&p, &parent))
 }
 
-fn click(window: &slint::Window) {
-    let position = slint::LogicalPosition::new(50., 50.);
-    let button = slint::platform::PointerEventButton::Left;
-    window.dispatch_event(WindowEvent::PointerPressed { position, button });
-    window.dispatch_event(WindowEvent::PointerReleased { position, button });
-}
-
-#[test]
-fn a_window_shown_with_a_parent_does_not_block_it() {
-    i_slint_backend_testing::init_no_event_loop();
-
-    let main = MainWindow::new().unwrap();
-    main.show().unwrap();
-    let other = MainWindow::new().unwrap();
-    other.window().show_with_options(WindowOptions::default().with_parent(main.window())).unwrap();
-    assert!(other.window().is_visible());
-    assert!(has_parent(other.window(), main.window()));
-    assert!(matches!(
-        other.window().show_with_options(WindowOptions::default().with_parent(main.window())),
-        Err(PlatformError::Unsupported)
-    ));
-    assert!(other.window().show_with_options(WindowOptions::default()).is_ok());
-    assert!(has_parent(other.window(), main.window()));
-
-    click(main.window());
-    assert_eq!(main.get_clicks(), 1);
-
-    main.hide().unwrap();
-    assert!(!other.window().is_visible(), "hiding the parent hides the window");
-    assert!(WindowInner::from_pub(other.window()).parent_window_adapter().is_none());
-}
-
 #[test]
 fn escape_in_the_window_keeps_the_parents_popup_open() {
     i_slint_backend_testing::init_no_event_loop();
@@ -84,37 +46,6 @@ fn escape_in_the_window_keeps_the_parents_popup_open() {
     let text = slint::platform::Key::Escape.into();
     other.window().dispatch_event(WindowEvent::KeyPressed { text });
     assert_eq!(WindowInner::from_pub(main.window()).active_popups().len(), 1);
-}
-
-#[test]
-fn a_window_shown_again_without_a_parent_has_none() {
-    i_slint_backend_testing::init_no_event_loop();
-
-    let main = MainWindow::new().unwrap();
-    main.show().unwrap();
-    let other = MainWindow::new().unwrap();
-    other.window().show_with_options(WindowOptions::default().with_parent(main.window())).unwrap();
-    other.hide().unwrap();
-    assert!(main.window().is_visible(), "hiding the window keeps its parent shown");
-
-    other.show().unwrap();
-    assert!(WindowInner::from_pub(other.window()).parent_window_adapter().is_none());
-    main.hide().unwrap();
-    assert!(other.window().is_visible(), "the window is no longer a child of the main window");
-}
-
-#[test]
-fn a_parent_that_no_longer_exists_is_ignored() {
-    i_slint_backend_testing::init_no_event_loop();
-
-    let main = MainWindow::new().unwrap();
-    let options = WindowOptions::default().with_parent(main.window());
-    drop(main);
-
-    let other = MainWindow::new().unwrap();
-    other.window().show_with_options(options).unwrap();
-    assert!(other.window().is_visible());
-    assert!(WindowInner::from_pub(other.window()).parent_window_adapter().is_none());
 }
 
 /// A backend with parent windows: `show_with_options` shows the window instead of `set_visible`.
