@@ -155,7 +155,7 @@ component SelectionFrame {
             }
 
             key-pressed(event) => {
-                if event.text == Key.Delete {
+                if event.text == Key.Delete || event.text == Key.Backspace {
                     Api.selected-element-delete();
                     return accept;
                 }
