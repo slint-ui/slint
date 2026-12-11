@@ -8,6 +8,7 @@ import { Api } from "../../api.slint";
 import { Style, Metrics, Typography, Colors } from "../../style.slint";
 import { FloatingSurface } from "../floating-surface.slint";
 import { EditorInput } from "../editor-input.slint";
+import { EditorTooltip } from "../editor-tooltip.slint";
 import { InspectorExpressionField } from "expression-field.slint";
 import { InspectorIconButton } from "icon-button.slint";
 
@@ -126,10 +127,11 @@ export component InspectorStringField inherits Rectangle {
             accessible-checkable: true;
             focus-on-click: false;
             clicked => { root.toggle-translatable(); }
-            Tooltip {
+            EditorTooltip {
+                hovered: parent.hovered;
                 text: root.source-value.is-translatable
-                    ? @markdown("\{@tr("Stop translating with '@tr()'")}")
-                    : @markdown("\{@tr("Translate with '@tr()'")}");
+                    ? @tr("Stop translating with '@tr()'")
+                    : @tr("Translate with '@tr()'");
             }
         }
 
@@ -143,7 +145,7 @@ export component InspectorStringField inherits Rectangle {
                 expanded.show();
                 root.preview-value(root.draft);
             }
-            Tooltip { text: @markdown("\{@tr("Expand text editor")}"); }
+            EditorTooltip { hovered: parent.hovered; text: @tr("Expand text editor"); }
         }
     }
 
