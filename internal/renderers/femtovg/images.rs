@@ -223,7 +223,8 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
                     .unwrap()
             }
             _ => {
-                let buffer = image.render_to_buffer(target_size_for_scalable_source)?;
+                let buffer =
+                    image.render_to_premultiplied_buffer(target_size_for_scalable_source)?;
                 // femtovg has no 16-bit texture format; expand to RGB8 for the upload.
                 #[cfg(feature = "image-pixel-format-rgb565")]
                 let buffer = if let SharedImageBuffer::RGB565(b) = &buffer {

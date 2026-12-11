@@ -646,6 +646,23 @@ impl ImageInner {
         }
     }
 
+    /// Like [`Self::render_to_buffer`], but a still image is decoded into premultiplied RGBA
+    /// pixels, which renderers can wrap without a copy.
+    pub fn render_to_premultiplied_buffer(
+        &self,
+        target_size_for_scalable_source: Option<euclid::Size2D<u32, PhysicalPx>>,
+    ) -> Option<SharedImageBuffer> {
+        match self {
+            #[cfg(feature = "image-decoders")]
+            ImageInner::Encoded(encoded)
+                if matches!(encoded.kind(), EncodedImageKind::Raster(_)) =>
+            {
+                encoded.decode_rgba_premultiplied().map(SharedImageBuffer::RGBA8Premultiplied)
+            }
+            _ => self.render_to_buffer(target_size_for_scalable_source),
+        }
+    }
+
     /// Returns true if the image is an SVG (either backed by resvg or HTML image wrapper).
     pub fn is_svg(&self) -> bool {
         match self {

@@ -1901,7 +1901,7 @@ pub(crate) fn image_to_pixmap(
     image: &ImageInner,
     source_size: Option<euclid::Size2D<u32, PhysicalPx>>,
 ) -> Option<qttypes::QPixmap> {
-    shared_image_buffer_to_pixmap(&image.render_to_buffer(source_size)?)
+    shared_image_buffer_to_pixmap(&image.render_to_premultiplied_buffer(source_size)?)
 }
 
 /// Converts a Qt image to a Slint `SharedPixelBuffer<Rgba8Pixel>`, repacking each
