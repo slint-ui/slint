@@ -2453,8 +2453,13 @@ impl TextInput {
         );
     }
 
-    pub fn clear_selection(self: Pin<&Self>) {
+    pub fn clear_selection(
+        self: Pin<&Self>,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        self_rc: &ItemRc,
+    ) {
         self.as_ref().anchor_position_byte_offset.set(self.as_ref().cursor_position_byte_offset());
+        self.update_ime(window_adapter, self_rc);
     }
 
     pub fn select_word(self: Pin<&Self>, window_adapter: &Rc<dyn WindowAdapter>, self_rc: &ItemRc) {
