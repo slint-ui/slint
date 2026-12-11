@@ -40,6 +40,7 @@ pub(super) struct Brush {
     pub(super) link_color: Option<Color>,
 }
 
+#[derive(Clone, PartialEq)]
 pub(super) struct LayoutWithoutLineBreaksBuilder {
     font_request: Option<FontRequest>,
     /// See [`crate::item_rendering::RenderString::line_height_factor`].
@@ -320,108 +321,190 @@ pub(super) fn paragraph_ranges(text: &str) -> impl Iterator<Item = Range<usize>>
     })
 }
 
-pub(super) fn create_text_paragraphs(
-    layout_builder: &LayoutWithoutLineBreaksBuilder,
-    font_context: &mut FontContext,
+/// What the paragraphs of a text were shaped from.
+pub(super) struct TextSource {
     text: PlainOrStyledText,
+    /// The byte ranges of the paragraphs, for styled text into what
+    /// [`get_raw_text`](crate::styled_text::get_raw_text) returns.
+    ranges: Vec<Range<usize>>,
+    builder: LayoutWithoutLineBreaksBuilder,
     link_color: Color,
-) -> Vec<TextParagraph> {
-    let paragraph_from_text =
-        |font_context: &mut FontContext,
-         text: &str,
-         range: std::ops::Range<usize>,
-         mut formatting: Vec<i_slint_common::styled_text::FormattedSpan>,
-         links: Vec<(std::ops::Range<usize>, std::string::String)>| {
-            let is_code = |s: &i_slint_common::styled_text::FormattedSpan| {
-                matches!(s.style, i_slint_common::styled_text::Style::Code) && !s.range.is_empty()
-            };
-            let mut objects: alloc::vec::Vec<usize> =
-                formatting.iter().filter(|s| is_code(s)).map(|s| s.range.start).collect();
-            objects.sort_unstable();
-            objects.dedup();
+}
 
-            // A U+FFFC before each piece of code, for the inline box of its left padding. The
-            // formatting moves with the text: a span starting at a code's start starts after its
-            // U+FFFC, and one ending there ends before it.
-            let layout_text: std::borrow::Cow<str> = if objects.is_empty() {
-                text.into()
-            } else {
-                let mut layout_text = std::string::String::with_capacity(
-                    text.len() + objects.len() * OBJECT_REPLACEMENT_LEN,
-                );
-                let mut copied = 0;
-                for &object in &objects {
-                    layout_text.push_str(&text[copied..object]);
-                    layout_text.push(OBJECT_REPLACEMENT);
-                    copied = object;
-                }
-                layout_text.push_str(&text[copied..]);
-                let shift = |offset: usize, objects_before: usize| {
-                    offset + objects_before * OBJECT_REPLACEMENT_LEN
-                };
-                for span in &mut formatting {
-                    span.range = shift(
-                        span.range.start,
-                        objects.partition_point(|&o| o <= span.range.start),
-                    )
-                        ..shift(span.range.end, objects.partition_point(|&o| o < span.range.end));
-                }
-                layout_text.into()
-            };
+impl TextSource {
+    pub(super) fn new(
+        text: PlainOrStyledText,
+        builder: LayoutWithoutLineBreaksBuilder,
+        link_color: Color,
+    ) -> Self {
+        let ranges = match &text {
+            PlainOrStyledText::Plain(text) => paragraph_ranges(text).collect(),
+            PlainOrStyledText::Styled(text) => crate::styled_text::raw_text_ranges(text).collect(),
+        };
+        Self { text, ranges, builder, link_color }
+    }
 
-            let code_ranges: alloc::vec::Vec<Range<usize>> =
-                formatting.iter().filter(|s| is_code(s)).map(|s| s.range.clone()).collect();
+    pub(super) fn line_height_factor(&self) -> Option<f32> {
+        self.builder.line_height_factor
+    }
 
-            let control_characters = layout_text
-                .char_indices()
-                .filter_map(|(index, c)| c.is_control().then_some(index))
-                .collect();
-
-            let layout =
-                layout_builder.build(font_context, &layout_text, formatting, Some(link_color));
-
-            TextParagraph {
-                range,
-                y: PhysicalLength::default(),
-                layout,
-                links,
-                code_ranges,
-                control_characters,
-                objects,
+    /// The number of paragraphs at the start and at the end of the text that `previous` shaped
+    /// the same way.
+    fn unchanged_paragraphs(&self, previous: &TextSource) -> (usize, usize) {
+        if self.builder != previous.builder || self.link_color != previous.link_color {
+            return (0, 0);
+        }
+        match (&previous.text, &self.text) {
+            (PlainOrStyledText::Plain(old), PlainOrStyledText::Plain(new)) => {
+                common_ends(&previous.ranges, &self.ranges, |old_range, new_range| {
+                    old[old_range.clone()] == new[new_range.clone()]
+                })
             }
+            (PlainOrStyledText::Styled(old), PlainOrStyledText::Styled(new)) => {
+                common_ends(&old.paragraphs, &new.paragraphs, |old, new| old == new)
+            }
+            _ => (0, 0),
+        }
+    }
+
+    /// Computes a value for each paragraph, taking over those of `previous` for the paragraphs
+    /// that are unchanged at the start and the end.
+    fn map_paragraphs<T>(
+        &self,
+        font_context: &mut FontContext,
+        previous: Option<(Vec<T>, TextSource)>,
+        mut f: impl FnMut(&mut FontContext, ParagraphSource<'_>) -> T,
+    ) -> Vec<T> {
+        let ranges = &self.ranges;
+        let (mut values, prefix, suffix) = match previous {
+            Some((values, source)) => {
+                let (prefix, suffix) = self.unchanged_paragraphs(&source);
+                (values, prefix, suffix)
+            }
+            None => (Vec::new(), 0, 0),
+        };
+        let changed = (prefix..ranges.len() - suffix).map(|index| {
+            let range = ranges[index].clone();
+            let paragraph = match &self.text {
+                PlainOrStyledText::Plain(text) => {
+                    ParagraphSource { text: &text[range.clone()], range, styled: None }
+                }
+                PlainOrStyledText::Styled(text) => {
+                    let styled = &text.paragraphs[index];
+                    ParagraphSource { text: &styled.text, range, styled: Some(styled) }
+                }
+            };
+            f(font_context, paragraph)
+        });
+        let old_len = values.len();
+        values.reserve(ranges.len().saturating_sub(old_len));
+        values.splice(prefix..old_len - suffix, changed);
+        values
+    }
+}
+
+struct ParagraphSource<'a> {
+    text: &'a str,
+    range: Range<usize>,
+    styled: Option<&'a i_slint_common::styled_text::StyledTextParagraph>,
+}
+
+/// A paragraph's layout, with the text and the formatting that the layout was built from.
+struct ParagraphLayout<'a> {
+    layout: parley::Layout<Brush>,
+    text: std::borrow::Cow<'a, str>,
+    code_ranges: Vec<Range<usize>>,
+    /// See [`TextParagraph::objects`].
+    objects: Vec<usize>,
+}
+
+impl<'a> ParagraphSource<'a> {
+    fn build(&self, source: &TextSource, font_context: &mut FontContext) -> ParagraphLayout<'a> {
+        let is_code = |s: &i_slint_common::styled_text::FormattedSpan| {
+            matches!(s.style, i_slint_common::styled_text::Style::Code) && !s.range.is_empty()
+        };
+        let mut formatting =
+            self.styled.map(|styled| styled.formatting.clone()).unwrap_or_default();
+        let mut objects: Vec<usize> =
+            formatting.iter().filter(|s| is_code(s)).map(|s| s.range.start).collect();
+        objects.sort_unstable();
+        objects.dedup();
+
+        // A U+FFFC before each piece of code, for the inline box of its left padding. The
+        // formatting moves with the text: a span starting at a code's start starts after its
+        // U+FFFC, and one ending there ends before it.
+        let text: std::borrow::Cow<str> = if objects.is_empty() {
+            self.text.into()
+        } else {
+            let mut layout_text = std::string::String::with_capacity(
+                self.text.len() + objects.len() * OBJECT_REPLACEMENT_LEN,
+            );
+            let mut copied = 0;
+            for &object in &objects {
+                layout_text.push_str(&self.text[copied..object]);
+                layout_text.push(OBJECT_REPLACEMENT);
+                copied = object;
+            }
+            layout_text.push_str(&self.text[copied..]);
+            let shift = |offset: usize, objects_before: usize| {
+                offset + objects_before * OBJECT_REPLACEMENT_LEN
+            };
+            for span in &mut formatting {
+                let start = span.range.start;
+                let end = span.range.end;
+                span.range = shift(start, objects.partition_point(|&o| o <= start))
+                    ..shift(end, objects.partition_point(|&o| o < end));
+            }
+            layout_text.into()
         };
 
-    let mut paragraphs = Vec::with_capacity(1);
+        let code_ranges =
+            formatting.iter().filter(|s| is_code(s)).map(|s| s.range.clone()).collect();
+        let link_color = self.styled.map(|_| source.link_color);
+        let layout = source.builder.build(font_context, &text, formatting, link_color);
+        ParagraphLayout { layout, text, code_ranges, objects }
+    }
+}
 
-    match text {
-        PlainOrStyledText::Plain(ref text) => {
-            for range in paragraph_ranges(text) {
-                paragraphs.push(paragraph_from_text(
-                    font_context,
-                    &text[range.clone()],
-                    range,
-                    Default::default(),
-                    Default::default(),
-                ));
-            }
-        }
-        PlainOrStyledText::Styled(rich_text) => {
-            // Offsets into the text as `styled_text::get_raw_text` joins it, which a selection's
-            // offsets index.
-            let ranges: Vec<_> = crate::styled_text::raw_text_ranges(&rich_text).collect();
-            for (paragraph, range) in rich_text.paragraphs.into_iter().zip(ranges) {
-                paragraphs.push(paragraph_from_text(
-                    font_context,
-                    &paragraph.text,
-                    range,
-                    paragraph.formatting,
-                    paragraph.links,
-                ));
-            }
-        }
-    };
+/// The lengths of the longest prefix and then suffix that `old` and `new` have in common.
+fn common_ends<T>(old: &[T], new: &[T], same: impl Fn(&T, &T) -> bool) -> (usize, usize) {
+    let same = |(old, new): &(&T, &T)| same(old, new);
+    let prefix = old.iter().zip(new).take_while(same).count();
+    let suffix =
+        old[prefix..].iter().rev().zip(new[prefix..].iter().rev()).take_while(same).count();
+    (prefix, suffix)
+}
 
+/// Shapes the paragraphs of `source`, taking over those of `previous` that are unchanged at the
+/// start and the end, so that an edit only reshapes the paragraphs around it.
+pub(super) fn create_text_paragraphs(
+    source: &TextSource,
+    font_context: &mut FontContext,
+    previous: Option<(Vec<TextParagraph>, TextSource)>,
+) -> Vec<TextParagraph> {
+    let mut paragraphs =
+        source.map_paragraphs(font_context, previous, |font_context, paragraph| {
+            let links = paragraph.styled.map(|styled| styled.links.clone()).unwrap_or_default();
+            let ParagraphLayout { layout, text, code_ranges, objects } =
+                paragraph.build(source, font_context);
+            TextParagraph::new(&text, paragraph.range, layout, links, code_ranges, objects)
+        });
+    for (paragraph, range) in paragraphs.iter_mut().zip(&source.ranges) {
+        paragraph.range = range.clone();
+    }
     paragraphs
+}
+
+/// Measures the content widths of the paragraphs of `source`, taking over those of `previous`
+/// like [`create_text_paragraphs`].
+pub(super) fn paragraph_content_widths(
+    source: &TextSource,
+    font_context: &mut FontContext,
+    previous: Option<(Vec<parley::ContentWidths>, TextSource)>,
+) -> Vec<parley::ContentWidths> {
+    source.map_paragraphs(font_context, previous, |font_context, paragraph| {
+        paragraph.build(source, font_context).layout.calculate_content_widths()
+    })
 }
 
 /// The builder the shaped paragraphs of `text` must be produced with. Measuring and drawing share
@@ -489,16 +572,24 @@ pub(super) fn shape_paragraphs(
     text_wrap: TextWrap,
     scale_factor: ScaleFactor,
     font_context: &RefCell<FontContext>,
-) -> Vec<TextParagraph> {
-    let builder = shaping_builder(text, item_rc, text_wrap, scale_factor);
-    let plain_or_styled_text = text.text();
-    let link_color = text.link_color();
-    create_text_paragraphs(
-        &builder,
-        &mut font_context.borrow_mut(),
-        plain_or_styled_text,
-        link_color,
-    )
+    previous: Option<(Vec<TextParagraph>, TextSource)>,
+) -> (Vec<TextParagraph>, TextSource) {
+    let mut builder = shaping_builder(text, item_rc, text_wrap, scale_factor);
+    // The line height doesn't change the width, so a width-only measurement keeps the one the
+    // previous paragraphs were shaped with, to reuse them.
+    if text.measures_width_only()
+        && let Some((_, source)) = &previous
+    {
+        builder.line_height_factor = source.line_height_factor();
+    }
+    let content = text.text();
+    let link_color = match content {
+        PlainOrStyledText::Plain(_) => Color::default(),
+        PlainOrStyledText::Styled(_) => text.link_color(),
+    };
+    let source = TextSource::new(content, builder, link_color);
+    let paragraphs = create_text_paragraphs(&source, &mut font_context.borrow_mut(), previous);
+    (paragraphs, source)
 }
 
 pub(super) struct TextParagraph {
@@ -517,9 +608,37 @@ pub(super) struct TextParagraph {
     /// code starting there. Offsets into the layout go through [`Self::layout_offset`] and
     /// [`Self::text_offset`].
     pub(super) objects: std::vec::Vec<usize>,
+    /// The maximum width and alignment that the lines of `layout` are broken for.
+    pub(super) broken_for: Option<(Option<PhysicalLength>, parley::Alignment)>,
+    /// The width and height of the lines when broken without a maximum width.
+    pub(super) unconstrained_size: Option<PhysicalSize>,
 }
 
 impl TextParagraph {
+    fn new(
+        text: &str,
+        range: Range<usize>,
+        layout: parley::Layout<Brush>,
+        links: std::vec::Vec<(Range<usize>, std::string::String)>,
+        code_ranges: std::vec::Vec<Range<usize>>,
+        objects: std::vec::Vec<usize>,
+    ) -> Self {
+        Self {
+            range,
+            y: PhysicalLength::default(),
+            layout,
+            links,
+            code_ranges,
+            control_characters: text
+                .char_indices()
+                .filter_map(|(index, c)| c.is_control().then_some(index))
+                .collect(),
+            objects,
+            broken_for: None,
+            unconstrained_size: None,
+        }
+    }
+
     /// The layout's byte offset for `offset` in the paragraph's text. An offset at the start of a
     /// code is before the U+FFFC of its padding, so a cursor there stays outside the capsule and
     /// a selection from there covers all of it.

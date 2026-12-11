@@ -331,7 +331,7 @@ impl SlintContext {
     /// is shaped, measured, and rendered again with the new fonts.
     #[cfg(feature = "shared-parley")]
     pub fn mark_fonts_dirty(&self) {
-        self.0.font_context.borrow_mut().forget_resolved_fonts();
+        self.0.font_context.borrow_mut().fonts_changed();
         self.0.as_ref().project_ref().fonts_dirty.mark_dirty();
     }
 
