@@ -202,6 +202,8 @@ export struct PropertyValueTable {
     is-array: bool,
     headers: [string],
     values: [[PropertyValue]],
+    // The cells of the first row added to an empty array.
+    new-row: [PropertyValue],
 }
 
 /// Important Ranges in the property definition
