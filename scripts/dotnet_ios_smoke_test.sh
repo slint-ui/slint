@@ -23,7 +23,10 @@ xcrun simctl bootstatus "$device" -b > /dev/null
 xcrun simctl terminate "$device" "$bundle_id" 2> /dev/null || true
 xcrun simctl install "$device" "$app"
 log=$(mktemp)
-xcrun simctl launch --console-pty "$device" "$bundle_id" > "$log" 2>&1 &
+# The simulator's Metal can't create indirect command buffers, which Skia's wgpu 31 renderer asks for,
+# so the app aborts; Skia's software rasterizer draws the same UI.
+SIMCTL_CHILD_SLINT_BACKEND=${SLINT_BACKEND:-winit-skia-software} \
+    xcrun simctl launch --console-pty "$device" "$bundle_id" > "$log" 2>&1 &
 sleep "$seconds"
 
 # A simulator app is a process of the host, at the path of its bundle.
