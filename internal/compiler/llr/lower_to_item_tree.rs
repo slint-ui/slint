@@ -214,6 +214,7 @@ pub fn lower_to_item_tree(
         translations: state.translation_builder.map(|x| x.result()),
         #[cfg(not(feature = "bundle-translations"))]
         translations: None,
+        embedded_file_resources: document.embedded_file_resources.borrow().clone(),
     };
     super::optim_passes::run_passes(&mut root);
     root

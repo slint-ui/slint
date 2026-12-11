@@ -49,8 +49,8 @@ pub struct PreRendered(TiVec<EmbeddedResourcesIdx, Option<Resource>>);
 
 impl PreRendered {
     #[cfg(feature = "std")]
-    pub fn from_document(document: &i_slint_compiler::object_tree::Document) -> Self {
-        Self::from_sendable(i_slint_compiler::embedded_resources::pre_rendered_resources(document))
+    pub fn from_compilation_unit(unit: &i_slint_compiler::llr::CompilationUnit) -> Self {
+        Self::from_sendable(i_slint_compiler::embedded_resources::pre_rendered_resources(unit))
     }
 
     pub fn from_sendable(resources: impl IntoIterator<Item = Option<PreRenderedResource>>) -> Self {

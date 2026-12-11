@@ -344,14 +344,14 @@ pub fn build_from_document(
     resources: Resources,
     animation_mode: AnimationMode,
 ) -> Vec<ComponentDefinitionInner> {
+    let mut unit =
+        i_slint_compiler::llr::lower_to_item_tree::lower_to_item_tree(document, compiler_config);
     #[cfg(feature = "internal-mcu-interpreter")]
     let resources = Resources {
-        pre_rendered: crate::static_resources::PreRendered::from_document(document),
+        pre_rendered: crate::static_resources::PreRendered::from_compilation_unit(&unit),
         ..resources
     };
     let resources = Rc::new(resources);
-    let mut unit =
-        i_slint_compiler::llr::lower_to_item_tree::lower_to_item_tree(document, compiler_config);
     if matches!(animation_mode, AnimationMode::Static) {
         make_static(&mut unit);
     }
