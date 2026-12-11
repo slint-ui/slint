@@ -353,6 +353,15 @@ pub trait WindowAdapterInternal: core::any::Any {
     /// This is called while the user holds a mouse button pressed.
     /// The default implementation does nothing; backends without support ignore the request.
     fn start_window_move(&self) {}
+
+    /// Re-implement this to provide an implementation of [`crate::api::Window::show_with_options`].
+    ///
+    /// Note that [`WindowAdapter::set_visible()`] is not called but this function should also make the window visible.
+    /// Return [`PlatformError::Unsupported`] if the windowing system can't show a window with these options:
+    /// Slint then shows the window with [`WindowAdapter::set_visible()`].
+    fn show_with_options(&self, _options: &crate::api::WindowOptions) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported)
+    }
 }
 
 /// This is the parameter from [`WindowAdapterInternal::input_method_request()`] which lets the editable text input field
@@ -958,9 +967,20 @@ impl WindowInner {
         crate::debug_log!("Slint: long callback/instantiation chain detected");
     }
 
-    /// When this window is a native popup, the window that lists it in its active popups.
+    /// The window that lists this window in its active popups when it's a native popup,
+    /// or the parent passed to [`Self::show_with_options`].
     pub fn parent_window_adapter(&self) -> Option<WindowAdapterRc> {
         self.parent.borrow().as_ref()?.upgrade()
+    }
+
+    /// The window whose active popups include this window's popups.
+    fn popups_window_adapter(&self) -> WindowAdapterRc {
+        self.kind
+            .get()
+            .is_some_and(WindowKind::is_popup)
+            .then(|| self.parent_window_adapter())
+            .flatten()
+            .unwrap_or_else(|| self.window_adapter())
     }
 
     /// Returns a slice of the active popups.
@@ -1134,13 +1154,8 @@ impl WindowInner {
             }
         }
 
-        // Select correct window adapter. If this is not a popup we must not use the parent
-        // because this is already the parent of all its popups
         let is_native_popup = self.kind.get().is_some_and(WindowKind::is_popup);
-        let to_check_window_adapter = is_native_popup
-            .then(|| self.parent_window_adapter())
-            .flatten()
-            .unwrap_or_else(|| window_adapter.clone());
+        let to_check_window_adapter = self.popups_window_adapter();
         let active_popups = &WindowInner::from_pub(to_check_window_adapter.window()).active_popups;
         if pressed_event {
             self.had_popup_on_press.set(!active_popups.borrow().is_empty());
@@ -1641,7 +1656,7 @@ impl WindowInner {
             && internal_key_event.key_event.text.starts_with(key_codes::Escape)
         {
             // Closes top most popup on ESC key pressed when policy is not no-auto-close
-            let adapter = self.parent_window_adapter().unwrap_or_else(|| self.window_adapter());
+            let adapter = self.popups_window_adapter();
             let window = WindowInner::from_pub(adapter.window());
 
             let close_on_escape = if let Some(popup) = window.active_popups.borrow().last() {
@@ -2298,9 +2313,42 @@ impl WindowInner {
         self.set_image_overlay(&self.cursor_image_overlay, self.software_cursor_at_pointer());
     }
 
+    /// Shows the window with `options`, see [`crate::api::Window::show_with_options`].
+    pub fn show_with_options(
+        &self,
+        options: crate::api::WindowOptions,
+    ) -> Result<(), PlatformError> {
+        let parent = options.parent();
+        // Platforms decide the parent when the window is mapped.
+        if parent.is_some() && self.is_visible() {
+            return Err(PlatformError::Unsupported);
+        }
+        let adapter = self.window_adapter();
+        // Fall back to set_visible() within the same show_with() call, so that the window keeps
+        // its keep-alive and the event loop doesn't quit in between.
+        self.show_with(|| {
+            match adapter.internal(crate::InternalToken).map(|i| i.show_with_options(&options)) {
+                None | Some(Err(PlatformError::Unsupported)) => adapter.set_visible(true),
+                Some(result) => result,
+            }
+        })?;
+        if let Some(parent) = parent {
+            self.set_parent(Some(&parent));
+        }
+        Ok(())
+    }
+
     /// Registers the window with the windowing system, in order to render the component's items and react
     /// to input events once the event loop spins.
     pub fn show(&self) -> Result<(), PlatformError> {
+        self.show_with(|| self.window_adapter().set_visible(true))
+    }
+
+    fn show_with(
+        &self,
+        make_visible: impl FnOnce() -> Result<(), PlatformError>,
+    ) -> Result<(), PlatformError> {
+        let was_visible = self.is_visible();
         if let Some(component) = self.try_component() {
             let previous = self.strong_component_ref.take();
             let keepalive = match previous {
@@ -2312,7 +2360,12 @@ impl WindowInner {
 
         self.ensure_tree_instantiated();
         self.update_window_properties();
-        self.window_adapter().set_visible(true)?;
+        if let Err(err) = make_visible() {
+            if !was_visible {
+                self.strong_component_ref.take();
+            }
+            return Err(err);
+        }
         // Make sure that the window's inner size is in sync with the root window item's
         // width/height.
         let size = self.window_adapter().size();
@@ -2335,8 +2388,17 @@ impl WindowInner {
 
     /// De-registers the window with the windowing system.
     pub fn hide(&self) -> Result<(), PlatformError> {
+        for child in self.children() {
+            let child = WindowInner::from_pub(child.window());
+            if !child.kind.get().is_some_and(WindowKind::is_popup) {
+                let _ = child.hide();
+            }
+        }
         let result = self.window_adapter().set_visible(false);
         self.strong_component_ref.take();
+        if !self.kind.get().is_some_and(WindowKind::is_popup) {
+            self.set_parent(None);
+        }
         result
     }
 
@@ -3132,6 +3194,25 @@ pub mod ffi {
     #[repr(C)]
     pub struct WindowAdapterRcOpaque(*const c_void, *const c_void);
 
+    /// The fields of [`crate::api::WindowOptions`], for the duration of one call.
+    #[repr(C)]
+    pub struct WindowOptions {
+        /// Null when the window has no parent.
+        pub parent: *const WindowAdapterRcOpaque,
+    }
+
+    impl WindowOptions {
+        /// # Safety
+        /// `parent` must be null or point to a valid `WindowAdapterRcOpaque`.
+        unsafe fn to_window_options(&self) -> crate::api::WindowOptions {
+            let options = crate::api::WindowOptions::default();
+            match unsafe { (self.parent as *const Rc<dyn WindowAdapter>).as_ref() } {
+                Some(parent) => options.with_parent(parent.window()),
+                None => options,
+            }
+        }
+    }
+
     /// Releases the reference to the windowrc held by handle.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_windowrc_drop(handle: *mut WindowAdapterRcOpaque) {
@@ -3182,6 +3263,23 @@ pub mod ffi {
             let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
 
             window_adapter.window().show().unwrap();
+        }
+    }
+
+    /// Shows the window with the given options.
+    /// Returns false if the window is already shown and the options have a parent.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_show_with_options(
+        handle: *const WindowAdapterRcOpaque,
+        options: &WindowOptions,
+    ) -> bool {
+        unsafe {
+            let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
+            match window_adapter.window().show_with_options(options.to_window_options()) {
+                Ok(()) => true,
+                Err(PlatformError::Unsupported) => false,
+                Err(err) => panic!("{err}"),
+            }
         }
     }
 

@@ -529,6 +529,12 @@ pub struct WinitWindowAdapter {
 
     /// Indicate whether we've ever received a resize event from winit after showing the window.
     pending_resize_event_after_show: Cell<bool>,
+    /// The parent window passed to `show_with_options`, until the window is hidden.
+    /// The native parent is looked up when the native window is created.
+    parent_window: RefCell<Option<Weak<Self>>>,
+    /// The attributes the window was created with, including the ones from the
+    /// application's window attributes hook. Used when the native window is destroyed.
+    initial_attributes: WindowAttributes,
 
     has_presentable_frame: Cell<bool>,
 
@@ -600,6 +606,7 @@ impl WinitWindowAdapter {
             fullscreen: Cell::default(),
             #[cfg(target_os = "macos")]
             transparent: Cell::default(),
+            initial_attributes: window_attributes.clone(),
             winit_window_or_none: RefCell::new(WinitWindowOrNone::None(window_attributes.into())),
             window_existence_wakers: RefCell::new(Vec::default()),
             size: Cell::default(),
@@ -607,6 +614,7 @@ impl WinitWindowAdapter {
             physical_size_before_scale_factor: Cell::new(None),
             has_explicit_size: Default::default(),
             pending_resize_event_after_show: Default::default(),
+            parent_window: Default::default(),
             has_presentable_frame: Default::default(),
             renderer,
             #[cfg(target_arch = "wasm32")]
@@ -741,6 +749,9 @@ impl WinitWindowAdapter {
                 }
             }
         }
+
+        // Keeps the parent's native window alive until the window is created.
+        let _parent_window = self.apply_parent_window(active_event_loop, &mut window_attributes)?;
 
         if let Some(window_item) = WindowInner::from_pub(self.window()).window_item()
             && let Some(icon) = icon_to_winit(
@@ -941,6 +952,53 @@ impl WinitWindowAdapter {
         Ok(winit_window)
     }
 
+    /// Sets the native window of the parent passed to `show_with_options` as the parent in
+    /// `window_attributes`, creating it if the parent is shown but doesn't have one yet.
+    /// Returns the parent's native window, which must stay alive until the window is created.
+    fn apply_parent_window(
+        &self,
+        active_event_loop: &dyn ActiveEventLoop,
+        window_attributes: &mut WindowAttributes,
+    ) -> Result<Option<Arc<dyn winit::window::Window>>, PlatformError> {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Some(parent) = self.parent_window.borrow().as_ref().and_then(Weak::upgrade) else {
+            return Ok(None);
+        };
+        let parent_window = match parent.winit_window() {
+            Some(window) => window,
+            // A parent shown in the same event loop round has no native window yet.
+            None if parent.visibility() != WindowVisibility::Hidden => {
+                parent.ensure_window(active_event_loop)?
+            }
+            None => return Ok(None),
+        };
+        let Ok(parent_handle) = parent_window.window_handle().map(|handle| handle.as_raw()) else {
+            return Ok(None);
+        };
+        // On X11, winit embeds a window with a parent into the parent.
+        if matches!(parent_handle, RawWindowHandle::Xlib(..) | RawWindowHandle::Xcb(..)) {
+            return Ok(None);
+        }
+        // On Windows, a parent is a child window: use an owner window instead.
+        #[cfg(target_os = "windows")]
+        if let RawWindowHandle::Win32(handle) = parent_handle {
+            use winit::platform::windows::WindowAttributesWindows;
+            let mut attributes = std::mem::take(window_attributes);
+            let windows_attributes = attributes
+                .platform
+                .take()
+                .and_then(|platform| platform.cast::<WindowAttributesWindows>().ok())
+                .map_or_else(Default::default, |platform| *platform)
+                .with_owner_window(handle.hwnd.get() as _);
+            *window_attributes = attributes.with_platform_attributes(Box::new(windows_attributes));
+            return Ok(Some(parent_window));
+        }
+        // Safety: the caller keeps `parent_window` alive until the window is created.
+        let attributes = std::mem::take(window_attributes);
+        *window_attributes = unsafe { attributes.with_parent_window(Some(parent_handle)) };
+        Ok(Some(parent_window))
+    }
+
     pub(crate) fn suspend(&self) -> Result<(), PlatformError> {
         let last_window_rc = match &*self.winit_window_or_none.borrow() {
             WinitWindowOrNone::HasWindow { window, .. } => window.clone(),
@@ -954,10 +1012,17 @@ impl WinitWindowAdapter {
         // and the redraw that requests borrows `winit_window_or_none`.
         self.renderer().suspend()?;
 
-        let mut attributes = Self::window_attributes().unwrap_or_default();
+        let mut attributes = self.initial_attributes.clone();
         attributes.surface_size = Some(physical_size_to_winit(self.size.get()).into());
         attributes.position = last_window_rc.outer_position().ok().map(|pos| pos.into());
         *self.winit_window_or_none.borrow_mut() = WinitWindowOrNone::None(attributes.into());
+        // The new attributes don't have the window properties applied to the destroyed window,
+        // so forget them: the next update_window_properties() applies them again.
+        self.constraints.take();
+        self.window_level.take();
+        self.fullscreen.take();
+        self.maximized.take();
+        self.minimized.take();
 
         // Note: Don't register the window in inactive_windows for re-creation later, as creating the window
         // on wayland implies making it visible. Unfortunately, winit won't allow creating a window on wayland
@@ -2175,13 +2240,18 @@ impl WinitWindowAdapter {
             #[cfg(muda)]
             self.context_menu.take();
 
+            // The parent is fixed when the window is created, so a window shown again without
+            // a parent has to be created again.
+            let had_parent_window = self.parent_window.take().is_some();
             // Wayland doesn't support hiding a window, only destroying it entirely.
-            if self.winit_window_or_none.borrow().as_window().is_some_and(|winit_window| {
-                use raw_window_handle::HasWindowHandle;
-                winit_window.window_handle().is_ok_and(|h| {
-                    matches!(h.as_raw(), raw_window_handle::RawWindowHandle::Wayland(..))
-                }) || std::env::var_os("SLINT_DESTROY_WINDOW_ON_HIDE").is_some()
-            }) {
+            if had_parent_window
+                || self.winit_window_or_none.borrow().as_window().is_some_and(|winit_window| {
+                    use raw_window_handle::HasWindowHandle;
+                    winit_window.window_handle().is_ok_and(|h| {
+                        matches!(h.as_raw(), raw_window_handle::RawWindowHandle::Wayland(..))
+                    }) || std::env::var_os("SLINT_DESTROY_WINDOW_ON_HIDE").is_some()
+                })
+            {
                 self.suspend()?;
                 // Note: Don't register the window in inactive_windows for re-creation later, as creating the window
                 // on wayland implies making it visible. Unfortunately, winit won't allow creating a window on wayland
@@ -2513,6 +2583,24 @@ impl WindowAdapter for WinitWindowAdapter {
 }
 
 impl WindowAdapterInternal for WinitWindowAdapter {
+    fn show_with_options(
+        &self,
+        options: &corelib::api::WindowOptions,
+    ) -> Result<(), PlatformError> {
+        if let Some(parent) = options.parent() {
+            let parent = parent
+                .internal(corelib::InternalToken)
+                .and_then(|internal| (internal as &dyn core::any::Any).downcast_ref::<Self>())
+                .ok_or(PlatformError::Unsupported)?;
+            // The parent is a window attribute, so an existing native window has to be created again.
+            self.suspend()?;
+            *self.parent_window.borrow_mut() = Some(parent.self_weak.clone());
+            // Slint applied the window properties before this call, to the destroyed window.
+            WindowInner::from_pub(self.window()).update_window_properties();
+        }
+        self.set_visibility(WindowVisibility::Shown)
+    }
+
     fn start_window_move(&self) {
         if let Some(winit_window) = self.winit_window_or_none.borrow().as_window() {
             let _ = winit_window.drag_window();

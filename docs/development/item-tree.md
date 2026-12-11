@@ -128,12 +128,12 @@ the parent), and `step_out_of_node()`, which walks up until it finds a next sibl
 ### Creating a Component
 
 On the interpreter path, `ComponentDefinition::create_with_options()`
-(`internal/interpreter/api.rs`) dispatches on a `WindowOptions` to one of the three constructors
+(`internal/interpreter/api.rs`) dispatches on an `InstanceWindow` to one of the three constructors
 on `ComponentDefinitionInner` in `internal/interpreter/component.rs`.
 
-### Window Options
+### Instance Window
 
-`WindowOptions` picks how the new instance gets its window: `CreateNewWindow`,
+`InstanceWindow` picks how the new instance gets its window: `CreateNewWindow`,
 `UseExistingWindow` with an existing `WindowAdapterRc`, or `Embed` into a parent item tree at a
 given index. See `internal/interpreter/api.rs`.
 

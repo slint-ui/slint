@@ -106,6 +106,10 @@ public:
     }
 
     void show() const { slint_windowrc_show(&inner); }
+    bool show_with_options(const cbindgen_private::WindowOptions &options) const
+    {
+        return slint_windowrc_show_with_options(&inner, &options);
+    }
     void hide() const { slint_windowrc_hide(&inner); }
     bool is_visible() const { return slint_windowrc_is_visible(&inner); }
 
@@ -368,6 +372,35 @@ private:
 
 }
 
+class Window;
+
+/// Options for Window::show(const WindowOptions &).
+///
+/// Set the options with designated initializers in the call to Window::show(),
+/// and leave out the ones you don't need:
+///
+/// ```cpp
+/// window.show({ .parent = &main_window });
+/// ```
+///
+/// Don't keep WindowOptions around: it points to other windows without keeping them alive.
+struct WindowOptions
+{
+    /// The parent window, or nullptr for none.
+    ///
+    /// Use it for a window that belongs to another window, such as a tool palette, an inspector,
+    /// or a non-modal dialog.
+    /// Apple's Human Interface Guidelines call this kind of window a
+    /// [panel](https://developer.apple.com/design/human-interface-guidelines/panels).
+    ///
+    /// The window always stays above its parent, even while the parent has focus.
+    /// Unlike a window with `always-on-top`, it doesn't stay above other windows.
+    /// Hiding the parent hides the window.
+    /// The window doesn't block input to its parent.
+    /// If the platform doesn't support parent windows, Slint shows it as a normal window.
+    const Window *parent = nullptr;
+};
+
 /// This class represents a window towards the windowing system, that's used to render the
 /// scene of a component. It provides API to control windowing system specific aspects such
 /// as the position on the screen.
@@ -396,6 +429,23 @@ public:
     {
         private_api::assert_main_thread();
         inner.show();
+    }
+    /// Shows the window on the screen, like show(), with the given \a options.
+    ///
+    /// ```cpp
+    /// window.show({ .parent = &main_window });
+    /// ```
+    ///
+    /// Pass the options directly instead of keeping them:
+    /// the windows they point to must exist during this call.
+    ///
+    /// Returns false if the window is already shown and \a options have a parent.
+    bool show(const WindowOptions &options)
+    {
+        private_api::assert_main_thread();
+        return inner.show_with_options(cbindgen_private::WindowOptions {
+                .parent = options.parent ? &options.parent->inner.handle() : nullptr,
+        });
     }
     /// Hides the window, so that it is not visible anymore. The additional strong
     /// reference on the associated component, that was created when show() was called, is
