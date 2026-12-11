@@ -792,3 +792,46 @@ fn letter_spacing_is_not_applied_at_the_end_of_a_line() {
     let negative = layout_text_with_builder("a", builder(-30.0), LayoutOptions::default());
     assert!(negative.max_width.get() > 0.0);
 }
+
+#[test]
+fn font_family_selects_a_generic_family() {
+    let mut font_ctx = test_font_context();
+    let monospace = fontique::Blob::new(Arc::new(include_bytes!(
+        "../../../../tests/screenshots/fonts/NotoSans-Regular.ttf"
+    )));
+    let families = font_ctx.collection.register_fonts(monospace.clone(), None);
+    font_ctx.collection.set_generic_families(
+        fontique::GenericFamily::Monospace,
+        families.iter().map(|(id, _)| *id),
+    );
+
+    let font_request = FontRequest { family: Some("monospace".into()), ..Default::default() };
+    assert_eq!(font_ctx.query_font(&font_request).unwrap().font.blob.id(), monospace.id());
+
+    let builder = super::shaping::LayoutWithoutLineBreaksBuilder::new(
+        Some(font_request),
+        None,
+        TextWrap::NoWrap,
+        None,
+        ScaleFactor::new(1.0),
+    );
+    let source = plain_source("abc", &builder);
+    let paragraphs = create_text_paragraphs(&source, &mut font_ctx, None);
+    let layout = layout(
+        &builder,
+        &mut font_ctx,
+        paragraphs,
+        ScaleFactor::new(1.0),
+        LayoutOptions::default(),
+        None,
+    );
+    let line = layout.paragraphs[0].layout.lines().next().unwrap();
+    let fonts = line
+        .items()
+        .filter_map(|item| match item {
+            parley::PositionedLayoutItem::GlyphRun(run) => Some(run.run().font().data.id()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(fonts, [monospace.id()]);
+}

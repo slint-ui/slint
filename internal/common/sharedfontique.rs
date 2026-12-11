@@ -221,6 +221,15 @@ impl std::ops::DerefMut for Collection {
 pub const FALLBACK_FAMILIES: [fontique::GenericFamily; 2] =
     [fontique::GenericFamily::SystemUi, fontique::GenericFamily::SansSerif];
 
+/// The family to query for a `font-family` value: a generic family such as `monospace`,
+/// or else the named family.
+pub fn query_family(font_family: &str) -> fontique::QueryFamily<'_> {
+    match fontique::GenericFamily::parse(font_family) {
+        Some(generic) => fontique::QueryFamily::Generic(generic),
+        None => fontique::QueryFamily::Named(font_family),
+    }
+}
+
 /// Wrapper around fontique::Blob to permit use of the blob as a key in the cache in the different renderers,
 /// to map the blob to the native type face representation (skia_safe::Typeface, femtovg::FontId, QRawFont, etc.).
 /// The use as key also ensures the blob remains strongly referenced, so that it doesn't vanish from the

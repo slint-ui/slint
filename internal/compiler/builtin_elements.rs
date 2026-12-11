@@ -1123,6 +1123,7 @@ fn build(l: &mut Loader) {
 
     item! { ComplexText: SimpleText {
         /// The name of the font family selected for rendering the text.
+        /// A generic family name, such as `serif`, `sans-serif`, or `monospace`, selects the font the system provides for it.
         ///
         /// ```slint 'font-family: "Comic Sans MS";' imageAlt="text font-family" width="200" height="200" needsBackground
         /// Text {

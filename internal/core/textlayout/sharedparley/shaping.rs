@@ -98,9 +98,11 @@ impl LayoutWithoutLineBreaksBuilder {
             let font_families: &[parley::style::FontFamilyName] = if let Some(family) =
                 &font_request.family
             {
-                let mut iter =
-                    core::iter::once(parley::style::FontFamilyName::named(family.as_str()))
-                        .chain(fallback_family_iter);
+                let family = match sharedfontique::fontique::GenericFamily::parse(family.as_str()) {
+                    Some(generic) => parley::style::FontFamilyName::Generic(generic),
+                    None => parley::style::FontFamilyName::named(family.as_str()),
+                };
+                let mut iter = core::iter::once(family).chain(fallback_family_iter);
                 &core::array::from_fn::<
                     _,
                     { sharedfontique::FALLBACK_FAMILIES.as_slice().len() + 1 },
