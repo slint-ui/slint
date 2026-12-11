@@ -2443,6 +2443,7 @@ fn build(l: &mut Loader) {
 
     item! { TextInput {
         /// The text rendered and editable by the user.
+        /// When you append to the text while the cursor is at its end, the cursor moves to the new end.
         /// \default ""
         in-out property <string> text;
         /// The name of the font family selected for rendering the text.

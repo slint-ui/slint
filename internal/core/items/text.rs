@@ -1182,6 +1182,9 @@ pub struct TextInput {
     internal_text: Cell<SharedString>,
     /// Runs `align_to_text` whenever `text` is assigned externally (see issues #331 and #9024).
     text_change_tracker: crate::properties::ChangeTracker,
+    /// How often `text_change_tracker` evaluated `text`, saturating at 2.
+    /// The first evaluation sees the initial text, which `init` can't seed when it comes from a binding.
+    text_evaluations: Cell<u8>,
 }
 
 impl Item for TextInput {
@@ -1195,7 +1198,13 @@ impl Item for TextInput {
                 self_weak
                     .upgrade()
                     .and_then(|rc| rc.downcast::<TextInput>())
-                    .map(|text_input| text_input.as_pin_ref().text())
+                    .map(|text_input| {
+                        let text_input = text_input.as_pin_ref();
+                        text_input
+                            .text_evaluations
+                            .set((text_input.text_evaluations.get() + 1).min(2));
+                        text_input.text()
+                    })
                     .unwrap_or_default()
             },
             |self_weak, new_text| {
@@ -2189,6 +2198,7 @@ impl TextInput {
     /// assigned `text` directly), so realign all derived state to the new text: clamp the
     /// cursor and anchor offsets to valid boundaries (issue #331) and clear the undo/redo
     /// stacks, whose positions refer to the now-replaced text (issue #9024).
+    /// A cursor at the end, without a selection, follows appended text instead (issue #4290).
     fn align_to_text(self: Pin<&Self>, new_text: &SharedString, self_rc: &ItemRc) {
         let previous_text = self.internal_text.replace(new_text.clone());
         if previous_text == *new_text {
@@ -2201,9 +2211,20 @@ impl TextInput {
         self.redo_items.set(Default::default());
 
         let old_cursor = self.cursor_position_byte_offset();
-        let clamped_cursor = safe_grapheme_boundary_offset(old_cursor, new_text) as i32;
-        let clamped_anchor =
-            safe_grapheme_boundary_offset(self.anchor_position_byte_offset(), new_text) as i32;
+        let old_anchor = self.anchor_position_byte_offset();
+        let is_initial_text = previous_text.is_empty() && self.text_evaluations.get() < 2;
+        let (clamped_cursor, clamped_anchor) = if !is_initial_text
+            && old_cursor == old_anchor
+            && old_cursor as usize == previous_text.len()
+            && new_text.starts_with(previous_text.as_str())
+        {
+            (new_text.len() as i32, new_text.len() as i32)
+        } else {
+            (
+                safe_grapheme_boundary_offset(old_cursor, new_text) as i32,
+                safe_grapheme_boundary_offset(old_anchor, new_text) as i32,
+            )
+        };
         self.anchor_position_byte_offset.set(clamped_anchor);
 
         if let Some(window_adapter) = self_rc.window_adapter() {
