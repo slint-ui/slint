@@ -3887,8 +3887,14 @@ fn build(l: &mut Loader) {
             //!
             //! The `TextInputInterface.text-input-focused` property can be used to find out if a `TextInput` element has the focus.
             //! If you're implementing your own virtual keyboard, this property is an indicator whether the virtual keyboard should be shown or hidden.
+            //! Use `TextInputInterface.input-type` and `TextInputInterface.input-method-hints` to pick the keyboard layout,
+            //! such as a numeric keypad for `InputType.number`.
             /// True if an `TextInput` element has the focus; false otherwise.
             in property <bool> text-input-focused;
+            /// The `input-type` of the `TextInput` element that has the focus, or that had it last.
+            out property <InputType> input-type;
+            /// The `input-method-hints` of the `TextInput` element that has the focus, or that had it last.
+            out property <InputMethodHints> input-method-hints;
         }
     }
 

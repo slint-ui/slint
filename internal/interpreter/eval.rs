@@ -2349,6 +2349,19 @@ fn call_builtin_function(
                 .unwrap_or(false);
             Value::Bool(focused)
         })(),
+        BuiltinFunction::TextInputType => find_window_adapter(ctx)
+            .map(|adapter| {
+                i_slint_core::window::WindowInner::from_pub(adapter.window()).text_input_type()
+            })
+            .unwrap_or_default()
+            .into(),
+        BuiltinFunction::TextInputMethodHints => find_window_adapter(ctx)
+            .map(|adapter| {
+                i_slint_core::window::WindowInner::from_pub(adapter.window())
+                    .text_input_method_hints()
+            })
+            .unwrap_or_default()
+            .into(),
         BuiltinFunction::SetTextInputFocused => (|| {
             let value = arguments
                 .first()
