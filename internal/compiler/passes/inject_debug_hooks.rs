@@ -25,7 +25,7 @@ use crate::native_class::PropertyVisibility;
 use crate::object_tree::forward_inherited_expression::{
     ForwardedReferenceCache, InheritedExpression, forward_inherited_expression,
 };
-use crate::object_tree::{self, Element, ElementLocation, ElementRc};
+use crate::object_tree::{self, Element, ElementLocation, ElementProperty, ElementRc};
 use crate::symbol_counters::SymbolCounters;
 use std::rc::Rc;
 
@@ -51,6 +51,15 @@ pub fn inject_debug_hooks(
             let is_root = Rc::ptr_eq(element, &root);
             process_missing_bindings(element, symbol_counters, forwarded_references, is_root);
         });
+    }
+}
+
+/// For now the editor only overrides the built-in color scheme on globals.
+pub fn inject_global_debug_hooks(type_loader: &crate::typeloader::TypeLoader) {
+    if let Some((element, id)) = type_loader.style_color_scheme_binding()
+        && let Some(mut binding) = element.borrow().binding_mut(&id.property)
+    {
+        hook_existing_binding(&mut binding.expression, id);
     }
 }
 
@@ -110,22 +119,18 @@ fn hook_existing_bindings(element: &ElementRc, location: &ElementLocation) {
         {
             return;
         }
-        let expr = std::mem::take(&mut be.borrow_mut().expression);
-        be.borrow_mut().expression = {
-            let stripped = expr.ignore_debug_hooks();
-            if matches!(stripped, Expression::Invalid)
-                || matches!(expr, Expression::DebugHook { .. })
-            {
-                expr
-            } else {
-                Expression::DebugHook {
-                    expression: Box::new(expr),
-                    id: location.property(name),
-                    synthetic: false,
-                }
-            }
-        };
+        hook_existing_binding(&mut be.borrow_mut().expression, location.property(name));
     });
+}
+
+fn hook_existing_binding(expression: &mut Expression, id: ElementProperty) {
+    if !matches!(expression, Expression::Invalid | Expression::DebugHook { .. }) {
+        *expression = Expression::DebugHook {
+            expression: Box::new(std::mem::take(expression)),
+            id,
+            synthetic: false,
+        };
+    }
 }
 
 fn property_defaults(
@@ -250,7 +255,7 @@ fn add_hooks_for_non_existent_bindings(
     // Elements that are (or will become) the root of a component are never wrapped by the
     // property-to-element lowerings, and their geometry is managed specially (runtime-managed
     // for windows, set after inlining otherwise) — treat them all like the component root below.
-    // A `PopupWindow` is still an ordinary child element at this point, but the lower_popups
+    // A `PopupWindow` is still an ordinary child element at this point, but the lower_sub_windows
     // pass later turns it into the root of its own component. `builtin_type()` walks through
     // component bases, so instances of `component MyPopup inherits PopupWindow` are covered.
     let becomes_root =

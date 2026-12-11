@@ -116,7 +116,7 @@ fn merge_project_library_paths(
 struct ProjectFileState {
     contents: Option<Vec<u8>>,
     version: SourceFileVersion,
-    parsed: Result<ProjectFile, lsp_types::Diagnostic>,
+    parsed: Result<ProjectFile, Vec<lsp_types::Diagnostic>>,
 }
 
 impl ProjectFileState {
@@ -134,7 +134,9 @@ impl ProjectFileState {
         });
         let parsed = ProjectFile::load_with_file_loader_diagnostic(path.clone(), Some(&loader))
             .await
-            .map_err(|error| i_slint_live_preview::protocol::to_lsp_diagnostic(&error, format));
+            .map_err(|error| {
+                i_slint_live_preview::protocol::to_lsp_diagnostics(&error, format).collect()
+            });
         Self { contents: Some(contents), version, parsed }
     }
 
@@ -147,7 +149,9 @@ impl ProjectFileState {
         Self {
             contents: None,
             version: None,
-            parsed: Err(i_slint_live_preview::protocol::to_lsp_diagnostic(&error, format)),
+            parsed: Err(
+                i_slint_live_preview::protocol::to_lsp_diagnostics(&error, format).collect()
+            ),
         }
     }
 
@@ -456,10 +460,10 @@ impl EditorSession {
         for path in &self.project_file_paths {
             let Some(url) = path.to_url() else { continue };
             let mut diagnostics = Vec::new();
-            if let Some(error) =
+            if let Some(errors) =
                 self.active_projects.get(path).and_then(|state| state.parsed.as_ref().err())
             {
-                diagnostics.push(error.clone());
+                diagnostics.extend_from_slice(errors);
             }
             if let Some(project) =
                 self.active_projects.get(path).and_then(|state| state.parsed.as_ref().ok())
@@ -509,8 +513,8 @@ impl EditorSession {
                 if let Some(warning) = project.edition().behavior_change_warning("edition") {
                     let mut edition_diagnostics = BuildDiagnostics::default();
                     edition_diagnostics.push_warning_with_span(warning, project.edition_location());
-                    diagnostics.extend(edition_diagnostics.iter().map(|d| {
-                        i_slint_live_preview::protocol::to_lsp_diagnostic(
+                    diagnostics.extend(edition_diagnostics.iter().flat_map(|d| {
+                        i_slint_live_preview::protocol::to_lsp_diagnostics(
                             d,
                             self.document_cache.format,
                         )
@@ -756,10 +760,12 @@ impl EditorSession {
         path: SourcePath,
         state: ProjectFileState,
     ) -> crate::Result<VersionedDiagnostics> {
-        if let Err(error) = &state.parsed {
+        if let Err(errors) = &state.parsed
+            && let Some(error) = errors.first()
+        {
             tracing::warn!("Failed to parse project file {path}: {}", error.message);
         }
-        let diagnostic = state.parsed.as_ref().err().cloned();
+        let diagnostics = state.parsed.as_ref().err().cloned();
         let version = state.version;
         let url = path.to_url();
         let settings_changed = self.store_project_file(path, Some(state));
@@ -768,8 +774,8 @@ impl EditorSession {
         }
         if !settings_changed {
             return Ok(url
-                .zip(diagnostic)
-                .map(|(url, diagnostic)| vec![(url, version, vec![diagnostic])])
+                .zip(diagnostics)
+                .map(|(url, diagnostics)| vec![(url, version, diagnostics)])
                 .unwrap_or_default());
         }
         let diagnostics = self.reapply_effective_configuration().await?;
@@ -1330,7 +1336,7 @@ pub fn convert_diagnostics(
         lsp_diags
             .entry(uri)
             .or_default()
-            .push(i_slint_live_preview::protocol::to_lsp_diagnostic(&d, format));
+            .extend(i_slint_live_preview::protocol::to_lsp_diagnostics(&d, format));
     }
 
     lsp_diags

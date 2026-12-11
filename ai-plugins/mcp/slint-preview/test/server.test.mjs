@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
+import { inflateSync } from "node:zlib";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -198,6 +199,7 @@ test("serves the view with the interpreter of the plugin's release on the releas
             "icon.svg",
             "slint-preview/server.mjs",
             "slint-preview/checker.mjs",
+            "slint-preview/system-color-scheme.mjs",
             "slint-preview/view.html.in",
             "slint-preview/assets",
         ]) {
@@ -257,14 +259,15 @@ test("checks a render before publishing with text only", async () => {
     assert.deepEqual(checked.structuredContent.diagnostics, []);
     assert.equal(checked.content[1].type, "image");
     assert.equal(checked.content[1].mimeType, "image/png");
-    assert.match(checked.structuredContent.runtime, /MCP Wasm software/);
+    const { version } = readManifest("slint-preview/checker/package.json");
+    assert.equal(checked.structuredContent.runtime, `Slint ${version}`);
     const result = await callTool("publish_preview", {
         previewId: checked.structuredContent.previewId,
     });
-    assert.equal(result.content[0].type, "text");
-    assert.equal(result.structuredContent, undefined);
+    assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+    assert.equal(result.structuredContent.previewId, checked.structuredContent.previewId);
     assert.ok(
-        result._meta["slint/preview"].source.includes("background: blue"),
+        result.structuredContent.preview.source.includes("background: blue"),
     );
 });
 
@@ -299,6 +302,28 @@ test("check_slint handles the documented widget styles", async (context) => {
             assert.ok(checkTool.inputSchema.properties.style.enum.includes(style));
         });
     }
+});
+
+test("check_slint renders in the requested color scheme", async () => {
+    const source = 'import { Palette } from "std-widgets.slint"; export component Main inherits Window { width: 4px; height: 4px; background: Palette.background; }';
+    // cspell:ignore IDAT
+    const redOfFirstPixel = async (colorScheme) => {
+        const response = await request("tools/call", { name: "check_slint", arguments: { source, colorScheme } });
+        const png = Buffer.from(response.result.content[1].data, "base64");
+        const imageData = [];
+        for (let offset = 8; offset < png.length;) {
+            const length = png.readUInt32BE(offset);
+            if (png.toString("latin1", offset + 4, offset + 8) === "IDAT") imageData.push(png.subarray(offset + 8, offset + 8 + length));
+            offset += length + 12;
+        }
+        const rows = inflateSync(Buffer.concat(imageData));
+        assert.equal(rows[0], 0, "the first row is unfiltered");
+        return rows[1];
+    };
+    assert.ok(await redOfFirstPixel("dark") < 100);
+    assert.ok(await redOfFirstPixel("light") > 200);
+    const invalid = await request("tools/call", { name: "check_slint", arguments: { source, colorScheme: "system" } });
+    assert.equal(invalid.error?.code, -32602);
 });
 
 test("takes either an absolute path or source, and a project root only with a path", async () => {
@@ -390,7 +415,7 @@ test("rejects unknown tools, resources, and methods", async () => {
     assert.equal((await request("nope")).error.code, -32601);
 });
 
-test("the Claude and Codex manifests start this server", () => {
+test("the plugin manifests configure the preview server", () => {
     const claude = readManifest(".claude-plugin/plugin.json").mcpServers[
         "slint-preview"
     ];
@@ -405,6 +430,23 @@ test("the Claude and Codex manifests start this server", () => {
     ];
     assert.equal(codex.cwd, ".");
     assert.ok(existsSync(new URL(codex.args[0], pluginRoot)));
+
+    const antigravity =
+        readManifest("mcp_config.json").mcpServers["slint-preview"];
+    assert.equal(antigravity.command, "node");
+    assert.deepEqual(antigravity.args, [
+        "${PLUGIN_ROOT}/slint-preview/server.mjs",
+        "--headless",
+    ]);
+    assert.ok(existsSync(new URL("slint-preview/server.mjs", pluginRoot)));
+
+    const vscodePreview = readManifest(".plugin/plugin.json").mcpServers[
+        "slint-preview"
+    ];
+    assert.equal(vscodePreview.command, "node");
+    assert.deepEqual(vscodePreview.args, [
+        "${PLUGIN_ROOT}/slint-preview/server.mjs",
+    ]);
 });
 
 // Starts a preview and returns its ID, which the view reads from the result.
@@ -416,8 +458,8 @@ async function startPreview(args) {
     assert.equal(checked.structuredContent?.ok, true, JSON.stringify(checked));
     const previewId = checked.structuredContent.previewId;
     const result = await callTool("publish_preview", { previewId });
-    assert.equal(result._meta["slint/previewId"], previewId);
-    assert.match(result.content[0].text, /Use the screenshot returned by check_slint/);
+    assert.equal(result.structuredContent.previewId, previewId);
+    assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
     return previewId;
 }
 

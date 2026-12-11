@@ -16,7 +16,9 @@ use super::accessor_names::{self, AccessorKind};
 use crate::CompilerConfiguration;
 use crate::builtin_functions::BuiltinFunction;
 use crate::diagnostics::SourceLocation;
-use crate::expression_types::{EasingCurve, MinMaxOp, OperatorClass, Orientation};
+use crate::expression_types::{
+    EasingCurve, GradientColorSpace, MinMaxOp, OperatorClass, Orientation,
+};
 use crate::langtype::{Enumeration, EnumerationValue, Struct, StructName, Type};
 use crate::llr::{
     self, ArrayOutput, CROSS_WIDTH_LOCAL, EvaluationContext as llr_EvaluationContext,
@@ -1410,8 +1412,14 @@ fn generate_child_item_trees(
         RustGeneratorContext { global_access: quote!(_self.globals()) },
         parent_ctx,
     );
-    let popups = component.popup_windows.iter().map(|popup| {
-        generate_item_tree(&popup.item_tree, root, Some(&ParentScope::new(&ctx, None)), None, true)
+    let sub_windows = component.sub_windows.iter().map(|sub_window| {
+        generate_item_tree(
+            &sub_window.item_tree,
+            root,
+            Some(&ParentScope::new(&ctx, None)),
+            None,
+            true,
+        )
     });
     let menus = component.menu_item_trees.iter().map(|tree| {
         generate_item_tree(tree, root, Some(&ParentScope::new(&ctx, None)), None, false)
@@ -1419,7 +1427,7 @@ fn generate_child_item_trees(
     let repeated = component.repeated.iter_enumerated().map(|(idx, repeated)| {
         generate_repeated_component(repeated, root, &ParentScope::new(&ctx, Some(idx)))
     });
-    popups.chain(menus).chain(repeated).collect()
+    sub_windows.chain(menus).chain(repeated).collect()
 }
 
 fn generate_sub_component_body(
@@ -1826,30 +1834,34 @@ fn generate_sub_component_body(
     }
 
     let popup_id_names = component
-        .popup_windows
+        .sub_windows
         .iter()
         .enumerate()
         .map(|(i, _)| internal_popup_id(i))
         .collect::<Vec<_>>();
 
     for twb in &component.two_way_bindings {
-        let p1 = access_local_member(&twb.prop1, &ctx);
+        let p1 = access_member(&twb.prop1, &ctx);
+        let p2 = access_member(&twb.prop2, &ctx);
         let r = if let Some(info) = twb.resolve_model(&ctx) {
-            generate_model_two_way_binding(&ctx, &info, &p1, &twb.field_access)
+            generate_model_two_way_binding(&ctx, &info, &p1.unwrap(), &twb.field_access)
         } else {
-            let p2 = access_member(&twb.prop2, &ctx);
-            p2.then(|p2| {
-                if twb.field_access.is_empty() {
-                    quote!(sp::Property::link_two_way(#p1, #p2))
-                } else {
-                    let (access, ty) =
-                        lower_field_access_chain(ctx.property_ty(&twb.prop2), &twb.field_access);
-                    let to_property_value =
-                        set_primitive_property_value(&ty, quote!(s #access .clone()));
-                    let to_struct_value =
-                        primitive_value_from_property_value(&ty, quote!((*v).clone()));
-                    quote!(sp::Property::link_two_way_with_map(#p2, #p1, |s| #to_property_value, |s, v| s #access = #to_struct_value))
-                }
+            p1.then_named("p1", |p1| {
+                p2.then(|p2| {
+                    if twb.field_access.is_empty() {
+                        quote!(sp::Property::link_two_way(#p1, #p2))
+                    } else {
+                        let (access, ty) = lower_field_access_chain(
+                            ctx.property_ty(&twb.prop2),
+                            &twb.field_access,
+                        );
+                        let to_property_value =
+                            set_primitive_property_value(&ty, quote!(s #access .clone()));
+                        let to_struct_value =
+                            primitive_value_from_property_value(&ty, quote!((*v).clone()));
+                        quote!(sp::Property::link_two_way_with_map(#p2, #p1, |s| #to_property_value, |s, v| s #access = #to_struct_value))
+                    }
+                })
             })
         };
         init.push(quote!(#r;))
@@ -4638,21 +4650,43 @@ fn compile_struct(expr: &Expression, ctx: &EvaluationContext) -> TokenStream {
     }
 }
 
+fn compile_gradient_color_space(color_space: GradientColorSpace) -> TokenStream {
+    let variant = match color_space {
+        GradientColorSpace::Srgb => quote!(Srgb),
+        GradientColorSpace::Oklch => quote!(Oklch),
+        GradientColorSpace::Oklab => quote!(Oklab),
+        GradientColorSpace::Hsl => quote!(Hsl),
+    };
+    quote!(sp::GradientColorSpace::#variant)
+}
+
+fn compile_gradient_color_space_suffix(color_space: GradientColorSpace) -> TokenStream {
+    if color_space == GradientColorSpace::Srgb {
+        return quote!();
+    }
+    let color_space = compile_gradient_color_space(color_space);
+    quote!(.with_color_space(#color_space))
+}
+
 fn compile_linear_gradient(expr: &Expression, ctx: &EvaluationContext) -> TokenStream {
-    let Expression::LinearGradient { angle, stops } = expr else { unreachable!() };
+    let Expression::LinearGradient { angle, color_space, stops } = expr else { unreachable!() };
     let angle = compile_expression(angle, ctx);
+    let color_space = compile_gradient_color_space_suffix(*color_space);
     let stops = stops.iter().map(|(color, stop)| {
         let color = compile_expression(color, ctx);
         let position = compile_expression(stop, ctx);
         quote!(sp::GradientStop{ color: #color, position: #position as _ })
     });
     quote!(slint::Brush::LinearGradient(
-        sp::LinearGradientBrush::new(#angle as _, [#(#stops),*])
+        sp::LinearGradientBrush::new(#angle as _, [#(#stops),*]) #color_space
     ))
 }
 
 fn compile_radial_gradient(expr: &Expression, ctx: &EvaluationContext) -> TokenStream {
-    let Expression::RadialGradient { center, shape, stops } = expr else { unreachable!() };
+    let Expression::RadialGradient { center, shape, color_space, stops } = expr else {
+        unreachable!()
+    };
+    let color_space = compile_gradient_color_space_suffix(*color_space);
     let stops = stops.iter().map(|(color, stop)| {
         let color = compile_expression(color, ctx);
         let position = compile_expression(stop, ctx);
@@ -4675,6 +4709,7 @@ fn compile_radial_gradient(expr: &Expression, ctx: &EvaluationContext) -> TokenS
             quote!(sp::RadialGradientBrush::new_ellipse([#(#stops),*]).with_radii(#rx as f32, #ry as f32))
         }
     };
+    let brush_expr = quote!(#brush_expr #color_space);
     let brush_expr = if let Some((cx, cy)) = center {
         let cx = compile_expression(cx, ctx);
         let cy = compile_expression(cy, ctx);
@@ -4686,14 +4721,21 @@ fn compile_radial_gradient(expr: &Expression, ctx: &EvaluationContext) -> TokenS
 }
 
 fn compile_conic_gradient(expr: &Expression, ctx: &EvaluationContext) -> TokenStream {
-    let Expression::ConicGradient { from_angle, center, stops } = expr else { unreachable!() };
+    let Expression::ConicGradient { from_angle, center, color_space, stops } = expr else {
+        unreachable!()
+    };
     let from_angle = compile_expression(from_angle, ctx);
     let stops = stops.iter().map(|(color, stop)| {
         let color = compile_expression(color, ctx);
         let position = compile_expression(stop, ctx);
         quote!(sp::GradientStop{ color: #color, position: #position as _ })
     });
-    let brush_expr = quote!(sp::ConicGradientBrush::new(#from_angle as _, [#(#stops),*]));
+    let brush_expr = if *color_space == GradientColorSpace::Srgb {
+        quote!(sp::ConicGradientBrush::new(#from_angle as _, [#(#stops),*]))
+    } else {
+        let color_space = compile_gradient_color_space(*color_space);
+        quote!(sp::ConicGradientBrush::new_with_color_space(#from_angle as _, #color_space, [#(#stops),*]))
+    };
     let brush_expr = if let Some((cx, cy)) = center {
         let cx = compile_expression(cx, ctx);
         let cy = compile_expression(cy, ctx);
@@ -4917,7 +4959,8 @@ fn compile_builtin_function_call(
                     &local_reference.sub_component_path,
                     |parent_ctx| {
                 let popup = &ctx.compilation_unit.sub_components[parent_ctx.sub_component]
-                    .popup_windows[*popup_index as usize];
+                    .sub_windows[*popup_index as usize];
+                let llr::SubWindowKind::Popup { position, is_tooltip } = &popup.kind;
                 let popup_window_id =
                     inner_component_id(&ctx.compilation_unit.sub_components[popup.item_tree.root]);
                 let popup_ctx = EvaluationContext::new_sub_component(
@@ -4926,10 +4969,10 @@ fn compile_builtin_function_call(
                     RustGeneratorContext { global_access: quote!(_self.globals()) },
                     Some(&parent_ctx),
                 );
-                let position = compile_expression(&popup.position.borrow(), &popup_ctx);
+                let position = compile_expression(&position.borrow(), &popup_ctx);
                 let close_policy = compile_expression(close_policy, ctx);
                 let popup_id_name = internal_popup_id(*popup_index as usize);
-                let window_kind = if popup.is_tooltip {
+                let window_kind = if *is_tooltip {
                     quote!(sp::WindowKind::ToolTip)
                 } else {
                     quote!(sp::WindowKind::Popup)

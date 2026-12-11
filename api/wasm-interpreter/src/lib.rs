@@ -232,18 +232,20 @@ async fn compile(
         let load_resource = js_sys::Function::from(JsValue::from(load_resource));
         compiler.set_resource_loader(
             move |path| {
+                let error = |e: JsValue| {
+                    std::io::Error::other(
+                        e.dyn_ref::<js_sys::Error>()
+                            .map_or_else(|| format!("{e:?}"), |e| e.message().into()),
+                    )
+                };
                 // Called right away, so that the page's loads overlap.
-                let result = load_resource.call1(&JsValue::UNDEFINED, &path.to_string().into());
+                // The `JsFuture` handles a rejection before an earlier load is awaited,
+                // since Node exits on a rejection that has no handler.
+                let load = load_resource.call1(&JsValue::UNDEFINED, &path.to_string().into()).map(
+                    |promise| wasm_bindgen_futures::JsFuture::from(js_sys::Promise::from(promise)),
+                );
                 Box::pin(async move {
-                    let error = |e: JsValue| {
-                        std::io::Error::other(
-                            e.dyn_ref::<js_sys::Error>()
-                                .map_or_else(|| format!("{e:?}"), |e| e.message().into()),
-                        )
-                    };
-                    let promise: js_sys::Promise = result.map_err(error)?.into();
-                    let data =
-                        wasm_bindgen_futures::JsFuture::from(promise).await.map_err(error)?;
+                    let data = load.map_err(error)?.await.map_err(error)?;
                     Ok(js_sys::Uint8Array::new(&data).to_vec())
                 })
             },
@@ -320,8 +322,7 @@ pub struct WrappedCompiledComp(slint_interpreter::ComponentDefinition);
 /// A font the page loaded through `@font-face` doesn't count:
 /// the canvas renderer doesn't consult the CSS font database.
 ///
-/// Text that was already laid out keeps the font it was shaped with,
-/// so register the font before compiling the component that uses it.
+/// Text that's already visible is laid out again with the new font.
 ///
 /// Throws if the platform isn't initialized yet, or if the data declares no font family.
 #[wasm_bindgen]
@@ -334,7 +335,9 @@ pub fn register_font_from_memory(data: Vec<u8>) -> Result<(), JsValue> {
     let blob = fontique::Blob::new(std::sync::Arc::new(data));
 
     let registered = i_slint_core::with_existing_context(|ctx| {
-        ctx.font_context().borrow_mut().register_fonts(blob)
+        let registered = ctx.font_context().borrow_mut().register_fonts(blob);
+        ctx.mark_fonts_dirty();
+        registered
     })?;
 
     if registered.is_empty() {

@@ -187,6 +187,10 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for SoftwareRendererAdap
     fn size(&self) -> i_slint_core::api::PhysicalSize {
         self.size
     }
+
+    fn cursor_plane(&self) -> Option<&dyn crate::fullscreenwindowadapter::CursorPlane> {
+        self.presenter.cursor_plane()
+    }
 }
 
 /// Renders into the mapped frame buffer, reinterpreted as pixels of type `P`.

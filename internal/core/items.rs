@@ -1592,7 +1592,11 @@ impl Item for ContextMenu {
         match event {
             MouseEvent::Pressed { position, button: PointerEventButton::Right, .. }
                 if self.enabled()
-                    && !enabled_context_menu_at(self_rc, *position, window_adapter) =>
+                    && !enabled_context_menu_at(
+                        self_rc,
+                        *position,
+                        window_adapter.renderer().supports_transformations(),
+                    ) =>
             {
                 InputEventFilterResult::Intercept
             }
@@ -1734,26 +1738,21 @@ impl ContextMenu {
 fn enabled_context_menu_at(
     parent: &ItemRc,
     position_in_children: LogicalPoint,
-    window_adapter: &Rc<dyn WindowAdapter>,
+    supports_transformations: bool,
 ) -> bool {
     let mut child = parent.first_child();
     while let Some(item) = child {
-        let geometry = item.geometry();
-        let inside = geometry.contains(position_in_children);
+        let inside = item.geometry().contains(position_in_children);
         if inside && item.downcast::<ContextMenu>().is_some_and(|menu| menu.as_pin_ref().enabled())
         {
             return true;
         }
-        if inside || !item.borrow().as_ref().clips_children() {
-            let mut position = position_in_children - geometry.origin.to_vector();
-            if window_adapter.renderer().supports_transformations()
-                && let Some(inverse_transform) = item.inverse_children_transform()
-            {
-                position = inverse_transform.transform_point(position.cast()).cast();
-            }
-            if enabled_context_menu_at(&item, position, window_adapter) {
-                return true;
-            }
+        if (inside || !item.borrow().as_ref().clips_children())
+            && let Some(position) =
+                item.map_to_children(position_in_children, supports_transformations)
+            && enabled_context_menu_at(&item, position, supports_transformations)
+        {
+            return true;
         }
         child = item.next_sibling();
     }

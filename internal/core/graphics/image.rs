@@ -71,7 +71,7 @@ OpaqueImageVTable_static! {
     pub static ANIMATED_IMAGE_VT for AnimatedImage
 }
 
-#[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+#[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
 OpaqueImageVTable_static! {
     /// VTable for RC wrapped WGPU textures.
     pub static WGPU_TEXTURE_VT for WGPUTexture
@@ -503,7 +503,7 @@ impl ImageCacheKey {
             ImageInner::HTMLImage(htmlimage) => Self::URL(htmlimage.source().into()),
             ImageInner::BorrowedOpenGLTexture(..) => return None,
             ImageInner::NineSlice(nine) => vtable::VRc::borrow(nine).cache_key(),
-            #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+            #[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
             ImageInner::WGPUTexture(..) => return None,
             ImageInner::AnimatedImage(animated) => vtable::VRc::borrow(animated).cache_key(),
             #[cfg(feature = "owned-pre-rendered-resources")]
@@ -538,28 +538,51 @@ impl OpaqueImage for NineSliceImage {
 }
 
 /// Represents a `wgpu::Texture` for each version of WGPU we support.
-#[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+#[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
 #[derive(Clone, Debug, PartialEq)]
 pub enum WGPUTexture {
-    /// A texture for WGPU version 29.
-    #[cfg(feature = "unstable-wgpu-29")]
-    WGPU29Texture(wgpu_29::Texture),
     /// A texture for WGPU version 30.
     #[cfg(feature = "unstable-wgpu-30")]
     WGPU30Texture(wgpu_30::Texture),
+    /// A texture for WGPU version 31.
+    #[cfg(feature = "unstable-wgpu-31")]
+    WGPU31Texture(wgpu_31::Texture),
 }
 
-#[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+cfg_select! {
+    all(
+        any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"),
+        not(all(target_arch = "wasm32", not(target_os = "emscripten")))
+    ) => {
+        const _: () = {
+            const fn assert_send_sync<T: Send + Sync>() {}
+            #[cfg(feature = "unstable-wgpu-30")]
+            assert_send_sync::<wgpu_30::Texture>();
+            #[cfg(feature = "unstable-wgpu-31")]
+            assert_send_sync::<wgpu_31::Texture>();
+        };
+        // SAFETY: A `wgpu::Texture` is `Send` and `Sync` outside the web, as asserted above.
+        // Implementing them here keeps the compiler from proving it through wgpu's internals,
+        // which exceeds the default recursion limit in every crate that needs `Image: Send`.
+        #[allow(unsafe_code)]
+        unsafe impl Send for WGPUTexture {}
+        #[allow(unsafe_code)]
+        unsafe impl Sync for WGPUTexture {}
+    }
+    _ => {}
+}
+
+#[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
 impl OpaqueImage for WGPUTexture {
     fn size(&self) -> IntSize {
         match self {
-            #[cfg(feature = "unstable-wgpu-29")]
-            Self::WGPU29Texture(texture) => {
+            #[cfg(feature = "unstable-wgpu-30")]
+            Self::WGPU30Texture(texture) => {
                 let size = texture.size();
                 (size.width, size.height).into()
             }
-            #[cfg(feature = "unstable-wgpu-30")]
-            Self::WGPU30Texture(texture) => {
+            #[cfg(feature = "unstable-wgpu-31")]
+            Self::WGPU31Texture(texture) => {
                 let size = texture.size();
                 (size.width, size.height).into()
             }
@@ -591,7 +614,7 @@ pub enum ImageInner {
     HTMLImage(vtable::VRc<OpaqueImageVTable, htmlimage::HTMLImage>) = 4,
     BorrowedOpenGLTexture(BorrowedOpenGLTexture) = 6,
     NineSlice(vtable::VRc<OpaqueImageVTable, NineSliceImage>) = 7,
-    #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+    #[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
     WGPUTexture(vtable::VRc<OpaqueImageVTable, WGPUTexture>) = 8,
     AnimatedImage(vtable::VRc<OpaqueImageVTable, AnimatedImage>) = 9,
     #[cfg(feature = "owned-pre-rendered-resources")]
@@ -717,7 +740,7 @@ impl ImageInner {
             ImageInner::HTMLImage(htmlimage) => htmlimage.size().unwrap_or_default(),
             ImageInner::BorrowedOpenGLTexture(BorrowedOpenGLTexture { size, .. }) => *size,
             ImageInner::NineSlice(nine) => nine.0.size(),
-            #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+            #[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
             ImageInner::WGPUTexture(texture) => texture.size(),
             ImageInner::AnimatedImage(animated) => animated.size(),
         }
@@ -869,7 +892,7 @@ impl PartialEq for ImageInner {
             (Self::BorrowedOpenGLTexture(l0), Self::BorrowedOpenGLTexture(r0)) => l0 == r0,
             (Self::NineSlice(l), Self::NineSlice(r)) => l.0 == r.0 && l.1 == r.1,
             (Self::AnimatedImage(l), Self::AnimatedImage(r)) => **l == **r,
-            #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+            #[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
             (Self::WGPUTexture(l), Self::WGPUTexture(r)) => **l == **r,
             _ => false,
         }
@@ -972,26 +995,6 @@ impl std::error::Error for LoadImageError {}
 /// pixmap.fill_path(&circle, &paint, tiny_skia::FillRule::Winding, Default::default(), None);
 ///
 /// let image = Image::from_rgba8_premultiplied(pixel_buffer);
-/// ```
-///
-/// ### Sending Image to a thread
-///
-/// `Image` is not [`Send`], because it uses internal cache that are local to the Slint thread.
-/// If you want to create image data in a thread and send that to slint, construct the
-/// [`SharedPixelBuffer`] in a thread, and send that to Slint's UI thread.
-///
-/// ```rust,no_run
-/// # use i_slint_core::graphics::{SharedPixelBuffer, Image, Rgba8Pixel};
-/// std::thread::spawn(move || {
-///     let mut pixel_buffer = SharedPixelBuffer::<Rgba8Pixel>::new(640, 480);
-///     // ... fill the pixel_buffer with data as shown in the previous example ...
-///     slint::invoke_from_event_loop(move || {
-///         // this will run in the Slint's UI thread
-///         let image = Image::from_rgba8_premultiplied(pixel_buffer);
-///         // ... use the image, eg:
-///         // my_ui_handle.upgrade().unwrap().set_image(image);
-///     });
-/// });
 /// ```
 #[repr(transparent)]
 #[derive(Default, Clone, Debug, PartialEq, derive_more::From)]
@@ -1173,23 +1176,6 @@ impl Image {
         }
     }
 
-    /// Returns the [WGPU](http://wgpu.rs) 29.x texture that this image wraps; returns None if the image does not
-    /// hold such a previously wrapped texture.
-    ///
-    /// *Note*: This function is behind a feature flag and may be removed or changed in future minor releases,
-    ///         as new major WGPU releases become available.
-    #[cfg(feature = "unstable-wgpu-29")]
-    pub fn to_wgpu_29_texture(&self) -> Option<wgpu_29::Texture> {
-        match &self.0 {
-            ImageInner::WGPUTexture(texture) => match &**texture {
-                WGPUTexture::WGPU29Texture(texture) => Some(texture.clone()),
-                #[allow(unreachable_patterns)]
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-
     /// Returns the [WGPU](http://wgpu.rs) 30.x texture that this image wraps; returns None if the image does not
     /// hold such a previously wrapped texture.
     ///
@@ -1200,6 +1186,23 @@ impl Image {
         match &self.0 {
             ImageInner::WGPUTexture(texture) => match &**texture {
                 WGPUTexture::WGPU30Texture(texture) => Some(texture.clone()),
+                #[allow(unreachable_patterns)]
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Returns the [WGPU](http://wgpu.rs) 31.x texture that this image wraps; returns None if the image does not
+    /// hold such a previously wrapped texture.
+    ///
+    /// *Note*: This function is behind a feature flag and may be removed or changed in future minor releases,
+    ///         as new major WGPU releases become available.
+    #[cfg(feature = "unstable-wgpu-31")]
+    pub fn to_wgpu_31_texture(&self) -> Option<wgpu_31::Texture> {
+        match &self.0 {
+            ImageInner::WGPUTexture(texture) => match &**texture {
+                WGPUTexture::WGPU31Texture(texture) => Some(texture.clone()),
                 #[allow(unreachable_patterns)]
                 _ => None,
             },
@@ -1506,6 +1509,40 @@ pub fn load_as_html_image(url: &str) -> Result<Image, LoadImageError> {
 ))]
 pub fn load_image_from_embedded_data(data: Slice<'static, u8>, format: Slice<'_, u8>) -> Image {
     self::cache::load_image_from_embedded_data(data, format).unwrap_or_default()
+}
+
+/// Load an image from encoded data that only lives temporarily, such as the payload
+/// of a drag-and-drop operation. Unlike [`load_image_from_embedded_data`], the image
+/// is not added to the image cache.
+#[cfg(any(feature = "image-decoders", all(target_arch = "wasm32", feature = "std")))]
+pub fn load_image_from_dynamic_data(data: Slice<'_, u8>, format: Slice<'_, u8>) -> Option<Image> {
+    ImageInner::load_from_data_with_cache_key(
+        ImageCacheKey::Invalid,
+        ImageData::Borrowed(&data),
+        format,
+    )
+    .map(Image)
+}
+
+#[cfg(all(feature = "image-decoders", not(target_arch = "wasm32")))]
+#[test]
+fn test_load_image_from_dynamic_data() {
+    // A 1x1 red PNG
+    let png: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2,
+        0, 0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 0, 0,
+        3, 1, 1, 0, 201, 254, 146, 239, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ];
+    let image = load_image_from_dynamic_data(png.into(), Slice::from_slice(b"png")).unwrap();
+    assert_eq!(image.size(), IntSize::new(1, 1));
+    assert_eq!(image.to_rgb8().unwrap().as_slice(), &[Rgb8Pixel::new(255, 0, 0)]);
+    // The format is sniffed from the data when no format hint is supplied.
+    let image = load_image_from_dynamic_data(png.into(), Slice::from_slice(b"")).unwrap();
+    assert_eq!(image.size(), IntSize::new(1, 1));
+    assert!(
+        load_image_from_dynamic_data(Slice::from_slice(b"not an image"), Slice::from_slice(b""))
+            .is_none()
+    );
 }
 
 #[test]

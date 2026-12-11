@@ -329,6 +329,7 @@ pub trait RendererSealed {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let ctx = self.slint_context().ok_or("slint platform not initialized")?;
         ctx.font_context().borrow_mut().register_static_font(data);
+        ctx.mark_fonts_dirty();
         Ok(())
     }
 
@@ -357,6 +358,7 @@ pub trait RendererSealed {
         let contents = std::fs::read(requested_path)?;
         let ctx = self.slint_context().ok_or("slint platform not initialized")?;
         ctx.font_context().borrow_mut().register_fonts(contents.into());
+        ctx.mark_fonts_dirty();
         Ok(())
     }
 
