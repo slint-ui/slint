@@ -1,0 +1,42 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { FilterChip } from "../../../ui-libraries/material/src/ui/components/chip.slint";
+
+export component TestCase inherits Window {
+    width: 200px;
+    height: 100px;
+
+    in-out property <bool> checked <=> chip.checked;
+    out property <string> log;
+
+    chip := FilterChip {
+        x: 0;
+        y: 0;
+        width: 100px;
+        height: 32px;
+        text: "Filter";
+        checked-state-changed(checked) => {
+            root.log += checked ? "on," : "off,";
+        }
+    }
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+
+slint_testing::send_mouse_click(&instance, 10., 10.);
+assert!(instance.get_checked());
+assert_eq!(instance.get_log(), "on,");
+
+slint_testing::send_mouse_click(&instance, 10., 10.);
+assert!(!instance.get_checked());
+assert_eq!(instance.get_log(), "on,off,");
+
+// Only the user's changes are reported.
+instance.set_checked(true);
+slint_testing::mock_elapsed_time(100);
+assert_eq!(instance.get_log(), "on,off,");
+```
+*/
