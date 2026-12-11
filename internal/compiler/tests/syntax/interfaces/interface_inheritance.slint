@@ -115,9 +115,8 @@ export interface InheritingMembers inherits Base {
 export interface SelfInherits inherits SelfInherits { }
 //                                     >           <error{Unknown element 'SelfInherits'}
 
-// An interface cannot inherit an interface not declared yet.
+// An interface can inherit an interface declared later in the file.
 export interface InheritsLater inherits DeclaredLater { }
-//                                      >            <error{Unknown element 'DeclaredLater'}
 
 export interface DeclaredLater { }
 
