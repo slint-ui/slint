@@ -3,7 +3,7 @@
 
 /*!
 Images that keep only where their encoded data is.
-The [image cache](super::cache) holds what's parsed or decoded from that data.
+The [image caches](super::cache) hold what's parsed or decoded from that data.
 */
 
 #[cfg(any(feature = "svg", feature = "image-decoders"))]
@@ -265,18 +265,19 @@ fn load_raster(
     })
 }
 
-/// Loads `data`, the SVG document of `source`, through the image cache.
+/// Loads `data`, the SVG document of `source`, through the image caches of the thread's context.
 #[cfg(all(
     feature = "svg",
     any(not(target_arch = "wasm32"), target_os = "emscripten", feature = "image-decoders")
 ))]
 fn load_svg(source: ImageCacheKey, data: &[u8]) -> Option<EncodedImage> {
-    let size = super::cache::cached_svg(&source, || {
-        super::svg::load_from_data(data)
-            .map_err(|err| crate::debug_log!("Error loading SVG: {err}"))
-            .ok()
-    })?
-    .size();
+    let size = super::cache::ImageCaches::current()
+        .load_svg(source.clone(), || {
+            super::svg::load_from_data(data)
+                .map_err(|err| crate::debug_log!("Error loading SVG: {err}"))
+                .ok()
+        })?
+        .size();
     Some(EncodedImage { source, file_data: Default::default(), kind: EncodedImageKind::Svg, size })
 }
 
@@ -420,7 +421,8 @@ fn load_html_shared(
         ImageCacheKey::URL(url) => url.len(),
         _ => 0,
     };
-    super::cache::cached(&key, || Some((create()?, WEIGHT + key_weight)))
+    super::cache::ImageCaches::current()
+        .html_image(key, || Some((create()?, WEIGHT + key_weight)))
         .map(super::ImageInner::HTMLImage)
 }
 
