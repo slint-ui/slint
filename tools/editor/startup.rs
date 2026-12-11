@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+use std::cell::RefCell;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -43,19 +44,89 @@ pub fn setup(
 
     let project = editor_ui.global::<ProjectGlobal>();
 
+    let setup_folder: Rc<RefCell<Option<PathBuf>>> = Default::default();
+
     let editor_ui_weak = editor_ui.as_weak();
     let start_existing_project = start_project.clone();
+    let folder = setup_folder.clone();
     project.on_open_existing_project(move || {
         let Some(editor_ui) = begin_startup_action(&editor_ui_weak) else { return false };
-        let Some(path) = choose_project_file(Some(editor_ui.window().window_handle())) else {
+        let Some(path) = choose_project_input(Some(editor_ui.window().window_handle())) else {
             return false;
         };
-        match Project::from_selected_file(path, None) {
+        let root = project_file::project_root(&path);
+        if !root.is_dir() {
+            tracing::warn!("{} is not a folder or {}", path.display(), project_file::FILE_NAME);
+            return false;
+        }
+        if !root.join(project_file::FILE_NAME).exists() {
+            *folder.borrow_mut() = Some(root.to_path_buf());
+            show_project_setup(&editor_ui, root);
+            return false;
+        }
+        match Project::from_selected_file(root, None) {
             Ok(project) => start_existing_project(project),
             Err(error) => {
                 tracing::warn!("Failed to open project: {error}");
                 false
             }
+        }
+    });
+
+    let folder = setup_folder.clone();
+    project.on_is_valid_main_file(move |main_file| {
+        folder
+            .borrow()
+            .as_deref()
+            .is_some_and(|folder| is_slint_file(&folder.join(main_file.as_str())))
+    });
+
+    let editor_ui_weak = editor_ui.as_weak();
+    let folder = setup_folder.clone();
+    project.on_choose_main_file(move || {
+        let (Some(editor_ui), Some(folder)) = (editor_ui_weak.upgrade(), folder.borrow().clone())
+        else {
+            return Default::default();
+        };
+        choose_main_file(Some(editor_ui.window().window_handle()), &folder)
+            .map(|path| relative_main_file(&folder, &path).into())
+            .unwrap_or_default()
+    });
+
+    let editor_ui_weak = editor_ui.as_weak();
+    let folder = setup_folder.clone();
+    let start_setup_project = start_project.clone();
+    project.on_create_project_file(move |name, main_file| {
+        let (Some(editor_ui), Some(root)) = (editor_ui_weak.upgrade(), folder.borrow().clone())
+        else {
+            return false;
+        };
+        let main_file = relative_main_file(&root, Path::new(main_file.as_str()));
+        let result = write_project_file(&root, name.as_str(), &main_file)
+            .map_err(Into::into)
+            .and_then(|_| Project::from_root(&root, &root.join(&main_file), None));
+        let error = match result {
+            Ok(project) => {
+                if start_setup_project(project) {
+                    hide_project_setup(&editor_ui);
+                    *folder.borrow_mut() = None;
+                    return true;
+                }
+                tr::tr!("The editor could not open the project.")
+            }
+            Err(error) => error.to_string(),
+        };
+        tracing::warn!("Failed to set up project in {}: {error}", root.display());
+        editor_ui.global::<ProjectGlobal>().set_setup_error(error.into());
+        false
+    });
+
+    let editor_ui_weak = editor_ui.as_weak();
+    let folder = setup_folder;
+    project.on_cancel_project_setup(move || {
+        *folder.borrow_mut() = None;
+        if let Some(editor_ui) = editor_ui_weak.upgrade() {
+            hide_project_setup(&editor_ui);
         }
     });
 
@@ -170,6 +241,59 @@ fn create_project_files(root: &Path) -> io::Result<PathBuf> {
     Ok(main_path)
 }
 
+fn write_project_file(root: &Path, name: &str, main_file: &str) -> io::Result<()> {
+    let manifest = serde_json::json!({
+        "edition": SlintEdition::current(),
+        "main": main_file,
+        "metadata": { "visual-editor": { "name": name } },
+    });
+    write_new_file(&root.join(project_file::FILE_NAME), &format!("{manifest:#}\n"))
+}
+
+fn is_slint_file(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("slint"))
+        && path.is_file()
+}
+
+fn default_main_file(root: &Path) -> Option<String> {
+    if root.join(NEW_PROJECT_MAIN_FILE).is_file() {
+        return Some(NEW_PROJECT_MAIN_FILE.into());
+    }
+    let mut slint_files = std::fs::read_dir(root)
+        .ok()?
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|path| is_slint_file(path));
+    let only = slint_files.next()?;
+    if slint_files.next().is_some() {
+        return None;
+    }
+    Some(only.file_name()?.to_string_lossy().into_owned())
+}
+
+fn relative_main_file(root: &Path, main_file: &Path) -> String {
+    let main_file = main_file.strip_prefix(root).unwrap_or(main_file);
+    main_file
+        .components()
+        .map(|component| component.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn show_project_setup(editor_ui: &EditorUi, root: &Path) {
+    let project = editor_ui.global::<ProjectGlobal>();
+    let folder_name = root.file_name().unwrap_or(root.as_os_str()).to_string_lossy();
+    project.set_setup_folder_name(folder_name.as_ref().into());
+    project.set_setup_main_file(default_main_file(root).unwrap_or_default().into());
+    project.set_setup_error(Default::default());
+    project.set_setup_visible(true);
+}
+
+fn hide_project_setup(editor_ui: &EditorUi) {
+    let project = editor_ui.global::<ProjectGlobal>();
+    project.set_setup_visible(false);
+    project.set_setup_error(Default::default());
+}
+
 fn write_new_file(path: &Path, contents: &str) -> io::Result<()> {
     let mut file = std::fs::File::create_new(path).map_err(|error| {
         if error.kind() == io::ErrorKind::AlreadyExists {
@@ -196,16 +320,35 @@ fn show_startup_wizard(editor_ui: &EditorUi, settings: &VisualEditorSettings) {
     preview::apply_visible_recent_projects(editor_ui, settings);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn choose_project_file(window: Option<slint::WindowHandle>) -> Option<PathBuf> {
+#[cfg(target_os = "macos")]
+fn choose_project_input(window: Option<slint::WindowHandle>) -> Option<PathBuf> {
     crate::file_dialog::create(window)
-        .set_title(tr::tr!("Open Slint Project or File"))
-        .add_filter(tr::tr!("Slint projects and files"), &["slint", "json"])
+        .set_title(tr::tr!("Open Slint Project"))
+        .add_filter(tr::tr!("Slint project files"), &["json"])
+        .pick_file_or_folder()
+}
+
+#[cfg(all(not(target_os = "macos"), not(target_arch = "wasm32")))]
+fn choose_project_input(window: Option<slint::WindowHandle>) -> Option<PathBuf> {
+    crate::file_dialog::create(window).set_title(tr::tr!("Open Slint Project")).pick_folder()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn choose_project_input(_window: Option<slint::WindowHandle>) -> Option<PathBuf> {
+    None
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn choose_main_file(window: Option<slint::WindowHandle>, root: &Path) -> Option<PathBuf> {
+    crate::file_dialog::create(window)
+        .set_title(tr::tr!("Choose Main File"))
+        .set_directory(root)
+        .add_filter(tr::tr!("Slint files"), &["slint"])
         .pick_file()
 }
 
 #[cfg(target_arch = "wasm32")]
-fn choose_project_file(_window: Option<slint::WindowHandle>) -> Option<PathBuf> {
+fn choose_main_file(_window: Option<slint::WindowHandle>, _root: &Path) -> Option<PathBuf> {
     None
 }
 
@@ -309,6 +452,61 @@ mod tests {
         let (main, _) = project_file::resolve_input(root).unwrap();
         assert_eq!(main, root.join(NEW_PROJECT_MAIN_FILE));
         assert_eq!(fs::read_to_string(main).unwrap(), NEW_PROJECT_MAIN_FILE_CONTENTS);
+    }
+
+    #[test]
+    fn default_main_file_prefers_main_slint() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("app.slint"), "").unwrap();
+        fs::write(directory.path().join(NEW_PROJECT_MAIN_FILE), "").unwrap();
+
+        assert_eq!(default_main_file(directory.path()).as_deref(), Some(NEW_PROJECT_MAIN_FILE));
+    }
+
+    #[test]
+    fn default_main_file_uses_the_only_slint_file_in_the_root() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("app.slint"), "").unwrap();
+        fs::write(directory.path().join("notes.txt"), "").unwrap();
+        fs::create_dir(directory.path().join("ui")).unwrap();
+        fs::write(directory.path().join("ui/other.slint"), "").unwrap();
+
+        assert_eq!(default_main_file(directory.path()).as_deref(), Some("app.slint"));
+    }
+
+    #[test]
+    fn default_main_file_is_empty_when_ambiguous_or_missing() {
+        let directory = tempfile::tempdir().unwrap();
+        assert_eq!(default_main_file(directory.path()), None);
+
+        fs::write(directory.path().join("a.slint"), "").unwrap();
+        fs::write(directory.path().join("b.slint"), "").unwrap();
+        assert_eq!(default_main_file(directory.path()), None);
+    }
+
+    #[test]
+    fn main_file_inside_the_root_is_stored_relative() {
+        let root = Path::new("/projects/weather");
+        assert_eq!(relative_main_file(root, &root.join("ui").join("app.slint")), "ui/app.slint");
+        assert_eq!(relative_main_file(root, Path::new("main.slint")), "main.slint");
+    }
+
+    #[test]
+    fn project_file_names_the_project_and_its_main_file() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("app.slint"), "").unwrap();
+
+        write_project_file(directory.path(), "Weather", "app.slint").unwrap();
+
+        let (main, project) = project_file::resolve_input(directory.path()).unwrap();
+        assert_eq!(main, directory.path().join("app.slint"));
+        assert!(project.is_some());
+        let manifest: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(directory.path().join(project_file::FILE_NAME)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(manifest["metadata"]["visual-editor"]["name"], "Weather");
+        assert!(write_project_file(directory.path(), "Weather", "app.slint").is_err());
     }
 
     #[test]

@@ -7,6 +7,7 @@ import { ButtonBase } from "../../headless/headless.slint";
 import { Style, PaintStyle, Metrics, Colors, Motion, Typography, WelcomeBrandStyle, ButtonStyle, RecentProjectRowStyle, WelcomeShellStyle } from "style.slint";
 import { Project } from "project.slint";
 import { EditorTooltip, ErrorNotice, FloatingSurface } from "components/index.slint";
+import { ProjectSetupView } from "views/project-setup/index.slint";
 
 component BrandMark inherits Rectangle {
     in property <WelcomeBrandStyle> style: Style.welcome-brand;
@@ -274,4 +275,6 @@ export component StartupWizard inherits Rectangle {
             }
         }
     }
+
+    if Project.setup-visible: ProjectSetupView { }
 }

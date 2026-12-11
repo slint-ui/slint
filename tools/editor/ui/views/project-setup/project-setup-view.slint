@@ -1,0 +1,28 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Project } from "../../project.slint";
+import { ProjectSetupDialog } from "project-setup-dialog.slint";
+
+export component ProjectSetupView inherits Rectangle {
+    background: #00000059;
+
+    TouchArea { }
+
+    dialog := ProjectSetupDialog {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        folder-name: Project.setup-folder-name;
+        main-file: Project.setup-main-file;
+        main-file-valid: Project.is-valid-main-file(self.main-file);
+        error: Project.setup-error;
+        choose-main-file => {
+            let chosen = Project.choose-main-file();
+            if chosen != "" {
+                self.main-file = chosen;
+            }
+        }
+        cancelled => { Project.cancel-project-setup(); }
+        confirmed(name, main-file) => { Project.create-project-file(name, main-file); }
+    }
+}
