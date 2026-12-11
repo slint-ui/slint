@@ -2,92 +2,521 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 /*!
-The cache of what's parsed or decoded from images, shared by everything on a thread.
+Caches of what's loaded, parsed, or decoded from images.
 
-Entries are keyed by where the image's data is and by the type of what's made from it,
-so renderers can keep what they make from an image next to its parsed document.
+[`Image`](super::Image) values only say where their encoded data is.
+An [`ImageCache`] keeps what's made from that data, by key.
+The [`ImageCaches`] of a context keep what each kind of renderer draws, shared by its windows.
 */
 
 use super::{ImageCacheKey, SharedImageBuffer};
-use alloc::rc::Rc;
+use crate::api::PhysicalSize;
+use alloc::rc::{Rc, Weak};
+use alloc::vec::Vec;
 use core::any::{Any, TypeId};
+use core::cell::{Cell, RefCell};
+use core::hash::Hash;
 use std::collections::HashMap;
 
-/// Bytes of entries that the cache keeps.
-const BUDGET: usize = 5 * 1024 * 1024;
-
-struct Entry {
-    data: Rc<dyn Any>,
-    weight: usize,
-    last_use: u64,
+/// Returns the parsed document of `image`, if it's an SVG, from the caches of the thread's context.
+#[cfg(feature = "svg")]
+pub fn parsed_svg(image: &super::EncodedImage) -> Option<Rc<super::ParsedSVG>> {
+    ImageCaches::current().svg_cache().get(image)
 }
 
+/// How many windows' worth of pixels a cache keeps of what nothing shows,
+/// so that an image shown again isn't loaded again.
+const UNUSED_WINDOWS: usize = 2;
+
+/// The budget in bytes for loading SVG documents until a window is drawn.
+#[cfg(feature = "svg")]
+const BUDGET_BEFORE_DRAWING: usize = 16 * 1024 * 1024;
+
+/// Counts the uses of the caches that share a budget, to order them and to tell a window's
+/// drawings apart.
+#[derive(Clone, Default)]
+struct UseCounter(Rc<Cell<u64>>);
+
+impl UseCounter {
+    fn next_use(&self) -> u64 {
+        self.0.set(self.0.get() + 1);
+        self.0.get()
+    }
+}
+
+/// When a window was last drawn, for the caches that are trimmed after its drawings.
 #[derive(Default)]
-struct ImageCache {
-    entries: HashMap<(ImageCacheKey, TypeId), Entry>,
-    total_weight: usize,
-    clock: u64,
+pub struct LastDrawing(Cell<u64>);
+
+/// How many bytes of images that nothing holds the caches keep:
+/// what `SLINT_IMAGE_CACHE_SIZE` sets, or `UNUSED_WINDOWS` times the pixels of the largest
+/// window drawn.
+struct UnusedBudget {
+    fixed: Option<usize>,
+    /// The size of the pixels of the largest window drawn, in bytes.
+    largest_window: usize,
 }
 
-impl ImageCache {
-    fn trim(&mut self) {
-        while self.total_weight > BUDGET {
-            let Some(oldest) = self
-                .entries
-                .iter()
-                .min_by_key(|(_, entry)| entry.last_use)
-                .map(|(key, _)| key.clone())
-            else {
-                break;
-            };
-            let entry = self.entries.remove(&oldest).unwrap();
-            self.total_weight -= entry.weight;
+impl UnusedBudget {
+    /// Makes a budget of `size` bytes, or one that follows the windows drawn.
+    fn with_size(size: Option<usize>) -> Self {
+        Self { fixed: size, largest_window: 0 }
+    }
+
+    /// Notes that a window of `window_size` was drawn.
+    fn window_drawn(&mut self, window_size: PhysicalSize) {
+        let window = window_size.width as usize * window_size.height as usize * 4;
+        self.largest_window = self.largest_window.max(window);
+    }
+
+    /// Returns the budget in bytes, or `None` to keep everything until a window is drawn.
+    fn get(&self) -> Option<usize> {
+        self.fixed.or((self.largest_window > 0).then(|| self.largest_window * UNUSED_WINDOWS))
+    }
+}
+
+/// Returns the size in bytes that `SLINT_IMAGE_CACHE_SIZE` sets in MB.
+fn size_from_env() -> Option<usize> {
+    let value = std::env::var("SLINT_IMAGE_CACHE_SIZE").ok()?;
+    match value.trim().parse::<usize>() {
+        Ok(megabytes) => Some(megabytes.saturating_mul(1024 * 1024)),
+        Err(_) => {
+            crate::debug_log!("Ignoring SLINT_IMAGE_CACHE_SIZE={value}: expected a size in MB");
+            None
         }
     }
 }
 
-crate::thread_local!(static IMAGE_CACHE: core::cell::RefCell<ImageCache> = Default::default());
+struct Entry<V> {
+    /// `None` if making it failed, so that it isn't tried again on every use.
+    data: Option<Rc<V>>,
+    weight: usize,
+    last_use: u64,
+}
 
-/// Returns the `T` made from the image at `key`,
-/// or makes it with `create`, which returns it with its size in bytes.
-///
-/// The cache keeps the most recently used entries within a budget.
-/// Beyond the budget on its own, the result isn't cached.
-pub fn cached<T: 'static>(
-    key: &ImageCacheKey,
-    create: impl FnOnce() -> Option<(T, usize)>,
-) -> Option<Rc<T>> {
-    let cache_key = (key.clone(), TypeId::of::<T>());
-    let cached = IMAGE_CACHE.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        cache.clock += 1;
-        let clock = cache.clock;
-        let entry = cache.entries.get_mut(&cache_key)?;
-        entry.last_use = clock;
-        entry.data.clone().downcast::<T>().ok()
-    });
-    if cached.is_some() {
-        return cached;
+impl<V> Entry<V> {
+    /// Returns whether nothing holds the entry and it wasn't used after `kept_since`.
+    fn is_unused(&self, kept_since: u64) -> bool {
+        self.data.as_ref().is_none_or(|data| Rc::strong_count(data) == 1)
+            && self.last_use <= kept_since
     }
-    // `create` may use the cache for other entries, so the cache isn't borrowed while it runs.
-    let (data, weight) = create()?;
-    let data = Rc::new(data);
-    let weight = weight.max(core::mem::size_of::<Entry>());
-    if weight <= BUDGET {
-        IMAGE_CACHE.with(|cache| {
-            let mut cache = cache.borrow_mut();
-            cache.clock += 1;
-            let last_use = cache.clock;
-            cache.total_weight += weight;
-            if let Some(old) =
-                cache.entries.insert(cache_key, Entry { data: data.clone(), weight, last_use })
-            {
-                cache.total_weight -= old.weight;
+}
+
+struct Entries<K, V> {
+    entries: HashMap<K, Entry<V>>,
+    total_weight: usize,
+}
+
+impl<K: CacheKey, V> Entries<K, V> {
+    fn insert(&mut self, key: K, entry: Entry<V>) {
+        self.total_weight += entry.weight;
+        if let Some(old) = self.entries.insert(key, entry) {
+            self.total_weight -= old.weight;
+        }
+    }
+}
+
+/// The entries of a cache, whatever their type, for [`drop_unused`] to drop some of them.
+trait Trim {
+    fn total_weight(&self) -> usize;
+    /// Adds to `unused` the `(last_use, weight)` of the entries that nothing holds
+    /// and that weren't used after `kept_since`.
+    fn unused(&self, kept_since: u64, unused: &mut Vec<(u64, usize)>);
+    /// Drops those of these entries that were last used at or before `cutoff`.
+    fn drop_unused(&self, kept_since: u64, cutoff: u64);
+}
+
+/// Drops the least recently used entries of `dropped` that nothing holds and that weren't used
+/// after `kept_since`, beyond the `budget` in bytes that the entries of `counted` share.
+fn drop_unused(counted: &[&dyn Trim], dropped: &[&dyn Trim], budget: usize, kept_since: u64) {
+    if counted.iter().map(|cache| cache.total_weight()).sum::<usize>() <= budget {
+        return;
+    }
+    let mut unused = Vec::new();
+    for cache in counted {
+        cache.unused(kept_since, &mut unused);
+    }
+    let mut remaining: usize = unused.iter().map(|(_, weight)| weight).sum();
+    if remaining <= budget {
+        return;
+    }
+    unused.sort_unstable_by_key(|(last_use, _)| *last_use);
+    let cutoff = unused.into_iter().find_map(|(last_use, weight)| {
+        remaining -= weight;
+        (remaining <= budget).then_some(last_use)
+    });
+    let Some(cutoff) = cutoff else { return };
+    for cache in dropped {
+        cache.drop_unused(kept_since, cutoff);
+    }
+}
+
+/// Identifies what an [`ImageCache`] keeps.
+pub trait CacheKey: Hash + Eq {
+    /// Returns the size in bytes of the encoded data that the key keeps in memory.
+    fn data_size(&self) -> usize;
+}
+
+impl CacheKey for ImageCacheKey {
+    fn data_size(&self) -> usize {
+        match self {
+            Self::Data(data) => data.0.len(),
+            _ => 0,
+        }
+    }
+}
+
+impl<T: Hash + Eq> CacheKey for (ImageCacheKey, T) {
+    fn data_size(&self) -> usize {
+        self.0.data_size()
+    }
+}
+
+/// What's made from images, of type `V`, by key.
+///
+/// An entry is shared for as long as anything holds it.
+/// Afterwards, the cache keeps the most recently used entries within a budget.
+/// A failure to make an entry is cached too.
+pub struct ImageCache<K, V> {
+    entries: RefCell<Entries<K, V>>,
+    uses: UseCounter,
+}
+
+impl<K: CacheKey, V> Trim for ImageCache<K, V> {
+    fn total_weight(&self) -> usize {
+        self.entries.borrow().total_weight
+    }
+
+    fn unused(&self, kept_since: u64, unused: &mut Vec<(u64, usize)>) {
+        let entries = self.entries.borrow();
+        let unused_entries = entries.entries.values().filter(|entry| entry.is_unused(kept_since));
+        unused.extend(unused_entries.map(|entry| (entry.last_use, entry.weight)));
+    }
+
+    fn drop_unused(&self, kept_since: u64, cutoff: u64) {
+        let Entries { entries, total_weight } = &mut *self.entries.borrow_mut();
+        entries.retain(|_, entry| {
+            let dropped = entry.is_unused(kept_since) && entry.last_use <= cutoff;
+            if dropped {
+                *total_weight -= entry.weight;
             }
-            cache.trim();
+            !dropped
         });
     }
-    Some(data)
+}
+
+impl<K: CacheKey, V> ImageCache<K, V> {
+    fn new(uses: UseCounter) -> Self {
+        let entries = Entries { entries: HashMap::new(), total_weight: 0 };
+        Self { entries: RefCell::new(entries), uses }
+    }
+
+    /// Returns the entry of `key`, or makes it with `create`,
+    /// which returns it with its size in bytes.
+    pub fn get_or_create(
+        &self,
+        key: K,
+        create: impl FnOnce() -> Option<(V, usize)>,
+    ) -> Option<Rc<V>> {
+        self.get_or_create_impl(key, create, true)
+    }
+
+    /// Like [`Self::get_or_create`], but a failure isn't cached, so `create` runs again on the
+    /// next use.
+    pub fn get_or_try_create(
+        &self,
+        key: K,
+        create: impl FnOnce() -> Option<(V, usize)>,
+    ) -> Option<Rc<V>> {
+        self.get_or_create_impl(key, create, false)
+    }
+
+    fn get_or_create_impl(
+        &self,
+        key: K,
+        create: impl FnOnce() -> Option<(V, usize)>,
+        cache_failure: bool,
+    ) -> Option<Rc<V>> {
+        let cached = self.entries.borrow_mut().entries.get_mut(&key).map(|entry| {
+            entry.last_use = self.uses.next_use();
+            entry.data.clone()
+        });
+        if let Some(cached) = cached {
+            return cached;
+        }
+        // `create` may use the cache for other entries, so the cache isn't borrowed while it runs.
+        let (data, weight) = match create() {
+            Some((data, weight)) => (Some(Rc::new(data)), weight),
+            None if cache_failure => (None, core::mem::size_of::<Entry<V>>()),
+            None => return None,
+        };
+        let weight = weight + key.data_size();
+        self.entries
+            .borrow_mut()
+            .insert(key, Entry { data: data.clone(), weight, last_use: self.uses.next_use() });
+        data
+    }
+}
+
+/// The parsed SVG documents that renderers rasterize.
+///
+/// A document is parsed when it's loaded or first drawn.
+/// It's kept within the budget of the [`ImageCaches`] it belongs to, so drawing an SVG again
+/// at another size may parse it again.
+pub struct SvgCache(#[cfg(feature = "svg")] ImageCache<ImageCacheKey, super::ParsedSVG>);
+
+impl SvgCache {
+    /// Returns the parsed document of `image`, if it's an SVG.
+    #[cfg(feature = "svg")]
+    pub fn get(&self, image: &super::EncodedImage) -> Option<Rc<super::ParsedSVG>> {
+        if image.kind() != super::EncodedImageKind::Svg {
+            return None;
+        }
+        self.0.get_or_create(image.source().clone(), || {
+            let svg = image.parse_svg()?;
+            let weight = svg.weight_in_bytes();
+            Some((svg, weight))
+        })
+    }
+
+    /// Like [`ImageInner::render_to_buffer`](super::ImageInner::render_to_buffer),
+    /// with an SVG rasterized from its document in the cache.
+    pub fn render_to_buffer(
+        &self,
+        image: &super::ImageInner,
+        target_size_for_scalable_source: Option<euclid::Size2D<u32, crate::lengths::PhysicalPx>>,
+    ) -> Option<SharedImageBuffer> {
+        match image {
+            #[cfg(feature = "svg")]
+            super::ImageInner::Encoded(encoded) if image.is_svg() => {
+                self.get(encoded)?.render_to_buffer(target_size_for_scalable_source)
+            }
+            super::ImageInner::NineSlice(nine) => self.render_to_buffer(&nine.0, None),
+            _ => image.render_to_buffer(target_size_for_scalable_source),
+        }
+    }
+
+    /// Like [`ImageInner::render_to_premultiplied_buffer`](super::ImageInner::render_to_premultiplied_buffer),
+    /// with an SVG rasterized from its document in the cache.
+    pub fn render_to_premultiplied_buffer(
+        &self,
+        image: &super::ImageInner,
+        target_size_for_scalable_source: Option<euclid::Size2D<u32, crate::lengths::PhysicalPx>>,
+    ) -> Option<SharedImageBuffer> {
+        match image {
+            super::ImageInner::Encoded(_) if !image.is_svg() => {
+                image.render_to_premultiplied_buffer(target_size_for_scalable_source)
+            }
+            _ => self.render_to_buffer(image, target_size_for_scalable_source),
+        }
+    }
+}
+
+/// An [`ImageCache`] of any type, for [`ImageCaches`] to look it up by type and to trim it.
+trait AnyImageCache: Trim + Any {}
+
+impl<T: Trim + Any> AnyImageCache for T {}
+
+/// What a [`SlintContext`](crate::SlintContext) keeps of images:
+/// one cache for each kind of renderer, shared by the windows it draws,
+/// the parsed SVG documents, and the images that the browser loads. They share one budget.
+pub struct ImageCaches {
+    uses: UseCounter,
+    renderers: RefCell<HashMap<TypeId, Rc<dyn AnyImageCache>>>,
+    /// The caches of one window each, such as textures, which only that window may drop.
+    window_caches: RefCell<Vec<Weak<dyn Trim>>>,
+    svg_cache: SvgCache,
+    /// The `<img>` elements by what they load.
+    /// Loads of one source share an element, which loads asynchronously and becomes one texture.
+    #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+    html_images: ImageCache<ImageCacheKey, super::HTMLImage>,
+    budget: RefCell<UnusedBudget>,
+}
+
+impl Default for ImageCaches {
+    fn default() -> Self {
+        Self::with_budget(size_from_env())
+    }
+}
+
+impl ImageCaches {
+    /// Makes caches with a budget of `size` bytes, or one that follows the windows drawn.
+    fn with_budget(size: Option<usize>) -> Self {
+        let uses = UseCounter::default();
+        Self {
+            renderers: Default::default(),
+            window_caches: Default::default(),
+            svg_cache: SvgCache(
+                #[cfg(feature = "svg")]
+                ImageCache::new(uses.clone()),
+            ),
+            #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+            html_images: ImageCache::new(uses.clone()),
+            budget: RefCell::new(UnusedBudget::with_size(size)),
+            uses,
+        }
+    }
+
+    /// Returns the caches of the context of `window`, or new ones if it has no context.
+    pub fn of_window(window: &crate::window::WindowInner) -> Rc<Self> {
+        let context = window.try_context();
+        context.map_or_else(Default::default, |context| context.0.image_caches.clone())
+    }
+
+    /// Returns the caches of the thread's context, or new ones if there's no context.
+    pub fn current() -> Rc<Self> {
+        crate::SlintContext::current()
+            .map_or_else(Default::default, |context| context.0.image_caches.clone())
+    }
+
+    /// Returns the parsed SVG documents.
+    pub fn svg_cache(&self) -> &SvgCache {
+        &self.svg_cache
+    }
+
+    /// Returns the SVG document of `key`, or parses it with `parse`.
+    /// It drops the least recently used documents that nothing holds, beyond the budget,
+    /// since documents can be loaded while no window is drawn.
+    #[cfg(feature = "svg")]
+    pub(super) fn load_svg(
+        &self,
+        key: ImageCacheKey,
+        parse: impl FnOnce() -> Option<super::ParsedSVG>,
+    ) -> Option<Rc<super::ParsedSVG>> {
+        let svg = self.svg_cache.0.get_or_try_create(key, || {
+            let svg = parse()?;
+            let weight = svg.weight_in_bytes();
+            Some((svg, weight))
+        })?;
+        let budget = self.budget.borrow().get().unwrap_or(BUDGET_BEFORE_DRAWING);
+        self.with_caches(|all, _| drop_unused(all, &[&self.svg_cache.0], budget, u64::MAX));
+        Some(svg)
+    }
+
+    /// Returns the `<img>` element that loads `key`, or makes it with `create`,
+    /// which returns it with its size in bytes.
+    #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+    pub(super) fn html_image(
+        &self,
+        key: ImageCacheKey,
+        create: impl FnOnce() -> Option<(super::HTMLImage, usize)>,
+    ) -> Option<Rc<super::HTMLImage>> {
+        self.html_images.get_or_create(key, create)
+    }
+
+    /// Returns the cache of the images of type `V` by `K`.
+    fn images<K: CacheKey + 'static, V: 'static>(&self) -> Rc<ImageCache<K, V>> {
+        let mut renderers = self.renderers.borrow_mut();
+        let cache = renderers
+            .entry(TypeId::of::<ImageCache<K, V>>())
+            .or_insert_with(|| Rc::new(ImageCache::<K, V>::new(self.uses.clone())));
+        let cache: Rc<dyn Any> = cache.clone();
+        cache.downcast().unwrap()
+    }
+
+    /// Returns a new cache for what only one window can use, such as textures.
+    /// It counts toward the budget for as long as it lives,
+    /// and only [`Self::trim_window_cache_after_drawing`] drops from it.
+    pub fn new_window_cache<K: CacheKey + 'static, V: 'static>(&self) -> Rc<ImageCache<K, V>> {
+        let cache = Rc::new(ImageCache::new(self.uses.clone()));
+        let window_cache: Rc<dyn Trim> = cache.clone();
+        self.window_caches.borrow_mut().push(Rc::downgrade(&window_cache));
+        cache
+    }
+
+    /// Drops the least recently used entries that nothing holds, beyond the budget.
+    /// It runs after a window of `window_size` is drawn, since that's when renderers release
+    /// images. The largest window sets the budget.
+    /// What was used since the window's previous drawing is kept,
+    /// since the window may draw it again without holding it.
+    pub fn trim_after_drawing(&self, window_size: PhysicalSize, last_drawing: &LastDrawing) {
+        self.trim(None, window_size, last_drawing);
+    }
+
+    /// Like [`Self::trim_after_drawing`], and also drops from `window_cache`, the cache of the
+    /// window that was drawn.
+    pub fn trim_window_cache_after_drawing<K: CacheKey, V>(
+        &self,
+        window_cache: &ImageCache<K, V>,
+        window_size: PhysicalSize,
+        last_drawing: &LastDrawing,
+    ) {
+        self.trim(Some(window_cache), window_size, last_drawing);
+    }
+
+    fn trim(
+        &self,
+        window_cache: Option<&dyn Trim>,
+        window_size: PhysicalSize,
+        last_drawing: &LastDrawing,
+    ) {
+        let kept_since = last_drawing.0.replace(self.uses.next_use());
+        self.budget.borrow_mut().window_drawn(window_size);
+        let Some(budget) = self.budget.borrow().get() else { return };
+        self.with_caches(|all, shared| {
+            let mut dropped = shared.to_vec();
+            dropped.extend(window_cache);
+            drop_unused(all, &dropped, budget, kept_since);
+        });
+    }
+
+    /// Calls `f` with all the caches, and with those that the windows share.
+    fn with_caches(&self, f: impl FnOnce(&[&dyn Trim], &[&dyn Trim])) {
+        let renderers: Vec<_> = self.renderers.borrow().values().cloned().collect();
+        let window_caches: Vec<_> = {
+            let mut window_caches = self.window_caches.borrow_mut();
+            window_caches.retain(|cache| cache.strong_count() > 0);
+            window_caches.iter().filter_map(Weak::upgrade).collect()
+        };
+        let mut caches: Vec<&dyn Trim> =
+            renderers.iter().map(|cache| &**cache as &dyn Trim).collect();
+        #[cfg(feature = "svg")]
+        caches.push(&self.svg_cache.0);
+        #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+        caches.push(&self.html_images);
+        let shared = caches.len();
+        caches.extend(window_caches.iter().map(|cache| &**cache));
+        f(&caches, &caches[..shared]);
+    }
+}
+
+/// What a kind of renderer draws images from: the images as it draws them, of type `V`,
+/// and the SVG documents that it rasterizes, in the [`ImageCaches`] of a context.
+pub struct RendererImageCache<K, V> {
+    caches: Rc<ImageCaches>,
+    images: Rc<ImageCache<K, V>>,
+}
+
+impl<K: CacheKey + 'static, V: 'static> RendererImageCache<K, V> {
+    /// Returns the cache of the images of type `V` by `K` in `caches`.
+    pub fn new(caches: Rc<ImageCaches>) -> Self {
+        let images = caches.images();
+        Self { caches, images }
+    }
+
+    /// Returns the image of `key`, or makes it with `create`,
+    /// which returns it with its size in bytes.
+    /// Without a key, the image is made and isn't cached.
+    pub fn image(
+        &self,
+        key: Option<K>,
+        create: impl FnOnce() -> Option<(V, usize)>,
+    ) -> Option<Rc<V>> {
+        match key {
+            Some(key) => self.images.get_or_create(key, create),
+            None => create().map(|(image, _)| Rc::new(image)),
+        }
+    }
+
+    /// Returns the SVG documents.
+    pub fn svg_cache(&self) -> &SvgCache {
+        self.caches.svg_cache()
+    }
+
+    /// Like [`ImageCaches::trim_after_drawing`].
+    pub fn trim_after_drawing(&self, window_size: PhysicalSize, last_drawing: &LastDrawing) {
+        self.caches.trim_after_drawing(window_size, last_drawing);
+    }
 }
 
 /// Returns the size of the pixels of `buffer` in bytes.
@@ -103,49 +532,174 @@ pub fn buffer_weight(buffer: &SharedImageBuffer) -> usize {
     }
 }
 
-/// Returns the parsed document of `key`, or makes it with `parse`.
-#[cfg(feature = "svg")]
-pub(super) fn cached_svg(
-    key: &ImageCacheKey,
-    parse: impl FnOnce() -> Option<super::ParsedSVG>,
-) -> Option<Rc<super::ParsedSVG>> {
-    cached(key, || {
-        let svg = parse()?;
-        let weight = svg.weight_in_bytes();
-        Some((svg, weight))
-    })
-}
-
-/// Returns the parsed document of `image`, if it's an SVG.
-#[cfg(feature = "svg")]
-pub fn parsed_svg(image: &super::EncodedImage) -> Option<Rc<super::ParsedSVG>> {
-    cached_svg(image.source(), || image.parse_svg())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn key(n: usize) -> ImageCacheKey {
-        static DATA: [u8; 8] = [0; 8];
-        ImageCacheKey::EmbeddedData(by_address::ByAddress((&DATA[n..n + 1]).into()))
+    impl CacheKey for usize {
+        fn data_size(&self) -> usize {
+            0
+        }
     }
 
-    fn is_cached(n: usize) -> bool {
-        IMAGE_CACHE
-            .with(|cache| cache.borrow().entries.contains_key(&(key(n), TypeId::of::<u32>())))
+    fn is_cached(cache: &ImageCache<usize, u32>, key: usize) -> bool {
+        cache.entries.borrow().entries.contains_key(&key)
+    }
+
+    fn window() -> PhysicalSize {
+        PhysicalSize::new(100, 100)
+    }
+
+    /// The budget of caches whose largest window is `window()`.
+    const BUDGET: usize = 100 * 100 * 4 * UNUSED_WINDOWS;
+
+    /// Caches whose budget is `size` bytes.
+    fn caches(size: usize) -> Rc<ImageCaches> {
+        Rc::new(ImageCaches::with_budget(Some(size)))
     }
 
     #[test]
-    fn shares_and_evicts_beyond_budget() {
+    fn shares_and_evicts_unused_beyond_budget() {
+        let caches = ImageCaches::with_budget(None);
+        let cache = caches.images::<usize, u32>();
+        let last_drawing = LastDrawing::default();
         let third = BUDGET / 3 + 1;
-        let first = cached(&key(1), || Some((1u32, third))).unwrap();
-        cached(&key(2), || Some((2u32, third))).unwrap();
-        assert!(Rc::ptr_eq(&first, &cached(&key(1), || None::<(u32, _)>).unwrap()));
-        cached(&key(3), || Some((3u32, third))).unwrap();
-        assert!(is_cached(1) && !is_cached(2) && is_cached(3));
-        cached(&key(4), || Some((4u32, BUDGET + 1))).unwrap();
-        assert!(is_cached(1) && is_cached(3) && !is_cached(4));
+        let first = cache.get_or_create(1, || Some((1, third))).unwrap();
+        cache.get_or_create(2, || Some((2, third))).unwrap();
+        assert!(Rc::ptr_eq(&first, &cache.get_or_create(1, || None).unwrap()));
+        drop(first);
+        cache.get_or_create(3, || Some((3, third))).unwrap();
+        // What was used since the last drawing isn't evicted.
+        caches.trim_after_drawing(window(), &last_drawing);
+        assert!(is_cached(&cache, 1) && is_cached(&cache, 2) && is_cached(&cache, 3));
+        caches.trim_after_drawing(window(), &last_drawing);
+        // The least recently used of the three unused images is gone.
+        assert!(is_cached(&cache, 1) && !is_cached(&cache, 2) && is_cached(&cache, 3));
+        // An image in use doesn't count, even beyond the budget.
+        let huge = cache.get_or_create(4, || Some((4, BUDGET * 2))).unwrap();
+        for _ in 0..2 {
+            caches.trim_after_drawing(window(), &last_drawing);
+        }
+        assert!(is_cached(&cache, 1) && is_cached(&cache, 3) && is_cached(&cache, 4));
+        drop(huge);
+        caches.trim_after_drawing(window(), &last_drawing);
+        assert!(!is_cached(&cache, 4));
+    }
+
+    #[test]
+    fn what_each_frame_uses_is_kept() {
+        let caches = caches(0);
+        let cache = caches.images::<usize, u32>();
+        let last_drawing = LastDrawing::default();
+        cache.get_or_create(0, || Some((0, 1))).unwrap();
+        caches.trim_after_drawing(window(), &last_drawing);
+        assert!(is_cached(&cache, 0));
+        cache.get_or_create(0, || None).unwrap();
+        caches.trim_after_drawing(window(), &last_drawing);
+        assert!(is_cached(&cache, 0));
+        // A frame that doesn't use it lets it go.
+        caches.trim_after_drawing(window(), &last_drawing);
+        assert!(!is_cached(&cache, 0));
+    }
+
+    #[test]
+    fn drawing_another_window_keeps_what_a_window_draws() {
+        let caches = caches(0);
+        let cache = caches.images::<usize, u32>();
+        let (first, second) = (LastDrawing::default(), LastDrawing::default());
+        cache.get_or_create(7, || Some((7, 1))).unwrap();
+        caches.trim_after_drawing(window(), &first);
+        caches.trim_after_drawing(window(), &second);
+        assert!(is_cached(&cache, 7));
+        caches.trim_after_drawing(window(), &first);
+        assert!(!is_cached(&cache, 7));
+    }
+
+    #[test]
+    fn failures_are_cached() {
+        let cache = ImageCache::<usize, u32>::new(Default::default());
+        assert!(cache.get_or_create(5, || None).is_none());
+        assert!(cache.get_or_create(5, || unreachable!()).is_none());
+        assert!(cache.get_or_try_create(6, || None).is_none());
+        assert_eq!(*cache.get_or_try_create(6, || Some((6, 1))).unwrap(), 6);
+    }
+
+    #[test]
+    fn data_of_failures_counts() {
+        let cache = ImageCache::<ImageCacheKey, u32>::new(Default::default());
+        let data = crate::SharedVector::from_slice(&[0; 1000]);
+        assert!(cache.get_or_create(ImageCacheKey::Data(data.into()), || None).is_none());
+        assert!(cache.total_weight() >= 1000);
+    }
+
+    #[cfg(feature = "svg")]
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn images_and_svg_documents_share_a_budget() {
+        let svg = r#"<svg width="3" height="2" xmlns="http://www.w3.org/2000/svg"/>"#;
+        let image = crate::graphics::Image::load_from_svg_data(svg.as_bytes()).unwrap();
+        let crate::graphics::ImageInner::Encoded(encoded) = &image.0 else { unreachable!() };
+        let weight = encoded.parse_svg().unwrap().weight_in_bytes();
+        // The budget has room for the document or for the image, not for both.
+        let caches = caches(weight);
+        let images = RendererImageCache::<usize, u32>::new(caches.clone());
+        let last_drawing = LastDrawing::default();
+        images.svg_cache().get(encoded).unwrap();
+        images.image(Some(1), || Some((1, weight))).unwrap();
+        for _ in 0..2 {
+            images.trim_after_drawing(window(), &last_drawing);
+        }
+        // Nothing holds the document, which was used before the image.
+        assert!(caches.svg_cache.0.entries.borrow().entries.is_empty());
+        assert!(is_cached(&images.images, 1));
+    }
+
+    #[cfg(feature = "svg")]
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn loaded_svg_documents_stay_within_the_budget() {
+        let parse = || {
+            let svg = r#"<svg width="3" height="2" xmlns="http://www.w3.org/2000/svg"/>"#;
+            super::super::svg::load_from_data(svg.as_bytes()).ok()
+        };
+        let key = |n: u8| ImageCacheKey::Data(by_address::ByAddress([n].as_slice().into()));
+        let (first, second, third) = (key(1), key(2), key(3));
+        let caches = caches(2 * parse().unwrap().weight_in_bytes());
+        for key in [&first, &second, &first, &third] {
+            caches.load_svg(key.clone(), parse).unwrap();
+        }
+        caches.load_svg(key(4), parse).unwrap();
+        // Another load of a kept document doesn't parse it again.
+        caches.load_svg(third, || unreachable!()).unwrap();
+        assert!(caches.load_svg(second, || None).is_none());
+    }
+
+    #[test]
+    fn renderers_share_their_cache_by_type() {
+        let caches = caches(0);
+        let first = RendererImageCache::<usize, u32>::new(caches.clone());
+        let second = RendererImageCache::<usize, u32>::new(caches.clone());
+        let other = RendererImageCache::<usize, u64>::new(caches);
+        first.image(Some(1), || Some((1, 1))).unwrap();
+        assert_eq!(*second.image(Some(1), || unreachable!()).unwrap(), 1);
+        assert_eq!(*other.image(Some(1), || Some((2, 1))).unwrap(), 2);
+    }
+
+    #[test]
+    fn only_its_window_drops_from_a_window_cache() {
+        let caches = caches(0);
+        let images = RendererImageCache::<usize, u32>::new(caches.clone());
+        let window_cache = caches.new_window_cache::<usize, u32>();
+        let (first, second) = (LastDrawing::default(), LastDrawing::default());
+        images.image(Some(1), || Some((1, 1))).unwrap();
+        window_cache.get_or_create(2, || Some((2, 1))).unwrap();
+        caches.trim_window_cache_after_drawing(&window_cache, window(), &first);
+        for _ in 0..2 {
+            caches.trim_after_drawing(window(), &second);
+        }
+        assert!(!is_cached(&images.images, 1) && is_cached(&window_cache, 2));
+        caches.trim_window_cache_after_drawing(&window_cache, window(), &first);
+        assert!(!is_cached(&window_cache, 2));
     }
 
     #[cfg(feature = "image-decoders")]
