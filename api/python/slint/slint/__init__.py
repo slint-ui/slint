@@ -76,7 +76,8 @@ class Component:
     If your `.slint` file declares a property, callback, or function called `window`, it takes the place of this attribute."""
 
     def show(self) -> None:
-        """Shows the window on the screen."""
+        """Shows the window on the screen.
+        If the window is already shown, brings it to the front and asks the windowing system to focus it."""
 
         self.__instance__.show()
 

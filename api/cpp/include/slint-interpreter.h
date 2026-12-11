@@ -587,6 +587,9 @@ public:
     /// the window with the windowing system. In order to react to events from the windowing system,
     /// such as draw requests or mouse/touch input, it is still necessary to spin the event loop,
     /// using slint::run_event_loop().
+    ///
+    /// If the window is already shown, this brings it to the front and asks the windowing
+    /// system to focus it. Some windowing systems ignore this request.
     void show() const
     {
         cbindgen_private::slint_interpreter_component_instance_show(inner(), true);

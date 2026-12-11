@@ -2133,18 +2133,17 @@ fn update_preview_area(
         app_window.clone_strong()
     });
 
-    app_window.show().and_then(|_| {
-        if matches!(behavior, LoadBehavior::BringWindowToFront) {
-            let window_inner = i_slint_core::window::WindowInner::from_pub(app_window.window());
-            if let Some(window_adapter_internal) =
-                window_inner.window_adapter().internal(i_slint_core::InternalToken)
-            {
-                window_adapter_internal.bring_to_front()?;
-            }
+    if !app_window.window().is_visible() {
+        app_window.show()?;
+    }
+    if matches!(behavior, LoadBehavior::BringWindowToFront) {
+        let window_inner = i_slint_core::window::WindowInner::from_pub(app_window.window());
+        if let Some(window_adapter_internal) =
+            window_inner.window_adapter().internal(i_slint_core::InternalToken)
+        {
+            window_adapter_internal.bring_to_front()?;
         }
-
-        Ok(())
-    })?;
+    }
 
     element_selection::reselect_element();
     Ok(())

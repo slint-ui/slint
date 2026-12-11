@@ -3257,13 +3257,12 @@ fn update_preview_area(
         editor_ui.clone_strong()
     });
 
-    editor_ui.show().and_then(|_| {
-        if matches!(behavior, LoadBehavior::BringWindowToFront) {
-            bring_to_front(editor_ui.window())?;
-        }
-
-        Ok(())
-    })?;
+    if !editor_ui.window().is_visible() {
+        editor_ui.show()?;
+    }
+    if matches!(behavior, LoadBehavior::BringWindowToFront) {
+        bring_to_front(editor_ui.window())?;
+    }
 
     inspector::invalidate();
     let installed = component_instance().is_some_and(|current| {
