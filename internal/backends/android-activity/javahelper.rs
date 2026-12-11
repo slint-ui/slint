@@ -20,7 +20,7 @@ use i_slint_core::input::{InternalKeyEvent, KeyEvent, KeyEventType};
 use i_slint_core::item_rendering::HasFont;
 use i_slint_core::items::{CapitalizationMode, ColorScheme, InputType};
 use i_slint_core::lengths::{LogicalLength, PhysicalEdges};
-use i_slint_core::platform::{Key, WindowAdapter, WindowEvent, WindowEventDispatchResult};
+use i_slint_core::platform::WindowAdapter;
 use jni::objects::{JClass, JClassLoader, JString, LoaderContext};
 use jni::sys::{jfloat, jint};
 use jni::{Env, JavaVM, bind_java_type};
@@ -1051,15 +1051,7 @@ fn callback_on_back_invoked<'local>(
     // Activity.finish() if unhandled.
     let _ = i_slint_core::api::invoke_from_event_loop(move || {
         if let Some(adaptor) = CURRENT_WINDOW.with_borrow(|x| x.upgrade()) {
-            let text: SharedString = Key::Back.into();
-            let pressed = adaptor
-                .window
-                .dispatch_event_with_result(WindowEvent::KeyPressed { text: text.clone() });
-            let released =
-                adaptor.window.dispatch_event_with_result(WindowEvent::KeyReleased { text });
-            let handled = matches!(pressed, Ok(WindowEventDispatchResult::Accepted))
-                || matches!(released, Ok(WindowEventDispatchResult::Accepted));
-            if !handled {
+            if !adaptor.dispatch_back_invoked() {
                 if let Err(e) = adaptor.java_helper.finish_activity() {
                     i_slint_core::debug_log!("finish_activity failed: {e:#?}");
                 }
