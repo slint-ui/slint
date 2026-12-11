@@ -1403,6 +1403,7 @@ fn build(l: &mut Loader) {
         /// :::
         in property <bool> enabled: true;
         /// Set to true when the mouse is over the `TouchArea` area.
+        /// Stays `false` for touch input; use `pressed` to react to a finger.
         out property <bool> has-hover;
         /// The mouse cursor when the mouse is hovering the `TouchArea`.
         in property <MouseCursor> mouse-cursor;
