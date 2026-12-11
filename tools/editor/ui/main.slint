@@ -348,6 +348,7 @@ export component EditorUi inherits Window {
             property <int> project-focus-request;
             property <int> inspector-focus-request;
             property <int> outline-focus-request;
+            private property <bool> focusing-canvas-from-pointer;
             property <bool> nudge-key-held;
             property <bool> nudge-write-pending;
             property <Point> nudge-origin;
@@ -546,7 +547,15 @@ export component EditorUi inherits Window {
                 CanvasView.panning = false;
             }
 
-            focus-lost => { self.finish-canvas-interaction(); }
+            function focus-canvas-from-pointer() {
+                self.focusing-canvas-from-pointer = true;
+                canvas-focus.focus();
+                self.focusing-canvas-from-pointer = false;
+            }
+
+            focus-lost => {
+                if !self.focusing-canvas-from-pointer { self.finish-canvas-interaction(); }
+            }
 
             DropArea {
                 can-drop(event) => {
@@ -606,7 +615,7 @@ export component EditorUi inherits Window {
 
                                 if Api.editor-surface-mode == EditorSurfaceMode.component: EditorCanvas {
                                     shift-pressed: editor.shift-pressed;
-                                    real-element-selected => { canvas-focus.focus(); }
+                                    real-element-selected => { editor.focus-canvas-from-pointer(); }
                                 }
 
                                 if Api.editor-surface-mode == EditorSurfaceMode.image: ImageAssetEditor {
@@ -825,7 +834,7 @@ export component EditorUi inherits Window {
                 width: canvas-viewport.width;
                 height: canvas-viewport.height;
                 component-visible: Api.editor-surface-mode == EditorSurfaceMode.component;
-                pan-started => { canvas-focus.focus(); }
+                pan-started => { editor.focus-canvas-from-pointer(); }
             }
         }
 
