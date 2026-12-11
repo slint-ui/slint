@@ -28,6 +28,7 @@ type FloatArg = (f32,);
 #[pin]
 pub struct NativeSlider {
     pub orientation: Property<Orientation>,
+    pub inverted: Property<bool>,
     pub enabled: Property<bool>,
     pub has_focus: Property<bool>,
     pub value: Property<f32>,
@@ -43,12 +44,12 @@ pub struct NativeSlider {
 }
 
 cpp! {{
-void initQSliderOptions(QStyleOptionSlider &option, bool pressed, bool enabled, int active_controls, int minimum, int maximum, int value, bool vertical) {
+void initQSliderOptions(QStyleOptionSlider &option, bool pressed, bool enabled, int active_controls, int minimum, int maximum, int value, bool vertical, bool inverted = false) {
     option.subControls = QStyle::SC_SliderGroove | QStyle::SC_SliderHandle;
     option.activeSubControls = { active_controls };
+    option.upsideDown = vertical != inverted;
     if (vertical) {
         option.orientation = Qt::Vertical;
-        option.upsideDown = vertical;
     } else {
         option.orientation = Qt::Horizontal;
         option.state |= QStyle::State_Horizontal;
@@ -96,6 +97,7 @@ impl Item for NativeSlider {
         let active_controls = data.active_controls;
         let pressed = data.pressed;
         let vertical = self.orientation() == Orientation::Vertical;
+        let inverted = self.inverted();
         let widget: NonNull<()> = SlintTypeErasedWidgetPtr::qwidget_ptr(&self.widget_ptr);
 
         let size = cpp!(unsafe [
@@ -106,11 +108,12 @@ impl Item for NativeSlider {
             active_controls as "int",
             pressed as "bool",
             vertical as "bool",
+            inverted as "bool",
             widget as "QWidget*"
         ] -> qttypes::QSize as "QSize" {
             ensure_initialized();
             QStyleOptionSlider option;
-            initQSliderOptions(option, pressed, enabled, active_controls, min, max, value, vertical);
+            initQSliderOptions(option, pressed, enabled, active_controls, min, max, value, vertical, inverted);
             auto style = qApp->style();
             auto thick = style->pixelMetric(QStyle::PM_SliderThickness, &option, widget);
             return style->sizeFromContents(QStyle::CT_Slider, &option, QSize(0, thick), widget);
@@ -183,6 +186,7 @@ impl Item for NativeSlider {
         let active_controls = data.active_controls;
         let pressed: bool = data.pressed != 0;
         let vertical = self.orientation() == Orientation::Vertical;
+        let inverted = self.inverted();
         let pos = event
             .position()
             .map(|p| qttypes::QPoint { x: p.x as _, y: p.y as _ })
@@ -199,11 +203,12 @@ impl Item for NativeSlider {
             active_controls as "int",
             pressed as "bool",
             vertical as "bool",
+            inverted as "bool",
             widget as "QWidget*"
         ] -> u32 as "int" {
             ensure_initialized();
             QStyleOptionSlider option;
-            initQSliderOptions(option, pressed, enabled, active_controls, min, max, value, vertical);
+            initQSliderOptions(option, pressed, enabled, active_controls, min, max, value, vertical, inverted);
             auto style = qApp->style();
             option.rect = { QPoint{}, size };
             return style->hitTestComplexControl(QStyle::CC_Slider, &option, pos, widget);
@@ -245,10 +250,11 @@ impl Item for NativeSlider {
                         active_controls as "int",
                         pressed as "bool",
                         vertical as "bool",
+                        inverted as "bool",
                         widget as "QWidget*"
                     ] -> qttypes::QSize as "QSize" {
                         QStyleOptionSlider option;
-                        initQSliderOptions(option, pressed, enabled, active_controls, min, max, value, vertical);
+                        initQSliderOptions(option, pressed, enabled, active_controls, min, max, value, vertical, inverted);
                         option.rect = { QPoint{}, size };
                         auto gr = qApp->style()->subControlRect(QStyle::CC_Slider, &option, QStyle::SC_SliderGroove, widget);
                         auto sr = qApp->style()->subControlRect(QStyle::CC_Slider, &option, QStyle::SC_SliderHandle, widget);
@@ -256,7 +262,7 @@ impl Item for NativeSlider {
                     });
                     let (coord, size) = if vertical { (pos.y, s.height) } else { (pos.x, s.width) };
                     let delta = (coord as f32) - data.pressed_x;
-                    let delta = if vertical { -delta } else { delta };
+                    let delta = if vertical != inverted { -delta } else { delta };
                     let new_val =
                         data.pressed_val + delta * (self.maximum() - self.minimum()) / size as f32;
                     self.set_value(new_val);
@@ -305,22 +311,16 @@ impl Item for NativeSlider {
                 return KeyEventResult::EventIgnored;
             };
             let vertical = self.orientation() == Orientation::Vertical;
+            let inverted = self.inverted();
 
-            if (!vertical && keycode == key_codes::RightArrow)
-                || (vertical && keycode == key_codes::UpArrow)
-            {
+            let forward = (!vertical && keycode == key_codes::RightArrow)
+                || (vertical && keycode == key_codes::UpArrow);
+            let backward = (!vertical && keycode == key_codes::LeftArrow)
+                || (vertical && keycode == key_codes::DownArrow);
+            if forward || backward {
                 if event.event_type == KeyEventType::KeyPressed {
-                    self.set_value(self.value() + self.step());
-                } else if event.event_type == KeyEventType::KeyReleased {
-                    Self::FIELD_OFFSETS.released().apply_pin(self).call(&(self.value(),));
-                }
-                return KeyEventResult::EventAccepted;
-            }
-            if (!vertical && keycode == key_codes::LeftArrow)
-                || (vertical && keycode == key_codes::DownArrow)
-            {
-                if event.event_type == KeyEventType::KeyPressed {
-                    self.set_value(self.value() - self.step());
+                    let step = if forward != inverted { self.step() } else { -self.step() };
+                    self.set_value(self.value() + step);
                 } else if event.event_type == KeyEventType::KeyReleased {
                     Self::FIELD_OFFSETS.released().apply_pin(self).call(&(self.value(),));
                 }
@@ -376,6 +376,7 @@ impl Item for NativeSlider {
         let active_controls = data.active_controls;
         let pressed = data.pressed;
         let vertical = this.orientation() == Orientation::Vertical;
+        let inverted = this.inverted();
 
         cpp!(unsafe [
             painter as "QPainterPtr*",
@@ -389,6 +390,7 @@ impl Item for NativeSlider {
             active_controls as "int",
             pressed as "bool",
             vertical as "bool",
+            inverted as "bool",
             initial_state as "int"
         ] {
             QStyleOptionSlider option;
@@ -398,7 +400,7 @@ impl Item for NativeSlider {
                 option.state |= QStyle::State_HasFocus | QStyle::State_KeyboardFocusChange | QStyle::State_Item;
             }
             option.rect = QRect(QPoint(), size);
-            initQSliderOptions(option, pressed, enabled, active_controls, min, max, value, vertical);
+            initQSliderOptions(option, pressed, enabled, active_controls, min, max, value, vertical, inverted);
             auto style = qApp->style();
             style->drawComplexControl(QStyle::CC_Slider, &option, painter->get(), widget);
         });

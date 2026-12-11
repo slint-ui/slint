@@ -1,0 +1,74 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// An inverted Slider has its minimum at the right or the top, and the mouse and keys follow. (#9916)
+
+import { Slider } from "std-widgets.slint";
+
+export component TestCase inherits Window {
+    width: 300px;
+    height: 220px;
+
+    out property <float> horizontal-value <=> h-slider.value;
+    out property <float> vertical-value <=> v-slider.value;
+
+    h-slider := Slider {
+        x: 0;
+        y: 0;
+        width: 200px;
+        height: 20px;
+        inverted: true;
+    }
+
+    v-slider := Slider {
+        x: 250px;
+        y: 0;
+        width: 20px;
+        height: 200px;
+        orientation: vertical;
+        inverted: true;
+    }
+}
+
+/*
+```rust
+use slint::platform::Key;
+
+let instance = TestCase::new().unwrap();
+let part = |names: &[&str]| -> Vec<slint_testing::ElementHandle> {
+    slint_testing::ElementQuery::from_root(&instance)
+        .find_all()
+        .into_iter()
+        .filter(|e| e.id().is_some_and(|id| names.contains(&id.as_str())))
+        .collect()
+};
+let thumbs = || part(&["Slider::thumb", "Slider::handle"]);
+let tracks = || part(&["Slider::track"]);
+assert_eq!(thumbs().len(), 2);
+
+// At the minimum, the handles are at the right end and at the top, and nothing is filled.
+let (h, v) = (&thumbs()[0], &thumbs()[1]);
+assert!((h.absolute_position().x + h.size().width - 200.).abs() < 0.5, "{:?}", h.absolute_position());
+assert!(v.absolute_position().y.abs() < 0.5, "{:?}", v.absolute_position());
+
+// The handle is at the right end; a press near the left end is close to the maximum.
+slint_testing::send_mouse_click(&instance, 10., 10.);
+let value = instance.get_horizontal_value();
+assert!(value > 90., "{value}");
+slint_testing::send_keyboard_string_sequence(&instance, &slint::SharedString::from(Key::RightArrow));
+assert_eq!(instance.get_horizontal_value(), value - 1.);
+slint_testing::send_keyboard_string_sequence(&instance, &slint::SharedString::from(Key::LeftArrow));
+assert_eq!(instance.get_horizontal_value(), value);
+// The filled part goes from the handle to the right end.
+let (h, track) = (&thumbs()[0], &tracks()[0]);
+assert!((track.absolute_position().x - (h.absolute_position().x + h.size().width / 2.)).abs() < 0.5);
+assert!((track.absolute_position().x + track.size().width - (200. - h.size().width / 2.)).abs() < 0.5);
+
+// The handle is at the top; a press near the bottom is close to the maximum.
+slint_testing::send_mouse_click(&instance, 260., 190.);
+let value = instance.get_vertical_value();
+assert!(value > 90., "{value}");
+slint_testing::send_keyboard_string_sequence(&instance, &slint::SharedString::from(Key::UpArrow));
+assert_eq!(instance.get_vertical_value(), value - 1.);
+```
+*/
