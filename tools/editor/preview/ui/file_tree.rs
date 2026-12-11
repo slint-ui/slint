@@ -364,10 +364,12 @@ impl FileTreeController {
         }
 
         let expanded = self.expanded_folders_mut(filter);
-        if !expanded.remove(&path) {
+        if expanded.remove(&path) {
+            self.publish(project);
+        } else {
             expanded.insert(path);
+            self.rescan_and_publish(project);
         }
-        self.publish(project);
     }
 
     fn rename_target(&self, path: &Path, name: &str) -> Result<PathBuf, String> {
@@ -777,7 +779,7 @@ impl Folder {
 
     fn holds_only_index_file(&self) -> bool {
         self.folders.is_empty()
-            && matches!(self.files.as_slice(), [file] if file.file_name().is_some_and(|name| name == INDEX_FILE_NAME))
+            && matches!(self.files.as_slice(), [file] if file.file_name().is_some_and(|name| name.eq_ignore_ascii_case(INDEX_FILE_NAME)))
     }
 }
 
@@ -1086,6 +1088,27 @@ mod tests {
     }
 
     #[test]
+    fn expanding_a_folder_shows_files_added_since_the_last_scan() {
+        use slint::ComponentHandle;
+
+        i_slint_backend_testing::init_no_event_loop();
+        let editor = super::super::EditorUi::new().unwrap();
+        let project = editor.global::<Project>();
+        let tree = TempTree::new();
+        let folder = tree.dir("images");
+        tree.file("images/logo.png");
+        let mut controller = FileTreeController::new(tree.root.clone(), None);
+        tree.file("images/banner.png");
+
+        controller.toggle(FileTreeFilter::Assets, &folder, &project);
+
+        assert_eq!(
+            labels(&project.get_asset_tree().iter().collect::<Vec<_>>()),
+            ["images", "banner.png", "logo.png"]
+        );
+    }
+
+    #[test]
     fn new_component_files_use_unique_names_and_stub_contents() {
         let tree = TempTree::new();
 
@@ -1198,6 +1221,7 @@ mod tests {
         tree.file("views/settings/page.slint");
         tree.file("theme/index.slint");
         tree.file("theme/logo.png");
+        tree.file("layout/Index.slint");
         tree.file("index.slint");
 
         let rows = expanded_rows(&tree, FileTreeFilter::SlintFiles, &["views", "views/settings"]);
