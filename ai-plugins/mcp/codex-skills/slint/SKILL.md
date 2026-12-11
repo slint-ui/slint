@@ -33,6 +33,8 @@ Set `prepare_preview: true` when the session supports MCP Apps and you want to s
 1. Call `check_slint` with the saved file's absolute `path`.
    If a `slint-project.json` applies, pass its containing directory as the absolute `projectRoot`.
    Use `source` for a self-contained snippet.
+   Pass `colorScheme: "dark"` or `colorScheme: "light"` to set `Palette.color-scheme` for the check and the preview, such as when asked for the dark mode version.
+   Only what reads `Palette.color-scheme` changes.
 2. Inspect the diagnostics and PNG.
    Check that layout children align as expected.
    Fix issues and run the check again.
@@ -42,6 +44,10 @@ Set `prepare_preview: true` when the session supports MCP Apps and you want to s
 Use the live preview as the visual result when it is available.
 Share a screenshot only if the user requests one or the live preview is unavailable.
 Use the PNG from `check_slint` for the initial frame.
+Every preview has Light and Dark buttons in its toolbar, which set `Palette.color-scheme` for the previewed UI.
+Make light and dark colors follow `Palette.color-scheme`, and the toolbar switches them.
+Don't add a light/dark switch to the UI just to show both schemes, and don't publish a second preview for the other scheme.
+Build a switch only when the design itself includes one, such as an appearance setting.
 When the user annotates an inline preview, use the attached screenshot and any source location to identify the element.
 
 Use the running app or its tests to verify host-language callbacks, models, and application state.

@@ -40,8 +40,8 @@ jobs:
             matrix:
                 include:
                     - os: blacksmith-16vcpu-windows-2025
-                      name: "Windows 2025 1.95"
-                      rust_version: "1.95"
+                      name: "Windows 2025 1.96"
+                      rust_version: "1.96"
                       # Blacksmith's Windows VMs have no WGPU adapter, not even WARP.
                       no_wgpu_adapter: true
                       # The platform-independent interpreter test driver only runs on macOS
@@ -261,7 +261,7 @@ jobs:
                     - os: blacksmith-6vcpu-macos-15
                       rust_version: beta
                     - os: blacksmith-4vcpu-windows-2025
-                      rust_version: "1.95"
+                      rust_version: "1.96"
         runs-on: ${{ matrix.os }}
 
         steps:
@@ -324,7 +324,7 @@ jobs:
         strategy:
             matrix:
                 include: ${{ fromJSON((inputs.full || contains(fromJSON(inputs.changes), 'api_cpp'))
-                    && '[{"os":"blacksmith-4vcpu-windows-2025","rust_version":"nightly"},{"os":"blacksmith-6vcpu-macos-15","rust_version":"1.95"},{"os":"blacksmith-4vcpu-ubuntu-2204","rust_version":"stable"}]'
+                    && '[{"os":"blacksmith-4vcpu-windows-2025","rust_version":"nightly"},{"os":"blacksmith-6vcpu-macos-15","rust_version":"1.96"},{"os":"blacksmith-4vcpu-ubuntu-2204","rust_version":"stable"}]'
                     || '[{"os":"blacksmith-16vcpu-windows-2025","rust_version":"nightly"}]') }}
         runs-on: ${{ matrix.os }}
         steps:
@@ -332,6 +332,7 @@ jobs:
             - uses: ./.github/actions/install-linux-dependencies
               with:
                   force-gcc-10: true
+                  extra-packages: ninja-build
             - name: Install Qt
               uses: jurplel/install-qt-action@v4
               with:
@@ -371,6 +372,12 @@ jobs:
               if: runner.os == 'Linux'
               run: |
                   echo "SLINT_EMBED_RESOURCES=true" >> $GITHUB_ENV
+            - name: Install Ninja (macOS)
+              if: runner.os == 'macOS'
+              env:
+                  HOMEBREW_NO_AUTO_UPDATE: 1
+                  HOMEBREW_NO_INSTALL_CLEANUP: 1
+              run: command -v ninja || brew install ninja
             # The VTK example needs VTK 9.4 or newer, which only Homebrew provides as a package.
             # Installing it takes minutes, so only the full CI run builds the example.
             - name: Install VTK (macOS, full CI only)
@@ -382,7 +389,12 @@ jobs:
             - name: C++ Build
               shell: bash
               run: |
-                  cmake -S . -B "${{ runner.workspace }}/cppbuild" -DSLINT_BUILD_TESTING=ON -DSLINT_BUILD_EXAMPLES=ON -DCMAKE_BUILD_TYPE=Debug -DSLINT_FEATURE_RENDERER_SKIA=ON -DSLINT_FEATURE_BACKEND_QT=ON -DSLINT_FEATURE_EXPERIMENTAL=ON -DSLINT_FEATURE_TESTING=ON -DSLINT_FEATURE_IMAGE_PIXEL_FORMAT_RGB565=ON -DSLINT_FEATURE_IMAGE_PIXEL_FORMAT_GRAY8=ON
+                  # With make, tikv-jemalloc-sys passes make's jobserver to jemalloc's make a second time,
+                  # and Apple's make 3.81 rejects duplicate --jobserver-fds options.
+                  # Ninja doesn't export a jobserver, so only Cargo's reaches jemalloc's make.
+                  generator=()
+                  [ "$RUNNER_OS" = Windows ] || generator=(-G Ninja)
+                  cmake -S . -B "${{ runner.workspace }}/cppbuild" "${generator[@]}" -DSLINT_BUILD_TESTING=ON -DSLINT_BUILD_EXAMPLES=ON -DCMAKE_BUILD_TYPE=Debug -DSLINT_FEATURE_RENDERER_SKIA=ON -DSLINT_FEATURE_BACKEND_QT=ON -DSLINT_FEATURE_EXPERIMENTAL=ON -DSLINT_FEATURE_TESTING=ON -DSLINT_FEATURE_IMAGE_PIXEL_FORMAT_RGB565=ON -DSLINT_FEATURE_IMAGE_PIXEL_FORMAT_GRAY8=ON
                   build_jobs=$(python -c 'import os; print(os.process_cpu_count() or 1, end="")')
                   cmake --build "${{ runner.workspace }}/cppbuild" --config Debug --parallel "$build_jobs"
             # CMake skips the example without an error when it doesn't find VTK.
@@ -1005,8 +1017,8 @@ jobs:
             matrix:
                 include:
                     - os: blacksmith-4vcpu-ubuntu-2204
-                      name: "Ubuntu 22.04 1.95 (cargo update)"
-                      rust_version: "1.95"
+                      name: "Ubuntu 22.04 1.96 (cargo update)"
+                      rust_version: "1.96"
                       extra_args: "--exclude plotter"
                     - os: blacksmith-4vcpu-windows-2025
                       name: "Windows 2025 nightly (cargo update)"

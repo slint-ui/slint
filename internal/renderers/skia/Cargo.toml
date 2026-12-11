@@ -94,7 +94,7 @@ wgpu-31 = { workspace = true, optional = true, features = ["metal"] }
 
 read-fonts = { workspace = true }
 # Pinned to the version that uses the same read-fonts as parley
-write-fonts = { version = "0.55" }
+write-fonts = { version = "0.56" }
 
 [target.'cfg(not(any(target_vendor = "apple", target_family = "windows")))'.dependencies]
 skia-safe = { version = "0.157.0", features = ["gl", "vulkan"] }

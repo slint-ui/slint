@@ -32,14 +32,25 @@ pub type NotificationSender = Box<dyn Fn(DebuggerToPreviewNotification)>;
 enum Request {
     Children(Option<Handle>),
     Properties(Handle),
+    Ancestors(Handle),
     Unsubscribe,
 }
 
 /// What a subscription observes. `Children(None)` observes the window roots.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Subscription {
     Children(Option<Handle>),
     Properties(Handle),
+}
+
+/// An element picked in the preview that the tree doesn't contain yet.
+struct Reveal {
+    target: Handle,
+    /// The elements `target` is listed under, from a window root down,
+    /// once the preview sent them.
+    ancestors: Option<Vec<Handle>>,
+    /// The index in `ancestors` of the next one to expand.
+    next: usize,
 }
 
 /// Shows the element tree of the running preview, and the properties of the selected element.
@@ -51,6 +62,8 @@ enum Subscription {
 /// The preview highlights the hovered element, or the selected one when none is hovered.
 /// The code editor's highlight replaces the debugger's, and hovering takes it back.
 /// Other changes send the highlight only when it differs, to leave the editor's in place.
+/// In inspect mode, the element the user picks in the preview is selected,
+/// after fetching the elements it's listed under.
 pub struct Inspector {
     ui: slint::Weak<DebuggerUi>,
     send: RequestSender,
@@ -65,11 +78,14 @@ pub struct Inspector {
     highlighted: Option<Handle>,
     visible: bool,
     preview_running: bool,
+    tree_status: DebuggerTreeStatus,
     /// The element whose properties are shown.
     properties_of: Option<Handle>,
     /// The latest properties request, the only one whose response is shown.
     properties_request: Option<u64>,
     properties: Rc<VecModel<DebuggerProperty>>,
+    inspecting: bool,
+    reveal: Option<Reveal>,
 }
 
 impl Inspector {
@@ -90,9 +106,12 @@ impl Inspector {
             highlighted: None,
             visible: true,
             preview_running: true,
+            tree_status: DebuggerTreeStatus::Loading,
             properties_of: None,
             properties_request: None,
             properties,
+            inspecting: false,
+            reveal: None,
         };
         inspector.fetch_roots();
         inspector
@@ -113,7 +132,8 @@ impl Inspector {
             DebuggerEvent::Notification(PreviewToDebuggerNotification::Reloaded {
                 success: true,
             }) => {
-                self.preview_running = true;
+                self.set_preview_running(true);
+                self.reveal = None;
                 if self.visible {
                     self.tree.start_reload();
                     self.fetch_roots_once();
@@ -124,18 +144,65 @@ impl Inspector {
             }) if !self.has_roots_subscription() => {
                 self.set_tree_status(DebuggerTreeStatus::CompileFailed)
             }
+            DebuggerEvent::Notification(PreviewToDebuggerNotification::InspectSelected {
+                handle,
+                ..
+            }) => {
+                self.set_inspecting(false);
+                if self.visible {
+                    self.reveal(handle.into());
+                }
+            }
+            DebuggerEvent::Notification(PreviewToDebuggerNotification::InspectModeLeft) => {
+                self.set_inspecting(false);
+            }
             DebuggerEvent::PreviewEnded => {
-                self.preview_running = false;
+                self.set_preview_running(false);
+                self.set_inspecting(false);
                 self.reset();
                 self.set_tree_status(DebuggerTreeStatus::NotRunning);
             }
             _ => {}
         }
+        self.continue_reveal();
         self.update_properties();
         self.update_highlight();
     }
 
+    /// Enters inspect mode, or leaves it.
+    pub fn inspect_toggled(&mut self) {
+        let enabled = !self.inspecting;
+        if enabled && !self.can_inspect() {
+            return;
+        }
+        self.set_inspecting(enabled);
+        (self.notify)(DebuggerToPreviewNotification::SetInspectMode { enabled });
+    }
+
+    fn set_inspecting(&mut self, inspecting: bool) {
+        self.inspecting = inspecting;
+        if let Some(ui) = self.ui.upgrade() {
+            ui.global::<DebuggerApi>().set_inspecting(inspecting);
+        }
+    }
+
+    fn set_preview_running(&mut self, running: bool) {
+        self.preview_running = running;
+        self.update_can_inspect();
+    }
+
+    fn can_inspect(&self) -> bool {
+        self.preview_running && self.tree_status == DebuggerTreeStatus::Loaded
+    }
+
+    fn update_can_inspect(&self) {
+        if let Some(ui) = self.ui.upgrade() {
+            ui.global::<DebuggerApi>().set_can_inspect(self.can_inspect());
+        }
+    }
+
     pub fn element_clicked(&mut self, row: usize) {
+        self.reveal = None;
         let Some(handle) = self.tree.handle_at(row) else { return };
         if self.tree.selected() == Some(handle)
             && self.properties_request.is_none()
@@ -160,10 +227,12 @@ impl Inspector {
         self.update_highlight();
     }
 
-    fn set_tree_status(&self, status: DebuggerTreeStatus) {
+    fn set_tree_status(&mut self, status: DebuggerTreeStatus) {
+        self.tree_status = status;
         if let Some(ui) = self.ui.upgrade() {
             ui.global::<DebuggerApi>().set_tree_status(status);
         }
+        self.update_can_inspect();
     }
 
     /// Highlights the element under the pointer, even if the preview already highlights it.
@@ -183,6 +252,11 @@ impl Inspector {
                 self.fetch_roots_once();
             }
         } else {
+            if self.inspecting {
+                self.set_inspecting(false);
+                (self.notify)(DebuggerToPreviewNotification::SetInspectMode { enabled: false });
+            }
+            self.reveal = None;
             let subscriptions = self.subscriptions.keys().copied().collect::<Vec<_>>();
             for subscription in subscriptions {
                 self.unsubscribe(subscription);
@@ -286,8 +360,81 @@ impl Inspector {
         );
     }
 
+    /// Selects `target` and shows its row,
+    /// once the tree contains the elements it's listed under.
+    fn reveal(&mut self, target: Handle) {
+        if self.tree.contains(target) {
+            self.reveal = None;
+            self.show_revealed(target);
+            return;
+        }
+        self.request(
+            Request::Ancestors(target),
+            request_to_aut::Msg::RequestGetElementAncestors(proto::RequestGetElementAncestors {
+                element_handle: Some(target),
+            }),
+        );
+        self.reveal = Some(Reveal { target, ancestors: None, next: 0 });
+    }
+
+    fn show_revealed(&mut self, target: Handle) {
+        for ancestor in self.tree.ancestors(target).unwrap_or_default() {
+            self.tree.expand(ancestor);
+        }
+        self.tree.select(target);
+        if let (Some(ui), Some(row)) = (self.ui.upgrade(), self.tree.row_of(target)) {
+            ui.invoke_scroll_to_row(row as i32);
+        }
+    }
+
+    /// Expands the ancestors of the element being revealed from the root down,
+    /// and waits for the children of each one that isn't fetched yet.
+    fn continue_reveal(&mut self) {
+        let Some(mut reveal) = self.reveal.take() else { return };
+        if reveal.ancestors.is_none() {
+            self.reveal = Some(reveal);
+            return;
+        }
+        while let Some(ancestor) =
+            reveal.ancestors.as_ref().and_then(|ancestors| ancestors.get(reveal.next)).copied()
+        {
+            match self.tree.expansion(ancestor) {
+                Some(Expansion::Unfetched) => {
+                    if self.tree.expand(ancestor) {
+                        self.fetch_children(ancestor);
+                    }
+                    self.reveal = Some(reveal);
+                    return;
+                }
+                Some(Expansion::Collapsed | Expansion::Expanded) => {
+                    self.tree.expand(ancestor);
+                }
+                Some(Expansion::Leaf) | None => {
+                    tracing::warn!(
+                        "The debugger can't reveal {:?} under {ancestor:?}",
+                        reveal.target
+                    );
+                    return;
+                }
+            }
+            reveal.next += 1;
+        }
+        if self.tree.contains(reveal.target) {
+            self.show_revealed(reveal.target);
+        } else {
+            tracing::warn!("The debugger can't find {:?} under its parent", reveal.target);
+        }
+    }
+
+    /// The element whose children the reveal waits for.
+    fn reveal_waits_for(&self) -> Option<Handle> {
+        let reveal = self.reveal.as_ref()?;
+        reveal.ancestors.as_ref()?.get(reveal.next).copied()
+    }
+
     /// Forgets every element, and leaves the preview's subscriptions to end with it.
     fn reset(&mut self) {
+        self.reveal = None;
         self.requests.clear();
         self.subscriptions.clear();
         self.tree.clear();
@@ -343,7 +490,25 @@ impl Inspector {
                 Request::Properties(handle),
                 Ok(aut_response::Msg::SubscribeElementPropertiesResponse(r)),
             ) => self.properties_received(id, handle, r),
+            (Request::Ancestors(target), Ok(aut_response::Msg::Elements(r))) => {
+                if let Some(reveal) = self.reveal.as_mut().filter(|reveal| reveal.target == target)
+                {
+                    reveal.ancestors = Some(r.element_handles);
+                }
+            }
+            (Request::Ancestors(target), Err(error)) => {
+                tracing::warn!("The debugger couldn't find the picked element: {error}");
+                if self.reveal.as_ref().is_some_and(|reveal| reveal.target == target) {
+                    self.reveal = None;
+                }
+            }
             (Request::Unsubscribe, _) => {}
+            (Request::Children(Some(parent)), Err(error))
+                if self.reveal_waits_for() == Some(parent) =>
+            {
+                tracing::warn!("The debugger couldn't fetch the children to reveal: {error}");
+                self.reveal = None;
+            }
             (Request::Children(None), Err(error)) => {
                 tracing::warn!("The debugger couldn't fetch the element tree: {error}");
                 self.set_tree_status(DebuggerTreeStatus::Failed);
@@ -493,6 +658,7 @@ fn property(property: proto::TestableProperty) -> DebuggerProperty {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
     use std::cell::RefCell;
 
     use super::*;
@@ -503,6 +669,8 @@ mod tests {
         properties: RefCell<Vec<(u64, Handle)>>,
         /// The handle index of each `HighlightItem`.
         highlights: RefCell<Vec<Option<u64>>>,
+        /// The `enabled` of each `SetInspectMode`.
+        inspect_modes: RefCell<Vec<bool>>,
     }
 
     fn inspector() -> (DebuggerUi, Inspector, Rc<Sent>) {
@@ -512,6 +680,7 @@ mod tests {
             requests: Default::default(),
             properties: Default::default(),
             highlights: Default::default(),
+            inspect_modes: Default::default(),
         });
         let sink = sent.clone();
         let send = Box::new(move |id, message| {
@@ -529,7 +698,9 @@ mod tests {
             DebuggerToPreviewNotification::HighlightItem { handle } => {
                 sink.highlights.borrow_mut().push(handle.map(|handle| handle.index));
             }
-            other => panic!("Unexpected notification {other:?}"),
+            DebuggerToPreviewNotification::SetInspectMode { enabled } => {
+                sink.inspect_modes.borrow_mut().push(enabled);
+            }
         });
         let inspector = Inspector::new(&ui, send, notify);
         (ui, inspector, sent)
@@ -896,10 +1067,10 @@ mod tests {
             respond(&mut inspector, id, properties_response(subscription_id, Vec::new()));
         }
         assert_eq!(unsubscribed(&sent), [200, 201, 202]);
-        assert!(matches!(
+        assert_matches!(
             inspector.subscriptions.get(&203),
-            Some(Subscription::Properties(selected)) if *selected == handle(2)
-        ));
+            Some(Subscription::Properties(selected)) if *selected == handle(2),
+        );
     }
 
     #[test]
@@ -1454,6 +1625,24 @@ mod tests {
     }
 
     #[test]
+    fn showing_the_window_fetches_the_roots_that_failed_to_load() {
+        let (_ui, mut inspector, sent) = inspector();
+        let [(roots_id, _)] = take(&sent).try_into().unwrap();
+        inspector.handle_event(DebuggerEvent::Message {
+            id: roots_id,
+            message: PreviewToDebuggerMessage::SystemTestResponse(Err("No preview".into())),
+        });
+        inspector.set_visible(false);
+        inspector.set_visible(true);
+        let [(_, request_to_aut::Msg::RequestGetElementChildren(request))] =
+            <[_; 1]>::try_from(take(&sent)).unwrap()
+        else {
+            panic!("Expected a roots request");
+        };
+        assert_eq!(request.element_handle, None);
+    }
+
+    #[test]
     fn showing_the_window_after_the_preview_ended_fetches_nothing() {
         let (ui, mut inspector, sent) = loaded();
         inspector.set_visible(false);
@@ -1502,5 +1691,303 @@ mod tests {
         take_highlights(&sent);
         inspector.handle_event(DebuggerEvent::PreviewEnded);
         assert_eq!(take_highlights(&sent), [None]);
+    }
+
+    fn take_inspect_modes(sent: &Sent) -> Vec<bool> {
+        std::mem::take(&mut sent.inspect_modes.borrow_mut())
+    }
+
+    fn inspecting(ui: &DebuggerUi) -> bool {
+        ui.global::<DebuggerApi>().get_inspecting()
+    }
+
+    fn send_notification(inspector: &mut Inspector, notification: PreviewToDebuggerNotification) {
+        inspector.handle_event(DebuggerEvent::Notification(notification));
+    }
+
+    fn inspect_selected(inspector: &mut Inspector, index: u64) {
+        send_notification(
+            inspector,
+            PreviewToDebuggerNotification::InspectSelected {
+                handle: handle(index).into(),
+                source: None,
+            },
+        );
+    }
+
+    /// `text_expanded` with the `Text` collapsed.
+    fn text_collapsed() -> (DebuggerUi, Inspector, Rc<Sent>) {
+        let (ui, mut inspector, sent) = text_expanded();
+        inspector.element_clicked(2);
+        inspector.element_clicked(0);
+        inspector.element_clicked(0);
+        take(&sent);
+        take_properties(&sent);
+        (ui, inspector, sent)
+    }
+
+    fn ancestors_requested(sent: &Sent) -> Handle {
+        let [(_, request_to_aut::Msg::RequestGetElementAncestors(request))] =
+            <[_; 1]>::try_from(take(sent)).unwrap()
+        else {
+            panic!("Expected an ancestors request");
+        };
+        request.element_handle.unwrap()
+    }
+
+    fn ancestors(handles: Vec<Handle>) -> aut_response::Msg {
+        aut_response::Msg::Elements(proto::ElementsResponse { element_handles: handles })
+    }
+
+    #[test]
+    fn the_inspect_button_toggles_inspect_mode() {
+        let (ui, mut inspector, sent) = loaded();
+        assert!(ui.global::<DebuggerApi>().get_can_inspect());
+        inspector.inspect_toggled();
+        assert!(inspecting(&ui));
+        inspector.inspect_toggled();
+        assert!(!inspecting(&ui));
+        assert_eq!(take_inspect_modes(&sent), [true, false]);
+    }
+
+    #[test]
+    fn inspecting_needs_a_loaded_tree() {
+        let (ui, mut inspector, sent) = inspector();
+        assert!(!ui.global::<DebuggerApi>().get_can_inspect());
+        let [(roots_id, _)] = take(&sent).try_into().unwrap();
+        inspector.handle_event(DebuggerEvent::Message {
+            id: roots_id,
+            message: PreviewToDebuggerMessage::SystemTestResponse(Err("No preview".into())),
+        });
+        assert!(!ui.global::<DebuggerApi>().get_can_inspect());
+        inspector.inspect_toggled();
+        assert!(take_inspect_modes(&sent).is_empty());
+
+        send_reloaded(&mut inspector);
+        assert!(!ui.global::<DebuggerApi>().get_can_inspect());
+        let [(roots_id, _)] = take(&sent).try_into().unwrap();
+        respond(&mut inspector, roots_id, children(vec![child(1, "Window", true)], 100));
+        assert!(ui.global::<DebuggerApi>().get_can_inspect());
+    }
+
+    #[test]
+    fn inspecting_needs_debug_info() {
+        let (ui, mut inspector, sent) = inspector();
+        let [(roots_id, _)] = take(&sent).try_into().unwrap();
+        respond(
+            &mut inspector,
+            roots_id,
+            aut_response::Msg::GetElementChildrenResponse(proto::GetElementChildrenResponse {
+                children: vec![child(1, "Window", true)],
+                truncated: false,
+                debug_info_available: false,
+                subscription_id: 100,
+            }),
+        );
+        assert_eq!(ui.global::<DebuggerApi>().get_tree_status(), DebuggerTreeStatus::NoDebugInfo);
+        assert!(!ui.global::<DebuggerApi>().get_can_inspect());
+        inspector.inspect_toggled();
+        assert!(take_inspect_modes(&sent).is_empty());
+    }
+
+    #[test]
+    fn the_preview_leaving_inspect_mode_turns_the_button_off() {
+        let (ui, mut inspector, sent) = loaded();
+        for notification in [
+            PreviewToDebuggerNotification::InspectModeLeft,
+            PreviewToDebuggerNotification::InspectSelected {
+                handle: handle(3).into(),
+                source: None,
+            },
+        ] {
+            inspector.inspect_toggled();
+            send_notification(&mut inspector, notification);
+            assert!(!inspecting(&ui));
+            assert_eq!(take_inspect_modes(&sent), [true]);
+        }
+    }
+
+    #[test]
+    fn the_preview_ending_turns_inspect_mode_off() {
+        let (ui, mut inspector, sent) = loaded();
+        inspector.inspect_toggled();
+        inspector.handle_event(DebuggerEvent::PreviewEnded);
+        assert!(!inspecting(&ui));
+        assert!(!ui.global::<DebuggerApi>().get_can_inspect());
+        inspector.inspect_toggled();
+        assert_eq!(take_inspect_modes(&sent), [true]);
+    }
+
+    #[test]
+    fn inspect_mode_lasts_across_reloads() {
+        let (ui, mut inspector, sent) = loaded();
+        inspector.inspect_toggled();
+        send_reloaded(&mut inspector);
+        assert!(inspecting(&ui));
+        send_notification(
+            &mut inspector,
+            PreviewToDebuggerNotification::Reloaded { success: false },
+        );
+        assert!(inspecting(&ui));
+        assert_eq!(take_inspect_modes(&sent), [true]);
+    }
+
+    #[test]
+    fn inspect_mode_can_be_left_without_a_loaded_tree() {
+        let (ui, mut inspector, sent) = loaded();
+        inspector.inspect_toggled();
+        notify(&mut inspector, 100, subscription_notification::Msg::Ended(Default::default()));
+        let [(roots_id, _)] = take(&sent).try_into().unwrap();
+        respond(
+            &mut inspector,
+            roots_id,
+            aut_response::Msg::GetElementChildrenResponse(proto::GetElementChildrenResponse {
+                children: vec![child(1, "Window", true)],
+                truncated: false,
+                debug_info_available: false,
+                subscription_id: 102,
+            }),
+        );
+        assert!(!ui.global::<DebuggerApi>().get_can_inspect());
+        inspector.inspect_toggled();
+        assert!(!inspecting(&ui));
+        assert_eq!(take_inspect_modes(&sent), [true, false]);
+    }
+
+    #[test]
+    fn hiding_the_window_leaves_inspect_mode() {
+        let (ui, mut inspector, sent) = loaded();
+        inspector.inspect_toggled();
+        inspector.set_visible(false);
+        assert!(!inspecting(&ui));
+        assert_eq!(take_inspect_modes(&sent), [true, false]);
+        inspector.set_visible(true);
+        inspector.set_visible(false);
+        assert!(take_inspect_modes(&sent).is_empty());
+    }
+
+    #[test]
+    fn picking_an_element_in_the_tree_selects_and_shows_it() {
+        let (ui, mut inspector, sent) = text_collapsed();
+        assert_eq!(rows(&ui).len(), 3);
+        inspect_selected(&mut inspector, 4);
+        assert!(take(&sent).is_empty());
+        assert_eq!(
+            rows(&ui),
+            [
+                ("Window window-1".into(), 0, false),
+                ("Button button-2".into(), 1, false),
+                ("Text text-3".into(), 1, false),
+                ("Image image-4".into(), 2, true),
+            ]
+        );
+        let [(_, element)] = take_properties(&sent).try_into().unwrap();
+        assert_eq!(element, handle(4));
+    }
+
+    /// `loaded` with an element picked below the `Image` child of the `Text`,
+    /// and its ancestors received, so the children of the `Text` are requested.
+    fn revealing() -> (DebuggerUi, Inspector, Rc<Sent>, u64) {
+        let (ui, mut inspector, sent) = loaded();
+        take_properties(&sent);
+        change_window_children(
+            &mut inspector,
+            proto::ElementChildrenChanged {
+                updated: vec![child(3, "Text", true)],
+                ..Default::default()
+            },
+        );
+        inspect_selected(&mut inspector, 5);
+        assert_eq!(ancestors_requested(&sent), handle(5));
+        let ancestors_id = inspector.next_id - 1;
+        respond(&mut inspector, ancestors_id, ancestors(vec![handle(1), handle(3), handle(4)]));
+        let text_id = inspector.next_id - 1;
+        assert_eq!(children_requested(&sent), Some(handle(3)));
+        (ui, inspector, sent, text_id)
+    }
+
+    #[test]
+    fn picking_an_element_fetches_the_levels_above_it() {
+        let (ui, mut inspector, sent, text_id) = revealing();
+        respond(&mut inspector, text_id, children(vec![child(4, "Image", true)], 102));
+        assert_eq!(children_requested(&sent), Some(handle(4)));
+        assert_eq!(inspector.tree.selected(), Some(handle(1)), "The element isn't selected yet");
+
+        let image_id = inspector.next_id - 1;
+        respond(&mut inspector, image_id, children(vec![child(5, "Path", false)], 103));
+        assert_eq!(rows(&ui)[4], ("Path path-5".into(), 3, true));
+        let [(_, element)] = take_properties(&sent).try_into().unwrap();
+        assert_eq!(element, handle(5));
+    }
+
+    #[test]
+    fn a_row_click_cancels_revealing() {
+        let (ui, mut inspector, sent, text_id) = revealing();
+        inspector.element_clicked(1);
+        respond(&mut inspector, text_id, children(vec![child(4, "Image", true)], 102));
+        assert!(take(&sent).is_empty());
+        assert_eq!(rows(&ui)[1], ("Button button-2".into(), 1, true));
+    }
+
+    #[test]
+    fn a_reload_cancels_revealing() {
+        let (_ui, mut inspector, sent, text_id) = revealing();
+        send_reloaded(&mut inspector);
+        respond(&mut inspector, text_id, children(vec![child(4, "Image", true)], 102));
+        assert!(take(&sent).is_empty());
+    }
+
+    #[test]
+    fn a_failed_children_request_ends_revealing() {
+        let (_ui, mut inspector, sent, text_id) = revealing();
+        inspector.handle_event(DebuggerEvent::Message {
+            id: text_id,
+            message: PreviewToDebuggerMessage::SystemTestResponse(Err("Destroyed".into())),
+        });
+        notify(
+            &mut inspector,
+            999,
+            subscription_notification::Msg::PropertiesChanged(Default::default()),
+        );
+        assert!(take(&sent).is_empty(), "The children aren't requested again");
+    }
+
+    #[test]
+    fn a_failed_ancestors_request_leaves_the_tree_as_is() {
+        let (ui, mut inspector, sent) = text_collapsed();
+        let before = rows(&ui);
+        inspect_selected(&mut inspector, 5);
+        ancestors_requested(&sent);
+        inspector.handle_event(DebuggerEvent::Message {
+            id: inspector.next_id - 1,
+            message: PreviewToDebuggerMessage::SystemTestResponse(Err("Destroyed".into())),
+        });
+        assert_eq!(rows(&ui), before);
+        assert!(take(&sent).is_empty());
+        assert!(take_properties(&sent).is_empty());
+    }
+
+    #[test]
+    fn revealed_ancestors_expand_again_after_a_reload() {
+        let (ui, mut inspector, sent) = text_collapsed();
+        inspect_selected(&mut inspector, 4);
+        reload(&mut inspector);
+        let [(children_id, _)] = take_subscribing(&sent).try_into().unwrap();
+        respond(
+            &mut inspector,
+            children_id,
+            children(vec![reloaded(2, "Button", false), reloaded(3, "Text", true)], 201),
+        );
+        assert_eq!(children_requested_subscribing(&sent), Some(handle(13)));
+        assert_eq!(rows(&ui).len(), 3);
+    }
+
+    fn children_requested_subscribing(sent: &Sent) -> Option<Handle> {
+        let [(_, request_to_aut::Msg::RequestGetElementChildren(request))] =
+            <[_; 1]>::try_from(take_subscribing(sent)).unwrap()
+        else {
+            panic!("Expected a children request");
+        };
+        request.element_handle
     }
 }

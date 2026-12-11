@@ -106,7 +106,7 @@ unstable-wgpu-31 = [
   "i-slint-backend-linuxkms?/unstable-wgpu-31",
 ]
 
-unstable-winit-030 = ["i-slint-backend-winit"]
+unstable-winit-031 = ["i-slint-backend-winit"]
 
 unstable-libinput-09 = ["dep:input", "i-slint-backend-linuxkms?/libinput"]
 
@@ -139,7 +139,7 @@ cfg_aliases = { workspace = true }
 i-slint-common = { workspace = true }
 
 [dev-dependencies]
-slint = { path = "../../../api/rs/slint", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "unstable-winit-030"] }
+slint = { path = "../../../api/rs/slint", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "unstable-winit-031"] }
 
 [package.metadata.docs.rs]
 features = ["renderer-software"]

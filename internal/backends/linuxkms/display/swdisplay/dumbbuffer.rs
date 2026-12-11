@@ -138,6 +138,10 @@ impl crate::display::Presenter for DumbBufferDisplay {
         )?;
         Ok(())
     }
+
+    fn cursor_plane(&self) -> Option<&dyn crate::fullscreenwindowadapter::CursorPlane> {
+        self.drm_output.cursor_size().map(|_| &self.drm_output as _)
+    }
 }
 
 struct DumbBuffer {

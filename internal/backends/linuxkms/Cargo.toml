@@ -81,6 +81,7 @@ i-slint-renderer-skia = { workspace = true, features = ["kms"], optional = true 
 i-slint-renderer-anyrender = { workspace = true, optional = true }
 i-slint-renderer-femtovg = { workspace = true, features = ["default"], optional = true }
 i-slint-renderer-software = { workspace = true, optional = true }
+image = { workspace = true }
 # Direct dependencies only to enable wgpu's `drm` feature, which gates
 # `SurfaceTargetUnsafe::Drm`; the code uses the re-export through i-slint-core.
 wgpu-30 = { workspace = true, optional = true, features = ["drm"] }

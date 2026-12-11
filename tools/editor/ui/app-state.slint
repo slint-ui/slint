@@ -1,0 +1,98 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { ElementVisuals } from "element-visuals.slint";
+import { ElementKind } from "api.slint";
+import { Metrics } from "style.slint";
+
+export global EditorWindow {
+    in-out property <length> width;
+    in-out property <length> height;
+}
+
+export global AppState {
+    in-out property <ElementKind> palette-drag-kind: ElementKind.none;
+    in-out property <string> palette-drag-label;
+    in-out property <Point> palette-drag-pointer-position: { x: 0px, y: 0px };
+    in-out property <Size> palette-drag-size: ElementVisuals.for-kind(ElementKind.none).preview-size;
+    in-out property <Size> palette-text-drag-size;
+    in-out property <bool> palette-drag-cancelled: false;
+    in-out property <bool> outline-drag-active: false;
+    in-out property <bool> outline-drag-cancelled: false;
+    in-out property <string> outline-drag-label: "";
+    in-out property <image> outline-drag-icon;
+    in-out property <Point> outline-drag-grab-offset;
+    in-out property <Point> outline-drag-pointer-position;
+    in-out property <length> outline-drag-content-inset;
+    in-out property <brush> outline-drag-background;
+    in-out property <float> outline-drag-icon-opacity;
+    out property <Point> outline-drag-position: {
+        x: self.outline-drag-pointer-position.x - self.outline-drag-grab-offset.x,
+        y: self.outline-drag-pointer-position.y - self.outline-drag-grab-offset.y,
+    };
+    in-out property <Size> outline-drag-preview-size: { width: 216px, height: Metrics.outline-row-height };
+
+    public pure function has-active-drag() -> bool {
+        return self.palette-drag-kind != ElementKind.none || self.outline-drag-active;
+    }
+
+    public function update-palette-drag(kind: ElementKind, window-position: Point) {
+        if !self.palette-drag-cancelled {
+            if self.palette-drag-kind != kind {
+                self.palette-drag-size = kind == ElementKind.text || kind == ElementKind.styled-text
+                    ? self.palette-text-drag-size
+                    : ElementVisuals.for-kind(kind).preview-size;
+            }
+            self.palette-drag-kind = kind;
+            self.palette-drag-pointer-position = window-position;
+        }
+    }
+
+    public function finish-palette-drag() {
+        self.palette-drag-kind = ElementKind.none;
+        self.palette-drag-cancelled = false;
+    }
+
+    public function cancel-palette-drag() {
+        if self.palette-drag-kind != ElementKind.none {
+            self.palette-drag-cancelled = true;
+            self.palette-drag-kind = ElementKind.none;
+        }
+    }
+
+    public function cancel-outline-drag() {
+        if self.outline-drag-active {
+            self.outline-drag-cancelled = true;
+            self.outline-drag-active = false;
+        }
+    }
+
+    public function cancel-active-drags() {
+        self.cancel-palette-drag();
+        self.cancel-outline-drag();
+    }
+
+    public pure function drag-cancelled() -> bool {
+        return self.palette-drag-cancelled
+            || (self.palette-drag-kind == ElementKind.none && self.outline-drag-cancelled);
+    }
+
+    public function update-outline-drag-position(window-position: Point) {
+        if self.palette-drag-kind != ElementKind.none {
+            self.update-palette-drag(self.palette-drag-kind, window-position);
+        }
+        self.outline-drag-pointer-position = window-position;
+    }
+
+    public function start-outline-drag(label: string, icon: image, window-position: Point) {
+        self.outline-drag-cancelled = false;
+        self.outline-drag-active = true;
+        self.outline-drag-label = label;
+        self.outline-drag-icon = icon;
+        self.update-outline-drag-position(window-position);
+    }
+
+    public function finish-outline-drag() {
+        self.outline-drag-active = false;
+    }
+}

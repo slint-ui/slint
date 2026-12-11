@@ -235,6 +235,29 @@ impl TestingClient {
                     state, parent, sink,
                 )?)
             }
+            Req::RequestElementsAtPosition(proto::RequestElementsAtPosition {
+                window_handle,
+                position,
+            }) => {
+                let window_index = handle_to_index(window_handle.ok_or_else(|| {
+                    "elements at position request missing window handle".to_string()
+                })?)?;
+                let position = position
+                    .ok_or_else(|| "elements at position request missing position".to_string())?;
+                Resp::ElementsAtPositionResponse(dispatch::elements_at_position(
+                    state,
+                    window_index,
+                    position,
+                )?)
+            }
+            Req::RequestGetElementAncestors(proto::RequestGetElementAncestors {
+                element_handle,
+            }) => {
+                let element_index = handle_to_index(element_handle.ok_or_else(|| {
+                    "get element ancestors request missing element handle".to_string()
+                })?)?;
+                Resp::Elements(dispatch::element_ancestors(state, element_index)?)
+            }
             Req::RequestSubscribeElementProperties(proto::RequestSubscribeElementProperties {
                 element_handle,
             }) => {
@@ -460,6 +483,7 @@ fn convert_window_event(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     fn handle_encoded(request: &[u8]) -> Option<proto::aut_response::Msg> {
         let response =
@@ -474,10 +498,10 @@ mod tests {
                 proto::RequestWindowListMessage {},
             )),
         };
-        assert!(matches!(
+        assert_matches!(
             handle_encoded(&request.encode_to_vec()),
             Some(proto::aut_response::Msg::WindowList(_))
-        ));
+        );
     }
 
     #[test]
@@ -503,7 +527,7 @@ mod tests {
 
     #[test]
     fn undecodable_request_gets_error_response() {
-        assert!(matches!(handle_encoded(&[0xff]), Some(proto::aut_response::Msg::Error(_))));
+        assert_matches!(handle_encoded(&[0xff]), Some(proto::aut_response::Msg::Error(_)));
     }
 
     #[test]

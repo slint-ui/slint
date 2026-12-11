@@ -4,8 +4,7 @@
 import { Icons } from "../../icons/index.slint";
 import { EditorCursors } from "../../cursors/index.slint";
 import { Style, Typography, FieldStyle } from "../../style.slint";
-
-import { InspectorTextFieldBase } from "text-field-base.slint";
+import { EditorInput } from "../editor-input.slint";
 
 export component InspectorValueField inherits FocusScope {
     in property <FieldStyle> style: Style.inspector-field;
@@ -121,7 +120,7 @@ export component InspectorValueField inherits FocusScope {
                 accessible-enabled: root.enabled;
             }
 
-            field := InspectorTextFieldBase {
+            field := EditorInput {
                 style: root.style;
                 unfocused-cursor: root.scrub-cursor;
                 radius: root.radius;

@@ -351,6 +351,10 @@ impl<Surface> RendererSealed for SkiaWGPURendererGeneric<Surface> {
         self.renderer.take_snapshot()
     }
 
+    fn mark_dirty_region(&self, region: i_slint_core::partial_renderer::DirtyRegion) {
+        self.renderer.mark_dirty_region(region)
+    }
+
     fn supports_transformations(&self) -> bool {
         self.renderer.supports_transformations()
     }

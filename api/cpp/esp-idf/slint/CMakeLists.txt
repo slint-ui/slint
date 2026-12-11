@@ -1,10 +1,27 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+set(slint_priv_requires)
+set(slint_esp_ppa OFF)
+if (SLINT_ESP_PPA OR "$ENV{SLINT_ESP_PPA}" STREQUAL "1")
+    set(slint_esp_ppa ON)
+endif()
+# Only the ESP32-P4 has a PPA, and ESP-IDF has a PPA driver since 5.3.
+if (IDF_TARGET STREQUAL "esp32p4"
+    AND "${IDF_VERSION_MAJOR}.${IDF_VERSION_MINOR}" VERSION_GREATER_EQUAL "5.3")
+    # ESP-IDF collects the requirements before the project's variables are set, so they can't
+    # depend on SLINT_ESP_PPA.
+    list(APPEND slint_priv_requires "esp_driver_ppa" "esp_mm")
+elseif (slint_esp_ppa)
+    message(WARNING "SLINT_ESP_PPA is ignored: the PPA needs an ESP32-P4 and ESP-IDF 5.3 or newer")
+    set(slint_esp_ppa OFF)
+endif()
+
 idf_component_register(
     SRCS "src/slint-esp.cpp"
     INCLUDE_DIRS "include"
-    REQUIRES "esp_lcd" "esp_lcd_touch")
+    REQUIRES "esp_lcd" "esp_lcd_touch"
+    PRIV_REQUIRES ${slint_priv_requires})
 
 list(PREPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 
@@ -27,6 +44,17 @@ set(SLINT_FEATURE_RENDERER_SOFTWARE ON)
 if (SLINT_ESP_EXPERIMENTAL OR "$ENV{SLINT_ESP_EXPERIMENTAL}" STREQUAL "1")
     # The software renderer API for recording frames is still experimental.
     set(SLINT_FEATURE_EXPERIMENTAL ON)
+endif()
+if (slint_esp_ppa)
+    if (NOT SLINT_FEATURE_EXPERIMENTAL)
+        message(FATAL_ERROR "SLINT_ESP_PPA uses the experimental software renderer API: "
+            "set SLINT_ESP_EXPERIMENTAL to ON as well")
+    endif()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE SLINT_ESP_PPA=1)
+    if (NOT CONFIG_SPIRAM_XIP_FROM_PSRAM)
+        message(WARNING "The PPA can't read the embedded images in flash: "
+            "set CONFIG_SPIRAM_XIP_FROM_PSRAM so that they're copied to PSRAM")
+    endif()
 endif()
 set(SLINT_LIBRARY_CARGO_FLAGS "-Zbuild-std=core,alloc")
 set(DEFAULT_SLINT_EMBED_RESOURCES "embed-for-software-renderer" CACHE STRING "")

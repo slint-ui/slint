@@ -15,6 +15,8 @@ export enum ProjectFileState { Available, Missing, Invalid }
 export global Project {
     in-out property <[FileTreeNode]> file-tree;
     in-out property <string> selected-project-file;
+    in-out property <FileTreeNode> delete-target;
+    callback delete-file(path: string);
     in-out property <[RecentProject]> recent;
     in-out property <string> creation-error;
 
