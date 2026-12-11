@@ -233,9 +233,9 @@ impl TextLayoutCache {
             },
             |entry| {
                 entry.shaped.as_ref().is_none_or(|shaped| {
-                    shaped.source.builder.text_wrap != key.wrap
+                    shaped.source.shaper.text_wrap != key.wrap
                         || (!key.width_only
-                            && shaped.source.builder.line_height_factor != key.line_height_factor)
+                            && shaped.source.shaper.line_height_factor != key.line_height_factor)
                         || shaped.font_generation != font_generation
                 })
             },

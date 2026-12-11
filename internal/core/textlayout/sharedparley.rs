@@ -173,9 +173,7 @@ pub use draw::{GlyphRenderer, RectangleBorder};
 use cache::CacheKey;
 use layout::{Layout, LayoutOptions};
 use selection::{SelectionRendering, SelectionSpans};
-use shaping::{
-    Brush, LayoutWithoutLineBreaksBuilder, ShapedParagraphs, TextSource, shape_paragraphs,
-};
+use shaping::{Brush, ParagraphShaper, ShapedParagraphs, TextSource, shape_paragraphs};
 
 fn with_cached_text<R>(
     cache: Option<&TextLayoutCache>,
@@ -695,9 +693,8 @@ fn text_content_widths_impl(
     // three. Nothing else feeds the widths: the wrap mode, the width and the color don't.
     // Reads them before borrowing the font context; see `shape_paragraphs`.
     let compute = |previous| {
-        let layout_builder =
-            shaping::content_widths_builder(text_item.font_request(item_rc), scale_factor);
-        let source = TextSource::new(text_item.text(), layout_builder, Color::default());
+        let shaper = shaping::content_widths_shaper(text_item.font_request(item_rc), scale_factor);
+        let source = TextSource::new(text_item.text(), shaper, Color::default());
         let line_limit = text_item.line_limit();
 
         let mut font_context = ctx.font_context().borrow_mut();

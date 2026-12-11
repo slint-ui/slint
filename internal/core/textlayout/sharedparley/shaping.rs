@@ -30,7 +30,7 @@ pub(super) struct Brush {
 }
 
 #[derive(Clone, PartialEq)]
-pub(super) struct LayoutWithoutLineBreaksBuilder {
+pub(super) struct ParagraphShaper {
     font_request: Option<FontRequest>,
     /// See [`crate::item_rendering::RenderString::line_height_factor`].
     pub(super) line_height_factor: Option<f32>,
@@ -43,7 +43,7 @@ pub(super) struct LayoutWithoutLineBreaksBuilder {
     overflow_wrap_anywhere: bool,
 }
 
-impl LayoutWithoutLineBreaksBuilder {
+impl ParagraphShaper {
     pub(super) fn new(
         font_request: Option<FontRequest>,
         line_height_factor: Option<f32>,
@@ -277,21 +277,17 @@ pub(super) struct TextSource {
     /// The byte ranges of the paragraphs, for styled text into what
     /// [`get_raw_text`](crate::styled_text::get_raw_text) returns.
     ranges: Vec<Range<usize>>,
-    pub(super) builder: LayoutWithoutLineBreaksBuilder,
+    pub(super) shaper: ParagraphShaper,
     link_color: Color,
 }
 
 impl TextSource {
-    pub(super) fn new(
-        text: PlainOrStyledText,
-        builder: LayoutWithoutLineBreaksBuilder,
-        link_color: Color,
-    ) -> Self {
+    pub(super) fn new(text: PlainOrStyledText, shaper: ParagraphShaper, link_color: Color) -> Self {
         let ranges = match &text {
             PlainOrStyledText::Plain(text) => paragraph_ranges(text).collect(),
             PlainOrStyledText::Styled(text) => crate::styled_text::raw_text_ranges(text).collect(),
         };
-        Self { text, ranges, builder, link_color }
+        Self { text, ranges, shaper, link_color }
     }
 
     pub(super) fn plain_text(&self) -> Option<&str> {
@@ -304,7 +300,7 @@ impl TextSource {
     /// The number of paragraphs at the start and at the end of the text that `previous` shaped
     /// the same way.
     fn unchanged_paragraphs(&self, previous: &TextSource) -> (usize, usize) {
-        if self.builder != previous.builder || self.link_color != previous.link_color {
+        if self.shaper != previous.shaper || self.link_color != previous.link_color {
             return (0, 0);
         }
         match (&previous.text, &self.text) {
@@ -366,7 +362,7 @@ impl ParagraphSource<'_> {
     fn build(&self, source: &TextSource, font_context: &mut FontContext) -> parley::Layout<Brush> {
         let formatting = self.styled.into_iter().flat_map(|styled| styled.formatting.clone());
         let link_color = self.styled.map(|_| source.link_color);
-        source.builder.build(font_context, self.text, formatting, link_color)
+        source.shaper.build(font_context, self.text, formatting, link_color)
     }
 }
 
@@ -429,17 +425,17 @@ pub(super) fn paragraph_content_widths(
     })
 }
 
-/// The builder the shaped paragraphs of `text` must be produced with. Measuring and drawing share
-/// cache entries, so they have to agree on every input baked into the shaping -- which is why this
-/// lives in one place rather than at each call site.
-fn shaping_builder(
+/// The shaper the paragraphs of `text` must be produced with. Measuring and drawing share cache
+/// entries, so they have to agree on every input baked into the shaping -- which is why this lives
+/// in one place rather than at each call site.
+fn paragraph_shaper(
     text: Pin<&dyn crate::item_rendering::RenderString>,
     item_rc: Option<&crate::item_tree::ItemRc>,
     text_wrap: TextWrap,
     scale_factor: ScaleFactor,
-) -> LayoutWithoutLineBreaksBuilder {
+) -> ParagraphShaper {
     let (stroke_brush, _, stroke_style) = text.stroke();
-    LayoutWithoutLineBreaksBuilder::new(
+    ParagraphShaper::new(
         item_rc.map(|irc| text.font_request(irc)),
         text.line_height_factor(),
         text_wrap,
@@ -448,39 +444,34 @@ fn shaping_builder(
     )
 }
 
-/// The builder for measuring content widths, without an item to derive one from.
+/// The shaper for measuring content widths, without an item to derive one from.
 ///
 /// `WordWrap` gives `WordBreak::Normal`, so the min-content width becomes the longest word.
 /// Content widths are intrinsic to the text, so they don't depend on the item's actual wrap mode.
 /// `overflow_wrap_anywhere` is off because parley may otherwise break anywhere to keep overlong
 /// words from overflowing, which would make the min-content width a single character instead of
 /// the longest word.
-pub(super) fn content_widths_builder(
+pub(super) fn content_widths_shaper(
     font_request: FontRequest,
     scale_factor: ScaleFactor,
-) -> LayoutWithoutLineBreaksBuilder {
-    let mut builder = LayoutWithoutLineBreaksBuilder::new(
-        Some(font_request),
-        None,
-        TextWrap::WordWrap,
-        None,
-        scale_factor,
-    );
-    builder.overflow_wrap_anywhere = false;
-    builder
+) -> ParagraphShaper {
+    let mut shaper =
+        ParagraphShaper::new(Some(font_request), None, TextWrap::WordWrap, None, scale_factor);
+    shaper.overflow_wrap_anywhere = false;
+    shaper
 }
 
-/// A builder for tests, which have no item to derive one from. Everything else obtains its
-/// builder through [`shaping_builder`] or [`content_widths_builder`], so that it cannot disagree
-/// with what the item's cache entry was shaped with.
+/// A shaper for tests, which have no item to derive one from. Everything else obtains its shaper
+/// through [`paragraph_shaper`] or [`content_widths_shaper`], so that it cannot disagree with what
+/// the item's cache entry was shaped with.
 #[cfg(test)]
-pub(super) fn plain_builder_for_tests() -> LayoutWithoutLineBreaksBuilder {
-    LayoutWithoutLineBreaksBuilder::new(None, None, TextWrap::NoWrap, None, ScaleFactor::new(1.0))
+pub(super) fn plain_shaper_for_tests() -> ParagraphShaper {
+    ParagraphShaper::new(None, None, TextWrap::NoWrap, None, ScaleFactor::new(1.0))
 }
 
 #[cfg(test)]
-pub(super) fn wrap_builder_for_tests() -> LayoutWithoutLineBreaksBuilder {
-    LayoutWithoutLineBreaksBuilder::new(None, None, TextWrap::WordWrap, None, ScaleFactor::new(1.0))
+pub(super) fn wrap_shaper_for_tests() -> ParagraphShaper {
+    ParagraphShaper::new(None, None, TextWrap::WordWrap, None, ScaleFactor::new(1.0))
 }
 
 /// Shaped paragraphs of an item together with the source they were produced from
@@ -506,20 +497,20 @@ pub(super) fn shape_paragraphs(
     font_context: &RefCell<FontContext>,
     previous: Option<ShapedParagraphs>,
 ) -> ShapedParagraphs {
-    let mut builder = shaping_builder(text, item_rc, text_wrap, scale_factor);
+    let mut shaper = paragraph_shaper(text, item_rc, text_wrap, scale_factor);
     // The line height doesn't change the width, so a width-only measurement keeps the one the
     // previous paragraphs were shaped with, to reuse them.
     if text.measures_width_only()
         && let Some(prev) = &previous
     {
-        builder.line_height_factor = prev.source.builder.line_height_factor;
+        shaper.line_height_factor = prev.source.shaper.line_height_factor;
     }
     let content = text.text();
     let link_color = match content {
         PlainOrStyledText::Plain(_) => Color::default(),
         PlainOrStyledText::Styled(_) => text.link_color(),
     };
-    let source = TextSource::new(content, builder, link_color);
+    let source = TextSource::new(content, shaper, link_color);
     create_text_paragraphs(source, &mut font_context.borrow_mut(), previous)
 }
 

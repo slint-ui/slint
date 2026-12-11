@@ -104,10 +104,10 @@ pub(super) struct RetainedLineBreaking {
 
 /// Returned `None` if getting the ellipsis glyph fails for some rare reason.
 fn ellipsis_glyph(
-    layout_builder: &LayoutWithoutLineBreaksBuilder,
+    shaper: &ParagraphShaper,
     font_context: &mut FontContext,
 ) -> Option<(parley::layout::Glyph, parley::FontData)> {
-    let mut layout = layout_builder.build(font_context, "…", None, None);
+    let mut layout = shaper.build(font_context, "…", None, None);
     layout.break_all_lines(None);
     let line = layout.lines().next()?;
     let item = line.items().next()?;
@@ -136,14 +136,14 @@ fn vertical_offset(
 impl RetainedLineBreaking {
     fn compute(
         paragraphs: &mut [TextParagraph],
-        builder: &LayoutWithoutLineBreaksBuilder,
+        shaper: &ParagraphShaper,
         font_context: &RefCell<FontContext>,
         inputs: LineBreakingInputs,
     ) -> Self {
         let elision_info = if let (TextOverflow::Elide, Some(max_physical_width)) =
             (inputs.text_overflow, inputs.max_physical_width)
         {
-            ellipsis_glyph(builder, &mut font_context.borrow_mut()).map(
+            ellipsis_glyph(shaper, &mut font_context.borrow_mut()).map(
                 |(ellipsis_glyph, font_for_ellipsis_glyph)| ElisionInfo {
                     ellipsis_glyph,
                     font_for_ellipsis_glyph,
@@ -156,7 +156,7 @@ impl RetainedLineBreaking {
 
         // Without wrapping, parley only uses the width to align the lines,
         // and left-aligned left-to-right lines don't move.
-        let width_aligns_only = builder.text_wrap == TextWrap::NoWrap
+        let width_aligns_only = shaper.text_wrap == TextWrap::NoWrap
             && matches!(inputs.alignment, None | Some(parley::Alignment::Left));
         let mut para_y = 0.0;
         for para in paragraphs.iter_mut() {
@@ -244,7 +244,7 @@ impl ShapedParagraphs {
         font_context: &RefCell<FontContext>,
         options: LayoutOptions,
     ) -> (Layout<'_>, bool) {
-        let scale_factor = self.source.builder.scale_factor;
+        let scale_factor = self.source.shaper.scale_factor;
         let max_physical_width = options.max_width.map(|max_width| max_width * scale_factor);
         let max_physical_height = options.max_height.map(|max_height| max_height * scale_factor);
 
@@ -253,7 +253,7 @@ impl ShapedParagraphs {
         if broke_lines {
             self.line_breaking = Some(RetainedLineBreaking::compute(
                 &mut self.paragraphs,
-                &self.source.builder,
+                &self.source.shaper,
                 font_context,
                 inputs,
             ));
