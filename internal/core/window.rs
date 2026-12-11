@@ -722,7 +722,6 @@ pub struct WindowInner {
     pub(crate) prevent_focus_change: Cell<bool>,
     cursor_blinker: RefCell<pin_weak::rc::PinWeak<crate::input::TextCursorBlinker>>,
     cursor_blink_suspended: Cell<bool>,
-    /// Only the `TextInput` that has the mouse grab uses it.
     pub(crate) text_input_pointer_selection: Cell<crate::items::PointerSelection>,
 
     pinned_fields: Pin<Box<WindowPinnedFields>>,

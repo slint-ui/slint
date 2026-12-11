@@ -1258,6 +1258,7 @@ impl Item for TextInput {
             MouseEvent::Pressed {
                 position, button: PointerEventButton::Left, click_count, ..
             } => {
+                let press_position = position_in_window(*position, self_rc);
                 let (clicked_offset, clicked_affinity) =
                     self.byte_offset_for_position(*position, window_adapter, self_rc);
                 let clicked_offset = clicked_offset as i32;
@@ -1279,7 +1280,7 @@ impl Item for TextInput {
                     window_adapter,
                     self_rc,
                 );
-                self.remember_pointer_selection(window_adapter, *position);
+                self.remember_pointer_selection(window_adapter, press_position);
 
                 return InputEventResult::GrabMouse;
             }
@@ -1330,7 +1331,7 @@ impl Item for TextInput {
                         // Keep a selection the application set through a click's jitter (#13739)
                         if !super::drag_n_drop::exceeds_drag_threshold(
                             pointer.press_position,
-                            *position,
+                            position_in_window(*position, self_rc),
                         ) {
                             return InputEventResult::GrabMouse;
                         }
@@ -1937,7 +1938,13 @@ fn cursor_uses_selection_color() -> bool {
 pub(crate) struct PointerSelection {
     anchor: i32,
     cursor: i32,
+    /// In window coordinates, which stay the same when the `TextInput` scrolls.
     press_position: LogicalPoint,
+}
+
+/// Maps a `position` relative to the item to window coordinates.
+fn position_in_window(position: LogicalPoint, self_rc: &ItemRc) -> LogicalPoint {
+    self_rc.map_to_window(self_rc.geometry().origin + position.to_vector())
 }
 
 impl TextInput {
