@@ -4,7 +4,7 @@
 import { EditorWindow } from "../../../app-state.slint";
 import { Icons } from "../../../icons/index.slint";
 import { Style, Colors, Metrics, Typography, FillPickerStyle } from "../../../style.slint";
-import { EditorScrollView, FloatingSurface } from "../../../components/index.slint";
+import { EditorScrollView, EditorTooltip, FloatingSurface } from "../../../components/index.slint";
 import { InspectorIconButton, InspectorSegment } from "../../../components/inspector/index.slint";
 
 export component InspectorPickerPanel inherits FloatingSurface {
@@ -110,7 +110,7 @@ export component InspectorPickerPanel inherits FloatingSurface {
                     colorize: root.gradient == gradient ? Colors.foreground : Colors.muted;
                 }
                 clicked => { root.mode-selected(gradient); }
-                Tooltip { text: @markdown("\{gradient ? @tr("Gradient") : @tr("Solid")}"); }
+                EditorTooltip { hovered: parent.hovered; text: parent.label; }
             }
         }
         close-button := InspectorIconButton {

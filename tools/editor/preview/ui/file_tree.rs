@@ -188,7 +188,7 @@ pub(super) fn open_file_manager(
 /// winit delivers the token asynchronously as `WindowEvent::ActivationTokenDone`.
 #[cfg(target_os = "linux")]
 fn open_directory_with_activation_token(path: &Path, window: &slint::Window) {
-    use slint::winit_030::{EventResult, WinitWindowAccessor as _, winit};
+    use slint::winit_031::{EventResult, WinitWindowAccessor as _, winit};
     use winit::platform::startup_notify::WindowExtStartupNotify as _;
 
     let Some(serial) =
@@ -486,7 +486,7 @@ fn is_slint_file(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("slint"))
 }
 
-fn is_image_file(path: &Path) -> bool {
+pub(in crate::preview) fn is_image_file(path: &Path) -> bool {
     path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| {
         matches!(extension.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "svg")
     })
@@ -552,7 +552,10 @@ fn source_path(source_uri: &str) -> Option<PathBuf> {
     i_slint_compiler::source_path::SourcePath::from(Url::parse(source_uri).ok()?).into_native_path()
 }
 
-fn image_url_expression(source_path: &Path, image_path: &Path) -> Option<String> {
+pub(in crate::preview) fn image_url_expression(
+    source_path: &Path,
+    image_path: &Path,
+) -> Option<String> {
     let source_directory = source_path.parent()?;
     let relative_path = pathdiff::diff_paths(image_path, source_directory)
         .unwrap_or_else(|| image_path.to_path_buf());
