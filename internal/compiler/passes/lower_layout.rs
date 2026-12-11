@@ -1680,8 +1680,9 @@ fn lower_box_layout(
                         &*binding,
                     );
                 }
-            } else if let Some(pad_expr) = pad_expr {
-                set_layout_binding(actual_elem, pad, pad_expr.clone().into());
+            } else if pad_expr.is_some() || actual_elem.borrow().is_binding_set(pad, true) {
+                let start = pad_expr.clone().unwrap_or(Expression::NumberLiteral(0., Unit::Px));
+                set_layout_binding(actual_elem, pad, start.into());
             }
             if !fixed_ortho {
                 let clamped = clamp_cross_stretch_size(
