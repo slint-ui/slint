@@ -290,14 +290,16 @@ WindowInner::process_key_input()
 
 `InternalKeyEvent::shortcut()` recognizes the standard application shortcuts and
 `text_shortcut()` the text-editing ones. Both are in `internal/core/input.rs`, and both are
-platform-aware: Redo is Ctrl+Y on Windows and Ctrl+Shift+Z elsewhere, and the clipboard
-shortcuts are left to the browser on wasm.
+platform-aware.
+For example, Ctrl+Shift+Z is Redo everywhere, and Ctrl+Y is too except on Apple platforms.
+On wasm, the clipboard shortcuts are left to the browser.
 
-`StandardShortcut` is `Copy`, `Cut`, `Paste`, `SelectAll`, `Find`, `Save`, `Print`, `Undo`,
+`StandardShortcut` is `Copy`, `Cut`, `Paste`, `SelectAll`, `Deselect`, `Find`, `Save`, `Print`, `Undo`,
 `Redo` and `Refresh`.
 
 `TextShortcut` is `Move(TextCursorDirection)` plus the deletions: `DeleteForward`,
-`DeleteBackward`, `DeleteWordForward`, `DeleteWordBackward` and `DeleteToStartOfLine`.
+`DeleteBackward`, `DeleteWordForward`, `DeleteWordBackward`, `DeleteToStartOfLine` and
+`DeleteToEndOfParagraph`.
 
 ## Focus Management
 

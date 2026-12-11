@@ -450,6 +450,10 @@ impl Item for StyledTextItem {
                 self.select_all();
                 KeyEventResult::EventAccepted
             }
+            Some(StandardShortcut::Deselect) if self.has_selection() => {
+                self.clear_selection();
+                KeyEventResult::EventAccepted
+            }
             _ => KeyEventResult::EventIgnored,
         }
     }
@@ -1368,67 +1372,16 @@ impl Item for TextInput {
                     return KeyEventResult::EventAccepted;
                 }
 
-                let delete_direction = match event.text_shortcut() {
-                    Some(TextShortcut::Move(direction)) => {
-                        TextInput::move_cursor(
-                            self,
-                            direction,
-                            event.key_event.modifiers.into(),
-                            TextChangeNotify::TriggerCallbacks,
-                            window_adapter,
-                            self_rc,
-                        );
-                        return KeyEventResult::EventAccepted;
-                    }
-                    // Special case: backspace breaks the grapheme and selects the previous character
-                    Some(TextShortcut::DeleteBackward) => {
-                        Some(TextCursorDirection::PreviousCharacter)
-                    }
-                    Some(TextShortcut::DeleteForward) => Some(TextCursorDirection::Forward),
-                    Some(TextShortcut::DeleteWordForward) => {
-                        Some(TextCursorDirection::ForwardByWord)
-                    }
-                    Some(TextShortcut::DeleteWordBackward) => {
-                        Some(TextCursorDirection::BackwardByWord)
-                    }
-                    Some(TextShortcut::DeleteToStartOfLine) => {
-                        Some(TextCursorDirection::StartOfLine)
-                    }
-                    None => None,
-                };
                 let access = self.user_edit_access();
-
-                if let Some(direction) = delete_direction {
-                    let Some(access) = access else {
-                        return KeyEventResult::EventIgnored;
-                    };
-                    TextInput::select_and_delete(self, access, direction, window_adapter, self_rc);
-                    return KeyEventResult::EventAccepted;
-                }
-
-                if let Some(keycode) = event.key_event.text.chars().next()
-                    && keycode == key_codes::Return
-                    && !self.read_only()
-                    && self.single_line()
-                {
-                    Self::FIELD_OFFSETS.accepted().apply_pin(self).call(&());
-                    return KeyEventResult::EventAccepted;
-                }
-
-                // Only insert/interpreter non-control character strings
-                if event.key_event.text.is_empty()
-                    || event.key_event.text.as_str().chars().any(|ch| {
-                        // exclude the private use area as we encode special keys into it
-                        ('\u{f700}'..='\u{f7ff}').contains(&ch) || (ch.is_control() && ch != '\n')
-                    })
-                {
-                    return KeyEventResult::EventIgnored;
-                }
 
                 if let Some(shortcut) = event.shortcut() {
                     match (shortcut, access) {
                         (StandardShortcut::SelectAll, _) => {
                             self.select_all(window_adapter, self_rc);
+                            return KeyEventResult::EventAccepted;
+                        }
+                        (StandardShortcut::Deselect, _) if self.has_selection() => {
+                            self.clear_selection(window_adapter, self_rc);
                             return KeyEventResult::EventAccepted;
                         }
                         (StandardShortcut::Copy, _) if !self.is_password() => {
@@ -1461,6 +1414,63 @@ impl Item for TextInput {
                         }
                         _ => (),
                     }
+                }
+
+                if let Some(shortcut) = event.text_shortcut() {
+                    let delete = |access, direction| {
+                        self.select_and_delete(access, direction, window_adapter, self_rc)
+                    };
+                    match (shortcut, access) {
+                        (TextShortcut::Move(direction), _) => {
+                            self.move_cursor(
+                                direction,
+                                event.key_event.modifiers.into(),
+                                TextChangeNotify::TriggerCallbacks,
+                                window_adapter,
+                                self_rc,
+                            );
+                        }
+                        (_, None) => return KeyEventResult::EventIgnored,
+                        // Special case: backspace breaks the grapheme and selects the previous character
+                        (TextShortcut::DeleteBackward, Some(access)) => {
+                            delete(access, TextCursorDirection::PreviousCharacter)
+                        }
+                        (TextShortcut::DeleteForward, Some(access)) => {
+                            delete(access, TextCursorDirection::Forward)
+                        }
+                        (TextShortcut::DeleteWordForward, Some(access)) => {
+                            delete(access, TextCursorDirection::ForwardByWord)
+                        }
+                        (TextShortcut::DeleteWordBackward, Some(access)) => {
+                            delete(access, TextCursorDirection::BackwardByWord)
+                        }
+                        (TextShortcut::DeleteToStartOfLine, Some(access)) => {
+                            delete(access, TextCursorDirection::StartOfLine)
+                        }
+                        (TextShortcut::DeleteToEndOfParagraph, Some(access)) => {
+                            delete(access, TextCursorDirection::EndOfCurrentParagraph)
+                        }
+                    }
+                    return KeyEventResult::EventAccepted;
+                }
+
+                if let Some(keycode) = event.key_event.text.chars().next()
+                    && keycode == key_codes::Return
+                    && !self.read_only()
+                    && self.single_line()
+                {
+                    Self::FIELD_OFFSETS.accepted().apply_pin(self).call(&());
+                    return KeyEventResult::EventAccepted;
+                }
+
+                // Only insert/interpreter non-control character strings
+                if event.key_event.text.is_empty()
+                    || event.key_event.text.as_str().chars().any(|ch| {
+                        // exclude the private use area as we encode special keys into it
+                        ('\u{f700}'..='\u{f7ff}').contains(&ch) || (ch.is_control() && ch != '\n')
+                    })
+                {
+                    return KeyEventResult::EventIgnored;
                 }
 
                 let Some(access) = access else {
@@ -1720,7 +1730,9 @@ impl RenderString for TextInput {
 pub enum TextCursorDirection {
     Forward,
     Backward,
+    /// To the start of the next word on Windows, to the end of a word elsewhere
     ForwardByWord,
+    /// To the start of a word. On Windows, also stops at punctuation and at line breaks
     BackwardByWord,
     NextLine,
     PreviousLine,
@@ -1730,7 +1742,10 @@ pub enum TextCursorDirection {
     EndOfLine,
     /// These don't care about wrapping
     StartOfParagraph,
-    EndOfParagraph,
+    /// To the start of the next paragraph on Windows, to the end of a paragraph elsewhere
+    ForwardByParagraph,
+    /// Stays in the paragraph, unless the cursor is already at its end: then past the line break
+    EndOfCurrentParagraph,
     StartOfText,
     EndOfText,
     PageUp,
@@ -1966,6 +1981,8 @@ impl TextInput {
             self.byte_offset_for_position(pos, window_adapter, self_rc)
         };
         let logical_move = |offset: usize| (offset, TextCursorAffinity::NextCharacter);
+        let is_windows =
+            || crate::detect_operating_system() == crate::items::OperatingSystemType::Windows;
 
         let (new_cursor_pos, new_affinity) = match direction {
             TextCursorDirection::Forward => {
@@ -2003,20 +2020,29 @@ impl TextInput {
                     }
                 }
             }),
-            // Currently moving by word behaves like macos: next end of word(forward) or previous beginning of word(backward)
-            TextCursorDirection::ForwardByWord => {
-                logical_move(next_word_boundary(&text, last_cursor_pos + 1))
-            }
-            TextCursorDirection::BackwardByWord => {
-                logical_move(prev_word_boundary(&text, last_cursor_pos.saturating_sub(1)))
-            }
+            TextCursorDirection::ForwardByWord => logical_move(if is_windows() {
+                next_word_start(&text, last_cursor_pos)
+            } else {
+                next_word_boundary(&text, last_cursor_pos + 1)
+            }),
+            TextCursorDirection::BackwardByWord => logical_move(if is_windows() {
+                prev_word_start(&text, last_cursor_pos)
+            } else {
+                prev_word_boundary(&text, last_cursor_pos.saturating_sub(1))
+            }),
             TextCursorDirection::StartOfLine => visual_move(0 as Coord, 0 as Coord),
             TextCursorDirection::EndOfLine => visual_move(Coord::MAX, 0 as Coord),
             TextCursorDirection::StartOfParagraph => {
                 logical_move(prev_paragraph_boundary(&text, last_cursor_pos.saturating_sub(1)))
             }
-            TextCursorDirection::EndOfParagraph => {
-                logical_move(next_paragraph_boundary(&text, last_cursor_pos + 1))
+            TextCursorDirection::ForwardByParagraph => logical_move(if is_windows() {
+                text.len().min(next_paragraph_boundary(&text, last_cursor_pos) + 1)
+            } else {
+                next_paragraph_boundary(&text, last_cursor_pos + 1)
+            }),
+            TextCursorDirection::EndOfCurrentParagraph => {
+                let end = next_paragraph_boundary(&text, last_cursor_pos);
+                logical_move(if end == last_cursor_pos { text.len().min(end + 1) } else { end })
             }
             TextCursorDirection::StartOfText => logical_move(0),
             TextCursorDirection::EndOfText => logical_move(text.len()),
@@ -2960,6 +2986,44 @@ fn next_word_boundary(text: &str, last_cursor_pos: usize) -> usize {
     text.unicode_word_indices()
         .find(|(offset, slice)| *offset + slice.len() >= last_cursor_pos)
         .map_or(text.len(), |(offset, slice)| offset + slice.len())
+}
+
+/// Where the words and the runs of punctuation of a line start, except at the start of the line.
+fn word_starts(line: &str) -> impl Iterator<Item = usize> + '_ {
+    let is_space = |segment: &str| segment.chars().all(char::is_whitespace);
+    let is_word = |segment: &str| segment.contains(char::is_alphanumeric);
+    let segments = line.split_word_bound_indices();
+    segments
+        .clone()
+        .zip(segments.skip(1))
+        .filter(move |((_, previous), (_, segment))| {
+            !is_space(segment) && (is_word(segment) || is_word(previous) || is_space(previous))
+        })
+        .map(|(_, (offset, _))| offset)
+}
+
+/// The start of the first word or run of punctuation after `cursor_pos` in the same line,
+/// or else the end of the line. From there, the start of the next line.
+fn next_word_start(text: &str, cursor_pos: usize) -> usize {
+    let line_end = next_paragraph_boundary(text, cursor_pos);
+    if line_end == cursor_pos {
+        return text.len().min(line_end + 1);
+    }
+    word_starts(&text[..line_end]).find(|offset| *offset > cursor_pos).unwrap_or(line_end)
+}
+
+/// The start of the last word or run of punctuation before `cursor_pos` in the same line,
+/// or else the start of the line. From there, the end of the previous line.
+fn prev_word_start(text: &str, cursor_pos: usize) -> usize {
+    let line_start = prev_paragraph_boundary(text, cursor_pos);
+    if line_start == cursor_pos {
+        return line_start.saturating_sub(1);
+    }
+    word_starts(&text[line_start..])
+        .map(|offset| line_start + offset)
+        .take_while(|offset| *offset < cursor_pos)
+        .last()
+        .unwrap_or(line_start)
 }
 
 /// The word at `offset`: the first one ending at or after it when that one has begun,
