@@ -33,6 +33,8 @@ pub mod optim_passes {
     pub fn run_passes(root: &mut super::CompilationUnit) {
         count_property_use::count_property_use(root);
         inline_expressions::inline_simple_expressions(root);
+        count_property_use::reset_use_counts(root);
+        count_property_use::count_property_use(root);
         remove_unused::remove_unused(root);
     }
 }

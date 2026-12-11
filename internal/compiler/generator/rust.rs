@@ -347,7 +347,7 @@ pub fn generate(
     });
     let compo_ids = llr.public_components.iter().map(|c| ident(&c.name));
 
-    let resource_symbols = generate_resources(doc);
+    let resource_symbols = generate_resources(&llr);
     // The inner module was meant to be internal private, but projects have been reaching into it
     // so we can't change the name of this module
     let generated_mod = doc
@@ -6243,14 +6243,13 @@ fn embedded_file_tokens(path: &SourcePath) -> TokenStream {
     }
 }
 
-fn generate_resources(doc: &Document) -> Vec<TokenStream> {
+fn generate_resources(llr: &llr::CompilationUnit) -> Vec<TokenStream> {
     #[cfg(feature = "renderer-software")]
     let link_section = std::env::var("SLINT_ASSET_SECTION")
         .ok()
         .map(|section| quote!(#[unsafe(link_section = #section)]));
 
-    doc.embedded_file_resources
-        .borrow()
+    llr.embedded_file_resources
         .iter_enumerated()
         .map(|(resource_id, er)| {
             let resource_id = resource_id.0;

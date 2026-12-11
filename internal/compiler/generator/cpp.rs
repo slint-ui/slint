@@ -841,7 +841,7 @@ pub fn generate(
 
     let mut file = generate_types(&doc.used_types.borrow().structs_and_enums, &config, &llr);
 
-    for (resource_id, er) in doc.embedded_file_resources.borrow().iter_enumerated() {
+    for (resource_id, er) in llr.embedded_file_resources.iter_enumerated() {
         embed_resource(er, resource_id, &mut file.resources);
     }
 

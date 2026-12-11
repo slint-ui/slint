@@ -97,7 +97,7 @@ impl ParsedSVG {
     }
 }
 
-/// Resolves SVG `<text>` fonts through the shared [`sharedfontique::svg`] bridge
+/// Parses an SVG, resolving `<text>` fonts through the shared [`sharedfontique::svg`] bridge
 /// against the running `SlintContext`'s collection, so SVG text uses the same fonts
 /// as the rest of the UI.
 /// Without a context the text stays unresolved, which never happens for a displayable
@@ -109,7 +109,7 @@ impl ParsedSVG {
     feature = "shared-parley",
     any(not(target_arch = "wasm32"), target_os = "emscripten", feature = "image-decoders")
 ))]
-fn svg_options() -> usvg::Options<'static> {
+fn parse_svg(data: &[u8]) -> Result<usvg::Tree, usvg::Error> {
     use i_slint_common::sharedfontique::{self, fontique};
 
     fn find_font(
@@ -131,15 +131,17 @@ fn svg_options() -> usvg::Options<'static> {
         })
     }
 
-    sharedfontique::svg::options(find_font)
+    let font_resolver = sharedfontique::svg::FontResolver::new(find_font);
+    let resolvers = usvg::Resolvers { font: &font_resolver, ..Default::default() };
+    usvg::Tree::from_data(data, &usvg::Options::default(), &resolvers)
 }
 
 #[cfg(all(
     not(feature = "shared-parley"),
     any(not(target_arch = "wasm32"), target_os = "emscripten", feature = "image-decoders")
 ))]
-fn svg_options() -> usvg::Options<'static> {
-    usvg::Options::default()
+fn parse_svg(data: &[u8]) -> Result<usvg::Tree, usvg::Error> {
+    usvg::Tree::from_data(data, &usvg::Options::default(), &usvg::Resolvers::default())
 }
 
 #[cfg(all(feature = "image-decoders", any(not(target_arch = "wasm32"), target_os = "emscripten")))]
@@ -149,13 +151,12 @@ pub fn load_from_path(
 ) -> Result<ParsedSVG, std::io::Error> {
     let svg_data = std::fs::read(std::path::Path::new(&path.as_str()))?;
 
-    usvg::Tree::from_data(&svg_data, &svg_options())
+    parse_svg(&svg_data)
         .map(|svg| ParsedSVG::new(svg, cache_key, svg_data.len()))
         .map_err(std::io::Error::other)
 }
 
 #[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten", feature = "image-decoders"))]
 pub fn load_from_data(slice: &[u8], cache_key: ImageCacheKey) -> Result<ParsedSVG, usvg::Error> {
-    usvg::Tree::from_data(slice, &svg_options())
-        .map(|svg| ParsedSVG::new(svg, cache_key, slice.len()))
+    parse_svg(slice).map(|svg| ParsedSVG::new(svg, cache_key, slice.len()))
 }
