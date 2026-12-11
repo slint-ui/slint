@@ -1166,6 +1166,7 @@ impl RendererSealed for SoftwareRenderer {
     ) -> Result<(), std::boxed::Box<dyn std::error::Error>> {
         let ctx = self.slint_context().ok_or("slint platform not initialized")?;
         ctx.font_context().borrow_mut().register_static_font(data);
+        ctx.mark_fonts_dirty();
         Ok(())
     }
 
@@ -1178,7 +1179,9 @@ impl RendererSealed for SoftwareRenderer {
         self::fonts::systemfonts::register_font_from_path(
             &mut ctx.font_context().borrow_mut(),
             path,
-        )
+        )?;
+        ctx.mark_fonts_dirty();
+        Ok(())
     }
 
     fn set_window_adapter(&self, window_adapter: &Rc<dyn WindowAdapter>) {

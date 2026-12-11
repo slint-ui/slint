@@ -4229,6 +4229,7 @@ fn build(l: &mut Loader) {
         out property <brush> selection-foreground;
         out property <brush> border;
         in-out property <ColorScheme> color-scheme;
+        in-out property <color> accent-color;
     } }
 
     element! {

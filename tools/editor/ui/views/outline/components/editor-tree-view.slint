@@ -2,13 +2,39 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { ListView } from "std-widgets.slint";
+import { ButtonBase } from "../../../../../headless/headless.slint";
 import { AppState } from "../../../app-state.slint";
-import { Style, Metrics, TreeStyle } from "../../../style.slint";
+import { Style, Metrics, TreeStyle, TreeRowStyle } from "../../../style.slint";
 import { Api, DropLocation, OutlineTreeNode } from "../../../api.slint";
 import { ElementVisuals } from "../../../element-visuals.slint";
 import { Icons } from "../../../icons/index.slint";
 import { EditorScrollIndicators } from "../../../components/index.slint";
 import { OutlineDragRow } from "../../shell/index.slint";
+
+component OutlineChildButton inherits ButtonBase {
+    in property <TreeRowStyle> style;
+
+    width: root.style.hit-size;
+    height: root.style.hit-size;
+    mouse-cursor: pointer;
+    focus-on-tab-navigation: false;
+
+    background << Rectangle {
+        border-radius: root.style.radius;
+        background: root.hovered ? root.style.hover-background : transparent;
+    }
+
+    content << Image {
+        width: Metrics.icon-small;
+        height: Metrics.icon-small;
+        source: root.icon;
+        colorize: root.style.foreground;
+    }
+
+    Tooltip {
+        text: @markdown("\{root.text}");
+    }
+}
 
 component EditorTreeRow {
     in property <TreeStyle> style: Style.tree;
@@ -435,68 +461,22 @@ component EditorTreeRow {
                         }
                     }
 
-                    if root.show-add-child: Rectangle {
+                    if root.show-add-child: OutlineChildButton {
                         x: parent.width - self.width - root.style.row.padding-inline;
                         y: root.content-y + (Metrics.outline-row-height - self.height) / 2;
-                        width: root.style.row.hit-size;
-                        height: root.style.row.hit-size;
-                        border-radius: root.style.row.radius;
-                        background: add-child-touch.has-hover ? root.style.row.hover-background : transparent;
-                        accessible-role: AccessibleRole.button;
-                        accessible-label: root.add-child-label;
-                        accessible-action-default => {
-                            root.add-child-requested(root.node.uri, root.node.offset);
-                        }
-
-                        add-child-touch := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.add-child-requested(root.node.uri, root.node.offset);
-                            }
-                        }
-
-                        Image {
-                            width: Metrics.icon-small;
-                            height: Metrics.icon-small;
-                            source: Icons.plus;
-                            colorize: root.style.row.foreground;
-                        }
-
-                        Tooltip {
-                            text: @markdown("\{root.add-child-label}");
-                        }
+                        style: root.style.row;
+                        text: root.add-child-label;
+                        icon: Icons.plus;
+                        clicked => { root.add-child-requested(root.node.uri, root.node.offset); }
                     }
 
-                    if root.show-remove-child: Rectangle {
+                    if root.show-remove-child: OutlineChildButton {
                         x: parent.width - self.width - root.style.row.padding-inline;
                         y: root.content-y + (Metrics.outline-row-height - self.height) / 2;
-                        width: root.style.row.hit-size;
-                        height: root.style.row.hit-size;
-                        border-radius: root.style.row.radius;
-                        background: remove-child-touch.has-hover ? root.style.row.hover-background : transparent;
-                        accessible-role: AccessibleRole.button;
-                        accessible-label: root.remove-child-label;
-                        accessible-action-default => {
-                            root.remove-child-requested();
-                        }
-
-                        remove-child-touch := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.remove-child-requested();
-                            }
-                        }
-
-                        Image {
-                            width: Metrics.icon-small;
-                            height: Metrics.icon-small;
-                            source: Icons.trash;
-                            colorize: root.style.row.foreground;
-                        }
-
-                        Tooltip {
-                            text: @markdown("\{root.remove-child-label}");
-                        }
+                        style: root.style.row;
+                        text: root.remove-child-label;
+                        icon: Icons.trash;
+                        clicked => { root.remove-child-requested(); }
                     }
 
                     if root.gap-before || root.gap-after: OutlineDragRow {

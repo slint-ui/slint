@@ -39,6 +39,8 @@ pub struct FontContext {
     registered_static_fonts: HashSet<(usize, usize)>,
     /// See [`Self::query_font`].
     resolved_fonts: HashMap<FontQueryKey, Option<ResolvedFont>>,
+    /// Bumped by [`Self::fonts_changed`].
+    font_generation: u64,
 }
 
 /// The fields of a [`FontRequest`] that [`FontRequest::query_fontique`] matches on.
@@ -56,11 +58,23 @@ pub struct ResolvedFont {
     pub natural_line_height_ratio: Option<f32>,
 }
 
+/// The position in `face`'s variation space that fontique synthesizes for `font`.
+fn variation_location(
+    face: &skrifa::FontRef,
+    font: &fontique::QueryFont,
+) -> skrifa::instance::Location {
+    face.axes().location(
+        font.synthesis
+            .variation_settings()
+            .map(|(tag, value)| (skrifa::Tag::new(&tag.to_bytes()), value)),
+    )
+}
+
 impl ResolvedFont {
     fn new(font: fontique::QueryFont) -> Self {
         let natural_line_height_ratio =
             skrifa::FontRef::from_index(font.blob.data(), font.index).ok().and_then(|face| {
-                let location = face.axes().location(font.synthesis.variation_settings());
+                let location = variation_location(&face, &font);
                 let metrics = face.metrics(skrifa::instance::Size::unscaled(), &location);
                 let units_per_em = metrics.units_per_em as f32;
                 (units_per_em > 0.0)
@@ -75,6 +89,7 @@ impl FontContext {
         Self {
             inner,
             registered_static_fonts: HashSet::default(),
+            font_generation: 0,
             resolved_fonts: HashMap::default(),
         }
     }
@@ -128,6 +143,13 @@ impl FontContext {
         self.registered_static_fonts.clear();
         self.resolved_fonts.clear();
     }
+
+    /// Forgets the memoized fonts and the text shaped with them.
+    /// Call after fonts or fallbacks changed in the collection.
+    pub fn fonts_changed(&mut self) {
+        self.resolved_fonts.clear();
+        self.font_generation += 1;
+    }
 }
 
 pub type PhysicalLength = euclid::Length<f32, PhysicalPx>;
@@ -152,8 +174,7 @@ use cache::cached_paragraphs;
 use layout::{Layout, LayoutOptions, layout};
 use selection::{SelectionRendering, SelectionSpans};
 use shaping::{
-    Brush, LayoutWithoutLineBreaksBuilder, create_text_paragraphs, shape_paragraphs,
-    shaping_builder,
+    Brush, LayoutWithoutLineBreaksBuilder, TextSource, shape_paragraphs, shaping_builder,
 };
 
 /// Lays out the shaped text of an item and runs `f` over the result.
@@ -180,26 +201,15 @@ fn with_text_layout<R>(
     f: impl FnOnce(&Layout) -> R,
 ) -> Option<R> {
     let ctx = crate::window::WindowInner::from_pub(window).try_context()?;
+
+    let mut guard = shape_cached(cache, item_rc, text, layout_builder, window, ctx);
     let font_context = ctx.font_context();
-
-    let text_wrap = layout_builder.text_wrap;
-    let scale_factor = layout_builder.scale_factor;
-    let mut guard = cached_paragraphs(
-        cache,
-        item_rc,
-        text_wrap,
-        layout_builder.line_height_factor,
-        text.measures_width_only(),
-        window,
-        &|| shape_paragraphs(text, item_rc, text_wrap, scale_factor, font_context),
-    );
-
     let line_breaking = guard.take_line_breaking();
     let layout = layout(
         layout_builder,
         &mut font_context.borrow_mut(),
         guard.take(),
-        scale_factor,
+        layout_builder.scale_factor,
         options,
         line_breaking,
     );
@@ -213,8 +223,51 @@ fn with_text_layout<R>(
 
     let result = f(&layout);
     let (paragraphs, line_breaking) = layout.dismantle();
-    guard.restore(paragraphs, line_breaking);
+    guard.restore(paragraphs, Some(line_breaking));
     Some(result)
+}
+
+fn shape_cached<'a>(
+    cache: Option<&'a TextLayoutCache>,
+    item_rc: Option<&crate::item_tree::ItemRc>,
+    text: Pin<&dyn crate::item_rendering::RenderString>,
+    layout_builder: &LayoutWithoutLineBreaksBuilder,
+    window: &crate::api::Window,
+    ctx: &crate::SlintContext,
+) -> cache::CachedParagraphsGuard<'a> {
+    let text_wrap = layout_builder.text_wrap;
+    let scale_factor = layout_builder.scale_factor;
+    cached_paragraphs(
+        cache,
+        item_rc,
+        text_wrap,
+        layout_builder.line_height_factor,
+        text.measures_width_only(),
+        window,
+        ctx.font_context(),
+        // Get the font context inside the closure, so that the cache entry depends on the
+        // registered fonts (see `SlintContext::font_context`).
+        &|previous| {
+            shape_paragraphs(text, item_rc, text_wrap, scale_factor, ctx.font_context(), previous)
+        },
+    )
+}
+
+fn unconstrained_text_size(
+    cache: Option<&TextLayoutCache>,
+    item_rc: &crate::item_tree::ItemRc,
+    text: Pin<&dyn crate::item_rendering::RenderString>,
+    layout_builder: &LayoutWithoutLineBreaksBuilder,
+    window: &crate::api::Window,
+) -> Option<PhysicalSize> {
+    let ctx = crate::window::WindowInner::from_pub(window).try_context()?;
+
+    let mut guard = shape_cached(cache, Some(item_rc), text, layout_builder, window, ctx);
+    let mut paragraphs = guard.take();
+    let (size, broke_lines) = layout::unconstrained_size(&mut paragraphs);
+    let line_breaking = guard.take_line_breaking().filter(|_| !broke_lines);
+    guard.restore(paragraphs, line_breaking);
+    Some(size)
 }
 
 pub fn draw_text(
@@ -335,7 +388,7 @@ fn with_render_text_layout<R>(
         text,
         &layout_builder,
         LayoutOptions {
-            horizontal_align,
+            horizontal_align: Some(horizontal_align),
             vertical_align,
             max_height: Some(size.height_length()),
             max_width: Some(size.width_length()),
@@ -588,6 +641,18 @@ fn text_size_impl(
     // Only `layout()`'s elision glyph reads this, and `TextOverflow::Clip` never asks for one.
     let layout_builder = shaping_builder(text_item, Some(item_rc), text_wrap, scale_factor);
 
+    let line_limit = text_item.line_limit();
+    if max_width.is_none() && line_limit.is_none() {
+        return unconstrained_text_size(
+            cache,
+            item_rc,
+            text_item,
+            &layout_builder,
+            window_adapter.window(),
+        )
+        .map(|size| size / scale_factor);
+    }
+
     with_text_layout(
         cache,
         Some(item_rc),
@@ -596,8 +661,8 @@ fn text_size_impl(
         LayoutOptions {
             max_width,
             max_height: None,
-            max_lines: text_item.line_limit(),
-            horizontal_align: TextHorizontalAlignment::Left,
+            max_lines: line_limit,
+            horizontal_align: None,
             vertical_align: TextVerticalAlignment::Top,
             text_overflow: TextOverflow::Clip,
         },
@@ -637,43 +702,42 @@ fn text_content_widths_impl(
     // Reads the text, the font request and the line limit, so the cache entry depends on all
     // three. Nothing else feeds the widths: the wrap mode, the width and the color don't.
     // Reads them before borrowing the font context; see `shape_paragraphs`.
-    let compute = || {
+    let compute = |previous| {
         let layout_builder =
             shaping::content_widths_builder(text_item.font_request(item_rc), scale_factor);
-        let text = text_item.text();
+        let source = TextSource::new(text_item.text(), layout_builder, Color::default());
         let line_limit = text_item.line_limit();
 
-        let paragraphs_without_linebreaks = create_text_paragraphs(
-            &layout_builder,
-            &mut ctx.font_context().borrow_mut(),
-            text,
-            Color::default(),
-        );
+        let mut font_context = ctx.font_context().borrow_mut();
+        let paragraphs = shaping::paragraph_content_widths(&source, &mut font_context, previous);
 
         // No line breaking needed: parley derives the content widths from the break
         // opportunities. Paragraphs stack vertically, so both widths are the widest.
         // Without wrapping each paragraph is one line, so a line limit drops the paragraphs
         // that are not drawn, from both widths.
-        let (min, max) = paragraphs_without_linebreaks
+        let (min, max) = paragraphs
             .iter()
             .take(line_limit.unwrap_or(usize::MAX))
-            .fold((0., 0.), |(min, max), p| {
-                let w = p.layout.calculate_content_widths();
-                (f32::max(min, w.min), f32::max(max, w.max))
-            });
-        crate::renderer::ContentWidths {
-            min: PhysicalLength::new(min) / scale_factor,
-            max: PhysicalLength::new(max) / scale_factor,
+            .fold((0., 0.), |(min, max), w| (f32::max(min, w.min), f32::max(max, w.max)));
+        cache::CachedContentWidths {
+            widths: crate::renderer::ContentWidths {
+                min: PhysicalLength::new(min) / scale_factor,
+                max: PhysicalLength::new(max) / scale_factor,
+            },
+            paragraphs,
+            source,
+            font_generation: font_context.font_generation,
         }
     };
 
     // Without a window there is no way to notice a scale factor change, and the shaped
     // advances are in physical pixels, so an entry kept across one would be wrong.
     let Some((cache, window_adapter)) = cache.zip(window_adapter) else {
-        return Some(compute());
+        return Some(compute(None).widths);
     };
     cache.clear_if_scale_factor_changed(window_adapter.window());
-    Some(cache.content_widths(item_rc, compute))
+    let font_generation = ctx.font_context().borrow().font_generation;
+    Some(cache.content_widths(item_rc, font_generation, compute))
 }
 
 pub fn char_size(
@@ -692,7 +756,7 @@ pub fn char_size(
 
     let pixel_size = font_request.pixel_size.unwrap_or(DEFAULT_FONT_SIZE);
 
-    let location = face.axes().location(font.synthesis.variation_settings());
+    let location = variation_location(&face, font);
 
     let glyph_metrics = skrifa::metrics::GlyphMetrics::new(
         &face,
@@ -736,7 +800,7 @@ pub fn font_metrics(
     let font = &font.font;
 
     let face = skrifa::FontRef::from_index(font.blob.data(), font.index).unwrap();
-    let location = face.axes().location(font.synthesis.variation_settings());
+    let location = variation_location(&face, font);
     let metrics = face.metrics(skrifa::instance::Size::unscaled(), &location);
 
     let units_per_em = metrics.units_per_em as f32;

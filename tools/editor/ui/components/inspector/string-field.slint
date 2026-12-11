@@ -113,6 +113,7 @@ export component InspectorStringField inherits Rectangle {
             icon: Icons.languages;
             label: @tr("Translatable");
             selected: root.source-value.is-translatable;
+            accessible-checkable: true;
             focus-on-click: false;
             clicked => { root.toggle-translatable(); }
             Tooltip {

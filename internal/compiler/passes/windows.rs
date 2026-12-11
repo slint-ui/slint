@@ -61,7 +61,7 @@ pub fn ensure_window(
         child_of_layout: false,
         child_of_flexbox: false,
         parent_box_layout_orientation: None,
-        has_popup_child: false,
+        has_sub_window_child: false,
         layout_info_prop: Default::default(),
         layout_info_v_with_constraint: Default::default(),
         layout_info_h_at_own_height: Default::default(),
@@ -81,9 +81,12 @@ pub fn ensure_window(
         inline_depth: 0,
         is_legacy_syntax: false,
         slot_target: None,
+        from_rejected_slot_assignment: false,
         slot_default: None,
         empty_slot_assignments: Vec::new(),
-        typed_slot_interface: None,
+        is_typed_slot: false,
+        slot_collection: false,
+        slot_expansion: None,
         forwarded_slots: Vec::new(),
     };
     let new_root = new_root.make_rc();
@@ -230,7 +233,7 @@ pub fn check_sc_window_background(component: &Rc<Component>, diag: &mut BuildDia
     }
 }
 
-// Note: This pass must run before lower_popups, as that introduces additional Window elements.
+// Note: This pass must run before lower_sub_windows, as that introduces additional Window elements.
 pub fn warn_about_child_windows(doc: &crate::object_tree::Document, diag: &mut BuildDiagnostics) {
     for component in &doc.inner_components {
         crate::object_tree::recurse_elem_including_sub_components(
