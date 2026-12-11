@@ -1494,7 +1494,7 @@ impl Item for TextInput {
                 let Some(access) = access else {
                     return KeyEventResult::EventIgnored;
                 };
-                if event.key_event.modifiers.control {
+                if event.key_event.modifiers.control || event.key_event.modifiers.meta {
                     return KeyEventResult::EventIgnored;
                 }
 
