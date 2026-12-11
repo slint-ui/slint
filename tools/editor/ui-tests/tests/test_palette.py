@@ -568,6 +568,38 @@ def test_toucharea_drag_preview(
         snapshot.assert_unchanged()
 
 
+def test_element_tabs_keep_their_place_when_selected(
+    editor_binary, editor_environment, fixture_project
+):
+    with launch_editor(
+        editor_binary, editor_environment, fixture_project / "Palette.slint"
+    ) as editor:
+        window = first_window(editor)
+
+        def tab_rects():
+            return [
+                tuple(
+                    element(
+                        window, label, role=slint_testing.AccessibleRole.Tab
+                    ).absolute_rect
+                )
+                for label in ["Primitives", "Libraries"]
+            ]
+
+        before = tab_rects()
+        element(
+            window, "Libraries", role=slint_testing.AccessibleRole.Tab
+        ).single_click(slint_testing.PointerEventButton.Left)
+        expect.poll(
+            lambda: (
+                element(
+                    window, "Libraries", role=slint_testing.AccessibleRole.Tab
+                ).accessible_item_selected
+            )
+        ).to_equal(True)
+        assert tab_rects() == before
+
+
 @pytest.mark.parametrize(
     "activation_key", [keys.Return, keys.Space], ids=["enter", "space"]
 )

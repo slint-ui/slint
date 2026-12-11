@@ -45,7 +45,7 @@ export component UnderlineTabs inherits Rectangle {
 
                 for label[index] in root.labels: tab-item := Rectangle {
                     property <bool> checked: root.selected == index;
-                    width: label-text.preferred-width;
+                    width: width-text.preferred-width;
                     accessible-role: tab;
                     accessible-label: label;
                     accessible-item-selected: self.checked;
@@ -70,7 +70,17 @@ export component UnderlineTabs inherits Rectangle {
                         border-color: Colors.focus;
                     }
 
-                    label-text := Text {
+                    width-text := Text {
+                        visible: false;
+                        accessible-role: none;
+                        text: label;
+                        font-size: Typography.body.size;
+                        font-weight: 600;
+                    }
+
+                    Text {
+                        width: parent.width;
+                        horizontal-alignment: center;
                         text: label;
                         color: tab-item.checked || touch.has-hover ? Colors.foreground : Colors.muted;
                         font-size: Typography.body.size;
