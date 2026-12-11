@@ -11,6 +11,9 @@ export component TestCase inherits Window {
     width: 100px;
     height: 200px;
 
+    in property <length> list-height: root.height;
+    in property <int> row-count: 100;
+    in property <length> row-height: 50px;
     in-out property <length> content-y <=> list.content-y;
     out property <int> item-at-anchor: list.item-at-anchor;
     out property <length> item-anchor-offset: list.item-anchor-offset;
@@ -22,13 +25,14 @@ export component TestCase inherits Window {
     out property <length> clicked-row-y;
 
     list := ListView {
+        height: root.list-height;
         changed item-at-anchor => {
             root.changed-row = self.item-at-anchor;
             root.changes += 1;
         }
 
-        for i in 100: Rectangle {
-            height: i < 10 ? 50px : (i.mod(3) + 1) * 30px;
+        for i in root.row-count: Rectangle {
+            height: i < 10 ? root.row-height : (i.mod(3) + 1) * 30px;
             TouchArea {
                 clicked => {
                     root.clicked-row = i;
@@ -87,6 +91,35 @@ for _ in 0..40 {
 }
 assert!(partly_visible);
 assert!(instance.get_item_at_anchor() > 15, "{}", instance.get_item_at_anchor());
+```
+
+```rust
+let instance = TestCase::new().unwrap();
+instance.show().unwrap();
+let anchor = || (instance.get_item_at_anchor(), instance.get_item_anchor_offset());
+
+instance.set_content_y(-125.);
+slint_testing::mock_elapsed_time(0);
+assert_eq!(anchor(), (2, -25.));
+
+instance.set_list_height(0.);
+slint_testing::mock_elapsed_time(0);
+instance.set_row_count(1);
+slint_testing::mock_elapsed_time(0);
+assert_eq!(anchor(), (-1, 0.));
+
+instance.set_list_height(200.);
+slint_testing::mock_elapsed_time(0);
+assert_eq!(anchor(), (0, 0.));
+```
+
+```rust
+let instance = TestCase::new().unwrap();
+instance.set_row_count(4);
+instance.set_row_height(0.);
+instance.show().unwrap();
+slint_testing::mock_elapsed_time(0);
+assert_eq!((instance.get_item_at_anchor(), instance.get_item_anchor_offset()), (-1, 0.));
 ```
 
 ```cpp
