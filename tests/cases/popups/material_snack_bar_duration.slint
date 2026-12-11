@@ -1,0 +1,42 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { SnackBar } from "../../../ui-libraries/material/src/ui/components/snack_bar.slint";
+
+export component TestCase inherits Window {
+    width: 400px;
+    height: 400px;
+
+    in property <duration> duration;
+    out property <bool> is-open: snack-bar.is-open;
+
+    snack-bar := SnackBar {
+        width: root.width;
+        height: root.height;
+        text: "Sent";
+        duration: root.duration;
+    }
+
+    public function show() { snack-bar.show(); }
+    public function close() { snack-bar.close(); }
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+
+instance.invoke_show();
+slint_testing::mock_elapsed_time(60_000);
+assert!(instance.get_is_open());
+instance.invoke_close();
+
+instance.set_duration(4000);
+for _ in 0..2 {
+    instance.invoke_show();
+    slint_testing::mock_elapsed_time(3900);
+    assert!(instance.get_is_open());
+    slint_testing::mock_elapsed_time(200);
+    assert!(!instance.get_is_open());
+}
+```
+*/

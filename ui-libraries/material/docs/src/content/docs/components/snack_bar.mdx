@@ -25,6 +25,7 @@ export component Example inherits Window {
         text: "Message sent";
         action-text: "Undo";
         has-close-button: true;
+        duration: 4s;
     }
 }
 ```
@@ -37,6 +38,13 @@ A `SnackBar` provides brief messages about app processes at the bottom of the sc
 ### action-text
 <SlintProperty propName="action-text" typeName="string">
 The label for the action button.
+</SlintProperty>
+
+### duration
+<SlintProperty propName="duration" typeName="duration" defaultValue="0ms">
+How long the snackbar stays open before it closes by itself.
+Material 3 recommends 4 to 10 seconds.
+With `0ms`, it stays open until the user or the application closes it.
 </SlintProperty>
 
 ### has-close-button
