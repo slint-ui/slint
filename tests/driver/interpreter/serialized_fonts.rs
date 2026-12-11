@@ -24,7 +24,7 @@ export component App inherits Window {
     let config = i_slint_compiler::CompilerConfiguration::new(
         i_slint_compiler::generator::OutputFormat::Interpreter,
     );
-    let (diagnostics, loader, _) = spin_on::spin_on(i_slint_compiler::load_root_file(
+    let (diagnostics, loader, _) = i_slint_compiler::poll_ready(i_slint_compiler::load_root_file(
         &path,
         source.into(),
         Default::default(),
