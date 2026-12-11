@@ -18,7 +18,7 @@ pub(crate) use decoding::{Frame, FrameDecoder};
     feature = "image-decoders",
     any(not(target_arch = "wasm32"), target_os = "emscripten")
 ))]
-pub(super) use decoding::{first_frame, load, may_be_animated};
+pub(super) use decoding::{can_animate, first_frame, load, may_be_animated};
 
 /// An image with more than one frame.
 pub struct AnimatedImage {
@@ -188,6 +188,12 @@ mod decoding {
                 _ => return None,
             }
         }
+    }
+
+    pub(crate) fn can_animate(format: ImageFormat) -> bool {
+        format == ImageFormat::Png
+            || (cfg!(feature = "image-default-formats")
+                && matches!(format, ImageFormat::Gif | ImageFormat::WebP))
     }
 
     struct Probe {
