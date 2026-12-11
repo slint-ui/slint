@@ -565,6 +565,12 @@ fn update_visible_instances(
     let zero = LogicalLength::default();
     let mut content_width_value = listview_width.get();
     let listview_height = listview_height.get();
+    let set_anchor = |anchor: Option<(usize, Coord)>| {
+        let (row, offset) =
+            anchor.map_or((-1, zero), |(row, offset)| (row as i32, LogicalLength::new(offset)));
+        props.item_at_anchor_set(row);
+        props.item_anchor_offset_set(offset);
+    };
 
     if row_count == 0 {
         *scroll_to_row = None;
@@ -572,14 +578,14 @@ fn update_visible_instances(
         props.content_height_set(zero);
         props.content_y_set(zero);
         props.content_width_set(listview_width);
-        props.item_at_anchor_set(-1);
-        props.item_anchor_offset_set(zero);
+        set_anchor(None);
         return false;
     }
     // A height of zero or less, like before the window has a size, leaves no viewport to fill.
     // Unlike with an empty model, the content geometry stays, so that the scroll position does too.
     if listview_height <= 0 as Coord {
         ops.clear();
+        set_anchor(None);
         return false;
     }
     if scroll_to_row
@@ -695,10 +701,9 @@ fn update_visible_instances(
     let target_row = scroll_to_row.as_ref().map(|request| request.row);
     let mut target_span;
     let mut bottom;
-    let mut current;
     let mut passes = 0;
     let mut closing_gap = false;
-    let end_row = loop {
+    let (end_row, anchor, fallback) = loop {
         // Move to the first row that reaches into the fill area.
         while row > 0 && y > fill_top {
             row -= 1;
@@ -719,10 +724,10 @@ fn update_visible_instances(
 
         // Lay out the rows down to the end of the fill area.
         target_span = None;
-        current = None;
+        let mut anchor = None;
         bottom = y;
         let mut idx = row;
-        loop {
+        let last_top = loop {
             measure_row(ops, &mut first_row, idx, &mut changed);
             let top = bottom;
             content_width_value =
@@ -732,27 +737,18 @@ fn update_visible_instances(
             }
             // The row that contains the snap line; with `end`, the line is the row's bottom.
             let contains_snap_line = if snap_fraction < 1 as Coord {
-                current.is_none() && bottom > snap_line
+                anchor.is_none() && bottom > snap_line
             } else {
                 top < snap_line
             };
-            if contains_snap_line {
-                current = Some((idx, top));
+            if contains_snap_line && top.max(0 as Coord) < bottom.min(listview_height) {
+                anchor = Some((idx, top));
             }
             idx += 1;
             if bottom >= layout_end || idx >= row_count {
-                break;
+                break top;
             }
-        }
-        // Without rows at the snap line, the closest row is the current item.
-        let current_fallback = if snap_fraction < 1 as Coord { idx - 1 } else { row };
-        if current.is_none() {
-            let top = y
-                + (row..current_fallback)
-                    .map(|r| ops.height(r - first_row).unwrap_or(0 as Coord))
-                    .sum::<Coord>();
-            current = Some((current_fallback, top));
-        }
+        };
 
         passes += 1;
         if bottom < listview_height && (row > 0 || y < 0 as Coord) && passes < 3 {
@@ -762,18 +758,19 @@ fn update_visible_instances(
             closing_gap = true;
             continue;
         }
-        break idx;
+        let fallback = if snap_fraction < 1 as Coord { (idx - 1, last_top) } else { (row, y) };
+        break (idx, anchor, fallback);
     };
 
     // Clean up instances that are not shown.
     ops.remove_first(row - first_row);
     first_row = row;
     ops.truncate(end_row - row);
-    let Some((current_row, current_top)) = current else { return changed };
+    let (current_row, current_top) = anchor.unwrap_or(fallback);
     let mut state = ops.layout_state();
     state.item_index = CurrentItem { row: current_row, instance_index: current_row - first_row };
-    props.item_at_anchor_set(current_row as i32);
     if ops.len() == 0 {
+        set_anchor(None);
         ops.set_layout_state(state);
         return changed;
     }
@@ -782,13 +779,11 @@ fn update_visible_instances(
     state.cached_item_height = (bottom - y) / ops.len() as Coord;
     state.anchor_y = state.cached_item_height * current_row as Coord;
     let current_height = ops.height(current_row - first_row).unwrap_or(state.cached_item_height);
-    props.item_anchor_offset_set(LogicalLength::new(
-        current_top + snap_fraction * current_height - snap_line,
-    ));
     state.snap_offset = snap_line - snap_fraction * current_height;
     let new_content_y = current_top - state.anchor_y - state.snap_offset;
     state.previous_content_y = new_content_y;
     state.previous_anchor_viewport_y = current_top - state.snap_offset;
+    set_anchor(anchor.map(|(row, _)| (row, state.previous_anchor_viewport_y)));
     ops.set_layout_state(state.clone());
     props.content_height_set(LogicalLength::new(state.cached_item_height * row_count as Coord));
     props.content_width_set(LogicalLength::new(content_width_value));
