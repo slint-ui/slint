@@ -163,6 +163,13 @@ impl LayoutWithoutLineBreaksBuilder {
         builder
     }
 
+    pub(super) fn physical_letter_spacing(&self) -> PhysicalLength {
+        self.font_request
+            .as_ref()
+            .and_then(|font_request| font_request.letter_spacing)
+            .map_or(PhysicalLength::zero(), |letter_spacing| letter_spacing * self.scale_factor)
+    }
+
     /// Note that the selection is deliberately absent here: it is a rendering concern, not a
     /// styling one, and baking it into the layout both makes the layout uncacheable across
     /// selection changes and makes sub-glyph selection boundaries unrepresentable. See
@@ -464,8 +471,14 @@ pub(super) fn paragraph_content_widths(
     font_context: &mut FontContext,
     previous: Option<(Vec<parley::ContentWidths>, TextSource)>,
 ) -> Vec<parley::ContentWidths> {
+    // Like `layout`, leaves out the letter spacing parley adds after the last character.
+    let letter_spacing = source.builder.physical_letter_spacing().get();
     source.map_paragraphs(font_context, previous, |font_context, paragraph| {
-        paragraph.build(source, font_context).calculate_content_widths()
+        let widths = paragraph.build(source, font_context).calculate_content_widths();
+        if paragraph.text.is_empty() {
+            return widths;
+        }
+        parley::ContentWidths { min: widths.min - letter_spacing, max: widths.max - letter_spacing }
     })
 }
 
