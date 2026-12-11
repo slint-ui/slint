@@ -118,7 +118,8 @@ clru = { version = "0.6.0" }
 derive_more = { version = "2.0.0", default-features = false, features = ["deref", "deref_mut", "into", "from", "add", "add_assign", "mul", "not", "display"] }
 euclid = { version = "0.22.1", default-features = false }
 swash = { version = "0.2.7", default-features = false }
-glutin = { version = "0.32.0", default-features = false }
+glutin = { git = "https://github.com/slint-ui/glutin", rev = "86afe97d9254c3e424459a7fb6da953485be5320", default-features = false }
+glutin-winit = { git = "https://github.com/slint-ui/glutin", rev = "86afe97d9254c3e424459a7fb6da953485be5320", default-features = false }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 itertools = { version = "0.15" }
 log = { version = "0.4.17" }
