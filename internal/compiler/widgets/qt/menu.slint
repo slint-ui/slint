@@ -5,6 +5,7 @@ import { MenuBarItemBase, MenuBarBase, MenuFrameBase, MenuItemBase } from "../co
 
 export component MenuBarItem {
     in property <MenuEntry> entry <=> base.entry;
+    in property <bool> is-current <=> base.is-current;
 
     callback clicked <=> base.clicked;
     callback hovered <=> base.hovered;

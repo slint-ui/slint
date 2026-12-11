@@ -3,6 +3,7 @@
 
 export component MenuBarItemBase {
     in property <MenuEntry> entry;
+    in property <bool> is-current;
     in property <brush> default-foreground;
     in property <brush> hover-foreground;
     in property <brush> pressed-foreground;
@@ -54,7 +55,7 @@ export component MenuBarItemBase {
             background-layer.background: root.pressed-background;
             label.color: root.pressed-foreground;
         }
-        has-hover when touch-area.has-hover : {
+        has-hover when touch-area.has-hover || root.is-current : {
             background-layer.background: root.hover-background;
             label.color: root.hover-foreground;
         }

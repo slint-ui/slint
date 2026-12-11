@@ -1,0 +1,173 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// C++ live preview cannot search elements (the wrapper has no item tree).
+//ignore: cpp-live-preview
+
+// F10 and Alt give the focus to the menu bar drawn by Slint,
+// and the left and right arrows move between its menus. (#15204)
+
+export component TestCase inherits Window {
+    width: 400px;
+    height: 300px;
+
+    in-out property <string> result;
+    out property <string> text <=> input.text;
+    out property <bool> input-focus <=> input.has-focus;
+
+    forward-focus: input;
+
+    public function focus-input() { input.focus(); }
+    public function clear-input-focus() { input.clear-focus(); }
+
+    MenuBar {
+        Menu {
+            title: "File";
+            MenuItem { title: "New"; activated => { result += "New"; } }
+            Menu {
+                title: "Recent";
+                MenuItem { title: "One"; activated => { result += "One"; } }
+            }
+        }
+        Menu {
+            title: "Edit";
+            MenuItem { title: "Copy"; activated => { result += "Copy"; } }
+        }
+        Menu {
+            title: "View";
+            MenuItem { title: "Zoom"; activated => { result += "Zoom"; } }
+        }
+    }
+
+    input := TextInput { x: 0; y: 100px; width: 100px; height: 20px; }
+}
+
+/*
+```rust
+use slint::platform::{Key, PointerEventButton, WindowEvent};
+use slint::{LogicalPosition, SharedString};
+
+for native in [false, true] {
+    let instance = TestCase::new().unwrap();
+    slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(native));
+    // Native popups are windows of their own: the innermost one gets the keys.
+    let windows = || {
+        let mut windows = vec![slint_testing::WindowInner::from_pub(instance.window()).window_adapter()];
+        windows.extend(slint_testing::native_popup_windows(instance.window()).unwrap_or_default());
+        windows
+    };
+    let find = |label| slint_testing::ElementHandle::find_by_accessible_label(&instance, label).next();
+    let open_menus = || -> usize {
+        windows().iter().map(|w| slint_testing::WindowInner::from_pub(w.window()).active_popups().len()).sum()
+    };
+    let dispatch = |event| windows().last().unwrap().window().dispatch_event(event);
+    let press = |key: Key| dispatch(WindowEvent::KeyPressed { text: SharedString::from(key) });
+    let release = |key: Key| dispatch(WindowEvent::KeyReleased { text: SharedString::from(key) });
+    let key = |k: Key| { press(k); release(k); };
+
+    instance.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
+    assert!(instance.get_input_focus());
+
+    // F10 enters the menu bar, and leaves it again.
+    key(Key::F10);
+    assert!(!instance.get_input_focus());
+    assert!(find("New").is_none());
+    key(Key::F10);
+    assert!(instance.get_input_focus());
+
+    // Arrow keys select and open a menu.
+    key(Key::F10);
+    key(Key::RightArrow);
+    key(Key::DownArrow);
+    assert!(find("Copy").is_some());
+
+    // Left and Right switch the open menu, and wrap around.
+    key(Key::RightArrow);
+    assert!(find("Copy").is_none());
+    assert!(find("Zoom").is_some());
+    key(Key::RightArrow);
+    assert!(find("New").is_some());
+    key(Key::LeftArrow);
+    assert!(find("Zoom").is_some());
+
+    // Escape closes the menu, then leaves the menu bar.
+    key(Key::Escape);
+    assert!(find("Zoom").is_none());
+    assert!(!instance.get_input_focus());
+    key(Key::Escape);
+    assert!(instance.get_input_focus());
+
+    // Alt on its own enters the menu bar, and activating an entry gives the focus back.
+    key(Key::Alt);
+    assert!(!instance.get_input_focus());
+    key(Key::DownArrow);
+    key(Key::DownArrow);
+    key(Key::Return);
+    assert_eq!(instance.get_result(), "New");
+    assert!(find("New").is_none());
+    assert!(instance.get_input_focus());
+
+    // Alt with another key doesn't, nor Alt with the mouse wheel.
+    press(Key::Alt);
+    key(Key::X);
+    release(Key::Alt);
+    assert!(instance.get_input_focus());
+    press(Key::Alt);
+    instance.window().dispatch_event(WindowEvent::PointerScrolled {
+        position: LogicalPosition::new(10., 100.),
+        delta_x: 10.,
+        delta_y: 0.,
+    });
+    release(Key::Alt);
+    assert!(instance.get_input_focus());
+
+    // Right opens a sub-menu and then goes to the next menu, Left only closes the sub-menu.
+    key(Key::F10);
+    key(Key::DownArrow);
+    key(Key::UpArrow);
+    key(Key::RightArrow);
+    assert_eq!(open_menus(), 2);
+    key(Key::LeftArrow);
+    assert_eq!(open_menus(), 1);
+    assert!(find("New").is_some());
+    key(Key::RightArrow);
+    assert_eq!(open_menus(), 2);
+    key(Key::RightArrow);
+    assert_eq!(open_menus(), 1);
+    assert!(find("New").is_none());
+    assert!(find("Copy").is_some());
+
+    // F10 closes the open menus and leaves the menu bar.
+    key(Key::F10);
+    assert!(find("Copy").is_none());
+    assert!(instance.get_input_focus());
+
+    // So does a click elsewhere.
+    key(Key::F10);
+    assert!(!instance.get_input_focus());
+    let position = LogicalPosition::new(390., 290.);
+    let button = PointerEventButton::Left;
+    instance.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+    instance.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert!(instance.get_input_focus());
+
+    // Once the focus left the menu bar another way, a click doesn't bring it back.
+    key(Key::F10);
+    instance.invoke_focus_input();
+    instance.invoke_clear_input_focus();
+    instance.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+    instance.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert!(!instance.get_input_focus());
+    instance.invoke_focus_input();
+
+    // The arrow keys also switch menus when the mouse opened the first one.
+    find("File").unwrap().mock_single_click(button);
+    assert!(find("New").is_some());
+    key(Key::RightArrow);
+    assert!(find("Copy").is_some());
+    key(Key::Escape);
+    assert!(instance.get_input_focus());
+    assert_eq!(instance.get_result(), "New");
+}
+```
+*/

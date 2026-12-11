@@ -105,11 +105,8 @@ export component PopupMenuImpl inherits Window {
             } else if event.text == Key.RightArrow {
                 if current-highlight >= 0 && current-highlight < entries.length && entries[current-highlight].has-sub-menu && entries[current-highlight].enabled {
                     activate(entries[current-highlight], current-highlight-y-pos, current-highlight);
+                    return accept;
                 }
-                return accept;
-            } else if event.text == Key.LeftArrow {
-                // TODO: should close only if this menu is a sub menu
-                root.close-popup();
             }
 
             reject
@@ -160,38 +157,95 @@ export component MenuBarImpl {
     visible: menubar-visible;
 
     private property <int> last-open-entry-index : -1;
+    private property <int> current-index;
+    // The entry for which the keyboard requested to open the menu
+    private property <int> requested-index: -1;
 
-    base := MenuBar {
-        width: 100%;
+    // The runtime looks for this `FocusScope` as the parent of the `ContextMenuInternal`:
+    // it gives it the focus on F10 or Alt, and forwards it the arrow keys that an open menu doesn't use.
+    focus-scope := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        enabled: root.menubar-visible && root.entries.length > 0;
 
-        for entry[idx] in entries: e := MenuBarItem {
-            entry: entry;
+        focus-gained(reason) => {
+            if reason != FocusReason.popup-activation {
+                root.current-index = 0;
+            }
+        }
 
-            clicked => {
-                if last-open-entry-index == idx && context-menu.is-open() {
-                    // Clicking the entry whose menu is already open closes it again.
-                    last-open-entry-index = -1;
-                    context-menu.close();
-                } else {
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow || event.text == Key.RightArrow {
+                if context-menu.is-open() {
+                    root.current-index = root.last-open-entry-index;
+                }
+                root.current-index = event.text == Key.RightArrow
+                    ? (root.current-index >= root.entries.length - 1 ? 0 : root.current-index + 1)
+                    : (root.current-index <= 0 ? root.entries.length - 1 : root.current-index - 1);
+                if context-menu.is-open() {
+                    root.requested-index = root.current-index;
+                }
+                return accept;
+            } else if event.text == Key.DownArrow || event.text == Key.UpArrow || event.text == Key.Return || event.text == Key.Space {
+                root.requested-index = root.current-index;
+                return accept;
+            } else if event.text == Key.Escape {
+                self.clear-focus();
+                return accept;
+            }
+            reject
+        }
+
+        base := MenuBar {
+            width: 100%;
+
+            for entry[idx] in entries: e := MenuBarItem {
+                property <bool> open-requested: root.requested-index == idx;
+
+                entry: entry;
+                is-current: focus-scope.has-focus && root.current-index == idx;
+
+                function open() {
                     last-open-entry-index = idx;
+                    root.current-index = idx;
                     context-menu.entries = root.sub-menu(entry);
                     context-menu.show({ x: e.x, y: root.height });
                 }
-            }
-            hovered => {
-                if last-open-entry-index != idx && context-menu.is-open() {
-                    self.clicked();
+
+                changed open-requested => {
+                    if self.open-requested {
+                        root.requested-index = -1;
+                        self.open();
+                    }
+                }
+
+                clicked => {
+                    if last-open-entry-index == idx && context-menu.is-open() {
+                        // Clicking the entry whose menu is already open closes it again.
+                        last-open-entry-index = -1;
+                        context-menu.close();
+                    } else {
+                        self.open();
+                    }
+                }
+                hovered => {
+                    if last-open-entry-index != idx && context-menu.is-open() {
+                        self.clicked();
+                    }
                 }
             }
         }
-    }
 
-    context-menu := ContextMenuInternal {
-        // Only manual calls to `show` should open the menu, and we shouldn't react to clicks.
-        enabled: false;
-        is-menu-bar: true;
-        activated(entry) => { root.activated(entry); self.close(); }
-        sub-menu(entry) => { root.sub-menu(entry); }
+        context-menu := ContextMenuInternal {
+            // Only manual calls to `show` should open the menu, and we shouldn't react to clicks.
+            enabled: false;
+            is-menu-bar: true;
+            activated(entry) => {
+                root.activated(entry);
+                self.close();
+                focus-scope.clear-focus();
+            }
+            sub-menu(entry) => { root.sub-menu(entry); }
+        }
     }
 }
-
