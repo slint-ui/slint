@@ -22,6 +22,7 @@ export component UnderlineTabs inherits Rectangle {
         cross-axis-alignment: center;
 
         tabs := FocusScope {
+            height: root.height;
             horizontal-stretch: 1;
             accessible-role: tab-list;
             accessible-label: root.tab-list-label;
