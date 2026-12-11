@@ -8,6 +8,7 @@ import { TextButton } from "./text_button.slint";
 import { FilledButton } from "./filled_button.slint";
 import { MaterialText } from "./material_text.slint";
 import { MaterialAnimations } from "../styling/material_animations.slint";
+import { MaterialWindowAdapter } from "./material_window.slint";
 import { Modal } from "./modal.slint";
 import { Icon } from "./icon.slint";
 import { IconButton } from "./icon_button.slint";
@@ -42,6 +43,10 @@ export component FullscreenDialog inherits PopupWindow {
 
         VerticalLayout {
             spacing: MaterialStyleMetrics.spacing_16;
+            padding_left: MaterialWindowAdapter.safe_area_insets.left;
+            padding_right: MaterialWindowAdapter.safe_area_insets.right;
+            padding_top: MaterialWindowAdapter.safe_area_insets.top;
+            padding_bottom: MaterialWindowAdapter.safe_area_insets.bottom;
 
             HorizontalLayout {
                 padding: MaterialStyleMetrics.padding_24;
@@ -95,6 +100,7 @@ export component BaseDialog {
     in property <[string]> actions;
 
     property <bool> has_icon: root.icon.width > 0 && root.icon.height > 0;
+    property <Edges> insets: MaterialWindowAdapter.safe_area_insets;
 
     callback default_action_clicked();
     callback action_button_clicked(index: int);
@@ -127,8 +133,8 @@ export component BaseDialog {
         height: 100%;
 
         background_layer := Rectangle {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
+            x: (parent.width + root.insets.left - root.insets.right - self.width) / 2;
+            y: (parent.height + root.insets.top - root.insets.bottom - self.height) / 2;
             width: layout.min_width;
             height: layout.min_height;
             opacity: 0;

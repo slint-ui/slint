@@ -9,6 +9,7 @@ import { TextButton } from "./text_button.slint";
 import { IconButton } from "./icon_button.slint";
 import { MaterialPalette } from "../styling/material_palette.slint";
 import { Icons } from "../icons/icons.slint";
+import { MaterialWindowAdapter } from "./material_window.slint";
 import { MaterialAnimations } from "../styling/material_animations.slint";
 
 export component SnackBar inherits PopupWindow {
@@ -20,11 +21,14 @@ export component SnackBar inherits PopupWindow {
 
     callback action_clicked();
 
+    property <Edges> insets: MaterialWindowAdapter.safe_area_insets;
+    property <length> available_width: root.width - root.insets.left - root.insets.right;
+
     snack_bar := Elevation {
-        x: (parent.width - self.width) / 2;
+        x: root.insets.left + (root.available_width - self.width) / 2;
         y: parent.height - self.height;
-        width: parent.width < MaterialStyleMetrics.compact_width ? parent.width - 2 * MaterialStyleMetrics.padding_16 :
-            clamp(layout.preferred_width, MaterialStyleMetrics.size_344, min(MaterialStyleMetrics.size_600, parent.width - 2 * MaterialStyleMetrics.padding_16));
+        width: root.available_width < MaterialStyleMetrics.compact_width ? root.available_width - 2 * MaterialStyleMetrics.padding_16 :
+            clamp(layout.preferred_width, MaterialStyleMetrics.size_344, min(MaterialStyleMetrics.size_600, root.available_width - 2 * MaterialStyleMetrics.padding_16));
         level: 3;
         background: MaterialPalette.inverse_surface;
         border_radius: MaterialStyleMetrics.border_radius_4;
@@ -76,7 +80,7 @@ export component SnackBar inherits PopupWindow {
         interval: 50ms;
 
         triggered => {
-            snack_bar.y = root.height - snack_bar.height - MaterialStyleMetrics.padding_30;
+            snack_bar.y = root.height - root.insets.bottom - snack_bar.height - MaterialStyleMetrics.padding_30;
             self.running = false;
         }
     }
