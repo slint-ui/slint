@@ -14,7 +14,7 @@ mod translate;
 
 use crate::editor_preview::{self, DocumentCache};
 
-use i_slint_compiler::parser::{SyntaxKind, SyntaxNode, SyntaxToken, syntax_nodes};
+use i_slint_compiler::parser::{SyntaxKind, SyntaxNode, SyntaxToken, TextSize, syntax_nodes};
 use lsp_types::{ClientCapabilities, CodeActionKind, CodeActionOrCommand, TextEdit, Url};
 
 struct Context<'a> {
@@ -23,18 +23,29 @@ struct Context<'a> {
     node: SyntaxNode,
     uri: Url,
     snippets: bool,
+    selection_end: TextSize,
 }
 
 impl<'a> Context<'a> {
     fn new(
         document_cache: &'a DocumentCache,
         token: SyntaxToken,
+        selection_end: TextSize,
         client_capabilities: &ClientCapabilities,
     ) -> Option<Self> {
+        let token = match token.next_token() {
+            Some(next)
+                if token.kind() == SyntaxKind::Whitespace
+                    && next.text_range().start() < selection_end =>
+            {
+                next
+            }
+            _ => token,
+        };
         let node = token.parent();
         let uri = token.source_file.path().to_url()?;
         let snippets = has_experimental_client_capability(client_capabilities, "snippetTextEdit");
-        Some(Self { document_cache, token, node, uri, snippets })
+        Some(Self { document_cache, token, node, uri, snippets, selection_end })
     }
 
     fn push_edit(
@@ -81,10 +92,11 @@ fn is_global(component: &syntax_nodes::Component) -> bool {
 pub fn get_code_actions(
     document_cache: &DocumentCache,
     token: SyntaxToken,
+    selection_end: TextSize,
     client_capabilities: &ClientCapabilities,
     diagnostics: &[lsp_types::Diagnostic],
 ) -> Option<Vec<CodeActionOrCommand>> {
-    let ctx = Context::new(document_cache, token, client_capabilities)?;
+    let ctx = Context::new(document_cache, token, selection_end, client_capabilities)?;
     let mut result = Vec::new();
 
     #[cfg(any(feature = "preview-builtin", feature = "preview-external"))]
