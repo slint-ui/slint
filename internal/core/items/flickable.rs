@@ -1357,13 +1357,17 @@ impl FlickableData {
                             }
                         }
                     }
-                    TouchPhase::Ended => {
-                        if inner.capture_events.is_some() {
-                            InputEventFilterResult::Intercept
-                        } else {
+                    TouchPhase::Ended => match inner.capture_events {
+                        // A gesture that never moved, such as fingers resting on a trackpad,
+                        // must reach the Flickables inside so that they release their capture too.
+                        Some(CaptureEvents::WheelStart) => {
+                            inner.capture_events = None;
+                            inner.move_within_limits_if_outside(flick, flick_rc);
                             InputEventFilterResult::ForwardEvent
                         }
-                    }
+                        Some(_) => InputEventFilterResult::Intercept,
+                        None => InputEventFilterResult::ForwardEvent,
+                    },
                 }
             }
             // Not the left button
