@@ -1,0 +1,96 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// C++ live preview cannot search elements (the wrapper has no item tree).
+//ignore: cpp-live-preview
+
+// The menus drawn by Slint have menu roles, states, and a current item. (#14989)
+
+export component TestCase inherits Window {
+    width: 400px;
+    height: 300px;
+
+    in-out property <string> result;
+
+    MenuBar {
+        Menu {
+            title: "File";
+            MenuItem { title: "New"; shortcut: @keys(Control + N); activated => { result += "New"; } }
+            MenuSeparator { }
+            MenuItem { title: "Word Wrap"; checkable: true; checked: true; }
+            MenuItem { title: "Save"; enabled: false; activated => { result += "Save"; } }
+            Menu {
+                title: "Recent";
+                MenuItem { title: "One"; }
+            }
+        }
+        Menu {
+            title: "Edit";
+            MenuItem { title: "Copy"; }
+        }
+    }
+}
+
+/*
+```rust
+use i_slint_core::accessibility::{
+    AccessibleStringProperty, accessible_descendents, accessible_focus_delegate_position,
+    nearest_accessible_item,
+};
+use i_slint_core::window::WindowInner;
+use slint::{SharedString, platform::Key};
+use slint_testing::{AccessibleRole, ElementHandle};
+
+let instance = TestCase::new().unwrap();
+let find = |label: &str| {
+    let found: Vec<_> = ElementHandle::find_by_accessible_label(&instance, label).collect();
+    assert!(found.len() <= 1, "'{label}' is exposed more than once");
+    found.into_iter().next()
+};
+let key = |k: Key| {
+    slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(k));
+};
+// The label of the item that assistive technologies see as focused
+let current = || {
+    let focus = WindowInner::from_pub(instance.window()).focus_item.borrow().upgrade().unwrap();
+    let container = nearest_accessible_item(focus);
+    let position = accessible_focus_delegate_position(&container)?;
+    let item = accessible_descendents(&container).nth(position)?;
+    item.accessible_string_property(AccessibleStringProperty::Label)
+};
+
+assert_eq!(find("File").unwrap().accessible_role(), Some(AccessibleRole::MenuItem));
+key(Key::F10);
+assert_eq!(current().as_deref(), Some("File"));
+key(Key::RightArrow);
+assert_eq!(current().as_deref(), Some("Edit"));
+key(Key::LeftArrow);
+key(Key::DownArrow);
+
+let new = find("New").unwrap();
+assert_eq!(new.accessible_role(), Some(AccessibleRole::MenuItem));
+assert_eq!(new.accessible_checkable(), Some(false));
+assert_eq!(new.accessible_enabled(), Some(true));
+assert!(new.accessible_description().is_some_and(|d| d.contains('N')));
+let wrap = find("Word Wrap").unwrap();
+assert_eq!(wrap.accessible_checkable(), Some(true));
+assert_eq!(wrap.accessible_checked(), Some(true));
+assert_eq!(find("Save").unwrap().accessible_enabled(), Some(false));
+assert_eq!(find("Recent").unwrap().accessible_expandable(), Some(true));
+
+key(Key::DownArrow);
+assert_eq!(current().as_deref(), Some("New"));
+// The separator doesn't count.
+key(Key::DownArrow);
+assert_eq!(current().as_deref(), Some("Word Wrap"));
+
+find("Save").unwrap().invoke_accessible_default_action();
+assert_eq!(instance.get_result(), "");
+find("New").unwrap().invoke_accessible_default_action();
+assert_eq!(instance.get_result(), "New");
+assert!(find("New").is_none());
+
+find("Edit").unwrap().invoke_accessible_default_action();
+assert!(find("Copy").is_some());
+```
+*/

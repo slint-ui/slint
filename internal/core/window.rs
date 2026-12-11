@@ -32,6 +32,7 @@ use alloc::rc::{Rc, Weak};
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::num::NonZeroU32;
+use core::ops::ControlFlow;
 use core::pin::Pin;
 use euclid::num::Zero;
 use vtable::{VRc, VRcMapped};
@@ -583,6 +584,13 @@ impl PopupWindow {
     }
 }
 
+/// The `FocusScope` of the menu bar that `item` opens the menus of.
+fn menu_bar_focus_scope(item: &ItemRc) -> Option<ItemRc> {
+    item.downcast::<crate::items::ContextMenu>()
+        .filter(|menu| menu.as_pin_ref().is_menu_bar())
+        .and_then(|_| item.parent_item(ParentItemTraversalMode::StopAtPopups))
+}
+
 impl Drop for PopupWindow {
     fn drop(&mut self) {
         // Dropping the `PopupWindow` is the single choke point that every close path funnels through
@@ -737,6 +745,10 @@ pub struct WindowInner {
     pinned_fields: Pin<Box<WindowPinnedFields>>,
 
     menubar: RefCell<Option<vtable::VWeak<MenuVTable>>>,
+    /// The `FocusScope` of the menu bar the keyboard entered, and the item that had the focus before
+    menu_bar_focus: RefCell<Option<(ItemWeak, ItemWeak)>>,
+    /// Alt is pressed, and no other input came since
+    alt_tap_pending: Cell<bool>,
 
     /// Stack of currently active popups
     active_popups: RefCell<Vec<PopupWindow>>,
@@ -869,6 +881,8 @@ impl WindowInner {
             prevent_focus_change: Default::default(),
             ctx: Default::default(),
             menubar: Default::default(),
+            menu_bar_focus: Default::default(),
+            alt_tap_pending: Default::default(),
             native_drag: Default::default(),
             parent: Default::default(),
             children: Default::default(),
@@ -1145,6 +1159,9 @@ impl WindowInner {
         }
 
         let pressed_event = matches!(event, MouseEvent::Pressed { .. });
+        if pressed_event || matches!(event, MouseEvent::Wheel { .. }) {
+            self.alt_tap_pending.set(false);
+        }
         let released_event = matches!(event, MouseEvent::Released { .. });
         let had_delay = mouse_input_state.has_delayed_event();
 
@@ -1293,10 +1310,8 @@ impl WindowInner {
                     popup_to_close = Some(popup.popup_id);
                 }
 
-                menubar_item = popup.parent_item.upgrade().filter(|item| {
-                    item.downcast::<crate::items::ContextMenu>()
-                        .is_some_and(|menu| menu.as_pin_ref().is_menu_bar())
-                });
+                menubar_item =
+                    popup.parent_item.upgrade().and_then(|item| menu_bar_focus_scope(&item));
                 blocked_by_menu = menubar_item.is_none();
             }
 
@@ -1319,12 +1334,12 @@ impl WindowInner {
                     (item_tree.map(|item_tree| ItemRc::new_root(item_tree.clone())), Vec::new())
                 }
                 Some(menubar_item) => {
-                    let mut menu_owner_path: Vec<ItemWeak> = core::iter::successors(
-                        menubar_item.parent_item(ParentItemTraversalMode::StopAtPopups),
-                        |item| item.parent_item(ParentItemTraversalMode::StopAtPopups),
-                    )
-                    .map(|item| item.downgrade())
-                    .collect();
+                    let mut menu_owner_path: Vec<ItemWeak> =
+                        core::iter::successors(Some(menubar_item), |item| {
+                            item.parent_item(ParentItemTraversalMode::StopAtPopups)
+                        })
+                        .map(|item| item.downgrade())
+                        .collect();
                     let root = menu_owner_path.pop().and_then(|root| root.upgrade());
                     menu_owner_path.reverse();
                     (root, menu_owner_path)
@@ -1421,6 +1436,14 @@ impl WindowInner {
         }
         for (window_adapter, popup_id) in popups_to_close {
             WindowInner::from_pub(window_adapter.window()).close_popup(popup_id);
+        }
+        if pressed_event {
+            let menu_bar = self.menu_bar_focus.borrow().as_ref().and_then(|(m, _)| m.upgrade());
+            if let Some(menu_bar) = menu_bar
+                && self.active_popups.borrow().is_empty()
+            {
+                self.set_focus_item(&menu_bar, false, FocusReason::PointerClick);
+            }
         }
 
         self.ensure_tree_instantiated();
@@ -1555,6 +1578,7 @@ impl WindowInner {
         }
 
         self.ensure_tree_instantiated();
+        let alt_tap_pending = self.alt_tap_pending.take();
         // NFC-normalize the event text so that shortcut matching works consistently
         // regardless of the composed/decomposed form the backend provides
         // (e.g. é as U+00E9 vs e + U+0301).
@@ -1655,6 +1679,13 @@ impl WindowInner {
             item = focus_item.parent_item(ParentItemTraversalMode::StopAtPopups);
         }
 
+        if self.process_menu_navigation(&internal_key_event, alt_tap_pending)
+            == KeyEventResult::EventAccepted
+        {
+            self.ensure_tree_instantiated();
+            return KeyEventResult::EventAccepted;
+        }
+
         // Make Tab/Backtab handle keyboard focus
         let extra_mod = internal_key_event.key_event.modifiers.control
             || internal_key_event.key_event.modifiers.meta
@@ -1699,6 +1730,123 @@ impl WindowInner {
 
         self.ensure_tree_instantiated();
         crate::input::KeyEventResult::EventIgnored
+    }
+
+    /// Handles the keys that no item accepted and that navigate between the menus drawn by Slint.
+    fn process_menu_navigation(
+        &self,
+        event: &InternalKeyEvent,
+        alt_tap_pending: bool,
+    ) -> KeyEventResult {
+        let text = &event.key_event.text;
+        let modifiers = &event.key_event.modifiers;
+        let pressed = event.event_type == KeyEventType::KeyPressed;
+        let other_modifiers = modifiers.control || modifiers.shift || modifiers.meta;
+
+        let mut toggle_menu_bar =
+            pressed && text.starts_with(key_codes::F10) && !other_modifiers && !modifiers.alt;
+        if text.starts_with(key_codes::Alt) && !other_modifiers && !crate::is_apple_platform() {
+            if pressed {
+                self.alt_tap_pending.set(true);
+            } else if event.event_type == KeyEventType::KeyReleased {
+                toggle_menu_bar |= alt_tap_pending;
+            }
+        }
+        let left = pressed && text.starts_with(key_codes::LeftArrow);
+        let right = pressed && text.starts_with(key_codes::RightArrow);
+        if !toggle_menu_bar && !left && !right {
+            return KeyEventResult::EventIgnored;
+        }
+
+        // The open menus, from the innermost sub-menu to the root menu.
+        // A menu shown in its own window is a popup of its parent menu's window.
+        let mut menus = Vec::new();
+        let mut window_adapter = self.window_adapter();
+        loop {
+            let window = WindowInner::from_pub(window_adapter.window());
+            for popup in window.active_popups.borrow().iter().rev() {
+                match popup.window_kind {
+                    WindowKind::ToolTip => {}
+                    WindowKind::Menu => menus.push((
+                        window_adapter.clone(),
+                        popup.popup_id,
+                        popup.parent_item.clone(),
+                    )),
+                    _ => return KeyEventResult::EventIgnored,
+                }
+            }
+            if !window.kind.get().is_some_and(WindowKind::is_popup) {
+                break;
+            }
+            let Some(parent) = window.parent_window_adapter() else { break };
+            window_adapter = parent;
+        }
+        let close = |(adapter, id, _): &(WindowAdapterRc, NonZeroU32, ItemWeak)| {
+            WindowInner::from_pub(adapter.window()).close_popup(*id);
+        };
+
+        let Some(root_menu) = menus.last() else {
+            return if toggle_menu_bar {
+                self.toggle_menu_bar_focus()
+            } else {
+                KeyEventResult::EventIgnored
+            };
+        };
+        if left && menus.len() > 1 {
+            close(&menus[0]);
+            return KeyEventResult::EventAccepted;
+        }
+        let Some(menu_bar) = root_menu.2.upgrade().and_then(|item| menu_bar_focus_scope(&item))
+        else {
+            return KeyEventResult::EventIgnored;
+        };
+        if toggle_menu_bar {
+            close(root_menu);
+            WindowInner::from_pub(window_adapter.window()).set_focus_item(
+                &menu_bar,
+                false,
+                FocusReason::Programmatic,
+            );
+            return KeyEventResult::EventAccepted;
+        }
+        menu_bar.borrow().as_ref().key_event(event, &window_adapter, &menu_bar)
+    }
+
+    /// Gives the keyboard focus to the menu bar drawn by Slint, or takes it back.
+    fn toggle_menu_bar_focus(&self) -> KeyEventResult {
+        if self.supports_native_menu_bar()
+            || self.menubar.borrow().as_ref().and_then(vtable::VWeak::upgrade).is_none()
+        {
+            return KeyEventResult::EventIgnored;
+        }
+        let Some(menu_bar) = self
+            .try_component()
+            .and_then(|component| {
+                ItemRc::new_root(component).visit_descendants(|item| {
+                    match menu_bar_focus_scope(item) {
+                        Some(menu_bar) => ControlFlow::Break(menu_bar),
+                        None => ControlFlow::Continue(()),
+                    }
+                })
+            })
+            .filter(|menu_bar| {
+                menu_bar.is_visible()
+                    && menu_bar
+                        .downcast::<crate::items::FocusScope>()
+                        .is_some_and(|scope| scope.as_pin_ref().enabled())
+            })
+        else {
+            return KeyEventResult::EventIgnored;
+        };
+
+        let focus_item = self.focus_item.borrow().clone();
+        if focus_item.upgrade().as_ref() == Some(&menu_bar) {
+            self.set_focus_item(&menu_bar, false, FocusReason::Programmatic);
+        } else {
+            *self.menu_bar_focus.borrow_mut() = Some((menu_bar.downgrade(), focus_item));
+            self.set_focus_item(&menu_bar, true, FocusReason::Programmatic);
+        }
+        KeyEventResult::EventAccepted
     }
 
     fn process_menubar_shortcuts(
@@ -1789,11 +1937,21 @@ impl WindowInner {
         }
 
         let old = self.take_focus_item(&FocusEvent::FocusOut(reason));
-        let new = if set_focus {
-            self.move_focus(new_focus_item.clone(), next_focus_item, reason)
+        let new_focus_item = if set_focus {
+            if reason != FocusReason::PopupActivation && self.active_popups.borrow().is_empty() {
+                self.menu_bar_focus
+                    .borrow_mut()
+                    .take_if(|(menu_bar, _)| *menu_bar != new_focus_item.downgrade());
+            }
+            Some(new_focus_item.clone())
         } else {
-            None
+            // Leaving the menu bar gives the focus back.
+            self.menu_bar_focus
+                .borrow_mut()
+                .take_if(|(menu_bar, _)| *menu_bar == new_focus_item.downgrade())
+                .and_then(|(_, previous)| previous.upgrade())
         };
+        let new = new_focus_item.and_then(|item| self.move_focus(item, next_focus_item, reason));
         let window_adapter = self.window_adapter();
         if let Some(window_adapter) = window_adapter.internal(crate::InternalToken) {
             window_adapter.handle_focus_change(old, new);
@@ -2017,6 +2175,7 @@ impl WindowInner {
         // If we lost focus due to for example a global shortcut, then when we regain focus
         // should not assume that the modifiers are in the same state.
         if !have_focus {
+            self.alt_tap_pending.set(false);
             self.context().modifiers().take();
         }
     }

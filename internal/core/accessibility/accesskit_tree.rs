@@ -743,6 +743,12 @@ impl AccessKitTree {
                     crate::items::AccessibleRole::RadioButton => Role::RadioButton,
                     crate::items::AccessibleRole::RadioGroup => Role::RadioGroup,
                     crate::items::AccessibleRole::WindowTitleBar => Role::TitleBar,
+                    crate::items::AccessibleRole::MenuBar => Role::MenuBar,
+                    crate::items::AccessibleRole::Menu => Role::Menu,
+                    crate::items::AccessibleRole::MenuItem if is_checkable => {
+                        Role::MenuItemCheckBox
+                    }
+                    crate::items::AccessibleRole::MenuItem => Role::MenuItem,
                     crate::items::AccessibleRole::Banner => Role::Banner,
                     crate::items::AccessibleRole::Complementary => Role::Complementary,
                     crate::items::AccessibleRole::ContentInfo => Role::ContentInfo,

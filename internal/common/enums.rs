@@ -514,6 +514,15 @@ macro_rules! for_each_enums {
                 /// The element is a window title bar, typically containing the window title and controls
                 /// such as minimize, maximize, and close.
                 WindowTitleBar,
+                /// The element is a menu bar: a container for the `menu-item`s that open the menus.
+                MenuBar,
+                /// The element is an open menu: a container for `menu-item`s.
+                /// Set `accessible-delegate-focus` to the index of the current item.
+                Menu,
+                /// The element is an entry of a menu or of a menu bar.
+                /// Set `accessible-checkable` for an entry that can be checked,
+                /// and `accessible-expandable` for one that opens a sub-menu.
+                MenuItem,
                 // Landmark roles
                 /// Landmark: the header area of the application, typically containing a logo, title, or global navigation.
                 Banner,
