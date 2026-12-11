@@ -1,0 +1,42 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// TextEdit forwards `font-weight` and the scrollbar policies. (#9022)
+
+import { TextEdit } from "std-widgets.slint";
+
+export component TestCase inherits Window {
+    width: 300px;
+    height: 200px;
+
+    in property <bool> vertical-bar: true;
+
+    edit := TextEdit {
+        width: 100%;
+        height: 100%;
+        text: "short";
+        font-weight: 700;
+        horizontal-scrollbar-policy: always-on;
+        vertical-scrollbar-policy: root.vertical-bar ? ScrollBarPolicy.always-on : ScrollBarPolicy.always-off;
+    }
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+
+if !module_path!().contains("material") {
+    // The horizontal bar leaves room for the vertical one only while that is visible.
+    let horizontal_bar_width = || {
+        slint_testing::ElementHandle::find_by_element_type_name(&instance, "ScrollBar")
+            .map(|bar| bar.size().width)
+            .fold(0., f32::max)
+    };
+    let with_vertical_bar = horizontal_bar_width();
+    instance.set_vertical_bar(false);
+    slint_testing::mock_elapsed_time(16);
+    let without_vertical_bar = horizontal_bar_width();
+    assert!(with_vertical_bar < without_vertical_bar, "{with_vertical_bar} {without_vertical_bar}");
+}
+```
+*/
