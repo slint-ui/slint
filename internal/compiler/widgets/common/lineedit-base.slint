@@ -46,6 +46,12 @@ export component LineEditBase inherits Rectangle {
         text-input.set-selection-offsets(anchor, focus);
     }
 
+    public function focus-at-edge(at-end: bool) {
+        text-input.focus();
+        let offset = at-end ? 2147483647 : 0;
+        text-input.set-selection-offsets(offset, offset);
+    }
+
     public function select-all() {
         text-input.select-all();
     }
