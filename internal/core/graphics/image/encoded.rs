@@ -108,6 +108,28 @@ impl EncodedImage {
         size == self.size
     }
 
+    /// Decodes a still image into premultiplied RGBA pixels. The result isn't cached.
+    #[cfg(feature = "image-decoders")]
+    pub(crate) fn decode_rgba_premultiplied(
+        &self,
+    ) -> Option<super::SharedPixelBuffer<super::Rgba8Pixel>> {
+        let EncodedImageKind::Raster(format) = self.kind else { return None };
+        let decoded = match &self.source {
+            #[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
+            ImageCacheKey::Path(path) if self.file_data.is_empty() => {
+                std::fs::File::open(path.path.as_str())
+                    .map_err(image::ImageError::IoError)
+                    .and_then(|file| {
+                        decode_rgba_premultiplied(std::io::BufReader::new(file), format)
+                    })
+            }
+            _ => decode_rgba_premultiplied(std::io::Cursor::new(&*self.read()?), format),
+        };
+        let pixels =
+            decoded.map_err(|err| crate::debug_log!("Error decoding image: {err}")).ok()?;
+        self.has_loaded_size(pixels.size()).then_some(pixels)
+    }
+
     /// Parses the SVG document. The result isn't cached.
     #[cfg(feature = "svg")]
     pub fn parse_svg(&self) -> Option<super::ParsedSVG> {
@@ -158,6 +180,47 @@ fn decode_data(data: &[u8], format: image::ImageFormat) -> Option<super::SharedI
         .map(super::dynamic_image_to_shared_image_buffer)
         .map_err(|err| crate::debug_log!("Error decoding image: {err}"))
         .ok()
+}
+
+/// Decodes the still image `data` into premultiplied RGBA pixels.
+#[cfg(feature = "image-decoders")]
+fn decode_rgba_premultiplied(
+    data: impl std::io::BufRead + std::io::Seek,
+    format: image::ImageFormat,
+) -> image::ImageResult<super::SharedPixelBuffer<super::Rgba8Pixel>> {
+    use image::{ColorType, ImageDecoder};
+    let decoder = image::ImageReader::with_format(data, format).into_decoder()?;
+    let (width, height) = decoder.dimensions();
+    let mut limits = image::Limits::default();
+    limits.reserve(decoder.total_bytes())?;
+    #[cfg_attr(slint_nightly_test, allow(non_exhaustive_omitted_patterns))]
+    let channels = match decoder.color_type() {
+        ColorType::L8 => 1,
+        ColorType::La8 => 2,
+        ColorType::Rgb8 => 3,
+        ColorType::Rgba8 => 4,
+        _ => {
+            let image = image::DynamicImage::from_decoder(decoder)?.into_rgba8();
+            return Ok(super::rgba_image_to_premultiplied(image));
+        }
+    };
+    let mut buffer = super::SharedPixelBuffer::<super::Rgba8Pixel>::new(width, height);
+    let bytes = buffer.make_mut_bytes();
+    let pixels = bytes.len() / 4;
+    decoder.read_image(&mut bytes[..pixels * channels])?;
+    // From the end, each RGBA pixel only overwrites decoded pixels that are already expanded.
+    for i in (0..pixels).rev() {
+        let [r, g, b, a] = match bytes[i * channels..(i + 1) * channels] {
+            [l] => [l, l, l, 255],
+            [l, a] => [l, l, l, a],
+            [r, g, b] => [r, g, b, 255],
+            [r, g, b, a] => [r, g, b, a],
+            _ => unreachable!(),
+        };
+        let pixel = super::Image::rgba_to_premultiplied_rgba(super::Rgba8Pixel { r, g, b, a });
+        bytes[i * 4..(i + 1) * 4].copy_from_slice(&[pixel.r, pixel.g, pixel.b, pixel.a]);
+    }
+    Ok(buffer)
 }
 
 /// Returns the image format with the file extension `extension`.
@@ -385,4 +448,77 @@ fn load_html(data: &[u8], extension: &[u8]) -> Option<super::HTMLImage> {
         return None;
     }
     super::HTMLImage::new_from_data(data, mime_type)
+}
+
+#[cfg(all(test, feature = "image-decoders"))]
+mod tests {
+    // cSpell: ignore Luma
+    use super::*;
+
+    /// Returns `buffer` as premultiplied RGBA bytes.
+    fn rgba_bytes(buffer: super::super::SharedImageBuffer) -> alloc::vec::Vec<u8> {
+        match buffer {
+            super::super::SharedImageBuffer::RGB8(pixels) => {
+                pixels.as_bytes().chunks(3).flat_map(|rgb| [rgb[0], rgb[1], rgb[2], 255]).collect()
+            }
+            super::super::SharedImageBuffer::RGBA8Premultiplied(pixels) => pixels.as_bytes().into(),
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn huge_image_is_not_decoded() {
+        let mut data = std::io::Cursor::new(alloc::vec::Vec::new());
+        image::RgbImage::new(1, 1).write_to(&mut data, image::ImageFormat::Jpeg).unwrap();
+        let mut data = data.into_inner();
+        // The height and width follow the length and precision of the start-of-frame segment.
+        let frame = data.windows(2).position(|marker| marker == [0xff, 0xc0]).unwrap();
+        data[frame + 5..frame + 9].copy_from_slice(&[0x40, 0, 0x40, 0]);
+        let decoded =
+            decode_rgba_premultiplied(std::io::Cursor::new(&data), image::ImageFormat::Jpeg);
+        assert!(matches!(decoded, Err(image::ImageError::Limits(_))));
+    }
+
+    #[cfg(feature = "image-default-formats")]
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn limit_counts_the_decoded_format() {
+        // The 384 MB of 16-bit RGB pixels fit in the limit, but not with 256 MB of RGBA8 pixels.
+        let data = b"P6 8000 8000 65535\n";
+        let decoded =
+            decode_rgba_premultiplied(std::io::Cursor::new(data), image::ImageFormat::Pnm);
+        assert!(matches!(decoded, Err(image::ImageError::IoError(_))), "{:?}", decoded.err());
+    }
+
+    #[test]
+    fn decode_rgba_premultiplied_matches_decode() {
+        let pixels =
+            |channels: usize| (0..2 * 3 * channels).map(|i| (i * 37 % 256) as u8).collect();
+        let images = [
+            image::DynamicImage::ImageLuma8(image::ImageBuffer::from_raw(2, 3, pixels(1)).unwrap()),
+            image::DynamicImage::ImageLumaA8(
+                image::ImageBuffer::from_raw(2, 3, pixels(2)).unwrap(),
+            ),
+            image::DynamicImage::ImageRgb8(image::ImageBuffer::from_raw(2, 3, pixels(3)).unwrap()),
+            image::DynamicImage::ImageRgba8(image::ImageBuffer::from_raw(2, 3, pixels(4)).unwrap()),
+            image::DynamicImage::ImageRgba16(
+                image::ImageBuffer::from_raw(2, 3, (0..24).map(|i| i * 2731).collect()).unwrap(),
+            ),
+        ];
+        let encoded = images
+            .iter()
+            .map(|image| (image::ImageFormat::Png, image))
+            .chain([(image::ImageFormat::Jpeg, &images[2])])
+            .map(|(format, image)| {
+                let mut data = std::io::Cursor::new(alloc::vec::Vec::new());
+                image.write_to(&mut data, format).unwrap();
+                (format, data.into_inner())
+            });
+        for (format, data) in encoded {
+            let rgba = decode_rgba_premultiplied(std::io::Cursor::new(&data), format).unwrap();
+            assert_eq!((rgba.width(), rgba.height()), (2, 3), "{format:?}");
+            let expected = rgba_bytes(decode_data(&data, format).unwrap());
+            assert_eq!(rgba.as_bytes(), expected.as_slice(), "{format:?}");
+        }
+    }
 }

@@ -201,6 +201,7 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         let size = Some(crate::graphics::IntSize::new(10, 7));
         assert_eq!(image.to_rgba8().map(|pixels| pixels.size()), size);
+        assert_eq!(image.0.render_to_premultiplied_buffer(None).map(|buffer| buffer.size()), size);
     }
 
     #[cfg(feature = "image-decoders")]
