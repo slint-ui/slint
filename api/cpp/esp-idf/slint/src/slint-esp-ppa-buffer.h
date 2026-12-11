@@ -138,9 +138,8 @@ public:
         }
         // The DMA reads images in flash only when CONFIG_SPIRAM_XIP_FROM_PSRAM copies them to
         // PSRAM.
-        if (texture.colorize.alpha() != 0 || texture.rotation != 0
-            || texture.has_tiling || texture.dst_width != texture.width
-            || texture.dst_height != texture.height
+        if (texture.colorize.alpha() != 0 || texture.rotation != 0 || texture.has_tiling
+            || texture.dst_width != texture.width || texture.dst_height != texture.height
             || !(esp_ptr_dma_capable(texture.image_data)
                  || esp_ptr_dma_ext_capable(texture.image_data))) {
             return false;
