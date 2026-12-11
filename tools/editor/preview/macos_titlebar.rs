@@ -3,8 +3,8 @@
 
 //! macOS unified title bar support for the visual editor.
 
-use slint::winit_030::winit;
-use winit::platform::macos::WindowAttributesExtMacOS;
+use slint::winit_031::winit;
+use winit::platform::macos::WindowAttributesMacOS;
 use winit::window::WindowAttributes;
 
 /// Window-attributes hook that makes the content view fill the whole window
@@ -17,10 +17,12 @@ use winit::window::WindowAttributes;
 /// flash on startup.
 #[allow(dead_code)]
 pub fn apply_unified_titlebar(attributes: WindowAttributes) -> WindowAttributes {
-    attributes
-        .with_fullsize_content_view(true)
-        .with_titlebar_transparent(true)
-        .with_title_hidden(true)
+    attributes.with_platform_attributes(Box::new(
+        WindowAttributesMacOS::default()
+            .with_fullsize_content_view(true)
+            .with_titlebar_transparent(true)
+            .with_title_hidden(true),
+    ))
 }
 
 /// Configures the unified title bar of `component`'s window once its winit window exists.
@@ -32,7 +34,7 @@ pub fn setup<C: slint::ComponentHandle + 'static>(component: &C) -> impl Fn() ->
         NSToolbar, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
     };
     use objc2_foundation::{NSObjectNSDelayedPerforming, NSString};
-    use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_031::WinitWindowAccessor;
 
     let component_weak = component.as_weak();
     slint::spawn_local(async move {
@@ -41,7 +43,7 @@ pub fn setup<C: slint::ComponentHandle + 'static>(component: &C) -> impl Fn() ->
             return None;
         };
         let mtm = MainThreadMarker::new()?;
-        let ns_window = ns_window(&winit_window, mtm)?;
+        let ns_window = ns_window(&*winit_window, mtm)?;
 
         let mask =
             NSWindowStyleMask(ns_window.styleMask().0 | NSWindowStyleMask::FullSizeContentView.0);
@@ -90,7 +92,7 @@ pub fn setup<C: slint::ComponentHandle + 'static>(component: &C) -> impl Fn() ->
 }
 
 fn ns_window(
-    winit_window: &winit::window::Window,
+    winit_window: &dyn winit::window::Window,
     _mtm: objc2::MainThreadMarker,
 ) -> Option<objc2::rc::Retained<objc2_app_kit::NSWindow>> {
     use objc2_app_kit::NSView;

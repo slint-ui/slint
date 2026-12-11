@@ -7,6 +7,7 @@
 //! get — the test drivers force `debug_info = true`, which can mask LLR lowering
 //! crashes, so those cases need to be exercised here instead.
 
+use core::assert_matches;
 use i_slint_compiler::builtin_functions::BuiltinFunction;
 use i_slint_compiler::diagnostics::BuildDiagnostics;
 use i_slint_compiler::generator::{self, OutputFormat};
@@ -123,7 +124,7 @@ fn animation_enabled_also_checks_the_motion_preference() {
         let llr::Expression::BinaryExpression { lhs, rhs, op: '&' } = &enabled else {
             panic!("{enabled:?}");
         };
-        assert!(matches!(**lhs, llr::Expression::PropertyReference(_)), "{enabled:?}");
+        assert_matches!(**lhs, llr::Expression::PropertyReference(_), "{enabled:?}");
         assert!(reads_the_motion_preference(rhs), "{enabled:?}");
     }
 }

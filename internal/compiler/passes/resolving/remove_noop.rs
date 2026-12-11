@@ -74,6 +74,7 @@ fn without_side_effects(expression: &Expression) -> bool {
         // A property reference may cause re-evaluation of a property, which may result in
         // side effects
         Expression::PropertyReference(_) => false,
+        Expression::SlotCollectionMetadata(_) => false,
         Expression::ElementReference(_) => false,
         Expression::RepeaterIndexReference { .. } => true,
         Expression::RepeaterModelReference { .. } => true,

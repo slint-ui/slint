@@ -50,6 +50,11 @@ export component Valid {
     }
 }
 
+export component StructuralForwarding {
+    slot <InferredControl> input;
+    Host { control << input; }
+}
+
 export component MissingMembers {
     Host {
         control << Rectangle { }

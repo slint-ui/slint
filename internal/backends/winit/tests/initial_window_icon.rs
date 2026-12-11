@@ -7,7 +7,7 @@
 fn main() {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use slint::ComponentHandle;
-    use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_031::WinitWindowAccessor;
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, MapState};
 
     slint::slint! {
@@ -22,10 +22,8 @@ fn main() {
 
     // Recreate the native window on X11, as the backend also does when resuming.
     unsafe { std::env::set_var("SLINT_DESTROY_WINDOW_ON_HIDE", "1") };
-    let mut event_loop = slint::winit_030::winit::event_loop::EventLoop::<
-        i_slint_backend_winit::SlintEvent,
-    >::with_user_event();
-    slint::winit_030::winit::platform::x11::EventLoopBuilderExtX11::with_x11(&mut event_loop);
+    let mut event_loop = slint::winit_031::winit::event_loop::EventLoop::builder();
+    slint::winit_031::winit::platform::x11::EventLoopBuilderExtX11::with_x11(&mut event_loop);
     let backend = i_slint_backend_winit::Backend::builder()
         .with_event_loop_builder(event_loop)
         .with_renderer_name("software")
@@ -43,7 +41,7 @@ fn main() {
             *pixel = slint::Rgba8Pixel { r: 0x12, g: 0x34, b: 0x56, a: 0xff };
         }
         app.set_window_icon(slint::Image::from_rgba8(pixels));
-        let check_icon = |native: &slint::winit_030::winit::window::Window| {
+        let check_icon = |native: &dyn slint::winit_031::winit::window::Window| {
             let RawWindowHandle::Xlib(handle) = native.window_handle().unwrap().as_raw() else {
                 panic!("expected an X11 window");
             };
@@ -62,7 +60,7 @@ fn main() {
             window
         };
         let native = app.window().winit_window().await.unwrap();
-        let window = check_icon(&native);
+        let window = check_icon(&*native);
         assert_eq!(
             connection.get_window_attributes(window).unwrap().reply().unwrap().map_state,
             MapState::UNMAPPED
@@ -74,7 +72,7 @@ fn main() {
         app.show().unwrap();
         let native = app.window().winit_window().await.unwrap();
         assert_ne!(native.id(), initial_id, "the native window was not recreated");
-        check_icon(&native);
+        check_icon(&*native);
         drop(native);
         app.hide().unwrap();
         slint::quit_event_loop().unwrap();

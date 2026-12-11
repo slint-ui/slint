@@ -16,7 +16,7 @@ fn main() {
     use std::time::Duration;
 
     use slint::ComponentHandle;
-    use slint::winit_030::{CustomApplicationHandler, EventResult, winit};
+    use slint::winit_031::{CustomApplicationHandler, EventResult, winit};
 
     slint::slint! {
         #[edition = "1.20"]
@@ -49,9 +49,9 @@ fn main() {
     impl CustomApplicationHandler for Count {
         fn window_event(
             &mut self,
-            _event_loop: &winit::event_loop::ActiveEventLoop,
+            _event_loop: &dyn winit::event_loop::ActiveEventLoop,
             _window_id: winit::window::WindowId,
-            _winit_window: Option<&winit::window::Window>,
+            _winit_window: Option<&dyn winit::window::Window>,
             _slint_window: Option<&slint::Window>,
             event: &winit::event::WindowEvent,
         ) -> EventResult {
@@ -64,7 +64,7 @@ fn main() {
 
         fn new_events(
             &mut self,
-            _event_loop: &winit::event_loop::ActiveEventLoop,
+            _event_loop: &dyn winit::event_loop::ActiveEventLoop,
             cause: winit::event::StartCause,
         ) -> EventResult {
             if matches!(cause, winit::event::StartCause::ResumeTimeReached { .. }) {

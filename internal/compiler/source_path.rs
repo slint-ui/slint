@@ -321,6 +321,7 @@ impl core::fmt::Display for SourcePath {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::assert_matches;
 
     #[track_caller]
     fn join(base: &str, relative: &str) -> SourcePath {
@@ -441,7 +442,7 @@ mod tests {
         ] {
             assert_eq!(is_absolute(path), absolute, "{path}");
         }
-        assert!(matches!(SourcePath::new("C:/ui/main.slint"), SourcePath::File(_)));
+        assert_matches!(SourcePath::new("C:/ui/main.slint"), SourcePath::File(_));
     }
 
     #[test]

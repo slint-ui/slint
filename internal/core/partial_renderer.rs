@@ -421,6 +421,30 @@ fn screen_rect(rect: &LogicalRect, transform: &ItemTransform) -> Option<LogicalR
     Some(transformed.cast())
 }
 
+/// The screen region that a clipping item and its children can change in, covering the item's
+/// old and new positions.
+/// `parent_to_screen` holds the transforms of the item's parent to the screen, as `(new, old)`,
+/// where `old` is `None` for an item without a previous position,
+/// and `screen_clip` is the screen region that the item is already clipped to.
+fn clipped_item_dirty_region(
+    item_geometry: &CachedItemBoundingBoxAndTransform,
+    (new_parent_to_screen, old_parent_to_screen): (ItemTransform, Option<ItemTransform>),
+    screen_clip: &LogicalRect,
+) -> LogicalRect {
+    let CachedItemBoundingBoxAndTransform::ClipItem { geometry, .. } = item_geometry else {
+        return *screen_clip;
+    };
+    let to_screen = |transform: ItemTransform| -> LogicalRect {
+        transform.outer_transformed_rect(&geometry.cast()).cast()
+    };
+    let new_clip = to_screen(new_parent_to_screen);
+    let clip = match old_parent_to_screen {
+        Some(old_parent_to_screen) => new_clip.union(&to_screen(old_parent_to_screen)),
+        None => new_clip,
+    };
+    screen_clip.intersection(&clip).unwrap_or_default()
+}
+
 /// Put this structure in the renderer to help with partial rendering
 ///
 /// This is constructed from a [`PartialRenderingState`]
@@ -643,28 +667,13 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                                 tr.as_ref().register_as_dependency_to_current_binding();
                             }
 
-                            if let CachedItemBoundingBoxAndTransform::ClipItem {
-                                geometry, ..
-                            } = &cached_geom
-                            {
-                                new_state.clipped = new_state
-                                    .clipped
-                                    .intersection(
-                                        &state
-                                            .transform_to_screen
-                                            .outer_transformed_rect(&geometry.cast())
-                                            .cast()
-                                            .union(
-                                                &state
-                                                    .old_transform_to_screen
-                                                    .outer_transformed_rect(&geometry.cast())
-                                                    .cast(),
-                                            ),
-                                    )
-                                    .unwrap_or_default();
-                                if new_state.clipped.is_empty() {
-                                    return ItemVisitorResult::SkipChildren;
-                                }
+                            new_state.clipped = clipped_item_dirty_region(
+                                cached_geom,
+                                (state.transform_to_screen, Some(state.old_transform_to_screen)),
+                                &new_state.clipped,
+                            );
+                            if new_state.clipped.is_empty() {
+                                return ItemVisitorResult::SkipChildren;
                             }
                             ItemVisitorResult::Continue(new_state)
                         }
@@ -679,19 +688,11 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                             &new_geom.transform(),
                         );
 
-                        if let CachedItemBoundingBoxAndTransform::ClipItem { geometry, .. } =
-                            new_geom
-                        {
-                            new_state.clipped = new_state
-                                .clipped
-                                .intersection(
-                                    &state
-                                        .transform_to_screen
-                                        .outer_transformed_rect(&geometry.cast())
-                                        .cast(),
-                                )
-                                .unwrap_or_default();
-                        }
+                        new_state.clipped = clipped_item_dirty_region(
+                            &new_geom,
+                            (state.transform_to_screen, None),
+                            &new_state.clipped,
+                        );
 
                         self.dirty_region.add_rect(new_screen_rect);
                         if new_state.clipped.is_empty() {

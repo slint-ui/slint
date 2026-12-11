@@ -182,7 +182,7 @@ pub(crate) fn declared_members(interface: &ElementRc) -> BTreeMap<SmolStr, Inter
     members
 }
 
-fn inherits_from(derived: &ElementRc, base: &ElementRc) -> bool {
+pub(super) fn inherits_from(derived: &ElementRc, base: &ElementRc) -> bool {
     interface_chain(derived).skip(1).any(|element| Rc::ptr_eq(&element, base))
 }
 
@@ -394,6 +394,7 @@ pub(crate) fn validate_implement_statements(
             interface_name,
             &source,
             binding,
+            None,
             diagnostics,
         );
     }
@@ -481,12 +482,13 @@ struct MemberViolation {
     anchor: DeclarationAnchor,
 }
 
-pub(super) fn validate_interface_implementation(
+pub(crate) fn validate_interface_implementation(
     element: &Element,
     interface: &ElementRc,
     interface_name: &SmolStr,
     node: &SyntaxNode,
     binding: &ImplementBinding,
+    forwarded_slot: Option<&str>,
     diagnostics: &mut BuildDiagnostics,
 ) -> bool {
     let mut errors = Vec::new();
@@ -499,6 +501,7 @@ pub(super) fn validate_interface_implementation(
                 &member.declaration,
                 interface_name,
                 node,
+                forwarded_slot.is_some(),
                 diagnostics,
             );
         }
@@ -515,16 +518,16 @@ pub(super) fn validate_interface_implementation(
     }
 
     if !errors.is_empty() {
-        let based_on = match binding {
-            ImplementBinding::OnChild { child_name, .. } => {
-                format!(" based on '{child_name}'")
+        let summary = match (forwarded_slot, binding) {
+            (Some(slot), _) => {
+                format!("Cannot forward slot '{slot}' to interface '{interface_name}'")
             }
-            ImplementBinding::OnSelf => String::new(),
+            (None, ImplementBinding::OnChild { child_name, .. }) => {
+                format!("Cannot implement '{interface_name}' based on '{child_name}'")
+            }
+            (None, ImplementBinding::OnSelf) => format!("Cannot implement '{interface_name}'"),
         };
-        diagnostics.push_error(
-            format!("Cannot implement '{interface_name}'{based_on}.\n{}", errors.join("\n")),
-            node,
-        );
+        diagnostics.push_error(format!("{summary}.\n{}", errors.join("\n")), node);
 
         for note in notes {
             diagnostics.push_note_with_span(note.note, note.source);
@@ -539,6 +542,7 @@ fn warn_missing_deprecation(
     interface_member: &PropertyDeclaration,
     interface_name: &SmolStr,
     node: &SyntaxNode,
+    forwarded: bool,
     diagnostics: &mut BuildDiagnostics,
 ) {
     let Some(message) = &interface_member.deprecated else { return };
@@ -559,17 +563,31 @@ fn warn_missing_deprecation(
         format!("The {kind} '{member_name}' has been deprecated in '{interface_name}'");
     let deprecated =
         if message.is_empty() { deprecated } else { format!("{deprecated}: {message}") };
-    let source = element
-        .declaration(member_name)
-        .and_then(|(_, declaration)| declaration.node.clone())
-        .map_or_else(
-            || node.to_source_location(),
-            |declaration| DeclarationAnchor::Name.source_location(&declaration),
-        );
+    let source = if forwarded {
+        member_declaration_node(element, member_name, &property.internal_or_resolved_name())
+    } else {
+        element.declaration(member_name).and_then(|(_, declaration)| declaration.node.clone())
+    }
+    .map_or_else(
+        || node.to_source_location(),
+        |declaration| DeclarationAnchor::Name.source_location(&declaration),
+    );
     diagnostics.push_warning_with_span(
         format!("{deprecated}. Deprecate it here to silence this warning"),
         source,
     );
+}
+
+fn member_declaration_node(
+    element: &Element,
+    name: &SmolStr,
+    internal_name: &SmolStr,
+) -> Option<SyntaxNode> {
+    // A shadowing member is stored under a mangled name.
+    element
+        .declaration(name)
+        .and_then(|(_, declaration)| declaration.node.clone())
+        .or_else(|| element.base_type.property_declaration_node(internal_name))
 }
 
 fn validate_interface_member_implementation(
@@ -596,12 +614,8 @@ fn validate_interface_member_implementation(
     let joined_errors = violations.iter().map(|v| v.error.as_str()).join("\n");
     let mut conflicts = InterfaceMemberDiagnostics::from(joined_errors);
 
-    // A shadowing member is stored under a mangled name, so look it up shadow-aware first,
-    // falling back to the base chain for an inherited member.
-    let source = element
-        .declaration(member_name)
-        .and_then(|(_, declaration)| declaration.node.clone())
-        .or_else(|| element.base_type.property_declaration_node(member_name));
+    let source =
+        member_declaration_node(element, member_name, &lookup_result.internal_or_resolved_name());
     if lookup_result.is_valid()
         && let Some(source) = source
     {
@@ -646,6 +660,7 @@ pub(super) fn apply_child_implement_statements(
             interface_name,
             &node.DeclaredIdentifier(),
             binding,
+            None,
             &mut BuildDiagnostics::default(),
         ) {
             continue;

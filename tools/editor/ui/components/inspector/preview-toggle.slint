@@ -3,6 +3,7 @@
 
 import { ButtonBase } from "../../../../headless/headless.slint";
 import { Style, Colors, Metrics } from "../../style.slint";
+import { EditorTooltip } from "../editor-tooltip.slint";
 
 export component InspectorPreviewToggle inherits ButtonBase {
     in property <image> picture;
@@ -23,5 +24,5 @@ export component InspectorPreviewToggle inherits ButtonBase {
         clip: true;
         Image { width: 100%; height: 100%; source: root.picture; image-fit: cover; }
     }
-    Tooltip { text: @markdown("\{root.text}"); }
+    EditorTooltip { hovered: root.hovered; text: root.text; }
 }

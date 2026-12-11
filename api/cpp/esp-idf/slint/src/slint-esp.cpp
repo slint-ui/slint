@@ -20,6 +20,12 @@
 
 static const char *TAG = "slint_platform";
 
+#ifdef SLINT_ESP_PPA
+#    include <array>
+#    include <type_traits>
+#    include "slint-esp-ppa-buffer.h"
+#endif
+
 using RepaintBufferType = slint::platform::SoftwareRenderer::RepaintBufferType;
 
 class EspWindowAdapter : public slint::platform::WindowAdapter
@@ -281,6 +287,10 @@ void EspPlatform<PixelType>::run_event_loop()
 {
     esp_lcd_panel_disp_on_off(panel_handle, true);
 
+#ifdef SLINT_ESP_PPA
+    std::optional<PpaFrameBuffer> ppa;
+#endif
+
     TickType_t max_ticks_to_wait = portMAX_DELAY;
 
     if (touch_handle) {
@@ -339,6 +349,21 @@ void EspPlatform<PixelType>::run_event_loop()
     using slint::platform::SoftwareRenderer;
     const auto stride = physical_size().width;
 
+#ifdef SLINT_ESP_PPA
+    if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
+        if (buffer1 && buffer2) {
+            const std::array<std::span<PixelType>, 2> frame_buffers { *buffer1, *buffer2 };
+            ppa = PpaFrameBuffer::create(frame_buffers, stride);
+            if (!ppa) {
+                ESP_LOGW(TAG, "Rasterizing without the PPA");
+            }
+        } else {
+            ESP_LOGW(TAG,
+                     "The PPA needs the two frame buffers of the driver, rasterizing without it");
+        }
+    }
+#endif
+
 #ifdef SLINT_ESP_RASTERIZE_IN_SEPARATE_TASK
     // A separate task rasterizes and presents each recorded frame, while the event loop
     // records the next one.
@@ -347,10 +372,28 @@ void EspPlatform<PixelType>::run_event_loop()
     SemaphoreHandle_t frame_recorded = xSemaphoreCreateBinary();
     SemaphoreHandle_t frame_presented = xSemaphoreCreateBinary();
     xSemaphoreGive(frame_presented);
-    auto raster_task = [this, &recorded, frame_recorded, frame_presented] {
+    auto raster_task = [this, &recorded, frame_recorded, frame_presented
+#    ifdef SLINT_ESP_PPA
+                        ,
+                        stride, &ppa
+#    endif
+    ] {
         while (true) {
             xSemaphoreTake(frame_recorded, portMAX_DELAY);
-            render_and_present([&recorded](std::span<PixelType> buffer) {
+            render_and_present([&recorded
+#    ifdef SLINT_ESP_PPA
+                                ,
+                                stride, &ppa
+#    endif
+            ](std::span<PixelType> buffer) {
+#    ifdef SLINT_ESP_PPA
+                if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
+                    if (ppa) {
+                        ppa->set_target(buffer, stride);
+                        return recorded->rasterize_into_buffer(&*ppa);
+                    }
+                }
+#    endif
                 return recorded->rasterize(buffer);
             });
             xSemaphoreGive(frame_presented);
@@ -451,6 +494,14 @@ void EspPlatform<PixelType>::run_event_loop()
             if (!pipelined && std::exchange(m_window->needs_redraw, false)) {
                 if (buffer1) {
                     waited_for_refresh = render_and_present([&](std::span<PixelType> buffer) {
+#ifdef SLINT_ESP_PPA
+                        if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
+                            if (ppa) {
+                                ppa->set_target(buffer, stride);
+                                return m_window->m_renderer.render(&*ppa);
+                            }
+                        }
+#endif
                         return m_window->m_renderer.render(buffer, stride);
                     });
                 } else {

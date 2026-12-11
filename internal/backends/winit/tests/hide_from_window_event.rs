@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use slint::winit_030::{CustomApplicationHandler, EventResult, winit};
+use slint::winit_031::{CustomApplicationHandler, EventResult, winit};
 
 /// Part of the message the backend logs about a window kept alive after being hidden.
 const REPORT: &str = "references to it still exist";
@@ -27,9 +27,9 @@ struct HideOnFirstEvent;
 impl CustomApplicationHandler for HideOnFirstEvent {
     fn window_event(
         &mut self,
-        _event_loop: &winit::event_loop::ActiveEventLoop,
+        _event_loop: &dyn winit::event_loop::ActiveEventLoop,
         _window_id: winit::window::WindowId,
-        _winit_window: Option<&winit::window::Window>,
+        _winit_window: Option<&dyn winit::window::Window>,
         slint_window: Option<&slint::Window>,
         event: &winit::event::WindowEvent,
     ) -> EventResult {

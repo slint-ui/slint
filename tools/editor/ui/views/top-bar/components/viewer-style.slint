@@ -5,7 +5,7 @@ import { Icons } from "../../../icons/index.slint";
 import { ViewerStyle, Style, Metrics } from "../../../style.slint";
 
 export { ViewerStyle }
-import { FloatingSurface } from "../../../components/index.slint";
+import { FloatingSurface, TooltipOverlay } from "../../../components/index.slint";
 
 export component ViewerPopup inherits PopupWindow {
     in property <length> anchor-width;
@@ -33,6 +33,7 @@ export component ViewerPopup inherits PopupWindow {
         commands: "M 0 10 L 14 -4 L 28 10";
         fill: ViewerStyle.arrow; stroke: ViewerStyle.border; stroke-width: Metrics.border-width;
     }
+    TooltipOverlay { in-popup: true; }
 }
 
 export component Chevron inherits Image {

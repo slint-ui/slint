@@ -54,7 +54,7 @@ fn diagnose_component_container(element: &ElementRc, diag: &mut BuildDiagnostics
     {
         if Rc::ptr_eq(&cip.parent, element) {
             diag.push_error(
-                format!("{} cannot appear in a ComponentContainer", slot_error_subject(name)),
+                format!("{} cannot appear in a ComponentContainer", cip.node.error_subject(name)),
                 &*element.borrow(),
             );
         }

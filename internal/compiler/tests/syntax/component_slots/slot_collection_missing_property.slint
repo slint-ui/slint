@@ -1,0 +1,21 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+component Group {
+    default slot <[*]> items;
+    for item in items: item { }
+}
+
+component SizedGroup {
+    default slot <[*]> items;
+    HorizontalLayout { for item in items: item { width: 10px; } }
+}
+
+export component TestCase inherits Window {
+    Group { Timer { interval: 1s; } }
+    SizedGroup {
+        Rectangle { }
+        Timer { interval: 1s; }
+//      >    <error{'Timer' has no property 'width' required by the expansion of 'items'}
+    }
+}

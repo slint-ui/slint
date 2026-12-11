@@ -58,9 +58,9 @@ export component InspectorTextAlignmentSection inherits InspectorSection {
                 InspectorAlignmentGroup {
                     accessible-name: @tr("Horizontal Alignment");
                     selected-index: root.horizontal-index;
+                    hint: @tr("Right-click for Start and End alignment");
                     chosen(index) => { root.set-horizontal(["left", "center", "right"][index]); }
                 }
-                Tooltip { text: @markdown("\{@tr("Right-click for Start and End alignment")}"); }
             }
         }
 

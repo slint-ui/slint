@@ -10,7 +10,7 @@ import {
 import { Icons } from "../../../icons/index.slint";
 import { Style, Theme, Metrics, Typography } from "../../../style.slint";
 import { Preview } from "../../../preview.slint";
-import { EditorInput, Button, EditorScrollView, ErrorNotice } from "../../../components/index.slint";
+import { EditorInput, EditorTooltip, Button, EditorScrollView, ErrorNotice } from "../../../components/index.slint";
 import { DeviceAction } from "device-action.slint";
 import { ViewerStyle, Chevron, ViewerIcon } from "viewer-style.slint";
 
@@ -116,8 +116,8 @@ component SavedDevicesPage inherits Rectangle {
                             font-size: Typography.caption.size;
                             wrap: device.unavailable-reason == "" ? no-wrap : word-wrap;
                             overflow: device.unavailable-reason == "" ? elide : clip;
-                            if device.unavailable-reason != "": Tooltip {
-                                text: @markdown("\{device.unavailable-reason}");
+                            if device.unavailable-reason != "": TouchArea {
+                                EditorTooltip { hovered: parent.has-hover; text: device.unavailable-reason; in-popup: true; }
                             }
                         }
                     }
@@ -230,8 +230,8 @@ component NearbyDevicesPage inherits Rectangle {
                             font-size: Typography.caption.size;
                             wrap: device.unavailable-reason != "" || device.version-mismatch != "" ? word-wrap : no-wrap;
                             overflow: device.unavailable-reason != "" || device.version-mismatch != "" ? clip : elide;
-                            if device.unavailable-reason != "": Tooltip {
-                                text: @markdown("\{device.unavailable-reason}");
+                            if device.unavailable-reason != "": TouchArea {
+                                EditorTooltip { hovered: parent.has-hover; text: device.unavailable-reason; in-popup: true; }
                             }
                         }
                         if device.version-mismatch != "": Text {

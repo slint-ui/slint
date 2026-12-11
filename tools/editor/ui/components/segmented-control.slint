@@ -3,6 +3,7 @@
 
 import { ButtonBase } from "../../../headless/headless.slint";
 import { Style, Metrics, SegmentedControlStyle } from "../style.slint";
+import { EditorTooltip } from "editor-tooltip.slint";
 
 component Segment inherits ButtonBase {
     in property <SegmentedControlStyle> style;
@@ -39,7 +40,6 @@ component Segment inherits ButtonBase {
         source: root.icon;
         colorize: root.checked ? root.style.foreground : root.style.muted;
     }
-    if root.tooltip != "": Tooltip { text: @markdown("\{root.tooltip}"); }
 }
 
 export component SegmentedControl inherits FocusScope {
@@ -77,28 +77,30 @@ export component SegmentedControl inherits FocusScope {
         background: root.style.background;
         border-width: root.style.border-width;
         border-color: root.style.border;
-        HorizontalLayout {
-            padding: root.style.border-width;
-            first := Segment {
-                style: root.style;
-                leading: true;
-                enabled: root.enabled;
-                icon: root.first-icon;
-                text: root.first-label;
-                tooltip: root.tooltip;
-                checked: root.selected-index == 0;
-                focus-on-tab-navigation: root.selected-index != 1;
-                clicked => { root.chosen(0); }
-            }
-            second := Segment {
-                style: root.style;
-                enabled: root.enabled;
-                icon: root.second-icon;
-                text: root.second-label;
-                tooltip: root.tooltip;
-                checked: root.selected-index == 1;
-                focus-on-tab-navigation: root.selected-index == 1;
-                clicked => { root.chosen(1); }
+        hover := TouchArea {
+            HorizontalLayout {
+                padding: root.style.border-width;
+                first := Segment {
+                    style: root.style;
+                    leading: true;
+                    enabled: root.enabled;
+                    icon: root.first-icon;
+                    text: root.first-label;
+                    tooltip: root.tooltip;
+                    checked: root.selected-index == 0;
+                    focus-on-tab-navigation: root.selected-index != 1;
+                    clicked => { root.chosen(0); }
+                }
+                second := Segment {
+                    style: root.style;
+                    enabled: root.enabled;
+                    icon: root.second-icon;
+                    text: root.second-label;
+                    tooltip: root.tooltip;
+                    checked: root.selected-index == 1;
+                    focus-on-tab-navigation: root.selected-index == 1;
+                    clicked => { root.chosen(1); }
+                }
             }
         }
         if root.selected-index < 0: Rectangle {
@@ -106,5 +108,6 @@ export component SegmentedControl inherits FocusScope {
             height: parent.height - 2 * Metrics.space-compact;
             background: root.style.divider;
         }
+        EditorTooltip { hovered: hover.has-hover; text: root.tooltip; }
     }
 }

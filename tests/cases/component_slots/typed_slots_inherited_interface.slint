@@ -2,16 +2,22 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 interface Base {
-    in-out property <int> base-value;
+    @shadowable in-out property <int> base-value;
+    callback reported(value: int);
 }
 
 interface Derived inherits Base {
     in-out property <int> derived-value;
 }
 
+interface Extended inherits Derived {
+    @shadowable in-out property <int> base-value;
+}
+
 component Impl {
-    in-out property <int> base-value;
+    @shadowable in-out property <int> base-value;
     in-out property <int> derived-value;
+    callback reported(value: int);
 }
 
 component Host {
@@ -25,6 +31,30 @@ component Host {
     }
 }
 
+component BaseHost {
+    in property <int> input;
+    out property <int> base-seen: control.base-value;
+    out property <int> report;
+    slot <Base> control;
+    control {
+        base-value: root.input;
+        reported(value) => { root.report = value; }
+    }
+}
+
+component ForwardingHost {
+    in property <int> base-input;
+    out property <int> base-seen: host.base-seen;
+    out property <int> derived-seen: forwarded.derived-value;
+    out property <int> report: host.report;
+    public function send-report(value: int) { forwarded.reported(value); }
+    slot <Extended> forwarded;
+    host := BaseHost {
+        input: root.base-input;
+        control << forwarded;
+    }
+}
+
 export component TestCase inherits Window {
     in property <int> input <=> host.input;
     out property <int> base-seen: host.base-seen;
@@ -33,7 +63,18 @@ export component TestCase inherits Window {
         control << supplied := Impl { }
     }
 
-    out property <bool> test: host.base-seen == 5 && host.derived-seen == 6 && supplied.base-value == 5;
+    in-out property <int> forwarded-input <=> forwarding-host.base-input;
+    out property <int> forwarded-base: forwarding-host.base-seen;
+    out property <int> forwarded-derived: forwarding-host.derived-seen;
+    forwarding-host := ForwardingHost {
+        base-input: 8;
+        forwarded << forwarded-content := Impl { derived-value: 11; }
+    }
+    init => { forwarding-host.send-report(17); }
+
+    out property <bool> test: host.base-seen == 5 && host.derived-seen == 6 && supplied.base-value == 5
+        && forwarded-base == 8 && forwarded-derived == 11 && forwarded-content.base-value == 8
+        && forwarding-host.report == 17;
 }
 
 /*
@@ -43,6 +84,9 @@ assert!(instance.get_test());
 instance.set_input(9);
 assert_eq!(instance.get_base_seen(), 9);
 assert_eq!(instance.get_supplied_base(), 9);
+instance.set_forwarded_input(13);
+assert_eq!(instance.get_forwarded_base(), 13);
+assert_eq!(instance.get_forwarded_derived(), 11);
 ```
 
 ```cpp
@@ -51,5 +95,8 @@ assert(instance->get_test());
 instance->set_input(9);
 assert_eq(instance->get_base_seen(), 9);
 assert_eq(instance->get_supplied_base(), 9);
+instance->set_forwarded_input(13);
+assert_eq(instance->get_forwarded_base(), 13);
+assert_eq(instance->get_forwarded_derived(), 11);
 ```
 */

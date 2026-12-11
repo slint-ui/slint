@@ -6,7 +6,7 @@ import { Springboard, ConnectionState, PreviewEndpointKind } from "@springboard"
 import { Icons } from "../../../icons/index.slint";
 import { Style, Metrics, Typography, Motion } from "../../../style.slint";
 import { Preview } from "../../../preview.slint";
-import { EditorScrollView, Button, FloatingSurface, ErrorNotice } from "../../../components/index.slint";
+import { EditorScrollView, EditorTooltip, Button, FloatingSurface, ErrorNotice } from "../../../components/index.slint";
 import { ViewerStyle, ViewerPopup, ViewerIcon, Chevron, Checkmark } from "viewer-style.slint";
 import { DeviceManager } from "device-manager.slint";
 
@@ -67,8 +67,9 @@ export component ViewerControls inherits Rectangle {
                     color: Springboard.connection.state == ConnectionState.Failed ? ViewerStyle.ink : ViewerStyle.muted;
                     font-size: Typography.caption.size;
                     overflow: elide;
-                    if Springboard.connection.state == ConnectionState.Failed: Tooltip {
-                        text: @markdown("\{Springboard.connection.error}");
+                    EditorTooltip {
+                        hovered: launcher.hovered && !transport.hovered && Springboard.connection.state == ConnectionState.Failed;
+                        text: Springboard.connection.error;
                     }
                 }
             }

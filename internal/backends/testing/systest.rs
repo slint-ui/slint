@@ -483,6 +483,7 @@ fn convert_window_event(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     fn handle_encoded(request: &[u8]) -> Option<proto::aut_response::Msg> {
         let response =
@@ -497,10 +498,10 @@ mod tests {
                 proto::RequestWindowListMessage {},
             )),
         };
-        assert!(matches!(
+        assert_matches!(
             handle_encoded(&request.encode_to_vec()),
             Some(proto::aut_response::Msg::WindowList(_))
-        ));
+        );
     }
 
     #[test]
@@ -526,7 +527,7 @@ mod tests {
 
     #[test]
     fn undecodable_request_gets_error_response() {
-        assert!(matches!(handle_encoded(&[0xff]), Some(proto::aut_response::Msg::Error(_))));
+        assert_matches!(handle_encoded(&[0xff]), Some(proto::aut_response::Msg::Error(_)));
     }
 
     #[test]

@@ -3,6 +3,7 @@
 
 import { Style, Colors, Metrics, Typography, UpdateStatusStyle } from "../../style.slint";
 import { Api, UpdateState } from "../../api.slint";
+import { EditorTooltip } from "../../components/index.slint";
 
 // The updater says the same things whatever the platform; only where they are
 // said differs. macOS has a unified title bar with room beside the traffic
@@ -113,8 +114,9 @@ export component UpdateStatusPill inherits Rectangle {
     }
 
     touch := TouchArea {
-        if Api.update-state == UpdateState.Error: Tooltip {
-            text: @markdown("\{UpdateStatus.label()}");
+        EditorTooltip {
+            hovered: touch.has-hover && Api.update-state == UpdateState.Error;
+            text: UpdateStatus.label();
         }
         enabled: UpdateStatus.clickable();
         clicked => {
@@ -172,8 +174,9 @@ export component UpdateStatusBar inherits Rectangle {
             }
 
             touch := TouchArea {
-                if Api.update-state == UpdateState.Error: Tooltip {
-                    text: @markdown("\{UpdateStatus.label()}");
+                EditorTooltip {
+                    hovered: touch.has-hover && Api.update-state == UpdateState.Error;
+                    text: UpdateStatus.label();
                 }
                 enabled: UpdateStatus.clickable();
                 clicked => {

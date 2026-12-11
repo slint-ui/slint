@@ -397,6 +397,20 @@ export struct TooltipStyle {
     text: TextStyle,
 }
 
+export struct EditorTooltipStyle {
+    delay: duration = 500ms,
+    gap: length = 6px,
+    edge-margin: length = 6px,
+    padding-inline: length = 10px,
+    padding-block: length = 6px,
+    max-width: length = 280px,
+    radius: length,
+    text: TextStyle,
+    detail: TextStyle,
+    foreground: color,
+    muted: color,
+}
+
 export struct TreeRowStyle {
     hover-background: color,
     selected-background: color,
@@ -1655,6 +1669,14 @@ export global Style {
         radius: Metrics.radius-medium,
         text: Typography.control,
         normal: Theme.overlay.tooltip-paint,
+    };
+
+    out property <EditorTooltipStyle> editor-tooltip: {
+        radius: Metrics.radius-large,
+        text: Typography.control,
+        detail: Typography.caption,
+        foreground: Colors.foreground,
+        muted: Colors.muted,
     };
 
     out property <DragPreviewStyle> drag-preview: {

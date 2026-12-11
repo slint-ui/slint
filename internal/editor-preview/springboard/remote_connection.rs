@@ -265,16 +265,17 @@ mod tests {
     use crate::remote_authentication::tests::{
         raw_peer, raw_peer_at, receive_handshake, send_handshake,
     };
+    use std::assert_matches;
     use std::time::Duration;
 
     #[tokio::test]
     async fn ipv6_scope_survives_websocket_dialing() {
         let (port, peer) =
             raw_peer_at((std::net::Ipv6Addr::LOCALHOST, 0).into(), |mut socket| async move {
-                assert!(matches!(
+                assert_matches!(
                     socket.next().await.unwrap().unwrap(),
                     tokio_tungstenite::tungstenite::Message::Close(_)
-                ));
+                );
             })
             .await;
         let mut socket = dial(&RemoteViewer {
@@ -297,10 +298,10 @@ mod tests {
                 for (generated, accept) in [(true, false), (false, false), (false, true)] {
                     let (port, peer) = raw_peer(move |mut socket| async move {
                         send_handshake(&mut socket, &PreviewToLspMessage::PairingReady).await;
-                        assert!(matches!(
+                        assert_matches!(
                             receive_handshake(&mut socket).await,
                             LspToPreviewMessage::PairingHello { .. }
-                        ));
+                        );
                         let response = if generated {
                             let handshake =
                                 i_slint_live_preview::protocol::pairing::Handshake::with_code(
@@ -317,10 +318,10 @@ mod tests {
                             PreviewToLspMessage::PairingAccepted
                         };
                         send_handshake(&mut socket, &response).await;
-                        assert!(matches!(
+                        assert_matches!(
                             socket.next().await.unwrap().unwrap(),
                             tokio_tungstenite::tungstenite::Message::Close(_)
-                        ));
+                        );
                     })
                     .await;
                     let mut connection = RemoteConnection::connect(
@@ -358,12 +359,18 @@ mod tests {
             let (ping_seen, ping_wait) = oneshot::channel();
             let (port, peer) = raw_peer(move |mut socket| async move {
                 send_handshake(&mut socket, &PreviewToLspMessage::PairingReady).await;
-                assert!(matches!(receive_handshake(&mut socket).await, LspToPreviewMessage::PairingHello { .. }));
+                assert_matches!(
+                    receive_handshake(&mut socket).await,
+                    LspToPreviewMessage::PairingHello { .. },
+                );
                 send_handshake(&mut socket, &PreviewToLspMessage::PairingAccepted).await;
                 let mut ping_seen = Some(ping_seen);
                 while let Some(Ok(frame)) = socket.next().await {
                     if let tokio_tungstenite::tungstenite::Message::Binary(bytes) = frame {
-                        assert!(matches!(postcard::from_bytes(&bytes), Ok(LspToPreviewMessage::Ping)));
+                        assert_matches!(
+                            postcard::from_bytes(&bytes),
+                            Ok(LspToPreviewMessage::Ping),
+                        );
                         if let Some(ping_seen) = ping_seen.take() { let _ = ping_seen.send(()); }
                     }
                 }

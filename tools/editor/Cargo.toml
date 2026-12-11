@@ -41,7 +41,6 @@ i-slint-live-preview = { workspace = true, features = ["protocol", "file-watcher
 i-slint-backend-testing = { workspace = true, features = ["system-testing"], optional = true }
 
 by_address = { workspace = true }
-cfg-if = "1"
 clap = { workspace = true }
 clru = { workspace = true }
 crossbeam-channel = "0.5"
@@ -55,7 +54,7 @@ pathdiff = "0.2.3"
 prost = { version = "0.14", optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-slint = { workspace = true, features = ["compat-1-2", "serde", "backend-winit", "renderer-skia", "unstable-winit-030", "raw-window-handle-06"] }
+slint = { workspace = true, features = ["compat-1-2", "serde", "backend-winit", "renderer-skia", "unstable-winit-031", "raw-window-handle-06"] }
 slint-interpreter = { workspace = true, features = ["compat-1-2", "internal", "internal-highlight", "internal-json", "image-default-formats"] }
 smol_str = { workspace = true }
 tokio = { version = "1.50.0", features = ["macros", "net", "rt", "sync", "time"] }

@@ -20,6 +20,7 @@ chrono = { version = "0.4.24", default-features = false, features = ["clock"] }
 clap = { workspace = true }
 rspolib = "0.1.2"
 smol_str = { workspace = true }
+unicode-width = "0.2"
 
 [dev-dependencies]
 itertools = { workspace = true }

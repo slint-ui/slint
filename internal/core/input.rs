@@ -2743,6 +2743,7 @@ mod touch_tests {
     extern crate alloc;
     use alloc::vec;
     use alloc::vec::Vec;
+    use core::assert_matches;
 
     use super::*;
     use crate::lengths::LogicalPoint;
@@ -2973,12 +2974,12 @@ mod touch_tests {
         // Finger 2 down → synthesized release for finger 1.
         let evs = state.process(2, pt(200.0, 200.0), TouchPhase::Started, None, Default::default());
         assert_eq!(classify(&evs), vec![Ev::Released(100.0, 200.0)]);
-        assert!(matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. });
 
         // Move finger 2 far enough to trigger pinch (> 8px threshold).
         let evs = state.process(2, pt(220.0, 200.0), TouchPhase::Moved, None, Default::default());
         assert_eq!(classify(&evs), vec![Ev::PinchStarted, Ev::RotationStarted]);
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
     }
 
     #[test]
@@ -2991,7 +2992,7 @@ mod touch_tests {
         // Small movement within threshold.
         let evs = state.process(2, pt(202.0, 200.0), TouchPhase::Moved, None, Default::default());
         assert!(classify(&evs).is_empty());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. });
     }
 
     #[test]
@@ -3004,7 +3005,7 @@ mod touch_tests {
 
         // Move finger 2 to (120, 0) to exceed threshold and start pinching.
         state.process(2, pt(120.0, 0.0), TouchPhase::Moved, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
 
         // Now move finger 2 further to (180, 0).
         // New distance = 180, initial distance (re-snapshotted) = 120.
@@ -3057,7 +3058,7 @@ mod touch_tests {
 
         // Move finger 2 far enough to trigger gesture.
         state.process(2, pt(120.0, 0.0), TouchPhase::Moved, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
 
         // Rotate ~45° clockwise: move finger 2 from (120, 0) to roughly
         // (70.7, 70.7) which is at 45° from origin.
@@ -3084,7 +3085,7 @@ mod touch_tests {
 
         // Trigger gesture by moving far enough.
         state.process(2, pt(-120.0, -10.0), TouchPhase::Moved, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
 
         // Rotate across the ±180° boundary: move finger 2 to (-100, 10).
         // New angle = atan2(10, -100) ≈ 174.3°.
@@ -3120,7 +3121,7 @@ mod touch_tests {
         let evs = state.process(2, pt(120.0, 0.0), TouchPhase::Ended, None, Default::default());
         let classified = classify(&evs);
         assert_eq!(classified, vec![Ev::PinchEnded, Ev::RotationEnded, Ev::Pressed(0.0, 0.0)]);
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Idle));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Idle);
         assert_eq!(state.primary_touch_id, Some(1));
     }
 
@@ -3145,14 +3146,14 @@ mod touch_tests {
 
         state.process(1, pt(100.0, 200.0), TouchPhase::Started, None, Default::default());
         state.process(2, pt(200.0, 200.0), TouchPhase::Started, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. });
 
         // Lift finger 2 without exceeding movement threshold.
         let evs = state.process(2, pt(200.0, 200.0), TouchPhase::Ended, None, Default::default());
         let classified = classify(&evs);
         // Remaining finger 1 gets re-pressed.
         assert_eq!(classified, vec![Ev::Pressed(100.0, 200.0)]);
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Idle));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Idle);
         assert_eq!(state.primary_touch_id, Some(1));
     }
 
@@ -3213,11 +3214,11 @@ mod touch_tests {
         // Two fingers at the exact same position → distance = 0.
         state.process(1, pt(100.0, 100.0), TouchPhase::Started, None, Default::default());
         state.process(2, pt(100.0, 100.0), TouchPhase::Started, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. });
 
         // Move one finger far enough to trigger gesture.
         let evs = state.process(2, pt(120.0, 100.0), TouchPhase::Moved, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
         let classified = classify(&evs);
         assert_eq!(classified.len(), 2);
         assert_eq!(classified[0], Ev::PinchStarted);

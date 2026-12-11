@@ -67,7 +67,7 @@ impl DebuggerWindow {
     }
 
     fn show(&self) -> Result<&DebuggerUi, slint::PlatformError> {
-        use slint::winit_030::WinitWindowAccessor;
+        use slint::winit_031::WinitWindowAccessor;
 
         let ui = match self.ui.get() {
             Some(ui) => ui,

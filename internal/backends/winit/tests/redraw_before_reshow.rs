@@ -28,7 +28,7 @@ async fn wait_until(transition: &str, mut condition: impl FnMut() -> bool) {
 fn main() {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use slint::ComponentHandle;
-    use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_031::WinitWindowAccessor;
     use std::cell::Cell;
     use std::rc::Rc;
 

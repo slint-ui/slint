@@ -1501,6 +1501,7 @@ fn test_resolve_transparent_brush() {
 
 #[test]
 fn test_resolve_borrows_canonical_stops() {
+    use core::assert_matches;
     // Already canonical stops are borrowed from the brush, not copied.
     let brush = Brush::LinearGradient(LinearGradientBrush::new(
         90.,
@@ -1514,7 +1515,7 @@ fn test_resolve_borrows_canonical_stops() {
     else {
         panic!("expected a resolved linear gradient");
     };
-    assert!(matches!(gradient.stops, Cow::Borrowed(_)));
+    assert_matches!(gradient.stops, Cow::Borrowed(_));
     assert_eq!(gradient.stops.len(), 2);
 }
 

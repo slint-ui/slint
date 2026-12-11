@@ -5,7 +5,7 @@ import { Icons } from "../../icons/index.slint";
 import { Style, Metrics, Colors, Typography } from "../../style.slint";
 import { Api, EditorSurfaceMode } from "../../api.slint";
 import { Project } from "../../project.slint";
-import { Button, BodyLabel, EdgeDivider, HorizontalResizeDivider, MutedLabel, SectionTitle, SidebarNotice, SidebarToggleButton } from "../../components/index.slint";
+import { Button, BodyLabel, EditorTooltip, EdgeDivider, HorizontalResizeDivider, MutedLabel, SectionTitle, SidebarNotice, SidebarToggleButton } from "../../components/index.slint";
 import { FileTreeView } from "components/file-tree-view.slint";
 import { ElementPalette } from "components/element-palette.slint";
 
@@ -101,7 +101,7 @@ export component LeftPane inherits Rectangle {
                     icon-size: Metrics.icon-medium;
                     colorize-icon: true;
                     accessible-label: @tr("New Slint file");
-                    Tooltip { text: @markdown("\{@tr("New Slint file")}"); }
+                    EditorTooltip { hovered: parent.hovered; text: parent.accessible-label; }
                     x: parent.width - self.width;
                     y: -Metrics.space-medium;
                     enabled: Project.file-tree.length > 0;

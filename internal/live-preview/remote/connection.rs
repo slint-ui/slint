@@ -1108,6 +1108,7 @@ mod tests {
 mod cool_down_tests {
     use super::{PairingRejection, PairingState, Screen};
     use crate::protocol::pairing::{CODE_TIMEOUT, PROMPT_RATE_LIMIT};
+    use std::assert_matches;
     use std::time::Duration;
 
     /// A peer that knocks and then says nothing holds the screen for the
@@ -1121,8 +1122,9 @@ mod cool_down_tests {
         state.end_prompt(false);
 
         tokio::time::advance(CODE_TIMEOUT / 2).await;
-        assert!(
-            matches!(state.begin_prompt(), Err(PairingRejection::TooSoon { .. })),
+        assert_matches!(
+            state.begin_prompt(),
+            Err(PairingRejection::TooSoon { .. }),
             "the screen was free again before the prompt's own length had passed"
         );
         tokio::time::advance(CODE_TIMEOUT / 2).await;
@@ -1139,7 +1141,7 @@ mod cool_down_tests {
         state.end_prompt(false);
 
         tokio::time::advance(PROMPT_RATE_LIMIT - Duration::from_secs(1)).await;
-        assert!(matches!(state.begin_prompt(), Err(PairingRejection::TooSoon { .. })));
+        assert_matches!(state.begin_prompt(), Err(PairingRejection::TooSoon { .. }));
         tokio::time::advance(Duration::from_secs(2)).await;
         assert!(state.begin_prompt().is_ok());
     }
@@ -1219,6 +1221,7 @@ mod session_tests {
     };
     use crate::protocol::{PreviewComponent, VersionedUrl, lsp_types};
     use futures_util::{SinkExt as _, StreamExt as _};
+    use std::assert_matches;
     use std::rc::Rc;
     use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
     use tokio_tungstenite::tungstenite::{
@@ -1386,8 +1389,9 @@ mod session_tests {
 
     /// Read the viewer's opener and answer it, announcing `token`.
     async fn hello(client: &mut Client, token: Option<TokenId>) {
-        assert!(
-            matches!(recv(client).await, Some(PreviewToLspMessage::PairingReady)),
+        assert_matches!(
+            recv(client).await,
+            Some(PreviewToLspMessage::PairingReady),
             "expected the viewer to open pairing"
         );
         send(client, &LspToPreviewMessage::PairingHello { token }).await;
@@ -1458,8 +1462,10 @@ mod session_tests {
         async fn admitted(client: Client, secrets: &pairing::Secrets) -> Self {
             let (sealing, opening) = secrets.session();
             let mut paired = Self { client, sealing, opening };
-            assert!(
-                matches!(paired.recv().await, Some(PreviewToLspMessage::RequestState { files, settings }) if files.is_empty() && settings.is_empty())
+            assert_matches!(
+                paired.recv().await,
+                Some(PreviewToLspMessage::RequestState { files, settings })
+                    if files.is_empty() && settings.is_empty(),
             );
             paired
         }
@@ -1518,21 +1524,23 @@ mod session_tests {
             } else {
                 let mut client = viewer.dial().await;
                 hello(&mut client, None).await;
-                assert!(matches!(
+                assert_matches!(
                     recv(&mut client).await,
                     Some(PreviewToLspMessage::PairingAccepted)
-                ));
-                assert!(matches!(
+                );
+                assert_matches!(
                     recv(&mut client).await,
                     Some(PreviewToLspMessage::RequestState { .. })
-                ));
+                );
                 client
             };
             drop(viewer);
             let frame =
                 tokio::time::timeout(REPLY_TIMEOUT, client.next()).await.unwrap().unwrap().unwrap();
-            assert!(
-                matches!(frame, Message::Close(Some(frame)) if frame.code == tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode::Normal)
+            assert_matches!(
+                frame,
+                Message::Close(Some(frame))
+                    if frame.code == tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode::Normal,
             );
         }
     });
@@ -1542,16 +1550,16 @@ mod session_tests {
         let (mut client, _secrets) = pair(&mut viewer).await;
 
         // The prompt comes down, and the viewer is told the newcomer took over.
-        assert!(matches!(
+        assert_matches!(
             viewer.next_event().await,
             ConnectionMessage::PairingFinished { accepted: true, .. }
-        ));
-        assert!(matches!(viewer.next_event().await, ConnectionMessage::Connected { .. }));
+        );
+        assert_matches!(viewer.next_event().await, ConnectionMessage::Connected { .. });
 
         // The session is live, and sealed: the keepalive round trip works
         // only because both sides derived the same keys.
         client.send(&LspToPreviewMessage::Ping).await;
-        assert!(matches!(client.recv().await, Some(PreviewToLspMessage::Pong)));
+        assert_matches!(client.recv().await, Some(PreviewToLspMessage::Pong));
     });
 
     /// The seam the remote viewer uses: the session compiles on its own thread and the
@@ -1678,8 +1686,9 @@ mod session_tests {
 
         let mut client = viewer.dial().await;
         hello(&mut client, None).await;
-        assert!(
-            matches!(recv(&mut client).await, Some(PreviewToLspMessage::PairingRequired { .. })),
+        assert_matches!(
+            recv(&mut client).await,
+            Some(PreviewToLspMessage::PairingRequired { .. }),
             "the listener stopped serving while silent peers were connected"
         );
         drop(silent);
@@ -1736,7 +1745,7 @@ mod session_tests {
         drop(client);
         let mut again = reconnect(&viewer, &secrets).await;
         again.send(&LspToPreviewMessage::Ping).await;
-        assert!(matches!(again.recv().await, Some(PreviewToLspMessage::Pong)));
+        assert_matches!(again.recv().await, Some(PreviewToLspMessage::Pong));
     });
 
     local_test!(a_token_reconnects_without_a_prompt, {
@@ -1747,7 +1756,7 @@ mod session_tests {
         let mut client = reconnect(&viewer, &secrets).await;
         // The session is sealed with keys from the fresh exchange.
         client.send(&LspToPreviewMessage::Ping).await;
-        assert!(matches!(client.recv().await, Some(PreviewToLspMessage::Pong)));
+        assert_matches!(client.recv().await, Some(PreviewToLspMessage::Pong));
         // No code was ever generated for the second connection.
         assert!(
             !viewer
@@ -1777,14 +1786,11 @@ mod session_tests {
         // A token from some other viewer, or from a previous run of this one.
         hello(&mut client, Some(TokenId::for_test(9))).await;
 
-        assert!(matches!(
+        assert_matches!(
             recv(&mut client).await,
             Some(PreviewToLspMessage::PairingRejected { reason: PairingRejection::BadToken })
-        ));
-        assert!(matches!(
-            recv(&mut client).await,
-            Some(PreviewToLspMessage::PairingRequired { .. })
-        ));
+        );
+        assert_matches!(recv(&mut client).await, Some(PreviewToLspMessage::PairingRequired { .. }));
     });
 
     // A token id crosses the wire in the clear, so anyone can announce it.
@@ -1807,10 +1813,10 @@ mod session_tests {
             Err(PairingRejection::BadToken)
         ));
         // ... and ends up at the code prompt, like any stranger.
-        assert!(matches!(
+        assert_matches!(
             recv(&mut sniffer).await,
             Some(PreviewToLspMessage::PairingRequired { .. })
-        ));
+        );
     });
 
     local_test!(a_knocker_cannot_displace_a_live_session, {
@@ -1824,34 +1830,31 @@ mod session_tests {
         // the furthest an unauthenticated peer can go.
         let mut intruder = viewer.dial().await;
         hello(&mut intruder, None).await;
-        assert!(matches!(
+        assert_matches!(
             recv(&mut intruder).await,
             Some(PreviewToLspMessage::PairingRequired { .. })
-        ));
+        );
         // ... and gives up without ever entering the code.
         drop(intruder);
         viewer.expect_prompt_finished(false).await;
 
         // The original session is untouched.
         established.send(&LspToPreviewMessage::Ping).await;
-        assert!(matches!(established.recv().await, Some(PreviewToLspMessage::Pong)));
+        assert_matches!(established.recv().await, Some(PreviewToLspMessage::Pong));
     });
 
     local_test!(a_second_knocker_is_turned_away_while_a_prompt_is_up, {
         let viewer = Viewer::start(PairingPolicy::Generated).await;
         let mut first = viewer.dial().await;
         hello(&mut first, None).await;
-        assert!(matches!(
-            recv(&mut first).await,
-            Some(PreviewToLspMessage::PairingRequired { .. })
-        ));
+        assert_matches!(recv(&mut first).await, Some(PreviewToLspMessage::PairingRequired { .. }));
 
         let mut second = viewer.dial().await;
         hello(&mut second, None).await;
-        assert!(matches!(
+        assert_matches!(
             recv(&mut second).await,
             Some(PreviewToLspMessage::PairingRejected { reason: PairingRejection::Busy })
-        ));
+        );
         assert!(recv(&mut second).await.is_none(), "viewer should close the second socket");
     });
 
@@ -1863,20 +1866,20 @@ mod session_tests {
 
         let mut abandoned = viewer.dial().await;
         hello(&mut abandoned, None).await;
-        assert!(matches!(
+        assert_matches!(
             recv(&mut abandoned).await,
             Some(PreviewToLspMessage::PairingRequired { .. })
-        ));
+        );
         // Walk away from it: the prompt comes down unanswered.
         drop(abandoned);
         viewer.expect_prompt_finished(false).await;
 
         let mut knocker = viewer.dial().await;
         hello(&mut knocker, None).await;
-        assert!(matches!(
+        assert_matches!(
             recv(&mut knocker).await,
             Some(PreviewToLspMessage::PairingRejected { reason: PairingRejection::TooSoon { .. } })
-        ));
+        );
     });
 
     // Pairing correctly must not cost the user a cool-down. Reloading an
@@ -1939,11 +1942,13 @@ mod session_tests {
         let mut client = viewer.dial().await;
         hello(&mut client, None).await;
 
-        assert!(matches!(recv(&mut client).await, Some(PreviewToLspMessage::PairingAccepted)));
-        assert!(
-            matches!(recv(&mut client).await, Some(PreviewToLspMessage::RequestState { files, settings }) if files.is_empty() && settings.is_empty())
+        assert_matches!(recv(&mut client).await, Some(PreviewToLspMessage::PairingAccepted));
+        assert_matches!(
+            recv(&mut client).await,
+            Some(PreviewToLspMessage::RequestState { files, settings })
+                if files.is_empty() && settings.is_empty(),
         );
-        assert!(matches!(viewer.next_event().await, ConnectionMessage::Connected { .. }));
+        assert_matches!(viewer.next_event().await, ConnectionMessage::Connected { .. });
     });
 
     // An element harvested from some other exchange must not be usable
@@ -1982,10 +1987,10 @@ mod session_tests {
             },
         )
         .await;
-        assert!(matches!(
+        assert_matches!(
             recv(&mut client).await,
             Some(PreviewToLspMessage::PairingRejected { reason: PairingRejection::BadCode })
-        ));
+        );
     });
 }
 

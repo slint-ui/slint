@@ -764,6 +764,8 @@ jobs:
 
     verify_crates_io:
         runs-on: ubuntu-22.04
+        # We need to disable the cargo publish dry-run as long as we have git dependencies https://github.com/slint-ui/slint/issues/15471
+        if: false
         env:
             CARGO_PROFILE_DEV_DEBUG: 0
         steps:

@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::builtin_functions::BuiltinFunction;
-use crate::diagnostics::{BuildDiagnostics, Spanned};
+use crate::diagnostics::{BuildDiagnostics, Help, Spanned, Suggestion};
 use crate::element_type::{ElementType, PropertyLookupMode};
 use crate::expression_tree::{BuiltinMacroFunction, Callable, Expression};
 use crate::expression_types::{EasingCurve, MouseCursorInner, Unit};
@@ -409,7 +409,9 @@ impl LookupObject for IdLookup {
                         .children
                         .iter()
                         .rev()
-                        .filter(|x| x.borrow().repeated.is_none())
+                        .filter(|x| {
+                            x.borrow().repeated.is_none() && x.borrow().slot_expansion.is_none()
+                        })
                         .cloned(),
                 );
             }
@@ -443,6 +445,27 @@ impl InScopeLookup {
     ) -> Option<R> {
         let is_legacy = ctx.is_legacy_component();
         for (idx, elem) in ctx.component_scope.iter().rev().enumerate() {
+            if let Some(expansion) = &elem.borrow().slot_expansion {
+                let entry = elem.clone();
+                if let Some(r) = visit_entry(
+                    &expansion.entry_id,
+                    Expression::ElementReference(Rc::downgrade(&entry)).into(),
+                ) {
+                    return Some(r);
+                }
+                if !expansion.index_id.is_empty()
+                    && let Some(r) = visit_entry(
+                        &expansion.index_id,
+                        Expression::SlotCollectionMetadata(NamedReference::new(
+                            elem,
+                            expansion.index_property.clone(),
+                        ))
+                        .into(),
+                    )
+                {
+                    return Some(r);
+                }
+            }
             if let Some(repeated) = &elem.borrow().repeated {
                 if !repeated.index_id.is_empty()
                     && let Some(r) = visit_entry(
@@ -532,6 +555,11 @@ impl LookupObject for ElementRc {
         ctx: &LookupCtx,
         f: &mut impl FnMut(&SmolStr, LookupResult) -> Option<R>,
     ) -> Option<R> {
+        if self.borrow().slot_collection {
+            return self
+                .lookup(ctx, &SmolStr::new_static("length"))
+                .and_then(|result| f(&SmolStr::new_static("length"), result));
+        }
         for (internal_name, prop) in &self.borrow().property_declarations {
             let name = prop.declared_name(internal_name);
             let r = expression_from_reference(
@@ -584,6 +612,13 @@ impl LookupObject for ElementRc {
     }
 
     fn lookup(&self, ctx: &LookupCtx, name: &SmolStr) -> Option<LookupResult> {
+        if self.borrow().slot_collection {
+            if name != "length" {
+                return None;
+            }
+            let length = self.borrow().property_declarations[name].is_alias.clone().unwrap();
+            return Some(Expression::SlotCollectionMetadata(length).into());
+        }
         let lookup_result = self.borrow().lookup_property(name, PropertyLookupMode::ComponentLocal);
         if lookup_result.property_type != Type::Invalid
             && (lookup_result.is_local_to_component
@@ -798,7 +833,7 @@ impl ColorSpecific {
 /// `["LayoutAlignment.center", "TextHorizontalAlignment.center"]`. This is the reverse of the
 /// `ColorSpecific` / enum lookups above, used to build "did you mean" suggestions. The result is
 /// sorted and deduplicated so it is deterministic.
-pub fn enum_or_color_suggestions(ctx: &LookupCtx, name: &str) -> Vec<SmolStr> {
+pub(crate) fn enum_or_color_suggestions(ctx: &LookupCtx, name: &str) -> Vec<SmolStr> {
     let name = crate::parser::normalize_identifier(name);
     let mut result = Vec::new();
     if named_colors().contains_key(name.as_str())
@@ -819,7 +854,11 @@ pub fn enum_or_color_suggestions(ctx: &LookupCtx, name: &str) -> Vec<SmolStr> {
 }
 
 /// [`did_you_mean`] among the entries of `lookup` that aren't deprecated.
-pub fn did_you_mean_entry(ctx: &LookupCtx, lookup: &impl LookupObject, name: &str) -> String {
+pub fn did_you_mean_entry(
+    ctx: &LookupCtx,
+    lookup: &impl LookupObject,
+    name: &str,
+) -> Option<SmolStr> {
     let mut candidates = Vec::new();
     lookup.for_each_entry(ctx, &mut |entry, result| {
         if result.deprecated().is_none() {
@@ -830,10 +869,26 @@ pub fn did_you_mean_entry(ctx: &LookupCtx, lookup: &impl LookupObject, name: &st
     did_you_mean(name, candidates)
 }
 
-/// Return a hint such as ". Did you mean 'width'?" for a diagnostic, naming the candidate close
-/// enough to `name` to be what a typo meant, or an empty string if there is none.
+/// "Did you mean 'a', 'b' or 'c'?", with a suggestion that replaces `source` by each candidate.
+/// Returns `None` without candidates.
+pub fn did_you_mean_help<S: AsRef<str>>(
+    source: &dyn Spanned,
+    candidates: impl IntoIterator<Item = S>,
+) -> Option<Help> {
+    let candidates = candidates.into_iter().collect::<Vec<_>>();
+    let quoted = candidates.iter().map(|c| format!("'{}'", c.as_ref())).collect::<Vec<_>>();
+    let (last, rest) = quoted.split_last()?;
+    let message = if rest.is_empty() {
+        format!("Did you mean {last}?")
+    } else {
+        format!("Did you mean {} or {last}?", rest.join(", "))
+    };
+    Some(Help::new(message, candidates.iter().map(|c| Suggestion::replace(source, c.as_ref()))))
+}
+
+/// The candidate close enough to `name` to be what a typo meant.
 /// Names are compared in kebab case, so `WordWrap` matches `word-wrap` exactly.
-pub fn did_you_mean(name: &str, candidates: impl IntoIterator<Item = SmolStr>) -> String {
+pub fn did_you_mean(name: &str, candidates: impl IntoIterator<Item = SmolStr>) -> Option<SmolStr> {
     let kebab_case = |s: &str, out: &mut Vec<char>| {
         out.clear();
         for c in s.chars() {
@@ -864,7 +919,7 @@ pub fn did_you_mean(name: &str, candidates: impl IntoIterator<Item = SmolStr>) -
             best = Some((distance, candidate));
         }
     }
-    best.map(|(_, candidate)| format!(". Did you mean '{candidate}'?")).unwrap_or_default()
+    best.map(|(_, candidate)| candidate)
 }
 
 /// The Levenshtein distance, where swapping two adjacent characters also counts as one edit,
@@ -917,12 +972,13 @@ fn test_edit_distance() {
 #[test]
 fn test_did_you_mean() {
     let candidates = || ["width", "height", "word-wrap", "x", "se-resize"].map(SmolStr::new_static);
-    assert_eq!(did_you_mean("widht", candidates()), ". Did you mean 'width'?");
-    assert_eq!(did_you_mean("WordWrap", candidates()), ". Did you mean 'word-wrap'?");
-    assert_eq!(did_you_mean("y", candidates()), "");
-    assert_eq!(did_you_mean("width", candidates()), "");
-    assert_eq!(did_you_mean("xyzzy", candidates()), "");
-    assert_eq!(did_you_mean("square-resize", candidates()), "");
+    let hint = |name| did_you_mean(name, candidates());
+    assert_eq!(hint("widht").as_deref(), Some("width"));
+    assert_eq!(hint("WordWrap").as_deref(), Some("word-wrap"));
+    assert_eq!(hint("y"), None);
+    assert_eq!(hint("width"), None);
+    assert_eq!(hint("xyzzy"), None);
+    assert_eq!(hint("square-resize"), None);
 }
 
 pub struct KeysLookup;

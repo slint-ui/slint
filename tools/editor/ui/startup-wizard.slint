@@ -6,7 +6,7 @@ import { Images } from "images/index.slint";
 import { ButtonBase } from "../../headless/headless.slint";
 import { Style, PaintStyle, Metrics, Colors, Motion, Typography, WelcomeBrandStyle, ButtonStyle, RecentProjectRowStyle, WelcomeShellStyle } from "style.slint";
 import { Project } from "project.slint";
-import { ErrorNotice, FloatingSurface } from "components/index.slint";
+import { EditorTooltip, ErrorNotice, FloatingSurface } from "components/index.slint";
 
 component BrandMark inherits Rectangle {
     in property <WelcomeBrandStyle> style: Style.welcome-brand;
@@ -151,8 +151,9 @@ component RecentProjectRow inherits ButtonBase {
         }
     }
 
-    if root.enabled: Tooltip {
-        text: @markdown("\{root.path}");
+    EditorTooltip {
+        hovered: root.enabled && root.hovered;
+        text: root.path;
     }
 }
 

@@ -8,47 +8,20 @@
 //! macOS doesn't pass these on the command line.
 //! AppKit calls `application:openURLs:` on the application delegate instead,
 //! both at launch and while the app is running.
-//! winit 0.30 installs a delegate without that method, so `install` adds it to winit's class.
-//! winit 0.31 installs no delegate and asks apps to set their own, so `install` does that.
+//! The Slint winit backend installs a delegate without that method, so `install` adds it to its class.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::RefCell;
 use std::path::PathBuf;
 
-use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, Imp, NSObject, ProtocolObject, Sel};
-use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
-use objc2_app_kit::{NSApplication, NSApplicationDelegate};
-use objc2_foundation::{NSArray, NSObjectProtocol, NSURL};
+use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+use objc2::{MainThreadMarker, sel};
+use objc2_app_kit::NSApplication;
+use objc2_foundation::{NSArray, NSURL};
 
 type OpenUrls = extern "C-unwind" fn(&AnyObject, Sel, &NSApplication, &NSArray<NSURL>);
 
 thread_local! {
     static OPEN_FILE: RefCell<Option<Box<dyn Fn(PathBuf)>>> = RefCell::new(None);
-    // `NSApplication` doesn't retain its delegate.
-    static OWN_DELEGATE: OnceCell<Retained<AppDelegate>> = const { OnceCell::new() };
-}
-
-define_class!(
-    #[unsafe(super(NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "SlintEditorAppDelegate"]
-    struct AppDelegate;
-
-    unsafe impl NSObjectProtocol for AppDelegate {}
-
-    unsafe impl NSApplicationDelegate for AppDelegate {
-        #[unsafe(method(application:openURLs:))]
-        fn application_open_urls(&self, _application: &NSApplication, urls: &NSArray<NSURL>) {
-            open_first_file(urls);
-        }
-    }
-);
-
-impl AppDelegate {
-    fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(());
-        unsafe { msg_send![super(this), init] }
-    }
 }
 
 /// Calls `open_file` with the file macOS asks the editor to open.
@@ -60,46 +33,36 @@ impl AppDelegate {
 pub fn install(open_file: impl Fn(PathBuf) + 'static) {
     let mtm =
         MainThreadMarker::new().expect("The editor sets up the event loop on the main thread");
-    let application = NSApplication::sharedApplication(mtm);
-    match application.delegate() {
-        Some(delegate) => {
-            let delegate: &AnyObject = delegate.as_ref();
-            let class: *const AnyClass = delegate.class();
-            // SAFETY: `winit_delegate_open_urls` matches the `v@:@@` encoding of
-            // `application:openURLs:`, a void method taking the application and an array of URLs.
-            // Adding a method to a registered class is allowed, and doesn't replace an existing one.
-            let added = unsafe {
-                objc2::ffi::class_addMethod(
-                    class.cast_mut(),
-                    sel!(application:openURLs:),
-                    std::mem::transmute::<OpenUrls, Imp>(winit_delegate_open_urls),
-                    c"v@:@@".as_ptr(),
-                )
-            };
-            if !added.as_bool() {
-                tracing::warn!("The application delegate already implements application:openURLs:");
-                return;
-            }
-        }
-        None => {
-            let delegate = AppDelegate::new(mtm);
-            application.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-            OWN_DELEGATE.with(|own_delegate| own_delegate.set(delegate).ok());
-        }
+    let Some(delegate) = NSApplication::sharedApplication(mtm).delegate() else {
+        tracing::warn!("No application delegate to receive the files macOS opens");
+        return;
+    };
+    let delegate: &AnyObject = delegate.as_ref();
+    let class: *const AnyClass = delegate.class();
+    // SAFETY: `open_urls` matches the `v@:@@` encoding of
+    // `application:openURLs:`, a void method taking the application and an array of URLs.
+    // Adding a method to a registered class is allowed, and doesn't replace an existing one.
+    let added = unsafe {
+        objc2::ffi::class_addMethod(
+            class.cast_mut(),
+            sel!(application:openURLs:),
+            std::mem::transmute::<OpenUrls, Imp>(open_urls),
+            c"v@:@@".as_ptr(),
+        )
+    };
+    if !added.as_bool() {
+        tracing::warn!("The application delegate already implements application:openURLs:");
+        return;
     }
     OPEN_FILE.set(Some(Box::new(open_file)));
 }
 
-extern "C-unwind" fn winit_delegate_open_urls(
+extern "C-unwind" fn open_urls(
     _delegate: &AnyObject,
     _cmd: Sel,
     _application: &NSApplication,
     urls: &NSArray<NSURL>,
 ) {
-    open_first_file(urls);
-}
-
-fn open_first_file(urls: &NSArray<NSURL>) {
     let Some(path) = urls.iter().find_map(|url| url.to_file_path()) else {
         return;
     };

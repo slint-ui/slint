@@ -7,7 +7,7 @@ import { FileTreeIcons, Icons, DiagnosticBadge } from "../../../icons/index.slin
 import { Api, FileTreeNode, FileTreeNodeKind } from "../../../api.slint";
 import { Project } from "../../../project.slint";
 import { Diagnostics, FileDiagnosticSummary } from "../../../diagnostics.slint";
-import { EditorInput, ErrorNotice, EditorScrollIndicators } from "../../../components/index.slint";
+import { EditorInput, EditorTooltip, ErrorNotice, EditorScrollIndicators } from "../../../components/index.slint";
 
 component FileTreeRow inherits Rectangle {
     in property <TreeStyle> style: Style.tree;
@@ -298,10 +298,9 @@ component FileTreeRow inherits Rectangle {
             }
         }
     }
-    Tooltip {
-        text: root.diagnostic-description != ""
-            ? @markdown("\{root.diagnostic-description}")
-            : @markdown("\{root.node.path}");
+    EditorTooltip {
+        hovered: touch.has-hover;
+        text: root.diagnostic-description != "" ? root.diagnostic-description : root.node.path;
     }
 }
 

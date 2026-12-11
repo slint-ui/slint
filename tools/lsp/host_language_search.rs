@@ -375,6 +375,7 @@ mod rename_tests;
 mod tests {
     use super::*;
     use crate::language::resolve_workspace_folders;
+    use std::assert_matches;
 
     /// Build the owned accessor pairs and emit edits in one call -- the
     /// scanner takes a `HashMap<&str, &str>` borrowing into those pairs.
@@ -738,7 +739,7 @@ mod tests {
         }
         let mut out = HashSet::new();
         let err = collect_files(tmp.path(), &mut out, 3).unwrap_err();
-        assert!(matches!(err, HostLanguageScanError::TooManyFiles { limit: 3 }));
+        assert_matches!(err, HostLanguageScanError::TooManyFiles { limit: 3 });
     }
 
     fn tempdir() -> tempfile::TempDir {

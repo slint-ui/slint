@@ -31,13 +31,13 @@ impl FontCache {
         font: &parley::FontData,
         synthesis: &fontique::Synthesis,
     ) -> Option<skia_safe::Typeface> {
-        let variation_settings = synthesis.variation_settings();
+        let variation_settings: Vec<_> = synthesis.variation_settings().collect();
 
         let mut variations_hash = 0u64;
         if !variation_settings.is_empty() {
             let mut hasher = DefaultHasher::new();
-            for &(tag, value) in variation_settings {
-                tag.to_be_bytes().hash(&mut hasher);
+            for &(tag, value) in &variation_settings {
+                tag.to_bytes().hash(&mut hasher);
                 value.to_bits().hash(&mut hasher);
             }
             variations_hash = hasher.finish();
@@ -59,7 +59,7 @@ impl FontCache {
                         .map(|&(tag, value)| {
                             skia_safe::font_arguments::variation_position::Coordinate {
                                 axis: skia_safe::FourByteTag::new(u32::from_be_bytes(
-                                    tag.to_be_bytes(),
+                                    tag.to_bytes(),
                                 )),
                                 value,
                             }

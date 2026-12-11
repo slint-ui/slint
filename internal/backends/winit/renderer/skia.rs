@@ -4,7 +4,6 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::winit_compat::WindowSurfaceSizeExt;
 use crate::winitwindowadapter::physical_size_to_slint;
 use i_slint_core::graphics::RequestedGraphicsAPI;
 use i_slint_core::platform::PlatformError;
@@ -218,25 +217,21 @@ impl super::WinitCompatibleRenderer for WinitSkiaRenderer {
 
     fn resume(
         &self,
-        active_event_loop: &winit::event_loop::ActiveEventLoop,
+        active_event_loop: &dyn winit::event_loop::ActiveEventLoop,
         window_attributes: winit::window::WindowAttributes,
         _window_adapter_weak: std::rc::Weak<crate::winitwindowadapter::WinitWindowAdapter>,
-    ) -> Result<Arc<winit::window::Window>, PlatformError> {
+    ) -> Result<Arc<dyn winit::window::Window>, PlatformError> {
         let transparent = window_attributes.transparent;
-        let winit_window = Arc::new(active_event_loop.create_window(window_attributes).map_err(
-            |winit_os_error| {
-                PlatformError::from(format!(
-                    "Error creating native window for Skia rendering: {}",
-                    winit_os_error
-                ))
-            },
-        )?);
+        let winit_window = super::create_window(active_event_loop, window_attributes, "Skia")?;
 
         let size = winit_window.surface_size();
 
+        // The renderer keeps a sized handle, so wrap the unsized one.
+        let arc_of_arc = Arc::new(winit_window.clone());
+
         self.renderer.set_window_handle(
-            winit_window.clone(),
-            winit_window.clone(),
+            arc_of_arc.clone(),
+            arc_of_arc,
             physical_size_to_slint(&size),
             self.requested_graphics_api.clone(),
             transparent,

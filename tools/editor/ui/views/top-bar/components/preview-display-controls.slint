@@ -8,7 +8,7 @@ import { Icons } from "../../../icons/index.slint";
 import { Displays } from "../../../display.slint";
 import { Metrics } from "../../../style.slint";
 import { Api } from "../../../api.slint";
-import { InputSurface, SegmentedControl } from "../../../components/index.slint";
+import { InputSurface, SegmentedControl, TooltipOverlay } from "../../../components/index.slint";
 import { DisplayManager } from "display-manager.slint";
 
 export component PreviewDisplayControls inherits HorizontalLayout {
@@ -82,6 +82,7 @@ export component PreviewDisplayControls inherits HorizontalLayout {
                 x: Metrics.space-medium; y: Metrics.space-regular;
                 closed => { popup.close(); }
             }
+            TooltipOverlay { in-popup: true; }
         }
     }
 

@@ -8,7 +8,7 @@ import { Style, Metrics, TreeStyle, TreeRowStyle } from "../../../style.slint";
 import { Api, DropLocation, OutlineTreeNode } from "../../../api.slint";
 import { ElementVisuals } from "../../../element-visuals.slint";
 import { Icons } from "../../../icons/index.slint";
-import { EditorScrollIndicators } from "../../../components/index.slint";
+import { EditorScrollIndicators, EditorTooltip } from "../../../components/index.slint";
 import { OutlineDragRow } from "../../shell/index.slint";
 
 component OutlineChildButton inherits ButtonBase {
@@ -31,8 +31,9 @@ component OutlineChildButton inherits ButtonBase {
         colorize: root.style.foreground;
     }
 
-    Tooltip {
-        text: @markdown("\{root.text}");
+    EditorTooltip {
+        hovered: root.hovered;
+        text: root.text;
     }
 }
 
@@ -392,8 +393,10 @@ component EditorTreeRow {
                                 font-size: root.style.row.font-size;
                                 overflow: elide;
 
-                                if root.node.element-id != "": Tooltip {
-                                    text: @markdown("\{root.node.element-type}");
+                                if root.node.element-id != "": EditorTooltip {
+                                    property <length> pointer-x: row-touch.absolute-position.x + row-touch.mouse-x - self.absolute-position.x;
+                                    hovered: row-touch.has-hover && self.pointer-x >= 0 && self.pointer-x < self.width;
+                                    text: root.node.element-type;
                                 }
                             }
 

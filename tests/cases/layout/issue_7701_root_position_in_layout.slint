@@ -60,13 +60,50 @@ export component TestCase inherits Window {
         s-inlined := StateY { Rectangle { } }
     }
 
+    // Without padding
+    VerticalLayout {
+        u-plain := Positioned { }
+        u-inlined := Positioned { Rectangle { } }
+        u-fixed := Positioned { width: 20px; }
+        u-two-way := TwoWay { Rectangle { } }
+        u-own := Positioned { x: 5px; width: 20px; }
+        if true: Positioned { init => { root.conditional-x = self.x; } }
+        if true: Rectangle {
+            x: 5px;
+            width: 20px;
+            init => { root.conditional-own-x = self.x; }
+        }
+        for _ in 1: Positioned { Rectangle { } init => { root.repeated-x = self.x; } }
+        for _ in 1: Positioned {
+            x: 5px;
+            width: 20px;
+            init => { root.repeated-own-x = self.x; }
+        }
+    }
+    HorizontalLayout {
+        w-plain := Positioned { }
+        w-inlined := Positioned { Rectangle { } }
+        w-state := StateY { }
+        w-state-inlined := StateY { Rectangle { } }
+    }
+    property <length> conditional-x: -1px;
+    property <length> conditional-own-x: -1px;
+    property <length> repeated-x: -1px;
+    property <length> repeated-own-x: -1px;
+
     out property <bool> test: g-plain.x == 10px && g-plain.y == 10px
         && g-inlined.x == 20px && g-inlined.y == 20px
         && v-plain.x == 30px && v-plain.y == 30px
         && v-inlined.x == 40px && v-inlined.y == 40px
         && t-plain.px == 10px && t-plain.py == 10px
         && t-inlined.px == 20px && t-inlined.py == 20px
-        && s-plain.y == 30px && s-inlined.y == 40px;
+        && s-plain.y == 30px && s-inlined.y == 40px
+        && u-plain.x == 0px && u-inlined.x == 0px && u-fixed.x == 0px
+        && u-two-way.px == 0px && u-own.x == 5px
+        && conditional-x == 0px && conditional-own-x == 5px
+        && repeated-x == 0px && repeated-own-x == 5px
+        && w-plain.y == 0px && w-inlined.y == 0px
+        && w-state.y == 0px && w-state-inlined.y == 0px;
 }
 
 /*

@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+use core::assert_matches;
 use i_slint_compiler::diagnostics::BuildDiagnostics;
 use i_slint_compiler::expression_tree::Expression;
 use i_slint_compiler::generator::OutputFormat;
@@ -69,7 +70,7 @@ export component TestCase inherits Window {
     }
     let blur_ref = blur.borrow();
     let radius = blur_ref.binding("border-top-left-radius").unwrap();
-    assert!(matches!(radius.expression.ignore_debug_hooks(), Expression::PropertyReference(_)));
+    assert_matches!(radius.expression.ignore_debug_hooks(), Expression::PropertyReference(_));
 }
 
 #[test]

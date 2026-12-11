@@ -862,6 +862,7 @@ mod tests {
     use super::*;
     use crate::child_process::tests::{component, fixture_config, receive, started};
     use i_slint_live_preview::protocol::{SystemTestMessage, pairing};
+    use std::assert_matches;
 
     /// A springboard whose discoveries report what the test sends.
     /// It asks the editor for its settings right away; the request is consumed here.
@@ -1113,15 +1114,32 @@ mod tests {
                 contents: source.clone(),
             });
             controller.send(&LspToPreviewMessage::ShowPreview(component()));
-            assert!(matches!(echo(&mut receiver).await, LspToPreviewMessage::SetConfiguration { .. }));
-            assert!(matches!(echo(&mut receiver).await, LspToPreviewMessage::SetContents { url: current, contents } if current.url() == &url && current.version() == &Some(1) && contents == source));
-            assert!(matches!(echo(&mut receiver).await, LspToPreviewMessage::ShowPreview(_)));
-            assert!(matches!(echo(&mut receiver).await, LspToPreviewMessage::HighlightFromEditor { url: Some(current), offset: 17 } if current == url));
+            assert_matches!(
+                echo(&mut receiver).await,
+                LspToPreviewMessage::SetConfiguration { .. },
+            );
+            assert_matches!(
+                echo(&mut receiver).await,
+                LspToPreviewMessage::SetContents { url: current, contents }
+                    if current.url() == &url && current.version() == &Some(1) && contents == source,
+            );
+            assert_matches!(echo(&mut receiver).await, LspToPreviewMessage::ShowPreview(_));
+            assert_matches!(
+                echo(&mut receiver).await,
+                LspToPreviewMessage::HighlightFromEditor { url: Some(current), offset: 17 }
+                    if current == url,
+            );
             controller.send(&LspToPreviewMessage::HighlightFromEditor { url: None, offset: 0 });
-            assert!(matches!(echo(&mut receiver).await, LspToPreviewMessage::HighlightFromEditor { url: None, .. }));
+            assert_matches!(
+                echo(&mut receiver).await,
+                LspToPreviewMessage::HighlightFromEditor { url: None, .. },
+            );
             controller.send(&LspToPreviewMessage::ShowPreview(component()));
-            assert!(matches!(echo(&mut receiver).await, LspToPreviewMessage::ShowPreview(_)));
-            assert!(matches!(echo(&mut receiver).await, LspToPreviewMessage::HighlightFromEditor { url: None, .. }));
+            assert_matches!(echo(&mut receiver).await, LspToPreviewMessage::ShowPreview(_));
+            assert_matches!(
+                echo(&mut receiver).await,
+                LspToPreviewMessage::HighlightFromEditor { url: None, .. },
+            );
             controller.send(&LspToPreviewMessage::Quit);
             assert_eq!(state(&controller).await, ui::SpringboardState::Idle);
             controller.shutdown().await;
@@ -1168,28 +1186,45 @@ mod tests {
 
     #[tokio::test]
     async fn crash_persists_error_and_does_not_restart() {
-        tokio::task::LocalSet::new().run_until(async {
-            let (controller, mut receiver, _discovery, _usb) = controller("crashing_child");
-            controller.start();
-            started(&mut receiver).await;
-            assert!(matches!(receive(&mut receiver).await, PreviewToLspMessage::SendShowMessage { message } if message.typ == lsp_types::MessageType::ERROR));
-            assert!(inspect(&controller, |task| task.state == ui::SpringboardState::Running
-                && task.connection.state == ui::ConnectionState::Failed
-                && task.discovery.is_browsing() && !task.connection.error.is_empty()).await);
-            controller.send(&LspToPreviewMessage::ShowPreview(component()));
-            assert_eq!(state(&controller).await, ui::SpringboardState::Running);
-            assert!(inspect(&controller, |task| !task.connection.error.is_empty() && !task.connection.is_started()).await);
-            controller.task_sender.send(Box::new(|task| {
-                task.local_preview.arguments = fixture_config("echo_child").1;
-            })).unwrap();
-            select_saved(&controller, 0);
-            assert_user_setting_set(&mut receiver).await;
-            started(&mut receiver).await;
-            assert!(inspect(&controller, |task| task.connection.error.is_empty()).await);
-            controller.close();
-            assert!(inspect(&controller, |task| task.connection.error.is_empty()).await);
-            controller.shutdown().await;
-        }).await;
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let (controller, mut receiver, _discovery, _usb) = controller("crashing_child");
+                controller.start();
+                started(&mut receiver).await;
+                assert_matches!(
+                    receive(&mut receiver).await,
+                    PreviewToLspMessage::SendShowMessage { message }
+                        if message.typ == lsp_types::MessageType::ERROR,
+                );
+                assert!(
+                    inspect(&controller, |task| task.state == ui::SpringboardState::Running
+                        && task.connection.state == ui::ConnectionState::Failed
+                        && task.discovery.is_browsing()
+                        && !task.connection.error.is_empty())
+                    .await
+                );
+                controller.send(&LspToPreviewMessage::ShowPreview(component()));
+                assert_eq!(state(&controller).await, ui::SpringboardState::Running);
+                assert!(
+                    inspect(&controller, |task| !task.connection.error.is_empty()
+                        && !task.connection.is_started())
+                    .await
+                );
+                controller
+                    .task_sender
+                    .send(Box::new(|task| {
+                        task.local_preview.arguments = fixture_config("echo_child").1;
+                    }))
+                    .unwrap();
+                select_saved(&controller, 0);
+                assert_user_setting_set(&mut receiver).await;
+                started(&mut receiver).await;
+                assert!(inspect(&controller, |task| task.connection.error.is_empty()).await);
+                controller.close();
+                assert!(inspect(&controller, |task| task.connection.error.is_empty()).await);
+                controller.shutdown().await;
+            })
+            .await;
     }
 
     #[tokio::test]
@@ -1300,13 +1335,13 @@ mod tests {
                     7,
                     DebuggerToPreviewMessage::SystemTestRequest(SystemTestMessage(vec![1])),
                 );
-                assert!(matches!(
+                assert_matches!(
                     receive_debugger(&mut debugger).await,
                     DebuggerEvent::Message {
                         id: 7,
                         message: PreviewToDebuggerMessage::SystemTestResponse(Err(_))
                     }
-                ));
+                );
                 controller.shutdown().await;
             })
             .await;
@@ -1682,7 +1717,10 @@ mod tests {
             wait_condition(&controller, |task| task.connection.state == ui::ConnectionState::Connected && task.credentials.len() == 1).await;
             initial_request(&mut upstream).await;
             compile_source(&controller, &mut viewer, 42).await;
-            assert!(matches!(receive(&mut upstream).await, PreviewToLspMessage::Diagnostics { version: Some(42), .. }));
+            assert_matches!(
+                receive(&mut upstream).await,
+                PreviewToLspMessage::Diagnostics { version: Some(42), .. },
+            );
             viewer.connection.send(()).unwrap();
             viewer.connection.send(PreviewToLspMessage::RequestPreview { component: component() }).unwrap();
             viewer.connection.send(PreviewToLspMessage::Exited).unwrap();
@@ -1706,7 +1744,7 @@ mod tests {
                 while let Ok(event) = viewer.connection_events.try_recv() { events.push(event); }
                 panic!("Follow-up preview timed out: {status:?}, viewer events: {events:?}");
             }
-            assert!(matches!(event.unwrap(), Some(PreviewSessionEvent::ShowPreview { .. })));
+            assert_matches!(event.unwrap(), Some(PreviewSessionEvent::ShowPreview { .. }));
             assert!(matches!(viewer.preview_event(|event| matches!(event, PreviewSessionEvent::HighlightFromEditor { .. })).await, PreviewSessionEvent::HighlightFromEditor { url: None, offset: 0 }));
             controller.close();
             viewer.event(|event| matches!(event, ConnectionMessage::Disconnected { .. })).await;
@@ -1801,10 +1839,10 @@ mod tests {
                 let event = viewer
                     .preview_event(|event| matches!(event, PreviewSessionEvent::Debugger { .. }))
                     .await;
-                assert!(matches!(
+                assert_matches!(
                     event,
-                    PreviewSessionEvent::Debugger { id: 7, message } if message == request
-                ));
+                    PreviewSessionEvent::Debugger { id: 7, message } if message == request,
+                );
 
                 let notification = DebuggerToPreviewNotification::SetInspectMode { enabled: true };
                 controller.send_debugger_notification(notification.clone());
@@ -1813,10 +1851,11 @@ mod tests {
                         matches!(event, PreviewSessionEvent::DebuggerNotification(_))
                     })
                     .await;
-                assert!(matches!(
+                assert_matches!(
                     event,
-                    PreviewSessionEvent::DebuggerNotification(received) if received == notification
-                ));
+                    PreviewSessionEvent::DebuggerNotification(received)
+                        if received == notification,
+                );
 
                 let to_editor = viewer.connection.preview_to_lsp();
                 to_editor
@@ -1873,7 +1912,7 @@ mod tests {
             wait_condition(&controller, |task| task.connection.state == ui::ConnectionState::Connected).await;
             initial_request(&mut upstream).await;
             let event = first.event(|event| matches!(event, ConnectionMessage::Connected { .. } | ConnectionMessage::PairingStarted { .. })).await;
-            assert!(matches!(event, ConnectionMessage::Connected { .. }));
+            assert_matches!(event, ConnectionMessage::Connected { .. });
             compile_source(&controller, &mut first, 33).await;
             assert!(second.session_events.try_recv().is_err());
             // The established connection outlives the viewer's mDNS records.
@@ -1961,10 +2000,10 @@ mod tests {
                     let (disconnect, disconnected) = oneshot::channel();
                     let (port, peer) = raw_peer(move |mut socket| async move {
                         send_handshake(&mut socket, &PreviewToLspMessage::PairingReady).await;
-                        assert!(matches!(
+                        assert_matches!(
                             receive_handshake(&mut socket).await,
                             LspToPreviewMessage::PairingHello { .. }
-                        ));
+                        );
                         send_handshake(&mut socket, &PreviewToLspMessage::PairingAccepted).await;
                         send_handshake(
                             &mut socket,
@@ -2230,10 +2269,10 @@ mod tests {
                 let (expire, expiration) = oneshot::channel();
                 let (port, peer) = raw_peer(move |mut socket| async move {
                     send_handshake(&mut socket, &PreviewToLspMessage::PairingReady).await;
-                    assert!(matches!(
+                    assert_matches!(
                         receive_handshake(&mut socket).await,
                         LspToPreviewMessage::PairingHello { .. }
-                    ));
+                    );
                     let handshake = pairing::Handshake::with_code(pairing::Role::Viewer, "1234");
                     send_handshake(
                         &mut socket,

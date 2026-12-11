@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use slint::winit_030::WinitWindowAccessor;
+use slint::winit_031::WinitWindowAccessor;
 
 /// Part of the message the backend logs about a window kept alive after being hidden.
 const REPORT: &str = "references to it still exist";

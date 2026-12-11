@@ -5,6 +5,7 @@ import { ListView } from "std-widgets.slint";
 import { ButtonBase } from "../../../headless/headless.slint";
 import { Style, Metrics, Typography, Colors } from "../style.slint";
 import { Icons } from "../icons/index.slint";
+import { EditorTooltip } from "../components/index.slint";
 import {
     DebuggerApi,
     DebuggerElementRow,
@@ -100,7 +101,7 @@ component InspectButton inherits ButtonBase {
         colorize: root.checked ? Colors.accent : Colors.muted;
     }
 
-    Tooltip { text: @markdown("\{@tr("Inspect")}"); }
+    EditorTooltip { hovered: root.hovered; text: root.text; }
 }
 
 component PropertyRow inherits HorizontalLayout {

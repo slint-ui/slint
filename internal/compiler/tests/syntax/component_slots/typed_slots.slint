@@ -24,10 +24,30 @@ export component StructuralImplementation {
     }
 }
 
-export component WrongSlotType {
-    slot <Rectangle> control;
-//        >       <error{Slot type 'Rectangle' must be an interface}
+component NominalHost {
+    slot <Text> control;
     control { }
+}
+
+export component WrongSlotType {
+    NominalHost { control << Rectangle { } }
+//                           >        <error{Slot 'control' requires 'Text' or a component inheriting it, but got 'Rectangle'}
+}
+
+export component IncompatibleForwarding {
+    slot <Rectangle> content;
+    NominalHost { control << content; }
+//                           >     <error{Forwarded slot 'content' has an incompatible type}
+}
+
+component WildcardHost {
+    slot <*> content;
+    content { }
+}
+
+export component ListInSingleSlot {
+    WildcardHost { content << [Rectangle { }] }
+//                            >             <error{A list of elements can only be used with a collection slot}
 }
 
 export component NoChildrenInPlaceholder {
@@ -35,21 +55,90 @@ export component NoChildrenInPlaceholder {
     control {
         Rectangle { }
 //      >           <error{Typed slot placeholders only accept property bindings and callback connections}
+
     }
 }
 
 interface Other {
-    in property <int> value;
+    in property <bool> enabled;
+    out property <bool> pressed;
+    callback activated();
 }
 
 export component WrongForwarding {
     slot <Other> input;
     Host {
         control << input;
-//                 >   <error{Forwarded slot 'input' has an incompatible interface}
+//                 >   <error{Declare slot 'input' with 'Interaction' or an interface that inherits it}
     }
+}
 
-    input { }
+interface DerivedInteraction inherits Interaction {
+    in property <int> extra;
+}
+
+component DerivedHost {
+    slot <DerivedInteraction> control;
+    control { }
+}
+
+export component ReverseForwarding {
+    slot <Interaction> input;
+    DerivedHost {
+        control << input;
+//                 >   <error{Declare slot 'input' with 'DerivedInteraction' or an interface that inherits it}
+    }
+}
+
+component ForwardingHost {
+    slot <DerivedInteraction> input;
+    Host { control << input; }
+}
+
+export component MissingDerivedMember {
+    ForwardingHost { input << LooksSimilar { } }
+//                            >              <error{Cannot implement 'DerivedInteraction'.↵- missing 'in property <int> extra;'}
+}
+
+interface Shadowable {
+    @shadowable in property <int> value;
+}
+
+interface IncompatibleShadow inherits Shadowable {
+    @shadowable in property <string> value;
+//                                   >   <warning{'value' shadows the inherited property of the same name}
+//                           >    <^note{'IncompatibleShadow' declares 'value' here, 'Shadowable' expects '@shadowable in property <int> value;'}
+}
+
+component ShadowableHost {
+    slot <Shadowable> control;
+    control { }
+}
+
+export component IncompatibleShadowForwarding {
+    slot <IncompatibleShadow> input;
+    ShadowableHost { control << input; }
+//                              >   <error{Cannot forward slot 'input' to interface 'Shadowable'.↵- 'value' must be a 'int' property (found a 'string' property)}
+}
+
+interface DeprecatedBase {
+    @deprecated("Use 'replacement' instead") @shadowable in property <int> value;
+}
+
+interface DeprecatedDerived inherits DeprecatedBase {
+    @shadowable in property <int> value;
+//                                >   <warning{The property 'value' has been deprecated in 'DeprecatedBase': Use 'replacement' instead. Deprecate it here to silence this warning}
+//                                >   <^warning{'value' shadows the inherited property of the same name}
+}
+
+component DeprecatedHost {
+    slot <DeprecatedBase> control;
+    control { }
+}
+
+export component DeprecatedForwarding {
+    slot <DeprecatedDerived> input;
+    DeprecatedHost { control << input; }
 }
 
 export component CannotReadExtraMembers {
@@ -58,6 +147,7 @@ export component CannotReadExtraMembers {
 
     out property <int> secret: control.secret;
 //                                     >    <error{Element 'Interaction' does not have a property 'secret'}
+
 }
 
 export component CannotWriteOutput {
@@ -65,5 +155,6 @@ export component CannotWriteOutput {
     control {
         pressed: true;
 //      >     <error{Cannot assign to 'out' property 'pressed'}
+
     }
 }

@@ -81,9 +81,12 @@ pub fn ensure_window(
         inline_depth: 0,
         is_legacy_syntax: false,
         slot_target: None,
+        from_rejected_slot_assignment: false,
         slot_default: None,
         empty_slot_assignments: Vec::new(),
-        typed_slot_interface: None,
+        is_typed_slot: false,
+        slot_collection: false,
+        slot_expansion: None,
         forwarded_slots: Vec::new(),
     };
     let new_root = new_root.make_rc();
