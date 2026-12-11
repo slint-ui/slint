@@ -294,6 +294,13 @@ impl TextSource {
         Self { text, ranges, builder, link_color }
     }
 
+    pub(super) fn plain_text(&self) -> Option<&str> {
+        match &self.text {
+            PlainOrStyledText::Plain(text) => Some(text.as_str()),
+            PlainOrStyledText::Styled(_) => None,
+        }
+    }
+
     /// The number of paragraphs at the start and at the end of the text that `previous` shaped
     /// the same way.
     fn unchanged_paragraphs(&self, previous: &TextSource) -> (usize, usize) {

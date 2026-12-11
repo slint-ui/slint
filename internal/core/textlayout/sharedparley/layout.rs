@@ -263,7 +263,13 @@ impl ShapedParagraphs {
         let y_offset =
             vertical_offset(max_physical_height, options.vertical_align, breaking.height);
         (
-            Layout { paragraphs: &self.paragraphs, breaking, y_offset, max_physical_height },
+            Layout {
+                paragraphs: &self.paragraphs,
+                plain_text: self.source.plain_text(),
+                breaking,
+                y_offset,
+                max_physical_height,
+            },
             broke_lines,
         )
     }
@@ -367,12 +373,17 @@ pub(super) struct ElisionCut {
 
 pub(super) struct Layout<'a> {
     pub(super) paragraphs: &'a [TextParagraph],
+    plain_text: Option<&'a str>,
     breaking: &'a RetainedLineBreaking,
     pub(super) y_offset: PhysicalLength,
     max_physical_height: Option<PhysicalLength>,
 }
 
-impl Layout<'_> {
+impl<'a> Layout<'a> {
+    pub(super) fn plain_text(&self) -> Option<&'a str> {
+        self.plain_text
+    }
+
     pub(super) fn max_width(&self) -> PhysicalLength {
         self.breaking.max_width
     }

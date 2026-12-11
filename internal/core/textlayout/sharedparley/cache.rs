@@ -5,8 +5,8 @@
 //!
 //! An entry holds the output of [`shaping`](super::shaping) for one item, and is invalidated by
 //! the property dependencies the shaping registered.
-//! [`with_cached_paragraphs`] is only meant to be called through `with_text_layout`, which pairs
-//! it with the one shaping function every path must share.
+//! [`TextLayoutCache::with_shaped`] is only meant to be called through `with_cached_text`, which
+//! pairs it with the one shaping function every path must share.
 
 use super::shaping::{ShapedParagraphs, TextSource};
 use super::*;
@@ -182,63 +182,65 @@ impl TextLayoutCache {
     }
 }
 
-/// Shapes the text of `item_rc` for `wrap` and `line_height_factor` and runs `f` with mutable
-/// access to the cached [`ShapedParagraphs`], reusing the entry when it holds paragraphs shaped
-/// for the same wrap mode and none of the properties `shape` read have changed since. With
-/// `width_only`, an entry shaped with any line-height factor serves, since the line height can't
-/// change the width. Without a cache or item it shapes into a temporary and passes that to `f`.
-///
-/// `shape` runs inside the entry's dependency tracker, so everything it reads (the text and the
-/// font request, at least) invalidates the entry when it changes.
-pub(super) fn with_cached_paragraphs<R>(
-    cache: Option<&TextLayoutCache>,
-    item_rc: Option<&crate::item_tree::ItemRc>,
-    wrap: TextWrap,
-    line_height_factor: Option<f32>,
-    width_only: bool,
-    window: &crate::api::Window,
-    font_context: &std::cell::RefCell<FontContext>,
-    shape: &dyn Fn(Option<ShapedParagraphs>) -> ShapedParagraphs,
-    f: impl FnOnce(&mut ShapedParagraphs) -> R,
-) -> R {
-    let Some((cache, item_rc)) = cache.zip(item_rc) else {
-        let mut shaped = shape(None);
-        return f(&mut shaped);
-    };
+/// The shaping parameters checked when deciding whether a cached entry can be reused.
+pub(super) struct CacheKey {
+    pub(super) wrap: TextWrap,
+    pub(super) line_height_factor: Option<f32>,
+    /// When true, an entry shaped with any line-height factor serves, since the line height can't
+    /// change the width.
+    pub(super) width_only: bool,
+}
 
-    cache.clear_if_scale_factor_changed(window);
-    let font_generation = font_context.borrow().font_generation;
+impl TextLayoutCache {
+    /// Shapes the text of `item_rc` for `key` and runs `f` with mutable access to the cached
+    /// [`ShapedParagraphs`], reusing the entry when it matches `key` and none of the properties
+    /// `shape` read have changed since.
+    ///
+    /// `shape` runs inside the entry's dependency tracker, so everything it reads (the text and
+    /// the font request, at least) invalidates the entry when it changes.
+    pub(super) fn with_shaped<R>(
+        &self,
+        item_rc: &crate::item_tree::ItemRc,
+        key: CacheKey,
+        window: &crate::api::Window,
+        font_context: &std::cell::RefCell<FontContext>,
+        shape: &dyn Fn(Option<ShapedParagraphs>) -> ShapedParagraphs,
+        f: impl FnOnce(&mut ShapedParagraphs) -> R,
+    ) -> R {
+        self.clear_if_scale_factor_changed(window);
+        let font_generation = font_context.borrow().font_generation;
 
-    // Sweep before this item's entry is borrowed and blocks `for_each_mut`'s access.
-    if cache.entry_count_estimate.get() > cache.sweep_threshold.get() {
-        cache.sweep();
+        // Sweep before this item's entry is borrowed and blocks `for_each_mut`'s access.
+        if self.entry_count_estimate.get() > self.sweep_threshold.get() {
+            self.sweep();
+        }
+
+        // Shaped geometry must never be mixed across wrap modes or line-height factors, and the
+        // entry only holds one of each at a time, so a mismatching one is reshaped.
+        let mut entry = self.inner.get_or_update_cache_entry_ref_unless(
+            item_rc,
+            |previous| {
+                #[cfg(feature = "testing")]
+                self.cache_miss_count.set(self.cache_miss_count.get() + 1);
+                self.entry_count_estimate.set(self.entry_count_estimate.get() + 1);
+                let previous = previous
+                    .and_then(|entry| entry.shaped)
+                    .filter(|shaped| shaped.font_generation == font_generation);
+                CachedParagraphs {
+                    shaped: Some(shape(previous)),
+                    last_used: 0, // stamped right below, for both a hit and this miss
+                }
+            },
+            |entry| {
+                entry.shaped.as_ref().is_none_or(|shaped| {
+                    shaped.source.builder.text_wrap != key.wrap
+                        || (!key.width_only
+                            && shaped.source.builder.line_height_factor != key.line_height_factor)
+                        || shaped.font_generation != font_generation
+                })
+            },
+        );
+        entry.last_used = self.generation.get();
+        f(entry.shaped.as_mut().expect("freshly populated if absent"))
     }
-
-    // Shaped geometry must never be mixed across wrap modes or line-height factors, and the
-    // entry only holds one of each at a time, so a mismatching one is reshaped.
-    let mut entry = cache.inner.get_or_update_cache_entry_ref_unless(
-        item_rc,
-        |previous| {
-            #[cfg(feature = "testing")]
-            cache.cache_miss_count.set(cache.cache_miss_count.get() + 1);
-            cache.entry_count_estimate.set(cache.entry_count_estimate.get() + 1);
-            let previous = previous
-                .and_then(|entry| entry.shaped)
-                .filter(|shaped| shaped.font_generation == font_generation);
-            CachedParagraphs {
-                shaped: Some(shape(previous)),
-                last_used: 0, // stamped right below, for both a hit and this miss
-            }
-        },
-        |entry| {
-            entry.shaped.as_ref().is_none_or(|shaped| {
-                shaped.source.builder.text_wrap != wrap
-                    || (!width_only
-                        && shaped.source.builder.line_height_factor != line_height_factor)
-                    || shaped.font_generation != font_generation
-            })
-        },
-    );
-    entry.last_used = cache.generation.get();
-    f(entry.shaped.as_mut().expect("freshly populated if absent"))
 }

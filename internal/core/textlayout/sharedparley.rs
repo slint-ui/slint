@@ -170,7 +170,7 @@ mod tests;
 pub use cache::TextLayoutCache;
 pub use draw::{GlyphRenderer, RectangleBorder};
 
-use cache::with_cached_paragraphs;
+use cache::CacheKey;
 use layout::{Layout, LayoutOptions};
 use selection::{SelectionRendering, SelectionSpans};
 use shaping::{
@@ -189,22 +189,26 @@ fn with_cached_text<R>(
     let ctx = crate::window::WindowInner::from_pub(window).try_context()?;
     let width_only = text.measures_width_only();
     let line_height_factor = (!width_only).then(|| text.line_height_factor()).flatten();
+    // Get the font context inside the closure, so that the cache entry depends on the
+    // registered fonts (see `SlintContext::font_context`).
+    let shape = |previous| {
+        shape_paragraphs(text, item_rc, text_wrap, scale_factor, ctx.font_context(), previous)
+    };
 
-    Some(with_cached_paragraphs(
-        cache,
-        item_rc,
-        text_wrap,
-        line_height_factor,
-        width_only,
-        window,
-        ctx.font_context(),
-        // Get the font context inside the closure, so that the cache entry depends on the
-        // registered fonts (see `SlintContext::font_context`).
-        &|previous| {
-            shape_paragraphs(text, item_rc, text_wrap, scale_factor, ctx.font_context(), previous)
-        },
-        |shaped| f(shaped, ctx),
-    ))
+    Some(match cache.zip(item_rc) {
+        Some((cache, item_rc)) => cache.with_shaped(
+            item_rc,
+            CacheKey { wrap: text_wrap, line_height_factor, width_only },
+            window,
+            ctx.font_context(),
+            &shape,
+            |shaped| f(shaped, ctx),
+        ),
+        None => {
+            let mut shaped = shape(None);
+            f(&mut shaped, ctx)
+        }
+    })
 }
 
 /// Lays out the shaped text of an item and runs `f` over the result.
@@ -368,7 +372,7 @@ fn with_render_text_layout<R>(
 }
 
 /// Lays a `TextInput` item out as it is drawn, `size` being the item's.
-fn with_text_input_layout_ref<R>(
+fn layout_text_input<R>(
     scale_factor: ScaleFactor,
     text_input: Pin<&crate::items::TextInput>,
     item_rc: &crate::item_tree::ItemRc,
@@ -543,7 +547,7 @@ pub fn draw_text_input(
     // which is what keeps dragging a selection, or composing with an IME, from re-shaping the
     // document on every event. A password field shapes a substituted text, but the substitution
     // is the same everywhere, so it is cacheable too.
-    let _ = with_text_input_layout_ref(
+    let _ = layout_text_input(
         scale_factor,
         text_input,
         item_rc,
@@ -843,7 +847,7 @@ fn text_input_byte_offset_for_position_impl(
         return no_hit;
     };
 
-    let (byte_offset, affinity) = with_text_input_layout_ref(
+    let (byte_offset, affinity) = layout_text_input(
         scale_factor,
         text_input,
         item_rc,
@@ -908,7 +912,7 @@ fn text_input_cursor_rect_for_byte_offset_impl(
 
     let byte_offset = visual_representation.map_byte_offset_from_actual_to_visual_text(byte_offset);
 
-    with_text_input_layout_ref(
+    layout_text_input(
         scale_factor,
         text_input,
         item_rc,
@@ -960,7 +964,7 @@ pub(crate) struct TextInputParagraph<'a> {
 
 /// Lays `text_input` out the way `renderer` draws it and lends the result to `f`.
 ///
-/// `f` must not lay text out itself: the cache entry stays checked out for the call, and
+/// `f` must not lay text out itself: the cache entry stays borrowed for the call, and
 /// re-entering it panics.
 ///
 /// Returns `None` if the renderer lays no text out through parley, so the caller can tell that
@@ -1002,21 +1006,16 @@ fn with_text_input_layout_impl<R>(
         return None;
     }
 
-    // `RenderString for TextInput` yields plain text; a styled input doesn't exist.
-    let PlainOrStyledText::Plain(text) = crate::item_rendering::RenderString::text(text_input)
-    else {
-        return None;
-    };
-
-    with_text_input_layout_ref(
+    layout_text_input(
         scale_factor,
         text_input,
         item_rc,
         size,
         window_adapter.window(),
         cache,
-        |layout| f(TextInputLayout { layout, text: &text }),
+        |layout| layout.plain_text().map(|text| f(TextInputLayout { layout, text })),
     )
+    .flatten()
 }
 
 #[cfg(feature = "accessibility-text")]
