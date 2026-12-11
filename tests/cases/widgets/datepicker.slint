@@ -1,6 +1,9 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+// C++ live preview: no element search (wrapper has no item tree)
+//ignore: cpp-live-preview
+
 import { DatePickerPopup, Date, Button } from "std-widgets.slint";
 export { Date }
 
@@ -44,5 +47,72 @@ let button = result.pop().unwrap();
 
 button.invoke_accessible_default_action();
 assert_eq!(instance.get_datepicker_created(), true);
+```
+
+```rust
+let instance = TestCase::new().unwrap();
+instance.set_date(Date { day: 15, month: 6, year: 1980 });
+instance.show().unwrap();
+slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::b").next().unwrap().invoke_accessible_default_action();
+
+let year_button: Vec<_> = slint_testing::ElementHandle::find_by_accessible_label(&instance, "June 1980").collect();
+assert_eq!(year_button.len(), 1);
+year_button[0].invoke_accessible_default_action();
+
+let year = |label: &str| {
+    slint_testing::ElementHandle::find_by_accessible_label(&instance, label)
+        .filter(|e| e.accessible_role() == Some(slint_testing::AccessibleRole::Button))
+        .collect::<Vec<_>>()
+};
+
+// Only the years scrolled into view are found; the selected year is among them.
+let selected = year("1980");
+assert_eq!(selected.len(), 1);
+assert_eq!(selected[0].accessible_checked(), Some(true));
+assert_eq!(year("1960").len(), 0);
+
+selected[0].scroll(0., 100000.);
+assert_eq!(year("1880").len(), 1);
+assert_eq!(year("1879").len(), 0);
+year("1880")[0].scroll(0., -100000.);
+assert_eq!(year("2080").len(), 1);
+assert_eq!(year("2081").len(), 0);
+
+year("2075")[0].invoke_accessible_default_action();
+assert_eq!(slint_testing::ElementHandle::find_by_accessible_label(&instance, "January 2075").count(), 1);
+```
+
+```cpp
+auto handle = TestCase::create();
+TestCase &instance = *handle;
+Date date;
+date.day = 15;
+date.month = 6;
+date.year = 1980;
+instance.set_date(date);
+instance.show();
+slint::testing::ElementHandle::find_by_element_id(handle, "TestCase::b")[0].invoke_accessible_default_action();
+
+auto year_button = slint::testing::ElementHandle::find_by_accessible_label(handle, "June 1980");
+assert_eq(year_button.size(), 1);
+year_button[0].invoke_accessible_default_action();
+
+auto year = [&](std::string_view label) {
+    std::vector<slint::testing::ElementHandle> buttons;
+    for (auto &e : slint::testing::ElementHandle::find_by_accessible_label(handle, label)) {
+        if (e.accessible_role() == slint::language::AccessibleRole::Button) {
+            buttons.push_back(e);
+        }
+    }
+    return buttons;
+};
+
+auto selected = year("1980");
+assert_eq(selected.size(), 1);
+assert(selected[0].accessible_checked() == true);
+assert_eq(year("1960").size(), 0);
+
+year("1975")[0].invoke_accessible_default_action();
+assert_eq(slint::testing::ElementHandle::find_by_accessible_label(handle, "January 1975").size(), 1);
 ```
 */
