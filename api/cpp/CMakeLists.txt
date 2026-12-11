@@ -84,7 +84,7 @@ if (NOT Corrosion_FOUND)
 endif ()
 
 list(PREPEND CMAKE_MODULE_PATH ${Corrosion_SOURCE_DIR}/cmake)
-find_package(Rust 1.95 REQUIRED MODULE)
+find_package(Rust 1.96 REQUIRED MODULE)
 
 option(BUILD_SHARED_LIBS "Build Slint as shared library" ON)
 option(SLINT_FEATURE_COMPILER "Enable support for compiling .slint files to C++ ahead of time" ON)
@@ -224,11 +224,6 @@ if (SLINT_BUILD_RUNTIME)
         endif()
     else (SLINT_FEATURE_FREESTANDING)
         list(APPEND features std)
-    endif()
-
-    # Set by the ESP-IDF component, which records the spans of the runtime.
-    if (SLINT_INTERNAL_TRACING)
-        list(APPEND features tracing)
     endif()
 
 

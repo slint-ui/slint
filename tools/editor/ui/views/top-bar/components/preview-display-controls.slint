@@ -1,0 +1,112 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Palette } from "std-widgets.slint";
+import { ButtonBase } from "../../../../../headless/headless.slint";
+import { PreviewMetrics } from "../../../canvas-view.slint";
+import { Icons } from "../../../icons/index.slint";
+import { Displays } from "../../../display.slint";
+import { Metrics } from "../../../style.slint";
+import { Api } from "../../../api.slint";
+import { InputSurface, SegmentedControl, TooltipOverlay } from "../../../components/index.slint";
+import { DisplayManager } from "display-manager.slint";
+
+export component PreviewDisplayControls inherits HorizontalLayout {
+    in property <bool> enabled: true;
+    private property <bool> popup-open: popup.is-open;
+    changed popup-open => {
+        Displays.picker-open = root.popup-open;
+        if !root.popup-open { PreviewMetrics.display-form-size = {}; }
+    }
+    spacing: Metrics.space-medium;
+
+    selector := InputSurface {
+        width: 208px;
+        enabled: root.enabled;
+        focused: selector-button.focus-visible;
+        forward-focus: selector-button;
+        hovered: selector-button.hovered;
+        accessible-role: combobox;
+        accessible-label: @tr("Preview display");
+        accessible-value: Displays.selected-display.name;
+        accessible-expanded: root.popup-open;
+        accessible-action-expand => { if root.enabled { popup.show(); } }
+        accessible-action-default => { if root.enabled { popup.show(); } }
+
+        HorizontalLayout {
+            padding-left: selector.style.padding-inline;
+            padding-right: selector.style.padding-end;
+            spacing: Metrics.space-small;
+            cross-axis-alignment: center;
+            Text {
+                horizontal-stretch: 1;
+                text: Displays.selected-display-id.index < 0 ? @tr("Select display") : Displays.selected-display.name;
+                color: selector.paint.foreground;
+                font-size: selector.style.text.size;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Image {
+                width: Metrics.icon-medium; height: Metrics.icon-medium;
+                source: Icons.chevron-down;
+                transform-rotation: root.popup-open ? 180deg : 0deg;
+                colorize: selector.style.appearance.muted;
+            }
+        }
+        FocusScope {
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            key-pressed(event) => {
+                if root.enabled && event.text == Key.DownArrow {
+                    popup.show();
+                    return accept;
+                }
+                return reject;
+            }
+            selector-button := ButtonBase {
+                width: parent.width;
+                height: parent.height;
+                enabled: root.enabled;
+                focus-on-click: true;
+                accessible-role: none;
+                clicked => {
+                    if root.popup-open { popup.close(); } else { popup.show(); }
+                }
+            }
+        }
+        popup := PopupWindow {
+            x: -Metrics.space-medium; y: selector.height - Metrics.space-small;
+            width: manager.width + 2 * Metrics.space-medium; height: manager.height + Metrics.space-section;
+            close-policy: close-on-click-outside;
+            manager := DisplayManager {
+                x: Metrics.space-medium; y: Metrics.space-regular;
+                closed => { popup.close(); }
+            }
+            TooltipOverlay { in-popup: true; }
+        }
+    }
+
+    SegmentedControl {
+        enabled: root.enabled && Displays.selected-display.rotatable;
+        accessible-label: @tr("Preview orientation");
+        first-icon: Icons.smartphone;
+        first-label: @tr("Portrait");
+        second-icon: Icons.smartphone-landscape;
+        second-label: @tr("Landscape");
+        tooltip: Displays.selected-display.rotatable ? "" : @tr("Not supported for {}", Displays.selected-display.name);
+        selected-index: !Displays.selected-display.rotatable ? -1 : Displays.landscape ? 1 : 0;
+        chosen(index) => { Displays.set-landscape(index == 1); }
+    }
+
+    SegmentedControl {
+        enabled: root.enabled;
+        accessible-label: @tr("Preview color scheme");
+        first-icon: Icons.sun;
+        first-label: @tr("Light");
+        second-icon: Icons.moon;
+        second-label: @tr("Dark");
+        private property <ColorScheme> scheme: Api.preview-color-scheme == ColorScheme.unknown ? Palette.color-scheme : Api.preview-color-scheme;
+        selected-index: self.scheme == ColorScheme.dark ? 1 : 0;
+        chosen(index) => { Api.preview-color-scheme = index == 0 ? ColorScheme.light : ColorScheme.dark; }
+    }
+}

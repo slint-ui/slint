@@ -12,9 +12,9 @@ use slint::{
 
 slint::slint! {
     #[edition = "1.20"]
-    import { InspectorTextFieldBase } from "../ui/components/inspector/text-field-base.slint";
-    import { InspectorComboBox } from "../ui/components/inspector/combo-box.slint";
-    import { EditorWindow } from "../ui/components/index.slint";
+    import { EditorInput } from "../ui/components/index.slint";
+    import { InspectorComboBox, InspectorIconButton } from "../ui/components/inspector/index.slint";
+    import { EditorWindow } from "../ui/app-state.slint";
     import { Style, FieldStyle } from "../ui/style.slint";
 
     export component InspectorInputTest inherits Window {
@@ -23,9 +23,28 @@ slint::slint! {
         out property <bool> input-focused: field.input-focused;
         out property <string> text: field.accessible-value;
 
-        field := InspectorTextFieldBase {
+        field := EditorInput {
             value: "Inter";
             accepted(text) => { return true; }
+        }
+    }
+    export component InspectorIconButtonTest inherits Window {
+        width: 240px;
+        height: 40px;
+        out property <bool> input-focused: field.input-focused;
+        out property <bool> action-focused: action.has-focus;
+        out property <int> activations;
+
+        HorizontalLayout {
+            cross-axis-alignment: center;
+            field := EditorInput {
+                accessible-name: "Text field";
+            }
+            action := InspectorIconButton {
+                label: "Edit text";
+                focus-on-click: false;
+                clicked => { root.activations += 1; }
+            }
         }
     }
     export component MultilineInputTest inherits Window {
@@ -42,7 +61,7 @@ slint::slint! {
         changed test-font-size => { root.input-style.text.size = root.test-font-size; }
         public function blur() { focus-target.focus(); }
         focus-target := FocusScope { x: 230px; width: 1px; height: 1px; }
-        field := InspectorTextFieldBase {
+        field := EditorInput {
             width: 220px;
             height: 100px;
             style: root.input-style;
@@ -79,6 +98,38 @@ slint::slint! {
             accessible-label: "Placement preview";
         }
     }
+}
+
+#[test]
+fn inspector_icon_action_preserves_input_focus_on_click_and_accepts_keyboard_activation() {
+    use i_slint_backend_testing::ElementHandle;
+    use slint::platform::Key;
+
+    i_slint_backend_testing::init_no_event_loop();
+    let editor = InspectorIconButtonTest::new().unwrap();
+    editor.show().unwrap();
+    let field = ElementHandle::find_by_accessible_label(&editor, "Text field").next().unwrap();
+    let action = ElementHandle::find_by_accessible_label(&editor, "Edit text").next().unwrap();
+
+    field.invoke_accessible_default_action();
+    assert!(editor.get_input_focused());
+    action.mock_single_click(PointerEventButton::Left);
+    assert_eq!(editor.get_activations(), 1);
+    assert!(editor.get_input_focused());
+
+    for key in [Key::Tab, Key::Space] {
+        editor.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        editor.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    }
+    assert!(editor.get_action_focused());
+    assert_eq!(editor.get_activations(), 2);
+
+    action.mock_single_click(PointerEventButton::Left);
+    assert!(editor.get_action_focused());
+    assert_eq!(editor.get_activations(), 3);
+
+    action.invoke_accessible_default_action();
+    assert_eq!(editor.get_activations(), 4);
 }
 
 #[test]

@@ -72,14 +72,8 @@ pub fn setup(editor: &ui::EditorUi, api: &ui::Api<'_>) {
                 },
                 property: property_name.as_str().into(),
             };
-            let overrides = crate::preview::PREVIEW_STATE
-                .with_borrow(|state| state.debug_hook_overrides.clone());
-            let mut overrides = (*overrides).borrow_mut();
-            let runtime = overrides
-                .entry(id)
-                .or_insert_with(|| Box::pin(i_slint_core::Property::new(None)))
-                .as_ref()
-                .get()?;
+            let runtime = crate::preview::PREVIEW_STATE
+                .with_borrow(|state| state.debug_hook_overrides.observe(&id))?;
             let mut result = runtime_property_value(Some(runtime.value), fallback.clone());
             if let Some(expression) = runtime.expression {
                 result.code = expression.into();
@@ -577,6 +571,7 @@ fn convert_number_literal(
 #[cfg(test)]
 mod tests {
     use slint::{Model, SharedString};
+    use std::assert_matches;
     use std::rc::Rc;
 
     use crate::preview::{properties, ui};
@@ -692,10 +687,10 @@ mod tests {
             properties_api.invoke_source_property_value_data("width".into(), Default::default());
         assert_eq!(source_width.value_float, 40.0);
         let width = hook_id("width");
+        let overrides =
+            preview::PREVIEW_STATE.with_borrow(|state| state.debug_hook_overrides.clone());
         let absent = hook_id("test-absent-property");
-        preview::PREVIEW_STATE.with_borrow(|state| {
-            (*state.debug_hook_overrides).borrow_mut().remove(&absent);
-        });
+        assert!(overrides.lookup(&absent).is_none());
         let editor_weak = editor.as_weak();
         let displayed = Box::pin(i_slint_core::Property::default());
         displayed.as_ref().set_binding(move || {
@@ -714,17 +709,18 @@ mod tests {
         });
         assert_eq!(displayed.as_ref().get(), source_width);
         assert!(!missing.as_ref().get().value_resolved);
+        assert!(overrides.lookup(&absent).is_some());
         assert!(missing.as_ref().get().code.is_empty());
         for (value, expected) in
             [(Some(Value::Number(87.0)), 87.0), (Some(Value::Number(92.0)), 92.0), (None, 0.0)]
         {
-            preview::set_override(&absent, value.clone());
+            overrides.set_override(&absent, value.clone());
             let actual = missing.as_ref().get();
             assert_eq!(actual.value_resolved, value.is_some());
             assert_eq!(actual.value_float, expected);
             assert_eq!(displayed.as_ref().get(), source_width);
         }
-        preview::set_override(&width, Some(Value::Number(75.0)));
+        overrides.set_override(&width, Some(Value::Number(75.0)));
         assert_eq!(displayed.as_ref().get().value_float, 75.0);
         assert_eq!(
             properties_api.invoke_source_property_value_data("width".into(), Default::default()),
@@ -739,16 +735,16 @@ mod tests {
             displayed.as_ref().get(),
             properties_api.invoke_source_property_value_data("width".into(), Default::default())
         );
-        preview::set_override(&width, Some(Value::Number(81.0)));
+        overrides.set_override(&width, Some(Value::Number(81.0)));
         assert_eq!(displayed.as_ref().get().value_float, 81.0);
         preview::tests::apply_availability_test_source(&editor, source, true);
         select(offsets[0]);
         assert_eq!(displayed.as_ref().get().value_float, 40.0);
-        preview::set_override(&hook_id("width"), Some(Value::Number(95.0)));
+        overrides.set_override(&hook_id("width"), Some(Value::Number(95.0)));
         assert_eq!(displayed.as_ref().get().value_float, 95.0);
         select(source.find("Window {").unwrap());
         api.set_selection(ui::Selection { highlight_index: -1, ..api.get_selection() });
-        preview::set_override(&hook_id("width"), Some(Value::Number(350.0)));
+        overrides.set_override(&hook_id("width"), Some(Value::Number(350.0)));
         assert_eq!(displayed.as_ref().get().value_float, 350.0);
         preview::PREVIEW_STATE.with_borrow_mut(|state| state.clear_preview());
         assert!(!displayed.as_ref().get().value_resolved);
@@ -1229,7 +1225,7 @@ export component Test { in property <Foobar> test1; }"#,
             property_conversion_test(r#"export component Test { in property <color> test1; }"#, 0);
         assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
         assert_eq!(result.kind, ui::PropertyValueKind::Color);
-        assert!(matches!(result.value_brush, slint::Brush::SolidColor(_)));
+        assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.display_string, "#00000000");
         assert!(result.value_string.is_empty());
         assert_eq!(result.value_brush.color().red(), 0);
@@ -1243,7 +1239,7 @@ export component Test { in property <Foobar> test1; }"#,
         );
         assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
         assert_eq!(result.kind, ui::PropertyValueKind::Color);
-        assert!(matches!(result.value_brush, slint::Brush::SolidColor(_)));
+        assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.display_string, "#10203040");
         assert!(result.value_string.is_empty());
         assert_eq!(result.value_brush.color().red(), 0x10);
@@ -1264,7 +1260,7 @@ export component Test { in property <Foobar> test1; }"#,
         );
         assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
         assert_eq!(result.kind, ui::PropertyValueKind::Color);
-        assert!(matches!(result.value_brush, slint::Brush::SolidColor(_)));
+        assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.display_string, "Colors.red");
         assert_eq!(result.value_string, "Colors.red");
         assert_eq!(result.accessor_path, "Colors.red");
@@ -1279,7 +1275,7 @@ export component Test { in property <Foobar> test1; }"#,
         );
         assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
         assert_eq!(result.kind, ui::PropertyValueKind::Color);
-        assert!(matches!(result.value_brush, slint::Brush::SolidColor(_)));
+        assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "red");
         assert_eq!(result.accessor_path, "red");
         assert_eq!(result.value_brush.color().red(), 0xff);
@@ -1296,7 +1292,7 @@ export component Test { in property <Foobar> test1; }"#,
         );
         assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
         assert_eq!(result.kind, ui::PropertyValueKind::Color);
-        assert!(matches!(result.value_brush, slint::Brush::SolidColor(_)));
+        assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.red");
         assert_eq!(result.accessor_path, "Foo.red");
         assert_eq!(result.value_brush.color().red(), 0x00);
@@ -1316,7 +1312,7 @@ export component Test { in property <Foobar> test1; }"#,
         );
         assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
         assert_eq!(result.kind, ui::PropertyValueKind::Color);
-        assert!(matches!(result.value_brush, slint::Brush::SolidColor(_)));
+        assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.s.foo");
         assert_eq!(result.value_brush.color().red(), 0x00);
         assert_eq!(result.value_brush.color().green(), 0x00);
@@ -1338,7 +1334,7 @@ export component Test { in property <Foobar> test1; }"#,
         );
         assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
         assert_eq!(result.kind, ui::PropertyValueKind::Color);
-        assert!(matches!(result.value_brush, slint::Brush::SolidColor(_)));
+        assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.s.baz.bar");
         assert_eq!(result.value_brush.color().red(), 0x00);
         assert_eq!(result.value_brush.color().green(), 0x00);
@@ -1363,7 +1359,7 @@ export component Test { in property <Foobar> test1; }"#,
         );
         assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
         assert_eq!(result.kind, ui::PropertyValueKind::Color);
-        assert!(matches!(result.value_brush, slint::Brush::SolidColor(_)));
+        assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.s.baz.bar");
         assert_eq!(result.value_brush.color().red(), 0x00);
         assert_eq!(result.value_brush.color().green(), 0x00);
@@ -1392,7 +1388,7 @@ export component Test { in property <Foobar> test1; }"#,
         );
         assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
         assert_eq!(result.kind, ui::PropertyValueKind::Color);
-        assert!(matches!(result.value_brush, slint::Brush::SolidColor(_)));
+        assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.s.baz.bar");
         assert_eq!(result.value_brush.color().red(), 0x00);
         assert_eq!(result.value_brush.color().green(), 0x00);
@@ -1418,7 +1414,7 @@ export component Test { in property <Foobar> test1; }"#,
         );
         assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
         assert_eq!(result.kind, ui::PropertyValueKind::Color);
-        assert!(matches!(result.value_brush, slint::Brush::SolidColor(_)));
+        assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.red");
         assert!(!result.value_resolved);
         assert_eq!(result.value_brush.color(), slint::Color::default());
@@ -1436,7 +1432,7 @@ export component Test { in property <Foobar> test1; }"#,
         );
         assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
         assert_eq!(result.kind, ui::PropertyValueKind::Color);
-        assert!(matches!(result.value_brush, slint::Brush::SolidColor(_)));
+        assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.s.foo");
         assert!(!result.value_resolved);
         assert_eq!(result.value_brush.color(), slint::Color::default());
@@ -1457,7 +1453,7 @@ export component Test { in property <Foobar> test1; }"#,
         );
         assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
         assert_eq!(result.kind, ui::PropertyValueKind::Color);
-        assert!(matches!(result.value_brush, slint::Brush::SolidColor(_)));
+        assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.s.baz.bar");
         assert!(!result.value_resolved);
         assert_eq!(result.value_brush.color(), slint::Color::default());
@@ -1470,8 +1466,8 @@ export component Test { in property <Foobar> test1; }"#,
             property_conversion_test(r#"export component Test { in property <brush> test1; }"#, 0);
         assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
         assert_eq!(result.kind, ui::PropertyValueKind::Brush);
-        assert!(matches!(result.value_brush, slint::Brush::SolidColor(_)));
-        assert!(matches!(result.brush_kind, ui::BrushKind::Solid));
+        assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
+        assert_eq!(result.brush_kind, ui::BrushKind::Solid);
         assert_eq!(result.display_string, "#00000000");
         assert!(result.value_string.is_empty());
         assert_eq!(result.value_brush.color().red(), 0);
@@ -1485,8 +1481,8 @@ export component Test { in property <Foobar> test1; }"#,
         );
         assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
         assert_eq!(result.kind, ui::PropertyValueKind::Brush);
-        assert!(matches!(result.brush_kind, ui::BrushKind::Solid));
-        assert!(matches!(result.value_brush, slint::Brush::SolidColor(_)));
+        assert_eq!(result.brush_kind, ui::BrushKind::Solid);
+        assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.display_string, "#10203040");
         assert!(result.value_string.is_empty());
         assert_eq!(result.value_brush.color().red(), 0x10);
@@ -1500,8 +1496,8 @@ export component Test { in property <Foobar> test1; }"#,
         );
         assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
         assert_eq!(result.kind, ui::PropertyValueKind::Code);
-        assert!(matches!(result.brush_kind, ui::BrushKind::Solid));
-        assert!(matches!(result.value_brush, slint::Brush::SolidColor(_)));
+        assert_eq!(result.brush_kind, ui::BrushKind::Solid);
+        assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.display_string, "#0b152040");
         assert!(result.value_string.is_empty());
         assert_eq!(result.value_brush.color().red(), 0x0b);
@@ -1515,8 +1511,8 @@ export component Test { in property <Foobar> test1; }"#,
         );
         assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
         assert_eq!(result.kind, ui::PropertyValueKind::Brush);
-        assert!(matches!(result.brush_kind, ui::BrushKind::Solid));
-        assert!(matches!(result.value_brush, slint::Brush::SolidColor(_)));
+        assert_eq!(result.brush_kind, ui::BrushKind::Solid);
+        assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.display_string, "Colors.red");
         assert_eq!(result.value_string, "Colors.red");
         assert_eq!(result.accessor_path, "Colors.red");
@@ -1531,7 +1527,7 @@ export component Test { in property <Foobar> test1; }"#,
         );
         assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
         assert_eq!(result.kind, ui::PropertyValueKind::Brush);
-        assert!(matches!(result.brush_kind, ui::BrushKind::Linear));
+        assert_eq!(result.brush_kind, ui::BrushKind::Linear);
 
         for header in ["90deg in oklch", "in oklch 90deg", "in oklch"] {
             let result = property_conversion_test(
@@ -1541,7 +1537,7 @@ export component Test { in property <Foobar> test1; }"#,
                 1,
             );
             assert_eq!(result.kind, ui::PropertyValueKind::Brush, "{header}");
-            assert!(matches!(result.brush_kind, ui::BrushKind::Linear), "{header}");
+            assert_eq!(result.brush_kind, ui::BrushKind::Linear, "{header}");
         }
 
         let result = property_conversion_test(
@@ -1550,13 +1546,13 @@ export component Test { in property <Foobar> test1; }"#,
         );
         assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
         assert_eq!(result.kind, ui::PropertyValueKind::Brush);
-        assert!(matches!(result.brush_kind, ui::BrushKind::Radial));
+        assert_eq!(result.brush_kind, ui::BrushKind::Radial);
 
         let result = property_conversion_test(
             r#"export component Test { in property <brush> test1: @radial-gradient(ellipse 40px 20px, #f00 0%, #00f 100%); }"#,
             1,
         );
-        assert!(matches!(result.brush_kind, ui::BrushKind::Radial));
+        assert_eq!(result.brush_kind, ui::BrushKind::Radial);
         assert!(result.value_resolved);
         assert!(result.fill.radial_ellipse);
         assert_eq!((result.fill.radius, result.fill.radius_y), (40., 20.));
@@ -1565,7 +1561,7 @@ export component Test { in property <Foobar> test1; }"#,
             r#"export component Test { in property <brush> test1: @radial-gradient(ellipse 40px 40px, #f00 0%, #00f 100%); }"#,
             1,
         );
-        assert!(matches!(result.brush_kind, ui::BrushKind::Radial));
+        assert_eq!(result.brush_kind, ui::BrushKind::Radial);
         assert!(result.value_resolved);
         assert!(result.fill.radial_ellipse);
         assert_eq!((result.fill.radius, result.fill.radius_y), (40., 40.));
@@ -1585,7 +1581,7 @@ export component Test { in property <Foobar> test1; }"#,
             export component Test { in property <brush> test1: Foo.ellipse; }"#,
             3,
         );
-        assert!(matches!(result.brush_kind, ui::BrushKind::Radial));
+        assert_eq!(result.brush_kind, ui::BrushKind::Radial);
         assert!(result.value_resolved);
         assert!(result.fill.radial_ellipse);
         assert!(!result.fill.custom_radius);
@@ -1596,7 +1592,7 @@ export component Test { in property <Foobar> test1; }"#,
         );
         assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
         assert_eq!(result.kind, ui::PropertyValueKind::Code);
-        assert!(matches!(result.brush_kind, ui::BrushKind::Linear));
+        assert_eq!(result.brush_kind, ui::BrushKind::Linear);
 
         let result = property_conversion_test(
             r#"export component Test { in property <brush> test1: @radial-gradient(circle, #f00 0%, #0f0 50% - 10%, #00f 100%); }"#,
@@ -1604,7 +1600,7 @@ export component Test { in property <Foobar> test1; }"#,
         );
         assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
         assert_eq!(result.kind, ui::PropertyValueKind::Code);
-        assert!(matches!(result.brush_kind, ui::BrushKind::Radial));
+        assert_eq!(result.brush_kind, ui::BrushKind::Radial);
 
         let result = property_conversion_test(
             r#"export component Test { in property <brush> test1: @conic-gradient(white 36deg, #239 126deg, red 306deg); }"#,
@@ -1718,6 +1714,7 @@ export component Main inherits Window {
     Text { /*font-italic*/ }
     ScrollView { /*mouse-drag-pan*/ }
     Flickable { /*flickable-drag-pan*/ }
+    FocusScope { /*focus-scope*/ }
 }"#;
         let (document_cache, url, _) = loaded_document_cache(source.into());
         for (marker, property_name, expected) in [
@@ -1729,6 +1726,8 @@ export component Main inherits Window {
             ("font-italic", "font-italic", false),
             ("mouse-drag-pan", "mouse-drag-pan-enabled", false),
             ("flickable-drag-pan", "mouse-drag-pan-enabled", true),
+            ("focus-scope", "focus-on-click", true),
+            ("focus-scope", "focus-on-tab-navigation", true),
         ] {
             let element = document_cache
                 .element_at_offset(

@@ -10,6 +10,15 @@ Debugger { id: 7, message: SystemTestResponse(Err("disabled")) }
 Debugger { id: 7, message: SystemTestResponse(Ok(SystemTestMessage([1, 2, 3]))) }
 1a07000003010203
 
+DebuggerNotification(HighlightItem { handle: None })
+0e0100
+
+DebuggerNotification(HighlightItem { handle: Some(SystemTestHandle { index: 300, generation: 7 }) })
+0e0101ac0207
+
+DebuggerNotification(InspectModeLeft)
+1b03
+
 DebuggerNotification(InspectSelected { handle: SystemTestHandle { index: 300, generation: 7 }, source: None })
 1b02ac020700
 

@@ -1,0 +1,164 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Style, Motion, EditorTooltipStyle } from "../style.slint";
+import { FloatingSurface } from "floating-surface.slint";
+
+export global TooltipState {
+    out property <int> owner: -1;
+    out property <string> text;
+    out property <string> detail;
+    out property <bool> in-popup;
+    out property <Point> anchor-position;
+    out property <length> anchor-width;
+    out property <length> anchor-height;
+    out property <duration> ping-interval: 50ms;
+    private property <int> last-id: -1;
+    private property <int> pings;
+    private property <int> swept-pings;
+
+    public function register() -> int {
+        root.last-id += 1;
+        return root.last-id;
+    }
+
+    public function show(id: int, text: string, detail: string, in-popup: bool, position: Point, width: length, height: length) {
+        root.text = text;
+        root.detail = detail;
+        root.in-popup = in-popup;
+        root.anchor-position = position;
+        root.anchor-width = width;
+        root.anchor-height = height;
+        root.owner = id;
+    }
+
+    public function hide(id: int) {
+        if root.owner == id {
+            root.owner = -1;
+        }
+    }
+
+    public function ping(id: int) {
+        if root.owner == id {
+            root.pings += 1;
+        }
+    }
+
+    public function hide-if-stale() {
+        if root.pings == root.swept-pings {
+            root.owner = -1;
+        }
+        root.swept-pings = root.pings;
+    }
+}
+
+export component EditorTooltip inherits Rectangle {
+    in property <bool> hovered;
+    in property <string> text;
+    in property <string> detail;
+    in property <bool> in-popup;
+    private property <int> id: -1;
+
+    init => {
+        root.id = TooltipState.register();
+    }
+
+    function sync() {
+        if root.hovered && root.text != "" {
+            TooltipState.show(root.id, root.text, root.detail, root.in-popup, root.absolute-position, root.width, root.height);
+        } else {
+            TooltipState.hide(root.id);
+        }
+    }
+
+    changed hovered => {
+        root.sync();
+    }
+
+    changed text => {
+        if TooltipState.owner == root.id {
+            root.sync();
+        }
+    }
+
+    changed detail => {
+        if TooltipState.owner == root.id {
+            root.sync();
+        }
+    }
+
+    Timer {
+        interval: TooltipState.ping-interval;
+        running: TooltipState.owner == root.id;
+        triggered => {
+            TooltipState.ping(root.id);
+        }
+    }
+}
+
+export component TooltipOverlay inherits Rectangle {
+    in property <bool> in-popup;
+    in property <EditorTooltipStyle> style: Style.editor-tooltip;
+    private property <int> owner: TooltipState.owner;
+    private property <bool> delay-elapsed;
+    private property <bool> active: root.owner >= 0 && TooltipState.in-popup == root.in-popup;
+    private property <bool> shown: root.delay-elapsed && root.active;
+    private property <length> anchor-x: TooltipState.anchor-position.x - root.absolute-position.x;
+    private property <length> anchor-y: TooltipState.anchor-position.y - root.absolute-position.y;
+    private property <length> above-y: root.anchor-y - root.style.gap - tip.height;
+
+    changed owner => {
+        root.delay-elapsed = false;
+    }
+
+    Timer {
+        interval: root.style.delay;
+        running: root.owner >= 0 && !root.delay-elapsed;
+        triggered => {
+            root.delay-elapsed = true;
+        }
+    }
+
+    Timer {
+        interval: 3 * TooltipState.ping-interval;
+        running: root.active;
+        triggered => {
+            TooltipState.hide-if-stale();
+        }
+    }
+
+    tip := FloatingSurface {
+        x: clamp(root.anchor-x + (TooltipState.anchor-width - self.width) / 2, root.style.edge-margin, max(root.style.edge-margin, root.width - self.width - root.style.edge-margin));
+        y: root.above-y < root.style.edge-margin ? root.anchor-y + TooltipState.anchor-height + root.style.gap : root.above-y;
+        width: min(content.preferred-width, root.style.max-width + 2 * root.style.padding-inline);
+        height: content.preferred-height;
+        border-radius: root.style.radius;
+        opacity: root.shown ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: Motion.fast; easing: ease-out; }
+
+        content := VerticalLayout {
+            padding-left: root.style.padding-inline;
+            padding-right: root.style.padding-inline;
+            padding-top: root.style.padding-block;
+            padding-bottom: root.style.padding-block;
+            spacing: 2px;
+
+            Text {
+                text: TooltipState.text;
+                color: root.style.foreground;
+                font-size: root.style.text.size;
+                font-weight: root.style.text.weight;
+                wrap: word-wrap;
+            }
+
+            if TooltipState.detail != "": Text {
+                text: TooltipState.detail;
+                color: root.style.muted;
+                font-size: root.style.detail.size;
+                font-weight: root.style.detail.weight;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

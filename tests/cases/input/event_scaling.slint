@@ -4,6 +4,10 @@
 export component TestCase  {
     in-out property <int> touch1;
     in-out property <int> touch_double1;
+    out property <int> touch-collapsed;
+    out property <int> touch-under-collapsed;
+    in property <float> collapsing-scale: 1;
+    out property <bool> collapsing-has-hover <=> collapsing-area.has-hover;
 
     in-out property <string> pointer-event-test;
 
@@ -75,6 +79,38 @@ export component TestCase  {
             }
         }
     }
+
+    TouchArea {
+        x: 300px;
+        y: 0px;
+        width: 50px;
+        height: 50px;
+        clicked => {
+            touch-under-collapsed += 1;
+        }
+    }
+
+    Rectangle {
+        x: 300px;
+        y: 0px;
+        width: 50px;
+        height: 50px;
+        transform-scale: 0;
+        TouchArea {
+            clicked => {
+                touch-collapsed += 1;
+            }
+        }
+    }
+
+    Rectangle {
+        x: 400px;
+        y: 0px;
+        width: 50px;
+        height: 50px;
+        transform-scale: collapsing-scale;
+        collapsing-area := TouchArea { }
+    }
 }
 
 /*
@@ -101,5 +137,18 @@ slint_testing::send_mouse_click(&instance, 99.9,200.1);
 slint_testing::send_mouse_click(&instance, 100.1,200.1);
 slint_testing::send_mouse_click(&instance, 100.1,199.9);
 assert_eq!(instance.get_touch1(), 3);
+
+// A scale of 0 collapses the TouchArea, so a click inside its unscaled rectangle reaches the one below.
+slint_testing::send_mouse_click(&instance, 325.0, 25.0);
+assert_eq!(instance.get_touch_collapsed(), 0);
+assert_eq!(instance.get_touch_under_collapsed(), 1);
+
+// Collapsing the parent of a hovered TouchArea ends its hover on the next move.
+use slint::{platform::WindowEvent, LogicalPosition};
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(425.0, 25.0) });
+assert!(instance.get_collapsing_has_hover());
+instance.set_collapsing_scale(0.0);
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(426.0, 25.0) });
+assert!(!instance.get_collapsing_has_hover());
 ```
 */

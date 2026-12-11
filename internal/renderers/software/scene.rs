@@ -8,6 +8,7 @@ use super::{
     Fixed, PhysicalBorderRadius, PhysicalLength, PhysicalPoint, PhysicalRect, PhysicalRegion,
     PhysicalSize, PremultipliedRgbaColor, RenderingRotation,
 };
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use euclid::Length;
 use i_slint_core::Color;
@@ -62,7 +63,6 @@ pub struct ScanlineScene {
 }
 
 impl ScanlineScene {
-    #[cfg_attr(feature = "tracing", tracing::instrument(name = "sort_scene", skip_all))]
     pub fn new(
         mut items: Vec<ScanlineItem>,
         vectors: ScanlineVectors,
@@ -92,7 +92,6 @@ impl ScanlineScene {
     }
 
     /// Updates `current_items_index` and `future_items_index` to match the invariant
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     pub fn next_line(&mut self) {
         self.current_line += PhysicalLength::new(1);
 
@@ -312,7 +311,8 @@ impl ScanlineScene {
                 let rr = &self.vectors.rounded_rectangles[*rectangle_index as usize];
                 // Off the corners every pixel of the span is opaque fill or border.
                 if rr.inner_color.alpha != 255
-                    || (rr.width.get() > 0 && rr.border_color.alpha != 255)
+                    || (rr.width.get() > 0
+                        && !matches!(rr.border, Paint::Solid(c) if c.alpha == 255))
                 {
                     return false;
                 }
@@ -711,10 +711,21 @@ pub struct RoundedRectangle {
     pub shape: RoundedShape,
     /// the border's width
     pub width: PhysicalLength,
-    pub border_color: PremultipliedRgbaColor,
+    /// A translucent solid border is premixed with `inner_color`;
+    /// a gradient border is premixed while drawing.
+    pub border: Paint,
     pub inner_color: PremultipliedRgbaColor,
 }
 
+/// What a shape is filled with.
+#[derive(Debug)]
+pub enum Paint {
+    Solid(PremultipliedRgbaColor),
+    /// Gradient commands, each with the rect it's placed in.
+    Gradient(Box<[(PhysicalRect, AnyGradientCommand)]>),
+}
+
+#[derive(Debug)]
 pub enum AnyGradientCommand {
     Linear(LinearGradientCommand),
     Radial(RadialGradientCommand),

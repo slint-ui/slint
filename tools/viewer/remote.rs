@@ -650,27 +650,72 @@ mod tests {
         }
     }
 
-    #[test]
-    fn window_close_requests_cleanup_before_hiding_across_component_changes() {
+    fn test_preview_path() -> std::path::PathBuf {
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-preview.slint")
+    }
+
+    fn set_software_platform() -> Rc<MinimalSoftwareWindow> {
         let window_adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
         slint::platform::set_platform(Box::new(SoftwareRendererPlatform(window_adapter.clone())))
             .unwrap();
+        window_adapter.set_size(slint::PhysicalSize::new(WIDTH, HEIGHT));
+        window_adapter
+    }
+
+    fn compile_test_preview() -> slint_interpreter::ComponentDefinition {
+        let mut compiler = slint_interpreter::Compiler::default();
+        compiler.set_overrides(
+            i_slint_compiler::project_file::Overrides {
+                debug_info: Some(true),
+                ..Default::default()
+            },
+            i_slint_core::InternalToken,
+        );
+        let compilation_result = i_slint_compiler::poll_ready(
+            compiler.build_from_source(TEST_PREVIEW_SOURCE.into(), test_preview_path()),
+        );
+        assert!(!compilation_result.has_errors());
+        slint_interpreter::CompilationResult::from(compilation_result.into_send())
+            .component("TestPreview")
+            .unwrap()
+    }
+
+    /// Checks that the highlight covers the rectangle, and follows it when it moves.
+    fn assert_rectangle_highlighted(
+        window_adapter: &MinimalSoftwareWindow,
+        preview: &slint_interpreter::ComponentInstance,
+    ) {
+        let mut pixels = vec![RgbPixel::default(); (WIDTH * HEIGHT) as usize];
+        preview.window().request_redraw();
+        window_adapter.draw_if_needed(|renderer| {
+            renderer.render(pixels.as_mut_slice(), WIDTH as usize);
+        });
+        let highlighted = pixels[(25 * WIDTH + 25) as usize];
+        let outside = pixels[(5 * WIDTH + 5) as usize];
+        assert!(highlighted.blue > highlighted.red);
+        assert_eq!((outside.red, outside.green, outside.blue), (255, 255, 255));
+
+        preview.set_property("rectangle-x", slint_interpreter::Value::Number(60.)).unwrap();
+        assert!(window_adapter.draw_if_needed(|renderer| {
+            renderer.render(pixels.as_mut_slice(), WIDTH as usize);
+        }));
+        let old_position = pixels[(25 * WIDTH + 25) as usize];
+        let new_position = pixels[(25 * WIDTH + 65) as usize];
+        assert_eq!((old_position.red, old_position.green, old_position.blue), (255, 255, 255));
+        assert!(new_position.blue > new_position.red);
+    }
+
+    #[test]
+    fn window_close_requests_cleanup_before_hiding_across_component_changes() {
+        set_software_platform();
         let placeholder = RemoteViewerWindow::new().unwrap();
         let (sender, mut events) = tokio::sync::mpsc::unbounded_channel();
         forward_close_request(placeholder.window(), sender);
         assert!(!WindowInner::from_pub(placeholder.window()).request_close());
         assert!(matches!(events.try_recv(), Ok(Event::CloseRequested)));
 
-        let compilation =
-            i_slint_compiler::poll_ready(slint_interpreter::Compiler::default().build_from_source(
-                TEST_PREVIEW_SOURCE.into(),
-                std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-preview.slint"),
-            ));
-        let instance = compilation
-            .component("TestPreview")
-            .unwrap()
-            .create_with_existing_window(placeholder.window())
-            .unwrap();
+        let instance =
+            compile_test_preview().create_with_existing_window(placeholder.window()).unwrap();
         assert!(!WindowInner::from_pub(instance.window()).request_close());
         assert!(matches!(events.try_recv(), Ok(Event::CloseRequested)));
 
@@ -681,28 +726,8 @@ mod tests {
 
     #[test]
     fn inspector_overlay_renders_highlight_over_preview() {
-        let window_adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-        slint::platform::set_platform(Box::new(SoftwareRendererPlatform(window_adapter.clone())))
-            .unwrap();
-        window_adapter.set_size(slint::PhysicalSize::new(WIDTH, HEIGHT));
-
-        let preview_path =
-            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-preview.slint");
-        let mut compiler = slint_interpreter::Compiler::default();
-        compiler.set_overrides(
-            i_slint_compiler::project_file::Overrides {
-                debug_info: Some(true),
-                ..Default::default()
-            },
-            i_slint_core::InternalToken,
-        );
-        let compilation_result = i_slint_compiler::poll_ready(
-            compiler.build_from_source(TEST_PREVIEW_SOURCE.into(), preview_path.clone()),
-        );
-        assert!(!compilation_result.has_errors());
-        let compilation_result =
-            slint_interpreter::CompilationResult::from(compilation_result.into_send());
-        let component = compilation_result.component("TestPreview").unwrap();
+        let window_adapter = set_software_platform();
+        let component = compile_test_preview();
         let mut placeholder = RemoteViewerWindow::new().unwrap();
         let to_editor: Rc<dyn PreviewToLsp> = Rc::new(DiscardToEditor);
         let mut debug_agent = DebugAgent::new(Rc::downgrade(&to_editor)).unwrap();
@@ -711,8 +736,10 @@ mod tests {
         debug_agent.handle_event(
             PreviewSessionEvent::HighlightFromEditor {
                 url: Some(
-                    i_slint_live_preview::protocol::lsp_types::Url::from_file_path(&preview_path)
-                        .unwrap(),
+                    i_slint_live_preview::protocol::lsp_types::Url::from_file_path(
+                        test_preview_path(),
+                    )
+                    .unwrap(),
                 ),
                 offset,
             },
@@ -725,7 +752,7 @@ mod tests {
         assert!(
             !preview
                 .component_positions(&i_slint_compiler::object_tree::ElementLocation {
-                    path: i_slint_compiler::source_path::SourcePath::new(&preview_path),
+                    path: i_slint_compiler::source_path::SourcePath::new(test_preview_path()),
                     offset: offset.into(),
                 })
                 .is_empty()
@@ -736,26 +763,28 @@ mod tests {
             &WindowInner::from_pub(preview.window()).component(),
         ));
 
-        let mut pixels = vec![RgbPixel::default(); (WIDTH * HEIGHT) as usize];
-        preview.window().request_redraw();
-        window_adapter.draw_if_needed(|renderer| {
-            renderer.render(pixels.as_mut_slice(), WIDTH as usize);
-        });
+        assert_rectangle_highlighted(&window_adapter, preview);
+    }
 
-        let highlighted = pixels[(25 * WIDTH + 25) as usize];
-        let outside = pixels[(5 * WIDTH + 5) as usize];
-        assert!(highlighted.blue > highlighted.red);
-        assert_eq!((outside.red, outside.green, outside.blue), (255, 255, 255));
+    #[test]
+    fn inspector_overlay_renders_item_highlight_over_preview() {
+        use i_slint_live_preview::inspector::{Highlight, InspectorOverlay};
 
-        preview.set_property("rectangle-x", slint_interpreter::Value::Number(60.)).unwrap();
-        let mut moved_pixels = vec![RgbPixel::default(); (WIDTH * HEIGHT) as usize];
-        assert!(window_adapter.draw_if_needed(|renderer| {
-            renderer.render(moved_pixels.as_mut_slice(), WIDTH as usize);
-        }));
+        let window_adapter = set_software_platform();
+        let placeholder = RemoteViewerWindow::new().unwrap();
+        let overlay =
+            i_slint_compiler::poll_ready(InspectorOverlay::new(placeholder.window())).unwrap();
+        let preview =
+            compile_test_preview().create_with_existing_window(placeholder.window()).unwrap();
+        preview.show().unwrap();
+        overlay.attach().unwrap();
+        let rectangle = i_slint_core::items::ItemRc::new_root(
+            preview.as_item_tree(i_slint_core::InternalToken),
+        )
+        .first_child()
+        .unwrap();
+        overlay.update(Some(&preview), Some(&Highlight::Item(rectangle.downgrade())));
 
-        let old_position = moved_pixels[(25 * WIDTH + 25) as usize];
-        let new_position = moved_pixels[(25 * WIDTH + 65) as usize];
-        assert_eq!((old_position.red, old_position.green, old_position.blue), (255, 255, 255));
-        assert!(new_position.blue > new_position.red);
+        assert_rectangle_highlighted(&window_adapter, &preview);
     }
 }

@@ -934,6 +934,63 @@ pub fn drop_at(
     create_drop_element_workspace_edit(document_cache, component, &drop_info)
 }
 
+pub fn image_drop_geometry(
+    document_cache: &i_slint_editor_preview::DocumentCache,
+    position: LogicalPoint,
+    component: &i_slint_editor_preview::component_catalog::ComponentInformation,
+    image_size: LogicalSize,
+) -> Option<LogicalRect> {
+    let component_instance = preview::component_instance()?;
+    let drop_info = root_drop_location(&component_instance)?;
+    if !check_can_drop(document_cache, component, &drop_info) {
+        return None;
+    }
+    let root = drop_info.target_element_node.geometry_at(&component_instance, position)?.rect;
+    Some(image_rect_in_parent(position, image_size, root))
+}
+
+pub fn drop_image_into_root(
+    document_cache: &i_slint_editor_preview::DocumentCache,
+    position: LogicalPoint,
+    component: &i_slint_editor_preview::component_catalog::ComponentInformation,
+    geometry: LogicalRect,
+) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
+    let component_instance = preview::component_instance()?;
+    let drop_info = root_drop_location(&component_instance)?;
+    drop_with_geometry(
+        document_cache,
+        &component_instance,
+        position,
+        component,
+        geometry,
+        &drop_info,
+    )
+}
+
+fn root_drop_location(component_instance: &ComponentInstance) -> Option<DropInformation> {
+    let target_element_node = i_slint_editor_preview::ElementRcNode::new(
+        element_selection::root_element(component_instance)?,
+        0,
+    )?;
+    Some(DropInformation {
+        insert_info: insert_position_at_end(&target_element_node)?,
+        target_element_node,
+        drop_mark: None,
+        child_index: usize::MAX,
+    })
+}
+
+fn image_rect_in_parent(
+    position: LogicalPoint,
+    image_size: LogicalSize,
+    parent: LogicalRect,
+) -> LogicalRect {
+    let scale =
+        (parent.width() / image_size.width).min(parent.height() / image_size.height).min(1.0);
+    let size = (image_size * scale).round();
+    LogicalRect::new((position - size.to_vector() / 2.0).round(), size)
+}
+
 pub fn drop_at_with_geometry(
     document_cache: &i_slint_editor_preview::DocumentCache,
     position: LogicalPoint,
@@ -941,10 +998,27 @@ pub fn drop_at_with_geometry(
     geometry: LogicalRect,
 ) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
     let component_instance = preview::component_instance()?;
-
     let drop_info = find_drop_location(&component_instance, position, &component.name)?;
+    drop_with_geometry(
+        document_cache,
+        &component_instance,
+        position,
+        component,
+        geometry,
+        &drop_info,
+    )
+}
+
+fn drop_with_geometry(
+    document_cache: &i_slint_editor_preview::DocumentCache,
+    component_instance: &ComponentInstance,
+    position: LogicalPoint,
+    component: &i_slint_editor_preview::component_catalog::ComponentInformation,
+    geometry: LogicalRect,
+    drop_info: &DropInformation,
+) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
     let mut extra_properties =
-        geometry_properties_for_drop(&component_instance, position, &drop_info, geometry)?;
+        geometry_properties_for_drop(component_instance, position, drop_info, geometry)?;
     if !component.is_builtin || matches!(component.name.as_str(), "Text" | "StyledText") {
         extra_properties.retain(|property| !matches!(property.name.as_str(), "width" | "height"));
     }
@@ -954,14 +1028,14 @@ pub fn drop_at_with_geometry(
         visual_properties_for_drop(component),
     );
 
-    if !check_can_drop_with_properties(document_cache, component, &drop_info, &extra_properties) {
+    if !check_can_drop_with_properties(document_cache, component, drop_info, &extra_properties) {
         return None;
     }
 
     create_drop_element_workspace_edit_with_properties(
         document_cache,
         component,
-        &drop_info,
+        drop_info,
         &extra_properties,
     )
 }
@@ -1772,7 +1846,32 @@ mod tests {
 
     use std::collections::HashMap;
 
+    use i_slint_core::lengths::{LogicalPoint, LogicalRect, LogicalSize};
     use i_slint_editor_preview::{editing::text_edit, test, util};
+
+    #[test]
+    fn dropped_image_is_centered_on_the_pointer_at_its_natural_size() {
+        assert_eq!(
+            super::image_rect_in_parent(
+                LogicalPoint::new(100.0, 80.0),
+                LogicalSize::new(40.0, 20.0),
+                LogicalRect::new(LogicalPoint::new(0.0, 0.0), LogicalSize::new(400.0, 300.0)),
+            ),
+            LogicalRect::new(LogicalPoint::new(80.0, 70.0), LogicalSize::new(40.0, 20.0)),
+        );
+    }
+
+    #[test]
+    fn dropped_image_larger_than_its_parent_shrinks_to_fit_keeping_its_aspect_ratio() {
+        assert_eq!(
+            super::image_rect_in_parent(
+                LogicalPoint::new(200.0, 150.0),
+                LogicalSize::new(1600.0, 800.0),
+                LogicalRect::new(LogicalPoint::new(0.0, 0.0), LogicalSize::new(400.0, 300.0)),
+            ),
+            LogicalRect::new(LogicalPoint::new(0.0, 50.0), LogicalSize::new(400.0, 200.0)),
+        );
+    }
 
     pub const DEMO_CODE: &str = r#"import { Button } from "std-widgets.slint";
 

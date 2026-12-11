@@ -309,6 +309,15 @@ pub(super) fn update(displays: &[Display]) -> Result<(), String> {
     let format = super::document_cache()
         .map_or(i_slint_editor_preview::ByteFormat::Utf8, |cache| cache.format);
     let edit = update_displays_edit(&source_file, version, displays, format)?;
+    let edited = i_slint_editor_preview::editing::text_edit::apply_workspace_edit_with_source(
+        &edit,
+        format,
+        |_| Some(source_file.clone()),
+    )
+    .map_err(|error| error.to_string())?;
+    if edited.iter().all(|edited| source_file.source() == Some(edited.contents.as_str())) {
+        return Ok(());
+    }
     if !super::send_workspace_edit("Update displays".into(), edit, true) {
         return Err("Could not submit display changes".into());
     }
@@ -490,6 +499,28 @@ mod tests {
     }
 
     #[test]
+    fn display_names_are_trimmed_and_must_not_be_blank() {
+        let directory = tempfile::tempdir().unwrap();
+        let editor = project_editor(directory.path());
+        let displays = editor.global::<ui::Displays>();
+        let named = |name: &str| Display { name: name.into(), ..display(800, 600) };
+        let count = displays.get_personal_displays().row_count();
+        for blank in ["", "   ", "\t", "\u{a0}"] {
+            assert!(!displays.invoke_add_personal_display(named(blank)));
+        }
+        assert_eq!(displays.get_personal_displays().row_count(), count);
+        assert!(displays.invoke_add_personal_display(named("  Wall panel\t")));
+        let added = DisplayId { personal: true, index: count as i32 };
+        let name = |id: DisplayId| {
+            displays.get_personal_displays().row_data(id.index as usize).unwrap().name
+        };
+        assert_eq!(name(added), "Wall panel");
+        assert!(!displays.invoke_update_display(added, named(" ")));
+        assert!(displays.invoke_update_display(added, named(" Kiosk ")));
+        assert_eq!(name(added), "Kiosk");
+    }
+
+    #[test]
     fn identical_display_update_does_not_block_a_subsequent_edit() {
         let directory = tempfile::tempdir().unwrap();
         project_editor(directory.path());
@@ -501,9 +532,13 @@ mod tests {
             format!(r#"{{"edition":"1.20","metadata":{{"visual-editor":{json}}}}}"#),
         );
         assert!(update(&displays).is_ok());
-        assert!(!crate::preview::PREVIEW_STATE.with_borrow(|state| state.workspace_edit_sent));
+        assert!(
+            crate::preview::PREVIEW_STATE.with_borrow(|state| state.pending_documents.is_empty())
+        );
         assert!(update(&[]).is_ok());
-        assert!(crate::preview::PREVIEW_STATE.with_borrow(|state| state.workspace_edit_sent));
+        assert!(
+            crate::preview::PREVIEW_STATE.with_borrow(|state| !state.pending_documents.is_empty())
+        );
     }
 
     #[test]
@@ -520,7 +555,7 @@ mod tests {
         publish_file(directory.path(), contents(&[720]));
         assert_eq!(displays.get_selected_display_id(), project_id(0));
         assert_eq!(displays.get_selected_display().width, 720);
-        crate::preview::PREVIEW_STATE.with_borrow_mut(|state| state.workspace_edit_sent = false);
+        crate::preview::PREVIEW_STATE.with_borrow_mut(|state| state.pending_documents.clear());
         assert!(displays.invoke_delete_display(project_id(0)));
         publish_file(directory.path(), contents(&[]));
         assert!(displays.get_selected_display_id().personal);
@@ -550,7 +585,7 @@ mod tests {
         assert!(displays.invoke_update_display(project_id(0), display(800, 600)));
         assert_eq!(published.row_data(0).unwrap().width, 720);
         assert_eq!(displays.get_project_displays(), published);
-        crate::preview::PREVIEW_STATE.with_borrow_mut(|state| state.workspace_edit_sent = false);
+        crate::preview::PREVIEW_STATE.with_borrow_mut(|state| state.pending_documents.clear());
         assert!(displays.invoke_add_project_display(display(320, 240)));
         assert_eq!(published.row_count(), 1);
         assert!(!displays.invoke_update_display(project_id(5), display(640, 480)));

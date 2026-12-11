@@ -152,6 +152,36 @@ def test_personal_desktop_without_project_file_has_fixed_orientation(
             expect_canvas_size(window, 1280, 720)
 
 
+def test_color_scheme_changes_canvas_without_changing_files(
+    open_project, tmp_path: Path
+) -> None:
+    source = tmp_path / "Main.slint"
+    source.write_text(
+        'import { Palette } from "std-widgets.slint";\n'
+        "export component Main inherits Window {\n"
+        "    Text {\n"
+        '        text: "Canvas scheme";\n'
+        '        accessible-value: Palette.color-scheme == ColorScheme.dark ? "Dark" : "Light";\n'
+        "    }\n"
+        "}\n"
+    )
+    snapshot = SourceSnapshot.capture(source.parent)
+    with open_project(source) as window:
+        canvas = element(window, "Canvas scheme", role=AccessibleRole.Text)
+        initial = canvas.accessible_value
+        expect(element(window, initial, role=AccessibleRole.Button)).to_be_checked()
+        for label, other in [("Dark", "Light"), ("Light", "Dark")]:
+            button = element(window, label, role=AccessibleRole.Button)
+            expect(button).to_be_enabled()
+            button.single_click(PointerEventButton.Left)
+            expect(canvas).to_have_value(label)
+            expect(button).to_be_checked()
+            expect(element(window, other, role=AccessibleRole.Button)).to_be_checked(
+                False
+            )
+        snapshot.assert_unchanged()
+
+
 def test_mobile_rotation_does_not_change_project_files(
     open_project, display_project: Path
 ) -> None:
@@ -228,8 +258,9 @@ def scroll_to_display(
 
 
 def test_custom_displays_can_be_added_edited_and_deleted_independently(
-    open_project, display_project: Path
+    open_project, editor_environment: dict[str, str], display_project: Path
 ) -> None:
+    settings = editor_settings_file(editor_environment)
     with open_project(display_project) as window:
         open_displays(window)
         add_and_rename_display(window, PROJECT, "Operator panel", 640, 360)
@@ -237,6 +268,10 @@ def test_custom_displays_can_be_added_edited_and_deleted_independently(
         expect.poll(lambda: project_displays(display_project)[-1]).to_equal(
             display_data("Operator panel", 640, 360)
         )
+        expect.poll(settings.is_file).to_equal(True)
+        expect.poll(
+            lambda: json.loads(settings.read_text())["personal_displays"][-1]
+        ).to_equal(display_data("Wall panel", 800, 480))
 
     with open_project(display_project) as window:
         expect_canvas_size(window, 800, 480)

@@ -3,7 +3,7 @@
 
 // cSpell: ignore bidi
 
-use super::shaping::paragraph_ranges;
+use super::shaping::{create_text_paragraphs, paragraph_content_widths, paragraph_ranges};
 use super::*;
 
 fn paragraphs(text: &str) -> Vec<&str> {
@@ -41,18 +41,29 @@ fn layout_text_with_builder(
     layout_text_in_context(&mut test_font_context(), text, &builder, options)
 }
 
+fn plain_source(
+    text: &str,
+    builder: &super::shaping::LayoutWithoutLineBreaksBuilder,
+) -> TextSource {
+    TextSource::new(PlainOrStyledText::Plain(text.into()), builder.clone(), Color::default())
+}
+
+fn markdown_source(
+    markdown: &str,
+    builder: &super::shaping::LayoutWithoutLineBreaksBuilder,
+) -> TextSource {
+    let text = crate::styled_text::StyledText::from_markdown(markdown).unwrap();
+    TextSource::new(PlainOrStyledText::Styled(text), builder.clone(), Color::default())
+}
+
 fn layout_text_in_context(
     font_ctx: &mut FontContext,
     text: &str,
     builder: &super::shaping::LayoutWithoutLineBreaksBuilder,
     options: LayoutOptions,
 ) -> Layout {
-    let paragraphs = create_text_paragraphs(
-        builder,
-        font_ctx,
-        PlainOrStyledText::Plain(text.into()),
-        Color::default(),
-    );
+    let source = plain_source(text, builder);
+    let paragraphs = create_text_paragraphs(&source, font_ctx, None);
     layout(builder, font_ctx, paragraphs, ScaleFactor::new(1.0), options, None)
 }
 
@@ -69,16 +80,11 @@ fn styled_text_across_a_line_break_shapes() {
     // The shaper slices the text with the spans it is given, so a span that starts inside a
     // character panics there (#13548). The style opens at byte 5 of the first paragraph, which
     // in the second one falls inside its third character.
-    let text = crate::styled_text::StyledText::from_markdown(
+    let source = markdown_source(
         "\u{44f}\u{44f} **a\n\u{44f}\u{44f}\u{44f}**",
-    )
-    .unwrap();
-    let paragraphs = create_text_paragraphs(
         &super::shaping::plain_builder_for_tests(),
-        &mut test_font_context(),
-        PlainOrStyledText::Styled(text),
-        Color::default(),
     );
+    let paragraphs = create_text_paragraphs(&source, &mut test_font_context(), None);
     assert_eq!(paragraphs.len(), 2);
 }
 
@@ -509,4 +515,91 @@ fn test_control_glyphs() {
         .flat_map(|run| run.glyphs().map(|glyph| glyph.id == 0).collect::<Vec<_>>())
         .collect::<Vec<_>>();
     assert_eq!(missing_glyphs, paragraph.control_glyphs(&line));
+}
+
+#[test]
+fn reshaping_reuses_unchanged_paragraphs() {
+    let builder = super::shaping::wrap_builder_for_tests();
+    let mut font_ctx = test_font_context();
+    let source = plain_source("one\ntwo\r\nthree\nfour", &builder);
+    let paragraphs = create_text_paragraphs(&source, &mut font_ctx, None);
+    let options =
+        || LayoutOptions { max_width: Some(LogicalLength::new(50.)), ..Default::default() };
+    let laid_out =
+        layout(&builder, &mut font_ctx, paragraphs, ScaleFactor::new(1.0), options(), None);
+    let (paragraphs, _) = laid_out.dismantle();
+
+    let edited = "one\nthe second paragraph\n\nthree\nfour";
+    let previous = Some((paragraphs, source));
+    let source = plain_source(edited, &builder);
+    let paragraphs = create_text_paragraphs(&source, &mut font_ctx, previous);
+    let reused: Vec<bool> = paragraphs.iter().map(|p| p.broken_for.is_some()).collect();
+    assert_eq!(reused, [true, false, false, true, true]);
+    let texts: Vec<&str> = paragraphs.iter().map(|p| &edited[p.range.clone()]).collect();
+    assert_eq!(texts, ["one", "the second paragraph", "", "three", "four"]);
+
+    let relaid =
+        layout(&builder, &mut font_ctx, paragraphs, ScaleFactor::new(1.0), options(), None);
+    let fresh = layout_text_with_builder(edited, builder.clone(), options());
+    let ys = |layout: &Layout| layout.paragraphs.iter().map(|p| p.y).collect::<Vec<_>>();
+    assert_eq!(ys(&relaid), ys(&fresh));
+    assert_eq!((relaid.max_width, relaid.height), (fresh.max_width, fresh.height));
+
+    // Nothing is reused from paragraphs shaped differently.
+    let (paragraphs, _) = relaid.dismantle();
+    let previous = Some((paragraphs, source));
+    let source = plain_source(edited, &super::shaping::plain_builder_for_tests());
+    let paragraphs = create_text_paragraphs(&source, &mut font_ctx, previous);
+    assert!(paragraphs.iter().all(|p| p.broken_for.is_none()));
+}
+
+#[test]
+fn reshaping_reuses_unchanged_styled_paragraphs() {
+    let builder = super::shaping::wrap_builder_for_tests();
+    let mut font_ctx = test_font_context();
+    let source = markdown_source("one\\\n**two**\\\n`three`\\\nfour", &builder);
+    let paragraphs = create_text_paragraphs(&source, &mut font_ctx, None);
+    let options = LayoutOptions::default;
+    let laid_out =
+        layout(&builder, &mut font_ctx, paragraphs, ScaleFactor::new(1.0), options(), None);
+    let (paragraphs, _) = laid_out.dismantle();
+
+    // The second paragraph has the same text in another style.
+    let previous = Some((paragraphs, source));
+    let source = markdown_source("one\\\n*two*\\\nnew\\\n`three`\\\nfour", &builder);
+    let paragraphs = create_text_paragraphs(&source, &mut font_ctx, previous);
+    let reused: Vec<bool> = paragraphs.iter().map(|p| p.broken_for.is_some()).collect();
+    assert_eq!(reused, [true, false, false, true, true]);
+    let ranges: Vec<_> = paragraphs.iter().map(|p| p.range.clone()).collect();
+    assert_eq!(ranges, [0..3, 4..7, 8..11, 12..17, 18..22]);
+
+    // Nothing is reused for another link color.
+    let laid_out =
+        layout(&builder, &mut font_ctx, paragraphs, ScaleFactor::new(1.0), options(), None);
+    let (paragraphs, _) = laid_out.dismantle();
+    let text = crate::styled_text::StyledText::from_markdown("one").unwrap();
+    let recolored = TextSource::new(
+        PlainOrStyledText::Styled(text),
+        builder.clone(),
+        Color::from_rgb_u8(255, 0, 0),
+    );
+    let paragraphs = create_text_paragraphs(&recolored, &mut font_ctx, Some((paragraphs, source)));
+    assert!(paragraphs.iter().all(|p| p.broken_for.is_none()));
+}
+
+#[test]
+fn measuring_content_widths_reuses_unchanged_paragraphs() {
+    let builder = super::shaping::wrap_builder_for_tests();
+    let mut font_ctx = test_font_context();
+    let source = plain_source("one\ntwo words\nthree", &builder);
+    let measured = paragraph_content_widths(&source, &mut font_ctx, None);
+    // Widths that measuring can't yield tell the reused paragraphs.
+    let reused = parley::ContentWidths { min: -1., max: -1. };
+    let previous = Some((measured.iter().map(|_| reused).collect(), source));
+
+    let edited = plain_source("one\ntwo longer words\nand\nthree", &builder);
+    let widths = paragraph_content_widths(&edited, &mut font_ctx, previous);
+    let fresh = paragraph_content_widths(&edited, &mut font_ctx, None);
+    let maxes = |widths: &[parley::ContentWidths]| widths.iter().map(|w| w.max).collect::<Vec<_>>();
+    assert_eq!(maxes(&widths), [-1., fresh[1].max, fresh[2].max, -1.]);
 }

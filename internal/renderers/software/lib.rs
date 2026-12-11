@@ -28,7 +28,7 @@ mod simd;
 mod target_pixel;
 
 pub use self::api::*;
-use self::box_shadow::{BoxShadowCommand, process_drop_shadow};
+use self::box_shadow::{BoxShadowCommand, process_drop_shadow, process_inner_shadow};
 use self::fonts::GlyphRenderer;
 use self::scene::*;
 use alloc::rc::Rc;
@@ -538,10 +538,6 @@ impl<'a, T: TargetPixel> target_pixel_buffer::TargetPixelBuffer for TargetPixelS
 }
 
 impl SoftwareRenderer {
-    #[cfg_attr(
-        feature = "tracing",
-        tracing::instrument(name = "render_buffer", skip_all, fields(lines = buffer.num_lines()))
-    )]
     fn render_buffer_impl(
         &self,
         buffer: &mut impl target_pixel_buffer::TargetPixelBuffer,
@@ -654,8 +650,6 @@ impl SoftwareRenderer {
 
                 self.measure_frame_rendered(&mut renderer);
 
-                #[cfg(feature = "tracing")]
-                tracing::info!(name: "frame", "frame");
                 dirty_region
             })
             .unwrap_or_default();
@@ -671,7 +665,6 @@ impl SoftwareRenderer {
     ///
     /// For `SwappedBuffers`, `prev_frame_dirty` intentionally keeps the unexpanded region:
     /// the next frame starts from a superset of it and re-applies the expansion.
-    #[cfg_attr(feature = "tracing", tracing::instrument(name = "dirty_region", skip_all))]
     fn compute_frame_dirty_region<T: ItemRenderer + ItemRendererFeatures>(
         &self,
         renderer: &mut PartialRenderer<'_, T>,
@@ -733,7 +726,6 @@ impl SoftwareRenderer {
         }
         physical_region
     }
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn measure_frame_rendered(&self, renderer: &mut dyn ItemRenderer) {
         if let Some(metrics) = &self.rendering_metrics_collector {
             let prev_frame_dirty = self.prev_frame_dirty.take();
@@ -1174,6 +1166,7 @@ impl RendererSealed for SoftwareRenderer {
     ) -> Result<(), std::boxed::Box<dyn std::error::Error>> {
         let ctx = self.slint_context().ok_or("slint platform not initialized")?;
         ctx.font_context().borrow_mut().register_static_font(data);
+        ctx.mark_fonts_dirty();
         Ok(())
     }
 
@@ -1186,7 +1179,9 @@ impl RendererSealed for SoftwareRenderer {
         self::fonts::systemfonts::register_font_from_path(
             &mut ctx.font_context().borrow_mut(),
             path,
-        )
+        )?;
+        ctx.mark_fonts_dirty();
+        Ok(())
     }
 
     fn set_window_adapter(&self, window_adapter: &Rc<dyn WindowAdapter>) {
@@ -1329,7 +1324,6 @@ where
     }
 }
 
-#[cfg_attr(feature = "tracing", tracing::instrument(name = "render", skip_all))]
 fn render_window_frame_by_line(
     window: &WindowInner,
     background: Brush,
@@ -1347,24 +1341,15 @@ fn render_window_frame_by_line(
         TargetPixel::blend(&mut background_color, background.color().into());
     }
 
-    #[cfg(feature = "tracing")]
-    let _rasterize_span = tracing::info_span!("rasterize").entered();
     while scene.current_line < to_draw_tr.origin.y_length() + to_draw_tr.size.height_length() {
         for r in &scene.current_line_ranges {
-            // Includes the platform's work on the line, such as sending it to the display.
-            #[cfg(feature = "tracing")]
-            let _process_line_span = tracing::info_span!("process_line").entered();
             line_buffer.process_line(
                 scene.current_line.get() as usize,
                 r.start as usize..r.end as usize,
                 |line_buffer| {
-                    #[cfg(feature = "tracing")]
-                    let _render_line_span = tracing::info_span!("render_line").entered();
                     let offset = r.start;
 
                     let items = &scene.items[0..scene.current_items_index];
-                    #[cfg(feature = "tracing")]
-                    let cover_search_span = tracing::info_span!("cover_search").entered();
                     // A span that opaquely covers the whole range hides
                     // everything behind it, background included. Draw from the
                     // frontmost such span and drop the rest.
@@ -1373,13 +1358,9 @@ fn render_window_frame_by_line(
                             && span.pos.x + span.size.width >= r.end
                             && scene.covers_line(span)
                     });
-                    #[cfg(feature = "tracing")]
-                    drop(cover_search_span);
                     let items = match first_cover {
                         Some(i) => &items[..=i],
                         None => {
-                            #[cfg(feature = "tracing")]
-                            let _span = tracing::info_span!("fill").entered();
                             line_buffer.fill(background_color);
                             items
                         }
@@ -1406,8 +1387,6 @@ fn render_window_frame_by_line(
                         if let ScanlineCommand::Rectangle { color } = span.command
                             && span.clip_len == 0
                         {
-                            #[cfg(feature = "tracing")]
-                            let _span = tracing::info_span!("blend_slice").entered();
                             TargetPixel::blend_slice(range_buffer, color);
                             continue;
                         }
@@ -1467,9 +1446,6 @@ fn render_window_frame_by_line(
             scene.next_line();
         }
     }
-    // Tracy's importer turns events with "frame" in their name into frame marks.
-    #[cfg(feature = "tracing")]
-    tracing::info!(name: "frame", "frame");
     scene.dirty_region
 }
 
@@ -1477,7 +1453,6 @@ fn gradient_background(background: &Brush) -> Option<&Brush> {
     (!matches!(background, Brush::SolidColor(_))).then_some(background)
 }
 
-#[cfg_attr(feature = "tracing", tracing::instrument(name = "tree_walk", skip_all))]
 fn record_scanline_scene(
     window: &WindowInner,
     size: PhysicalSize,
@@ -1508,8 +1483,6 @@ fn record_scanline_scene(
             factor,
             size,
         );
-        #[cfg(feature = "tracing")]
-        let _build_scene_span = tracing::info_span!("build_scene").entered();
 
         if let Some(gradient) = gradient_background {
             renderer.actual_renderer.push_background(gradient, &dirty_region);
@@ -1547,7 +1520,7 @@ fn record_scanline_scene(
                 rectangle: RoundedRectangle {
                     shape: RoundedShape::default(),
                     width: Length::new(1),
-                    border_color: Color::from_argb_u8(128, 255, 0, 0).into(),
+                    border: Paint::Solid(Color::from_argb_u8(128, 255, 0, 0).into()),
                     inner_color: PremultipliedRgbaColor::default(),
                 },
             },
@@ -1607,16 +1580,18 @@ enum RasterCommand {
         gradient: AnyGradientCommand,
         clip: Option<ShapeClip>,
     },
+    /// `clip` is the shadow's own shape, which applies after the rounded clips.
     BoxShadow {
         geometry: PhysicalRect,
         shadow: BoxShadowCommand,
+        clip: Option<ShapeClip>,
     },
     #[cfg(feature = "path")]
     FilledPath {
         path_geometry: PhysicalRect,
         clip_geometry: PhysicalRect,
         commands: Vec<path::Command>,
-        paint: path::Paint,
+        paint: Paint,
         fill_rule: FillRule,
     },
     #[cfg(feature = "path")]
@@ -1624,7 +1599,7 @@ enum RasterCommand {
         path_geometry: PhysicalRect,
         clip_geometry: PhysicalRect,
         commands: Vec<path::Command>,
-        paint: path::Paint,
+        paint: Paint,
         style: path::StrokeStyle,
     },
 }
@@ -1678,7 +1653,29 @@ fn hook_can_draw(rounded_clips: &[RoundedClip], geometry: impl FnOnce() -> Physi
     rounded_clips.is_empty() || shape_clips(rounded_clips, &geometry()).next().is_none()
 }
 
-#[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
+/// The shape of the rounded rectangle `geom`, drawn in `clipped`.
+fn rounded_shape(
+    geom: &euclid::Rect<f32, PhysicalPx>,
+    radius: BorderRadius<f32, PhysicalPx>,
+    clipped: &euclid::Rect<f32, PhysicalPx>,
+) -> RoundedShape {
+    // Add a small value to make sure that the clip is always positive despite floating point
+    // issues. A clip past `i16::MAX` saturates, which is still larger than any radius or border.
+    const E: f32 = 0.00001;
+    RoundedShape {
+        radius: PhysicalBorderRadius::new(
+            radius.top_left as _,
+            radius.top_right as _,
+            radius.bottom_right as _,
+            radius.bottom_left as _,
+        ),
+        top_clip: PhysicalLength::new((clipped.min_y() - geom.min_y() + E) as _),
+        bottom_clip: PhysicalLength::new((geom.max_y() - clipped.max_y() + E) as _),
+        left_clip: PhysicalLength::new((clipped.min_x() - geom.min_x() + E) as _),
+        right_clip: PhysicalLength::new((geom.max_x() - clipped.max_x() + E) as _),
+    }
+}
+
 fn process_rectangle_impl(
     raster_commands: &mut dyn RasterCommandSink,
     args: &target_pixel_buffer::DrawRectangleArgs,
@@ -1688,36 +1685,30 @@ fn process_rectangle_impl(
 ) {
     let geom = args.geometry();
     let Some(clipped) = geom.intersection(&clip.cast()) else { return };
-    let radius = PhysicalBorderRadius {
-        top_left: args.top_left_radius as _,
-        top_right: args.top_right_radius as _,
-        bottom_right: args.bottom_right_radius as _,
-        bottom_left: args.bottom_left_radius as _,
-        _unit: Default::default(),
-    };
-    // Add a small value to make sure that the clip is always positive despite floating point
-    // issues. A clip past `i16::MAX` saturates, which is still larger than any radius or border.
-    const E: f32 = 0.00001;
-    let rounded_shape = RoundedShape {
-        radius,
-        top_clip: PhysicalLength::new((clipped.min_y() - geom.min_y() + E) as _),
-        bottom_clip: PhysicalLength::new((geom.max_y() - clipped.max_y() + E) as _),
-        left_clip: PhysicalLength::new((clipped.min_x() - geom.min_x() + E) as _),
-        right_clip: PhysicalLength::new((geom.max_x() - clipped.max_x() + E) as _),
-    };
+    let radius = BorderRadius::new(
+        args.top_left_radius,
+        args.top_right_radius,
+        args.bottom_right_radius,
+        args.bottom_left_radius,
+    );
+    let rounded_shape = rounded_shape(&geom, radius, &clipped);
+    let radius = rounded_shape.radius;
 
     let mut border_color =
         PremultipliedRgbaColor::from(alpha_color(args.border.color(), args.alpha));
-    let border =
-        PhysicalLength::new(if border_color.alpha == 0 { 0 } else { args.border_width as _ });
+    let border_width = PhysicalLength::new(args.border_width as _);
+    let gradient_border = border_width.get() > 0 && draws_gradient(&args.border);
+    let (border, opaque_border) = if gradient_border {
+        (border_width, args.alpha == u8::MAX && args.border.is_opaque())
+    } else if border_color.alpha == 0 {
+        (PhysicalLength::new(0), false)
+    } else {
+        (border_width, border_color.alpha == u8::MAX)
+    };
     let gradient_clip = |rect: &PhysicalRect| {
         Some(ShapeClip {
             shape: rounded_shape,
-            opaque_border: if border_color.alpha == u8::MAX {
-                border
-            } else {
-                PhysicalLength::new(0)
-            },
+            opaque_border: if opaque_border { border } else { PhysicalLength::new(0) },
         })
         .filter(|clip| clip.touches_corner(rect.size))
     };
@@ -1739,24 +1730,29 @@ fn process_rectangle_impl(
         BrushFill::Solid(color) => PremultipliedRgbaColor::from(color),
         BrushFill::Gradient => PremultipliedRgbaColor::default(),
     };
+    if gradient_border {
+        let rr = RoundedRectangle {
+            shape: rounded_shape,
+            width: border,
+            border: Paint::Solid(PremultipliedRgbaColor::default()),
+            inner_color: color,
+        };
+        process_gradient_border(
+            raster_commands,
+            args,
+            geom,
+            clipped,
+            scale_factor,
+            rr,
+            rounded_clips,
+        );
+        return;
+    }
     if border_color.alpha > 0 && border_color.alpha < 255 {
-        // Find a color for the border which is an equivalent to blend the background and then the border.
-        // In the end, the resulting of blending the background and the color is
-        // (A + B) + C, where A is the buffer color, B is the background, and C is the border.
-        // which expands to (A*(1-Bα) + B*Bα)*(1-Cα) + C*Cα = A*(1-(Bα+Cα-Bα*Cα)) + B*Bα*(1-Cα) + C*Cα
-        // so let the new alpha be: Nα = Bα+Cα-Bα*Cα, then this is A*(1-Nα) + N*Nα
-        // with N = (B*Bα*(1-Cα) + C*Cα)/Nα
-        // N being the equivalent color of the border that mixes the background and the border
-        // In pre-multiplied space, the formula simplifies further N' = B'*(1-Cα) + C'
-        let b = border_color;
-        let b_alpha_16 = b.alpha as u16;
-        border_color = PremultipliedRgbaColor {
-            red: ((color.red as u16 * (255 - b_alpha_16)) / 255) as u8 + b.red,
-            green: ((color.green as u16 * (255 - b_alpha_16)) / 255) as u8 + b.green,
-            blue: ((color.blue as u16 * (255 - b_alpha_16)) / 255) as u8 + b.blue,
-            alpha: (color.alpha as u16 + b_alpha_16 - (color.alpha as u16 * b_alpha_16) / 255)
-                as u8,
-        }
+        // The background isn't drawn under the border, so the border is blended over it here.
+        let mut premixed = color;
+        premixed.blend(border_color);
+        border_color = premixed;
     }
 
     if !radius.is_zero() {
@@ -1766,7 +1762,7 @@ fn process_rectangle_impl(
                 rectangle: RoundedRectangle {
                     shape: rounded_shape,
                     width: border,
-                    border_color,
+                    border: Paint::Solid(border_color),
                     inner_color: color,
                 },
             },
@@ -1816,6 +1812,47 @@ fn process_rectangle_impl(
             border_color,
         );
     }
+}
+
+/// Whether [`gradient_commands`] fills with `brush` as a gradient.
+fn draws_gradient(brush: &Brush) -> bool {
+    match brush {
+        Brush::LinearGradient(g) => g.stops().nth(1).is_some(),
+        Brush::RadialGradient(g) => g.stops().nth(1).is_some(),
+        Brush::ConicGradient(g) => g.stops().nth(1).is_some(),
+        Brush::SolidColor(_) => false,
+        _ => false,
+    }
+}
+
+/// Kept out of [`process_rectangle_impl`], which is hot for solid borders.
+#[cold]
+#[inline(never)]
+fn process_gradient_border(
+    raster_commands: &mut dyn RasterCommandSink,
+    args: &target_pixel_buffer::DrawRectangleArgs,
+    geom: euclid::Rect<f32, PhysicalPx>,
+    clipped: euclid::Rect<f32, PhysicalPx>,
+    scale_factor: ScaleFactor,
+    mut rr: RoundedRectangle,
+    rounded_clips: &[RoundedClip],
+) {
+    let mut gradients = Vec::new();
+    let fill = gradient_commands(
+        &args.border,
+        args.alpha,
+        args.rotation,
+        geom,
+        clipped,
+        scale_factor,
+        &mut |rect, gradient| gradients.push((rect, gradient)),
+    );
+    debug_assert!(matches!(fill, BrushFill::Gradient));
+    rr.border = Paint::Gradient(gradients.into_boxed_slice());
+    raster_commands.push(
+        RasterCommand::RoundedRectangle { geometry: clipped.round().cast(), rectangle: rr },
+        rounded_clips,
+    );
 }
 
 /// What [`gradient_commands`] fills a shape with.
@@ -2010,64 +2047,6 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
 impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
     fn rasterize(&mut self, command: &RasterCommand, rounded_clips: &[RoundedClip]) {
         use RasterCommand::*;
-        #[cfg(feature = "tracing")]
-        let _span = {
-            macro_rules! span {
-                ($name:literal, $size:expr) => {
-                    tracing::info_span!($name, w = $size.width, h = $size.height)
-                };
-            }
-            match command {
-                Background { region, .. } => tracing::info_span!(
-                    "process_background",
-                    px = region
-                        .iter_box()
-                        .map(|b| b.width() as i64 * b.height() as i64)
-                        .sum::<i64>(),
-                    rects = region.count,
-                ),
-                Texture { geometry, .. } => span!("process_scene_texture", geometry.size),
-                SharedBuffer { geometry, .. } => span!("process_shared_buffer", geometry.size),
-                TargetTexture { texture, .. } => {
-                    let source = texture.source();
-                    tracing::info_span!(
-                        "process_target_texture",
-                        w = texture.dst_width,
-                        h = texture.dst_height,
-                        src_w = source.width,
-                        src_h = source.height,
-                        fmt = source.pixel_format as u8,
-                        src = source.data.as_ptr() as usize,
-                    )
-                }
-                Rectangle { args, .. } => {
-                    tracing::info_span!("process_rectangle", w = args.width, h = args.height)
-                }
-                SolidRectangle { geometry, .. } => span!("process_simple_rectangle", geometry.size),
-                RoundedRectangle { geometry, .. } => {
-                    span!("process_rounded_rectangle", geometry.size)
-                }
-                Gradient { geometry, gradient: AnyGradientCommand::Linear(_), .. } => {
-                    span!("process_linear_gradient", geometry.size)
-                }
-                Gradient { geometry, gradient: AnyGradientCommand::Radial(_), .. } => {
-                    span!("process_radial_gradient", geometry.size)
-                }
-                Gradient { geometry, gradient: AnyGradientCommand::Conic(_), .. } => {
-                    span!("process_conic_gradient", geometry.size)
-                }
-                BoxShadow { geometry, .. } => span!("process_box_shadow", geometry.size),
-                #[cfg(feature = "path")]
-                FilledPath { path_geometry, .. } => {
-                    span!("process_filled_path", path_geometry.size)
-                }
-                #[cfg(feature = "path")]
-                StrokedPath { path_geometry, .. } => {
-                    span!("process_stroked_path", path_geometry.size)
-                }
-            }
-            .entered()
-        };
         match command {
             Background { args, clip, region } => self.rasterize_background(args, *clip, region),
             Texture { geometry, texture } => {
@@ -2100,8 +2079,8 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
                     self.draw_clipped(*geometry, rounded_clips, *clip, g)
                 }
             },
-            BoxShadow { geometry, shadow } => {
-                self.draw_clipped(*geometry, rounded_clips, None, shadow)
+            BoxShadow { geometry, shadow, clip } => {
+                self.draw_clipped(*geometry, rounded_clips, *clip, shadow)
             }
             #[cfg(feature = "path")]
             FilledPath { path_geometry, clip_geometry, commands, paint, fill_rule } => {
@@ -2166,12 +2145,7 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
     ) {
         self.dirty_region = region.clone();
         // The user's hook, such as a 2D accelerator.
-        let filled_by_hook = {
-            #[cfg(feature = "tracing")]
-            let _span = tracing::info_span!("fill_background_hook").entered();
-            self.buffer.fill_background(&args.background, region)
-        };
-        if filled_by_hook {
+        if self.buffer.fill_background(&args.background, region) {
             return;
         }
         // The software fallback.
@@ -2192,18 +2166,7 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
 
     fn fallback_fill_dirty_region(&mut self, pixel: B::TargetPixel) {
         let bounds = self.dirty_region.bounding_rect();
-        #[cfg(feature = "tracing")]
-        let _span = tracing::info_span!(
-            "fill_background_cpu",
-            lines = bounds.height(),
-            px = bounds.width() as i64 * bounds.height() as i64,
-        )
-        .entered();
-        self.foreach_ranges(&bounds, |_, buffer, _, _| {
-            #[cfg(feature = "tracing")]
-            let _span = tracing::info_span!("fill_line", px = buffer.len()).entered();
-            buffer.fill(pixel);
-        });
+        self.foreach_ranges(&bounds, |_, buffer, _, _| buffer.fill(pixel));
     }
 
     fn rasterize_rectangle(
@@ -2279,7 +2242,6 @@ impl RecordedRasterCommands {
     ///
     /// The buffer has the `pixels_per_line` and `num_lines` that
     /// [`SoftwareRenderer::record_frame`] recorded the frame for.
-    #[cfg_attr(feature = "tracing", tracing::instrument(name = "render_recorded", skip_all))]
     pub fn rasterize_into_buffer(
         &self,
         buffer: &mut impl target_pixel_buffer::TargetPixelBuffer,
@@ -2438,13 +2400,13 @@ impl RasterCommandSink for ScanlineRasterCommands {
                 };
                 (geometry, command, clip)
             }
-            BoxShadow { geometry, shadow } => {
+            BoxShadow { geometry, shadow, clip } => {
                 if geometry.is_empty() {
                     return;
                 }
                 let box_shadow_index = self.vectors.box_shadows.len() as u16;
                 self.vectors.box_shadows.push(shadow);
-                (geometry, ScanlineCommand::BoxShadow { box_shadow_index }, None)
+                (geometry, ScanlineCommand::BoxShadow { box_shadow_index }, clip)
             }
             // The scanline rasterizer can't draw paths.
             #[cfg(feature = "path")]
@@ -2568,6 +2530,33 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
         (geom, radius)
     }
 
+    fn draw_inner_shadow(
+        &mut self,
+        box_shadow: Pin<&i_slint_core::items::BoxShadow>,
+        self_rc: &ItemRc,
+        size: LogicalSize,
+    ) {
+        if !self.should_draw(&LogicalRect::from(size)) {
+            return;
+        }
+        let Some(options) = BoxShadowOptions::new(self_rc, box_shadow, self.scale_factor) else {
+            return;
+        };
+        let Some(clip) = self.physical_clip() else { return };
+        let color = self.alpha_color(options.color);
+        let mask = self.physical_rounded_rect(size, box_shadow.logical_border_radius());
+        process_inner_shadow(
+            &mut self.raster_commands,
+            &options,
+            self.current_state.offset.cast() * self.scale_factor,
+            mask,
+            color,
+            &clip,
+            &self.rounded_clips,
+            self.rotation,
+        );
+    }
+
     /// `None` if the border leaves no rounded corner.
     fn rounded_clip(
         &self,
@@ -2601,7 +2590,6 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
         Some(RoundedClip { rect, radius })
     }
 
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw_image_impl(
         &mut self,
         image_inner: &ImageInner,
@@ -2821,7 +2809,6 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
         };
     }
 
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw_text_paragraph<Font>(
         &mut self,
         paragraph: &TextParagraphLayout<'_, Font>,
@@ -3087,10 +3074,6 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         self.current_state.alpha == 0.0
     }
 
-    #[cfg_attr(
-        feature = "tracing",
-        tracing::instrument(skip_all, fields(w = size.width, h = size.height))
-    )]
     fn draw_rectangle(
         &mut self,
         rect: Pin<&dyn RenderRectangle>,
@@ -3115,10 +3098,6 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         }
     }
 
-    #[cfg_attr(
-        feature = "tracing",
-        tracing::instrument(skip_all, fields(w = size.width, h = size.height))
-    )]
     fn draw_border_rectangle(
         &mut self,
         rect: Pin<&dyn RenderBorderRectangle>,
@@ -3160,7 +3139,6 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         }
     }
 
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw_window_background(
         &mut self,
         rect: Pin<&dyn RenderRectangle>,
@@ -3172,10 +3150,6 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         let _ = rect.background();
     }
 
-    #[cfg_attr(
-        feature = "tracing",
-        tracing::instrument(skip_all, fields(w = size.width, h = size.height))
-    )]
     fn draw_image(
         &mut self,
         image: Pin<&dyn RenderImage>,
@@ -3226,10 +3200,6 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         }
     }
 
-    #[cfg_attr(
-        feature = "tracing",
-        tracing::instrument(skip_all, fields(w = size.width, h = size.height))
-    )]
     fn draw_text(
         &mut self,
         text: Pin<&dyn i_slint_core::item_rendering::RenderText>,
@@ -3322,10 +3292,6 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         });
     }
 
-    #[cfg_attr(
-        feature = "tracing",
-        tracing::instrument(skip_all, fields(w = size.width, h = size.height))
-    )]
     fn draw_text_input(
         &mut self,
         text_input: Pin<&i_slint_core::items::TextInput>,
@@ -3431,7 +3397,6 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
     }
 
     #[cfg(all(feature = "std", not(feature = "path")))]
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw_path(
         &mut self,
         _path: Pin<&i_slint_core::items::Path>,
@@ -3442,7 +3407,6 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
     }
 
     #[cfg(feature = "path")]
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw_path(
         &mut self,
         path: Pin<&i_slint_core::items::Path>,
@@ -3505,9 +3469,9 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
             match fill {
                 BrushFill::Solid(color) => {
                     let color = PremultipliedRgbaColor::from(color);
-                    (color.alpha > 0).then_some(path::Paint::Solid(color))
+                    (color.alpha > 0).then_some(Paint::Solid(color))
                 }
-                BrushFill::Gradient => Some(path::Paint::Gradient(gradients)),
+                BrushFill::Gradient => Some(Paint::Gradient(gradients.into_boxed_slice())),
             }
         };
 
@@ -3566,10 +3530,6 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         }
     }
 
-    #[cfg_attr(
-        feature = "tracing",
-        tracing::instrument(skip_all, fields(w = size.width, h = size.height))
-    )]
     fn draw_box_shadow(
         &mut self,
         box_shadow: Pin<&i_slint_core::items::BoxShadow>,
@@ -3577,6 +3537,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         size: LogicalSize,
     ) {
         if box_shadow.inset() {
+            self.draw_inner_shadow(box_shadow, self_rc, size);
             return;
         }
         let offset = LogicalVector::from_lengths(box_shadow.offset_x(), box_shadow.offset_y());
@@ -3641,7 +3602,6 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         RenderingResult::ContinueRenderingChildren
     }
 
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn combine_clip(&mut self, other: LogicalRect, radius: LogicalBorderRadius) -> bool {
         debug_assert!(radius.is_zero(), "rounded clips go through visit_clip");
         match self.current_state.clip.intersection(&other) {
@@ -3660,7 +3620,6 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         self.current_state.clip
     }
 
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn translate(&mut self, distance: LogicalVector) {
         self.current_state.offset += distance;
         self.current_state.clip = self.current_state.clip.translate(-distance)
@@ -3679,17 +3638,14 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         // TODO
     }
 
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn apply_opacity(&mut self, opacity: f32) {
         self.current_state.alpha *= opacity;
     }
 
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn save_state(&mut self) {
         self.state_stack.push(self.current_state);
     }
 
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn restore_state(&mut self) {
         self.current_state = self.state_stack.pop().unwrap();
         let count = self.current_state.rounded_clip_count as usize;
@@ -3701,7 +3657,6 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         self.scale_factor
     }
 
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw_cached_pixmap(
         &mut self,
         _item: &ItemRc,
@@ -3746,7 +3701,6 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         });
     }
 
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw_string(&mut self, string: &str, color: Color) {
         let font_request = Default::default();
         let font = {
@@ -3797,7 +3751,6 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         });
     }
 
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw_image_direct(&mut self, image: i_slint_core::graphics::Image) {
         let image_inner: &ImageInner = (&image).into();
         let source_size = image.size();
@@ -3927,7 +3880,6 @@ impl<T: RasterCommandSink> sharedparley::GlyphRenderer for SoftwareItemRenderer<
         self.raster_commands.push(RasterCommand::Rectangle { args, clip }, &self.rounded_clips);
     }
 
-    #[cfg_attr(feature = "tracing", tracing::instrument(skip_all))]
     fn draw_glyph_run(
         &mut self,
         font: &sharedparley::parley::FontData,
@@ -4143,7 +4095,7 @@ fn path_partial_render_stays_in_dirty_region() {
     // The second rectangle crosses the stroke on the right edge.
     let region = [euclid::rect(30, 20, 25, 15), euclid::rect(85, 50, 14, 20)];
     let paint =
-        || path::Paint::Solid(PremultipliedRgbaColor::from(Color::from_argb_u8(255, 200, 30, 30)));
+        || Paint::Solid(PremultipliedRgbaColor::from(Color::from_argb_u8(255, 200, 30, 30)));
     let stroke = path::StrokeStyle {
         width: 6.,
         line_cap: i_slint_core::items::LineCap::Butt,
