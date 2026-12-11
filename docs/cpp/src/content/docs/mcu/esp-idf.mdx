@@ -141,7 +141,6 @@ This feature is experimental.
 
 The PPA draws opaque solid rectangles and RGB images that aren't rotated or tiled and are drawn at their own size.
 The software renderer draws everything else.
-The PPA draws when Slint renders in the event loop, not in the separate raster task of `rasterize_in_separate_task`.
 The PPA draws into the two frame buffers that the `esp_lcd` driver allocates, so set both `buffer1` and `buffer2`.
 Without them, or if the PPA fails to initialize, Slint renders without it.
 

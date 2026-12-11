@@ -372,10 +372,28 @@ void EspPlatform<PixelType>::run_event_loop()
     SemaphoreHandle_t frame_recorded = xSemaphoreCreateBinary();
     SemaphoreHandle_t frame_presented = xSemaphoreCreateBinary();
     xSemaphoreGive(frame_presented);
-    auto raster_task = [this, &recorded, frame_recorded, frame_presented] {
+    auto raster_task = [this, &recorded, frame_recorded, frame_presented
+#    ifdef SLINT_ESP_PPA
+                        ,
+                        stride, &ppa
+#    endif
+    ] {
         while (true) {
             xSemaphoreTake(frame_recorded, portMAX_DELAY);
-            render_and_present([&recorded](std::span<PixelType> buffer) {
+            render_and_present([&recorded
+#    ifdef SLINT_ESP_PPA
+                                ,
+                                stride, &ppa
+#    endif
+            ](std::span<PixelType> buffer) {
+#    ifdef SLINT_ESP_PPA
+                if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
+                    if (ppa) {
+                        ppa->set_target(buffer, stride);
+                        return recorded->rasterize_into_buffer(&*ppa);
+                    }
+                }
+#    endif
                 return recorded->rasterize(buffer);
             });
             xSemaphoreGive(frame_presented);
