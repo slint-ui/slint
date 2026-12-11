@@ -134,17 +134,17 @@ export component ScrollView {
         mouse-drag-pan-enabled: false;
         content-y <=> vertical-bar.value;
         content-x <=> horizontal-bar.value;
-        width: parent.width - vertical-bar.width - 4px;
-        height: parent.height - horizontal-bar.height - 4px;
+        width: parent.width;
+        height: parent.height;
 
         @children
     }
 
     vertical-bar := ScrollBar {
         width: 8px;
-        x: flickable.width + flickable.x;
-        y: flickable.y;
-        height: flickable.height;
+        x: parent.width - self.width - 2px;
+        y: 0;
+        height: horizontal-bar.visible ? parent.height - horizontal-bar.height - 4px : parent.height;
         horizontal: false;
         maximum: flickable.content-height - flickable.height;
         page-size: flickable.height;
@@ -155,9 +155,9 @@ export component ScrollView {
 
     horizontal-bar := ScrollBar {
         height: 8px;
-        y: flickable.height + flickable.y;
-        x: flickable.x;
-        width: flickable.width;
+        y: parent.height - self.height - 2px;
+        x: 0;
+        width: vertical-bar.visible ? parent.width - vertical-bar.width - 4px : parent.width;
         horizontal: true;
         maximum: flickable.content-width - flickable.width;
         page-size: flickable.width;

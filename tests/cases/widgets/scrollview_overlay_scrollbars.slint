@@ -1,0 +1,47 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// #3416: the scrollbars of a ScrollView overlay the content and take no space from it.
+// The native Qt style keeps the platform's scrollbars and frame.
+//ignore: style-qt
+
+import { ScrollView } from "std-widgets.slint";
+export component TestCase inherits Window {
+    width: 100px;
+    height: 100px;
+    fits := ScrollView {
+        width: 100px;
+        height: 100px;
+        content-width: 50px;
+        content-height: 50px;
+    }
+    scrolls := ScrollView {
+        width: 100px;
+        height: 100px;
+        content-width: 500px;
+        content-height: 500px;
+    }
+
+    // Cupertino insets the content by 2px on each side.
+    out property <bool> test: fits.visible-width == scrolls.visible-width
+        && fits.visible-height == scrolls.visible-height
+        && scrolls.visible-width >= 96px && scrolls.visible-height >= 96px;
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert!(instance.get_test());
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert(instance.get_test());
+```
+
+```js
+var instance = new slint.TestCase({});
+assert(instance.test);
+```
+*/
