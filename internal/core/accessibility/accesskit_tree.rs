@@ -274,6 +274,7 @@ impl AccessKitTree {
                 _ => return None,
             },
             Action::Expand => AccessibilityAction::Expand,
+            Action::Collapse => AccessibilityAction::Collapse,
             Action::SetTextSelection => {
                 let Some(accesskit::ActionData::SetTextSelection(sel)) = request.data.as_ref()
                 else {
@@ -952,6 +953,9 @@ impl AccessKitTree {
         }
         if supported.contains(SupportedAccessibilityAction::Expand) {
             node.add_action(accesskit::Action::Expand);
+        }
+        if supported.contains(SupportedAccessibilityAction::Collapse) {
+            node.add_action(accesskit::Action::Collapse);
         }
 
         node

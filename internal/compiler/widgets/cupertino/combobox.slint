@@ -27,6 +27,7 @@ export component ComboBox {
     accessible-expanded: base.popup-has-focus;
     accessible-value <=> root.current-value;
     accessible-action-expand => { base.show-popup(); }
+    accessible-action-collapse => { base.close-popup(); }
 
     states [
         disabled when !root.enabled : {

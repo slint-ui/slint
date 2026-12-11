@@ -20,6 +20,9 @@ export component ComboBox {
     accessible-action-expand => {
         base.show-popup();
     }
+    accessible-action-collapse => {
+        base.close-popup();
+    }
     forward-focus: base;
 
     HorizontalLayout {

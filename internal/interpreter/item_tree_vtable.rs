@@ -591,6 +591,7 @@ fn accessibility_action_name(action: &AccessibilityAction) -> &'static str {
         AccessibilityAction::Decrement => "Decrement",
         AccessibilityAction::Increment => "Increment",
         AccessibilityAction::Expand => "Expand",
+        AccessibilityAction::Collapse => "Collapse",
         AccessibilityAction::ReplaceSelectedText(_) => "ReplaceSelectedText",
         AccessibilityAction::SetValue(_) => "SetValue",
         AccessibilityAction::SetSelectionOffsets(..) => "SetSelectionOffsets",
