@@ -95,6 +95,12 @@ When set to true, text editing via keyboard and mouse is disabled but selecting 
 enabled as well as editing text programmatically.
 </SlintProperty>
 
+### selected-text
+<SlintProperty propName="selected-text" typeName="string" propertyVisibility="out">
+The selected text.
+It's empty when nothing is selected, or when `input-type` is `password` and the password isn't revealed.
+</SlintProperty>
+
 ### text
 <SlintProperty propName="text" typeName="string" defaultValue='""' propertyVisibility="in-out">
 The text being edited

@@ -2527,6 +2527,8 @@ fn build(l: &mut Loader) {
         out property <FontMetrics> font-metrics { BuiltinFunction.ItemFontMetrics }
         /// `true` when text is selected.
         @shadowable out property <bool> has-selection { BuiltinFunction.HasSelection }
+        /// The selected text, or an empty string when nothing is selected or `input-type` is `password`.
+        @shadowable out property <string> selected-text { BuiltinFunction.SelectedText }
         /// Invoked when the enter key is pressed.
         callback accepted;
         /// Invoked when the text has changed because the user modified it.
