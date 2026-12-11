@@ -2242,7 +2242,6 @@ impl RecordedRasterCommands {
     ///
     /// The buffer has the `pixels_per_line` and `num_lines` that
     /// [`SoftwareRenderer::record_frame`] recorded the frame for.
-    #[cfg_attr(feature = "tracing", tracing::instrument(name = "render_recorded", skip_all))]
     pub fn rasterize_into_buffer(
         &self,
         buffer: &mut impl target_pixel_buffer::TargetPixelBuffer,
