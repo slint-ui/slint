@@ -722,6 +722,7 @@ pub struct WindowInner {
     pub(crate) prevent_focus_change: Cell<bool>,
     cursor_blinker: RefCell<pin_weak::rc::PinWeak<crate::input::TextCursorBlinker>>,
     cursor_blink_suspended: Cell<bool>,
+    pub(crate) text_input_pointer_selection: Cell<crate::items::PointerSelection>,
 
     pinned_fields: Pin<Box<WindowPinnedFields>>,
 
@@ -837,6 +838,7 @@ impl WindowInner {
             last_ime_text: Default::default(),
             cursor_blinker: Default::default(),
             cursor_blink_suspended: Default::default(),
+            text_input_pointer_selection: Default::default(),
             active_popups: Default::default(),
             next_popup_id: Cell::new(NonZeroU32::MIN),
             overlays: Default::default(),
