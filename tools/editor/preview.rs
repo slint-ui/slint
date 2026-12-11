@@ -280,6 +280,8 @@ pub struct PreviewState {
     undo_redo_stack: undo_redo::UndoRedoStack,
     pending_history: std::collections::VecDeque<bool>,
     inspector_edit: Option<inspector::Edit>,
+    /// The image file dragged over the canvas, decoded once per path and modification time.
+    drop_image_file: Option<(std::path::PathBuf, Option<std::time::SystemTime>, slint::Image)>,
     text_edit_session: Option<inline_text_edit::Session>,
 
     source_code: SourceCodeCache,
@@ -1348,6 +1350,7 @@ fn palette_component(type_name: &str, source_uri: &str) -> Option<ComponentInfor
 
 fn drop_component(data: DataTransfer, x: f32, y: f32) {
     if let Some((path, image)) = dropped_image(&data) {
+        PREVIEW_STATE.with_borrow_mut(|preview_state| preview_state.drop_image_file = None);
         drop_image(&path, &image, LogicalPoint::new(x, y));
         return;
     }
@@ -1409,13 +1412,25 @@ fn drop_component_with_geometry(
 
 fn dropped_image(data: &DataTransfer) -> Option<(std::path::PathBuf, slint::Image)> {
     let path = data.file_paths().ok()?.find(|path| ui::file_tree::is_image_file(path))?;
-    let shown = PREVIEW_STATE
-        .with_borrow(|preview_state| preview_state.api.upgrade())
-        .map(|api| api.get_drop_image().image)
-        .filter(|image| image.path() == Some(path));
-    let image = match shown {
+    let modified = std::fs::metadata(path).and_then(|metadata| metadata.modified()).ok();
+    let cached = PREVIEW_STATE.with_borrow(|preview_state| {
+        preview_state
+            .drop_image_file
+            .as_ref()
+            .filter(|(cached_path, cached_modified, _)| {
+                cached_path == path && *cached_modified == modified
+            })
+            .map(|(_, _, image)| image.clone())
+    });
+    let image = match cached {
         Some(image) => image,
-        None => slint::Image::load_from_path(path).ok()?,
+        None => {
+            let image = slint::Image::load_from_path(path).ok()?;
+            PREVIEW_STATE.with_borrow_mut(|preview_state| {
+                preview_state.drop_image_file = Some((path.to_path_buf(), modified, image.clone()))
+            });
+            image
+        }
     };
     Some((path.to_path_buf(), image))
 }
