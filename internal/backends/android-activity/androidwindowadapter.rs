@@ -885,14 +885,32 @@ impl AndroidWindowAdapter {
             LayoutKey::Consumed => return None,
             LayoutKey::Fallback => map_key_code(key_event.key_code())?,
         };
-        let repeat = key_event.repeat_count() > 0;
-        match key_event.action() {
-            KeyAction::Down if repeat => Some(WindowEvent::KeyPressRepeated { text }),
-            KeyAction::Down => Some(WindowEvent::KeyPressed { text }),
-            KeyAction::Up => Some(WindowEvent::KeyReleased { text }),
-            KeyAction::Multiple if repeat => Some(WindowEvent::KeyPressRepeated { text }),
-            KeyAction::Multiple => Some(WindowEvent::KeyPressed { text }),
-            _ => None,
+        key_window_event(text, key_event.action(), key_event.repeat_count() > 0)
+    }
+
+    /// Dispatches a key that the input method sent through `InputConnection.sendKeyEvent()`.
+    /// `unicode_char` is `KeyEvent.getUnicodeChar()`, which already honors the meta state
+    /// (so Shift+A gives "A"), or 0 if the key produces no character.
+    pub(crate) fn dispatch_input_method_key(
+        &self,
+        key_code: u32,
+        unicode_char: u32,
+        action: u32,
+        repeat: bool,
+    ) {
+        let text = char::from_u32(unicode_char)
+            .filter(|c| *c != '\0' && (!c.is_control() || matches!(c, '\t' | '\n' | '\r')))
+            .map(SharedString::from)
+            .or_else(|| map_key_code(Keycode::from(key_code)));
+        let Some(event) =
+            text.and_then(|text| key_window_event(text, KeyAction::from(action), repeat))
+        else {
+            return;
+        };
+        if let Ok(WindowEventDispatchResult::Accepted) =
+            self.window.dispatch_event_with_result(event)
+        {
+            self.show_cursor_handles.set(false);
         }
     }
 
@@ -954,6 +972,17 @@ enum LayoutKey {
     Consumed,
     /// The layout has no Unicode for this key; use [`map_key_code`] instead.
     Fallback,
+}
+
+fn key_window_event(text: SharedString, action: KeyAction, repeat: bool) -> Option<WindowEvent> {
+    match action {
+        KeyAction::Down if repeat => Some(WindowEvent::KeyPressRepeated { text }),
+        KeyAction::Down => Some(WindowEvent::KeyPressed { text }),
+        KeyAction::Up => Some(WindowEvent::KeyReleased { text }),
+        KeyAction::Multiple if repeat => Some(WindowEvent::KeyPressRepeated { text }),
+        KeyAction::Multiple => Some(WindowEvent::KeyPressed { text }),
+        _ => None,
+    }
 }
 
 fn map_key_code(code: android_activity::input::Keycode) -> Option<SharedString> {
