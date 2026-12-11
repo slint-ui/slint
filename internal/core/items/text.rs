@@ -28,6 +28,7 @@ use crate::lengths::{LogicalLength, LogicalPoint, LogicalRect, LogicalSize};
 use crate::platform::Clipboard;
 #[cfg(feature = "rtti")]
 use crate::rtti::*;
+use crate::textlayout::is_line_break;
 use crate::window::{InputMethodProperties, InputMethodRequest, WindowAdapter, WindowInner};
 use crate::{Callback, Coord, Property, SharedString, SharedVector};
 use alloc::{rc::Rc, string::String};
@@ -2371,13 +2372,14 @@ impl TextInput {
         self.delete_selection(access, window_adapter, self_rc, TextChangeNotify::SkipCallbacks);
         let mut text: String = self.text().into();
         let cursor_pos = self.selection_anchor_and_cursor().1;
-        let mut inserted_text: SharedString = text_to_insert.into();
-        if text_to_insert.contains('\n') && self.single_line() {
-            inserted_text = text_to_insert.replace('\n', " ").into();
-            text.insert_str(cursor_pos, &inserted_text);
-        } else {
-            text.insert_str(cursor_pos, text_to_insert);
-        }
+        let inserted_text: SharedString =
+            if self.single_line() && text_to_insert.contains(is_line_break) {
+                text_to_insert.replace(is_line_break, " ").into()
+            } else {
+                text_to_insert.into()
+            };
+        text.insert_str(cursor_pos, &inserted_text);
+        let new_cursor_pos = cursor_pos + inserted_text.len();
 
         self.add_undo_item(UndoItem {
             pos: cursor_pos,
@@ -2387,11 +2389,10 @@ impl TextInput {
             kind: UndoItemKind::TextInsert,
         });
 
-        let cursor_pos = cursor_pos + text_to_insert.len();
         self.set_text_internal(access, text.into());
-        self.anchor_position_byte_offset.set(cursor_pos as i32);
+        self.anchor_position_byte_offset.set(new_cursor_pos as i32);
         self.set_cursor_position(
-            cursor_pos as i32,
+            new_cursor_pos as i32,
             true,
             TextChangeNotify::TriggerCallbacks,
             window_adapter,
@@ -2565,7 +2566,9 @@ impl TextInput {
 
     /// Returns the `text` property with the IME composition (preedit) inserted at the cursor, and
     /// the byte range that composition occupies within the returned string. The range is empty
-    /// when no composition is in progress, in which case the text is returned unchanged.
+    /// when no composition is in progress.
+    /// In a single-line input, each line break becomes a space of the same UTF-8 length,
+    /// so byte offsets match `text`.
     ///
     /// Password fields are *not* masked here; callers that render or measure the text apply the
     /// substitution themselves, because the masking character is renderer-specific.
@@ -2574,16 +2577,27 @@ impl TextInput {
     /// nor the selection nor the colors, so that callers which only need the string -- sizing above
     /// all -- don't end up making the layout depend on the blinking cursor.
     pub(crate) fn text_with_preedit(self: Pin<&Self>) -> (SharedString, core::ops::Range<usize>) {
-        let text = self.text();
+        let mut text = self.text();
         let preedit_text = self.preedit_text();
-        if preedit_text.is_empty() {
-            return (text, Default::default());
+        let mut composition = 0..0;
+        if !preedit_text.is_empty() {
+            let cursor_position = self.cursor_position(&text);
+            composition = cursor_position..cursor_position + preedit_text.len();
+            text =
+                [&text[..cursor_position], &preedit_text, &text[cursor_position..]].concat().into();
         }
-        let cursor_position = self.cursor_position(&text);
-        (
-            [&text[..cursor_position], &preedit_text, &text[cursor_position..]].concat().into(),
-            cursor_position..cursor_position + preedit_text.len(),
-        )
+        if self.single_line() && text.contains(is_line_break) {
+            text = text
+                .chars()
+                .map(|c| match c.len_utf8() {
+                    _ if !is_line_break(c) => c,
+                    1 => ' ',
+                    2 => '\u{a0}',
+                    _ => '\u{2005}',
+                })
+                .collect();
+        }
+        (text, composition)
     }
 
     /// Returns a [`TextInputVisualRepresentation`] struct that contains all the fields necessary for rendering the text input,

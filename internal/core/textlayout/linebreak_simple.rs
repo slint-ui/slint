@@ -7,6 +7,12 @@ pub enum BreakOpportunity {
     Mandatory,
 }
 
+/// Returns true for the characters that UAX #14 requires a line break after:
+/// the line breaking classes BK, CR, LF, and NL.
+pub(crate) fn is_line_break(c: char) -> bool {
+    matches!(c, '\n'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}')
+}
+
 #[derive(Clone)]
 pub struct LineBreakIterator<'a> {
     it: core::str::CharIndices<'a>,
