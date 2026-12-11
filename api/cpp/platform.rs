@@ -651,6 +651,24 @@ mod software_renderer {
 
     #[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
     #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_recorded_raster_commands_rasterize_accel_rgb8(
+        recorded: *const c_void,
+        buffer: &mut CppTargetPixelBuffer<Rgb8Pixel>,
+    ) -> PhysicalRegion {
+        unsafe { (*(recorded as *const RecordedRasterCommands)).rasterize_into_buffer(buffer) }
+    }
+
+    #[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_recorded_raster_commands_rasterize_accel_rgb565(
+        recorded: *const c_void,
+        buffer: &mut CppTargetPixelBuffer<Rgb565Pixel>,
+    ) -> PhysicalRegion {
+        unsafe { (*(recorded as *const RecordedRasterCommands)).rasterize_into_buffer(buffer) }
+    }
+
+    #[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
+    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_recorded_raster_commands_drop(recorded: *mut c_void) {
         drop(unsafe { Box::from_raw(recorded as *mut RecordedRasterCommands) });
     }
