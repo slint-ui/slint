@@ -532,6 +532,40 @@ pub fn reserved_member_function(name: &str) -> Option<BuiltinFunction> {
     None
 }
 
+/// The context restricted elements that a component can inherit.
+const INHERITABLE_CHILD_ELEMENTS: &[&str] = &["Menu", "MenuItem", "Row"];
+
+pub fn is_inheritable_child_element(name: &str) -> bool {
+    INHERITABLE_CHILD_ELEMENTS.contains(&name)
+}
+
+#[cfg(feature = "std")]
+/// The element named `name` that is only valid as a child of specific elements,
+/// if a component can inherit it.
+pub fn inheritable_child_element(name: &str) -> Option<ElementType> {
+    if !is_inheritable_child_element(name) {
+        return None;
+    }
+    crate::builtin_elements::BUILTIN_ELEMENTS
+        .elements()
+        .find(|e| e.name == name)
+        .map(|e| ElementType::Builtin(e.clone()))
+}
+
+#[cfg(feature = "std")]
+fn context_restriction_message(subject: &str, permitted_parent_types: &HashSet<SmolStr>) -> String {
+    if permitted_parent_types.len() == 1 {
+        format!(
+            "{subject} can only be within a {} element",
+            permitted_parent_types.iter().next().unwrap()
+        )
+    } else {
+        let mut elements = permitted_parent_types.iter().cloned().collect::<Vec<_>>();
+        elements.sort();
+        format!("{subject} can only be within the following elements: {}", elements.join(", "))
+    }
+}
+
 #[cfg(feature = "std")]
 /// All types (datatypes, internal elements, properties, ...) are stored in this type
 #[derive(Debug, Default)]
@@ -713,27 +747,28 @@ impl TypeRegister {
         }
         result.map_err(|context_restricted_types| {
             if let Some(permitted_parent_types) = context_restricted_types.get(name) {
-                if permitted_parent_types.len() == 1 {
-                    format!(
-                        "{} can only be within a {} element",
-                        name,
-                        permitted_parent_types.iter().next().unwrap()
-                    )
-                } else {
-                    let mut elements = permitted_parent_types.iter().cloned().collect::<Vec<_>>();
-                    elements.sort();
-                    format!(
-                        "{} can only be within the following elements: {}",
-                        name,
-                        elements.join(", ")
-                    )
-                }
+                context_restriction_message(name, permitted_parent_types)
             } else if let Some(ty) = self.types.get(name) {
                 format!("'{ty}' cannot be used as an element")
             } else {
                 format!("Unknown element '{name}'")
             }
         })
+    }
+
+    /// The error for using `name`, a component that inherits the context restricted
+    /// element `restricted`, in an element that doesn't accept `restricted`.
+    pub fn context_restricted_component_error(&self, name: &str, restricted: &str) -> String {
+        self.lookup_element_as_result(restricted)
+            .err()
+            .and_then(|context_restricted_types| {
+                let permitted_parent_types = context_restricted_types.get(restricted)?;
+                Some(context_restriction_message(
+                    &format!("{name} inherits {restricted}, which"),
+                    permitted_parent_types,
+                ))
+            })
+            .unwrap_or_else(|| format!("{name} is not allowed here"))
     }
 
     pub fn lookup_builtin_element(&self, name: &str) -> Option<ElementType> {

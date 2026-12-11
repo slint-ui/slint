@@ -179,6 +179,20 @@ impl ElementType {
             }
             Self::Builtin(builtin) => {
                 let looked_up = tr.lookup_element(name);
+                if let Ok(Self::Component(c)) = &looked_up {
+                    let base = c.root_element.borrow().builtin_type();
+                    if let Some(base) = base
+                        && crate::typeregister::is_inheritable_child_element(&base.name)
+                    {
+                        return if builtin.additional_accepted_child_types.contains_key(&base.name)
+                            || (builtin.additional_accept_self && base.name == builtin.name)
+                        {
+                            looked_up
+                        } else {
+                            Err(tr.context_restricted_component_error(name, &base.name))
+                        };
+                    }
+                }
                 let accepts_no_children = builtin.disallow_global_types_as_child_elements
                     && builtin.additional_accepted_child_types.is_empty()
                     && !builtin.additional_accept_self;

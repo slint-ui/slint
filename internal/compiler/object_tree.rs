@@ -2139,7 +2139,13 @@ impl Element {
         } else if let Some(base_node) = node.QualifiedName() {
             let base = QualifiedTypeName::from_node(base_node.clone());
             let base_string = base.to_smolstr();
-            match parent_type.lookup_type_for_child_element(&base_string, tr) {
+            let ty = match parent_type.lookup_type_for_child_element(&base_string, tr) {
+                Err(err) if is_component_root => {
+                    typeregister::inheritable_child_element(&base_string).ok_or(err)
+                }
+                ty => ty,
+            };
+            match ty {
                 Ok(ElementType::Component(c)) if c.is_global() => {
                     diag.push_error(
                         "Cannot create an instance of a global component".into(),
