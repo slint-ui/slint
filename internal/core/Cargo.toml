@@ -196,7 +196,7 @@ web-time = { version = "1.0", optional = true }
 [target.'cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))'.dependencies]
 wasm-bindgen = { version = "0.2" }
 js-sys = { version = "0.3", default-features = false, features = ["std"] }
-web-sys = { workspace = true, features = ["HtmlImageElement", "Navigator", "Blob", "BlobPropertyBag", "Url", "DomParser", "SupportedType", "Document", "Element", "WebGlTexture"] }
+web-sys = { workspace = true, features = ["HtmlImageElement", "Navigator", "Blob", "BlobPropertyBag", "Url", "DomParser", "SupportedType", "Document", "Element", "WebGlTexture", "XmlHttpRequest"] }
 
 
 [dev-dependencies]

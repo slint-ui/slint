@@ -5,6 +5,8 @@
 
 use alloc::rc::Rc;
 use alloc::string::String;
+use core::cell::Cell;
+use wasm_bindgen::JsCast;
 
 use super::ImageCacheKey;
 use crate::Property;
@@ -17,11 +19,13 @@ pub struct HTMLImage {
     /// used for remote HTML image loading and the property will be used to correctly track dependencies
     /// to graphics items that query for the size.
     image_load_pending: core::pin::Pin<Rc<Property<bool>>>,
+    /// The loads still running before `image_load_pending` becomes false.
+    pending_loads: Rc<Cell<u8>>,
     is_svg: bool,
     /// The size extracted from the SVG source's width/height/viewBox attributes.
     /// The browser reports no useful natural size for SVGs without intrinsic dimensions,
     /// so this takes precedence over naturalWidth/naturalHeight.
-    svg_intrinsic_size: Option<IntSize>,
+    svg_intrinsic_size: Rc<Cell<Option<IntSize>>>,
     /// The blob URL to revoke on drop when the image was created from in-memory data.
     object_url: Option<String>,
 }
@@ -29,7 +33,11 @@ pub struct HTMLImage {
 impl HTMLImage {
     pub fn new(url: &str) -> Self {
         let is_svg = url.ends_with(".svg") || url.ends_with(".svgz");
-        Self::new_impl(url, is_svg, None)
+        let image = Self::new_impl(url, is_svg, None);
+        if is_svg {
+            image.fetch_svg_intrinsic_size(url);
+        }
+        image
     }
 
     /// Creates an image from in-memory encoded data,
@@ -60,6 +68,7 @@ impl HTMLImage {
         let dom_element = web_sys::HtmlImageElement::new().unwrap();
 
         let image_load_pending = Rc::pin(Property::new(true));
+        let pending_loads = Rc::new(Cell::new(1));
 
         // Setting crossOrigin on blob: or data: URLs can taint the WebGL canvas.
         if url.starts_with("http:") || url.starts_with("https:") {
@@ -68,27 +77,85 @@ impl HTMLImage {
         dom_element.set_onload(Some(
             &wasm_bindgen::closure::Closure::once_into_js({
                 let image_load_pending = image_load_pending.clone();
-                move || {
-                    image_load_pending.as_ref().set(false);
-
-                    // As you can paint on a HTML canvas at any point in time, request_redraw()
-                    // on a winit window only queues an additional internal event, that'll be
-                    // be dispatched as the next event. We are however not in an event loop
-                    // call, so we also need to wake up the event loop and redraw then.
-                    let _ = crate::api::invoke_from_event_loop(|| {});
-                }
+                let pending_loads = pending_loads.clone();
+                move || Self::load_finished(&image_load_pending, &pending_loads)
             })
             .into(),
         ));
-        // The renderer reads the element's width/height attributes when turning the image
-        // into a texture, so seed them with the intrinsic size.
         if let Some(size) = svg_intrinsic_size {
-            dom_element.set_width(size.width);
-            dom_element.set_height(size.height);
+            Self::set_element_size(&dom_element, size);
         }
         dom_element.set_src(url);
 
-        Self { dom_element, image_load_pending, is_svg, svg_intrinsic_size, object_url: None }
+        Self {
+            dom_element,
+            image_load_pending,
+            pending_loads,
+            is_svg,
+            svg_intrinsic_size: Rc::new(Cell::new(svg_intrinsic_size)),
+            object_url: None,
+        }
+    }
+
+    fn load_finished(
+        image_load_pending: &core::pin::Pin<Rc<Property<bool>>>,
+        pending_loads: &Cell<u8>,
+    ) {
+        pending_loads.set(pending_loads.get().saturating_sub(1));
+        if pending_loads.get() > 0 {
+            return;
+        }
+        image_load_pending.as_ref().set(false);
+
+        // As you can paint on a HTML canvas at any point in time, request_redraw()
+        // on a winit window only queues an additional internal event, that'll be
+        // be dispatched as the next event. We are however not in an event loop
+        // call, so we also need to wake up the event loop and redraw then.
+        let _ = crate::api::invoke_from_event_loop(|| {});
+    }
+
+    /// The renderer reads the element's width/height attributes when turning the image
+    /// into a texture, so seed them with the intrinsic size.
+    fn set_element_size(dom_element: &web_sys::HtmlImageElement, size: IntSize) {
+        dom_element.set_width(size.width);
+        dom_element.set_height(size.height);
+    }
+
+    /// Fetches the SVG source a second time, as the `<img>` element doesn't expose it.
+    fn fetch_svg_intrinsic_size(&self, url: &str) {
+        self.pending_loads.set(self.pending_loads.get() + 1);
+        let finish = {
+            let image_load_pending = self.image_load_pending.clone();
+            let pending_loads = self.pending_loads.clone();
+            move || Self::load_finished(&image_load_pending, &pending_loads)
+        };
+        let Ok(request) = web_sys::XmlHttpRequest::new() else { return finish() };
+        if request.open("GET", url).is_err() {
+            return finish();
+        }
+        let on_load_end = wasm_bindgen::closure::Closure::once_into_js({
+            let request = request.clone();
+            let dom_element = self.dom_element.clone();
+            let svg_intrinsic_size = self.svg_intrinsic_size.clone();
+            move || {
+                let size = request
+                    .status()
+                    .is_ok_and(|status| (200..300).contains(&status))
+                    .then(|| request.response_text().ok().flatten())
+                    .flatten()
+                    .and_then(|source| self::svg_intrinsic_size(&source));
+                if let Some(size) = size {
+                    Self::set_element_size(&dom_element, size);
+                    svg_intrinsic_size.set(Some(size));
+                }
+                finish();
+            }
+        });
+        request.set_onloadend(Some(on_load_end.unchecked_ref()));
+        if request.send().is_err() {
+            request.set_onloadend(None);
+            Self::load_finished(&self.image_load_pending, &self.pending_loads);
+        }
     }
 
     /// Returns true once the browser finished loading the image and it can be turned into a texture.
@@ -99,7 +166,7 @@ impl HTMLImage {
     }
 
     pub fn size(&self) -> Option<IntSize> {
-        if let Some(size) = self.svg_intrinsic_size {
+        if let Some(size) = self.svg_intrinsic_size.get() {
             return Some(size);
         }
         match self.image_load_pending.as_ref().get() {
@@ -111,11 +178,11 @@ impl HTMLImage {
         }
     }
 
-    /// The size declared by the SVG's width, height and viewBox, when created from data.
+    /// The size declared by the SVG's width, height and viewBox, once its source is known.
     /// Unlike [`Self::size`], this never falls back to the browser's natural size, which
     /// for SVGs without intrinsic dimensions doesn't reflect their aspect ratio.
     pub fn svg_intrinsic_size(&self) -> Option<IntSize> {
-        self.svg_intrinsic_size
+        self.svg_intrinsic_size.get()
     }
 
     pub fn source(&self) -> alloc::string::String {
