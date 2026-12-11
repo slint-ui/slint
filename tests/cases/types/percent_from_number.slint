@@ -1,0 +1,53 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// #3785
+
+export component TestCase {
+    in-out property <float> f: 75.5;
+    in-out property <int> i: 20;
+    out property <percent> p1: f * 1%;
+    out property <percent> p2: 2% * i;
+    out property <percent> p3: p1 / 2;
+    out property <percent> p4: f > 50 ? f * 1% : 0%;
+    out property <float> as-float: 50% * 2;
+    out property <percent> constant: 2 * 1%;
+    property <{a: percent}> st: { a: f * 1% };
+    property <[percent]> arr: [i * 1%, p2 / i];
+
+    function half(p: percent) -> percent { p / 2 }
+    out property <percent> p5: half(i * 1%);
+
+    out property <bool> test: p1 == 75.5% && p2 == 40% && p3 == 37.75% && p4 == 75.5% && as-float == 1
+        && p5 == 10% && constant == 2% && st.a == 75.5% && arr[0] == 20% && arr[1] == 2%;
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert!(instance.get_test());
+assert_eq!(instance.get_p1(), 75.5);
+instance.set_f(10.);
+assert_eq!(instance.get_p1(), 10.);
+assert_eq!(instance.get_p4(), 0.);
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert(instance.get_test());
+assert_eq(instance.get_p1(), 75.5);
+instance.set_f(10.);
+assert_eq(instance.get_p1(), 10.);
+assert_eq(instance.get_p4(), 0.);
+```
+
+```js
+var instance = new slint.TestCase({});
+assert(instance.test);
+assert.equal(instance.p1, 75.5);
+instance.f = 10;
+assert.equal(instance.p1, 10);
+assert.equal(instance.p4, 0);
+```
+*/

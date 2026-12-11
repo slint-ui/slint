@@ -92,6 +92,9 @@ The default `length` is zero. \{#sls.type.length}
 ### percent
 <SlintProperty propName="percent" typeName="percent" defaultValue='0%'>
 Signed, 32-bit floating point number that is interpreted as percentage. Literal number assigned to properties of this type must have a `%` suffix.
+A `percent` converts implicitly to a `float` fraction, so `50%` becomes `0.5`.
+Divide it by `1%` to get the number of percent instead.
+Where a `percent` is expected, such as in a `percent` binding, multiply a number by `1%` to convert it to a percent.
 </SlintProperty>
 
 ### physical-length

@@ -68,6 +68,8 @@ types that carry a unit (`length`, `physical-length`, `duration`, `angle`, `rem`
   (for example `1px * 1px` has type `px²`).
 - `/` divides a value by a number, or by another value.
   Dividing two values of the same unit yields a plain number, so `self.width / 1px` is the width as a `float`.
+- A `percent` multiplied or divided by a number is a `float`, except where a `percent` is expected.
+  There it stays a `percent`, so `f * 1%` assigned to a `percent` property converts the number `f` to a percentage.
 </NotInSC>
 
 ```slint
