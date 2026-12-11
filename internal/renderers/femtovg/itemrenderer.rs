@@ -1093,6 +1093,14 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GlyphRenderer for GLItemRendere
         _baseline: sharedparley::PhysicalLength,
         glyphs_it: &mut dyn Iterator<Item = parley::layout::Glyph>,
     ) {
+        // FemtoVG skips grayscale and monochrome glyph bitmaps.
+        if matches!(brush, GlyphBrush::Fill(_))
+            && sharedparley::fill_bitmap_only_glyphs(
+                self, font, font_size, &brush, y_offset, glyphs_it,
+            )
+        {
+            return;
+        }
         let font_id = font_cache::FONT_CACHE.with(|cache| cache.borrow_mut().font(font));
 
         // femtovg samples its glyph atlas with nearest-neighbor filtering, which is unstable

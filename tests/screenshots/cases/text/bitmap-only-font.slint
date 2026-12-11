@@ -1,0 +1,32 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// Regression test for #14126: Terminus has only embedded bitmaps.
+// The vello_cpu case covers the anyrender drawing.
+
+//ignore: anyrender
+
+import "../../fonts/Terminus-subset.otf";
+
+export component TestCase inherits Window {
+    width: 64px;
+    height: 64px;
+    background: white;
+    VerticalLayout {
+        alignment: center;
+        padding-left: 0.25px;
+        padding-top: 0.5px;
+        Text {
+            text: "Bitmap";
+            font-family: "Bitmap Test";
+            font-size: 16px;
+            color: black;
+        }
+        Text {
+            text: "font";
+            font-family: "Bitmap Test";
+            font-size: 24px;
+            color: black;
+        }
+    }
+}

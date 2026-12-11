@@ -817,6 +817,18 @@ impl<'a, S: PaintScene> GlyphRenderer for AnyrenderItemRenderer<'a, S> {
         baseline: sharedparley::PhysicalLength,
         glyphs_it: &mut dyn Iterator<Item = parley::layout::Glyph>,
     ) {
+        // Vello skips grayscale and monochrome glyph bitmaps.
+        if matches!(brush.style, peniko::Style::Fill(_)) {
+            let transform = self.current_state.transform;
+            self.current_state.transform = snap_translation_to_pixel_grid(transform);
+            let filled = sharedparley::fill_bitmap_only_glyphs(
+                self, font, font_size, &brush, y_offset, glyphs_it,
+            );
+            self.current_state.transform = transform;
+            if filled {
+                return;
+            }
+        }
         let mut transform = self
             .current_state
             .transform

@@ -123,4 +123,16 @@ if ! uvx --from fonttools fonttools ttx -o - -t cmap NotoSansSymbols2-Regular.tt
     exit 1
 fi
 
+# Terminus-subset.otf isn't generated here: it's the 16px bitmap-only Terminus font
+# (ter-u16n_unicode.otb from https://terminus-font.sourceforge.net/), subset with
+#   uvx --from fonttools pyftsubset ter-u16n_unicode.otb --text="Bitmap font" \
+#       --drop-tables-=EBLC,EBDT --drop-tables+=glyf,loca --output-file=Terminus-subset.otf
+# The original's glyf table is empty, but pyftsubset would write a 1-byte one,
+# which makes FreeType treat the subset as an outline font.
+# "Terminus Font" is a Reserved Font Name, so the subset's family is renamed to "Bitmap Test":
+#   uvx --from fonttools python -c 'import sys; from fontTools.ttLib import TTFont; f = TTFont(sys.argv[1])
+#   for r in f["name"].names:
+#       if r.nameID in (1, 3, 4): r.string = str(r).replace("Terminus", "Bitmap Test")
+#   f.save(sys.argv[1])' Terminus-subset.otf
+
 echo "Done. Font subsets created."
