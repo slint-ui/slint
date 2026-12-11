@@ -4095,6 +4095,7 @@ fn build(l: &mut Loader) {
         in property <float> maximum: 100;
         in property <float> step: 1;
         in property <Orientation> orientation: Orientation.horizontal;
+        in property <bool> inverted;
         callback changed(value: float);
         callback released(value: float);
     } }

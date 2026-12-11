@@ -10,6 +10,7 @@ export interface Slider {
     in property <float> minimum;
     in property <float> maximum;
     in property <Orientation> orientation;
+    in property <bool> inverted;
 
     callback changed(value: float);
     callback released(value: float);
