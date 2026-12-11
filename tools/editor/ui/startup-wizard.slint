@@ -3,10 +3,10 @@
 
 import { Icons } from "icons/index.slint";
 import { Images } from "images/index.slint";
+import { ButtonBase } from "../../headless/headless.slint";
 import { Style, PaintStyle, Metrics, Colors, Motion, Typography, WelcomeBrandStyle, ButtonStyle, RecentProjectRowStyle, WelcomeShellStyle } from "style.slint";
 import { Project } from "project.slint";
-
-import { FloatingSurface } from "components/floating-surface.slint";
+import { EditorTooltip, ErrorNotice, FloatingSurface } from "components/index.slint";
 
 component BrandMark inherits Rectangle {
     in property <WelcomeBrandStyle> style: Style.welcome-brand;
@@ -53,32 +53,27 @@ component ActionIcon inherits Image {
     colorize: root.icon-color;
 }
 
-component WelcomeAction inherits Rectangle {
+component WelcomeAction inherits ButtonBase {
     in property <ButtonStyle> style: Style.welcome-button;
     in property <string> label;
     in property <bool> folder: false;
-    in property <bool> enabled: true;
-    callback clicked;
     private property <PaintStyle> paint: !root.enabled ? root.style.appearance.disabled
-        : touch.pressed ? root.style.appearance.pressed
-        : touch.has-hover ? root.style.appearance.hover : root.style.appearance.normal;
+        : root.pressed ? root.style.appearance.pressed
+        : root.hovered || root.focus-visible ? root.style.appearance.hover : root.style.appearance.normal;
 
-    accessible-role: AccessibleRole.button;
-    accessible-label: root.label;
-    accessible-enabled: root.enabled;
-    accessible-action-default => {
-        if root.enabled {
-            root.clicked();
-        }
+    text: root.label;
+    height: root.style.height;
+    horizontal-stretch: 1;
+
+    background << Rectangle {
+        border-radius: root.style.radius;
+        background: root.paint.background;
+        border-width: root.focus-visible ? Metrics.focus-width : 0px;
+        border-color: root.focus-visible ? root.style.appearance.focus-border : root.paint.border;
+        animate background { duration: Motion.feedback; easing: ease-out-quad; }
     }
 
-    height: root.style.height;
-    border-radius: root.style.radius;
-    background: root.paint.background;
-    border-color: root.paint.border;
-    animate background { duration: Motion.feedback; easing: ease-out-quad; }
-
-    HorizontalLayout {
+    content << HorizontalLayout {
         padding-left: root.style.padding-inline;
         padding-right: root.style.padding-inline;
         spacing: root.style.gap;
@@ -98,39 +93,30 @@ component WelcomeAction inherits Rectangle {
             overflow: elide;
         }
     }
-
-    touch := TouchArea {
-        enabled: root.enabled;
-        clicked => {
-            root.clicked();
-        }
-    }
 }
 
-component RecentProjectRow inherits Rectangle {
+component RecentProjectRow inherits ButtonBase {
     in property <RecentProjectRowStyle> style: Style.recent-project-row;
     in property <string> title;
     in property <string> path;
     in property <bool> selected: false;
-    in property <bool> enabled: true;
-    callback opened;
 
+    text: root.title;
     accessible-role: AccessibleRole.list-item;
-    accessible-label: root.title;
     accessible-description: root.path;
-    accessible-enabled: root.enabled;
-    accessible-action-default => {
-        if root.enabled {
-            root.opened();
-        }
-    }
 
     height: root.style.height;
-    border-radius: root.style.radius;
-    background: selected ? root.style.selected-background : (touch.has-hover && enabled ? root.style.hover : transparent);
-    animate background { duration: Motion.feedback; easing: ease-out-quad; }
+    horizontal-stretch: 1;
 
-    HorizontalLayout {
+    background << Rectangle {
+        border-radius: root.style.radius;
+        background: root.selected ? root.style.selected-background : root.hovered ? root.style.hover : transparent;
+        border-width: root.focus-visible ? Metrics.focus-width : 0px;
+        border-color: Colors.focus;
+        animate background { duration: Motion.feedback; easing: ease-out-quad; }
+    }
+
+    content << HorizontalLayout {
         padding-left: root.style.padding-left;
         padding-right: root.style.padding-right;
         spacing: root.style.gap;
@@ -165,15 +151,9 @@ component RecentProjectRow inherits Rectangle {
         }
     }
 
-    touch := TouchArea {
-        enabled: root.enabled;
-        clicked => {
-            root.opened();
-        }
-
-        Tooltip {
-            text: @markdown("\{root.path}");
-        }
+    EditorTooltip {
+        hovered: root.enabled && root.hovered;
+        text: root.path;
     }
 }
 
@@ -235,7 +215,7 @@ export component StartupWizard inherits Rectangle {
             vertical-alignment: center;
         }
 
-        Text {
+        version := Text {
             x: 0px;
             y: hero-title.y + hero-title.height - Metrics.space-tight;
             width: root.main-width;
@@ -244,6 +224,15 @@ export component StartupWizard inherits Rectangle {
             color: root.style.muted;
             font-size: Typography.action.size;
             horizontal-alignment: center;
+        }
+
+        if Project.creation-error != "": ErrorNotice {
+            x: welcome-actions.x;
+            width: welcome-actions.width;
+            y: welcome-actions.y - Metrics.space-medium - self.height;
+            height-limit: welcome-actions.y - version.y - version.height - Metrics.space-medium - Metrics.space-tight;
+            title: @tr("Couldn’t create project");
+            text: Project.creation-error;
         }
 
         welcome-actions := VerticalLayout {
@@ -279,7 +268,7 @@ export component StartupWizard inherits Rectangle {
                 title: project.name;
                 path: project.root-path;
                 selected: index == 0;
-                opened => {
+                clicked => {
                     Project.open-recent-project(project);
                 }
             }

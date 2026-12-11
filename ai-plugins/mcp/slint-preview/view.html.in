@@ -74,10 +74,10 @@
   #annotate[aria-pressed="true"] { background: var(--selected); }
   #annotate { min-width: 102px; }
   #annotate[aria-pressed="true"] { color: var(--accent); }
-  #preview-theme { display: flex; gap: 3px; }
-  #preview-theme button { width: 26px; padding: 0; }
-  #preview-theme button[aria-pressed="false"] { border-color: transparent; background: transparent; }
-  #annotate:not([hidden]) + #preview-theme { padding-left: 5px; border-left: 1px solid var(--border); }
+  #preview-color-scheme { display: flex; gap: 3px; }
+  #preview-color-scheme button { width: 26px; padding: 0; }
+  #preview-color-scheme button[aria-pressed="false"] { border-color: transparent; background: transparent; }
+  #annotate:not([hidden]) + #preview-color-scheme { padding-left: 5px; border-left: 1px solid var(--border); }
   #annotation-layer {
     position: absolute;
     inset: 0;
@@ -174,7 +174,7 @@
 </div>
 <div id="preview-tools" role="toolbar" aria-label="Preview tools" hidden>
   <button id="annotate" type="button" aria-pressed="false" hidden>__ICON_message-square-plus__Annotate</button>
-  <div id="preview-theme" role="group" aria-label="Appearance">
+  <div id="preview-color-scheme" role="group" aria-label="Appearance">
     <button id="preview-light" type="button" aria-label="Light" title="Light" aria-pressed="false">__ICON_sun__</button>
     <button id="preview-dark" type="button" aria-label="Dark" title="Dark" aria-pressed="false">__ICON_moon__</button>
   </div>
@@ -214,11 +214,14 @@
   let annotation = null;
   let annotationSending = false;
   let renderedInput = null;
-  let hostTheme = null;
-  let themeOverride = null;
+  let colorScheme = null;
+
+  function initialColorScheme(hostColorScheme) {
+    if (hostColorScheme === "light" || hostColorScheme === "dark") return hostColorScheme;
+    return nativeMatchMedia(DARK_QUERY).matches ? "dark" : "light";
+  }
 
   function applyHostContext(context) {
-    applyTheme(context);
     if (context?.displayMode) document.body.dataset.displayMode = context.displayMode;
   }
 
@@ -236,10 +239,10 @@
   commentObserver.observe(annotationEditor);
   commentObserver.observe(frame);
 
-  for (const [button, theme] of [[lightButton, "light"], [darkButton, "dark"]]) {
+  for (const [button, buttonColorScheme] of [[lightButton, "light"], [darkButton, "dark"]]) {
     button.addEventListener("click", () => {
-      themeOverride = themeOverride === theme ? null : theme;
-      applyTheme();
+      colorScheme = buttonColorScheme;
+      applyColorScheme();
     });
   }
 
@@ -288,7 +291,7 @@
       // Capture once so the point and screenshot stay paired while the user types.
       if (!annotation) {
         const capture = captureCanvas();
-        annotation = { capture, input: renderedInput, size: designSize, theme: hostIsDark ? "dark" : "light" };
+        annotation = { capture, input: renderedInput, size: designSize, colorScheme: hostIsDark ? "dark" : "light" };
         annotationSnapshot.src = `data:image/png;base64,${capture.png}`;
         annotationSnapshot.hidden = false;
         lightButton.disabled = true;
@@ -317,7 +320,7 @@
     annotationSend.disabled = true;
     annotateButton.disabled = true;
     annotationError.textContent = "";
-    const { capture, input, size, theme, point: { u, v } } = annotation;
+    const { capture, input, size, colorScheme, point: { u, v } } = annotation;
     const x = Math.min(capture.width - 1, Math.round(u * capture.width));
     const y = Math.min(capture.height - 1, Math.round(v * capture.height));
     const text = [
@@ -325,7 +328,7 @@
       input.path ? `Source file: ${input.path}` : `Source snippet:\n${input.source}`,
       input.projectRoot ? `Project root: ${input.projectRoot}` : "",
       input.style ? `Widget style: ${input.style}` : "",
-      `Preview theme: ${theme}`,
+      `Preview color scheme: ${colorScheme}`,
       `Clicked point: x=${x}, y=${y} in the attached ${capture.width}×${capture.height} screenshot.`,
       `Slint position: x=${Math.round(u * size.width)}, y=${Math.round(v * size.height)} in a ${size.width}×${size.height} UI (logical pixels).`,
       "Coordinates start at the top-left.",
@@ -381,7 +384,7 @@
   }
 
   // winit reads the color scheme from this media query and re-reads `matches` on "change",
-  // so answering it with the host's theme makes the Slint widgets follow the host.
+  // so answering it with the chosen color scheme makes the Slint widgets follow the choice.
   const DARK_QUERY = "(prefers-color-scheme: dark)";
   const nativeMatchMedia = window.matchMedia.bind(window);
   let hostIsDark = nativeMatchMedia(DARK_QUERY).matches;
@@ -434,13 +437,11 @@
     return nativeGetContext.call(this, type, options);
   };
 
-  function applyTheme(context) {
-    if (context?.theme === "light" || context?.theme === "dark") hostTheme = context.theme;
-    const theme = themeOverride ?? hostTheme ?? (nativeMatchMedia(DARK_QUERY).matches ? "dark" : "light");
-    document.documentElement.style.colorScheme = theme;
-    lightButton.setAttribute("aria-pressed", String(themeOverride === "light"));
-    darkButton.setAttribute("aria-pressed", String(themeOverride === "dark"));
-    const isDark = theme === "dark";
+  function applyColorScheme() {
+    document.documentElement.style.colorScheme = colorScheme;
+    lightButton.setAttribute("aria-pressed", String(colorScheme === "light"));
+    darkButton.setAttribute("aria-pressed", String(colorScheme === "dark"));
+    const isDark = colorScheme === "dark";
     if (isDark === hostIsDark) return;
     hostIsDark = isDark;
     for (const list of darkQueryLists) list.dispatchEvent(new Event("change"));
@@ -829,6 +830,10 @@
         const result = message.params;
         const { previewId, preview: recipe } = publishedPreview(result);
         if (!previewId || !recipe) break;
+        if (recipe.colorScheme === "light" || recipe.colorScheme === "dark") {
+          colorScheme = recipe.colorScheme;
+          applyColorScheme();
+        }
         const startPreview = async (id, inputs) => {
           activePreviewId = id;
           crashEl.hidden = true;
@@ -892,6 +897,8 @@
   });
   annotateButton.hidden = !result?.hostCapabilities?.experimental?.["openai/message"];
   applyHostContext(result?.hostContext);
+  colorScheme ??= initialColorScheme(result?.hostContext?.theme);
+  applyColorScheme();
   notify("ui/notifications/initialized", {});
 </script>
 </body>

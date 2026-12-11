@@ -1494,6 +1494,11 @@ impl<const NEEDS_SET_DIRTY: bool, DirtyHandler: PropertyDirtyHandler>
         self.holder.dirty.get()
     }
 
+    /// Marks dirty the bindings and trackers that depend on this tracker.
+    pub fn mark_dependents_dirty(&self) {
+        unsafe { mark_dependencies_dirty(self.holder.dependencies.as_ptr() as *mut _) };
+    }
+
     /// Evaluate the function, and record dependencies of properties accessed within this function.
     /// If this is called during the evaluation of another property binding or property tracker, then
     /// any changes to accessed properties will also mark the other binding/tracker dirty.
@@ -1830,6 +1835,20 @@ fn test_nested_property_tracker_dirty() {
     // by hand.
     inner_tracker.as_ref().set_dirty();
     assert!(outer_tracker.is_dirty());
+}
+
+#[test]
+fn test_property_tracker_mark_dependents_dirty() {
+    let outer_tracker = Box::pin(<PropertyTracker>::default());
+    let inner_tracker = Box::pin(<PropertyTracker>::default());
+    let prop = Box::pin(Property::new(42));
+
+    outer_tracker.as_ref().evaluate(|| inner_tracker.as_ref().evaluate(|| prop.as_ref().get()));
+    assert!(!outer_tracker.is_dirty());
+
+    inner_tracker.mark_dependents_dirty();
+    assert!(outer_tracker.is_dirty());
+    assert!(!inner_tracker.is_dirty());
 }
 
 #[test]

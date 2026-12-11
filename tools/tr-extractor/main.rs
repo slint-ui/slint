@@ -101,7 +101,7 @@ fn main() -> std::io::Result<()> {
             process_file(path, &mut messages, &args)
         };
         has_errors |= diag.has_errors();
-        diag.print();
+        diag.print_styled_if_terminal();
     }
     if has_errors {
         std::process::exit(-1);

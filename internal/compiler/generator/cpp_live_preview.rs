@@ -144,6 +144,11 @@ fn generate_public_component(
         ..Default::default()
     }));
 
+    let project_root = compiler_config
+        .input_project_directory
+        .as_ref()
+        .map(|directory| escape_string(&directory.to_string()))
+        .unwrap_or_default();
     let create_code = vec![
         format!(
             "::slint::SharedVector<::slint::SharedString> include_paths{{ {} }};",
@@ -162,7 +167,7 @@ fn generate_public_component(
                 .join(", ")
         }),
         format!(
-            "auto live_preview = ::slint::private_api::live_preview::LiveReloadingComponent({main_file:?}, {:?}, include_paths, library_paths, {:?}, {:?}, {}, {:?}, {:?}, {});",
+            "auto live_preview = ::slint::private_api::live_preview::LiveReloadingComponent({main_file:?}, {:?}, \"{project_root}\", include_paths, library_paths, {:?}, {:?}, {}, {:?}, {:?}, {});",
             component.name,
             compiler_config.style.as_ref().unwrap_or(&String::new()),
             compiler_config.translation_domain.as_ref().unwrap_or(&String::new()),

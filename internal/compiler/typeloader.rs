@@ -217,6 +217,14 @@ impl Snapshotter {
             {
                 copied.interface =
                     original.interface.as_ref().map(|c| self.use_component(c).upgrade().unwrap());
+                copied.component_type = original.component_type.as_ref().map(|ty| match ty {
+                    element_type::ElementType::Component(component) => {
+                        element_type::ElementType::Component(
+                            self.use_component(component).upgrade().unwrap(),
+                        )
+                    }
+                    _ => ty.clone(),
+                });
             }
         }
         let mut elements = std::mem::take(&mut self.keep_alive_elements);
@@ -393,12 +401,12 @@ impl Snapshotter {
                 RefCell::new(component.child_insertion_points.borrow().clone());
             let declared_slots = component.declared_slots.clone();
 
-            let popup_windows = RefCell::new(
+            let sub_windows = RefCell::new(
                 component
-                    .popup_windows
+                    .sub_windows
                     .borrow()
                     .iter()
-                    .map(|p| self.snapshot_popup_window(p))
+                    .map(|p| self.snapshot_sub_window(p))
                     .collect(),
             );
             let timers = RefCell::new(
@@ -427,7 +435,7 @@ impl Snapshotter {
                 inherits_popup_window: std::cell::Cell::new(component.inherits_popup_window.get()),
                 optimized_elements,
                 parent_element: RefCell::new(parent_element),
-                popup_windows,
+                sub_windows,
                 timers,
                 menu_item_tree,
                 private_properties: RefCell::new(component.private_properties.borrow().clone()),
@@ -512,8 +520,10 @@ impl Snapshotter {
         target_element.slot_default = elem.slot_default.clone();
         target_element.empty_slot_assignments = elem.empty_slot_assignments.clone();
         target_element.forwarded_slots = elem.forwarded_slots.clone();
-        target_element.typed_slot_interface =
-            elem.typed_slot_interface.as_ref().map(|c| self.use_component(c).upgrade().unwrap());
+        target_element.is_typed_slot = elem.is_typed_slot;
+        target_element.slot_collection = elem.slot_collection;
+        target_element.from_rejected_slot_assignment = elem.from_rejected_slot_assignment;
+        target_element.slot_expansion = elem.slot_expansion.clone();
         target_element.implement_statements =
             elem.implement_statements.iter().map(|statement| statement.snapshot(self)).collect();
 
@@ -622,7 +632,7 @@ impl Snapshotter {
         target_element.child_of_layout = elem.child_of_layout;
         target_element.child_of_flexbox = elem.child_of_flexbox;
         target_element.default_fill_parent = elem.default_fill_parent;
-        target_element.has_popup_child = elem.has_popup_child;
+        target_element.has_sub_window_child = elem.has_sub_window_child;
         target_element.inline_depth = elem.inline_depth;
         target_element.is_component_placeholder = elem.is_component_placeholder;
         target_element.is_flickable_content = elem.is_flickable_content;
@@ -746,19 +756,28 @@ impl Snapshotter {
         }
     }
 
-    fn snapshot_popup_window(
+    fn snapshot_sub_window(
         &mut self,
-        popup_window: &object_tree::PopupWindow,
-    ) -> object_tree::PopupWindow {
-        object_tree::PopupWindow {
-            component: Weak::upgrade(&self.use_component(&popup_window.component))
+        sub_window: &object_tree::SubWindow,
+    ) -> object_tree::SubWindow {
+        object_tree::SubWindow {
+            component: Weak::upgrade(&self.use_component(&sub_window.component))
                 .expect("Looking at a known component"),
-            x: popup_window.x.snapshot(self),
-            y: popup_window.y.snapshot(self),
-            close_policy: popup_window.close_policy.clone(),
-            parent_element: self.use_element(&popup_window.parent_element),
-            is_tooltip: popup_window.is_tooltip,
-            is_open: popup_window.is_open.as_ref().map(|is_open| is_open.snapshot(self)),
+            parent_element: self.use_element(&sub_window.parent_element),
+            kind: match &sub_window.kind {
+                object_tree::SubWindowKind::Popup(popup_window) => {
+                    object_tree::SubWindowKind::Popup(object_tree::PopupWindow {
+                        x: popup_window.x.snapshot(self),
+                        y: popup_window.y.snapshot(self),
+                        close_policy: popup_window.close_policy.clone(),
+                        is_tooltip: popup_window.is_tooltip,
+                        is_open: popup_window
+                            .is_open
+                            .as_ref()
+                            .map(|is_open| is_open.snapshot(self)),
+                    })
+                }
+            },
         }
     }
 
@@ -2355,6 +2374,21 @@ impl TypeLoader {
             .collect()
     }
 
+    /// Returns the active built-in style's color scheme binding and its source hook ID.
+    pub fn style_color_scheme_binding(
+        &self,
+    ) -> Option<(object_tree::ElementRc, object_tree::ElementProperty)> {
+        let path = fileaccess::find_file(&SourcePath::Builtin(smol_str::format_smolstr!(
+            "{}/color-scheme.slint",
+            self.resolved_style
+        )))?;
+        let selector = self.get_document(&path)?.exports.find("ColorSchemeSelector")?.left()?;
+        let element = &selector.root_element;
+        let id = object_tree::ElementLocation::of(&element.borrow().debug.first()?.node)
+            .property("color-scheme");
+        Some((element.clone(), id))
+    }
+
     /// Returns an iterator over all the loaded documents
     pub fn all_documents(&self) -> impl Iterator<Item = &object_tree::Document> + '_ {
         self.all_documents.docs.values().filter_map(|(d, _)| match d {
@@ -3104,6 +3138,58 @@ fn test_import_widget_interfaces() {
         assert_eq!(interface.is_some(), enable_experimental);
         assert_eq!(build_diagnostics.has_errors(), !enable_experimental);
     }
+}
+
+#[test]
+fn slot_collections_requires_its_feature() {
+    let source = r#"
+        interface Entry { in property <int> value; }
+        component Group {
+            default slot <[Entry]> items;
+            for item[index] in items: item { value: index; }
+        }
+        component Item { in property <int> value; }
+        export component Test inherits Window { Group { Item { } } }
+    "#;
+    for enabled in [false, true] {
+        let mut config = CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+        config.experimental_features = if enabled {
+            [crate::ExperimentalFeature::Interfaces, crate::ExperimentalFeature::NamedSlots]
+                .into_iter()
+                .collect()
+        } else {
+            crate::ExperimentalFeature::Interfaces.into()
+        };
+        let mut diag = BuildDiagnostics::default();
+        let node = crate::parser::parse(source.into(), None, None, &mut diag);
+        let (_, diag, _) = crate::poll_ready(crate::compile_syntax_node(node, diag, config));
+        assert_eq!(diag.has_errors(), !enabled, "{:?}", diag.to_string_vec());
+    }
+}
+
+#[test]
+fn component_collection_types_without_interfaces() {
+    let source = r#"
+        component Entry { in property <int> value; }
+        component Group {
+            default slot <[Entry]> items;
+            for item[index] in items: item { value: index; }
+        }
+        component AnyGroup {
+            default slot <[*]> items;
+            for item in items: item { }
+        }
+        export component Test inherits Window {
+            Group { Entry { } }
+            AnyGroup { Rectangle { } Text { } }
+        }
+    "#;
+    let mut config = CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+    config.experimental_features = crate::ExperimentalFeature::NamedSlots.into();
+    let mut diag = BuildDiagnostics::default();
+    let node = crate::parser::parse(source.into(), None, None, &mut diag);
+    let (_, diag, _) = crate::poll_ready(crate::compile_syntax_node(node, diag, config));
+    assert!(!diag.has_errors(), "{:?}", diag.to_string_vec());
 }
 
 #[test]

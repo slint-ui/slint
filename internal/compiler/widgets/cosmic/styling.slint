@@ -22,8 +22,11 @@ export global CosmicPalette {
         return color-scheme == ColorScheme.dark;
     }
 
+    // The color the accents derive from: the system's unless set; transparent goes back to it.
+    in-out property <color> accent-color: SlintInternal.accent-color;
+
     pure function accentify(default-color: color) -> color {
-        let accent-color = SlintInternal.accent-color;
+        let accent-color = root.accent-color.alpha > 0 ? root.accent-color : SlintInternal.accent-color;
         if (accent-color.alpha > 0) {
             let default-lch = default-color.to-oklch();
             let accent-lch = accent-color.to-oklch();

@@ -116,7 +116,7 @@ fn merge_project_library_paths(
 struct ProjectFileState {
     contents: Option<Vec<u8>>,
     version: SourceFileVersion,
-    parsed: Result<ProjectFile, lsp_types::Diagnostic>,
+    parsed: Result<ProjectFile, Vec<lsp_types::Diagnostic>>,
 }
 
 impl ProjectFileState {
@@ -134,7 +134,9 @@ impl ProjectFileState {
         });
         let parsed = ProjectFile::load_with_file_loader_diagnostic(path.clone(), Some(&loader))
             .await
-            .map_err(|error| i_slint_live_preview::protocol::to_lsp_diagnostic(&error, format));
+            .map_err(|error| {
+                i_slint_live_preview::protocol::to_lsp_diagnostics(&error, format).collect()
+            });
         Self { contents: Some(contents), version, parsed }
     }
 
@@ -147,7 +149,9 @@ impl ProjectFileState {
         Self {
             contents: None,
             version: None,
-            parsed: Err(i_slint_live_preview::protocol::to_lsp_diagnostic(&error, format)),
+            parsed: Err(
+                i_slint_live_preview::protocol::to_lsp_diagnostics(&error, format).collect()
+            ),
         }
     }
 
@@ -456,10 +460,10 @@ impl EditorSession {
         for path in &self.project_file_paths {
             let Some(url) = path.to_url() else { continue };
             let mut diagnostics = Vec::new();
-            if let Some(error) =
+            if let Some(errors) =
                 self.active_projects.get(path).and_then(|state| state.parsed.as_ref().err())
             {
-                diagnostics.push(error.clone());
+                diagnostics.extend_from_slice(errors);
             }
             if let Some(project) =
                 self.active_projects.get(path).and_then(|state| state.parsed.as_ref().ok())
@@ -509,8 +513,8 @@ impl EditorSession {
                 if let Some(warning) = project.edition().behavior_change_warning("edition") {
                     let mut edition_diagnostics = BuildDiagnostics::default();
                     edition_diagnostics.push_warning_with_span(warning, project.edition_location());
-                    diagnostics.extend(edition_diagnostics.iter().map(|d| {
-                        i_slint_live_preview::protocol::to_lsp_diagnostic(
+                    diagnostics.extend(edition_diagnostics.iter().flat_map(|d| {
+                        i_slint_live_preview::protocol::to_lsp_diagnostics(
                             d,
                             self.document_cache.format,
                         )
@@ -756,10 +760,12 @@ impl EditorSession {
         path: SourcePath,
         state: ProjectFileState,
     ) -> crate::Result<VersionedDiagnostics> {
-        if let Err(error) = &state.parsed {
+        if let Err(errors) = &state.parsed
+            && let Some(error) = errors.first()
+        {
             tracing::warn!("Failed to parse project file {path}: {}", error.message);
         }
-        let diagnostic = state.parsed.as_ref().err().cloned();
+        let diagnostics = state.parsed.as_ref().err().cloned();
         let version = state.version;
         let url = path.to_url();
         let settings_changed = self.store_project_file(path, Some(state));
@@ -768,8 +774,8 @@ impl EditorSession {
         }
         if !settings_changed {
             return Ok(url
-                .zip(diagnostic)
-                .map(|(url, diagnostic)| vec![(url, version, vec![diagnostic])])
+                .zip(diagnostics)
+                .map(|(url, diagnostics)| vec![(url, version, diagnostics)])
                 .unwrap_or_default());
         }
         let diagnostics = self.reapply_effective_configuration().await?;
@@ -1330,7 +1336,7 @@ pub fn convert_diagnostics(
         lsp_diags
             .entry(uri)
             .or_default()
-            .push(i_slint_live_preview::protocol::to_lsp_diagnostic(&d, format));
+            .extend(i_slint_live_preview::protocol::to_lsp_diagnostics(&d, format));
     }
 
     lsp_diags
@@ -1357,6 +1363,7 @@ pub fn collect_diagnostics(
 mod preview_tests {
     use super::*;
     use i_slint_compiler::{ExperimentalFeature, ExperimentalFeatures, poll_ready};
+    use std::assert_matches;
 
     #[test]
     fn initial_preview_configuration_sends_no_implicit_overrides() {
@@ -1904,8 +1911,9 @@ mod preview_tests {
         std::fs::write(&path, r#"{"edition":"1.20"}"#).unwrap();
         for (preview_index, messages) in messages.iter().enumerate() {
             session.send_files_to_preview(preview_index, std::slice::from_ref(&url));
-            assert!(
-                matches!(messages.borrow().as_slice(), [LspToPreviewMessage::ForgetFile { url: sent }] if sent == &url)
+            assert_matches!(
+                messages.borrow().as_slice(),
+                [LspToPreviewMessage::ForgetFile { url: sent }] if sent == &url,
             );
         }
         poll_ready(session.maybe_update_active_project(&url)).unwrap();
@@ -1923,8 +1931,9 @@ mod preview_tests {
             assert!(messages.borrow().iter().any(|message| matches!(message, LspToPreviewMessage::ForgetFile { url: sent } if sent == &url)));
             messages.borrow_mut().clear();
             session.send_files_to_preview(preview_index, std::slice::from_ref(&url));
-            assert!(
-                matches!(messages.borrow().as_slice(), [LspToPreviewMessage::ForgetFile { url: sent }] if sent == &url)
+            assert_matches!(
+                messages.borrow().as_slice(),
+                [LspToPreviewMessage::ForgetFile { url: sent }] if sent == &url,
             );
         }
         poll_ready(session.trigger_file_watcher(url.clone(), FileChangeKind::Created)).unwrap();
@@ -2027,13 +2036,14 @@ mod preview_tests {
             .unwrap();
 
         let result = poll_ready(callback(SourcePath::File(versioned_path.clone())));
-        assert!(matches!(result, Some(Ok((Some(7), contents))) if contents == expected_contents));
-        assert!(matches!(messages.borrow().as_slice(),
+        assert_matches!(result, Some(Ok((Some(7), contents))) if contents == expected_contents);
+        assert_matches!(
+            messages.borrow().as_slice(),
             [LspToPreviewMessage::SetContents { url, contents }]
                 if url.url() == &Url::from_file_path(&versioned_path).unwrap()
                     && url.version() == &Some(7)
-                    && contents == expected_contents.as_bytes()
-        ));
+                    && contents == expected_contents.as_bytes(),
+        );
 
         messages.borrow_mut().clear();
         assert!(poll_ready(callback(SourcePath::File(fallback_path))).is_none());
@@ -2184,8 +2194,9 @@ mod preview_tests {
 
         session.send_state_to_preview(0);
         let replay = messages[0].borrow();
-        assert!(
-            matches!(replay.first(), Some(LspToPreviewMessage::OpenProject { root: Some(sent) }) if sent == &root)
+        assert_matches!(
+            replay.first(),
+            Some(LspToPreviewMessage::OpenProject { root: Some(sent) }) if sent == &root,
         );
         let manifest_index = replay.iter().position(|message| {
             matches!(message, LspToPreviewMessage::SetContents { url, contents }
@@ -2211,16 +2222,16 @@ mod preview_tests {
             PreviewComponent { url: component.url.clone(), component: Some("Other".into()) };
         messages[0].borrow_mut().clear();
         session.show_preview(0, next_component.clone(), Some(SourcePath::from_url(&root)));
-        assert!(matches!(
+        assert_matches!(
             messages[0].borrow().as_slice(),
-            [LspToPreviewMessage::ShowPreview(sent)] if sent == &next_component
-        ));
+            [LspToPreviewMessage::ShowPreview(sent)] if sent == &next_component,
+        );
 
         session.show_preview(0, next_component.clone(), None);
         messages[0].borrow_mut().clear();
         session.send_state_to_preview(0);
         let replay = messages[0].borrow();
-        assert!(matches!(replay.first(), Some(LspToPreviewMessage::OpenProject { root: None })));
+        assert_matches!(replay.first(), Some(LspToPreviewMessage::OpenProject { root: None }));
         assert!(replay.iter().any(|message| {
             matches!(message, LspToPreviewMessage::SetContents { url, .. }
                 if url.url() == &root_manifest_url)

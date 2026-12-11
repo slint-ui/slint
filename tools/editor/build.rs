@@ -9,6 +9,6 @@ fn main() {
         .unwrap();
     // The slint! fixture in tests/inspector_input.rs imports experimental widgets.
     println!(
-        "cargo:rustc-env=SLINT_ENABLE_EXPERIMENTAL_FEATURES=interfaces,shadowable,closures,named-slots,custom-mouse-cursor,component-container"
+        "cargo:rustc-env=SLINT_ENABLE_EXPERIMENTAL_FEATURES=interfaces,shadowable,closures,named-slots,match,custom-mouse-cursor,component-container"
     );
 }

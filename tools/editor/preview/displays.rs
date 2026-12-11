@@ -110,16 +110,18 @@ fn change(personal: bool, change: Change) -> bool {
     let mut displays: Vec<_> = display_api.invoke_displays(personal).iter().collect();
     match change {
         Change::Add(display) | Change::Update(_, display)
-            if display.name.is_empty() || display.width <= 0 || display.height <= 0 =>
+            if display.name.trim().is_empty() || display.width <= 0 || display.height <= 0 =>
         {
             return false;
         }
-        Change::Add(display) => {
+        Change::Add(mut display) => {
             selected = DisplayId { personal, index: displays.len() as i32 };
+            display.name = display.name.trim().into();
             displays.push(display);
         }
-        Change::Update(index, display) => {
+        Change::Update(index, mut display) => {
             let Some(row) = displays.get_mut(index as usize) else { return false };
+            display.name = display.name.trim().into();
             *row = display;
         }
         Change::Delete(index) => {

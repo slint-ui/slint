@@ -1,14 +1,13 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { BrushKind } from "../properties.slint";
-
 import { Button, ComboBox, ScrollView } from "std-widgets.slint";
-import { Gallery, GalleryPage } from "state.slint";
-
+import { BrushKind } from "../properties.slint";
 import { Colors, Typography } from "../style.slint";
 import { PrimerTextInput, MutedLabel, SectionTitle } from "../components/index.slint";
-import { InspectorColorValueField, InspectorValueField } from "../components/inspector/index.slint";
+import { InspectorValueField } from "../components/inspector/index.slint";
+import { InspectorColorValueField } from "../views/color-picker/index.slint";
+import { Gallery, GalleryPage } from "state.slint";
 
 component NumberProperty inherits VerticalLayout {
     in property <string> label;

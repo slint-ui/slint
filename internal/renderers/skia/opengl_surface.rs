@@ -153,11 +153,11 @@ impl super::Surface for OpenGLSurface {
     }
 
     fn resize_event(&self, size: PhysicalWindowSize) -> Result<(), PlatformError> {
-        self.ensure_context_current()?;
-
         if let Some((width, height)) = size.width.try_into().ok().zip(size.height.try_into().ok()) {
             self.glutin_surface.resize(&self.glutin_context, width, height);
         }
+
+        self.ensure_context_current()?;
 
         Ok(())
     }
@@ -368,7 +368,8 @@ impl OpenGLSurface {
         // rendering anything at all. So we don't want to limit the configurations we get to see early on.
         // Commented out due to https://github.com/rust-windowing/glutin/issues/1640
         #[cfg(target_os = "macos")]
-        let config_template_builder = config_template_builder.with_transparency(true);
+        let config_template_builder =
+            config_template_builder.with_transparency(true).with_api(glutin::config::Api::OPENGL);
 
         // Upstream advises to use this only on Windows.
         #[cfg(target_family = "windows")]
