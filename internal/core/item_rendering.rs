@@ -17,13 +17,11 @@ use crate::lengths::{
 pub use crate::partial_renderer::CachedRenderingData;
 use crate::window::WindowAdapterRc;
 use crate::{Brush, SharedString};
-#[cfg(feature = "std")]
 use alloc::boxed::Box;
-#[cfg(feature = "std")]
+use alloc::collections::BTreeMap;
+use alloc::collections::btree_map::Entry;
 use core::cell::RefCell;
 use core::pin::Pin;
-#[cfg(feature = "std")]
-use std::collections::HashMap;
 use vtable::VRc;
 
 /// A per-item cache.
@@ -34,22 +32,21 @@ use vtable::VRc;
 /// cache is automatically invalided when the property gets dirty.
 /// [`ItemCache::component_destroyed`] must be called to clear the cache for that
 /// component.
-#[cfg(feature = "std")]
 pub struct ItemCache<T> {
     /// The pointer is a pointer to a component
-    map: RefCell<HashMap<*const vtable::Dyn, HashMap<u32, crate::graphics::CachedGraphicsData<T>>>>,
+    map: RefCell<
+        BTreeMap<*const vtable::Dyn, BTreeMap<u32, crate::graphics::CachedGraphicsData<T>>>,
+    >,
     /// Track if the window scale factor changes; used to clear the cache if necessary.
     window_scale_factor_tracker: Pin<Box<crate::properties::PropertyTracker>>,
 }
 
-#[cfg(feature = "std")]
 impl<T> Default for ItemCache<T> {
     fn default() -> Self {
         Self { map: Default::default(), window_scale_factor_tracker: Box::pin(Default::default()) }
     }
 }
 
-#[cfg(feature = "std")]
 impl<T: Clone> ItemCache<T> {
     /// Like [`Self::get_or_update_cache_entry`], but drops a value for which `is_stale` returns
     /// `true` and computes it again: for values whose validity depends on state the dependency
@@ -75,7 +72,7 @@ impl<T: Clone> ItemCache<T> {
         let component = &(**item_rc.item_tree()) as *const _;
         let mut borrowed = self.map.borrow_mut();
         match borrowed.entry(component).or_default().entry(item_rc.index()) {
-            std::collections::hash_map::Entry::Occupied(mut entry) => {
+            Entry::Occupied(mut entry) => {
                 let mut tracker = entry.get_mut().dependency_tracker.take();
                 drop(borrowed);
                 let maybe_new_data = tracker
@@ -92,7 +89,7 @@ impl<T: Clone> ItemCache<T> {
                     e.data.clone()
                 }
             }
-            std::collections::hash_map::Entry::Vacant(_) => {
+            Entry::Vacant(_) => {
                 drop(borrowed);
                 let new_entry = crate::graphics::CachedGraphicsData::new(update_fn);
                 let data = new_entry.data.clone();
@@ -107,7 +104,6 @@ impl<T: Clone> ItemCache<T> {
     }
 }
 
-#[cfg(feature = "std")]
 impl<T> ItemCache<T> {
     /// Returns the cached value associated with the `item_rc` if it is in the cache
     /// and still valid.
@@ -194,18 +190,18 @@ impl<T> ItemCache<T> {
         }
     }
 
-    /// Returns a [`RefMut`](std::cell::RefMut) referencing the cached value associated with
+    /// Returns a [`RefMut`](core::cell::RefMut) referencing the cached value associated with
     /// `item_rc`, updating the cache entry first if necessary using `update_fn`.
     ///
     /// Unlike [`get_or_update_cache_entry`](Self::get_or_update_cache_entry), this method does
     /// not require `T: Clone` and returns a mutable reference into the cache, which permits
     /// in-place modification or temporary extraction of the cached value (e.g., via
-    /// [`std::mem::take`]).
+    /// [`core::mem::take`]).
     pub fn get_or_update_cache_entry_ref(
         &self,
         item_rc: &ItemRc,
         update_fn: impl FnOnce() -> T,
-    ) -> std::cell::RefMut<'_, T> {
+    ) -> core::cell::RefMut<'_, T> {
         self.get_or_update_cache_entry_ref_unless(item_rc, |_| update_fn(), |_| false)
     }
 
@@ -220,14 +216,14 @@ impl<T> ItemCache<T> {
         item_rc: &ItemRc,
         update_fn: impl FnOnce(Option<T>) -> T,
         is_stale: impl FnOnce(&T) -> bool,
-    ) -> std::cell::RefMut<'_, T> {
+    ) -> core::cell::RefMut<'_, T> {
         let component = &(**item_rc.item_tree()) as *const _;
         let index = item_rc.index();
 
         {
             let mut borrowed = self.map.borrow_mut();
             match borrowed.entry(component).or_default().entry(index) {
-                std::collections::hash_map::Entry::Occupied(mut entry) => {
+                Entry::Occupied(mut entry) => {
                     let cached = entry.get_mut();
                     let stale = is_stale(&cached.data);
                     let tracker = cached
@@ -249,7 +245,7 @@ impl<T> ItemCache<T> {
                         self.map.borrow_mut().get_mut(&component).unwrap().insert(index, new_entry);
                     }
                 }
-                std::collections::hash_map::Entry::Vacant(_) => {
+                Entry::Vacant(_) => {
                     drop(borrowed);
                     let new_entry = crate::graphics::CachedGraphicsData::new(|| update_fn(None));
                     self.map.borrow_mut().get_mut(&component).unwrap().insert(index, new_entry);
@@ -257,7 +253,7 @@ impl<T> ItemCache<T> {
             }
         }
 
-        std::cell::RefMut::map(self.map.borrow_mut(), |map| {
+        core::cell::RefMut::map(self.map.borrow_mut(), |map| {
             &mut map.get_mut(&component).unwrap().get_mut(&index).unwrap().data
         })
     }
@@ -898,7 +894,6 @@ pub trait ItemRenderer {
 ///
 /// The `'cache` lifetime lets `layer_cache` hand out a reference that doesn't
 /// borrow `self`, so the orchestrator can call the other `&mut self` methods.
-#[cfg(feature = "std")]
 pub trait LayerRenderer<'cache>: ItemRenderer {
     /// Per-layer render target (for example a skia `Surface` or a reused GPU texture).
     type LayerTarget;
@@ -930,7 +925,6 @@ pub trait LayerRenderer<'cache>: ItemRenderer {
 }
 
 /// Render the children of a [`Layer`] item through the given [`LayerRenderer`] backend.
-#[cfg(feature = "std")]
 pub fn render_layer<'cache, R>(
     renderer: &mut R,
     item_rc: &ItemRc,
