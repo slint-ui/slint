@@ -28,7 +28,7 @@ import {
     DebuggerPropertiesStatus,
     DebuggerTreeStatus,
 } from "debugger/debugger-window.slint";
-import { FloatingSurface, SidebarToggleButton, VerticalResizeDivider, ShellTitleBar } from "components/index.slint";
+import { FloatingSurface, SidebarToggleButton, TooltipOverlay, VerticalResizeDivider, ShellTitleBar } from "components/index.slint";
 import { ShadowSession, ShadowGesture, ShadowValues, InspectorShadowPicker, ShadowOverlay } from "views/shadow-picker/index.slint";
 import { FillSession, FillSessionRequest, FillSessionTarget, InspectorFillPicker, GradientOverlay } from "views/color-picker/index.slint";
 import { CanvasPanArea, EditorCanvas } from "views/canvas/index.slint";
@@ -805,4 +805,6 @@ export component EditorUi inherits Window {
         x: Style.titlebar-safe-left;
         y: Metrics.space-large;
     }
+
+    TooltipOverlay { }
 }
