@@ -159,19 +159,22 @@ pub(super) fn open_file_manager(
     path: &Path,
     #[cfg_attr(not(target_os = "linux"), expect(unused_variables))] window: &slint::Window,
 ) {
-    cfg_if::cfg_if! {
-        if #[cfg(target_os = "windows")] {
+    cfg_select! {
+        target_os = "windows" => {
             use std::os::windows::process::CommandExt as _;
             // explorer.exe doesn't follow the usual quoting rules for `/select,`.
             let result = std::process::Command::new("explorer")
                 .raw_arg(format!("/select,\"{}\"", dunce::simplified(path).display()))
                 .spawn();
-        } else if #[cfg(target_os = "macos")] {
+        }
+        target_os = "macos" => {
             let result = std::process::Command::new("open").arg("-R").arg(path).spawn();
-        } else if #[cfg(target_os = "linux")] {
+        }
+        target_os = "linux" => {
             open_directory_with_activation_token(path, window);
             let result = std::io::Result::Ok(());
-        } else {
+        }
+        _ => {
             open_parent_directory(path);
             let result = std::io::Result::Ok(());
         }

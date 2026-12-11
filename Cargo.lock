@@ -7162,7 +7162,6 @@ name = "slint-editor"
 version = "1.20.0"
 dependencies = [
  "by_address",
- "cfg-if",
  "clap",
  "clru",
  "crossbeam-channel",
