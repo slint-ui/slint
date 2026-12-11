@@ -2530,6 +2530,10 @@ fn build(l: &mut Loader) {
         callback edited;
         /// The cursor was moved to the new (x, y) position described by the `Point` argument.
         callback cursor-position-changed(position: Point);
+        /// Invoked when the selected range of text changed, including when the selection was cleared.
+        /// While the user drags with the mouse to select, it's invoked once, when the mouse button is released.
+        /// Read the new selection from `anchor-position-byte-offset` and `cursor-position-byte-offset`.
+        callback selection-changed;
         /// Invoked when a key is pressed, the argument is a <Link type="KeyEvent" /> struct. Use this callback to
         /// handle keys before `TextInput` does. Return `accept` to indicate that you've handled the event, or return
         /// `reject` to let `TextInput` handle it.
