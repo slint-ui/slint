@@ -1231,7 +1231,7 @@ fn load_image(
         ImageInner::StaticTextures(_) | ImageInner::Encoded(_) => image_cache
             .borrow_mut()
             .get_or_insert(ImageCacheKey::new(image_inner), ImageVariant::Full, || {
-                let buffer = image_inner.render_to_buffer(None)?;
+                let buffer = image_inner.render_to_premultiplied_buffer(None)?;
                 image_buffer_to_peniko_image(&buffer)
             }),
         ImageInner::NineSlice(n) => load_image(
