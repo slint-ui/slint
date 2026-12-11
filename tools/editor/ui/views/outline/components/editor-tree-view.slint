@@ -486,6 +486,7 @@ component EditorTreeRow {
 
 export component EditorTreeView inherits FocusScope {
     in property <TreeStyle> style: Style.tree;
+    in property <int> focus-request;
     in property <[OutlineTreeNode]> rows: [];
     in property <string> current-source-uri: "";
     in property <int> current-offset: -1;
@@ -543,6 +544,15 @@ export component EditorTreeView inherits FocusScope {
     function focus-row(index: int) {
         root.focused-row-index = index;
         tree.ensure-row-visible(index, ScrollBehavior.instant);
+    }
+
+    changed focus-request => {
+        if root.focus-request > 0 && root.rows.length > 0 {
+            let selected-row = Api.outline-row-index(root.current-source-uri, root.current-offset);
+            root.focus-row(max(0, selected-row));
+            root.focus();
+            root.keyboard-focus = root.has-focus;
+        }
     }
 
     pure function child-action-label(element-type: string) -> string {

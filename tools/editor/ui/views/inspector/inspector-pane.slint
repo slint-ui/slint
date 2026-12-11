@@ -279,7 +279,7 @@ export component InspectorPane inherits Rectangle {
     }
 
     outline-pane := OutlinePane {
-        focus-request: root.outline-focus-request;
+        row-focus-request: root.outline-focus-request;
         switch-pane(backwards) => { root.switch-from-outline(backwards); }
         x: root.content-x;
         y: root.inspector-height + root.split-height;

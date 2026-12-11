@@ -259,6 +259,30 @@ def test_pane_shortcut_reaches_canvas_without_changing_selection(
         expect(row).to_be_selected()
 
 
+def test_f6_enters_outline_at_selected_row(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / "Main.slint"
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        wait_for_source(source_file, source_file.read_bytes())
+        snapshot = SourceSnapshot.capture(fixture_project)
+        select_fixture_on_canvas(window, "Text")
+        text = outline_row(window, "root-text")
+        expect(text).to_be_selected()
+
+        press_key(window, keys.F6)
+        press_key(window, keys.F6)
+        press_key(window, keys.DownArrow)
+        expect(text).to_be_selected()
+        press_key(window, keys.Return)
+
+        expect(outline_row(window, "root-image")).to_be_selected()
+        snapshot.assert_unchanged()
+
+
 def test_focus_canvas_menu_action_enables_nudging(
     editor_binary: Path,
     editor_environment: dict[str, str],

@@ -281,6 +281,15 @@ pub fn setup(api: &ui::Api<'_>, api_weak: slint::Weak<ui::Api<'static>>) {
             },
         );
     });
+    let row_index_api = api_weak.clone();
+    api.on_outline_row_index(move |uri, offset| {
+        let Some(api) = row_index_api.upgrade() else { return -1 };
+        api.get_outline()
+            .iter()
+            .position(|node| node.uri == uri && node.offset == offset)
+            .and_then(|index| i32::try_from(index).ok())
+            .unwrap_or(-1)
+    });
     let parent_api = api_weak.clone();
     api.on_outline_parent_row(move |row| {
         let Some(api) = parent_api.upgrade() else { return -1 };
