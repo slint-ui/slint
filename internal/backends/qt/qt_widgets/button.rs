@@ -124,6 +124,9 @@ pub struct NativeButton {
     pub is_standard_button: Property<bool>,
     widget_ptr: std::cell::Cell<SlintTypeErasedWidgetPtr>,
     animation_tracker: Property<i32>,
+    /// The last icon rendered by `actual_icon`, with the image's cache key and the icon size.
+    icon_cache:
+        std::cell::RefCell<Option<(i_slint_core::graphics::ImageCacheKey, u32, qttypes::QPixmap)>>,
     pub cached_rendering_data: CachedRenderingData,
 }
 
@@ -170,10 +173,20 @@ impl NativeButton {
             Some(StandardButtonKind::Retry) => QStyle_StandardPixmap_SP_DialogRetryButton,
             Some(StandardButtonKind::Ignore) => QStyle_StandardPixmap_SP_DialogIgnoreButton,
             _ => {
+                let icon = self.icon();
                 let icon_size = self.icon_size().get().round() as u32;
+                let key = i_slint_core::graphics::ImageCacheKey::new((&icon).into());
+                if let Some((cached_key, cached_size, pixmap)) = &*self.icon_cache.borrow()
+                    && key.as_ref() == Some(cached_key)
+                    && *cached_size == icon_size
+                {
+                    return pixmap.clone();
+                }
                 let source_size = Some(euclid::Size2D::new(icon_size, icon_size));
-                return crate::qt_window::image_to_pixmap((&self.icon()).into(), source_size)
+                let pixmap = crate::qt_window::image_to_pixmap((&icon).into(), source_size)
                     .unwrap_or_default();
+                *self.icon_cache.borrow_mut() = key.map(|key| (key, icon_size, pixmap.clone()));
+                return pixmap;
             }
         };
         let widget_ptr: NonNull<()> = SlintTypeErasedWidgetPtr::qwidget_ptr(&self.widget_ptr);
