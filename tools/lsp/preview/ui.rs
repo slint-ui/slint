@@ -1539,7 +1539,10 @@ fn set_json_preview_data(
             property_name,
             json,
         ) {
-            Ok(_) => SharedString::new(),
+            Ok(data) => {
+                preview::add_user_live_data(data);
+                SharedString::new()
+            }
             Err(v) => v.first().cloned().unwrap_or_default().into(),
         }
     } else {
