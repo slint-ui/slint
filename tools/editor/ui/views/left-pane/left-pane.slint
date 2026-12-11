@@ -6,11 +6,11 @@ import { Style, Metrics, Colors, Typography } from "../../style.slint";
 import { Api, EditorSurfaceMode } from "../../api.slint";
 import { Project } from "../../project.slint";
 import { Diagnostics, FileDiagnosticSummary } from "../../diagnostics.slint";
-import { Button, BodyLabel, EditorTooltip, EdgeDivider, HorizontalResizeDivider, MutedLabel, SidebarNotice, SidebarToggleButton, UnderlineTabs } from "../../components/index.slint";
+import { Button, BodyLabel, EditorTooltip, EdgeDivider, HorizontalResizeDivider, MutedLabel, PaneFocusScope, SidebarNotice, SidebarToggleButton, UnderlineTabs } from "../../components/index.slint";
 import { FileTreeView } from "components/file-tree-view.slint";
 import { ElementPalette } from "components/element-palette.slint";
 
-export component LeftPane inherits Rectangle {
+export component LeftPane inherits PaneFocusScope {
     in property <bool> can-collapse: false;
     in property <length> elements-pane-height: 0px;
     callback drag-started();
@@ -48,9 +48,10 @@ export component LeftPane inherits Rectangle {
     }
 
     width: Style.panes.left-width;
-    background: Style.panel-background;
     accessible-role: AccessibleRole.navigation;
     accessible-label: @tr("Project and elements");
+
+    Rectangle { background: Style.panel-background; }
 
     EdgeDivider {
         x: parent.width - self.width;
