@@ -170,79 +170,32 @@ mod tests;
 pub use cache::TextLayoutCache;
 pub use draw::{GlyphRenderer, RectangleBorder};
 
-use cache::cached_paragraphs;
-use layout::{Layout, LayoutOptions, layout};
+use cache::with_cached_paragraphs;
+use layout::{Layout, LayoutOptions};
 use selection::{SelectionRendering, SelectionSpans};
 use shaping::{
-    Brush, LayoutWithoutLineBreaksBuilder, TextSource, shape_paragraphs, shaping_builder,
+    Brush, LayoutWithoutLineBreaksBuilder, ShapedParagraphs, TextSource, shape_paragraphs,
 };
 
-/// Lays out the shaped text of an item and runs `f` over the result.
-///
-/// This is the one place that checks paragraphs out of a [`TextLayoutCache`] entry and hands them
-/// back: `f` only borrows the [`Layout`], so no caller can lose the shaped paragraphs and cost the
-/// next use of the entry a reshape.
-///
-/// The font context is borrowed from `window`'s Slint context for shaping and layout only,
-/// and released before `f` runs, as glyph drawing inside `f` re-enters it.
-/// `f` runs with the cache entry checked out, which keeps the whole [`TextLayoutCache`] borrowed.
-/// So `f` must not read properties: a binding that measures text would panic.
-/// The wrap mode, line-height factor and scale factor the cache entry is keyed on come from
-/// `layout_builder`, so shaping and layout cannot disagree about them.
-///
-/// Returns `None` only when `window` has no Slint context yet.
-fn with_text_layout<R>(
+fn with_cached_text<R>(
     cache: Option<&TextLayoutCache>,
     item_rc: Option<&crate::item_tree::ItemRc>,
     text: Pin<&dyn crate::item_rendering::RenderString>,
-    layout_builder: &LayoutWithoutLineBreaksBuilder,
-    options: LayoutOptions,
+    text_wrap: TextWrap,
+    scale_factor: ScaleFactor,
     window: &crate::api::Window,
-    f: impl FnOnce(&Layout) -> R,
+    f: impl FnOnce(&mut ShapedParagraphs, &crate::SlintContext) -> R,
 ) -> Option<R> {
     let ctx = crate::window::WindowInner::from_pub(window).try_context()?;
+    let width_only = text.measures_width_only();
+    let line_height_factor = (!width_only).then(|| text.line_height_factor()).flatten();
 
-    let mut guard = shape_cached(cache, item_rc, text, layout_builder, window, ctx);
-    let font_context = ctx.font_context();
-    let line_breaking = guard.take_line_breaking();
-    let layout = layout(
-        layout_builder,
-        &mut font_context.borrow_mut(),
-        guard.take(),
-        layout_builder.scale_factor,
-        options,
-        line_breaking,
-    );
-
-    if layout.broke_lines {
-        #[cfg(feature = "testing")]
-        if let Some(cache) = cache {
-            cache.count_layout_miss();
-        }
-    }
-
-    let result = f(&layout);
-    let (paragraphs, line_breaking) = layout.dismantle();
-    guard.restore(paragraphs, Some(line_breaking));
-    Some(result)
-}
-
-fn shape_cached<'a>(
-    cache: Option<&'a TextLayoutCache>,
-    item_rc: Option<&crate::item_tree::ItemRc>,
-    text: Pin<&dyn crate::item_rendering::RenderString>,
-    layout_builder: &LayoutWithoutLineBreaksBuilder,
-    window: &crate::api::Window,
-    ctx: &crate::SlintContext,
-) -> cache::CachedParagraphsGuard<'a> {
-    let text_wrap = layout_builder.text_wrap;
-    let scale_factor = layout_builder.scale_factor;
-    cached_paragraphs(
+    Some(with_cached_paragraphs(
         cache,
         item_rc,
         text_wrap,
-        layout_builder.line_height_factor,
-        text.measures_width_only(),
+        line_height_factor,
+        width_only,
         window,
         ctx.font_context(),
         // Get the font context inside the closure, so that the cache entry depends on the
@@ -250,24 +203,38 @@ fn shape_cached<'a>(
         &|previous| {
             shape_paragraphs(text, item_rc, text_wrap, scale_factor, ctx.font_context(), previous)
         },
-    )
+        |shaped| f(shaped, ctx),
+    ))
 }
 
-fn unconstrained_text_size(
+/// Lays out the shaped text of an item and runs `f` over the result.
+///
+/// The font context is borrowed from `window`'s Slint context for shaping and layout only,
+/// and released before `f` runs, as glyph drawing inside `f` re-enters it.
+/// `f` runs with the cache entry borrowed, which keeps the whole [`TextLayoutCache`] borrowed.
+/// So `f` must not read properties: a binding that measures text would panic.
+///
+/// Returns `None` only when `window` has no Slint context yet.
+fn with_text_layout<R>(
     cache: Option<&TextLayoutCache>,
-    item_rc: &crate::item_tree::ItemRc,
+    item_rc: Option<&crate::item_tree::ItemRc>,
     text: Pin<&dyn crate::item_rendering::RenderString>,
-    layout_builder: &LayoutWithoutLineBreaksBuilder,
+    text_wrap: TextWrap,
+    scale_factor: ScaleFactor,
+    options: LayoutOptions,
     window: &crate::api::Window,
-) -> Option<PhysicalSize> {
-    let ctx = crate::window::WindowInner::from_pub(window).try_context()?;
-
-    let mut guard = shape_cached(cache, Some(item_rc), text, layout_builder, window, ctx);
-    let mut paragraphs = guard.take();
-    let (size, broke_lines) = layout::unconstrained_size(&mut paragraphs);
-    let line_breaking = guard.take_line_breaking().filter(|_| !broke_lines);
-    guard.restore(paragraphs, line_breaking);
-    Some(size)
+    f: impl FnOnce(&Layout<'_>) -> R,
+) -> Option<R> {
+    with_cached_text(cache, item_rc, text, text_wrap, scale_factor, window, |shaped, ctx| {
+        let (layout, broke_lines) = shaped.layout(ctx.font_context(), options);
+        if broke_lines {
+            #[cfg(feature = "testing")]
+            if let Some(cache) = cache {
+                cache.count_layout_miss();
+            }
+        }
+        f(&layout)
+    })
 }
 
 pub fn draw_text(
@@ -378,15 +345,15 @@ fn with_render_text_layout<R>(
     size: LogicalSize,
     window: &crate::api::Window,
     cache: Option<&TextLayoutCache>,
-    f: impl FnOnce(&Layout) -> R,
+    f: impl FnOnce(&Layout<'_>) -> R,
 ) -> Option<R> {
-    let layout_builder = shaping_builder(text, item_rc, text.wrap(), scale_factor);
     let (horizontal_align, vertical_align) = text.alignment();
     with_text_layout(
         cache,
         item_rc,
         text,
-        &layout_builder,
+        text.wrap(),
+        scale_factor,
         LayoutOptions {
             horizontal_align: Some(horizontal_align),
             vertical_align,
@@ -395,6 +362,32 @@ fn with_render_text_layout<R>(
             max_lines: text.line_limit(),
             text_overflow: text.overflow(),
         },
+        window,
+        f,
+    )
+}
+
+/// Lays a `TextInput` item out as it is drawn, `size` being the item's.
+fn with_text_input_layout_ref<R>(
+    scale_factor: ScaleFactor,
+    text_input: Pin<&crate::items::TextInput>,
+    item_rc: &crate::item_tree::ItemRc,
+    size: LogicalSize,
+    window: &crate::api::Window,
+    cache: Option<&TextLayoutCache>,
+    f: impl FnOnce(&Layout<'_>) -> R,
+) -> Option<R> {
+    with_text_layout(
+        cache,
+        Some(item_rc),
+        text_input,
+        text_input.wrap(),
+        scale_factor,
+        LayoutOptions::new_from_textinput(
+            text_input,
+            Some(size.width_length()),
+            Some(size.height_length()),
+        ),
         window,
         f,
     )
@@ -438,7 +431,7 @@ pub fn byte_offset_under_cursor(
 /// `None` when nothing of the range is on a drawn line.
 fn draw_selection_background<'a, R: GlyphRenderer>(
     item_renderer: &mut R,
-    layout: &Layout,
+    layout: &Layout<'_>,
     range: core::ops::Range<usize>,
     background: Color,
     foreground: Color,
@@ -468,7 +461,7 @@ fn draw_selection_background<'a, R: GlyphRenderer>(
     Some(SelectionRendering { spans, foreground })
 }
 
-fn link_in_layout(layout: &Layout, cursor: PhysicalPoint) -> Option<std::string::String> {
+fn link_in_layout(layout: &Layout<'_>, cursor: PhysicalPoint) -> Option<std::string::String> {
     layout.paragraph_by_y(cursor.y_length()).and_then(|paragraph| {
         // Where the paragraph is drawn: `y_offset` carries the vertical alignment.
         let paragraph_y: f64 = (layout.y_offset + paragraph.y).cast::<f64>().get();
@@ -541,9 +534,6 @@ pub fn draw_text_input(
         .cursor_position
         .map(|cursor_pos| (cursor_pos, text_input.text_cursor_width() * scale_factor));
 
-    let layout_builder =
-        shaping_builder(text_input, Some(item_rc), text_input.wrap(), scale_factor);
-
     let window_adapter = item_renderer.window().window_adapter();
 
     // The visual text shapes through the shared cache entry like any other text: a selection
@@ -553,13 +543,13 @@ pub fn draw_text_input(
     // which is what keeps dragging a selection, or composing with an IME, from re-shaping the
     // document on every event. A password field shapes a substituted text, but the substitution
     // is the same everywhere, so it is cacheable too.
-    let _ = with_text_layout(
-        Some(cache),
-        Some(item_rc),
+    let _ = with_text_input_layout_ref(
+        scale_factor,
         text_input,
-        &layout_builder,
-        LayoutOptions::new_from_textinput(text_input, Some(width), Some(height)),
+        item_rc,
+        size,
         window_adapter.window(),
+        Some(cache),
         |layout| {
             item_renderer.save_state();
 
@@ -638,26 +628,24 @@ fn text_size_impl(
     let scale_factor = scale_factor?;
     let window_adapter = window_adapter?;
 
-    // Only `layout()`'s elision glyph reads this, and `TextOverflow::Clip` never asks for one.
-    let layout_builder = shaping_builder(text_item, Some(item_rc), text_wrap, scale_factor);
-
     let line_limit = text_item.line_limit();
     if max_width.is_none() && line_limit.is_none() {
-        return unconstrained_text_size(
+        return with_cached_text(
             cache,
-            item_rc,
+            Some(item_rc),
             text_item,
-            &layout_builder,
+            text_wrap,
+            scale_factor,
             window_adapter.window(),
-        )
-        .map(|size| size / scale_factor);
+            |shaped, _| shaped.unconstrained_size() / scale_factor,
+        );
     }
-
     with_text_layout(
         cache,
         Some(item_rc),
         text_item,
-        &layout_builder,
+        text_wrap,
+        scale_factor,
         LayoutOptions {
             max_width,
             max_height: None,
@@ -667,7 +655,7 @@ fn text_size_impl(
             text_overflow: TextOverflow::Clip,
         },
         window_adapter.window(),
-        |layout| PhysicalSize::from_lengths(layout.max_width, layout.height) / scale_factor,
+        |layout| PhysicalSize::from_lengths(layout.max_width(), layout.height()) / scale_factor,
     )
 }
 
@@ -844,27 +832,24 @@ fn text_input_byte_offset_for_position_impl(
     };
     let pos: PhysicalPoint = pos * scale_factor;
 
-    let width = text_input.width();
-    let height = text_input.height();
-    if width.get() <= 0. || height.get() <= 0. || pos.y < 0. {
+    let size = LogicalSize::from_lengths(text_input.width(), text_input.height());
+    if size.width <= 0. || size.height <= 0. || pos.y < 0. {
         return no_hit;
     }
 
-    let layout_builder =
-        shaping_builder(text_input, Some(item_rc), text_input.wrap(), scale_factor);
     let visual_representation = text_input.visual_representation();
 
     let Some(window_adapter) = window_adapter else {
         return no_hit;
     };
 
-    let (byte_offset, affinity) = with_text_layout(
-        cache,
-        Some(item_rc),
+    let (byte_offset, affinity) = with_text_input_layout_ref(
+        scale_factor,
         text_input,
-        &layout_builder,
-        LayoutOptions::new_from_textinput(text_input, Some(width), Some(height)),
+        item_rc,
+        size,
         window_adapter.window(),
+        cache,
         |layout| layout.byte_offset_from_point(pos),
     )
     .unwrap_or(no_hit);
@@ -903,15 +888,14 @@ fn text_input_cursor_rect_for_byte_offset_impl(
         return LogicalRect::default();
     };
 
-    let layout_builder =
-        shaping_builder(text_input, Some(item_rc), text_input.wrap(), scale_factor);
-
-    let width = text_input.width();
-    let height = text_input.height();
-    if width.get() <= 0. || height.get() <= 0. {
+    let size = LogicalSize::from_lengths(text_input.width(), text_input.height());
+    if size.width <= 0. || size.height <= 0. {
+        let pixel_size = crate::item_rendering::HasFont::font_request(text_input, item_rc)
+            .pixel_size
+            .unwrap_or(DEFAULT_FONT_SIZE);
         return LogicalRect::new(
             LogicalPoint::default(),
-            LogicalSize::from_lengths(LogicalLength::new(1.0), layout_builder.pixel_size),
+            LogicalSize::from_lengths(LogicalLength::new(1.0), pixel_size),
         );
     }
 
@@ -924,13 +908,13 @@ fn text_input_cursor_rect_for_byte_offset_impl(
 
     let byte_offset = visual_representation.map_byte_offset_from_actual_to_visual_text(byte_offset);
 
-    with_text_layout(
-        cache,
-        Some(item_rc),
+    with_text_input_layout_ref(
+        scale_factor,
         text_input,
-        &layout_builder,
-        LayoutOptions::new_from_textinput(text_input, Some(width), Some(height)),
+        item_rc,
+        size,
         window_adapter.window(),
+        cache,
         |layout| {
             layout.cursor_rect_for_byte_offset(byte_offset, affinity, cursor_width) / scale_factor
         },
@@ -941,7 +925,7 @@ fn text_input_cursor_rect_for_byte_offset_impl(
 /// A `TextInput`'s laid-out text, lent to [`with_text_input_layout`]'s callback for one call.
 #[allow(dead_code)]
 pub struct TextInputLayout<'a> {
-    layout: &'a Layout,
+    layout: &'a Layout<'a>,
     /// The string the paragraphs were shaped from, which [`TextInputParagraph::range`] indexes.
     text: &'a str,
 }
@@ -1014,14 +998,9 @@ fn with_text_input_layout_impl<R>(
     let scale_factor = scale_factor?;
     let window_adapter = window_adapter?;
 
-    let width = size.width_length();
-    let height = size.height_length();
-    if width.get() <= 0. || height.get() <= 0. {
+    if size.width <= 0. || size.height <= 0. {
         return None;
     }
-
-    let layout_builder =
-        shaping_builder(text_input, Some(item_rc), text_input.wrap(), scale_factor);
 
     // `RenderString for TextInput` yields plain text; a styled input doesn't exist.
     let PlainOrStyledText::Plain(text) = crate::item_rendering::RenderString::text(text_input)
@@ -1029,13 +1008,13 @@ fn with_text_input_layout_impl<R>(
         return None;
     };
 
-    with_text_layout(
-        cache,
-        Some(item_rc),
+    with_text_input_layout_ref(
+        scale_factor,
         text_input,
-        &layout_builder,
-        LayoutOptions::new_from_textinput(text_input, Some(width), Some(height)),
+        item_rc,
+        size,
         window_adapter.window(),
+        cache,
         |layout| f(TextInputLayout { layout, text: &text }),
     )
 }

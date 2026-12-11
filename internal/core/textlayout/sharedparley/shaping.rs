@@ -37,7 +37,7 @@ pub(super) struct LayoutWithoutLineBreaksBuilder {
     pub(super) text_wrap: TextWrap,
     stroke: Option<TextStrokeStyle>,
     pub(super) scale_factor: ScaleFactor,
-    pub(super) pixel_size: LogicalLength,
+    pixel_size: LogicalLength,
     /// When false, overlong words are not broken up. Only used to measure the
     /// min-content width (the longest word), never to lay text out for display.
     overflow_wrap_anywhere: bool,
@@ -277,7 +277,7 @@ pub(super) struct TextSource {
     /// The byte ranges of the paragraphs, for styled text into what
     /// [`get_raw_text`](crate::styled_text::get_raw_text) returns.
     ranges: Vec<Range<usize>>,
-    builder: LayoutWithoutLineBreaksBuilder,
+    pub(super) builder: LayoutWithoutLineBreaksBuilder,
     link_color: Color,
 }
 
@@ -292,10 +292,6 @@ impl TextSource {
             PlainOrStyledText::Styled(text) => crate::styled_text::raw_text_ranges(text).collect(),
         };
         Self { text, ranges, builder, link_color }
-    }
-
-    pub(super) fn line_height_factor(&self) -> Option<f32> {
-        self.builder.line_height_factor
     }
 
     /// The number of paragraphs at the start and at the end of the text that `previous` shaped
@@ -379,13 +375,15 @@ fn common_ends<T>(old: &[T], new: &[T], same: impl Fn(&T, &T) -> bool) -> (usize
 /// Shapes the paragraphs of `source`, taking over those of `previous` that are unchanged at the
 /// start and the end, so that an edit only reshapes the paragraphs around it.
 pub(super) fn create_text_paragraphs(
-    source: &TextSource,
+    source: TextSource,
     font_context: &mut FontContext,
-    previous: Option<(Vec<TextParagraph>, TextSource)>,
-) -> Vec<TextParagraph> {
-    let mut paragraphs =
-        source.map_paragraphs(font_context, previous, |font_context, paragraph| {
-            let layout = paragraph.build(source, font_context);
+    previous: Option<ShapedParagraphs>,
+) -> ShapedParagraphs {
+    let mut paragraphs = source.map_paragraphs(
+        font_context,
+        previous.map(|prev| (prev.paragraphs, prev.source)),
+        |font_context, paragraph| {
+            let layout = paragraph.build(&source, font_context);
             let (links, code_ranges) = paragraph
                 .styled
                 .map(|styled| {
@@ -399,11 +397,17 @@ pub(super) fn create_text_paragraphs(
                 })
                 .unwrap_or_default();
             TextParagraph::new(paragraph.text, paragraph.range, layout, links, code_ranges)
-        });
+        },
+    );
     for (paragraph, range) in paragraphs.iter_mut().zip(&source.ranges) {
         paragraph.range = range.clone();
     }
-    paragraphs
+    ShapedParagraphs {
+        source,
+        font_generation: font_context.font_generation,
+        paragraphs,
+        line_breaking: None,
+    }
 }
 
 /// Measures the content widths of the paragraphs of `source`, taking over those of `previous`
@@ -421,7 +425,7 @@ pub(super) fn paragraph_content_widths(
 /// The builder the shaped paragraphs of `text` must be produced with. Measuring and drawing share
 /// cache entries, so they have to agree on every input baked into the shaping -- which is why this
 /// lives in one place rather than at each call site.
-pub(super) fn shaping_builder(
+fn shaping_builder(
     text: Pin<&dyn crate::item_rendering::RenderString>,
     item_rc: Option<&crate::item_tree::ItemRc>,
     text_wrap: TextWrap,
@@ -472,6 +476,16 @@ pub(super) fn wrap_builder_for_tests() -> LayoutWithoutLineBreaksBuilder {
     LayoutWithoutLineBreaksBuilder::new(None, None, TextWrap::WordWrap, None, ScaleFactor::new(1.0))
 }
 
+/// Shaped paragraphs of an item together with the source they were produced from
+/// and any retained line breaking.
+pub(super) struct ShapedParagraphs {
+    pub(super) source: TextSource,
+    /// The [`FontContext::font_generation`] the paragraphs were shaped with.
+    pub(super) font_generation: u64,
+    pub(super) paragraphs: Vec<TextParagraph>,
+    pub(super) line_breaking: Option<super::layout::RetainedLineBreaking>,
+}
+
 /// Shapes `text` the way both the drawing and the measuring paths need it, so that they can share
 /// one cache entry.
 ///
@@ -483,15 +497,15 @@ pub(super) fn shape_paragraphs(
     text_wrap: TextWrap,
     scale_factor: ScaleFactor,
     font_context: &RefCell<FontContext>,
-    previous: Option<(Vec<TextParagraph>, TextSource)>,
-) -> (Vec<TextParagraph>, TextSource) {
+    previous: Option<ShapedParagraphs>,
+) -> ShapedParagraphs {
     let mut builder = shaping_builder(text, item_rc, text_wrap, scale_factor);
     // The line height doesn't change the width, so a width-only measurement keeps the one the
     // previous paragraphs were shaped with, to reuse them.
     if text.measures_width_only()
-        && let Some((_, source)) = &previous
+        && let Some(prev) = &previous
     {
-        builder.line_height_factor = source.line_height_factor();
+        builder.line_height_factor = prev.source.builder.line_height_factor;
     }
     let content = text.text();
     let link_color = match content {
@@ -499,8 +513,7 @@ pub(super) fn shape_paragraphs(
         PlainOrStyledText::Styled(_) => text.link_color(),
     };
     let source = TextSource::new(content, builder, link_color);
-    let paragraphs = create_text_paragraphs(&source, &mut font_context.borrow_mut(), previous);
-    (paragraphs, source)
+    create_text_paragraphs(source, &mut font_context.borrow_mut(), previous)
 }
 
 pub(super) struct TextParagraph {

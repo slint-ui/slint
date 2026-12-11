@@ -4,7 +4,7 @@
 //! From shaped paragraphs to a [`Layout`]: line breaking, alignment, and the elision and
 //! `max-lines` cuts, plus the queries the entry points ask of the result.
 
-use super::shaping::{Brush, TextParagraph};
+use super::shaping::{Brush, ShapedParagraphs, TextParagraph};
 use super::*;
 use crate::items::TextCursorAffinity;
 
@@ -88,16 +88,35 @@ impl LineBreakingInputs {
     }
 }
 
-/// What a full [`layout`] pass computed, retained in the cache entry alongside the shaped
-/// paragraphs. The parley layouts already hold their broken lines and every `TextParagraph::y`
-/// its position, so together with these metrics the next [`layout`] call with equal
+/// What a full [`ShapedParagraphs::layout`] pass computed, retained in the cache entry alongside
+/// the shaped paragraphs. The parley layouts already hold their broken lines and every
+/// `TextParagraph::y` its position, so together with these metrics the next call with equal
 /// [`LineBreakingInputs`] has nothing left to do.
 pub(super) struct RetainedLineBreaking {
     inputs: LineBreakingInputs,
+    /// Where an active `max-lines` limit drops lines, in the same coordinates as [`ElisionCut`]:
+    /// the (paragraph index, line index) of the last kept line. See [`line_limit_cut`].
     line_limit_cut: Option<(usize, usize)>,
     max_width: PhysicalLength,
     height: PhysicalLength,
     elision_info: Option<ElisionInfo>,
+}
+
+/// Returned `None` if getting the ellipsis glyph fails for some rare reason.
+fn ellipsis_glyph(
+    layout_builder: &LayoutWithoutLineBreaksBuilder,
+    font_context: &mut FontContext,
+) -> Option<(parley::layout::Glyph, parley::FontData)> {
+    let mut layout = layout_builder.build(font_context, "…", None, None);
+    layout.break_all_lines(None);
+    let line = layout.lines().next()?;
+    let item = line.items().next()?;
+    let run = match item {
+        parley::layout::PositionedLayoutItem::GlyphRun(run) => Some(run),
+        _ => return None,
+    }?;
+    let glyph = run.positioned_glyphs().next()?;
+    Some((glyph, run.run().font().clone()))
 }
 
 /// Where vertical alignment puts the text within the box. Per call, not retained: it depends on
@@ -114,150 +133,133 @@ fn vertical_offset(
     }
 }
 
-pub(super) fn layout(
-    layout_builder: &LayoutWithoutLineBreaksBuilder,
-    font_context: &mut FontContext,
-    mut paragraphs: Vec<TextParagraph>,
-    scale_factor: ScaleFactor,
-    options: LayoutOptions,
-    line_breaking: Option<RetainedLineBreaking>,
-) -> Layout {
-    let max_physical_width = options.max_width.map(|max_width| max_width * scale_factor);
-    let max_physical_height = options.max_height.map(|max_height| max_height * scale_factor);
+impl ShapedParagraphs {
+    /// Breaks and aligns the paragraphs for `options`, reusing the retained breaking when its
+    /// inputs still match. Returns the borrowed [`Layout`] and whether lines had to be broken.
+    pub(super) fn layout(
+        &mut self,
+        font_context: &RefCell<FontContext>,
+        options: LayoutOptions,
+    ) -> (Layout<'_>, bool) {
+        let scale_factor = self.source.builder.scale_factor;
+        let max_physical_width = options.max_width.map(|max_width| max_width * scale_factor);
+        let max_physical_height = options.max_height.map(|max_height| max_height * scale_factor);
 
-    let inputs = LineBreakingInputs::new(&options, max_physical_width);
-    if let Some(line_breaking) =
-        line_breaking.filter(|line_breaking| line_breaking.inputs == inputs)
-    {
-        return Layout {
-            y_offset: vertical_offset(
-                max_physical_height,
-                options.vertical_align,
-                line_breaking.height,
-            ),
-            paragraphs,
-            max_width: line_breaking.max_width,
-            height: line_breaking.height,
-            max_physical_height,
-            elision_info: line_breaking.elision_info,
-            line_limit_cut: line_breaking.line_limit_cut,
-            line_breaking_inputs: inputs,
-            broke_lines: false,
-        };
-    }
+        let inputs = LineBreakingInputs::new(&options, max_physical_width);
+        let broke_lines = self.line_breaking.as_ref().is_none_or(|b| b.inputs != inputs);
+        if broke_lines {
+            let elision_info = if let (TextOverflow::Elide, Some(max_physical_width)) =
+                (options.text_overflow, max_physical_width)
+            {
+                ellipsis_glyph(&self.source.builder, &mut font_context.borrow_mut()).map(
+                    |(ellipsis_glyph, font_for_ellipsis_glyph)| ElisionInfo {
+                        ellipsis_glyph,
+                        font_for_ellipsis_glyph,
+                        max_physical_width,
+                    },
+                )
+            } else {
+                None
+            };
 
-    // Returned None if failed to get the ellipsis glyph for some rare reason.
-    let get_ellipsis_glyph = |font_context: &mut FontContext| {
-        let mut layout = layout_builder.build(font_context, "…", None, None);
-        layout.break_all_lines(None);
-        let line = layout.lines().next()?;
-        let item = line.items().next()?;
-        let run = match item {
-            parley::layout::PositionedLayoutItem::GlyphRun(run) => Some(run),
-            _ => return None,
-        }?;
-        let glyph = run.positioned_glyphs().next()?;
-        Some((glyph, run.run().font().clone()))
-    };
-
-    let elision_info = if let (TextOverflow::Elide, Some(max_physical_width)) =
-        (options.text_overflow, max_physical_width)
-    {
-        get_ellipsis_glyph(font_context).map(|(ellipsis_glyph, font_for_ellipsis_glyph)| {
-            ElisionInfo { ellipsis_glyph, font_for_ellipsis_glyph, max_physical_width }
-        })
-    } else {
-        None
-    };
-
-    // Without wrapping, parley only uses the width to align the lines,
-    // and left-aligned left-to-right lines don't move.
-    let width_aligns_only = layout_builder.text_wrap == TextWrap::NoWrap
-        && matches!(inputs.alignment, None | Some(parley::Alignment::Left));
-    let mut para_y = 0.0;
-    for para in paragraphs.iter_mut() {
-        let max_width =
-            if width_aligns_only && !para.layout.is_rtl() { None } else { max_physical_width };
-        para.break_lines(max_width, inputs.alignment);
-        para.y = PhysicalLength::new(para_y);
-        para_y += para.layout.height();
-    }
-
-    let line_limit_cut =
-        options.max_lines.and_then(|max_lines| line_limit_cut(&paragraphs, max_lines));
-    let visible_paragraph_count =
-        line_limit_cut.map_or(paragraphs.len(), |(last_paragraph, _)| last_paragraph + 1);
-
-    let max_width = paragraphs
-        .iter()
-        .take(visible_paragraph_count)
-        .enumerate()
-        .map(|(paragraph_index, p)| {
-            // The max width is used for the ellipsis computation when eliding text. We *want* to exclude whitespace
-            // for that, but we can't at the glyph run level, so the glyph runs always *do* include whitespace glyphs,
-            // and as such we must also accept the full width here including trailing whitespace, otherwise text with
-            // trailing whitespace will assigned a smaller width for rendering and thus the ellipsis will be placed.
-            match line_limit_cut {
-                // In the paragraph where the line limit lands, only the kept lines count towards
-                // the width; `full_width()` would also span the dropped lines below the cut. Per
-                // line, mirror parley's `full_width` formula (Slint doesn't use indentation).
-                Some((last_paragraph, last_line)) if paragraph_index == last_paragraph => p
-                    .layout
-                    .lines()
-                    .take(last_line + 1)
-                    .map(|line| {
-                        let metrics = line.metrics();
-                        PhysicalLength::new(metrics.inline_min_coord + metrics.advance)
-                    })
-                    .fold(PhysicalLength::zero(), PhysicalLength::max),
-                _ => PhysicalLength::new(p.layout.full_width()),
+            // Without wrapping, parley only uses the width to align the lines,
+            // and left-aligned left-to-right lines don't move.
+            let width_aligns_only = self.source.builder.text_wrap == TextWrap::NoWrap
+                && matches!(inputs.alignment, None | Some(parley::Alignment::Left));
+            let mut para_y = 0.0;
+            for para in self.paragraphs.iter_mut() {
+                let max_width = if width_aligns_only && !para.layout.is_rtl() {
+                    None
+                } else {
+                    max_physical_width
+                };
+                para.break_lines(max_width, inputs.alignment);
+                para.y = PhysicalLength::new(para_y);
+                para_y += para.layout.height();
             }
-        })
-        .fold(PhysicalLength::zero(), PhysicalLength::max);
-    // With an active line limit, the height only extends to the bottom of the last kept line, so
-    // that the preferred height and vertical alignment are based on what is actually shown.
-    let height = match line_limit_cut {
-        Some((last_paragraph, last_line)) => {
-            let para = &paragraphs[last_paragraph];
-            let line = para
-                .layout
-                .lines()
-                .nth(last_line)
-                .expect("line_limit_cut returns an existing line index");
-            para.y + PhysicalLength::new(line.metrics().block_max_coord)
+
+            let line_limit_cut =
+                options.max_lines.and_then(|max_lines| line_limit_cut(&self.paragraphs, max_lines));
+            let visible_paragraph_count = line_limit_cut
+                .map_or(self.paragraphs.len(), |(last_paragraph, _)| last_paragraph + 1);
+
+            let max_width = self
+                .paragraphs
+                .iter()
+                .take(visible_paragraph_count)
+                .enumerate()
+                .map(|(paragraph_index, p)| {
+                    // The max width is used for the ellipsis computation when eliding text. We *want* to exclude whitespace
+                    // for that, but we can't at the glyph run level, so the glyph runs always *do* include whitespace glyphs,
+                    // and as such we must also accept the full width here including trailing whitespace, otherwise text with
+                    // trailing whitespace will assigned a smaller width for rendering and thus the ellipsis will be placed.
+                    match line_limit_cut {
+                        // In the paragraph where the line limit lands, only the kept lines count towards
+                        // the width; `full_width()` would also span the dropped lines below the cut. Per
+                        // line, mirror parley's `full_width` formula (Slint doesn't use indentation).
+                        Some((last_paragraph, last_line)) if paragraph_index == last_paragraph => p
+                            .layout
+                            .lines()
+                            .take(last_line + 1)
+                            .map(|line| {
+                                let metrics = line.metrics();
+                                PhysicalLength::new(metrics.inline_min_coord + metrics.advance)
+                            })
+                            .fold(PhysicalLength::zero(), PhysicalLength::max),
+                        _ => PhysicalLength::new(p.layout.full_width()),
+                    }
+                })
+                .fold(PhysicalLength::zero(), PhysicalLength::max);
+            // With an active line limit, the height only extends to the bottom of the last kept line, so
+            // that the preferred height and vertical alignment are based on what is actually shown.
+            let height = match line_limit_cut {
+                Some((last_paragraph, last_line)) => {
+                    let para = &self.paragraphs[last_paragraph];
+                    let line = para
+                        .layout
+                        .lines()
+                        .nth(last_line)
+                        .expect("line_limit_cut returns an existing line index");
+                    para.y + PhysicalLength::new(line.metrics().block_max_coord)
+                }
+                None => self.paragraphs.last().map_or(PhysicalLength::zero(), |p| {
+                    p.y + PhysicalLength::new(p.layout.height())
+                }),
+            };
+
+            self.line_breaking = Some(RetainedLineBreaking {
+                inputs,
+                line_limit_cut,
+                max_width,
+                height,
+                elision_info,
+            });
         }
-        None => paragraphs
-            .last()
-            .map_or(PhysicalLength::zero(), |p| p.y + PhysicalLength::new(p.layout.height())),
-    };
 
-    let y_offset = vertical_offset(max_physical_height, options.vertical_align, height);
-
-    Layout {
-        paragraphs,
-        y_offset,
-        elision_info,
-        max_width,
-        height,
-        max_physical_height,
-        line_limit_cut,
-        line_breaking_inputs: inputs,
-        broke_lines: true,
+        let breaking = self.line_breaking.as_ref().unwrap();
+        let y_offset =
+            vertical_offset(max_physical_height, options.vertical_align, breaking.height);
+        (
+            Layout { paragraphs: &self.paragraphs, breaking, y_offset, max_physical_height },
+            broke_lines,
+        )
     }
-}
-
-/// The size of `paragraphs` without a maximum width or line limit, as [`layout`] measures it.
-/// Returns whether the lines of any paragraph had to be broken again.
-pub(super) fn unconstrained_size(paragraphs: &mut [TextParagraph]) -> (PhysicalSize, bool) {
-    let mut size = PhysicalSize::zero();
-    let mut broke_lines = false;
-    for paragraph in paragraphs {
-        let (paragraph_size, broke) = paragraph.unconstrained_size();
-        size.width = size.width.max(paragraph_size.width);
-        size.height += paragraph_size.height;
-        broke_lines |= broke;
+    /// The size of the paragraphs without a maximum width or line limit, as [`Self::layout`]
+    /// measures it.
+    pub(super) fn unconstrained_size(&mut self) -> PhysicalSize {
+        let mut size = PhysicalSize::zero();
+        let mut broke_lines = false;
+        for paragraph in &mut self.paragraphs {
+            let (paragraph_size, broke) = paragraph.unconstrained_size();
+            size.width = size.width.max(paragraph_size.width);
+            size.height += paragraph_size.height;
+            broke_lines |= broke;
+        }
+        if broke_lines {
+            self.line_breaking = None;
+        }
+        size
     }
-    (size, broke_lines)
 }
 
 impl TextParagraph {
@@ -340,54 +342,39 @@ pub(super) struct ElisionCut {
     pub(super) needs_ellipsis: bool,
 }
 
-pub(super) struct Layout {
-    pub(super) paragraphs: Vec<TextParagraph>,
+pub(super) struct Layout<'a> {
+    pub(super) paragraphs: &'a [TextParagraph],
+    breaking: &'a RetainedLineBreaking,
     pub(super) y_offset: PhysicalLength,
-    pub(super) max_width: PhysicalLength,
-    pub(super) height: PhysicalLength,
     max_physical_height: Option<PhysicalLength>,
-    elision_info: Option<ElisionInfo>,
-    /// Where an active `max-lines` limit drops lines, in the same coordinates as [`ElisionCut`]:
-    /// the (paragraph index, line index) of the last kept line. See [`line_limit_cut`].
-    pub(super) line_limit_cut: Option<(usize, usize)>,
-    /// What the paragraphs' lines are currently broken for; travels back into the cache entry.
-    line_breaking_inputs: LineBreakingInputs,
-    /// Whether this layout ran the full breaking pass rather than reusing a [`RetainedLineBreaking`].
-    /// Read by the `layout_miss_count` test counter.
-    pub(super) broke_lines: bool,
 }
 
-impl Layout {
-    /// Takes the layout apart into what the cache entry retains: the paragraphs (holding their
-    /// broken lines and y positions) and the [`RetainedLineBreaking`] that lets the next [`layout`] call
-    /// with equal inputs skip the breaking.
-    pub(super) fn dismantle(self) -> (Vec<TextParagraph>, RetainedLineBreaking) {
-        (
-            self.paragraphs,
-            RetainedLineBreaking {
-                inputs: self.line_breaking_inputs,
-                line_limit_cut: self.line_limit_cut,
-                max_width: self.max_width,
-                height: self.height,
-                elision_info: self.elision_info,
-            },
-        )
+impl Layout<'_> {
+    pub(super) fn max_width(&self) -> PhysicalLength {
+        self.breaking.max_width
     }
-}
 
-impl Layout {
+    pub(super) fn height(&self) -> PhysicalLength {
+        self.breaking.height
+    }
+
+    #[cfg(test)]
+    pub(super) fn line_limit_cut(&self) -> Option<(usize, usize)> {
+        self.breaking.line_limit_cut
+    }
+
     /// Whether an ellipsis may be placed.
     pub(super) fn is_eliding(&self) -> bool {
-        self.elision_info.is_some()
+        self.breaking.elision_info.is_some()
     }
 
     /// The paragraphs that have at least one line to show. Only differs from `paragraphs` when a
     /// `max-lines` limit drops lines: paragraphs entirely below the cut don't take part in
     /// hit-testing or selection.
     pub(super) fn visible_paragraphs(&self) -> &[TextParagraph] {
-        match self.line_limit_cut {
+        match self.breaking.line_limit_cut {
             Some((last_paragraph, _)) => &self.paragraphs[..=last_paragraph],
-            None => &self.paragraphs,
+            None => self.paragraphs,
         }
     }
 
@@ -396,20 +383,21 @@ impl Layout {
     /// Nothing is shown there, so nothing there should hit-test. With an active cut, `height`
     /// is the bottom of the last kept line.
     pub(super) fn below_line_limit(&self, y: PhysicalLength) -> bool {
-        self.line_limit_cut.is_some() && y >= self.y_offset + self.height
+        self.breaking.line_limit_cut.is_some() && y >= self.y_offset + self.breaking.height
     }
 
     /// The last line to draw, combining the height-based elision cut with the `max-lines` limit:
     /// whichever cuts earlier wins. Unlike the elision cut, the line limit also applies with
     /// `overflow: clip` -- just without the ellipsis.
     pub(super) fn visible_extent(&self) -> Option<ElisionCut> {
-        let line_limit_cut = self.line_limit_cut.map(|(last_paragraph, last_line)| ElisionCut {
-            last_paragraph,
-            last_line,
-            // The cut only exists when lines were dropped below it, so when eliding, the last
-            // kept line always signals the truncation.
-            needs_ellipsis: self.elision_info.is_some(),
-        });
+        let line_limit_cut =
+            self.breaking.line_limit_cut.map(|(last_paragraph, last_line)| ElisionCut {
+                last_paragraph,
+                last_line,
+                // The cut only exists when lines were dropped below it, so when eliding, the last
+                // kept line always signals the truncation.
+                needs_ellipsis: self.breaking.elision_info.is_some(),
+            });
         match (self.elision_extent(), line_limit_cut) {
             (Some(elision), Some(line_limit)) => {
                 Some(core::cmp::min_by_key(elision, line_limit, |cut| {
@@ -444,7 +432,7 @@ impl Layout {
         block_max: f32,
     ) -> bool {
         match self.max_physical_height {
-            Some(max_physical_height) if self.elision_info.is_some() => {
+            Some(max_physical_height) if self.breaking.elision_info.is_some() => {
                 let para_y = self.y_offset + paragraph.y;
                 // `line_fits_height` rounds the bottom up by a pixel; allow the same slack at the
                 // top so a line sitting right on the box edge isn't dropped to a rounding error.
@@ -463,7 +451,7 @@ impl Layout {
     /// entirely; `draw_text` then clips its vertical overflow.
     fn elision_extent(&self) -> Option<ElisionCut> {
         self.max_physical_height?;
-        self.elision_info.as_ref()?;
+        self.breaking.elision_info.as_ref()?;
 
         // The deepest line still within the box, scanning paragraphs and their lines from the
         // bottom up. Bottom/center alignment clips lines off the top, so the visible block can
@@ -539,7 +527,7 @@ impl Layout {
         let Some(paragraph) = self.paragraph_by_y(pos.y_length()) else {
             // Below the lines a `max-lines` limit kept: the end of the last kept line, as a
             // drag past the text's end lands on its last character.
-            let end = self.line_limit_cut.and_then(|(last_paragraph, last_line)| {
+            let end = self.breaking.line_limit_cut.and_then(|(last_paragraph, last_line)| {
                 let paragraph = self.paragraphs.get(last_paragraph)?;
                 let line = paragraph.layout.lines().nth(last_line)?;
                 Some(paragraph.range.start + line.text_range().end.min(paragraph.range.len()))
@@ -593,7 +581,7 @@ impl Layout {
         // dropped for the height, so the last visible line signals the vertical truncation.
         force_elision: bool,
     ) -> Option<LineElision> {
-        let info = self.elision_info.as_ref()?;
+        let info = self.breaking.elision_info.as_ref()?;
         let ellipsis_advance = info.ellipsis_glyph.advance;
         let max_width = info.max_physical_width.get();
 

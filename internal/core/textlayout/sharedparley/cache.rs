@@ -1,20 +1,17 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-// cSpell: ignore RAII
-
 //! The cache of shaped paragraphs, keyed by item.
 //!
 //! An entry holds the output of [`shaping`](super::shaping) for one item, and is invalidated by
 //! the property dependencies the shaping registered.
-//! [`cached_paragraphs`] is only meant to be called through `with_text_layout`, which pairs it
-//! with the one shaping function every path must share.
+//! [`with_cached_paragraphs`] is only meant to be called through `with_text_layout`, which pairs
+//! it with the one shaping function every path must share.
 
-use super::layout::RetainedLineBreaking;
-use super::shaping::{TextParagraph, TextSource};
+use super::shaping::{ShapedParagraphs, TextSource};
 use super::*;
 
-/// Shaped paragraphs together with the wrap mode and line-height factor they were shaped with.
+/// Cache entry for one item's shaped paragraphs.
 ///
 /// The glyph geometry only depends on (text, font, wrap, line-height factor, scale factor): the
 /// width is applied later by `break_all_lines`, and the fill/stroke/selection brushes only change
@@ -25,21 +22,9 @@ use super::*;
 /// input baked into the shaping, but it applies to every entry at once and so is handled by the
 /// cache as a whole.
 struct CachedParagraphs {
-    wrap: TextWrap,
-    line_height_factor: Option<f32>,
-    /// The [`FontContext::font_generation`] the paragraphs were shaped with.
-    font_generation: u64,
-    /// What [`super::layout::layout`] derived when it last broke these paragraphs, so an
-    /// unchanged-input call can skip the breaking. `None` after a reshape (fresh entries
-    /// start without one) and while checked out through the guard.
-    line_breaking: Option<RetainedLineBreaking>,
-    /// `None` while a [`CachedParagraphsGuard`] has the paragraphs checked out; the guard puts
-    /// them back when it drops. Finding `None` here therefore means that [`TextLayoutCache::sweep`]
-    /// evicted them, or that the previous caller returned without handing them back, and the
-    /// entry has to be reshaped rather than served empty.
-    paragraphs: Option<Vec<TextParagraph>>,
-    /// What `paragraphs` were shaped from.
-    source: Option<TextSource>,
+    /// `None` after [`TextLayoutCache::sweep`] drops the shaped data while keeping the entry and
+    /// its dependency tracker alive.
+    shaped: Option<ShapedParagraphs>,
     /// The [`TextLayoutCache::generation`] at which this entry was last served.
     last_used: u32,
 }
@@ -160,9 +145,7 @@ impl TextLayoutCache {
             let keep = generation.wrapping_sub(entry.last_used) <= 1;
             kept += keep as usize;
             if !keep {
-                entry.paragraphs = None;
-                entry.source = None;
-                entry.line_breaking = None;
+                entry.shaped = None;
             }
         });
         self.entry_count_estimate.set(kept);
@@ -199,79 +182,34 @@ impl TextLayoutCache {
     }
 }
 
-/// RAII guard: takes the shaped paragraphs out of the cache on creation, puts them back on drop.
-pub(super) struct CachedParagraphsGuard<'a> {
-    paragraphs: Option<Vec<TextParagraph>>,
-    line_breaking: Option<RetainedLineBreaking>,
-    container: Option<std::cell::RefMut<'a, CachedParagraphs>>,
-}
-
-impl CachedParagraphsGuard<'_> {
-    /// Lends the paragraphs to [`layout`], which hands them back as part of its `Layout`.
-    pub(super) fn take(&mut self) -> Vec<TextParagraph> {
-        self.paragraphs.take().unwrap_or_default()
-    }
-
-    /// Hands the retained breaking to [`layout`], which decides whether it still applies.
-    pub(super) fn take_line_breaking(&mut self) -> Option<RetainedLineBreaking> {
-        self.container.as_mut().and_then(|container| container.line_breaking.take())
-    }
-
-    /// Returns the paragraphs and the line breaking they carry, so that the next caller reuses
-    /// both the shaping and, with unchanged inputs, the breaking.
-    pub(super) fn restore(
-        &mut self,
-        paragraphs: Vec<TextParagraph>,
-        line_breaking: Option<RetainedLineBreaking>,
-    ) {
-        self.paragraphs = Some(paragraphs);
-        self.line_breaking = line_breaking;
-    }
-}
-
-impl Drop for CachedParagraphsGuard<'_> {
-    fn drop(&mut self) {
-        if let Some(container) = &mut self.container {
-            if let Some(paragraphs) = self.paragraphs.take() {
-                container.paragraphs = Some(paragraphs);
-            }
-            if let Some(line_breaking) = self.line_breaking.take() {
-                container.line_breaking = Some(line_breaking);
-            }
-        }
-    }
-}
-
-/// Shapes the text of `item_rc` for `wrap` and `line_height_factor`, reusing the
-/// `TextLayoutCache` entry when it holds paragraphs shaped for the same wrap mode and none of the
-/// properties `shape` read have changed since. With `width_only`, an entry shaped with any
-/// line-height factor serves, since the line height can't change the width.
-/// Without a cache or item it just shapes, so the caller doesn't need to special-case that.
+/// Shapes the text of `item_rc` for `wrap` and `line_height_factor` and runs `f` with mutable
+/// access to the cached [`ShapedParagraphs`], reusing the entry when it holds paragraphs shaped
+/// for the same wrap mode and none of the properties `shape` read have changed since. With
+/// `width_only`, an entry shaped with any line-height factor serves, since the line height can't
+/// change the width. Without a cache or item it shapes into a temporary and passes that to `f`.
 ///
 /// `shape` runs inside the entry's dependency tracker, so everything it reads (the text and the
 /// font request, at least) invalidates the entry when it changes.
-pub(super) fn cached_paragraphs<'a>(
-    cache: Option<&'a TextLayoutCache>,
+pub(super) fn with_cached_paragraphs<R>(
+    cache: Option<&TextLayoutCache>,
     item_rc: Option<&crate::item_tree::ItemRc>,
     wrap: TextWrap,
     line_height_factor: Option<f32>,
     width_only: bool,
     window: &crate::api::Window,
     font_context: &std::cell::RefCell<FontContext>,
-    shape: &dyn Fn(Option<(Vec<TextParagraph>, TextSource)>) -> (Vec<TextParagraph>, TextSource),
-) -> CachedParagraphsGuard<'a> {
+    shape: &dyn Fn(Option<ShapedParagraphs>) -> ShapedParagraphs,
+    f: impl FnOnce(&mut ShapedParagraphs) -> R,
+) -> R {
     let Some((cache, item_rc)) = cache.zip(item_rc) else {
-        return CachedParagraphsGuard {
-            paragraphs: Some(shape(None).0),
-            line_breaking: None,
-            container: None,
-        };
+        let mut shaped = shape(None);
+        return f(&mut shaped);
     };
 
     cache.clear_if_scale_factor_changed(window);
     let font_generation = font_context.borrow().font_generation;
 
-    // Sweep before this item's entry is checked out and blocks `for_each_mut`'s access.
+    // Sweep before this item's entry is borrowed and blocks `for_each_mut`'s access.
     if cache.entry_count_estimate.get() > cache.sweep_threshold.get() {
         cache.sweep();
     }
@@ -284,31 +222,23 @@ pub(super) fn cached_paragraphs<'a>(
             #[cfg(feature = "testing")]
             cache.cache_miss_count.set(cache.cache_miss_count.get() + 1);
             cache.entry_count_estimate.set(cache.entry_count_estimate.get() + 1);
-            let previous = previous.filter(|entry| entry.font_generation == font_generation);
-            let (paragraphs, source) =
-                shape(previous.and_then(|entry| entry.paragraphs.zip(entry.source)));
+            let previous = previous
+                .and_then(|entry| entry.shaped)
+                .filter(|shaped| shaped.font_generation == font_generation);
             CachedParagraphs {
-                wrap,
-                line_height_factor: source.line_height_factor(),
-                font_generation,
-                paragraphs: Some(paragraphs),
-                source: Some(source),
-                line_breaking: None,
+                shaped: Some(shape(previous)),
                 last_used: 0, // stamped right below, for both a hit and this miss
             }
         },
         |entry| {
-            entry.wrap != wrap
-                || (!width_only && entry.line_height_factor != line_height_factor)
-                || entry.paragraphs.is_none()
-                || entry.font_generation != font_generation
+            entry.shaped.as_ref().is_none_or(|shaped| {
+                shaped.source.builder.text_wrap != wrap
+                    || (!width_only
+                        && shaped.source.builder.line_height_factor != line_height_factor)
+                    || shaped.font_generation != font_generation
+            })
         },
     );
     entry.last_used = cache.generation.get();
-    let paragraphs = entry.paragraphs.take().unwrap_or_default();
-    CachedParagraphsGuard {
-        paragraphs: Some(paragraphs),
-        line_breaking: None,
-        container: Some(entry),
-    }
+    f(entry.shaped.as_mut().expect("freshly populated if absent"))
 }

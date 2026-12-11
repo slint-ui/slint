@@ -98,7 +98,7 @@ pub(super) fn run_coverage(run_x: &Range<f32>, spans: &[SelectionSpan]) -> RunCo
     if overlapping { RunCoverage::Partial } else { RunCoverage::Unselected }
 }
 
-impl Layout {
+impl Layout<'_> {
     /// Resolves `selection_range` into per-line horizontal spans, for the lines whose boxes may
     /// intersect `visible_band` (a physical y range in item coordinates; spans feed drawing only,
     /// so off-screen lines need none). Pass an unbounded band to resolve everything.
