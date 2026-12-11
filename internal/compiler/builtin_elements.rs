@@ -2300,6 +2300,9 @@ fn build(l: &mut Loader) {
         in property <string> title { BuiltinFunction.DefaultWindowTitle }
         /// Some devices, such as mobile phones, allow programs to overlap the system UI. A few examples for this are the notch on iPhones, the window buttons on macOS on windows that extend their content over the titlebar and the system bar on Android. This property exposes the amount of space at the edges of the window that can be drawn to but where no interactive elements should be placed. On most devices, this is 0 for all sides.
         out property <Edges> safe-area-insets;
+        /// Whether the window is the active window, the one that gets the keyboard input.
+        /// Use it with a `changed active` callback to react when the window gains or loses focus.
+        @shadowable out property <bool> active;
         /// On mobile devices, virtual keyboards (aka software keyboards or onscreen keyboards) are displayed on top of the application. When such a keyboard is shown, this property denotes the position of the top left boundary of the rectangle covered by it in window coordinates.
         out property <Point> virtual-keyboard-position;
         /// On mobile devices, virtual keyboards (aka software keyboards or onscreen keyboards) are displayed on top of the application. When such a keyboard is shown, this property denotes the width and height of the rectangle covered by it in window coordinates.
