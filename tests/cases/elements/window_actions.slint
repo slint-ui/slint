@@ -255,24 +255,15 @@ child.hide().unwrap();
 auto parent = TestCase::create();
 auto child = TestCase::create();
 parent->show();
-assert(child->window().show_with_options(slint::WindowOptions().with_parent(parent->window())));
+assert(child->window().show({ .parent = &parent->window() }));
 assert(child->window().is_visible());
-assert(!child->window().show_with_options(slint::WindowOptions().with_parent(parent->window())));
-assert(child->window().show_with_options(slint::WindowOptions()));
+assert(!child->window().show({ .parent = &parent->window() }));
+assert(child->window().show({}));
 parent->hide();
 assert(!child->window().is_visible());
 
-std::optional<slint::WindowOptions> options;
-{
-    auto gone = TestCase::create();
-    options = slint::WindowOptions().with_parent(gone->window());
-}
-assert(child->window().show_with_options(*options));
-assert(child->window().is_visible());
-child->hide();
-
 parent->show();
-assert(child->window().show_with_options(slint::WindowOptions().with_parent(parent->window())));
+assert(child->window().show({ .parent = &parent->window() }));
 child->hide();
 assert(parent->window().is_visible());
 child->show();

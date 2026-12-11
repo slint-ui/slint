@@ -3130,7 +3130,7 @@ pub mod ffi {
     use super::*;
     #[cfg(feature = "std")]
     use crate::SharedVector;
-    use crate::api::{RenderingNotifier, RenderingState, SetRenderingNotifierError, WindowOptions};
+    use crate::api::{RenderingNotifier, RenderingState, SetRenderingNotifierError};
     use crate::graphics::IntSize;
     #[cfg(feature = "std")]
     use crate::graphics::Rgba8Pixel;
@@ -3196,32 +3196,23 @@ pub mod ffi {
     #[repr(C)]
     pub struct WindowAdapterRcOpaque(*const c_void, *const c_void);
 
-    /// Creates default window options.
-    #[unsafe(no_mangle)]
-    pub extern "C" fn slint_window_options_new() -> *mut WindowOptions {
-        Box::into_raw(Box::default())
+    /// The fields of [`crate::api::WindowOptions`], for the duration of one call.
+    #[repr(C)]
+    pub struct WindowOptions {
+        /// Null when the window has no parent.
+        pub parent: *const WindowAdapterRcOpaque,
     }
 
-    /// Creates a copy of `options`.
-    #[unsafe(no_mangle)]
-    pub extern "C" fn slint_window_options_clone(options: &WindowOptions) -> *mut WindowOptions {
-        Box::into_raw(Box::new(options.clone()))
-    }
-
-    /// Releases window options created by `slint_window_options_new` or `slint_window_options_clone`.
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn slint_window_options_drop(options: *mut WindowOptions) {
-        drop(unsafe { Box::from_raw(options) });
-    }
-
-    /// Sets the window of `parent` as the parent window.
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn slint_window_options_set_parent(
-        options: &mut WindowOptions,
-        parent: *const WindowAdapterRcOpaque,
-    ) {
-        let parent = unsafe { &*(parent as *const Rc<dyn WindowAdapter>) };
-        *options = core::mem::take(options).with_parent(parent.window());
+    impl WindowOptions {
+        /// # Safety
+        /// `parent` must be null or point to a valid `WindowAdapterRcOpaque`.
+        unsafe fn to_window_options(&self) -> crate::api::WindowOptions {
+            let options = crate::api::WindowOptions::default();
+            match unsafe { (self.parent as *const Rc<dyn WindowAdapter>).as_ref() } {
+                Some(parent) => options.with_parent(parent.window()),
+                None => options,
+            }
+        }
     }
 
     /// Releases the reference to the windowrc held by handle.
@@ -3278,7 +3269,7 @@ pub mod ffi {
     }
 
     /// Shows the window with the given options.
-    /// Returns false if the window is already shown and the options have a parent that still exists.
+    /// Returns false if the window is already shown and the options have a parent.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_windowrc_show_with_options(
         handle: *const WindowAdapterRcOpaque,
@@ -3286,7 +3277,7 @@ pub mod ffi {
     ) -> bool {
         unsafe {
             let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
-            match window_adapter.window().show_with_options(options.clone()) {
+            match window_adapter.window().show_with_options(options.to_window_options()) {
                 Ok(()) => true,
                 Err(PlatformError::Unsupported) => false,
                 Err(err) => panic!("{err}"),
