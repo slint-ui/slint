@@ -1,0 +1,49 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { SegmentedButton } from "../../../ui-libraries/material/src/ui/components/segmented_button.slint";
+
+export component TestCase inherits Window {
+    width: 600px;
+    height: 100px;
+
+    in-out property <int> current-index <=> button.current-index;
+    out property <length> button-width: button.width;
+
+    HorizontalLayout {
+        alignment: start;
+
+        button := SegmentedButton {
+            items: [{ text: "A" }, { text: "A longer text" }, { text: "B" }];
+        }
+    }
+}
+
+/*
+```rust
+use slint_testing::{AccessibleRole, ElementQuery};
+
+let instance = TestCase::new().unwrap();
+let segments = || {
+    ElementQuery::from_root(&instance)
+        .match_accessible_role(AccessibleRole::ListItem)
+        .find_all()
+};
+assert_eq!(segments().len(), 3);
+
+// All segments are as wide as the widest one, whichever is selected.
+let width = instance.get_button_width();
+for index in 0..3 {
+    instance.set_current_index(index);
+    assert_eq!(instance.get_button_width(), width);
+    for segment in segments() {
+        assert!((segment.size().width - width / 3.).abs() < 0.01);
+    }
+}
+
+slint_testing::send_mouse_click(&instance, width / 2., 20.);
+assert_eq!(instance.get_current_index(), 1);
+slint_testing::send_mouse_click(&instance, width - 10., 20.);
+assert_eq!(instance.get_current_index(), 2);
+```
+*/
