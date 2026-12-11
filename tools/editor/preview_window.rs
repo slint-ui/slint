@@ -4,7 +4,7 @@
 use std::ffi::OsString;
 
 use slint::Window;
-use slint::winit_030::{WinitWindowAccessor, winit};
+use slint::winit_031::{WinitWindowAccessor, winit};
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct Placement {
@@ -20,8 +20,8 @@ fn placement(editor: &Window) -> Option<Placement> {
             window.outer_position().ok()?,
             window.outer_size(),
             window.scale_factor(),
-            monitor.position(),
-            monitor.size(),
+            monitor.position()?,
+            monitor.current_video_mode()?.size(),
             monitor.scale_factor(),
             cfg!(target_os = "macos"),
         ))
@@ -79,12 +79,14 @@ pub fn run(placement: Option<Placement>) -> i_slint_editor_preview::Result<()> {
         #[cfg(target_os = "macos")]
         let selector = {
             use winit::platform::macos::EventLoopBuilderExtMacOS;
-            let mut builder = winit::event_loop::EventLoop::with_user_event();
+            let mut builder = winit::event_loop::EventLoop::builder();
             // AppKit activates a process before its asynchronously compiled window exists.
             builder.with_activate_ignoring_other_apps(false);
             selector.with_winit_event_loop_builder(builder)
         };
         selector.select()?;
+        // Wayland compositors look up the window icon through the desktop file named after the app id.
+        slint::set_xdg_app_id("dev.slint.VisualEditor")?;
     }
     i_slint_editor_preview::child_process::run_with_window_setup(async move |window| {
         if headless {
@@ -114,19 +116,22 @@ pub fn run(placement: Option<Placement>) -> i_slint_editor_preview::Result<()> {
                         let size = size.to_logical::<f64>(coordinate_scale);
                         let position = placement.position((size.width, size.height));
                         #[cfg(target_os = "macos")]
-                        native.set_outer_position(winit::dpi::LogicalPosition::new(
-                            position.0, position.1,
-                        ));
+                        native.set_outer_position(
+                            winit::dpi::LogicalPosition::new(position.0, position.1).into(),
+                        );
                         #[cfg(not(target_os = "macos"))]
-                        native.set_outer_position(winit::dpi::PhysicalPosition::new(
-                            position.0.round() as i32,
-                            position.1.round() as i32,
-                        ));
+                        native.set_outer_position(
+                            winit::dpi::PhysicalPosition::new(
+                                position.0.round() as i32,
+                                position.1.round() as i32,
+                            )
+                            .into(),
+                        );
                     }
                     native.focus_window();
                 });
             }
-            slint::winit_030::EventResult::Propagate
+            slint::winit_031::EventResult::Propagate
         });
     })
 }

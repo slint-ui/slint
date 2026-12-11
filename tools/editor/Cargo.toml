@@ -29,7 +29,7 @@ preview-remote = ["dep:mdns-sd"]
 system-testing = ["slint/system-testing"]
 ## Open the Slint Debugger window from the Window menu or with --debugger,
 ## and answer its system-testing requests in the preview.
-debugger = ["i-slint-live-preview/system-testing"]
+debugger = ["i-slint-live-preview/system-testing", "dep:i-slint-backend-testing", "dep:prost"]
 
 [dependencies]
 i-slint-backend-selector = { workspace = true }
@@ -38,9 +38,9 @@ i-slint-compiler = { workspace = true, features = ["display-diagnostics"] }
 i-slint-core = { workspace = true, features = ["std"] }
 i-slint-editor-preview = { workspace = true, features = ["preview-engine", "preview-builtin", "preview-process", "springboard"] }
 i-slint-live-preview = { workspace = true, features = ["protocol", "file-watcher"] }
+i-slint-backend-testing = { workspace = true, features = ["system-testing"], optional = true }
 
 by_address = { workspace = true }
-cfg-if = "1"
 clap = { workspace = true }
 clru = { workspace = true }
 crossbeam-channel = "0.5"
@@ -51,9 +51,10 @@ jsonc-parser = "0.34.0"
 lsp-types = { workspace = true }
 nucleo-matcher = "0.3.1"
 pathdiff = "0.2.3"
+prost = { version = "0.14", optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-slint = { workspace = true, features = ["compat-1-2", "serde", "backend-winit", "renderer-skia", "unstable-winit-030", "raw-window-handle-06"] }
+slint = { workspace = true, features = ["compat-1-2", "serde", "backend-winit", "renderer-skia", "unstable-winit-031", "raw-window-handle-06"] }
 slint-interpreter = { workspace = true, features = ["compat-1-2", "internal", "internal-highlight", "internal-json", "image-default-formats"] }
 smol_str = { workspace = true }
 tokio = { version = "1.50.0", features = ["macros", "net", "rt", "sync", "time"] }
@@ -90,10 +91,7 @@ raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = { version = "5.14.0", default-features = false, features = ["async-io", "blocking-api"] }
-# Use the ring rustls provider instead of the default aws-lc-rs, whose C build
-# needs CFLAGS without optimization flags, which the flatpak SDK sets.
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 mdns-sd = { version = "0.22.0", default-features = false, optional = true }

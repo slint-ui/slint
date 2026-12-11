@@ -1,13 +1,14 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Icons } from "../../icons/index.slint";
 import { Button, TextEdit } from "std-widgets.slint";
+import { Icons } from "../../icons/index.slint";
 import { Properties, PropertyEditKind, PropertyValue, PropertyValueKind } from "../../properties.slint";
 import { Api } from "../../api.slint";
 import { Style, Metrics, Typography, Colors } from "../../style.slint";
 import { FloatingSurface } from "../floating-surface.slint";
-import { InspectorTextFieldBase } from "text-field-base.slint";
+import { EditorInput } from "../editor-input.slint";
+import { EditorTooltip } from "../editor-tooltip.slint";
 import { InspectorIconButton } from "icon-button.slint";
 
 export component InspectorStringField inherits Rectangle {
@@ -84,7 +85,7 @@ export component InspectorStringField inherits Rectangle {
         spacing: Metrics.space-small;
         cross-axis-alignment: center;
 
-        field := InspectorTextFieldBase {
+        field := EditorInput {
             style: Style.code-field;
             min-width: 0px;
             horizontal-stretch: 1;
@@ -113,12 +114,14 @@ export component InspectorStringField inherits Rectangle {
             icon: Icons.languages;
             label: @tr("Translatable");
             selected: root.source-value.is-translatable;
+            accessible-checkable: true;
             focus-on-click: false;
             clicked => { root.toggle-translatable(); }
-            Tooltip {
+            EditorTooltip {
+                hovered: parent.hovered;
                 text: root.source-value.is-translatable
-                    ? @markdown("\{@tr("Stop translating with '@tr()'")}")
-                    : @markdown("\{@tr("Translate with '@tr()'")}");
+                    ? @tr("Stop translating with '@tr()'")
+                    : @tr("Translate with '@tr()'");
             }
         }
 
@@ -132,7 +135,7 @@ export component InspectorStringField inherits Rectangle {
                 expanded.show();
                 root.preview-value(root.draft);
             }
-            Tooltip { text: @markdown("\{@tr("Expand text editor")}"); }
+            EditorTooltip { hovered: parent.hovered; text: @tr("Expand text editor"); }
         }
     }
 

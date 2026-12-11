@@ -1,12 +1,13 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { Springboard } from "@springboard";
+import { AppState, EditorWindow } from "app-state.slint";
 import { EditorCursors } from "cursors/index.slint";
+import { Icons } from "icons/index.slint";
 import { Properties } from "properties.slint";
-
 import { Style, Metrics, Typography, Colors } from "style.slint";
 import "./assets/Inter-VariableFont.ttf";
-
 import { Api, CoordinateSpace, EditorSurfaceMode, ElementKind, Hover, InlineTextEdit, InlineTextEditStart } from "api.slint";
 import { Project } from "project.slint";
 export { Displays, Display, DisplayId } from "display.slint";
@@ -14,31 +15,33 @@ import { Snapping } from "snapping.slint";
 import { Diagnostics } from "diagnostics.slint";
 export { Diagnostics, Diagnostic, DiagnosticLevel, FileDiagnosticSummary, PreviewAvailability } from "diagnostics.slint";
 import { Preview } from "preview.slint";
-import { Springboard } from "@springboard";
-import { FloatingSurface } from "components/floating-surface.slint";
 import { StartupWizard } from "startup-wizard.slint";
-import { AppState, EditorWindow, SidebarToggleButton, VerticalResizeDivider } from "components/index.slint";
-import { CanvasPanArea } from "components/canvas-pan-area.slint";
-import { CanvasView, ZoomLevel } from "components/canvas-view.slint";
-import { DragPreview } from "components/drag-preview.slint";
-import { EditorCanvas } from "components/editor-canvas.slint";
-import { ElementVisuals } from "components/element-presentation.slint";
-import { GradientOverlay } from "components/gradient-overlay.slint";
-import { ShadowOverlay } from "components/shadow-overlay.slint";
-import { ImageAssetEditor } from "views/image-editor/image-asset-editor.slint";
-import { InspectorPane } from "components/inspector-pane.slint";
-import { FillSession, FillSessionRequest, FillSessionTarget, InspectorFillPicker, ShadowSession, ShadowGesture, ShadowValues, InspectorShadowPicker } from "components/inspector/index.slint";
-import { LeftPane } from "components/left-pane.slint";
-import { NewFileErrorPopup } from "components/new-file-error-popup.slint";
-import { EditorTopBar } from "components/top-bar.slint";
-import { ShellTitleBar } from "components/title-bar.slint";
-import { DebuggerUi } from "debugger/debugger-window.slint";
-import { UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "components/update-status.slint";
+import { CanvasView, ZoomLevel } from "canvas-view.slint";
+import { ElementVisuals } from "element-visuals.slint";
+import {
+    DebuggerUi,
+    DebuggerApi,
+    DebuggerConsoleApi,
+    DebuggerConsoleRow,
+    DebuggerElementRow,
+    DebuggerProperty,
+    DebuggerPropertiesStatus,
+    DebuggerTreeStatus,
+} from "debugger/debugger-window.slint";
+import { FloatingSurface, SidebarToggleButton, TooltipOverlay, VerticalResizeDivider, ShellTitleBar } from "components/index.slint";
+import { ShadowSession, ShadowGesture, ShadowValues, InspectorShadowPicker, ShadowOverlay } from "views/shadow-picker/index.slint";
+import { FillSession, FillSessionRequest, FillSessionTarget, InspectorFillPicker, GradientOverlay } from "views/color-picker/index.slint";
+import { CanvasPanArea, EditorCanvas } from "views/canvas/index.slint";
+import { DragPreview, FileActionPopup, UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "views/shell/index.slint";
+import { ImageAssetEditor } from "views/image-editor/index.slint";
+import { InspectorPane } from "views/inspector/index.slint";
+import { LeftPane } from "views/left-pane/index.slint";
+import { EditorTopBar } from "views/top-bar/index.slint";
 
 export {
     Api, Properties, CanvasView, EditorCursors, EditorWindow, Style, ElementVisuals, FillSession, FillSessionRequest,
     FillSessionTarget, ShadowSession, ShadowGesture, ShadowValues, Hover, InlineTextEdit, InlineTextEditStart, Preview, Project, Snapping, Springboard,
-    Metrics, DebuggerUi
+    Metrics, DebuggerUi, DebuggerApi, DebuggerConsoleApi, DebuggerConsoleRow, DebuggerElementRow, DebuggerProperty, DebuggerPropertiesStatus, DebuggerTreeStatus
 }
 
 export component EditorUi inherits Window {
@@ -117,12 +120,16 @@ export component EditorUi inherits Window {
     in property <bool> debugger-available;
     callback show-debugger();
     private property <string> new-file-error;
+    private property <string> delete-path: Project.delete-target.path;
+    changed delete-path => {
+        if root.delete-path != "" { delete-popup.show(); } else { delete-popup.close(); }
+    }
     private property <bool> canvas-zoom-enabled: !Api.startup-wizard-visible
         && Api.editor-surface-mode == EditorSurfaceMode.component
         && CanvasView.navigation-enabled && !CanvasView.panning;
+    private property <bool> has-editable-selection: Diagnostics.preview-editable && Api.selection.highlight-index >= 0;
     private property <string> canvas-document: Api.current-element.source-uri;
     changed canvas-document => { CanvasView.manipulating = false; }
-
 
     function create-new-slint-file() {
         root.new-file-error = Project.create-new-slint-file();
@@ -211,9 +218,25 @@ export component EditorUi inherits Window {
                 activated => { root.apply-history(true); }
             }
             MenuSeparator { }
+            MenuItem {
+                title: @tr("Cut");
+                enabled: root.has-editable-selection;
+                activated => { Api.selected-element-cut(); }
+            }
+            MenuItem {
+                title: @tr("Copy");
+                enabled: root.has-editable-selection;
+                activated => { Api.selected-element-copy(); }
+            }
+            MenuItem {
+                title: @tr("Paste");
+                enabled: root.has-editable-selection;
+                activated => { Api.paste-element(false, 0px, 0px); }
+            }
+            MenuSeparator { }
             Menu {
                 title: @tr("Wrap in Layout");
-                enabled: Diagnostics.preview-editable && Api.selection.highlight-index >= 0 && Api.selection.is-wrappable;
+                enabled: root.has-editable-selection && Api.selection.is-wrappable;
 
                 for layout in ["HorizontalLayout", "VerticalLayout", "GridLayout", "FlexboxLayout"]: MenuItem {
                     title: layout;
@@ -384,7 +407,7 @@ export component EditorUi inherits Window {
                     return accept;
                 }
                 if event.text == Key.Escape && CanvasView.panning {
-                    canvas-pan.cancel();
+                    CanvasView.cancel-pan();
                     return accept;
                 }
                 if event.text == Key.Shift || event.text == Key.ShiftR {
@@ -421,7 +444,7 @@ export component EditorUi inherits Window {
                     return accept;
                 }
                 if (event.text == Key.Delete || event.text == Key.Backspace)
-                    && Diagnostics.preview-editable && Api.selection.highlight-index >= 0 {
+                    && root.has-editable-selection {
                     Api.selected-element-delete();
                     return accept;
                 }
@@ -456,19 +479,19 @@ export component EditorUi inherits Window {
 
             KeyBinding {
                 keys: @keys(Control + C);
-                enabled: Diagnostics.preview-editable && Api.selection.highlight-index >= 0;
+                enabled: root.has-editable-selection;
                 activated => Api.selected-element-copy();
             }
 
             KeyBinding {
                 keys: @keys(Control + X);
-                enabled: Diagnostics.preview-editable && Api.selection.highlight-index >= 0;
+                enabled: root.has-editable-selection;
                 activated => Api.selected-element-cut();
             }
 
             KeyBinding {
                 keys: @keys(Control + V);
-                enabled: Diagnostics.preview-editable && (CanvasView.pointer-inside || Api.selection.highlight-index >= 0);
+                enabled: root.has-editable-selection || (Diagnostics.preview-editable && CanvasView.pointer-inside);
                 activated => Api.paste-element(CanvasView.pointer-inside, CanvasView.pointer.x, CanvasView.pointer.y);
             }
 
@@ -648,8 +671,7 @@ export component EditorUi inherits Window {
 
                         SidebarToggleButton {
                             active: true;
-                            accessible-role: AccessibleRole.button;
-                            accessible-label: @tr("Expand sidebars");
+                            text: @tr("Expand sidebars");
                             clicked => {
                                 root.sidebars-collapsed = false;
                             }
@@ -737,13 +759,13 @@ export component EditorUi inherits Window {
                 }
                 InspectorFillPicker { }
             }
-            canvas-pan := CanvasPanArea {
+            CanvasPanArea {
                 x: canvas-viewport.absolute-position.x - editor.absolute-position.x;
                 y: canvas-viewport.absolute-position.y - editor.absolute-position.y;
                 width: canvas-viewport.width;
                 height: canvas-viewport.height;
                 component-visible: Api.editor-surface-mode == EditorSurfaceMode.component;
-                started => { editor.focus(); }
+                pan-started => { editor.focus(); }
             }
         }
 
@@ -759,15 +781,30 @@ export component EditorUi inherits Window {
         if UpdateStatus.shows-bar(): UpdateStatusBar { }
     }
 
-    new-file-error-popup := NewFileErrorPopup {
+    new-file-error-popup := FileActionPopup {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
+        heading: @tr("Couldn’t create file");
+        description: @tr("A new Slint file couldn’t be created in the project root.");
         error: root.new-file-error;
         dismissed => { root.new-file-error = ""; }
     }
 
+    delete-popup := FileActionPopup {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        heading: @tr("Delete {}?", Project.delete-target.label);
+        description: @tr("This permanently deletes the file from disk.");
+        icon: Icons.trash;
+        confirm-label: @tr("Delete");
+        confirmed => { Project.delete-file(root.delete-path); Project.delete-target = { }; }
+        dismissed => { Project.delete-target = { }; }
+    }
+
     if UpdateStatus.in-titlebar() && UpdateStatus.has-news(): UpdateStatusPill {
-        x: Style.shell.titlebar-safe-left;
+        x: Style.titlebar-safe-left;
         y: Metrics.space-large;
     }
+
+    TooltipOverlay { }
 }

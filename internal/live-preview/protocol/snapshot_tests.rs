@@ -107,6 +107,11 @@ fn wire_format_matches_snapshots() {
             DebuggerToPreviewNotification::SetInspectMode { enabled },
         ));
     }
+    for handle in [Some(SystemTestHandle { index: 300, generation: 7 }), None] {
+        snapshots.assert_roundtrip(L::DebuggerNotification(
+            DebuggerToPreviewNotification::HighlightItem { handle },
+        ));
+    }
     for response in [Ok(SystemTestMessage(vec![1, 2, 3])), Err("disabled".into())] {
         snapshots.assert_roundtrip(P::Debugger {
             id: 7,
@@ -127,6 +132,8 @@ fn wire_format_matches_snapshots() {
             },
         ));
     }
+    snapshots
+        .assert_roundtrip(P::DebuggerNotification(PreviewToDebuggerNotification::InspectModeLeft));
 
     let mut sealer = session::Sealer::new([7; 32]);
     let frames = [sealer.seal(b"a".to_vec()).unwrap(), sealer.seal(b"b".to_vec()).unwrap()];

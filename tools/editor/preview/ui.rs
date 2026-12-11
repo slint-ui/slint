@@ -473,8 +473,6 @@ fn is_equal_element(c: &ElementInformation, n: &ElementInformation) -> bool {
         && c.offset == n.offset
 }
 
-pub type PropertyGroupModel = ModelRc<PropertyGroup>;
-
 fn update_grouped_properties(
     cvg: &VecModel<PropertyInformation>,
     nvg: &VecModel<PropertyInformation>,
@@ -1494,17 +1492,19 @@ fn set_json_preview_data(
     }
 }
 
-fn update_properties(
-    current_model: PropertyGroupModel,
-    next_model: PropertyGroupModel,
-) -> PropertyGroupModel {
-    if current_model.row_count() != next_model.row_count() {
-        return next_model;
+fn try_update_properties(
+    current_model: &search_model::SearchModel<PropertyGroup>,
+    next_model: &search_model::SearchModel<PropertyGroup>,
+) -> bool {
+    let current_groups = || i_slint_core::model::ModelIterator::new(current_model.source_model());
+    if current_groups()
+        .map(|group| group.group_name)
+        .ne(next_model.iter().map(|group| group.group_name))
+    {
+        return false;
     }
 
-    for (c, n) in std::iter::zip(current_model.iter(), next_model.iter()) {
-        debug_assert_eq!(c.group_name, n.group_name);
-
+    for (c, n) in current_groups().zip(next_model.iter()) {
         fn extract_inner_model(m: &PropertyGroup) -> &VecModel<PropertyInformation> {
             m.properties
                 .as_any()
@@ -1522,7 +1522,7 @@ fn update_properties(
         update_grouped_properties(cvg, nvg);
     }
 
-    current_model
+    true
 }
 
 pub fn ui_set_properties(
@@ -1543,13 +1543,12 @@ pub fn ui_set_properties(
 
     let current_model = properties_api.get_properties();
 
-    let element = api.get_current_element();
-    if !is_equal_element(&element, &next_element) {
-        let old_search_text = current_model
-            .as_any()
-            .downcast_ref::<search_model::SearchModel<PropertyGroup>>()
-            .map(|x| x.search_text())
-            .filter(|x| !x.is_empty());
+    let current_model =
+        current_model.as_any().downcast_ref::<search_model::SearchModel<PropertyGroup>>();
+    if !is_equal_element(&api.get_current_element(), &next_element)
+        || !current_model.is_some_and(|model| try_update_properties(model, &next_model))
+    {
+        let old_search_text = current_model.map(|x| x.search_text()).filter(|x| !x.is_empty());
         if let Some(search_text) = old_search_text {
             next_model.set_search_text(search_text.clone());
         }
@@ -1558,8 +1557,6 @@ pub fn ui_set_properties(
         properties_api.on_properties_search(move |search_text| {
             next_model.set_search_text(search_text);
         });
-    } else {
-        update_properties(current_model, next_model.into());
     }
     api.set_current_element(next_element);
 
@@ -1569,6 +1566,7 @@ pub fn ui_set_properties(
 #[cfg(test)]
 mod tests {
     use crate::preview::preview_data;
+    use std::assert_matches;
 
     use slint::{
         ComponentHandle, LogicalPosition, Model, SharedString, ToSharedString, VecModel,
@@ -2151,10 +2149,10 @@ mod tests {
         let radius_cursor = cursor();
         assert_ne!(radius_cursor, canvas_cursor);
         assert_eq!(radius_cursor, editor.global::<super::EditorCursors>().get_corner_radius());
-        assert!(matches!(
+        assert_matches!(
             radius_cursor,
             i_slint_core::cursor::MouseCursorInner::CustomMouseCursor { .. }
-        ));
+        );
 
         editor.window().dispatch_event(WindowEvent::PointerPressed {
             position: start,
@@ -2451,6 +2449,40 @@ mod tests {
     }
 
     #[test]
+    fn checkable_row_follows_selected_element_type() {
+        i_slint_backend_testing::init_no_event_loop();
+        let editor = super::EditorUi::new().unwrap();
+        let api = editor.global::<super::Api>();
+        let properties_api = editor.global::<super::Properties>();
+        editor
+            .global::<super::Diagnostics>()
+            .set_preview_availability(super::PreviewAvailability::Current);
+        let mut selection = api.get_selection();
+        selection.highlight_index = 0;
+        api.set_selection(selection);
+        connect_has_property(&properties_api);
+        editor.show().unwrap();
+        editor.window().set_size(slint::LogicalSize::new(1360., 860.));
+        for (type_name, expected) in [("MenuItem", true), ("CheckBox", false)] {
+            let mut element = api.get_current_element();
+            element.type_name = type_name.into();
+            api.set_current_element(element);
+            set_test_properties(&properties_api, &["enabled", "checkable"]);
+            slint::platform::update_timers_and_animations();
+            assert_eq!(
+                i_slint_backend_testing::ElementHandle::find_by_accessible_label(
+                    &editor,
+                    "Checkable"
+                )
+                .next()
+                .is_some(),
+                expected,
+                "{type_name}"
+            );
+        }
+    }
+
+    #[test]
     fn brush_editors_prefer_hooks_then_source_then_runtime() {
         use i_slint_backend_testing::{TestingBackend, TestingBackendOptions};
 
@@ -2639,6 +2671,8 @@ mod tests {
             ("primary", "Button", "Primary", false),
             ("checkable", "Button", "Checked", false),
             ("mouse-drag-pan-enabled", "ScrollView", "Mouse Drag Pan", false),
+            ("focus-on-click", "FocusScope", "Focus on Click", true),
+            ("focus-on-tab-navigation", "FocusScope", "Focus on Tab Navigation", true),
         ] {
             let editor = super::create_ui().unwrap();
             let api = editor.global::<super::Api>();
@@ -2673,6 +2707,14 @@ mod tests {
                             kind: PropertyValueKind::Boolean,
                             value_kind: PropertyValueKind::Boolean,
                             value_bool: source.unwrap_or(default),
+                            value_resolved: true,
+                            ..Default::default()
+                        }
+                    } else if name == "enabled" {
+                        PropertyValue {
+                            kind: PropertyValueKind::Boolean,
+                            value_kind: PropertyValueKind::Boolean,
+                            value_bool: true,
                             value_resolved: true,
                             ..Default::default()
                         }
@@ -2717,6 +2759,63 @@ mod tests {
                     actual,
                     Some(expected),
                     "{property_name}: source={source:?}, runtime={runtime:?}, hooked={hooked:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn focus_scope_toggles_hide_when_disabled() {
+        i_slint_backend_testing::init_no_event_loop();
+        let editor = super::create_ui().unwrap();
+        let api = editor.global::<super::Api>();
+        let properties_api = editor.global::<super::Properties>();
+        api.on_highlight_positions(|_, _| {
+            std::rc::Rc::new(VecModel::from(vec![super::SelectionRectangle::default()])).into()
+        });
+        editor
+            .global::<super::Diagnostics>()
+            .set_preview_availability(super::PreviewAvailability::Current);
+        api.set_current_element(super::ElementInformation {
+            type_name: "FocusScope".into(),
+            ..Default::default()
+        });
+        api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
+        connect_has_property(&properties_api);
+        set_test_properties(
+            &properties_api,
+            &["enabled", "focus-on-click", "focus-on-tab-navigation"],
+        );
+        editor.show().unwrap();
+        editor.window().set_size(slint::LogicalSize::new(1360., 1200.));
+        for enabled in [true, false] {
+            properties_api.on_source_property_value_data(move |name, fallback| {
+                match name.as_str() {
+                    "enabled" | "focus-on-click" | "focus-on-tab-navigation" => PropertyValue {
+                        kind: PropertyValueKind::Boolean,
+                        value_kind: PropertyValueKind::Boolean,
+                        value_bool: name != "enabled" || enabled,
+                        value_resolved: true,
+                        ..Default::default()
+                    },
+                    _ => fallback,
+                }
+            });
+            properties_api.set_inspector_generation(properties_api.get_inspector_generation() + 1);
+            api.set_current_element(super::ElementInformation {
+                offset: api.get_current_element().offset + 1,
+                ..api.get_current_element()
+            });
+            slint::platform::update_timers_and_animations();
+            for label in ["Focus on Click", "Focus on Tab Navigation"] {
+                assert_eq!(
+                    i_slint_backend_testing::ElementHandle::find_by_accessible_label(
+                        &editor, label
+                    )
+                    .next()
+                    .is_some(),
+                    enabled,
+                    "{label}: enabled={enabled}"
                 );
             }
         }
@@ -3090,7 +3189,7 @@ mod tests {
                 .unwrap();
         switch.invoke_accessible_default_action();
         assert_eq!(*commits.borrow(), [("read-only".to_string(), true)]);
-        assert_eq!(switch.accessible_checked(), Some(false));
+        assert_eq!(switch.accessible_checked(), Some(true));
     }
 
     #[test]
@@ -3206,7 +3305,7 @@ mod tests {
                 .unwrap();
         switch.invoke_accessible_default_action();
         assert_eq!(*commits.borrow(), [("primary".to_string(), true)]);
-        assert_eq!(switch.accessible_checked(), Some(false));
+        assert_eq!(switch.accessible_checked(), Some(true));
     }
 
     #[test]
@@ -3252,7 +3351,7 @@ mod tests {
     }
 
     #[test]
-    fn colorize_icon_switch_commits_code_binding() {
+    fn colorize_icon_switch_commits_typed_property() {
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::EditorUi::new().unwrap();
         let api = editor.global::<super::Api>();
@@ -3275,12 +3374,13 @@ mod tests {
             }]))
             .into()
         });
-        let properties = editor.global::<super::Properties>();
-        properties.on_test_code_binding(|_, _, _, _, _| true);
+        let properties_api = editor.global::<super::Properties>();
+        properties_api.on_inspector_commit(|| true);
         let commits = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let recorded = commits.clone();
-        properties.on_set_code_binding(move |_, _, _, name, value| {
-            recorded.borrow_mut().push((name.to_string(), value.to_string()));
+        properties_api.on_inspector_preview(move |name, value| {
+            assert_eq!(value.kind, super::PropertyEditKind::Boolean);
+            recorded.borrow_mut().push((name.to_string(), value.boolean));
             true
         });
         editor.show().unwrap();
@@ -3293,8 +3393,8 @@ mod tests {
         .find(|element| element.accessible_checked().is_some())
         .unwrap();
         switch.invoke_accessible_default_action();
-        assert_eq!(*commits.borrow(), [("colorize-icon".to_string(), "true".to_string())]);
-        assert_eq!(switch.accessible_checked(), Some(false));
+        assert_eq!(*commits.borrow(), [("colorize-icon".to_string(), true)]);
+        assert_eq!(switch.accessible_checked(), Some(true));
     }
 
     #[test]

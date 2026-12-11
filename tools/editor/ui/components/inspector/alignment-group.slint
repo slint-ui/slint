@@ -4,8 +4,10 @@
 import { Icons } from "../../icons/index.slint";
 import { ButtonBase } from "../../../../headless/headless.slint";
 import { Theme, ThemeKind, Colors, Metrics } from "../../style.slint";
+import { EditorTooltip } from "../editor-tooltip.slint";
 
 component AlignmentButton inherits ButtonBase {
+    in property <string> hint;
     private property <bool> dark: Theme.current == ThemeKind.dark;
     private property <bool> down: root.checked || root.pressed;
 
@@ -54,13 +56,14 @@ component AlignmentButton inherits ButtonBase {
         source: root.icon;
         colorize: root.checked ? Colors.accent : Colors.muted;
     }
-    Tooltip { text: @markdown("\{root.text}"); }
+    EditorTooltip { hovered: root.hovered; text: root.text; detail: root.hint; }
 }
 
 export component InspectorAlignmentGroup inherits Rectangle {
     in property <bool> vertical;
     in property <int> selected-index;
     in property <string> accessible-name;
+    in property <string> hint;
     callback chosen(int);
 
     height: Metrics.control-small;
@@ -75,6 +78,7 @@ export component InspectorAlignmentGroup inherits Rectangle {
         spacing: 3px;
         for index in 3: AlignmentButton {
             checked: root.selected-index == index;
+            hint: root.hint;
             text: root.vertical
                 ? [@tr("Align top"), @tr("Align middle"), @tr("Align bottom")][index]
                 : [@tr("Align left"), @tr("Align center"), @tr("Align right")][index];

@@ -5,12 +5,11 @@ import { Button, ComboBox, Palette } from "std-widgets.slint";
 import { Diagnostics, DiagnosticsMock, DiagnosticMockScenario, PreviewAvailability } from "../diagnostics.slint";
 import { FileTreeNodeKind } from "../api.slint";
 import { Project } from "../project.slint";
-import { FileTreeView } from "../components/file-tree-view.slint";
-import { PreviewDiagnostics } from "../components/preview-diagnostics.slint";
 import { Colors, Metrics, Typography } from "../style.slint";
 import "../assets/Inter-VariableFont.ttf";
-
 export { DiagnosticMockScenario } from "../diagnostics.slint";
+import { FileTreeView } from "../views/left-pane/index.slint";
+import { PreviewDiagnostics } from "../views/canvas/index.slint";
 
 export component DiagnosticsGalleryWindow inherits Window {
     title: "Visual Editor · Diagnostics Gallery";

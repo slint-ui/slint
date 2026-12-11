@@ -75,14 +75,14 @@ shared-fontique = ["i-slint-common/shared-fontique"]
 
 raw-window-handle-06 = ["dep:raw-window-handle-06"]
 
-# The wgpu-{29,30} feature enables the internal wgpu module (SurfaceTarget, init helpers)
+# The wgpu-{30,31} feature enables the internal wgpu module (SurfaceTarget, init helpers)
 # without exposing public API types (GraphicsAPI::WGPU*, WGPUTexture, WGPUConfiguration).
-# The unstable-wgpu-{29,30} feature additionally enables those public API types.
-wgpu-29 = ["dep:wgpu-29"]
+# The unstable-wgpu-{30,31} feature additionally enables those public API types.
 wgpu-30 = ["dep:wgpu-30"]
+wgpu-31 = ["dep:wgpu-31"]
 
-unstable-wgpu-29 = ["wgpu-29"]
 unstable-wgpu-30 = ["wgpu-30"]
+unstable-wgpu-31 = ["wgpu-31"]
 
 ## If enabled, calls of `debug()` in `.slint` files use to the [`log::debug!()`] macro
 ## of the [log](https://crates.io/crates/log) crate instead of just `println!()`.
@@ -158,8 +158,8 @@ chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 skrifa = { workspace = true, optional = true }
 swash = { workspace = true, optional = true, features = ["scale"] }
 
-wgpu-29 = { workspace = true, optional = true }
 wgpu-30 = { workspace = true, optional = true }
+wgpu-31 = { workspace = true, optional = true }
 
 tr = { workspace = true, optional = true }
 
@@ -184,10 +184,10 @@ async-channel = { version = "2", optional = true }
 # The complex-scripts line-breaking dictionaries cost several MB, so leave them out of
 # wasm binaries.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-parley = { version = "0.13.0", optional = true, features = ["bytemuck", "complex-scripts"] }
+parley = { version = "0.14.0", optional = true, features = ["bytemuck", "complex-scripts"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-parley = { version = "0.13.0", optional = true, features = ["bytemuck"] }
+parley = { version = "0.14.0", optional = true, features = ["bytemuck"] }
 web-time = { version = "1.0", optional = true }
 
 [target.'cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))'.dependencies]

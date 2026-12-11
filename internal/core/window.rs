@@ -48,7 +48,7 @@ fn previous_focus_item(item: ItemRc) -> ItemRc {
 
 /// The window kind when creating a new child window
 #[repr(u8)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum WindowKind {
     /// Tooltip
     ToolTip,
@@ -268,6 +268,10 @@ pub trait WindowAdapterInternal: core::any::Any {
     fn set_mouse_cursor(&self, _cursor: MouseCursorInner) -> MouseCursorHandling {
         MouseCursorHandling::Platform
     }
+
+    /// Called when the pointer moves to `position` in the window, or leaves it with `None`.
+    /// That's where the window draws a cursor shown with [`MouseCursorHandling::Render`].
+    fn pointer_position_changed(&self, _position: Option<LogicalPosition>) {}
 
     /// This method allow editable input field to communicate with the platform about input methods
     fn input_method_request(&self, _: InputMethodRequest) {}
@@ -2269,6 +2273,31 @@ impl WindowInner {
         Some(ImageOverlay::new(image, position - hotspot))
     }
 
+    /// Records where the pointer is, for the mouse cursor that follows it.
+    pub(crate) fn set_pointer_position(&self, position: Option<LogicalPoint>) {
+        self.software_cursor_position.set(position);
+        if let Some(window_adapter) = self.window_adapter().internal(crate::InternalToken) {
+            window_adapter.pointer_position_changed(position.map(LogicalPosition::from_euclid));
+        }
+    }
+
+    /// Asks the window adapter again how to show the current mouse cursor,
+    /// for when its answer to [`WindowAdapterInternal::set_mouse_cursor`] changed.
+    /// Does nothing before the window first asked.
+    pub fn update_mouse_cursor(&self) {
+        if self.mouse_cursor_handling.borrow().is_none() {
+            return;
+        }
+        let mouse_input_state = self.mouse_input_state.take();
+        let cursor = mouse_input_state.cursor.clone();
+        self.mouse_input_state.set(mouse_input_state);
+        let window_adapter = self.window_adapter();
+        let Some(internal) = window_adapter.internal(crate::InternalToken) else { return };
+        let handling = internal.set_mouse_cursor(cursor);
+        self.mouse_cursor_handling.replace(Some(handling));
+        self.set_image_overlay(&self.cursor_image_overlay, self.software_cursor_at_pointer());
+    }
+
     /// Registers the window with the windowing system, in order to render the component's items and react
     /// to input events once the event loop spins.
     pub fn show(&self) -> Result<(), PlatformError> {
@@ -3366,10 +3395,10 @@ pub mod ffi {
                     let cpp_graphics_api = match graphics_api {
                         crate::api::GraphicsAPI::NativeOpenGL { .. } => GraphicsAPI::OpenGL,
                         crate::api::GraphicsAPI::WebGL { .. } => unreachable!(), // We don't support wasm with C++
-                        #[cfg(feature = "unstable-wgpu-29")]
-                        crate::api::GraphicsAPI::WGPU29 { .. } => GraphicsAPI::Inaccessible, // There is no C++ API for wgpu (maybe wgpu c in the future?)
                         #[cfg(feature = "unstable-wgpu-30")]
                         crate::api::GraphicsAPI::WGPU30 { .. } => GraphicsAPI::Inaccessible, // There is no C++ API for wgpu (maybe wgpu c in the future?)
+                        #[cfg(feature = "unstable-wgpu-31")]
+                        crate::api::GraphicsAPI::WGPU31 { .. } => GraphicsAPI::Inaccessible, // There is no C++ API for wgpu (maybe wgpu c in the future?)
                     };
                     (self.callback)(state, cpp_graphics_api, self.user_data)
                 }
