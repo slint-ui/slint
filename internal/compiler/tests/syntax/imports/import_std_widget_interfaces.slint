@@ -16,6 +16,7 @@ export component MyTimePicker {
     in property <string> title;
     in property <Time> time;
     in property <bool> use-24-hour-format;
+    @shadowable in property <bool> start-with-text-input;
 
     callback accepted(time: Time);
     callback canceled;
