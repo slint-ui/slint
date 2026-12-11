@@ -388,6 +388,15 @@ fn get_helper_class_loader(
         let app_context = AndroidContext::cast_local(env, native_activity)?;
         let context_class_loader = app_context.get_class_loader(env)?;
 
+        // Some Android systems can forbid loading code at run time.
+        // An application can ship the helper in its own dex for them.
+        if LoaderContext::Loader(&context_class_loader)
+            .load_class_for_type::<SlintAndroidJavaHelper>(env, false)
+            .is_ok()
+        {
+            return Ok(context_class_loader);
+        }
+
         if AndroidBuildVersion::SDK_INT(env)? >= 26 {
             // Safety: DEX_DATA is 'static and the `InMemoryDexClassLoader`` will not mutate it
             let dex_buffer =

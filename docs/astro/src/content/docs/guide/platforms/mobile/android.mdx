@@ -2,7 +2,7 @@
 title: Android
 description: Android Platform Guide
 ---
-{/* cSpell: ignore xbuild textfields abifilters gradlew logcat armeabi androideabi myproject libapp */}
+{/* cSpell: ignore xbuild textfields abifilters gradlew logcat armeabi androideabi myproject libapp Graphene */}
 
 import LangRefLink from '@slint/common-files/src/components/LangRefLink.astro';
 import Link from '@slint/common-files/src/components/Link.astro';
@@ -501,3 +501,13 @@ Common causes:
 
 </TabItem>
 </Tabs>
+
+### Systems That Restrict Code Loading
+
+Whichever tool packages your app, Slint loads a small Java helper at run time when the app starts.
+Some systems, such as GrapheneOS, can forbid that, and then the app closes at start.
+To support them, ship the helper in your app's own code.
+Take [`SlintAndroidJavaHelper.java`](https://github.com/slint-ui/slint/blob/master/internal/backends/android-activity/java/SlintAndroidJavaHelper.java) from the release tag of your Slint version.
+With Gradle, add it to `app/src/main/java/dev/slint/android/`.
+Then set `android:hasCode="true"` in `AndroidManifest.xml`.
+If R8 minifies your release build, keep the class with `-keep class dev.slint.android.** { *; }`.
