@@ -75,6 +75,25 @@ impl JsWindow {
             .map_err(|_| napi::Error::from_reason("Cannot show window.".to_string()))
     }
 
+    /// Shows the window on the screen, like {@link Window.show}, with the given options.
+    ///
+    /// Throws an error if the options set a parent and the window is already shown.
+    #[napi]
+    pub fn show_with_options(&self, options: Option<Object>) -> napi::Result<()> {
+        let parent = match &options {
+            Some(options) => options.get::<Option<ClassInstance<JsWindow>>>("parent")?.flatten(),
+            None => None,
+        };
+        let mut window_options = i_slint_core::api::WindowOptions::default();
+        if let Some(parent) = &parent {
+            window_options = window_options.with_parent(parent.inner.window());
+        }
+        self.inner
+            .window()
+            .show_with_options(window_options)
+            .map_err(|_| napi::Error::from_reason("Cannot show window.".to_string()))
+    }
+
     /// Hides the window, so that it is not visible anymore.
     #[napi]
     pub fn hide(&self) -> napi::Result<()> {

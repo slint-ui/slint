@@ -83,6 +83,25 @@ export interface Size {
 }
 
 /**
+ * Options for {@link Window.showWithOptions}.
+ */
+export interface WindowOptions {
+    /**
+     * Shows the window with `parent` as parent window.
+     *
+     * Use it for a window that belongs to another window, such as a tool palette, an inspector, or a non-modal dialog.
+     * Apple's Human Interface Guidelines call this kind of window a [panel](https://developer.apple.com/design/human-interface-guidelines/panels).
+     *
+     * The window always stays above its parent, even while the parent has focus.
+     * Unlike a window with `always-on-top`, it doesn't stay above other windows.
+     * Hiding the parent hides the window.
+     * The window doesn't block input to its parent.
+     * If the platform doesn't support parent windows, Slint shows it as a normal window.
+     */
+    parent?: Window;
+}
+
+/**
  * This type represents a window towards the windowing system, that's used to render the
  * scene of a component. It provides API to control windowing system specific aspects such
  * as the position on the screen.
@@ -120,6 +139,17 @@ export interface Window {
      * associated component is maintained while the window is visible.
      */
     show(): void;
+
+    /**
+     * Shows the window on the screen, like {@link Window.show}, with the given options.
+     *
+     * ```js
+     * window.showWithOptions({ parent: mainWindow });
+     * ```
+     *
+     * Throws an error if the options set a parent and the window is already shown.
+     */
+    showWithOptions(options?: WindowOptions): void;
 
     /** Hides the window, so that it is not visible anymore. */
     hide(): void;

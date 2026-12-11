@@ -106,6 +106,10 @@ public:
     }
 
     void show() const { slint_windowrc_show(&inner); }
+    bool show_with_options(const cbindgen_private::WindowOptions &options) const
+    {
+        return slint_windowrc_show_with_options(&inner, &options);
+    }
     void hide() const { slint_windowrc_hide(&inner); }
     bool is_visible() const { return slint_windowrc_is_visible(&inner); }
 
@@ -368,6 +372,53 @@ private:
 
 }
 
+class Window;
+
+/// Options for Window::show_with_options().
+///
+/// Start from a default-constructed WindowOptions and set the options with the `with_` functions.
+class WindowOptions
+{
+public:
+    /// Creates options with no option set.
+    WindowOptions() : inner(cbindgen_private::slint_window_options_new()) { }
+    /// Creates a copy of \a other.
+    WindowOptions(const WindowOptions &other)
+        : inner(cbindgen_private::slint_window_options_clone(other.inner))
+    {
+    }
+    /// Replaces these options with a copy of \a other.
+    WindowOptions &operator=(const WindowOptions &other)
+    {
+        auto copy = cbindgen_private::slint_window_options_clone(other.inner);
+        cbindgen_private::slint_window_options_drop(inner);
+        inner = copy;
+        return *this;
+    }
+    ~WindowOptions() { cbindgen_private::slint_window_options_drop(inner); }
+
+    /// Sets \a parent as the parent window.
+    ///
+    /// Use it for a window that belongs to another window, such as a tool palette, an inspector,
+    /// or a non-modal dialog.
+    /// Apple's Human Interface Guidelines call this kind of window a
+    /// [panel](https://developer.apple.com/design/human-interface-guidelines/panels).
+    ///
+    /// The window always stays above its parent, even while the parent has focus.
+    /// Unlike a window with `always-on-top`, it doesn't stay above other windows.
+    /// Hiding the parent hides the window.
+    /// The window doesn't block input to its parent.
+    /// If the platform doesn't support parent windows, Slint shows it as a normal window.
+    ///
+    /// The options don't keep \a parent alive.
+    /// If \a parent no longer exists when the window is shown, Slint shows it as a normal window.
+    [[nodiscard]] WindowOptions with_parent(const Window &parent) const;
+
+private:
+    friend class Window;
+    cbindgen_private::WindowOptions *inner;
+};
+
 /// This class represents a window towards the windowing system, that's used to render the
 /// scene of a component. It provides API to control windowing system specific aspects such
 /// as the position on the screen.
@@ -396,6 +447,19 @@ public:
     {
         private_api::assert_main_thread();
         inner.show();
+    }
+    /// Shows the window on the screen, like show(), with the given \a options.
+    ///
+    /// ```cpp
+    /// window.show_with_options(slint::WindowOptions().with_parent(main_window));
+    /// ```
+    ///
+    /// Returns false if the window is already shown
+    /// and \a options have a parent that still exists.
+    bool show_with_options(const WindowOptions &options)
+    {
+        private_api::assert_main_thread();
+        return inner.show_with_options(*options.inner);
     }
     /// Hides the window, so that it is not visible anymore. The additional strong
     /// reference on the associated component, that was created when show() was called, is
@@ -806,5 +870,13 @@ public:
 private:
     private_api::WindowAdapterRc inner;
 };
+
+inline WindowOptions WindowOptions::with_parent(const Window &parent) const
+{
+    WindowOptions options = *this;
+    cbindgen_private::slint_window_options_set_parent(options.inner,
+                                                      &parent.window_handle().handle());
+    return options;
+}
 
 }

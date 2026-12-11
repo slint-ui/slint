@@ -157,3 +157,18 @@ def test_window_without_component() -> None:
     gc.collect()
     with pytest.raises(RuntimeError, match="no longer exists"):
         window.take_snapshot()
+
+
+def test_show_with_options() -> None:
+    compiled = slint.load_file(SOURCE)
+    parent = compiled.App()
+    child = compiled.App()
+    parent.show()
+    child.window.show_with_options(parent=parent.window)
+    with pytest.raises(RuntimeError):
+        child.window.show_with_options(parent=parent.window)
+    # Hiding the parent hides the child, so it can be shown again.
+    parent.hide()
+    child.window.show_with_options(parent=parent.window)
+    child.window.show_with_options()
+    child.hide()

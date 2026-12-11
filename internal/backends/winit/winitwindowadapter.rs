@@ -529,6 +529,8 @@ pub struct WinitWindowAdapter {
 
     /// Indicate whether we've ever received a resize event from winit after showing the window.
     pending_resize_event_after_show: Cell<bool>,
+    /// Whether `show_with_options` created the window with a parent window.
+    has_parent_window: Cell<bool>,
 
     has_presentable_frame: Cell<bool>,
 
@@ -607,6 +609,7 @@ impl WinitWindowAdapter {
             physical_size_before_scale_factor: Cell::new(None),
             has_explicit_size: Default::default(),
             pending_resize_event_after_show: Default::default(),
+            has_parent_window: Default::default(),
             has_presentable_frame: Default::default(),
             renderer,
             #[cfg(target_arch = "wasm32")]
@@ -2175,19 +2178,32 @@ impl WinitWindowAdapter {
             #[cfg(muda)]
             self.context_menu.take();
 
+            // The parent is fixed when the window is created, so a window shown again without
+            // a parent has to be created again.
+            let had_parent_window = self.has_parent_window.take();
             // Wayland doesn't support hiding a window, only destroying it entirely.
-            if self.winit_window_or_none.borrow().as_window().is_some_and(|winit_window| {
-                use raw_window_handle::HasWindowHandle;
-                winit_window.window_handle().is_ok_and(|h| {
-                    matches!(h.as_raw(), raw_window_handle::RawWindowHandle::Wayland(..))
-                }) || std::env::var_os("SLINT_DESTROY_WINDOW_ON_HIDE").is_some()
-            }) {
+            if had_parent_window
+                || self.winit_window_or_none.borrow().as_window().is_some_and(|winit_window| {
+                    use raw_window_handle::HasWindowHandle;
+                    winit_window.window_handle().is_ok_and(|h| {
+                        matches!(h.as_raw(), raw_window_handle::RawWindowHandle::Wayland(..))
+                    }) || std::env::var_os("SLINT_DESTROY_WINDOW_ON_HIDE").is_some()
+                })
+            {
                 self.suspend()?;
                 // Note: Don't register the window in inactive_windows for re-creation later, as creating the window
                 // on wayland implies making it visible. Unfortunately, winit won't allow creating a window on wayland
                 // that's not visible.
             } else {
                 self.winit_window_or_none.borrow().set_visible(false);
+            }
+            if had_parent_window
+                && let WinitWindowOrNone::None(attributes) = &*self.winit_window_or_none.borrow()
+            {
+                let mut new_attributes = Self::window_attributes()?;
+                new_attributes.surface_size = attributes.borrow().surface_size;
+                new_attributes.position = attributes.borrow().position;
+                *attributes.borrow_mut() = new_attributes;
             }
 
             /* FIXME:
@@ -2513,6 +2529,52 @@ impl WindowAdapter for WinitWindowAdapter {
 }
 
 impl WindowAdapterInternal for WinitWindowAdapter {
+    fn show_with_options(
+        &self,
+        options: &corelib::api::WindowOptions,
+    ) -> Result<(), PlatformError> {
+        use crate::WinitWindowAccessor;
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if let Some(parent) = options.parent() {
+            let parent_handle = parent
+                .window()
+                .with_winit_window(|window| window.window_handle().map(|handle| handle.as_raw()))
+                .and_then(Result::ok)
+                .ok_or(PlatformError::Unsupported)?;
+            if matches!(parent_handle, RawWindowHandle::Xlib(..) | RawWindowHandle::Xcb(..)) {
+                return Err(PlatformError::Unsupported);
+            }
+            // The parent is a window attribute, so the window has to be created again.
+            self.suspend()?;
+            match &*self.winit_window_or_none.borrow() {
+                WinitWindowOrNone::HasWindow { .. } => return Err(PlatformError::Unsupported),
+                WinitWindowOrNone::None(attributes) => {
+                    #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
+                    let mut new_attributes = attributes.borrow().clone();
+                    *attributes.borrow_mut() = match parent_handle {
+                        #[cfg(target_os = "windows")]
+                        RawWindowHandle::Win32(handle) => {
+                            use winit::platform::windows::WindowAttributesWindows;
+                            let windows_attributes = new_attributes
+                                .platform
+                                .take()
+                                .and_then(|platform| {
+                                    platform.cast::<WindowAttributesWindows>().ok()
+                                })
+                                .map_or_else(Default::default, |platform| *platform)
+                                .with_owner_window(handle.hwnd.get() as _);
+                            new_attributes.with_platform_attributes(Box::new(windows_attributes))
+                        }
+                        // Safety: `parent_handle` comes from a live window.
+                        _ => unsafe { new_attributes.with_parent_window(Some(parent_handle)) },
+                    };
+                }
+            }
+            self.has_parent_window.set(true);
+        }
+        self.set_visibility(WindowVisibility::Shown)
+    }
+
     fn start_window_move(&self) {
         if let Some(winit_window) = self.winit_window_or_none.borrow().as_window() {
             let _ = winit_window.drag_window();
