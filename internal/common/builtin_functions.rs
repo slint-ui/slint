@@ -130,6 +130,9 @@ macro_rules! for_each_builtin_function {
             StyledTextHasSelection: pure fn styled_text_has_selection(styled_text: ItemArg<StyledTextItem> => ElementReference) -> bool {
                 styled_text.item.has_selection()
             }
+            StyledTextOffsetAt: pure fn styled_text_offset_at(styled_text: ItemArg<StyledTextItem> => ElementReference, position: LogicalPosition) -> i32 {
+                with_window_adapter(&styled_text.rc, |w| styled_text.item.offset_at(position.to_euclid(), w, &styled_text.rc))
+            }
             ItemFontMetrics: pure fn item_font_metrics(element: ItemRc => ElementReference) -> FontMetrics {
                 with_window_adapter(&element, |w| crate::items::text_item_font_metrics(w, &element))
             }
