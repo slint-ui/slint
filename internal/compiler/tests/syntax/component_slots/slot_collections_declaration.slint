@@ -73,6 +73,11 @@ export component DuplicateExpansion {
     for item in items: item { }
 //  >                         <error{The slot 'items' can only appear once in an element}
 }
+export component WrongExpansion {
+    default slot <[Entry]> items;
+//                         >   <error{Collection slot 'items' is declared but not used. Expand it with a 'for' loop, such as 'for item in items: item { }'}
+    for item in items: Rectangle { }
+}
 export component ScalarDefault {
     default slot <Entry> item;
 //  >                        <error{A default slot must have a collection type, such as '<[*]>'}
