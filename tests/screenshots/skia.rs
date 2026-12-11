@@ -7,6 +7,7 @@ use i_slint_core::renderer::Renderer;
 use i_slint_core::window::WindowAdapter;
 use i_slint_renderer_skia::{SkiaRenderer, SkiaSharedContext};
 use slint_interpreter::ComponentHandle;
+use std::assert_matches;
 
 use crate::testing::poll_once;
 
@@ -334,7 +335,7 @@ fn transparent_gradient_background_replaces_the_previous_frame() {
     component.show().unwrap();
 
     let window = DIRTY_WINDOW.with(|dirty_window| dirty_window.borrow().clone()).unwrap();
-    assert!(matches!(window.renderer.render(), Ok(i_slint_core::renderer::DrawOutcome::Success)));
+    assert_matches!(window.renderer.render(), Ok(i_slint_core::renderer::DrawOutcome::Success));
 
     let image = window.target.borrow_mut().image_snapshot();
     let pixels = image.peek_pixels().unwrap();
@@ -475,10 +476,10 @@ fn rendering_notifier_removes_elements() {
                 component.set_property("condition", false.into()).unwrap();
                 // Runs every notifier call site again, while the notifier is running.
                 component.window().take_snapshot().unwrap();
-                assert!(matches!(
+                assert_matches!(
                     component.window().set_rendering_notifier(|_, _| {}),
                     Err(SetRenderingNotifierError::AlreadySet)
-                ));
+                );
             }
         })
         .unwrap();
@@ -491,10 +492,7 @@ fn rendering_notifier_removes_elements() {
         (0..DIRTY_SIZE).filter(|&x| pixels.get_color((x, 0)).g() == 0).count()
     };
     for expected_red_columns in [7, 2, 2] {
-        assert!(matches!(
-            window.renderer.render(),
-            Ok(i_slint_core::renderer::DrawOutcome::Success)
-        ));
+        assert_matches!(window.renderer.render(), Ok(i_slint_core::renderer::DrawOutcome::Success));
         assert_eq!(red_columns(), expected_red_columns);
     }
     assert_eq!(frame.get(), 3);

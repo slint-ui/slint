@@ -1817,6 +1817,7 @@ mod tests {
     use crate::items::{Clip, Transform, WindowItem};
     use crate::lengths::LogicalLength;
     use crate::lengths::LogicalSize;
+    use core::assert_matches;
     use euclid::Point2D;
     use std::{boxed::Box, rc::Rc, vec};
 
@@ -3466,10 +3467,10 @@ mod tests {
         // Check if the first item is a dynamic tree!
         let comp_ref_pin = vtable::VRc::borrow_pin(&root.item_tree);
         let item_tree_array = crate::item_tree::ItemTreeNodeArray::new(&comp_ref_pin);
-        assert!(matches!(
+        assert_matches!(
             item_tree_array.get(1).expect("Must be one element"),
             ItemTreeNode::DynamicTree { .. }
-        ));
+        );
         // Because of the dynamic tree, the item tree is not the same as for the root
         let first_child_of_first_child = first_child.first_child().expect("We have one child");
 

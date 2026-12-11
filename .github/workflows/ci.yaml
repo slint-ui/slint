@@ -40,8 +40,8 @@ jobs:
             matrix:
                 include:
                     - os: blacksmith-16vcpu-windows-2025
-                      name: "Windows 2025 1.95"
-                      rust_version: "1.95"
+                      name: "Windows 2025 1.96"
+                      rust_version: "1.96"
                       # Blacksmith's Windows VMs have no WGPU adapter, not even WARP.
                       no_wgpu_adapter: true
                       # The platform-independent interpreter test driver only runs on macOS
@@ -261,7 +261,7 @@ jobs:
                     - os: blacksmith-6vcpu-macos-15
                       rust_version: beta
                     - os: blacksmith-4vcpu-windows-2025
-                      rust_version: "1.95"
+                      rust_version: "1.96"
         runs-on: ${{ matrix.os }}
 
         steps:
@@ -324,7 +324,7 @@ jobs:
         strategy:
             matrix:
                 include: ${{ fromJSON((inputs.full || contains(fromJSON(inputs.changes), 'api_cpp'))
-                    && '[{"os":"blacksmith-4vcpu-windows-2025","rust_version":"nightly"},{"os":"blacksmith-6vcpu-macos-15","rust_version":"1.95"},{"os":"blacksmith-4vcpu-ubuntu-2204","rust_version":"stable"}]'
+                    && '[{"os":"blacksmith-4vcpu-windows-2025","rust_version":"nightly"},{"os":"blacksmith-6vcpu-macos-15","rust_version":"1.96"},{"os":"blacksmith-4vcpu-ubuntu-2204","rust_version":"stable"}]'
                     || '[{"os":"blacksmith-16vcpu-windows-2025","rust_version":"nightly"}]') }}
         runs-on: ${{ matrix.os }}
         steps:
@@ -1017,8 +1017,8 @@ jobs:
             matrix:
                 include:
                     - os: blacksmith-4vcpu-ubuntu-2204
-                      name: "Ubuntu 22.04 1.95 (cargo update)"
-                      rust_version: "1.95"
+                      name: "Ubuntu 22.04 1.96 (cargo update)"
+                      rust_version: "1.96"
                       extra_args: "--exclude plotter"
                     - os: blacksmith-4vcpu-windows-2025
                       name: "Windows 2025 nightly (cargo update)"

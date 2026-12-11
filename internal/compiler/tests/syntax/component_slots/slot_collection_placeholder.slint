@@ -1,0 +1,25 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+component Owner {
+    default slot <[*]> items;
+    VerticalLayout { for item in items: item { } }
+}
+
+export component UntypedPlaceholder {
+    slot header;
+    Owner { Rectangle { } header { } }
+//                        >        <error{The slot 'header' is not allowed as a child of 'Owner'}
+}
+
+export component TypedPlaceholder {
+    slot <Text> header;
+    Owner { header { text: "Header"; } }
+//          >                        <error{The slot 'header' is not allowed as a child of 'Owner'}
+}
+
+export component InheritedOwner inherits Owner {
+    slot header;
+    header { }
+//  >        <error{The slot 'header' is not allowed as a child of 'Owner'}
+}

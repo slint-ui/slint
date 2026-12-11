@@ -46,6 +46,7 @@ enum CacheEntry {
     Ready(VersionedFileContent),
 }
 
+#[derive(Debug)]
 pub enum PreviewSessionEvent {
     SetUserSettings { name: String, contents: String },
     ShowPreview { component: PreviewComponent },

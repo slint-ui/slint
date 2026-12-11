@@ -19,6 +19,7 @@ pub struct PairingCredentials {
     pub token: pairing::Token,
 }
 
+#[derive(Debug)]
 pub enum PairingPrompt {
     Code { attempts_left: u8, expires_in_seconds: u16, code_digits: u8 },
     Unpaired,
@@ -332,6 +333,7 @@ pub fn describe_version_mismatch(
 pub(crate) mod tests {
     use super::*;
     use i_slint_live_preview::protocol::PROTOCOL_SUBPROTOCOL;
+    use std::assert_matches;
     use tokio_tungstenite::tungstenite::{
         Message as ServerMessage,
         handshake::server::{ErrorResponse, Request, Response},
@@ -393,33 +395,62 @@ pub(crate) mod tests {
                 let (consent_ready, consent_wait) = tokio::sync::oneshot::channel();
                 let (finished, finish_wait) = tokio::sync::oneshot::channel();
                 let (port, server) = raw_peer(move |mut socket| async move {
-                    socket.send(ServerMessage::Binary(postcard::to_allocvec(&PreviewToLspMessage::PairingReady).unwrap().into())).await.unwrap();
-                    let ServerMessage::Binary(hello) = socket.next().await.unwrap().unwrap() else { panic!("Expected pairing hello"); };
-                    assert!(matches!(postcard::from_bytes(&hello), Ok(LspToPreviewMessage::PairingHello { token: None })));
-                    for message in [PreviewToLspMessage::PairingAccepted, PreviewToLspMessage::RequestState { files: Vec::new(), settings: Vec::new() }] {
-                        socket.send(ServerMessage::Binary(postcard::to_allocvec(&message).unwrap().into())).await.unwrap();
+                    send_handshake(&mut socket, &PreviewToLspMessage::PairingReady).await;
+                    assert_matches!(
+                        receive_handshake(&mut socket).await,
+                        LspToPreviewMessage::PairingHello { token: None }
+                    );
+                    for message in [
+                        PreviewToLspMessage::PairingAccepted,
+                        PreviewToLspMessage::RequestState {
+                            files: Vec::new(),
+                            settings: Vec::new(),
+                        },
+                    ] {
+                        send_handshake(&mut socket, &message).await;
                     }
                     socket.send(ServerMessage::Ping(vec![1].into())).await.unwrap();
-                    assert!(matches!(socket.next().await.unwrap().unwrap(), ServerMessage::Pong(_)));
+                    assert_matches!(socket.next().await.unwrap().unwrap(), ServerMessage::Pong(_));
                     consent_ready.send(()).unwrap();
                     finish_wait.await.unwrap();
-                }).await;
-                let mut socket = tokio_tungstenite_wasm::connect_with_protocols(&format!("ws://127.0.0.1:{port}"), &[PROTOCOL_SUBPROTOCOL]).await.unwrap();
+                })
+                .await;
+                let mut socket = tokio_tungstenite_wasm::connect_with_protocols(
+                    &format!("ws://127.0.0.1:{port}"),
+                    &[PROTOCOL_SUBPROTOCOL],
+                )
+                .await
+                .unwrap();
                 let mut input = Some((consent_wait, answer));
-                let result = authenticate(&mut socket, None, |prompt| {
-                    assert!(matches!(prompt, PairingPrompt::Unpaired));
-                    let (ready, answer) = input.take().unwrap();
-                    Box::pin(async move { ready.await.unwrap(); answer })
-                }, |_| panic!("Plaintext consent must not change credentials")).await;
+                let result = authenticate(
+                    &mut socket,
+                    None,
+                    |prompt| {
+                        assert_matches!(prompt, PairingPrompt::Unpaired);
+                        let (ready, answer) = input.take().unwrap();
+                        Box::pin(async move {
+                            ready.await.unwrap();
+                            answer
+                        })
+                    },
+                    |_| panic!("Plaintext consent must not change credentials"),
+                )
+                .await;
                 if accepted {
                     let session = result.unwrap();
-                    assert!(matches!(session.initial_request, Some(PreviewToLspMessage::RequestState { files, settings }) if files.is_empty() && settings.is_empty()));
+                    assert_matches!(
+                        session.initial_request,
+                        Some(PreviewToLspMessage::RequestState { files, settings })
+                            if files.is_empty() && settings.is_empty(),
+                    );
                 } else {
                     assert!(matches!(result, Err(AuthenticationError::UnpairedDeclined)));
                 }
                 finished.send(()).unwrap();
                 server.await.unwrap();
-            }).await.unwrap();
+            })
+            .await
+            .unwrap();
         }
     }
 }

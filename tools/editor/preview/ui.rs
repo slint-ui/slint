@@ -1566,6 +1566,7 @@ pub fn ui_set_properties(
 #[cfg(test)]
 mod tests {
     use crate::preview::preview_data;
+    use std::assert_matches;
 
     use slint::{
         ComponentHandle, LogicalPosition, Model, SharedString, ToSharedString, VecModel,
@@ -2148,10 +2149,10 @@ mod tests {
         let radius_cursor = cursor();
         assert_ne!(radius_cursor, canvas_cursor);
         assert_eq!(radius_cursor, editor.global::<super::EditorCursors>().get_corner_radius());
-        assert!(matches!(
+        assert_matches!(
             radius_cursor,
             i_slint_core::cursor::MouseCursorInner::CustomMouseCursor { .. }
-        ));
+        );
 
         editor.window().dispatch_event(WindowEvent::PointerPressed {
             position: start,
