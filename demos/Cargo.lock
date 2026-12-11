@@ -2168,6 +2168,7 @@ dependencies = [
  "i-slint-common",
  "i-slint-core-macros",
  "icu_normalizer",
+ "icu_properties",
  "image",
  "js-sys",
  "ksni",

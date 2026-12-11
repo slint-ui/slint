@@ -100,7 +100,7 @@ default = ["std", "unicode", "shared-parley"]
 # user-facing crates list it in their own `default` so it stays on out of the box.
 system-tray = ["dep:ksni", "dep:async-channel", "ksni/async-io", "ksni/blocking"]
 
-shared-parley = ["shared-fontique", "dep:parley", "dep:skrifa", "dep:icu_normalizer"]
+shared-parley = ["shared-fontique", "dep:parley", "dep:skrifa", "dep:icu_normalizer", "dep:icu_properties"]
 
 accessibility-text = ["std", "shared-parley", "dep:accesskit"]
 
@@ -143,6 +143,7 @@ unicode-segmentation = { workspace = true }
 unicode-linebreak = { version = "0.1.5", optional = true }
 unicode-script = { version = "0.5.7", optional = true }
 icu_normalizer = { workspace = true, optional = true }
+icu_properties = { workspace = true, optional = true }
 sys-locale = { version = "0.3.2", optional = true, features = ["js"] }
 accesskit = { version = "0.25", optional = true }
 
