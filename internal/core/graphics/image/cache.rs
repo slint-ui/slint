@@ -273,7 +273,7 @@ mod tests {
             .write(true)
             .open(&test_path)
             .unwrap()
-            .set_modified(mod_time.checked_add(std::time::Duration::from_secs(2)).unwrap())
+            .set_modified(mod_time.checked_add(std::time::Duration::from_millis(10)).unwrap())
             .unwrap();
 
         let green_slint_image = crate::graphics::Image::load_from_path(&test_path).unwrap();
