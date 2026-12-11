@@ -133,6 +133,7 @@ fn process_tabwidget(
         });
     let num_tabs = children.len();
     let mut tabs = Vec::new();
+    let mut tab_contents = Vec::new();
     for child in &mut children {
         error_on_slot_default(child, "TabWidget", diag);
         if child.borrow().repeated.is_some() {
@@ -147,11 +148,15 @@ fn process_tabwidget(
             continue;
         }
         let index = tabs.len();
-        child.borrow_mut().base_type = empty_type.clone();
-        child
-            .borrow_mut()
-            .property_declarations
-            .insert(SmolStr::new_static("title"), Type::String.into());
+        {
+            let mut child = child.borrow_mut();
+            child.base_type = empty_type.clone();
+            child.property_declarations.insert(SmolStr::new_static("title"), Type::String.into());
+            child.property_declarations.insert(SmolStr::new_static("enabled"), Type::Bool.into());
+            child.set_binding_if_not_set(SmolStr::new_static("enabled"), || {
+                Expression::BoolLiteral(true)
+            });
+        }
         set_geometry_prop(elem, child, "x", diag);
         set_geometry_prop(elem, child, "y", diag);
         set_geometry_prop(elem, child, "width", diag);
@@ -214,6 +219,14 @@ fn process_tabwidget(
             ),
         );
         tab.set_binding(
+            SmolStr::new_static("enabled"),
+            Expression::PropertyReference(NamedReference::new(
+                child,
+                SmolStr::new_static("enabled"),
+            ))
+            .into(),
+        );
+        tab.set_binding(
             SmolStr::new_static("current"),
             BindingExpression::new_two_way(
                 NamedReference::new(elem, SmolStr::new_static("current-index")).into(),
@@ -234,7 +247,26 @@ fn process_tabwidget(
             Expression::NumberLiteral(num_tabs as _, Unit::None).into(),
         );
         tabs.push(Element::make_rc(tab));
+        tab_contents.push(child.clone());
     }
+
+    let tab_enabled = |index: usize| {
+        Expression::PropertyReference(NamedReference::new(
+            &tab_contents[index],
+            SmolStr::new_static("enabled"),
+        ))
+    };
+    let enabled_tabs = Expression::Array {
+        element_ty: Type::Bool,
+        values: (0..tabs.len()).map(tab_enabled).collect(),
+    };
+    let previous_enabled_tabs =
+        closest_enabled_tab(&tabs, "previous-enabled-tab", &tab_enabled, |index| {
+            index.checked_sub(1)
+        });
+    let next_enabled_tabs = closest_enabled_tab(&tabs, "next-enabled-tab", &tab_enabled, |index| {
+        Some(index + 1).filter(|next| *next < tabs.len())
+    });
 
     let mut tabbar_impl = tabbar_horizontal_impl;
     if let Some(orientation) = elem.borrow().binding("orientation") {
@@ -265,6 +297,13 @@ fn process_tabwidget(
         SmolStr::new_static("num-tabs"),
         Expression::NumberLiteral(num_tabs as _, Unit::None).into(),
     );
+    tabbar.borrow_mut().set_binding(SmolStr::new_static("enabled-tabs"), enabled_tabs.into());
+    tabbar
+        .borrow_mut()
+        .set_binding(SmolStr::new_static("previous-enabled-tabs"), previous_enabled_tabs.into());
+    tabbar
+        .borrow_mut()
+        .set_binding(SmolStr::new_static("next-enabled-tabs"), next_enabled_tabs.into());
     tabbar.borrow_mut().set_binding(
         SmolStr::new_static("current"),
         BindingExpression::new_two_way(
@@ -310,6 +349,47 @@ fn process_tabwidget(
     };
 
     elem.borrow_mut().children = std::iter::once(tabbar).chain(children).chain(timers).collect();
+}
+
+/// Declares `name` on each tab: the index of the closest enabled tab in the direction of
+/// `neighbor`, or -1 if there's none. Returns the array of these properties.
+fn closest_enabled_tab(
+    tabs: &[ElementRc],
+    name: &'static str,
+    tab_enabled: &impl Fn(usize) -> Expression,
+    neighbor: impl Fn(usize) -> Option<usize>,
+) -> Expression {
+    let int = |value: f64| Expression::Cast {
+        from: Expression::NumberLiteral(value, Unit::None).into(),
+        to: Type::Int32,
+    };
+    for index in 0..tabs.len() {
+        let value = match neighbor(index) {
+            Some(neighbor) => Expression::Condition {
+                condition: tab_enabled(neighbor).into(),
+                true_expr: int(neighbor as _).into(),
+                false_expr: Expression::PropertyReference(NamedReference::new(
+                    &tabs[neighbor],
+                    SmolStr::new_static(name),
+                ))
+                .into(),
+                source_location: None,
+            },
+            None => int(-1.),
+        };
+        let mut tab = tabs[index].borrow_mut();
+        tab.property_declarations.insert(SmolStr::new_static(name), Type::Int32.into());
+        tab.set_binding(SmolStr::new_static(name), value.into());
+    }
+    Expression::Array {
+        element_ty: Type::Int32,
+        values: tabs
+            .iter()
+            .map(|tab| {
+                Expression::PropertyReference(NamedReference::new(tab, SmolStr::new_static(name)))
+            })
+            .collect(),
+    }
 }
 
 fn set_geometry_prop(
