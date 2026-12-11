@@ -6,10 +6,9 @@ import { Style, Metrics, Colors, Typography } from "../../style.slint";
 import { Api, EditorSurfaceMode } from "../../api.slint";
 import { Project } from "../../project.slint";
 import { Diagnostics, FileDiagnosticSummary } from "../../diagnostics.slint";
-import { Button, BodyLabel, EditorTooltip, EdgeDivider, HorizontalResizeDivider, MutedLabel, SidebarNotice, SidebarToggleButton } from "../../components/index.slint";
+import { Button, BodyLabel, EditorTooltip, EdgeDivider, HorizontalResizeDivider, MutedLabel, SidebarNotice, SidebarToggleButton, UnderlineTabs } from "../../components/index.slint";
 import { FileTreeView } from "components/file-tree-view.slint";
 import { ElementPalette } from "components/element-palette.slint";
-import { UnderlineTabs } from "components/underline-tabs.slint";
 
 export component LeftPane inherits Rectangle {
     in property <bool> can-collapse: false;
@@ -98,48 +97,31 @@ export component LeftPane inherits Rectangle {
 
             property <FileDiagnosticSummary> project-diagnostics: Diagnostics.file-diagnostics(Project.root-path);
 
-            Rectangle {
-                height: file-tabs.height;
-
-                Rectangle {
-                    y: parent.height - self.height;
-                    height: Metrics.border-width;
-                    background: Colors.subtle-border;
+            file-tabs := UnderlineTabs {
+                labels: [@tr("Files"), @tr("Assets")];
+                tab-list-label: @tr("Project file views");
+                if project-diagnostics.error-count > 0 || project-diagnostics.warning-count > 0: project-badge := DiagnosticBadge {
+                    property <string> description: @tr("{} errors, {} warnings in the project", project-diagnostics.error-count, project-diagnostics.warning-count);
+                    width: Metrics.icon-medium;
+                    height: Metrics.icon-medium;
+                    foreground: project-diagnostics.error-count > 0 ? Colors.danger : Colors.warning;
+                    accessible-role: text;
+                    accessible-label: self.description;
+                    badge-hover := TouchArea { }
+                    EditorTooltip { hovered: badge-hover.has-hover; text: project-badge.description; }
                 }
 
-                HorizontalLayout {
-                    spacing: Metrics.space-regular;
-                    cross-axis-alignment: center;
-
-                    file-tabs := UnderlineTabs {
-                        horizontal-stretch: 1;
-                        labels: [@tr("Files"), @tr("Assets")];
-                        accessible-label: @tr("Project file views");
-                    }
-
-                    if project-diagnostics.error-count > 0 || project-diagnostics.warning-count > 0: project-badge := DiagnosticBadge {
-                        property <string> description: @tr("{} errors, {} warnings in the project", project-diagnostics.error-count, project-diagnostics.warning-count);
-                        width: Metrics.icon-medium;
-                        height: Metrics.icon-medium;
-                        foreground: project-diagnostics.error-count > 0 ? Colors.danger : Colors.warning;
-                        accessible-role: text;
-                        accessible-label: self.description;
-                        badge-hover := TouchArea { }
-                        EditorTooltip { hovered: badge-hover.has-hover; text: project-badge.description; }
-                    }
-
-                    if file-tabs.selected == 0: Button {
-                        width: self.height;
-                        height: Metrics.control-small;
-                        ghost: true;
-                        icon: Icons.file-plus;
-                        icon-size: Metrics.icon-medium;
-                        colorize-icon: true;
-                        accessible-label: @tr("New Slint file");
-                        EditorTooltip { hovered: parent.hovered; text: parent.accessible-label; }
-                        enabled: Project.root-path != "";
-                        clicked => { root.create-new-slint-file(); }
-                    }
+                if file-tabs.selected == 0: Button {
+                    width: self.height;
+                    height: Metrics.control-small;
+                    ghost: true;
+                    icon: Icons.file-plus;
+                    icon-size: Metrics.icon-medium;
+                    colorize-icon: true;
+                    accessible-label: @tr("New Slint file");
+                    EditorTooltip { hovered: parent.hovered; text: parent.accessible-label; }
+                    enabled: Project.root-path != "";
+                    clicked => { root.create-new-slint-file(); }
                 }
             }
 
