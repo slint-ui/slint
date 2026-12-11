@@ -713,6 +713,11 @@ pub struct WindowInner {
     pub focus_item: RefCell<crate::item_tree::ItemWeak>,
     focus_item_visibility_tracker: ChangeTracker,
     focus_item_position_tracker: ChangeTracker,
+    /// Scene under [`Self::software_cursor_position`]. Re-hit-tests when it changes so a
+    /// stationary pointer picks up a `TouchArea` that moved, appeared, or changed `mouse-cursor`.
+    pointer_scene_tracker: ChangeTracker,
+    /// Set while the tracker dispatches the synthetic move, so that dispatch cannot re-enter it.
+    refreshing_pointer_scene: Cell<bool>,
     /// The last text that was sent to the input method
     pub(crate) last_ime_text: RefCell<SharedString>,
     /// Don't let ComponentContainers's instantiation change the focus.
@@ -755,6 +760,40 @@ impl Drop for WindowInner {
             existing_blinker.stop();
         }
     }
+}
+
+/// An item under the pointer, with its `mouse-cursor` if it is a `TouchArea`.
+type PointerSceneItem = (crate::item_tree::ItemWeak, Option<MouseCursorInner>);
+
+/// Appends the items of `component` that contain `position`, skipping clipped subtrees that don't.
+fn collect_pointer_scene(
+    component: &ItemTreeRc,
+    position: LogicalPoint,
+    transformations: bool,
+    scene: &mut alloc::vec::Vec<PointerSceneItem>,
+) {
+    crate::item_tree::visit_items(
+        component,
+        crate::item_tree::TraversalOrder::BackToFront,
+        |tree, item_ref, index, position: &LogicalPoint| {
+            let item = ItemRc::new(tree.clone(), index);
+            let geometry = item.geometry();
+            if geometry.contains(*position) {
+                let cursor = item
+                    .downcast::<crate::items::TouchArea>()
+                    .map(|area| area.as_pin_ref().mouse_cursor());
+                scene.push((item.downgrade(), cursor));
+            } else if item_ref.as_ref().clips_children() {
+                return crate::item_tree::ItemVisitorResult::SkipChildren;
+            }
+            let mut local = *position - geometry.origin.to_vector();
+            if transformations && let Some(transform) = item.inverse_children_transform() {
+                local = transform.transform_point(local.cast()).cast();
+            }
+            crate::item_tree::ItemVisitorResult::Continue(local)
+        },
+        position,
+    );
 }
 
 /// Collects the popups that a press closes in `window_adapter` and in its child windows.
@@ -834,6 +873,8 @@ impl WindowInner {
             focus_item: Default::default(),
             focus_item_visibility_tracker: Default::default(),
             focus_item_position_tracker: Default::default(),
+            pointer_scene_tracker: Default::default(),
+            refreshing_pointer_scene: Default::default(),
             last_ime_text: Default::default(),
             cursor_blinker: Default::default(),
             cursor_blink_suspended: Default::default(),
@@ -1390,6 +1431,7 @@ impl WindowInner {
             WindowInner::from_pub(window_adapter.window()).close_popup(popup_id);
         }
 
+        self.track_pointer_scene();
         self.ensure_tree_instantiated();
         if let Some(position) = hover_position_after_drop {
             self.process_mouse_input(MouseEvent::Moved {
@@ -1817,6 +1859,75 @@ impl WindowInner {
                 crate::input::FocusEventResult::FocusAccepted // We were removing the focus, treat that as OK
             }
         }
+    }
+
+    /// The items under `position`, in the window and in its popups.
+    fn pointer_scene_snapshot(&self, position: LogicalPoint) -> alloc::vec::Vec<PointerSceneItem> {
+        let _popups = self.popups_generation();
+        let transformations = self.window_adapter().renderer().supports_transformations();
+        let mut scene = alloc::vec::Vec::new();
+        if let Some(component) = self.try_component() {
+            collect_pointer_scene(&component, position, transformations, &mut scene);
+        }
+        let popups = self
+            .active_popups
+            .borrow()
+            .iter()
+            .filter_map(|popup| match popup.location {
+                PopupWindowLocation::ChildWindow(location) => {
+                    Some((popup.component.clone(), position - location.to_vector()))
+                }
+                PopupWindowLocation::TopLevel(..) => None,
+            })
+            .collect::<alloc::vec::Vec<_>>();
+        for (component, position) in popups {
+            collect_pointer_scene(&component, position, transformations, &mut scene);
+        }
+        scene
+    }
+
+    fn track_pointer_scene(&self) {
+        if self.refreshing_pointer_scene.get() {
+            return;
+        }
+        let Some(position) = self.software_cursor_position.get() else {
+            self.pointer_scene_tracker.clear();
+            return;
+        };
+        let weak = self.window_adapter_weak.clone();
+        self.pointer_scene_tracker.init(
+            self.context().change_handler_queue(),
+            weak,
+            move |weak| {
+                let Some(adapter) = weak.upgrade() else { return alloc::vec::Vec::new() };
+                WindowInner::from_pub(adapter.window()).pointer_scene_snapshot(position)
+            },
+            move |weak, _scene| {
+                let Some(adapter) = weak.upgrade() else { return };
+                let window = WindowInner::from_pub(adapter.window());
+                if window.refreshing_pointer_scene.get() {
+                    return;
+                }
+                if window.software_cursor_position.get() != Some(position) {
+                    return;
+                }
+                let state = window.mouse_input_state.take();
+                let blocked =
+                    state.is_grabbed() || state.drag_data.is_some() || state.has_delayed_event();
+                window.mouse_input_state.set(state);
+                if blocked {
+                    return;
+                }
+                window.refreshing_pointer_scene.set(true);
+                let _ = window.process_mouse_input(MouseEvent::Moved {
+                    position,
+                    touch_finger_id: 0,
+                    event_time: None,
+                    history: Default::default(),
+                });
+                window.refreshing_pointer_scene.set(false);
+            },
+        );
     }
 
     fn track_focus_item(&self, item: &ItemRc) {

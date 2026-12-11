@@ -9,6 +9,133 @@ use i_slint_compiler::source_path::SourcePath;
 #[allow(unused_imports)]
 use i_slint_core::api::ComponentHandle;
 
+#[test]
+fn stationary_pointer_cursor_follows_touch_area() {
+    i_slint_backend_testing::init_no_event_loop();
+    use crate::{Compiler, Value};
+    use i_slint_core::api::LogicalPosition;
+    use i_slint_core::cursor::MouseCursorInner;
+    use i_slint_core::items::BuiltInMouseCursor;
+    use i_slint_core::platform::WindowEvent;
+
+    let code = r#"
+        export component MainWindow inherits Window {
+            in-out property <length> area-x: 0px;
+            area := TouchArea {
+                x: root.area-x;
+                y: 0px;
+                width: 40px;
+                height: 40px;
+                mouse-cursor: pointer;
+            }
+        }
+    "#;
+    let compiler = Compiler::default();
+    let result =
+        i_slint_compiler::poll_ready(compiler.build_from_source(code.into(), Default::default()));
+    assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
+    let instance = result.component("MainWindow").unwrap().create().unwrap();
+    let cursor =
+        || i_slint_backend_testing::access_testing_window(instance.window(), |w| w.mouse_cursor());
+    let pointer = MouseCursorInner::BuiltIn(BuiltInMouseCursor::Pointer);
+    let default_cursor = MouseCursorInner::BuiltIn(BuiltInMouseCursor::Default);
+
+    instance
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(10., 10.) });
+    assert_eq!(cursor(), pointer, "hovering the touch area sets the pointer cursor");
+
+    instance.set_property("area-x", Value::Number(200.)).unwrap();
+    i_slint_backend_testing::mock_elapsed_time(0);
+    assert_eq!(
+        cursor(),
+        default_cursor,
+        "the default cursor is restored after the touch area moves away"
+    );
+
+    instance.set_property("area-x", Value::Number(0.)).unwrap();
+    i_slint_backend_testing::mock_elapsed_time(0);
+    assert_eq!(
+        cursor(),
+        pointer,
+        "the pointer cursor appears after the touch area slides underneath"
+    );
+}
+
+#[test]
+fn stationary_pointer_follows_cursor_and_visibility_changes() {
+    i_slint_backend_testing::init_no_event_loop();
+    use crate::{Compiler, Value};
+    use i_slint_core::api::LogicalPosition;
+    use i_slint_core::cursor::MouseCursorInner;
+    use i_slint_core::items::BuiltInMouseCursor;
+    use i_slint_core::platform::WindowEvent;
+
+    let code = r#"
+        export component MainWindow inherits Window {
+            width: 400px;
+            height: 400px;
+            in-out property <bool> shown;
+            in-out property <bool> busy;
+            in-out property <length> other-x: 200px;
+            out property <int> events;
+            TouchArea {
+                x: 0px;
+                y: 0px;
+                width: 40px;
+                height: 40px;
+                mouse-cursor: pointer;
+                pointer-event => { root.events += 1; }
+            }
+            if root.shown: TouchArea {
+                x: 0px;
+                y: 0px;
+                width: 40px;
+                height: 40px;
+                mouse-cursor: root.busy ? MouseCursor.wait : MouseCursor.text;
+            }
+            Rectangle {
+                x: root.other-x;
+                y: 200px;
+                width: 40px;
+                height: 40px;
+            }
+        }
+    "#;
+    let result = i_slint_compiler::poll_ready(
+        Compiler::default().build_from_source(code.into(), Default::default()),
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
+    let instance = result.component("MainWindow").unwrap().create().unwrap();
+    let cursor =
+        || i_slint_backend_testing::access_testing_window(instance.window(), |w| w.mouse_cursor());
+    let builtin = MouseCursorInner::BuiltIn;
+
+    instance
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(10., 10.) });
+    assert_eq!(cursor(), builtin(BuiltInMouseCursor::Pointer));
+
+    let events = instance.get_property("events").unwrap();
+    instance.set_property("other-x", Value::Number(300.)).unwrap();
+    i_slint_backend_testing::mock_elapsed_time(0);
+    assert_eq!(
+        instance.get_property("events").unwrap(),
+        events,
+        "a change away from the pointer must not send a synthetic move"
+    );
+
+    instance.set_property("shown", Value::Bool(true)).unwrap();
+    // What the event loop does before rendering the next frame.
+    i_slint_core::window::WindowInner::from_pub(instance.window()).ensure_tree_instantiated();
+    i_slint_backend_testing::mock_elapsed_time(0);
+    assert_eq!(cursor(), builtin(BuiltInMouseCursor::Text), "a new item appears under the pointer");
+
+    instance.set_property("busy", Value::Bool(true)).unwrap();
+    i_slint_backend_testing::mock_elapsed_time(0);
+    assert_eq!(cursor(), builtin(BuiltInMouseCursor::Wait), "mouse-cursor changes in place");
+}
+
 #[cfg(feature = "internal")]
 #[test]
 fn reuse_window() {
