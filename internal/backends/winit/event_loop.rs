@@ -350,13 +350,23 @@ impl EventLoopState {
         let mut winit_loop = not_running_loop_instance;
 
         core::cfg_select! {
-            any(target_arch = "wasm32", ios_and_friends) => {
-                let shared_backend_data = self.shared_backend_data.clone();
+            target_arch = "wasm32" => {
                 winit_loop
                     .run_app(Box::new(self))
                     .map_err(|e| format!("Error running winit event loop: {e}"))?;
-                // On wasm, run_app registers the app and returns immediately.
-                // On iOS, run_app blocks until the app exits.
+                // winit's run_app returns once the app is registered with the browser.
+                // Throw like winit 0.30 did, so that `run()` doesn't hide the window and
+                // the caller doesn't drop the component. Web pages filter this message.
+                wasm_bindgen::throw_str(
+                    "Using exceptions for control flow, don't mind me. This isn't actually an error!",
+                )
+            }
+            ios_and_friends => {
+                let shared_backend_data = self.shared_backend_data.clone();
+                // run_app blocks until the app exits.
+                winit_loop
+                    .run_app(Box::new(self))
+                    .map_err(|e| format!("Error running winit event loop: {e}"))?;
                 Ok(Self::new(shared_backend_data, None))
             }
             _ => {
