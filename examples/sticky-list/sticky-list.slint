@@ -27,7 +27,9 @@ component StickyList inherits Rectangle {
         width: root.width;
         height: root.height;
         mouse-drag-pan-enabled: true;
-        for row in root.rows: Rectangle {
+        for row[index] in root.rows: Rectangle {
+            property <bool> at-anchor: index == list.item-at-anchor;
+            z: self.at-anchor ? 1 : 0;
             height: row.header ? root.section-height : root.row-height;
             background: row.header ? #0a2b31 : transparent;
             Text {
@@ -38,40 +40,31 @@ component StickyList inherits Rectangle {
                 font-weight: row.header ? 700 : 400;
                 color: row.header ? #2fa4b5 : #f2fbfc;
             }
-        }
-    }
 
-    // The section of the topmost row, even if it's only partly visible
-    property <int> section: root.rows[max(0, list.item-at-anchor)].section;
-    property <bool> has-next: root.section + 1 < root.sections.length;
-    // Distance from the topmost row's top to the next section's header row.
-    // Only the topmost row can be a header, the current section's own.
-    property <length> to-next-header: (root.sections[root.section + 1].first-row - list.item-at-anchor) * root.row-height
-        + (root.rows[max(0, list.item-at-anchor)].header ? root.section-height - root.row-height : 0px);
-    // Position of the next section's header row, relative to the list's visible area
-    property <length> next-header-y: list.item-anchor-offset + root.to-next-header;
-
-    // Hides the header while the next one pushes it out of the visible area
-    // `visible-x` and `visible-y` are added because some styles inset the visible area from the ListView's edge
-    Rectangle {
-        x: list.x + list.visible-x;
-        y: list.y + list.visible-y;
-        width: list.visible-width;
-        height: root.section-height;
-        clip: true;
-
-        Rectangle {
-            y: root.has-next ? min(0px, root.next-header-y - root.section-height) : 0px;
-            height: root.section-height;
-            background: #0a2b31;
-            accessible-role: none;
-            Text {
-                x: 10px;
-                height: parent.height;
-                vertical-alignment: TextVerticalAlignment.center;
-                text: root.sections[root.section].title;
-                font-weight: 700;
-                color: #2fa4b5;
+            if self.at-anchor: Rectangle {
+                x: -list.content-x;
+                y: {
+                    let pinned-y = -list.item-anchor-offset;
+                    let next-section = row.section + 1;
+                    if next-section < root.sections.length {
+                        let rows-between = root.sections[next-section].first-row - index - 1;
+                        let next-header-y = parent.height + rows-between * root.row-height;
+                        return min(pinned-y, next-header-y - self.height);
+                    }
+                    return pinned-y;
+                }
+                width: list.visible-width;
+                height: root.section-height;
+                background: #0a2b31;
+                accessible-role: none;
+                Text {
+                    x: 10px;
+                    height: parent.height;
+                    vertical-alignment: TextVerticalAlignment.center;
+                    text: root.sections[row.section].title;
+                    font-weight: 700;
+                    color: #2fa4b5;
+                }
             }
         }
     }

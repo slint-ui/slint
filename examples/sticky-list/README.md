@@ -5,9 +5,9 @@ The next section's header pushes the current one out.
 
 ![Scrolling the sticky list](sticky-list.gif "Sticky List")
 
-The overlay header follows the `ListView`'s `item-at-anchor` and `item-anchor-offset` properties:
-`item-at-anchor` tells which section is at the top,
-and `item-anchor-offset` tells how far the next header is from the top edge.
+The `ListView`'s `item-at-anchor` gives the index of the topmost visible row.
+`item-anchor-offset` measures that row's top relative to the viewport's top edge.
+Add that row's height and the heights of the intervening rows to the offset to locate the next header.
 
 Run it:
 
