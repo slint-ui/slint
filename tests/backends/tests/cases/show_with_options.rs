@@ -100,3 +100,39 @@ fn show_with_a_parent() {
     .unwrap();
     slint::run_event_loop_until_quit().unwrap();
 }
+
+/// Whether the native window is resizable; `None` for backends without winit windows.
+async fn native_resizable(window: &slint::Window) -> Option<bool> {
+    Some(window.winit_window().await.ok()?.is_resizable())
+}
+
+#[satchel::test]
+fn show_again_keeps_the_window_properties() {
+    slint::spawn_local(async move {
+        let parent = App::new().unwrap();
+        parent.show().unwrap();
+
+        // The window has a fixed size, so it isn't resizable.
+        let child = App::new().unwrap();
+        child
+            .window()
+            .show_with_options(WindowOptions::default().with_parent(parent.window()))
+            .unwrap();
+        if let Some(resizable) = native_resizable(child.window()).await {
+            assert!(!resizable, "shown with a parent");
+        }
+
+        // Without a parent, the window is created again.
+        child.hide().unwrap();
+        child.show().unwrap();
+        if let Some(resizable) = native_resizable(child.window()).await {
+            assert!(!resizable, "shown again without a parent");
+        }
+
+        child.hide().unwrap();
+        parent.hide().unwrap();
+        slint::quit_event_loop().unwrap();
+    })
+    .unwrap();
+    slint::run_event_loop_until_quit().unwrap();
+}

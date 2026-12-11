@@ -147,7 +147,8 @@ export interface Window {
      * window.showWithOptions({ parent: mainWindow });
      * ```
      *
-     * Throws an error if the options set a parent and the window is already shown.
+     * Throws an error if the options set a parent and the window is already shown,
+     * or if the component of either window no longer exists.
      */
     showWithOptions(options?: WindowOptions): void;
 
