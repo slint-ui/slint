@@ -132,7 +132,7 @@ impl TextParagraph {
     #[allow(clippy::too_many_arguments)]
     fn draw<R: GlyphRenderer>(
         &self,
-        layout: &Layout,
+        layout: &Layout<'_>,
         paragraph_index: usize,
         visible_extent: Option<ElisionCut>,
         visible_band: &Range<PhysicalLength>,
@@ -711,7 +711,7 @@ impl TextParagraph {
     }
 }
 
-impl Layout {
+impl Layout<'_> {
     pub(super) fn draw<R: GlyphRenderer>(
         &self,
         item_renderer: &mut R,
