@@ -2836,37 +2836,27 @@ impl TextInput {
             return;
         };
 
-        match last.kind {
+        let mut text: String = self.text().into();
+        let end = last.pos + last.text.len();
+        let cursor = match last.kind {
             UndoItemKind::TextInsert => {
-                let mut text: String = self.text().into();
                 text.insert_str(last.pos, &last.text);
-                self.set_text_internal(access, text.into());
-
-                self.anchor_position_byte_offset.set(last.anchor as i32);
-                self.set_cursor_position(
-                    last.cursor as i32,
-                    true,
-                    TextChangeNotify::TriggerCallbacks,
-                    window_adapter,
-                    self_rc,
-                );
+                end
             }
             UndoItemKind::TextRemove => {
-                let text: String = self.text().into();
-                let text = [text.split_at(last.pos).0, text.split_at(last.pos + last.text.len()).1]
-                    .concat();
-                self.set_text_internal(access, text.into());
-
-                self.anchor_position_byte_offset.set(last.anchor as i32);
-                self.set_cursor_position(
-                    last.cursor as i32,
-                    true,
-                    TextChangeNotify::TriggerCallbacks,
-                    window_adapter,
-                    self_rc,
-                );
+                text.replace_range(last.pos..end, "");
+                last.pos
             }
-        }
+        };
+        self.set_text_internal(access, text.into());
+        self.anchor_position_byte_offset.set(cursor as i32);
+        self.set_cursor_position(
+            cursor as i32,
+            true,
+            TextChangeNotify::TriggerCallbacks,
+            window_adapter,
+            self_rc,
+        );
 
         self.redo_items.set(items);
 
