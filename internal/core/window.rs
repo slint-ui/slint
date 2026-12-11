@@ -712,6 +712,7 @@ pub struct WindowInner {
     component: RefCell<ItemTreeWeak>,
     /// When the window is visible, keep a strong reference, and keep the event loop running
     strong_component_ref: RefCell<Option<(ItemTreeRc, crate::context::KeepAlive)>>,
+    hidden_by_system: Cell<bool>,
     mouse_input_state: Cell<MouseInputState>,
     touch_state: RefCell<TouchState>,
     /// How the window adapter shows the current mouse cursor, `None` before the window asked.
@@ -829,6 +830,7 @@ impl WindowInner {
             window_adapter_weak,
             component: Default::default(),
             strong_component_ref: Default::default(),
+            hidden_by_system: Default::default(),
             mouse_input_state: Default::default(),
             touch_state: Default::default(),
             mouse_cursor_handling: Default::default(),
@@ -3093,7 +3095,13 @@ impl WindowInner {
 
     /// Returns true if the window is visible
     pub fn is_visible(&self) -> bool {
-        self.strong_component_ref.borrow().is_some()
+        self.strong_component_ref.borrow().is_some() && !self.hidden_by_system.get()
+    }
+
+    /// Backends call this when the system hides a shown window, or shows it again,
+    /// for example when the application goes to the background.
+    pub fn set_hidden_by_system(&self, hidden: bool) {
+        self.hidden_by_system.set(hidden);
     }
 
     /// Returns the window item that is the first item in the component. When Some()
@@ -3447,7 +3455,7 @@ pub mod ffi {
     }
 
     /// Returns the visibility state of the window. This function can return false even if you previously called show()
-    /// on it, for example if the user minimized the window.
+    /// on it, for example when an Android app is in the background.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_windowrc_is_visible(
         handle: *const WindowAdapterRcOpaque,
