@@ -20,7 +20,6 @@ use slint_interpreter::PlatformError;
 use smol_str::SmolStr;
 
 use crate::preview::{self, DragItem, SelectionNotification, preview_data, properties};
-use i_slint_editor_preview::component_catalog::ComponentInformation;
 
 fn fuzzy_filter_iter<Item: std::fmt::Debug>(
     input: &mut impl Iterator<Item = Item>,
@@ -373,46 +372,6 @@ pub fn set_preview_default_fonts(api: &Api<'_>, instance: &slint_interpreter::Co
         font.pixel_size.unwrap_or(i_slint_core::textlayout::DEFAULT_FONT_SIZE).get(),
     );
     api.set_preview_default_font_weight(font.weight.unwrap_or_default());
-}
-
-pub fn ui_set_project_components(api: &Api<'_>, known_components: &[ComponentInformation]) {
-    let mut files: BTreeMap<String, Vec<ElementLibraryEntry>> = BTreeMap::new();
-    for component in known_components {
-        if component.is_builtin
-            || component.is_std_widget
-            || component.is_global
-            || component.is_interface
-        {
-            continue;
-        }
-        let Some(position) = &component.defined_at else {
-            continue;
-        };
-        if position.url().path().starts_with("/@") {
-            continue;
-        }
-        files.entry(SourcePath::from_url(position.url()).to_string()).or_default().push(
-            ElementLibraryEntry {
-                label: component.name.as_str().into(),
-                kind: ElementKind::Component,
-                source_uri: position.url().as_str().into(),
-            },
-        );
-    }
-    let common_directory =
-        i_slint_editor_preview::util::common_directory(files.keys().map(String::as_str));
-    let groups = files
-        .into_iter()
-        .map(|(path, mut entries)| {
-            entries.sort_by(|a, b| a.label.cmp(&b.label));
-            ElementLibraryGroup {
-                section: ElementLibrarySection::Project,
-                label: path.strip_prefix(&common_directory).unwrap_or(&path).into(),
-                entries: Rc::new(VecModel::from(entries)).into(),
-            }
-        })
-        .collect::<Vec<_>>();
-    api.set_project_element_library(Rc::new(VecModel::from(groups)).into());
 }
 
 fn to_ui_range(r: TextRange) -> Option<Range> {

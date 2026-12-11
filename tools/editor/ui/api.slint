@@ -51,7 +51,7 @@ export enum ElementKind {
     widget,
 }
 
-export enum ElementLibrarySection { primitives, libraries, project }
+export enum ElementLibrarySection { primitives, libraries }
 
 /// A palette item whose kind selects its icon and drag payload.
 export struct ElementLibraryEntry {
@@ -376,7 +376,6 @@ export global Api {
 
     // ## Element library
     in property <[ElementLibraryGroup]> element-library;
-    in property <[ElementLibraryGroup]> project-element-library;
     pure callback element-library-has-matches(groups: [ElementLibraryGroup], query: string, section: ElementLibrarySection) -> bool;
     pure callback element-library-normalize-query(query: string) -> string;
     pure callback element-library-filter-entries(entries: [ElementLibraryEntry], query: string) -> [ElementLibraryEntry];

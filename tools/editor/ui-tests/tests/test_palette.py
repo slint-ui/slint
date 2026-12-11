@@ -383,11 +383,10 @@ def test_element_tabs_support_arrow_home_and_end_navigation(
         ).single_click(slint_testing.PointerEventButton.Left)
         for key, label in [
             (keys.RightArrow, "Libraries"),
-            (keys.RightArrow, "Project"),
             (keys.RightArrow, "Primitives"),
-            (keys.LeftArrow, "Project"),
+            (keys.LeftArrow, "Libraries"),
             (keys.Home, "Primitives"),
-            (keys.End, "Project"),
+            (keys.End, "Libraries"),
         ]:
             press_key(window, key)
             expect.poll(
@@ -398,61 +397,6 @@ def test_element_tabs_support_arrow_home_and_end_navigation(
                 )
             ).to_equal(True)
         snapshot.assert_unchanged()
-
-
-def test_project_component_drop_preserves_definition_and_undo(
-    editor_binary, editor_environment, fixture_project
-):
-    source_file = fixture_project / "Palette.slint"
-    baseline = source_file.read_bytes().replace(
-        b"export component Palette",
-        b'import { Reusable } from "components/Reusable.slint";\nexport component Palette',
-    )
-    source_file.write_bytes(baseline)
-    reusable = fixture_project / "components" / "Reusable.slint"
-    reusable.write_text("""export component Reusable inherits Rectangle {
-    width: 84px;
-    height: 40px;
-    background: #ff0000;
-}
-export global ProjectState { out property <int> value: 1; }
-""")
-    snapshot = SourceSnapshot.capture(fixture_project)
-    expected = baseline.replace(
-        b"    background: #f8fafc;\n",
-        b"    background: #f8fafc;\n    Reusable {\n        x: 147px;\n        y: 336px;\n    }\n",
-    )
-    with launch_editor(editor_binary, editor_environment, source_file) as editor:
-        window = first_window(editor)
-        element(
-            window, "Project", role=slint_testing.AccessibleRole.Tab
-        ).invoke_accessible_default_action()
-        expect.poll(
-            lambda: "Reusable" in [row.accessible_label for row in library_rows(window)]
-        ).to_equal(True)
-        labels = [row.accessible_label for row in library_rows(window)]
-        assert "Palette" in labels and "Reusable" in labels
-        assert "ProjectState" not in labels
-        target = canvas_drop_position(window)
-        begin_palette_drag(window, "Reusable", target)
-        snapshot.assert_unchanged_now()
-        release_palette_drag(window, target)
-        snapshot.wait_for_applied(expected, relative_path="Palette.slint")
-        press_shortcut(window, keys.Control, "z")
-        snapshot.wait_for_applied(baseline, relative_path="Palette.slint")
-        reusable.write_text(reusable.read_text().replace("Reusable", "Renamed"))
-        source_file.write_bytes(baseline.replace(b"{ Reusable }", b"{ Renamed }"))
-        wait_for_source(source_file, source_file.read_bytes())
-        expect.poll(
-            lambda: "Renamed" in [row.accessible_label for row in library_rows(window)]
-        ).to_equal(True)
-        expect(
-            query(
-                element(window, "Element library"),
-                "Reusable",
-                role=slint_testing.AccessibleRole.ListItem,
-            )
-        ).to_be_hidden()
 
 
 def test_library_search_restores_independent_collapse_states(
