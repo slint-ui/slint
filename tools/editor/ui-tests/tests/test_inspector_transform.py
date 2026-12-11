@@ -325,17 +325,13 @@ def test_corner_edit_changes_only_one_property(
         wait_for_field(window, LABELS[index], "30.5")
 
 
-def test_link_uses_top_left_and_one_undo_restores_expressions(
+def test_link_uses_top_left_and_one_undo_restores_corners(
     editor_binary, editor_environment, fixture_project
 ):
     baseline = prepare(fixture_project, (8, 16, 24, 32))
-    baseline = baseline.replace(
-        b"border-top-left-radius: 8px", b"border-top-left-radius: 4px + 4px"
-    )
-    (fixture_project / SOURCE).write_bytes(baseline)
     snapshot = SourceSnapshot.capture(fixture_project)
     expected = baseline
-    for name, value in zip(PROPERTIES, ("4px + 4px", "16px", "24px", "32px")):
+    for name, value in zip(PROPERTIES, ("8px", "16px", "24px", "32px")):
         expected = expected.replace(
             f"{name}: {value}".encode(), f"{name}: 8px".encode()
         )

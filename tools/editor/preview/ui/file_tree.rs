@@ -139,12 +139,18 @@ fn copy_to_clipboard(text: &str, what: &str) {
 
 pub(in crate::preview) fn open_with_default_application(target: &std::ffi::OsStr) {
     #[cfg(target_os = "windows")]
-    let mut command = std::process::Command::new("explorer");
+    let mut command = {
+        use std::os::windows::process::CommandExt as _;
+        let mut command = std::process::Command::new("explorer");
+        command.raw_arg(format!("\"{}\"", target.to_string_lossy()));
+        command
+    };
     #[cfg(target_os = "macos")]
     let mut command = std::process::Command::new("open");
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let mut command = std::process::Command::new("xdg-open");
 
+    #[cfg(not(target_os = "windows"))]
     command.arg(target);
 
     let target = target.to_string_lossy().into_owned();

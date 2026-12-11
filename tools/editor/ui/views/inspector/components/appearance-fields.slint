@@ -15,6 +15,12 @@ export component InspectorAppearanceFields inherits VerticalLayout {
 
     spacing: Metrics.space-small;
 
+    private property <string> corner-binding: Properties.is-expression("border-radius") ? "border-radius"
+        : Properties.is-expression(root.corner-property(0)) ? root.corner-property(0)
+        : Properties.is-expression(root.corner-property(1)) ? root.corner-property(1)
+        : Properties.is-expression(root.corner-property(2)) ? root.corner-property(2)
+        : Properties.is-expression(root.corner-property(3)) ? root.corner-property(3) : "";
+
     pure function corner-property(index: int) -> string {
         return ["border-top-left-radius", "border-top-right-radius", "border-bottom-left-radius", "border-bottom-right-radius"][index];
     }
@@ -85,8 +91,8 @@ export component InspectorAppearanceFields inherits VerticalLayout {
         padding-left: root.style.padding;
         padding-right: root.style.padding;
         InspectorBindingGuard {
-            bound: Properties.is-expression("border-radius");
-            property-name: "border-radius";
+            bound: root.corner-binding != "";
+            property-name: root.corner-binding;
             accessible-name: @tr("Corner radius");
             InspectorCornerEditor {
                 width: root.pane-width - 2 * root.style.padding - Metrics.border-width;

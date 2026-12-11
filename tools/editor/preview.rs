@@ -1906,19 +1906,13 @@ fn override_selected_element_geometry_impl(
         tracing::debug!("Refusing to override geometry of a sheared element");
         return None;
     }
-    let (new_rect, current_rect) = match coordinate_space {
+    let (new_rect, round) = match coordinate_space {
         ui::CoordinateSpace::Root => {
-            let new_rect = parent_relative_rect(&geometry, rect.origin, rect.size)?;
-            let round_geometry = |rect: LogicalRect| {
-                LogicalRect::new(
-                    LogicalPoint::new(rect.origin.x.round(), rect.origin.y.round()),
-                    CoreLogicalSize::new(rect.width().round(), rect.height().round()),
-                )
-            };
-            (round_geometry(new_rect), geometry.local_rect)
+            (parent_relative_rect(&geometry, rect.origin, rect.size)?, true)
         }
-        ui::CoordinateSpace::Parent => (rect, geometry.local_rect),
+        ui::CoordinateSpace::Parent => (rect, false),
     };
+    let current_rect = geometry.local_rect;
     let values = [
         ("x", new_rect.origin.x as f64, current_rect.origin.x as f64),
         ("y", new_rect.origin.y as f64, current_rect.origin.y as f64),
@@ -1928,6 +1922,11 @@ fn override_selected_element_geometry_impl(
     let values = values
         .into_iter()
         .filter_map(|(name, new_value, current_value)| {
+            let new_value = match round {
+                true if (new_value - current_value).abs() < 0.01 => current_value,
+                true => new_value.round(),
+                false => new_value,
+            };
             (new_value != current_value).then_some((name, new_value))
         })
         .collect::<Vec<_>>();
@@ -5392,6 +5391,43 @@ export component Main {
             before.rect.origin,
             after.rect.origin
         );
+
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
+    fn resizing_leaves_an_unchanged_fractional_position_alone() {
+        const SOURCE: &str = r#"
+export component Main {
+    width: 400px;
+    height: 400px;
+    Rectangle {
+        x: parent.width / 3;
+        y: 20px;
+        width: 40px;
+        height: 60px;
+    }
+}
+"#;
+        let editor = availability_test_editor();
+        apply_availability_test_source(&editor, SOURCE, true);
+        let path = i_slint_editor_preview::test::main_test_file_name();
+        let offset = SOURCE.rfind("Rectangle").unwrap() as u32;
+        let node = document_cache()
+            .unwrap()
+            .element_at_offset(&path.to_url().unwrap(), offset.into())
+            .unwrap();
+        let before = node.geometries(&component_instance().unwrap())[0].rect;
+
+        let (edit, _) = resize_selected_element_impl(
+            &node,
+            0,
+            LogicalRect::new(before.origin, CoreLogicalSize::new(before.width(), 80.)),
+        )
+        .unwrap();
+        let edited = apply_inspector_test_edit(&edit);
+        assert!(edited[0].contents.contains("x: parent.width / 3;"), "{}", edited[0].contents);
+        assert!(edited[0].contents.contains("height: 80px;"), "{}", edited[0].contents);
 
         reset_preview_state(Default::default());
     }
