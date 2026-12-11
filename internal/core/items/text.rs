@@ -1135,6 +1135,8 @@ pub struct TextInput {
     pub key_released: Callback<KeyEventArg, EventResult>,
     pub single_line: Property<bool>,
     pub read_only: Property<bool>,
+    pub focus_on_click: Property<bool>,
+    pub focus_on_tab_navigation: Property<bool>,
     pub preedit_text: Property<SharedString>,
     /// A selection within the preedit (cursor and anchor)
     preedit_selection: Property<PreEditSelection>,
@@ -1246,7 +1248,9 @@ impl Item for TextInput {
         self_rc: &ItemRc,
         cursor: &mut super::MouseCursorInner,
     ) -> InputEventResult {
-        if !self.enabled() {
+        if !self.enabled()
+            || (!self.focus_on_click() && !self.has_focus() && self.as_ref().pressed.get() == 0)
+        {
             return InputEventResult::EventIgnored;
         }
 
@@ -1619,9 +1623,18 @@ impl Item for TextInput {
         self_rc: &ItemRc,
     ) -> FocusEventResult {
         match event {
-            FocusEvent::FocusIn(_reason) => {
+            FocusEvent::FocusIn(reason) => {
                 if !self.enabled() {
                     return FocusEventResult::FocusIgnored;
+                }
+                match reason {
+                    FocusReason::TabNavigation if !self.focus_on_tab_navigation() => {
+                        return FocusEventResult::FocusIgnored;
+                    }
+                    FocusReason::PointerClick if !self.focus_on_click() => {
+                        return FocusEventResult::FocusIgnored;
+                    }
+                    _ => (),
                 }
                 self.has_focus.set(true);
                 self.show_cursor(window_adapter);
@@ -1643,7 +1656,7 @@ impl Item for TextInput {
 
                     // Like line edits on Windows and Linux.
                     if cfg!(not(target_vendor = "apple"))
-                        && *_reason == FocusReason::TabNavigation
+                        && *reason == FocusReason::TabNavigation
                         && self.single_line()
                     {
                         self.select_all(window_adapter, self_rc);
@@ -2729,11 +2742,13 @@ impl TextInput {
         self_rc: &ItemRc,
     ) {
         if !self.has_focus() {
-            WindowInner::from_pub(window_adapter.window()).set_focus_item(
-                self_rc,
-                true,
-                FocusReason::PointerClick,
-            );
+            if self.focus_on_click() {
+                WindowInner::from_pub(window_adapter.window()).set_focus_item(
+                    self_rc,
+                    true,
+                    FocusReason::PointerClick,
+                );
+            }
         } else if !self.read_only()
             && let Some(w) = window_adapter.internal(crate::InternalToken)
         {
