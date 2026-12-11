@@ -329,3 +329,71 @@ fn images_above_max_texture_size_draw_in_tiles() {
         }
     }
 }
+
+#[test]
+fn rotated_child_keeps_its_center_in_a_rounded_clip() {
+    if init_femtovg().is_none() {
+        return;
+    }
+    let mut compiler = slint_interpreter::Compiler::default();
+    compiler.set_style("fluent".into());
+    let compiled = crate::testing::poll_once(
+        compiler.build_from_source(
+            r#"
+            component Spinner inherits Rectangle {
+                in property <angle> angle;
+                y: 20px;
+                width: 44px;
+                height: 44px;
+                border-radius: 22px;
+                Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 6px;
+                    background: white;
+                    transform-rotation: root.angle;
+                }
+            }
+
+            export component TestCase inherits Window {
+                in property <angle> angle;
+                width: 160px;
+                height: 80px;
+                background: black;
+                Spinner { x: 20px; clip: true; angle: root.angle; }
+                Spinner { x: 100px; clip: false; angle: root.angle; }
+            }
+            "#
+            .into(),
+            Default::default(),
+        ),
+    )
+    .unwrap();
+    compiled.print_diagnostics();
+    let component = compiled.components().last().unwrap().create().unwrap();
+    component.window().set_size(PhysicalSize::new(160, 80));
+    component.show().unwrap();
+
+    for angle in (0..90).step_by(10) {
+        component.set_property("angle", (angle as f64).into()).unwrap();
+        let screenshot = component.window().take_snapshot().unwrap();
+        let center = |columns: std::ops::Range<u32>| {
+            let (mut x_sum, mut y_sum, mut sum) = (0., 0., 0.);
+            for (i, pixel) in screenshot.as_slice().iter().enumerate() {
+                let (x, y) = (i as u32 % screenshot.width(), i as u32 / screenshot.width());
+                if columns.contains(&x) {
+                    let weight = pixel.g as f32;
+                    x_sum += (x - columns.start) as f32 * weight;
+                    y_sum += y as f32 * weight;
+                    sum += weight;
+                }
+            }
+            (x_sum / sum, y_sum / sum)
+        };
+        let (clipped, unclipped) = (center(0..80), center(80..160));
+        assert!(
+            (clipped.0 - unclipped.0).abs() < 0.1 && (clipped.1 - unclipped.1).abs() < 0.1,
+            "at {angle} degrees, the center is at {clipped:?} with a clip and {unclipped:?} without"
+        );
+    }
+}

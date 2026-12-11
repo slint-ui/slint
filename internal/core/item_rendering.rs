@@ -948,10 +948,15 @@ where
         // Don't track dependencies of the bounding rect here: the actual
         // rendering below will track them as it walks the children.
         let bounding_rect = crate::properties::evaluate_no_tracking(|| compute_bounds(renderer));
-        let physical_origin = bounding_rect.origin.cast() * scale_factor;
-        let layer_size = bounding_rect.size.cast() * scale_factor;
+        let mut physical_rect = bounding_rect.cast::<f32>() * scale_factor;
+        if !physical_rect.is_empty() {
+            // On whole pixels, so that a renderer that aligns the layer with the pixel grid
+            // moves the children by the same amount whatever their bounds are.
+            physical_rect = physical_rect.round_out();
+        }
+        let bounding_rect = (physical_rect / scale_factor).cast();
 
-        let Some(target) = renderer.create_layer_target(item_rc, layer_size) else {
+        let Some(target) = renderer.create_layer_target(item_rc, physical_rect.size) else {
             // Target allocation failed (typically a zero-sized layer). The
             // children never ran, so their dependencies weren't tracked.
             // Re-invoke the bounds closure with tracking enabled so the
@@ -961,7 +966,7 @@ where
         };
 
         let image = renderer.render_into_layer(target, item_rc, bounding_rect);
-        Some((physical_origin, image))
+        Some((physical_rect.origin, image))
     })
 }
 
