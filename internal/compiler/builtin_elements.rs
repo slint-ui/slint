@@ -4275,6 +4275,13 @@ fn build(l: &mut Loader) {
 
         // Tab Bar metrics:
         out property <LayoutAlignment> tab-bar-alignment;
+
+        // Menu metrics:
+        out property <color> menu-background;
+        out property <length> menu-item-min-width;
+        out property <length> menu-item-height;
+        out property <length> menu-separator-height;
+        out property <length> menu-padding;
     } }
 
     element! {

@@ -49,6 +49,13 @@ pub struct NativeStyleMetrics {
     // Tab Bar metrics:
     pub tab_bar_alignment: Property<LayoutAlignment>,
 
+    // Menu metrics:
+    pub menu_background: Property<Color>,
+    pub menu_item_min_width: Property<LogicalLength>,
+    pub menu_item_height: Property<LogicalLength>,
+    pub menu_separator_height: Property<LogicalLength>,
+    pub menu_padding: Property<LogicalLength>,
+
     pub style_name: Property<SharedString>,
 
     pub style_change_listener: core::cell::Cell<*const u8>,
@@ -77,6 +84,11 @@ impl NativeStyleMetrics {
             placeholder_color_disabled: Default::default(),
             dark_color_scheme: Default::default(),
             tab_bar_alignment: Default::default(),
+            menu_background: Default::default(),
+            menu_item_min_width: Default::default(),
+            menu_item_height: Default::default(),
+            menu_separator_height: Default::default(),
+            menu_padding: Default::default(),
             style_name: Default::default(),
             style_change_listener: core::cell::Cell::new(core::ptr::null()),
         })
@@ -179,6 +191,37 @@ impl NativeStyleMetrics {
             3 => LayoutAlignment::End,
             _ => LayoutAlignment::SpaceBetween, // Should not happen! If it does, it should be noticeable;-)
         });
+
+        // QMenu fills its background with the Window color, then lets the style paint PE_PanelMenu over it.
+        let menu_background = cpp!(unsafe[] -> u32 as "QRgb" {
+            QImage image(QSize(16, 16), QImage::Format_ARGB32_Premultiplied);
+            image.fill(qApp->palette().color(QPalette::Window));
+            QPainter painter(&image);
+            QStyleOption option;
+            option.rect = image.rect();
+            qApp->style()->drawPrimitive(QStyle::PE_PanelMenu, &option, &painter, nullptr);
+            painter.end();
+            return image.pixel(8, 8);
+        });
+        self.menu_background.set(Color::from_argb_encoded(menu_background));
+        let menu_item_size = cpp!(unsafe[] -> qttypes::QSize as "QSize" {
+            QStyleOptionMenuItem option;
+            option.text = QStringLiteral("M");
+            QSize text_size = option.fontMetrics.size(Qt::TextShowMnemonic, option.text);
+            return qApp->style()->sizeFromContents(QStyle::CT_MenuItem, &option, text_size, nullptr).expandedTo(QSize(0, 0));
+        });
+        self.menu_item_min_width.set(LogicalLength::new(menu_item_size.width as _));
+        self.menu_item_height.set(LogicalLength::new(menu_item_size.height as _));
+        let menu_separator_height = cpp!(unsafe[] -> f32 as "float" {
+            QStyleOptionMenuItem option;
+            option.menuItemType = QStyleOptionMenuItem::Separator;
+            return qApp->style()->sizeFromContents(QStyle::CT_MenuItem, &option, QSize(), nullptr).height();
+        });
+        self.menu_separator_height.set(LogicalLength::new(menu_separator_height.max(0.0)));
+        let menu_padding = cpp!(unsafe[] -> f32 as "float" {
+            return qApp->style()->pixelMetric(QStyle::PM_MenuPanelWidth) + qApp->style()->pixelMetric(QStyle::PM_MenuVMargin);
+        });
+        self.menu_padding.set(LogicalLength::new(menu_padding.max(0.0)));
     }
 }
 
