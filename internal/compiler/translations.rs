@@ -537,6 +537,7 @@ mod plural_rule_parser {
                     translations: None,
                     popup_menu: None,
                     type_exports: Default::default(),
+                    embedded_file_resources: Default::default(),
                 },
                 current_scope: crate::llr::EvaluationScope::Global(0.into()),
                 generator_state: (),

@@ -10,6 +10,37 @@ use crate::llr::{
     LocalMemberReference, MemberReference, ParentScope, PopupMenu,
 };
 
+pub fn reset_use_counts(root: &CompilationUnit) {
+    for sc in &root.sub_components {
+        for p in &sc.properties {
+            p.use_count.set(0);
+        }
+        for c in &sc.callbacks {
+            c.use_count.set(0);
+        }
+        for f in &sc.functions {
+            f.use_count.set(0);
+        }
+        for (_, b) in &sc.property_init {
+            b.use_count.set(0);
+        }
+    }
+    for g in &root.globals {
+        for p in &g.properties {
+            p.use_count.set(0);
+        }
+        for c in &g.callbacks {
+            c.use_count.set(0);
+        }
+        for f in &g.functions {
+            f.use_count.set(0);
+        }
+        for b in g.init_values.values() {
+            b.use_count.set(0);
+        }
+    }
+}
+
 pub fn count_property_use(root: &CompilationUnit) {
     // Visit the root properties that are used.
     // 1. the public properties
