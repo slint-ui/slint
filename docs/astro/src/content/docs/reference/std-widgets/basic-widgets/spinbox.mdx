@@ -39,6 +39,8 @@ Set to true when the spinbox currently has the focus.
 ### value
 <SlintProperty propName="value" typeName="int" defaultValue="0" propertyVisibility="in-out">
 The value. Defaults to the minimum.
+If the value is outside the range from `minimum` to `maximum`, the spinbox shows the closest bound.
+The value itself stays unchanged until the user edits it.
 ```slint "value: 50;"
 SpinBox {
     value: 50;
