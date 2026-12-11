@@ -2324,16 +2324,14 @@ impl WindowInner {
             return Err(PlatformError::Unsupported);
         }
         let adapter = self.window_adapter();
-        let shown_natively = self.show_with(|| {
-            adapter
-                .internal(crate::InternalToken)
-                .ok_or(PlatformError::Unsupported)?
-                .show_with_options(&options)
-        });
-        match shown_natively {
-            Err(PlatformError::Unsupported) => self.show()?,
-            result => result?,
-        }
+        // Fall back to set_visible() within the same show_with() call, so that the window keeps
+        // its keep-alive and the event loop doesn't quit in between.
+        self.show_with(|| {
+            match adapter.internal(crate::InternalToken).map(|i| i.show_with_options(&options)) {
+                None | Some(Err(PlatformError::Unsupported)) => adapter.set_visible(true),
+                Some(result) => result,
+            }
+        })?;
         if let Some(parent) = parent {
             self.set_parent(Some(&parent));
         }
