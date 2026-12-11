@@ -4,17 +4,41 @@
 import { MaterialPalette } from "../styling/material_palette.slint";
 import { MaterialAnimations } from "../styling/material_animations.slint";
 
-export component Modal {
-    callback clicked <=> touch_area.clicked;
+/// Handles the dismiss keys that its children don't accept.
+export component DismissFocusScope inherits FocusScope {
+    /// Invoked when Escape, or Back on Android, is pressed.
+    callback dismissed();
 
-    background_layer := Rectangle {
-        clip: true;
-
-        touch_area := TouchArea {
-            @children
+    key_pressed(event) => {
+        if event.text == Key.Escape || event.text == Key.Back {
+            root.dismissed();
+            return accept;
         }
 
-        animate background { duration: MaterialAnimations.opacity_duration; easing: MaterialAnimations.opacity_easing; }
+        reject
+    }
+}
+
+export component Modal {
+    /// Invoked when the user dismisses the modal: with a click next to its content, Escape, or Back.
+    callback clicked <=> touch_area.clicked;
+
+    forward_focus: focus_scope;
+
+    focus_scope := DismissFocusScope {
+        dismissed => {
+            root.clicked();
+        }
+
+        background_layer := Rectangle {
+            clip: true;
+
+            touch_area := TouchArea {
+                @children
+            }
+
+            animate background { duration: MaterialAnimations.opacity_duration; easing: MaterialAnimations.opacity_easing; }
+        }
     }
 
     Timer {

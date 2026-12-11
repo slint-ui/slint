@@ -1,0 +1,109 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// The modal overlays of the Material library close with Escape and Back,
+// also while an element inside of them has the focus.
+
+import {
+    Dialog,
+    FullscreenDialog,
+    ModalBottomSheet,
+    ModalDrawer,
+    PopupMenu,
+} from "../../../ui-libraries/material/src/material.slint";
+
+export component TestCase inherits Window {
+    width: 600px;
+    height: 600px;
+
+    out property <string> open:
+        (dialog.is-open ? "dialog" : "")
+        + (fullscreen-dialog.is-open ? "fullscreen-dialog" : "")
+        + (sheet.is-open ? "sheet" : "")
+        + (drawer.is-open ? "drawer" : "")
+        + (menu.is-open ? "menu" : "");
+    out property <int> default-actions;
+    out property <string> sheet-text;
+    out property <int> unhandled-keys;
+
+    forward-focus: scope;
+    scope := FocusScope {
+        key-pressed => {
+            root.unhandled-keys += 1;
+            accept
+        }
+    }
+
+    dialog := Dialog {
+        width: root.width;
+        height: root.height;
+        default-action-text: "OK";
+        default-action-clicked => { root.default-actions += 1; }
+    }
+    fullscreen-dialog := FullscreenDialog {
+        width: root.width;
+        height: root.height;
+    }
+    sheet := ModalBottomSheet {
+        width: root.width;
+        height: root.height;
+        input := TextInput {
+            height: 30px;
+            edited => { root.sheet-text = self.text; }
+        }
+    }
+    drawer := ModalDrawer {
+        width: root.width;
+        height: root.height;
+    }
+    menu := PopupMenu {
+        items: [{ text: "Item", enabled: true }];
+    }
+
+    public function show(index: int) {
+        if index == 0 { dialog.show(); }
+        if index == 1 { fullscreen-dialog.show(); }
+        if index == 2 { sheet.show(); }
+        if index == 3 { drawer.show(); }
+        if index == 4 { menu.show(); }
+    }
+}
+
+/*
+```rust
+use slint::{SharedString, platform::Key};
+
+let instance = TestCase::new().unwrap();
+let press = |key: SharedString| slint_testing::send_keyboard_string_sequence(&instance, &key);
+
+for key in [Key::Escape, Key::Back] {
+    for (index, name) in ["dialog", "fullscreen-dialog", "sheet", "drawer", "menu"].into_iter().enumerate() {
+        instance.invoke_show(index as i32);
+        assert_eq!(instance.get_open(), name);
+        press(key.into());
+        assert_eq!(instance.get_open(), "", "{name} {key:?}");
+    }
+}
+assert_eq!(instance.get_unhandled_keys(), 0);
+
+instance.invoke_show(2);
+for _ in 0..4 {
+    slint_testing::mock_elapsed_time(500);
+}
+slint_testing::send_mouse_click(&instance, 300., 585.);
+press("hi".into());
+assert_eq!(instance.get_sheet_text(), "hi");
+assert_eq!(instance.get_open(), "sheet");
+press(Key::Back.into());
+assert_eq!(instance.get_open(), "");
+
+instance.invoke_show(0);
+press(Key::Return.into());
+assert_eq!(instance.get_default_actions(), 1);
+press(Key::Back.into());
+
+// Without an open overlay, Back reaches the application.
+press(Key::Back.into());
+assert_eq!(instance.get_unhandled_keys(), 1);
+```
+*/
