@@ -131,21 +131,16 @@ impl WasmInputHelper {
                         focus_item.downcast::<i_slint_core::items::TextInput>()
                         && let Some(access) = text_input.as_pin_ref().user_edit_access()
                     {
-                        let (anchor, cursor) =
-                            text_input.as_pin_ref().selection_anchor_and_cursor();
-                        if anchor == cursor {
-                            return;
+                        let synthetic_clipboard_data = RefCell::new(String::default());
+                        CURRENT_WASM_CLIPBOARD_DATA.set(&synthetic_clipboard_data, || {
+                            text_input.as_pin_ref().cut(access, &window_adapter, &focus_item)
+                        });
+                        let text = synthetic_clipboard_data.into_inner();
+                        if !text.is_empty()
+                            && let Some(data) = e.clipboard_data()
+                        {
+                            data.set_data("text", &text).ok();
                         }
-                        let text = text_input.as_pin_ref().text();
-                        if let Some(data) = e.clipboard_data() {
-                            data.set_data("text", &text[anchor..cursor]).ok();
-                        }
-                        text_input.as_pin_ref().delete_selection(
-                            access,
-                            &window_adapter,
-                            &focus_item,
-                            i_slint_core::items::TextChangeNotify::TriggerCallbacks,
-                        );
                     }
                 }
             }
