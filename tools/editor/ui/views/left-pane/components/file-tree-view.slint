@@ -4,7 +4,7 @@
 import { ListView } from "std-widgets.slint";
 import { Style, Colors, Metrics, Typography, TreeStyle } from "../../../style.slint";
 import { FileTreeIcons, Icons, DiagnosticBadge } from "../../../icons/index.slint";
-import { Api, FileTreeFilter, FileTreeFolderRole, FileTreeNode, FileTreeNodeKind } from "../../../api.slint";
+import { Api, FileTreeFolderRole, FileTreeNode, FileTreeNodeKind } from "../../../api.slint";
 import { Project } from "../../../project.slint";
 import { Diagnostics, FileDiagnosticSummary } from "../../../diagnostics.slint";
 import { EditorInput, ErrorNotice, EditorScrollIndicators, MutedLabel } from "../../../components/index.slint";
@@ -12,7 +12,6 @@ import { EditorInput, ErrorNotice, EditorScrollIndicators, MutedLabel } from "..
 component FileTreeRow inherits Rectangle {
     in property <TreeStyle> style: Style.tree;
     in property <FileTreeNode> node;
-    in property <FileTreeFilter> filter;
     in property <int> max-gutter-columns: 8;
     in property <bool> tree-has-hover: false;
     in property <bool> keyboard-current: false;
@@ -25,6 +24,29 @@ component FileTreeRow inherits Rectangle {
     property <bool> asset: node.kind == FileTreeNodeKind.image || node.kind == FileTreeNodeKind.font;
     property <length> row-height: root.asset ? root.style.asset-row-height : root.style.row.height;
     property <length> icon-size: root.asset ? root.style.thumbnail-size : root.style.row.icon-size;
+    pure function icon() -> image {
+        if root.node.folder-role == FileTreeFolderRole.components {
+            return root.node.is-expanded ? FileTreeIcons.components-directory-open : FileTreeIcons.components-directory;
+        }
+        if root.node.folder-role == FileTreeFolderRole.views {
+            return root.node.is-expanded ? FileTreeIcons.views-directory-open : FileTreeIcons.views-directory;
+        }
+        if root.folder {
+            return root.node.is-expanded ? FileTreeIcons.directory-open : FileTreeIcons.directory;
+        }
+        return FileTreeIcons.file-code;
+    }
+
+    pure function icon-color() -> color {
+        if root.node.folder-role == FileTreeFolderRole.components {
+            return root.style.row.components-directory-icon;
+        }
+        if root.node.folder-role == FileTreeFolderRole.views {
+            return root.style.row.views-directory-icon;
+        }
+        return root.folder ? root.style.row.directory-icon : root.style.row.muted;
+    }
+
     property <int> level-safe: max(1, node.indent-level + 1);
     property <int> gutter-segments: max(0, level-safe - 1);
     property <bool> row-has-hover: touch.has-hover;
@@ -75,7 +97,7 @@ component FileTreeRow inherits Rectangle {
     }
     accessible-action-expand => {
         if root.folder {
-            Api.file-tree-toggle(root.filter, root.node.path);
+            Api.file-tree-toggle(root.node.path);
         }
     }
 
@@ -85,7 +107,7 @@ component FileTreeRow inherits Rectangle {
 
     function activate() {
         if root.folder {
-            Api.file-tree-toggle(root.filter, root.node.path);
+            Api.file-tree-toggle(root.node.path);
         } else {
             Api.file-tree-select(root.node.path);
         }
@@ -160,7 +182,7 @@ component FileTreeRow inherits Rectangle {
                 height: root.row-height;
 
                 Image {
-                    visible: root.folder && root.node.has-children;
+                    visible: root.folder;
                     width: Metrics.icon-small;
                     height: Metrics.icon-small;
                     x: 0px;
@@ -184,18 +206,8 @@ component FileTreeRow inherits Rectangle {
                     if !root.asset: Image {
                         width: parent.width;
                         height: parent.height;
-                        source: root.node.folder-role == FileTreeFolderRole.components
-                            ? root.node.is-expanded ? FileTreeIcons.components-directory-open : FileTreeIcons.components-directory
-                            : root.node.folder-role == FileTreeFolderRole.views
-                            ? root.node.is-expanded ? FileTreeIcons.views-directory-open : FileTreeIcons.views-directory
-                            : root.folder
-                            ? root.node.is-expanded ? FileTreeIcons.directory-open : FileTreeIcons.directory
-                            : FileTreeIcons.file-code;
-                        colorize: root.node.folder-role == FileTreeFolderRole.components
-                            ? root.style.row.components-directory-icon
-                            : root.node.folder-role == FileTreeFolderRole.views
-                            ? root.style.row.views-directory-icon
-                            : root.folder ? root.style.row.directory-icon : root.style.row.muted;
+                        source: root.icon();
+                        colorize: root.icon-color();
                     }
                     if root.asset: Rectangle {
                         border-radius: Metrics.radius-small;
@@ -310,7 +322,7 @@ component FileTreeRow inherits Rectangle {
             MenuSeparator {}
             MenuItem {
                 title: @tr("Open Slint File");
-                enabled: root.node.is-slint-file;
+                enabled: root.node.kind == FileTreeNodeKind.file;
                 activated => { Api.open-file(root.node.path); }
             }
             MenuSeparator {}
@@ -345,7 +357,6 @@ export component FileTreeView inherits Rectangle {
     in property <TreeStyle> style: Style.tree;
     in property <length> rename-right-extension;
     in property <[FileTreeNode]> rows;
-    in property <FileTreeFilter> filter;
     in property <string> empty-text;
     private property <string> hovered-row-key: "";
     private property <string> focused-row-key: "";
@@ -373,7 +384,6 @@ export component FileTreeView inherits Rectangle {
             style: root.style;
             width: tree.visible-width - root.rename-right-extension;
             node: row;
-            filter: root.filter;
             tree-has-hover: root.tree-has-hover;
             keyboard-current: row.path == root.focused-row-key;
             editing: row.path == root.editing-row-key;

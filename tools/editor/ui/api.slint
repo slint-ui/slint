@@ -319,20 +319,13 @@ export enum FileTreeFolderRole {
     views,
 }
 
-export enum FileTreeFilter {
-    slint-files,
-    assets,
-}
-
 export struct FileTreeNode {
     label: string,
     rename-selection-end: int,
     path: string,
     indent-level: int,
-    has-children: bool,
     is-expanded: bool,
     is-selected: bool,
-    is-slint-file: bool,
     show-selected-guide: bool,
     kind: FileTreeNodeKind,
     folder-role: FileTreeFolderRole,
@@ -415,7 +408,7 @@ export global Api {
     in-out property <int> image-nine-slice-right;
     in-out property <int> image-nine-slice-bottom;
     in-out property <int> image-nine-slice-left;
-    callback file-tree-toggle(filter: FileTreeFilter, path: string);
+    callback file-tree-toggle(path: string);
     callback file-tree-select(path: string);
     callback file-tree-rename(path: string, name: string) -> string;
     pure callback image-nine-slice-expression(path: string, top: int, right: int, bottom: int, left: int) -> string;
