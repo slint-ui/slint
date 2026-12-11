@@ -163,7 +163,8 @@ export component TestCase inherits Window {
     width: 300px;
     height: 200px;
     in-out property <int> factor <=> static-group.factor;
-    out property <bool> test: static-group.count == 2
+    in-out property <[string]> model: ["A", "B", "C"];
+    out property <bool> test: static-group.count == 2 && repeated.count == 3
         && first.position == 0 && second.position == 1
         && inherited.count == 2 && empty.count == 0
         && empty-named.leading-count == 0 && empty-named.trailing-count == 0
@@ -176,7 +177,7 @@ export component TestCase inherits Window {
         && trailing-first.length == 1 && action.position == 12 && any.count == 1
         && inline-defaults.count == 2 && cleared-defaults.count == 0
         && nominal.count == 2 && nominal-first.index == 0 && nominal-second.index == 1
-        && nominal-second.length == 2
+        && nominal-second.length == 2 && nominal-repeated.count == 3
         && inherited-only.count == 2 && inherited-only.first-length == 2 && inherited-only.second-length == 2
         && appended.count == 3 && appended.first-index == 0 && appended.second-index == 1 && appended-third.index == 2
         && appended.first-length == 3 && appended.second-length == 3 && appended-third.length == 3
@@ -186,6 +187,8 @@ export component TestCase inherits Window {
         && !first-focus-group.focused && first-focus-group.cursor == 2
         && second-focus-group.focused && second-focus-group.cursor == 1;
     out property <int> static-count: static-group.count;
+    out property <int> repeated-count: repeated.count;
+    out property <int> nominal-repeated-count: nominal-repeated.count;
     out property <int> second-factor: second.factor;
     out property <int> observed-factor: static-group.observed-factor;
     out property <int> child-observed-factor: second.observed-factor;
@@ -196,6 +199,7 @@ export component TestCase inherits Window {
     out property <int> last-index: static-group.last-index;
     public function trigger-second() { second.trigger(); }
     public function set-shared(value: int) { second.shared = value; }
+    public function clear-model() { root.model = []; }
     init => {
         first-focus-button.clicked();
         second-focus-button.clicked();
@@ -204,6 +208,10 @@ export component TestCase inherits Window {
         static-group := EntryGroup {
             first := EntryView { }
             second := DecoratedEntry { }
+        }
+        repeated := EntryGroup {
+            factor: 7;
+            for _ in root.model: EntryView { }
         }
         inherited := FixedGroup { factor: 9; }
         empty := EntryGroup { }
@@ -236,6 +244,9 @@ export component TestCase inherits Window {
             nominal-first := PositionedView { }
             nominal-second := DerivedPositionedView { }
         }
+        nominal-repeated := ComponentChildren {
+            for _ in root.model: DerivedPositionedView { }
+        }
         inherited-only := MoreEntries { }
         appended := MoreEntries { appended-third := PositionedView { } }
         rectangles := RectangleChildren { Rectangle { } RectangleView { } }
@@ -267,6 +278,10 @@ assert_eq!(instance.get_inherited_shared(), 0);
 instance.invoke_trigger_second();
 assert_eq!(instance.get_last_value(), 5);
 assert_eq!(slint_testing::ElementHandle::find_by_accessible_label(&instance, "Preserved decoration").count(), 2);
+instance.invoke_clear_model();
+slint_testing::mock_elapsed_time(0);
+assert_eq!(instance.get_repeated_count(), 0);
+assert_eq!(instance.get_nominal_repeated_count(), 0);
 assert_eq!(instance.get_static_count(), 2);
 ```
 

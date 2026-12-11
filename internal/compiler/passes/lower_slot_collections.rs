@@ -173,28 +173,54 @@ pub(super) fn lower_slot_collections(
             {
                 continue;
             }
-            if let Some(child) = children.iter().find(|child| child.borrow().repeated.is_some()) {
+            if let Some(child) = children
+                .iter()
+                .find(|e| e.borrow().repeated.as_ref().is_some_and(|r| r.is_conditional_element))
+            {
                 diag.push_error(
-                    "Repeated children are not supported in collection slots yet".into(),
+                    "Conditional children are not supported in collection slots yet. \
+                     Use a 'for' loop over a model with zero or one row"
+                        .into(),
                     &*child.borrow(),
                 );
                 continue;
             }
-            let inherited_count = inherited_entry_count(contract, &group);
-            let length =
-                Expression::NumberLiteral((inherited_count + children.len()) as f64, Unit::None);
+            let inherited = inherited_entries(contract, &group);
+            let inherited_count = inherited.len();
+            if inherited_count + children.len() > 1
+                && let Some(child) =
+                    children.iter().find(|child| child.borrow().repeated.is_some()).or_else(|| {
+                        let inherited_repeater =
+                            inherited.iter().any(|child| child.borrow().repeated.is_some());
+                        inherited_repeater.then(|| children.first()).flatten()
+                    })
+            {
+                diag.push_error(
+                    "A 'for' loop must be the only child in a collection slot".into(),
+                    &*child.borrow(),
+                );
+                continue;
+            }
+            let length = match children.first().and_then(|e| e.borrow().repeated.clone()) {
+                Some(repeated) => Expression::FunctionCall {
+                    function: Callable::Builtin(
+                        crate::builtin_functions::BuiltinFunction::ArrayLength,
+                    ),
+                    arguments: vec![repeated.model],
+                    source_location: None,
+                },
+                None => {
+                    Expression::NumberLiteral((inherited_count + children.len()) as f64, Unit::None)
+                }
+            };
             set_length(&group, contract.length.name(), length);
             for (index, child) in children.iter().enumerate() {
-                let index = Expression::NumberLiteral((inherited_count + index) as f64, Unit::None);
-                connect(
-                    contract,
-                    &group,
-                    child,
-                    index.clone(),
-                    symbols,
-                    forwarded_references,
-                    diag,
-                );
+                let index = if child.borrow().repeated.is_some() {
+                    Expression::RepeaterIndexReference { element: Rc::downgrade(child) }
+                } else {
+                    Expression::NumberLiteral((inherited_count + index) as f64, Unit::None)
+                };
+                connect(contract, &group, child, index, symbols, forwarded_references, diag);
             }
         }
     }
@@ -244,22 +270,22 @@ fn collection_children(contract: &Contract, group: &ElementRc) -> Vec<ElementRc>
     }
 }
 
-fn inherited_entry_count(contract: &Contract, group: &ElementRc) -> usize {
-    if !contract.slot.is_default {
-        return 0;
-    }
-
-    let mut count = 0;
-    let mut base_type = group.borrow().base_type.clone();
-    while let ElementType::Component(base) = base_type {
-        if Rc::ptr_eq(&base, &contract.owner) {
-            break;
+fn inherited_entries(contract: &Contract, group: &ElementRc) -> Vec<ElementRc> {
+    let mut entries = Vec::new();
+    if contract.slot.is_default {
+        let mut base_type = group.borrow().base_type.clone();
+        while let ElementType::Component(base) = base_type {
+            if Rc::ptr_eq(&base, &contract.owner) {
+                break;
+            }
+            let root = base.root_element.borrow();
+            entries.extend(
+                root.children.iter().filter(|child| is_member(child, &contract.slot)).cloned(),
+            );
+            base_type = root.base_type.clone();
         }
-        let root = base.root_element.borrow();
-        count += root.children.iter().filter(|child| is_member(child, &contract.slot)).count();
-        base_type = root.base_type.clone();
     }
-    count
+    entries
 }
 
 fn set_length(group: &ElementRc, name: &SmolStr, length: Expression) {
