@@ -298,8 +298,21 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
         if geometry.is_empty() {
             return;
         }
+        // Without anti-aliasing, the GPU's rasterization rules decide which device pixels a
+        // fractional edge covers. Round the edges to device pixels instead, so that an image
+        // under a rectangle of the same geometry doesn't peek out (#8796).
+        let geometry = match self.translation_origin() {
+            Some((x, y)) => {
+                let origin = PhysicalPoint::new(x, y).to_vector();
+                PhysicalRect::from_points([
+                    (geometry.min() + origin).round() - origin,
+                    (geometry.max() + origin).round() - origin,
+                ])
+            }
+            None => geometry,
+        };
         // TODO: cache path in item to avoid re-tesselation
-        let path = rect_to_path(geometry);
+        let path = rect_to_path(PhysicalRect::from_size(geometry.size));
         let paint = match self.brush_to_paint(rect.background(), geometry.size) {
             Some(paint) => paint,
             None => return,
@@ -307,7 +320,11 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
         // Since we're filling a straight rectangle with either color or gradient, save
         // the extra stroke triangle strip around the edges
         .with_anti_alias(false);
-        self.canvas.borrow_mut().fill_path(&path, &paint);
+        let mut canvas = self.canvas.borrow_mut();
+        canvas.save();
+        canvas.translate(geometry.origin.x, geometry.origin.y);
+        canvas.fill_path(&path, &paint);
+        canvas.restore();
     }
 
     fn draw_border_rectangle(
