@@ -1452,6 +1452,22 @@ impl Item for TextInput {
                         (TextShortcut::DeleteToEndOfParagraph, Some(access)) => {
                             delete(access, TextCursorDirection::EndOfCurrentParagraph)
                         }
+                        (TextShortcut::OpenLine, Some(access)) => {
+                            if self.single_line() || !self.accept_text_input("\n", window_adapter) {
+                                return KeyEventResult::EventIgnored;
+                            }
+                            self.insert(access, "\n", window_adapter, self_rc);
+                            self.move_cursor(
+                                TextCursorDirection::Backward,
+                                AnchorMode::MoveAnchor,
+                                TextChangeNotify::TriggerCallbacks,
+                                window_adapter,
+                                self_rc,
+                            );
+                        }
+                        (TextShortcut::Transpose, Some(access)) => {
+                            self.transpose(access, window_adapter, self_rc)
+                        }
                     }
                     return KeyEventResult::EventAccepted;
                 }
@@ -2360,6 +2376,41 @@ impl TextInput {
             self_rc,
         );
         Self::FIELD_OFFSETS.edited().apply_pin(self).call(&());
+    }
+
+    fn transpose(
+        self: Pin<&Self>,
+        access: TextEditAccess,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        self_rc: &ItemRc,
+    ) {
+        if self.has_selection() {
+            return;
+        }
+        let text = self.text();
+        let cursor = self.cursor_position(&text);
+        let line_start = prev_paragraph_boundary(&text, cursor);
+        let line_end = next_paragraph_boundary(&text, cursor);
+
+        let mut before = text[line_start..cursor].graphemes(true).rev();
+        let after = text[cursor..line_end].graphemes(true).next();
+        let (Some(second), Some(first)) = (after.or_else(|| before.next()), before.next()) else {
+            return;
+        };
+        let end = cursor + after.map_or(0, str::len);
+        let start = end - first.len() - second.len();
+
+        let set_selection = |anchor: usize, cursor: usize| {
+            self.anchor_position_byte_offset.set(anchor as i32);
+            self.cursor_position_byte_offset.set(cursor as i32);
+        };
+        let swapped = [second, first].concat();
+        set_selection(start, end);
+        if self.accept_text_input(&swapped, window_adapter) {
+            self.insert(access, &swapped, window_adapter, self_rc);
+        } else {
+            set_selection(cursor, cursor);
+        }
     }
 
     pub fn cut(

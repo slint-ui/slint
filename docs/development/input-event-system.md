@@ -299,7 +299,7 @@ On wasm, the clipboard shortcuts are left to the browser.
 
 `TextShortcut` is `Move(TextCursorDirection)` plus the deletions: `DeleteForward`,
 `DeleteBackward`, `DeleteWordForward`, `DeleteWordBackward`, `DeleteToStartOfLine` and
-`DeleteToEndOfParagraph`.
+`DeleteToEndOfParagraph`, and the macOS commands `OpenLine` and `Transpose`.
 
 ## Focus Management
 
