@@ -110,6 +110,8 @@ impl anyrender::WindowRenderer for VelloCpuWindowRenderer {
 }
 
 impl SlintWindowRenderer for VelloCpuWindowRenderer {
+    const NAME: &'static str = "vello-cpu";
+
     fn slint_render<F>(
         &mut self,
         surface_size: i_slint_core::api::PhysicalSize,

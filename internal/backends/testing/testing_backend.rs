@@ -439,6 +439,10 @@ impl TestingWindow {
 }
 
 impl WindowAdapterInternal for TestingWindow {
+    fn backend_name(&self) -> &'static str {
+        "testing"
+    }
+
     fn input_method_request(&self, request: i_slint_core::window::InputMethodRequest) {
         self.ime_requests.borrow_mut().push(request)
     }
@@ -551,6 +555,10 @@ impl WindowAdapter for TestingWindow {
 }
 
 impl RendererSealed for TestingWindow {
+    fn name(&self) -> &'static str {
+        "testing"
+    }
+
     fn text_size(
         &self,
         text_item: Pin<&dyn i_slint_core::item_rendering::RenderString>,
@@ -845,5 +853,23 @@ mod tests {
         assert_eq!(ALL_TESTING_WINDOWS.with(|list| list.borrow().len()), 1);
         drop(adapter);
         assert_eq!(ALL_TESTING_WINDOWS.with(|list| list.borrow().len()), 0);
+    }
+
+    #[test]
+    fn backend_and_renderer_name() {
+        let names = |_renderer_name: Option<&str>| {
+            let backend = TestingBackend::new(TestingBackendOptions {
+                #[cfg(supports_headless)]
+                renderer_name: _renderer_name.map(Into::into),
+                ..Default::default()
+            });
+            let adapter = backend.create_window_adapter().unwrap();
+            (adapter.window().backend_name(), adapter.window().renderer_name())
+        };
+        assert_eq!(names(None), ("testing", "testing"));
+        #[cfg(feature = "renderer-software")]
+        assert_eq!(names(Some("software")), ("testing", "software"));
+        #[cfg(skia_headless)]
+        assert_eq!(names(Some("skia")), ("testing", "skia"));
     }
 }

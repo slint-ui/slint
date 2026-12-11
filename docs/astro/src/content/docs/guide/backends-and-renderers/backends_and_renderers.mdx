@@ -37,7 +37,8 @@ A backend is also responsible for selecting a renderer. See the [Renderers](#ren
 for an overview. Override the choice of renderer by adding the name to the `SLINT_BACKEND` environment variable, separated by a dash.
 For example if you want to choose the `winit` backend in combination with the `software` renderer, set `SLINT_BACKEND=winit-software`.
 Similarly, `SLINT_BACKEND=linuxkms-skia` chooses the `linuxkms` backend and then instructs the LinuxKMS backend to use Skia for rendering.
-
+To find out which backend and renderer Slint selected, call `backend_name()` and `renderer_name()` on the window in Rust and C++.
+In Node.js, read the window's `backendName` and `rendererName` properties.
 
 
 ## Renderers

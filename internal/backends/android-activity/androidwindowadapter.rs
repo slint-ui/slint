@@ -115,6 +115,10 @@ impl WindowAdapter for AndroidWindowAdapter {
 }
 
 impl i_slint_core::window::WindowAdapterInternal for AndroidWindowAdapter {
+    fn backend_name(&self) -> &'static str {
+        "android-activity"
+    }
+
     #[cfg(feature = "native-activity")]
     fn input_method_request(&self, request: InputMethodRequest) {
         match request {

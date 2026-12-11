@@ -724,6 +724,10 @@ impl FemtoVGWGPURendererExt for FemtoVGWGPURenderer {
 
 #[doc(hidden)]
 impl RendererSealed for FemtoVGWGPURenderer {
+    fn name(&self) -> &'static str {
+        "femtovg"
+    }
+
     // The text and font registration functions use their default implementations, which
     // reach the inner renderer's state through this accessor and window_adapter().
     fn text_layout_cache(

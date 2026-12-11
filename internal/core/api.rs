@@ -812,6 +812,24 @@ impl Window {
         self.0.is_visible()
     }
 
+    /// Returns the name of the backend that created this window, such as `"winit"`, `"qt"`, or `"linuxkms"`.
+    ///
+    /// Returns an empty string if a custom platform created the window.
+    pub fn backend_name(&self) -> &'static str {
+        self.0
+            .window_adapter()
+            .internal(crate::InternalToken)
+            .map_or("", |internal| internal.backend_name())
+    }
+
+    /// Returns the name of the renderer that renders this window,
+    /// such as `"skia"`, `"femtovg"`, `"software"`, or `"qt"`.
+    ///
+    /// Use it together with [`Self::backend_name()`] to log which backend and renderer Slint selected.
+    pub fn renderer_name(&self) -> &'static str {
+        self.0.window_adapter().renderer().name()
+    }
+
     /// Returns a struct that implements the raw window handle traits to access the windowing system specific window
     /// and display handles.
     ///

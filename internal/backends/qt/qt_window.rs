@@ -2843,6 +2843,10 @@ fn into_qsize(logical_size: i_slint_core::api::LogicalSize) -> qttypes::QSize {
 }
 
 impl WindowAdapterInternal for QtWindow {
+    fn backend_name(&self) -> &'static str {
+        "qt"
+    }
+
     fn start_drag(&self, request: &DragRequest) -> bool {
         let widget_ptr = self.widget_ptr();
 
@@ -3125,6 +3129,10 @@ impl WindowAdapterInternal for QtWindow {
 }
 
 impl i_slint_core::renderer::RendererSealed for QtWindow {
+    fn name(&self) -> &'static str {
+        "qt"
+    }
+
     fn text_layout_cache(&self) -> Option<&sharedparley::TextLayoutCache> {
         Some(&self.text_layout_cache)
     }

@@ -109,6 +109,20 @@ public:
     void hide() const { slint_windowrc_hide(&inner); }
     bool is_visible() const { return slint_windowrc_is_visible(&inner); }
 
+    SharedString backend_name() const
+    {
+        SharedString name;
+        slint_windowrc_backend_name(&inner, &name);
+        return name;
+    }
+
+    SharedString renderer_name() const
+    {
+        SharedString name;
+        slint_windowrc_renderer_name(&inner, &name);
+        return name;
+    }
+
     float scale_factor() const { return slint_windowrc_get_scale_factor(&inner); }
     void set_const_scale_factor(float value) const
     {
@@ -412,6 +426,26 @@ public:
     {
         private_api::assert_main_thread();
         return inner.is_visible();
+    }
+
+    /// Returns the name of the backend that created this window, such as `"winit"`, `"qt"`, or
+    /// `"linuxkms"`.
+    ///
+    /// Returns an empty string if a custom platform created the window.
+    SharedString backend_name() const
+    {
+        private_api::assert_main_thread();
+        return inner.backend_name();
+    }
+
+    /// Returns the name of the renderer that renders this window, such as `"skia"`, `"femtovg"`,
+    /// `"software"`, or `"qt"`.
+    ///
+    /// Use it together with backend_name() to log which backend and renderer Slint selected.
+    SharedString renderer_name() const
+    {
+        private_api::assert_main_thread();
+        return inner.renderer_name();
     }
 
     /// This function allows registering a callback that's invoked during the different phases of

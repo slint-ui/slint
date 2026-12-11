@@ -117,6 +117,10 @@ impl WindowAdapter for FullscreenWindowAdapter {
 }
 
 impl WindowAdapterInternal for FullscreenWindowAdapter {
+    fn backend_name(&self) -> &'static str {
+        "linuxkms"
+    }
+
     fn set_mouse_cursor(&self, cursor: MouseCursorInner) -> MouseCursorHandling {
         // There is no compositor to draw a cursor on top of the frame.
         let handling = MouseCursorHandling::render_with_default_image(&cursor, || {
