@@ -603,3 +603,83 @@ fn measuring_content_widths_reuses_unchanged_paragraphs() {
     let maxes = |widths: &[parley::ContentWidths]| widths.iter().map(|w| w.max).collect::<Vec<_>>();
     assert_eq!(maxes(&widths), [-1., fresh[1].max, fresh[2].max, -1.]);
 }
+
+#[test]
+fn emoji_ranges_follow_the_unicode_presentation() {
+    let emoji = |text: &'static str| -> Vec<&str> {
+        super::shaping::emoji_ranges(text).into_iter().map(|range| &text[range]).collect()
+    };
+    assert_eq!(emoji("plain 123 #"), Vec::<&str>::new());
+    assert_eq!(emoji("é ❤ ©"), Vec::<&str>::new());
+    assert_eq!(emoji("a😀🎉b 👍🏽"), ["😀🎉", "👍🏽"]);
+    assert_eq!(emoji("❤\u{fe0f} 1\u{fe0f}\u{20e3} 😀\u{fe0e}"), ["❤\u{fe0f}", "1\u{fe0f}\u{20e3}"]);
+    assert_eq!(emoji("x👩\u{200d}💻🇨🇭"), ["👩\u{200d}💻🇨🇭"]);
+}
+
+#[test]
+fn emoji_font_comes_before_the_text_fallbacks() {
+    // Both fonts have the emoji. Twemoji takes the place of a text font with emoji glyphs.
+    let twemoji = include_bytes!("../../../../tests/screenshots/fonts/TwemojiMozilla-Subset.ttf");
+    let noto = include_bytes!("../../../../tests/screenshots/fonts/NotoColorEmoji-Subset.ttf");
+
+    let font_for_emoji = |family: Option<&str>| {
+        let mut font_ctx = test_font_context();
+        for (generic, data) in [
+            (fontique::GenericFamily::SystemUi, &twemoji[..]),
+            (fontique::GenericFamily::Emoji, noto),
+        ] {
+            let collection = &mut font_ctx.inner.collection;
+            let fonts =
+                collection.register_fonts(fontique::Blob::new(Arc::new(data.to_vec())), None);
+            collection.set_generic_families(generic, fonts.iter().map(|(id, _)| *id));
+        }
+        let builder = super::shaping::LayoutWithoutLineBreaksBuilder::new(
+            Some(FontRequest { family: family.map(Into::into), ..Default::default() }),
+            None,
+            TextWrap::NoWrap,
+            None,
+            ScaleFactor::new(1.0),
+        );
+        let layout =
+            layout_text_in_context(&mut font_ctx, "😀", &builder, LayoutOptions::default());
+        let run = layout.paragraphs[0].layout.lines().next().unwrap().runs().next().unwrap();
+        run.font().data.data().to_vec()
+    };
+
+    assert!(font_for_emoji(None) == noto);
+    assert!(font_for_emoji(Some("No Such Font")) == noto);
+    assert!(font_for_emoji(Some("Twemoji Mozilla")) == twemoji);
+}
+
+#[test]
+fn code_span_keeps_its_font_for_emoji() {
+    let twemoji = include_bytes!("../../../../tests/screenshots/fonts/TwemojiMozilla-Subset.ttf");
+    let noto = include_bytes!("../../../../tests/screenshots/fonts/NotoColorEmoji-Subset.ttf");
+    let mut font_ctx = test_font_context();
+    for (generic, data) in
+        [(fontique::GenericFamily::Monospace, &twemoji[..]), (fontique::GenericFamily::Emoji, noto)]
+    {
+        let collection = &mut font_ctx.inner.collection;
+        let fonts = collection.register_fonts(fontique::Blob::new(Arc::new(data.to_vec())), None);
+        collection.set_generic_families(generic, fonts.iter().map(|(id, _)| *id));
+    }
+    let builder = super::shaping::LayoutWithoutLineBreaksBuilder::new(
+        None,
+        None,
+        TextWrap::NoWrap,
+        None,
+        ScaleFactor::new(1.0),
+    );
+    let source = markdown_source("`😀`", &builder);
+    let paragraphs = create_text_paragraphs(&source, &mut font_ctx, None);
+    let layout = layout(
+        &builder,
+        &mut font_ctx,
+        paragraphs,
+        ScaleFactor::new(1.0),
+        LayoutOptions::default(),
+        None,
+    );
+    let run = layout.paragraphs[0].layout.lines().next().unwrap().runs().next().unwrap();
+    assert!(run.font().data.data() == twemoji);
+}
