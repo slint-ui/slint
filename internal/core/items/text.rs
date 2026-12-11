@@ -2660,7 +2660,7 @@ impl TextInput {
     }
 
     /// The caret's rectangle at its current position and affinity.
-    fn cursor_rect(
+    pub(crate) fn cursor_rect(
         self: Pin<&Self>,
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
