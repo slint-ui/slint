@@ -56,6 +56,8 @@ if (slint_esp_ppa)
             "set CONFIG_SPIRAM_XIP_FROM_PSRAM so that they're copied to PSRAM")
     endif()
 endif()
+# The PPA blends images with transparency only in this order, see slint_target_sources().
+set(SLINT_BGRA_TEXTURES ${slint_esp_ppa} CACHE INTERNAL "")
 set(SLINT_LIBRARY_CARGO_FLAGS "-Zbuild-std=core,alloc")
 set(DEFAULT_SLINT_EMBED_RESOURCES "embed-for-software-renderer" CACHE STRING "")
 set(CMAKE_BUILD_TYPE Release)
