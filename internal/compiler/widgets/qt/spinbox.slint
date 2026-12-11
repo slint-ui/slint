@@ -1,12 +1,12 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
+import { SpinBoxBase } from "../common/spinbox-base.slint";
 import { SpinBoxInterface } from "../common/std-widget-interfaces.slint";
 
-export component SpinBox inherits NativeSpinBox {
-    implement SpinBoxInterface <=> self;
+export component SpinBox {
+    implement SpinBoxInterface <=> base;
 
-    value: root.minimum;
     accessible-role: spinbox;
     accessible-enabled: root.enabled;
     accessible-value: root.value;
@@ -14,30 +14,54 @@ export component SpinBox inherits NativeSpinBox {
     accessible-value-maximum: root.maximum;
     accessible-value-step: root.step-size;
     accessible-read-only: root.read-only;
+    accessible-action-set-value(v) => { if v.is-float() { base.update-value(v.to-float()); } }
+    accessible-action-increment => { base.increment(); }
+    accessible-action-decrement => { base.decrement(); }
+    accessible-action-set-selection-offsets(anchor, focus) => { base.set-selection-offsets(anchor, focus); }
 
-    accessible-action-set-value(v) => { if v.is-float() { root.update-value(v.to-float()); } }
-    accessible-action-increment => { root.increment(); }
-    accessible-action-decrement => { root.decrement(); }
+    forward-focus: base;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    min-width: max(native.min-width, layout.min-width);
+    min-height: max(native.min-height, layout.min-height);
+    max-height: max(native.max-height, layout.min-height);
 
-    function increment() {
-        root.update-value(root.value + root.step-size);
-    }
+    native := NativeSpinBox {
+        width: 100%;
+        height: 100%;
+        enabled: root.enabled;
+        read-only: root.read-only;
+        has-focus: root.has-focus;
 
-    function decrement() {
-        root.update-value(root.value - root.step-size);
-    }
-
-    function update-value(value: int) {
-        if root.read-only || !root.enabled {
-            return;
+        pressed => {
+            base.focus();
         }
 
-        let clamped = clamp(value, root.minimum, root.maximum);
-        if root.value == clamped {
-            return;
+        increment => {
+            base.increment();
         }
 
-        root.value = clamped;
-        root.edited(root.value);
+        decrement => {
+            base.decrement();
+        }
+    }
+
+    layout := HorizontalLayout {
+        padding-left: native.native-padding-left;
+        padding-right: native.native-padding-right;
+        padding-top: native.native-padding-top;
+        padding-bottom: native.native-padding-bottom;
+
+        Rectangle {
+            clip: true;
+
+            base := SpinBoxBase {
+                width: 100%;
+                height: 100%;
+                color: root.enabled ? NativeStyleMetrics.textedit-text-color : NativeStyleMetrics.textedit-text-color-disabled;
+                selection-background-color: NativePalette.selection-background;
+                selection-foreground-color: NativePalette.selection-foreground;
+            }
+        }
     }
 }

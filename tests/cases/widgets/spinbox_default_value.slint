@@ -8,6 +8,7 @@ import { SpinBox } from "std-widgets.slint";
 export component TestCase inherits Window {
     width: 100px;
     height: 100px;
+    default-font-size: 40px;
     spin_min_pos := SpinBox {
         accessible-label: "spinbox";
         minimum: 10;
@@ -24,6 +25,7 @@ export component TestCase inherits Window {
     }
 
     out property <int> neg-val <=> spin-min-neg.value;
+    out property <bool> test: spin-min-default.min-height >= 40px && spin-min-default.max-height >= 40px;
 }
 
 /*

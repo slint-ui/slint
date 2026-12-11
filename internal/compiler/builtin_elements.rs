@@ -4061,18 +4061,19 @@ fn build(l: &mut Loader) {
 
     item! { NativeSpinBox {
         in property <bool> enabled: true;
-        out property <bool> has-focus;
-        in-out property <int> value;
-        in property <int> minimum;
-        in property <int> maximum: 100;
-        in property <int> step-size: 1;
-        in property <TextHorizontalAlignment> horizontal-alignment;
         in property <bool> read-only;
-        callback edited(value: int);
+        in property <bool> has-focus;
+        out property <length> native-padding-left;
+        out property <length> native-padding-right;
+        out property <length> native-padding-top;
+        out property <length> native-padding-bottom;
+        callback pressed;
+        callback increment;
+        callback decrement;
     } }
 
     element! {
-        @is_internal @accepts_focus
+        @is_internal
         NativeSpinBox: NativeSpinBox
     }
 
