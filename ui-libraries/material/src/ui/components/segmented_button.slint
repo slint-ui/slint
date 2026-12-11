@@ -5,11 +5,19 @@ import { MaterialStyleMetrics } from "../styling/material_style_metrics.slint";
 import { MaterialPalette } from "../styling/material_palette.slint";
 import { BaseButton } from "base_button.slint";
 import { Icons } from "../icons/icons.slint";
-import { MaterialAnimations } from "../styling/material_animations.slint";
 
 export struct SegmentedItem {
     icon: image,
     text: string
+}
+
+component SegmentBaseButton inherits BaseButton {
+    min_layout_width: 0;
+    min_layout_height: 0;
+    color: MaterialPalette.on_surface;
+    button_vertical_padding: MaterialStyleMetrics.padding_10;
+    button_horizontal_padding: MaterialStyleMetrics.padding_24;
+    spacing: MaterialStyleMetrics.spacing_8;
 }
 
 component SegmentedItemTemplate {
@@ -31,18 +39,9 @@ component SegmentedItemTemplate {
         background: MaterialPalette.secondary_container;
     }
 
-    base := BaseButton {
-        min_layout_width: 0;
-        min_layout_height: 0;
-        color: MaterialPalette.on_surface;
-        button_vertical_padding: MaterialStyleMetrics.padding_10;
-        button_horizontal_padding: MaterialStyleMetrics.padding_24;
-        spacing: MaterialStyleMetrics.spacing_8;
+    base := SegmentBaseButton {
         icon: root.icon;
         text: root.text;
-
-
-        animate width { duration: MaterialAnimations.standard_accelerate_duration; easing: MaterialAnimations.standard_easing; }
     }
 
     if !root.last : Rectangle {
@@ -65,11 +64,26 @@ export component SegmentedButton {
 
     callback index_changed(index: int);
 
-    min_width: max(2 * MaterialStyleMetrics.size_40, layout.min_width);
-    min_height: max(MaterialStyleMetrics.size_40, layout.min_height);
+    property <length> segment_width: root.width / root.items.length;
+
+    min_width: max(2 * MaterialStyleMetrics.size_40, sizer.min_width * root.items.length);
+    min_height: max(MaterialStyleMetrics.size_40, sizer.min_height);
 
     accessible-role: list;
     accessible-item-count: root.items.length;
+
+    // Its minimum size is that of the largest segment.
+    sizer := GridLayout {
+        visible: false;
+
+        for item in root.items : SegmentBaseButton {
+            row: 0;
+            col: 0;
+            // The icon of the selected segment.
+            icon: Icons.check;
+            text: item.text;
+        }
+    }
 
     Rectangle {
         clip: true;
@@ -77,17 +91,18 @@ export component SegmentedButton {
         border_radius: self.height / 2;
         border_color: MaterialPalette.outline;
 
-        layout := HorizontalLayout {
-            for item[index] in root.items : SegmentedItemTemplate {
-                icon: item.icon;
-                text: item.text;
-                index: index;
-                last: index == root.items.length - 1;
-                selected: index == root.current_index;
+        for item[index] in root.items : SegmentedItemTemplate {
+            x: index * root.segment_width;
+            width: root.segment_width;
+            height: 100%;
+            icon: item.icon;
+            text: item.text;
+            index: index;
+            last: index == root.items.length - 1;
+            selected: index == root.current_index;
 
-                clicked => {
-                    root.select(index);
-                }
+            clicked => {
+                root.select(index);
             }
         }
     }
