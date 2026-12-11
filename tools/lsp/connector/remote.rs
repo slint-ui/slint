@@ -847,6 +847,7 @@ mod tests {
     use i_slint_live_preview::protocol::PreviewComponent;
     use i_slint_live_preview::remote::{Connection, ConnectionMessage, PairingPolicy};
     use lsp_types::Url;
+    use std::assert_matches;
 
     fn test_url(file_name: &str) -> Url {
         crate::editor_preview::test::test_file_name(file_name).to_url().unwrap()
@@ -1191,8 +1192,9 @@ mod tests {
                     "the second connection",
                 )
                 .await;
-                assert!(
-                    matches!(event, ConnectionMessage::Connected { .. }),
+                assert_matches!(
+                    event,
+                    ConnectionMessage::Connected { .. },
                     "the reconnect put a code on the screen"
                 );
 
@@ -1525,26 +1527,49 @@ mod tests {
     /// slip past or for a reused address to inherit.
     #[tokio::test]
     async fn unpaired_initial_state_waits_for_consent_and_arrives_once() {
-        tokio::task::LocalSet::new().run_until(async {
-            let (viewer, mut viewer_events, _preview_session, _session_events) =
-                listen_with_preview_events(0, PairingPolicy::Disabled).await;
-            let (_previews, connector, mut states, mut to_editor) = connector_with_states();
-            let connect = connector.connect(["127.0.0.1"], viewer.local_port());
-            let accept = async {
-                expect_state(&mut states, RemoteConnectionState::UnpairedWarning).await;
-                expect_message(&mut viewer_events, |event| matches!(event, ConnectionMessage::Connected { .. }), "viewer admission").await;
-                assert!(to_editor.try_recv().is_err());
-                connector.accept_unpaired_connection();
-            };
-            let (result, ()) = tokio::join!(connect, accept);
-            result.unwrap();
-            let initial = expect_message(&mut to_editor, |_| true, "initial state request").await;
-            assert!(matches!(initial, PreviewToLspMessage::RequestState { files, settings } if files.is_empty() && settings.is_empty()));
-            viewer.send(PreviewToLspMessage::DebugMessage { location: None, message: "after initial state".into() }).unwrap();
-            let next = expect_message(&mut to_editor, |_| true, "message after the initial request").await;
-            assert!(matches!(next, PreviewToLspMessage::DebugMessage { message, .. } if message == "after initial state"));
-            connector.disconnect().await;
-        }).await;
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let (viewer, mut viewer_events, _preview_session, _session_events) =
+                    listen_with_preview_events(0, PairingPolicy::Disabled).await;
+                let (_previews, connector, mut states, mut to_editor) = connector_with_states();
+                let connect = connector.connect(["127.0.0.1"], viewer.local_port());
+                let accept = async {
+                    expect_state(&mut states, RemoteConnectionState::UnpairedWarning).await;
+                    expect_message(
+                        &mut viewer_events,
+                        |event| matches!(event, ConnectionMessage::Connected { .. }),
+                        "viewer admission",
+                    )
+                    .await;
+                    assert!(to_editor.try_recv().is_err());
+                    connector.accept_unpaired_connection();
+                };
+                let (result, ()) = tokio::join!(connect, accept);
+                result.unwrap();
+                let initial =
+                    expect_message(&mut to_editor, |_| true, "initial state request").await;
+                assert_matches!(
+                    initial,
+                    PreviewToLspMessage::RequestState { files, settings }
+                        if files.is_empty() && settings.is_empty(),
+                );
+                viewer
+                    .send(PreviewToLspMessage::DebugMessage {
+                        location: None,
+                        message: "after initial state".into(),
+                    })
+                    .unwrap();
+                let next =
+                    expect_message(&mut to_editor, |_| true, "message after the initial request")
+                        .await;
+                assert_matches!(
+                    next,
+                    PreviewToLspMessage::DebugMessage { message, .. }
+                        if message == "after initial state",
+                );
+                connector.disconnect().await;
+            })
+            .await;
     }
 
     #[tokio::test]
@@ -1653,10 +1678,7 @@ mod tests {
                     .await
                     .expect("timed out waiting for the diagnostics")
                     .expect("message channel closed");
-                assert!(
-                    matches!(message, PreviewToLspMessage::Diagnostics { .. }),
-                    "a message the viewer may not send reached the LSP: {message:?}"
-                );
+                assert_matches!(message, PreviewToLspMessage::Diagnostics { .. });
 
                 connector.disconnect().await;
             })
@@ -1681,10 +1703,10 @@ mod tests {
                         ))
                         .await
                         .unwrap();
-                    assert!(matches!(
+                    assert_matches!(
                         socket.next().await.unwrap().unwrap(),
                         ServerMessage::Binary(_)
-                    ));
+                    );
                     socket
                         .send(ServerMessage::Binary(
                             postcard::to_allocvec(&PreviewToLspMessage::PairingAccepted)
@@ -1724,10 +1746,10 @@ mod tests {
                     let (result, ()) =
                         tokio::join!(connector.connect(["127.0.0.1"], viewer.local_port()), accept);
                     result.unwrap();
-                    assert!(matches!(
+                    assert_matches!(
                         upstream.recv().await,
                         Some(PreviewToLspMessage::RequestState { .. })
-                    ));
+                    );
                 })
                 .await
                 .unwrap();

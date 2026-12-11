@@ -424,6 +424,7 @@ mod tests {
     };
     use crate::systest::Disconnected;
     use slint::{Model, VecModel};
+    use std::assert_matches;
 
     slint::slint! {
         #[edition = "1.20"]
@@ -528,7 +529,7 @@ mod tests {
     }
 
     fn assert_ended(notifications: &[Notification]) {
-        assert!(matches!(notifications, [Notification::Ended(_)]), "got: {notifications:?}");
+        assert_matches!(notifications, [Notification::Ended(_)]);
     }
 
     #[test]

@@ -1547,6 +1547,7 @@ pub async fn load_configuration(ctx: &mut Context) -> editor_preview::Result<()>
 pub mod tests {
     use super::test;
     use super::*;
+    use std::assert_matches;
 
     use crate::language::test::{
         complex_document_cache, loaded_document_cache, loaded_document_cache_with_file_name,
@@ -1759,10 +1760,10 @@ pub mod tests {
 
         schedule_host_language_rename_followup(&context, &declaration, "total");
 
-        assert!(matches!(
+        assert_matches!(
             client.receiver.recv_timeout(std::time::Duration::from_millis(50)),
             Err(crossbeam_channel::RecvTimeoutError::Timeout)
-        ));
+        );
     }
 
     #[test]
@@ -2197,9 +2198,10 @@ enum {}
         show_preview_command(&[serde_json::to_value(&source_url).unwrap()], &mut context).unwrap();
         let nested_root_url = Url::from_directory_path(&nested_root).unwrap();
         let replay = messages.borrow();
-        assert!(
-            matches!(replay.first(), Some(LspToPreviewMessage::OpenProject { root: Some(root) })
-            if root == &nested_root_url)
+        assert_matches!(
+            replay.first(),
+            Some(LspToPreviewMessage::OpenProject { root: Some(root) })
+                if root == &nested_root_url,
         );
         let configuration_index = replay
             .iter()
@@ -2234,10 +2236,10 @@ enum {}
         messages.borrow_mut().clear();
         sync_preview_project_root(&mut context.session).unwrap();
         let outer_root_url = Url::from_directory_path(outer_root).unwrap();
-        assert!(matches!(
+        assert_matches!(
             messages.borrow().first(),
-            Some(LspToPreviewMessage::OpenProject { root: Some(root) }) if root == &outer_root_url
-        ));
+            Some(LspToPreviewMessage::OpenProject { root: Some(root) }) if root == &outer_root_url,
+        );
         assert!(messages.borrow().iter().any(|message| {
             matches!(message, LspToPreviewMessage::ShowPreview(component)
                 if component.url == source_url)
@@ -2251,18 +2253,19 @@ enum {}
         .unwrap();
         messages.borrow_mut().clear();
         sync_preview_project_root(&mut context.session).unwrap();
-        assert!(matches!(
+        assert_matches!(
             messages.borrow().first(),
             Some(LspToPreviewMessage::OpenProject { root: None })
-        ));
+        );
 
         std::fs::write(&outer_manifest, r#"{"edition":"1.20"}"#).unwrap();
         i_slint_compiler::poll_ready(context.session.reload_document(source_url)).unwrap();
         messages.borrow_mut().clear();
         sync_preview_project_root(&mut context.session).unwrap();
-        assert!(
-            matches!(messages.borrow().first(), Some(LspToPreviewMessage::OpenProject { root: Some(root) })
-            if root == &outer_root_url)
+        assert_matches!(
+            messages.borrow().first(),
+            Some(LspToPreviewMessage::OpenProject { root: Some(root) })
+                if root == &outer_root_url,
         );
     }
 
@@ -2324,10 +2327,10 @@ enum {}
 
         show_preview_command(&[serde_json::to_value(&source_url).unwrap()], &mut context).unwrap();
         let root_url = Url::parse("slintpad:/project/").unwrap();
-        assert!(matches!(
+        assert_matches!(
             messages.borrow().first(),
-            Some(LspToPreviewMessage::OpenProject { root: Some(root) }) if root == &root_url
-        ));
+            Some(LspToPreviewMessage::OpenProject { root: Some(root) }) if root == &root_url,
+        );
     }
 
     #[cfg(all(unix, any(feature = "preview-builtin", feature = "preview-external")))]
@@ -2341,7 +2344,7 @@ enum {}
         let error =
             show_preview_command(&[serde_json::to_value(&source_url).unwrap()], &mut context)
                 .unwrap_err();
-        assert!(matches!(error.code, LspErrorCode::RequestFailed));
+        assert_matches!(error.code, LspErrorCode::RequestFailed);
         assert!(error.message.contains(&source_url.to_file_path().unwrap().display().to_string()));
         assert!(messages.borrow().is_empty());
 
