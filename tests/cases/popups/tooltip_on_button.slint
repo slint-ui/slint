@@ -88,4 +88,26 @@ instance.window().dispatch_event(WindowEvent::PointerMoved {position: outside_bu
 assert_eq!(inner.active_popups().len(), 0, "We don't have any open tooltip, because the delay for the show was not triggered");
 ```
 
+```rust
+// The delay starts when the pointer enters the button, also while the pointer keeps moving
+
+use slint::{platform::WindowEvent, LogicalPosition};
+
+let instance = TestCase::new().unwrap();
+for x in 0..4 {
+    instance.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(80.0 + x as f32, 58.0),
+    });
+    slint_testing::mock_elapsed_time(100);
+}
+assert_eq!(instance.get_init_count(), 0);
+for x in 0..2 {
+    instance.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(90.0 + x as f32, 58.0),
+    });
+    slint_testing::mock_elapsed_time(100);
+}
+assert_eq!(instance.get_init_count(), 1);
+```
+
 */
