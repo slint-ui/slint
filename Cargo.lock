@@ -7394,6 +7394,7 @@ dependencies = [
  "rspolib",
  "smol_str",
  "tempfile",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]

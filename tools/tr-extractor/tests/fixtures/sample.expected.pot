@@ -32,3 +32,10 @@ msgid "{n} file"
 msgid_plural "{n} files"
 msgstr[0] ""
 msgstr[1] ""
+
+#. This is a very long translator comment that exceeds the default PO line
+#. wrap width of seventy-seven characters.
+#: sample.slint:11
+msgctxt "Greeter"
+msgid "Goodbye"
+msgstr ""
