@@ -90,6 +90,16 @@ assert_eq!(instance.get_test_text(), "");
 instance.invoke_do_paste();
 assert_eq!(instance.get_test_text(), "Hello World");
 
+// The input method knows that the selection is gone
+instance.set_test_read_only(false);
+slint_testing::send_mouse_click(&instance, 50., 50.);
+instance.invoke_do_select();
+instance.invoke_do_deselect();
+let requests = slint_testing::access_testing_window(instance.window(), |w| w.ime_requests());
+let Some(i_slint_core::window::InputMethodRequest::Update(properties)) = requests.last() else {
+    panic!("{requests:?}");
+};
+assert_eq!(properties.anchor_position, None);
 ```
 */
 
