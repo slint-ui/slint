@@ -12,7 +12,6 @@
 #include <span>
 #include <utility>
 #include "slint-platform.h"
-#include "slint-esp-trace.h"
 #include "driver/ppa.h"
 #include "esp_cache.h"
 #include "esp_log.h"
@@ -187,8 +186,6 @@ public:
                                     config.in_fg.block_offset_x = left - x0;
                                     config.in_fg.block_offset_y = top - y0;
                                     set_output(config.out, left, top, bottom);
-                                    SLINT_TRACE_FIELD("px", (right - left) * (bottom - top));
-                                    SLINT_TRACE_SPAN("ppa_blend");
                                     return ppa_do_blend(blend_client, &config) == ESP_OK;
                                 });
     }
@@ -269,8 +266,6 @@ private:
                                     config.fill_block_h = bottom - top;
                                     config.fill_argb_color.val = 0xff000000 | rgb888(color);
                                     config.mode = PPA_TRANS_MODE_BLOCKING;
-                                    SLINT_TRACE_FIELD("px", (right - left) * (bottom - top));
-                                    SLINT_TRACE_SPAN("ppa_fill");
                                     return ppa_do_fill(fill_client, &config) == ESP_OK;
                                 });
     }

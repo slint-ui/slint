@@ -1,8 +1,6 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-# cSpell: ignore jtag
-
 set(slint_priv_requires)
 set(slint_esp_ppa OFF)
 if (SLINT_ESP_PPA OR "$ENV{SLINT_ESP_PPA}" STREQUAL "1")
@@ -20,11 +18,10 @@ elseif (slint_esp_ppa)
 endif()
 
 idf_component_register(
-    SRCS "src/slint-esp.cpp" "src/slint-esp-trace.cpp"
+    SRCS "src/slint-esp.cpp"
     INCLUDE_DIRS "include"
-    REQUIRES "esp_lcd" "esp_lcd_touch" "esp_timer"
-    # The tracing capture is sent through this driver, see src/slint-esp-trace.cpp.
-    PRIV_REQUIRES ${slint_priv_requires} "esp_driver_usb_serial_jtag")
+    REQUIRES "esp_lcd" "esp_lcd_touch"
+    PRIV_REQUIRES ${slint_priv_requires})
 
 list(PREPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 
@@ -59,10 +56,6 @@ if (slint_esp_ppa)
             "set CONFIG_SPIRAM_XIP_FROM_PSRAM so that they're copied to PSRAM")
     endif()
 endif()
-if ("$ENV{SLINT_ESP_TRACING}" STREQUAL "1")
-    set(SLINT_INTERNAL_TRACING ON)
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE SLINT_ESP_TRACING=1)
-endif()
 set(SLINT_LIBRARY_CARGO_FLAGS "-Zbuild-std=core,alloc")
 set(DEFAULT_SLINT_EMBED_RESOURCES "embed-for-software-renderer" CACHE STRING "")
 set(CMAKE_BUILD_TYPE Release)
@@ -74,8 +67,8 @@ if (SLINT_ESP_LOCAL_EXAMPLE)
 else()
     list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
     # SLINT_NIGHTLY is set when generating nightly snapshot's CMakeLists.txt.
-    # The precompiled release lacks the experimental API and tracing, so build from source for them.
-    if (NOT SLINT_NIGHTLY AND NOT SLINT_FEATURE_EXPERIMENTAL AND NOT SLINT_INTERNAL_TRACING)
+    # The precompiled release lacks the experimental API, so build from source for that.
+    if (NOT SLINT_NIGHTLY AND NOT SLINT_FEATURE_EXPERIMENTAL)
         find_package(Slint)
     endif()
 
