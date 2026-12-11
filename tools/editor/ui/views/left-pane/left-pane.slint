@@ -103,7 +103,8 @@ export component LeftPane inherits Rectangle {
                     accessible-label: @tr("Project file views");
                 }
 
-                if file-tabs.selected == 0: Button {
+                Button {
+                    visible: file-tabs.selected == 0;
                     width: self.height;
                     height: file-tabs.height;
                     icon: Icons.file-plus;
@@ -111,7 +112,7 @@ export component LeftPane inherits Rectangle {
                     colorize-icon: true;
                     accessible-label: @tr("New Slint file");
                     Tooltip { text: @markdown("\{@tr("New Slint file")}"); }
-                    enabled: Project.root-path != "";
+                    enabled: Project.root-path != "" && file-tabs.selected == 0;
                     clicked => { root.create-new-slint-file(); }
                 }
             }

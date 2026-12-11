@@ -291,9 +291,33 @@ ASSET_SUFFIXES = {
 }
 
 
+SKIPPED_FOLDERS = {"node_modules", "target"}
+
+
+def shows_in_files_view(folder: Path) -> bool:
+    entries = [entry for entry in folder.iterdir() if not entry.name.startswith(".")]
+    slint_files = [
+        entry
+        for entry in entries
+        if entry.is_file() and entry.suffix.lower() == ".slint"
+    ]
+    has_folders = any(
+        entry.is_dir()
+        and entry.name not in SKIPPED_FOLDERS
+        and shows_in_files_view(entry)
+        for entry in entries
+    )
+    only_index = (
+        not has_folders
+        and len(slint_files) == 1
+        and slint_files[0].name.lower() == "index.slint"
+    )
+    return (has_folders or bool(slint_files)) and not only_index
+
+
 def file_view(path: Path) -> str:
     if path.is_dir():
-        return "Files" if any(path.rglob("*.slint")) else "Assets"
+        return "Files" if shows_in_files_view(path) else "Assets"
     return "Assets" if path.suffix.lower() in ASSET_SUFFIXES else "Files"
 
 
