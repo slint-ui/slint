@@ -20,7 +20,7 @@
 namespace {
 
 // A frame buffer that hands opaque solid fills, and blends of unscaled, unrotated embedded RGB
-// images and alpha maps, to the Pixel-Processing Accelerator.
+// images, to the Pixel-Processing Accelerator.
 // The software renderer draws everything it declines.
 class PpaFrameBuffer
     : public slint::platform::SoftwareRenderer::TargetPixelBuffer<slint::platform::Rgb565Pixel>
@@ -126,26 +126,19 @@ public:
     bool draw_texture(const DrawTextureArgs &texture, const PhysicalRegion &clip) override
     {
         using Format = slint::cbindgen_private::TexturePixelFormat;
-        bool alpha_map;
         ppa_blend_color_mode_t color_mode;
         std::size_t bytes_per_pixel;
         switch (texture.pixel_format) {
         case Format::Rgb:
-            alpha_map = false;
             color_mode = PPA_BLEND_COLOR_MODE_RGB888;
             bytes_per_pixel = 3;
-            break;
-        case Format::AlphaMap:
-            alpha_map = true;
-            color_mode = PPA_BLEND_COLOR_MODE_A8;
-            bytes_per_pixel = 1;
             break;
         default:
             return false;
         }
         // The DMA reads images in flash only when CONFIG_SPIRAM_XIP_FROM_PSRAM copies them to
         // PSRAM.
-        if (alpha_map != (texture.colorize.alpha() != 0) || texture.rotation != 0
+        if (texture.colorize.alpha() != 0 || texture.rotation != 0
             || texture.has_tiling || texture.dst_width != texture.width
             || texture.dst_height != texture.height
             || !(esp_ptr_dma_capable(texture.image_data)
