@@ -2907,13 +2907,14 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                         let off_x = delta32 * off_x as i32 + fract_x;
                         let fract_y = normalize(glyph.y - Fixed::from_integer(gl_y.get()));
                         let off_y = delta32 * off_y as i32 + fract_y;
+                        let delta = Fixed::from_fixed(scale_delta);
                         let extra = TextureExtra {
                             colorize: color,
                             // color already is mixed with global alpha
                             alpha: color.alpha(),
                             rotation: self.rotation.orientation,
-                            dx: scale_delta,
-                            dy: scale_delta,
+                            dx: delta,
+                            dy: delta,
                             off_x: Fixed::try_from_fixed(off_x).unwrap(),
                             off_y: Fixed::try_from_fixed(off_y).unwrap(),
                         };
