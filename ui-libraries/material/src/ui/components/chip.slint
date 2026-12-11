@@ -59,6 +59,9 @@ export component FilterChip {
     in property <string> tooltip <=> base.tooltip;
     in_out property <bool> checked;
 
+    /// Invoked when the user toggles the chip, with the new value of `checked`.
+    callback checked_state_changed(checked: bool);
+
     forward-focus: base;
     accessible-role: button;
     accessible-enabled: root.enabled;
@@ -104,6 +107,7 @@ export component FilterChip {
 
     function toggle() {
         root.checked = !root.checked;
+        root.checked_state_changed(root.checked);
     }
 
     states [

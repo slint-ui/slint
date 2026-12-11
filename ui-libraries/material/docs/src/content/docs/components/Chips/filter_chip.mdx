@@ -60,8 +60,17 @@ A tooltip text that appears when hovering over the chip.
 
 ## Callbacks
 
-### clicked()
-Invoked when the chip is clicked.
+### checked-state-changed(checked: bool)
+Invoked when the user toggles the chip, with the new value of `checked`.
+
+```slint "checked-state-changed(checked) => {"
+FilterChip {
+    text: "Done";
+    checked-state-changed(checked) => {
+        debug("show done tasks:", checked);
+    }
+}
+```
 
 ## Functions
 
