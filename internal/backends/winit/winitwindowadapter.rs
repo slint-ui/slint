@@ -975,28 +975,27 @@ impl WinitWindowAdapter {
         let Ok(parent_handle) = parent_window.window_handle().map(|handle| handle.as_raw()) else {
             return Ok(None);
         };
-        match parent_handle {
-            // On X11, winit embeds a window with a parent into the parent.
-            RawWindowHandle::Xlib(..) | RawWindowHandle::Xcb(..) => return Ok(None),
-            #[cfg(target_os = "windows")]
-            RawWindowHandle::Win32(handle) => {
-                use winit::platform::windows::WindowAttributesWindows;
-                let mut attributes = std::mem::take(window_attributes);
-                let windows_attributes = attributes
-                    .platform
-                    .take()
-                    .and_then(|platform| platform.cast::<WindowAttributesWindows>().ok())
-                    .map_or_else(Default::default, |platform| *platform)
-                    .with_owner_window(handle.hwnd.get() as _);
-                *window_attributes =
-                    attributes.with_platform_attributes(Box::new(windows_attributes));
-            }
-            _ => {
-                // Safety: the caller keeps `parent_window` alive until the window is created.
-                let attributes = std::mem::take(window_attributes);
-                *window_attributes = unsafe { attributes.with_parent_window(Some(parent_handle)) };
-            }
+        // On X11, winit embeds a window with a parent into the parent.
+        if matches!(parent_handle, RawWindowHandle::Xlib(..) | RawWindowHandle::Xcb(..)) {
+            return Ok(None);
         }
+        // On Windows, a parent is a child window: use an owner window instead.
+        #[cfg(target_os = "windows")]
+        if let RawWindowHandle::Win32(handle) = parent_handle {
+            use winit::platform::windows::WindowAttributesWindows;
+            let mut attributes = std::mem::take(window_attributes);
+            let windows_attributes = attributes
+                .platform
+                .take()
+                .and_then(|platform| platform.cast::<WindowAttributesWindows>().ok())
+                .map_or_else(Default::default, |platform| *platform)
+                .with_owner_window(handle.hwnd.get() as _);
+            *window_attributes = attributes.with_platform_attributes(Box::new(windows_attributes));
+            return Ok(Some(parent_window));
+        }
+        // Safety: the caller keeps `parent_window` alive until the window is created.
+        let attributes = std::mem::take(window_attributes);
+        *window_attributes = unsafe { attributes.with_parent_window(Some(parent_handle)) };
         Ok(Some(parent_window))
     }
 
