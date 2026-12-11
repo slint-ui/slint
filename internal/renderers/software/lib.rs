@@ -81,6 +81,31 @@ type TextPoint = euclid::Point2D<i32, PhysicalPx>;
 
 use fonts::with_font;
 
+/// The pixels of the raster image that each item decodes when drawn.
+#[cfg(feature = "std")]
+type ItemImageCache = i_slint_core::item_rendering::ItemCache<Option<Rc<SharedImageBuffer>>>;
+
+/// Returns the encoded image in `image`, if it's a raster image to draw from [`decoded_pixels`].
+#[cfg(feature = "std")]
+fn decoded_when_drawn(image: &ImageInner) -> Option<&i_slint_core::graphics::EncodedImage> {
+    use i_slint_core::graphics::EncodedImageKind;
+    match image {
+        ImageInner::Encoded(encoded) if encoded.kind() != EncodedImageKind::Svg => Some(encoded),
+        ImageInner::NineSlice(nine) => decoded_when_drawn(&nine.0),
+        _ => None,
+    }
+}
+
+/// Returns the pixels of an image that's [`decoded_when_drawn`], shared through the image cache.
+#[cfg(feature = "std")]
+fn decoded_pixels(image: &ImageInner) -> Option<Rc<SharedImageBuffer>> {
+    i_slint_core::graphics::cache::cached(decoded_when_drawn(image)?.source(), || {
+        let pixels = image.render_to_buffer(None)?;
+        let weight = i_slint_core::graphics::cache::buffer_weight(&pixels);
+        Some((pixels, weight))
+    })
+}
+
 #[derive(Copy, Clone, Debug)]
 struct RotationInfo {
     orientation: RenderingRotation,
@@ -612,6 +637,8 @@ impl SoftwareRenderer {
             rotation,
             #[cfg(feature = "systemfonts")]
             &self.text_layout_cache,
+            #[cfg(feature = "std")]
+            &self.item_image_cache,
         );
         let mut renderer = self.partial_rendering_state.create_partial_renderer(buffer_renderer);
         let window_adapter = renderer.window_adapter.clone();
@@ -655,6 +682,7 @@ impl SoftwareRenderer {
             .unwrap_or_default();
         Some((dirty_region, renderer.into_inner().raster_commands))
     }
+
     /// Computes the dirty region for this frame according to the repaint buffer type, converts
     /// it to the physical region to return to the caller, applying the configured
     /// dirty region alignment, and expands the logical dirty region in place so that the
@@ -1137,6 +1165,8 @@ impl RendererSealed for SoftwareRenderer {
     ) -> Result<(), i_slint_core::platform::PlatformError> {
         #[cfg(feature = "systemfonts")]
         self.text_layout_cache.component_destroyed(component);
+        #[cfg(feature = "std")]
+        self.item_image_cache.component_destroyed(component);
         self.partial_rendering_state.free_graphics_resources(component, items);
         Ok(())
     }
@@ -1188,6 +1218,8 @@ impl RendererSealed for SoftwareRenderer {
         *self.maybe_window_adapter.borrow_mut() = Some(Rc::downgrade(window_adapter));
         #[cfg(feature = "systemfonts")]
         self.text_layout_cache.clear_all();
+        #[cfg(feature = "std")]
+        self.item_image_cache.clear_all();
         self.partial_rendering_state.clear_cache();
     }
 
@@ -1468,6 +1500,8 @@ fn record_scanline_scene(
         software_renderer.rotation.get(),
         #[cfg(feature = "systemfonts")]
         &software_renderer.text_layout_cache,
+        #[cfg(feature = "std")]
+        &software_renderer.item_image_cache,
     );
     let mut renderer = software_renderer.partial_rendering_state.create_partial_renderer(recorder);
     let window_adapter = renderer.window_adapter.clone();
@@ -2428,6 +2462,8 @@ struct SoftwareItemRenderer<'a, T> {
     rotation: RotationInfo,
     #[cfg(feature = "systemfonts")]
     text_layout_cache: &'a sharedparley::TextLayoutCache,
+    #[cfg(feature = "std")]
+    item_image_cache: &'a ItemImageCache,
 }
 
 impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
@@ -2438,6 +2474,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
         raster_commands: T,
         orientation: RenderingRotation,
         #[cfg(feature = "systemfonts")] text_layout_cache: &'a sharedparley::TextLayoutCache,
+        #[cfg(feature = "std")] item_image_cache: &'a ItemImageCache,
     ) -> Self {
         Self {
             raster_commands,
@@ -2457,6 +2494,8 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
             rotation: RotationInfo { orientation, screen_size },
             #[cfg(feature = "systemfonts")]
             text_layout_cache,
+            #[cfg(feature = "std")]
+            item_image_cache,
         }
     }
 
@@ -3153,7 +3192,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
     fn draw_image(
         &mut self,
         image: Pin<&dyn RenderImage>,
-        _: &ItemRc,
+        _self_rc: &ItemRc,
         size: LogicalSize,
         _: &CachedRenderingData,
     ) {
@@ -3162,6 +3201,21 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
             let source = image.source();
 
             let image_inner: &ImageInner = (&source).into();
+            let decoded = cfg_select! {
+                feature = "std" => {{
+                    let decoded = self
+                        .item_image_cache
+                        .get_or_update_cache_entry(_self_rc, || {
+                            decoded_pixels((&image.source()).into())
+                        })
+                        .map(|pixels| ImageInner::EmbeddedImage(SharedImageBuffer::clone(&pixels)));
+                    if decoded.is_none() && decoded_when_drawn(image_inner).is_some() {
+                        return;
+                    }
+                    decoded
+                }}
+                _ => None::<ImageInner>,
+            };
             if let ImageInner::NineSlice(nine) = image_inner {
                 let colorize = image.colorize().color();
                 let source_size = source.size();
@@ -3173,7 +3227,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
                     image.alignment(),
                     image.tiling(),
                 ) {
-                    self.draw_image_impl(&nine.0, fit, colorize);
+                    self.draw_image_impl(decoded.as_ref().unwrap_or(&nine.0), fit, colorize);
                 }
                 return;
             }
@@ -3195,7 +3249,11 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
                 image.alignment(),
                 image.tiling(),
             ) {
-                self.draw_image_impl(image_inner, fit, image.colorize().color());
+                self.draw_image_impl(
+                    decoded.as_ref().unwrap_or(image_inner),
+                    fit,
+                    image.colorize().color(),
+                );
             }
         }
     }
@@ -3766,6 +3824,15 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
             Default::default(),
         ) else {
             return;
+        };
+        #[cfg(feature = "std")]
+        let decoded = decoded_pixels(image_inner)
+            .map(|pixels| ImageInner::EmbeddedImage(SharedImageBuffer::clone(&pixels)));
+        #[cfg(feature = "std")]
+        let image_inner = match &decoded {
+            Some(decoded) => decoded,
+            None if decoded_when_drawn(image_inner).is_some() => return,
+            None => image_inner,
         };
         self.draw_image_impl(image_inner, fit, i_slint_core::Color::default());
     }
