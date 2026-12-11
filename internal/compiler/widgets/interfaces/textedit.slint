@@ -6,11 +6,14 @@ export interface TextEdit {
     in property <string> font-family;
     in property <bool> font-italic;
     in property <length> font-size;
+    @shadowable in property <int> font-weight;
     in property <TextHorizontalAlignment> horizontal-alignment;
     in property <InputMethodHints> input-method-hints;
     in property <string> placeholder-text;
     in property <bool> read-only;
     in property <TextWrap> wrap;
+    @shadowable in property <ScrollBarPolicy> horizontal-scrollbar-policy;
+    @shadowable in property <ScrollBarPolicy> vertical-scrollbar-policy;
 
     @shadowable out property <bool> has-selection;
     out property <bool> has-focus;

@@ -44,6 +44,11 @@ The name of the font family selected for rendering the text.
 The italic state of the font of the input text
 </SlintProperty>
 
+### font-weight
+<SlintProperty propName="font-weight" typeName="int">
+The weight of the font of the input text, such as 400 for normal or 700 for bold.
+</SlintProperty>
+
 ### text
 <SlintProperty propName="text" typeName="string" propertyVisibility="in-out" >
 The text being edited.
@@ -101,6 +106,17 @@ The horizontal alignment of the text.
 ### placeholder-text
 <SlintProperty propName="placeholder-text" typeName="string" propertyVisibility="in" >
 A placeholder text being shown when there is no text in the edit field.
+</SlintProperty>
+
+### vertical-scrollbar-policy
+<SlintProperty propName="vertical-scrollbar-policy" typeName="enum" enumName="ScrollBarPolicy" defaultValue="as-needed">
+The vertical scroll bar visibility policy.
+</SlintProperty>
+
+### horizontal-scrollbar-policy
+<SlintProperty propName="horizontal-scrollbar-policy" typeName="enum" enumName="ScrollBarPolicy" defaultValue="as-needed">
+The horizontal scroll bar visibility policy.
+With `as-needed`, it only appears when `wrap` is `no-wrap` and a line is wider than the TextEdit.
 </SlintProperty>
 
 ### content-width
