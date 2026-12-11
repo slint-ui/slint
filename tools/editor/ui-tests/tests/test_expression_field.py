@@ -38,6 +38,10 @@ def test_bound_properties_show_an_expression_field_instead_of_their_editor(
 
         select(window, "bound-card", "Rectangle")
         expect(query(window, "Rectangle background", role=Role.Button)).to_be_visible()
+        inspector_field(window, "Corner radius", Role.Button)
+        expect(
+            query(window, "Top left corner radius", role=Role.TextInput)
+        ).to_be_hidden()
         expect(
             query(window, "Open Rectangle background in VS Code", role=Role.Button)
         ).to_be_visible()
