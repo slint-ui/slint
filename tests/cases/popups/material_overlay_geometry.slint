@@ -1,0 +1,62 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// In compact windows, the Material overlays use the width of the window.
+
+import { ModalBottomSheet, SnackBar } from "../../../ui-libraries/material/src/material.slint";
+
+export component TestCase inherits Window {
+    width: self.window-width;
+    height: 800px;
+    in property <length> window-width;
+    in property <string> message: "Sent";
+
+    sheet := ModalBottomSheet {
+        width: root.width;
+        height: root.height;
+    }
+    snack-bar := SnackBar {
+        width: root.width;
+        height: root.height;
+        text: root.message;
+    }
+
+    public function show-sheet() { sheet.show(); }
+    public function show-snack-bar() { snack-bar.show(); }
+    public function close() {
+        sheet.close();
+        snack-bar.close();
+    }
+}
+
+/*
+```rust
+use slint_testing::ElementHandle;
+
+let instance = TestCase::new().unwrap();
+let check = |window: f32, message: &str, sheet: std::ops::RangeInclusive<f32>, snack_bar: std::ops::RangeInclusive<f32>| {
+    instance.set_window_width(window);
+    instance.set_message(message.into());
+    let check_width = |id: &str, expected: std::ops::RangeInclusive<f32>| {
+        let element = ElementHandle::find_by_element_id(&instance, id).next().expect(id);
+        let width = element.size().width;
+        assert!(expected.contains(&width), "{id} is {width} wide in a window of {window}");
+        assert_eq!(element.absolute_position().x, (window - width) / 2.);
+        instance.invoke_close();
+    };
+    instance.invoke_show_sheet();
+    check_width("ModalBottomSheet::sheet", sheet);
+    instance.invoke_show_snack_bar();
+    check_width("SnackBar::snack-bar", snack_bar);
+};
+
+let long = "A message that takes more room than the minimum width of a snack bar in a large window";
+check(412., "Sent", 412.0..=412.0, 380.0..=380.0);
+check(412., long, 412.0..=412.0, 380.0..=380.0);
+check(700., "Sent", 588.0..=588.0, 344.0..=344.0);
+check(1200., long, 640.0..=640.0, 345.0..=600.0);
+check(1200., &long.repeat(4), 640.0..=640.0, 600.0..=600.0);
+// Just above the compact width, the snack bar keeps its margins.
+check(620., &long.repeat(4), 0.0..=620.0, 588.0..=588.0);
+```
+*/
