@@ -2446,10 +2446,6 @@ impl QtWindow {
             }
         });
 
-        if self.window.has_active_animations() {
-            self.request_redraw();
-        }
-
         // Update the accessibility tree (if the component tree has changed).
         if self.tree_structure_changed.replace(false) {
             let widget_ptr = self.widget_ptr();
@@ -3182,7 +3178,6 @@ fn accessible_item(item: Option<ItemRc>) -> Option<ItemRc> {
 }
 
 thread_local! {
-    // FIXME: currently the window are never removed
     static ALL_WINDOWS: RefCell<Vec<Weak<QtWindow>>> = Default::default();
 }
 
@@ -3190,6 +3185,16 @@ thread_local! {
 pub(crate) fn timer_event() {
     let Some(ctx) = crate::context() else { return };
     ctx.update_timers_and_animations();
+    let windows: Vec<_> = ALL_WINDOWS.with(|windows| {
+        let mut windows = windows.borrow_mut();
+        windows.retain(|w| w.strong_count() > 0);
+        windows.iter().filter_map(Weak::upgrade).collect()
+    });
+    for window in windows {
+        if window.window.has_active_animations() {
+            window.request_redraw();
+        }
+    }
     if let Some(timeout) = ctx.duration_until_next_timer_update() {
         let timeout = timeout.as_millis() as i32;
         cpp! { unsafe [timeout as "int"] {
