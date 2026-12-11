@@ -50,7 +50,7 @@ pub struct ImageConversionCache(HashMap<(ImageCacheKey, ImageVariant), SharedIma
 
 impl ImageConversionCache {
     /// Look up (or convert and store) the `variant` of the image identified
-    /// by `key`. A `None` (or [`ImageCacheKey::Invalid`]) key means the
+    /// by `key`. A `None` key means the
     /// source has no stable identity; the conversion then runs uncached.
     pub(crate) fn get_or_insert(
         &mut self,
@@ -58,7 +58,7 @@ impl ImageConversionCache {
         variant: ImageVariant,
         convert: impl FnOnce() -> Option<peniko::ImageData>,
     ) -> Option<SharedImageData> {
-        let Some(key) = key.filter(|key| *key != ImageCacheKey::Invalid) else {
+        let Some(key) = key else {
             return convert().map(Rc::new);
         };
         match self.0.entry((key, variant)) {

@@ -281,7 +281,8 @@ class Image:
     @staticmethod
     def load_from_path(path: str | os.PathLike[Any] | pathlib.Path) -> Image:
         r"""
-        Loads the image from the specified path. Raises `RuntimeError` if the image can't be loaded.
+        Loads the image from the specified path.
+        Raises `RuntimeError` if the file can't be read or isn't a supported image.
         """
 
     @staticmethod

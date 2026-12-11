@@ -1,7 +1,9 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-use i_slint_core::graphics::{Image, ImageInner, SharedImageBuffer, SharedPixelBuffer, cache};
+use i_slint_core::graphics::{
+    Image, ImageCacheKey, ImageInner, SharedImageBuffer, SharedPixelBuffer, cache,
+};
 use i_slint_core::items::ImageFit;
 use i_slint_core::lengths::{LogicalSize, ScaleFactor};
 
@@ -34,15 +36,9 @@ pub(crate) fn as_skia_image(
     let image_inner: &ImageInner = (&image).into();
     match image_inner {
         ImageInner::None => None,
-        ImageInner::EmbeddedImage { buffer, cache_key } => {
-            let image = cache::cached(cache_key, || {
-                let image = image_buffer_to_skia_image(buffer)?;
-                let weight = image.image_info().compute_min_byte_size();
-                Some((image, weight))
-            })?;
-            Some(skia_safe::Image::clone(&image))
-        }
-        ImageInner::Svg(svg) => {
+        ImageInner::EmbeddedImage(buffer) => image_buffer_to_skia_image(buffer),
+        ImageInner::Encoded(encoded) if image_inner.is_svg() => {
+            let svg = cache::parsed_svg(encoded)?;
             // Query target_width/height here again to ensure that changes will invalidate the item rendering cache.
             let target_size = i_slint_core::graphics::transformed_scalable_render_size(
                 svg.size(),
@@ -82,22 +78,24 @@ pub(crate) fn as_skia_image(
             canvas,
             surface,
         ),
-        ImageInner::AnimatedImage(animated) => as_skia_image(
-            animated.first_frame(),
-            target_size_fn,
-            image_fit,
-            scale_factor,
-            transform_scale,
-            canvas,
-            surface,
-        ),
         #[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
         ImageInner::WGPUTexture(any_wgpu_texture) => {
             surface.and_then(|surface| surface.import_wgpu_texture(canvas, any_wgpu_texture))
         }
-        _ => image_inner
-            .render_to_buffer(None)
-            .and_then(|buffer| image_buffer_to_skia_image(&buffer)),
+        _ => {
+            let create = || {
+                let buffer = image_inner.render_to_buffer(None)?;
+                let image = image_buffer_to_skia_image(&buffer)?;
+                let weight = image.image_info().compute_min_byte_size();
+                Some((image, weight))
+            };
+            match ImageCacheKey::new(image_inner) {
+                Some(key) => {
+                    cache::cached(&key, create).map(|image| skia_safe::Image::clone(&image))
+                }
+                None => create().map(|(image, _)| image),
+            }
+        }
     }
 }
 

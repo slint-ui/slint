@@ -73,7 +73,8 @@ impl PyImage {
         Ok(self.image.path().map(|p| p.to_path_buf()))
     }
 
-    /// Loads the image from the specified path. Raises `RuntimeError` if the image can't be loaded.
+    /// Loads the image from the specified path.
+    /// Raises `RuntimeError` if the file can't be read or isn't a supported image.
     #[staticmethod]
     fn load_from_path(path: std::path::PathBuf) -> Result<Self, crate::errors::PyLoadImageError> {
         let image = slint_interpreter::Image::load_from_path(&path)?;

@@ -2,16 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 /*!
-The cache of what's loaded, parsed, or decoded from images, shared by everything on a thread.
+The cache of what's parsed or decoded from images, shared by everything on a thread.
 
 Entries are keyed by where the image's data is and by the type of what's made from it,
-so renderers can keep what they make from an image next to the loaded image.
+so renderers can keep what they make from an image next to its parsed document.
 */
 
-#[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
-use super::CachedPath;
-use super::{Image, ImageCacheKey, ImageData, ImageInner, SharedImageBuffer};
-use crate::{SharedString, slice::Slice};
+use super::{ImageCacheKey, SharedImageBuffer};
 use alloc::rc::Rc;
 use core::any::{Any, TypeId};
 use std::collections::HashMap;
@@ -55,14 +52,11 @@ crate::thread_local!(static IMAGE_CACHE: core::cell::RefCell<ImageCache> = Defau
 /// or makes it with `create`, which returns it with its size in bytes.
 ///
 /// The cache keeps the most recently used entries within a budget.
-/// Without a valid `key`, or beyond the budget on its own, the result isn't cached.
+/// Beyond the budget on its own, the result isn't cached.
 pub fn cached<T: 'static>(
     key: &ImageCacheKey,
     create: impl FnOnce() -> Option<(T, usize)>,
 ) -> Option<Rc<T>> {
-    if *key == ImageCacheKey::Invalid {
-        return create().map(|(data, _)| Rc::new(data));
-    }
     let cache_key = (key.clone(), TypeId::of::<T>());
     let cached = IMAGE_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
@@ -97,7 +91,7 @@ pub fn cached<T: 'static>(
 }
 
 /// Returns the size of the pixels of `buffer` in bytes.
-pub(super) fn buffer_weight(buffer: &SharedImageBuffer) -> usize {
+pub fn buffer_weight(buffer: &SharedImageBuffer) -> usize {
     match buffer {
         SharedImageBuffer::RGB8(pixels) => pixels.as_bytes().len(),
         SharedImageBuffer::RGBA8(pixels) => pixels.as_bytes().len(),
@@ -109,113 +103,23 @@ pub(super) fn buffer_weight(buffer: &SharedImageBuffer) -> usize {
     }
 }
 
-fn image_weight(image: &ImageInner) -> usize {
-    match image {
-        ImageInner::None => 0,
-        ImageInner::EmbeddedImage { buffer, .. } => buffer_weight(buffer),
-        #[cfg(feature = "svg")]
-        ImageInner::Svg(svg) => svg.weight_in_bytes(),
-        #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-        ImageInner::HTMLImage(_) => 512, // Something... the web browser maintainers its own cache. The purpose of this cache is to reduce the amount of DOM elements.
-        ImageInner::StaticTextures(_) => 0,
-        #[cfg(feature = "owned-pre-rendered-resources")]
-        ImageInner::OwnedTextures(textures) => textures.data.len(),
-        ImageInner::BorrowedOpenGLTexture(..) => 0, // Assume storage in GPU memory
-        ImageInner::NineSlice(nine) => image_weight(&nine.0),
-        #[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
-        ImageInner::WGPUTexture(..) => 0, // The texture is imported from the application and will never reside in our cache.
-        ImageInner::AnimatedImage(animated) => animated.weight_in_bytes(),
-    }
-}
-
-/// Returns the image loaded from `key`, or loads it with `load`.
-fn load(
-    key: ImageCacheKey,
-    load: impl FnOnce(ImageCacheKey) -> Option<ImageInner>,
-) -> Option<Image> {
-    let image = cached(&key, || {
-        let image = load(key.clone())?;
-        let weight = image_weight(&image);
-        Some((image, weight))
-    })?;
-    Some(Image(ImageInner::clone(&image)))
-}
-
-#[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-pub(crate) fn load_image_from_path(_path: &SharedString) -> Option<Image> {
-    None
-}
-
-#[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
-pub(crate) fn load_image_from_path(path: &SharedString) -> Option<Image> {
-    if path.is_empty() {
-        return None;
-    }
-    let cache_key = ImageCacheKey::Path(CachedPath::new(path.as_str()));
-    load(cache_key, |cache_key| {
-        #[cfg(feature = "svg")]
-        if path.ends_with(".svg") || path.ends_with(".svgz") {
-            return Some(ImageInner::Svg(vtable::VRc::new(
-                super::svg::load_from_path(path, cache_key).map_or_else(
-                    |err| {
-                        crate::debug_log!("Error loading SVG from {}: {}", &path, err);
-                        None
-                    },
-                    Some,
-                )?,
-            )));
-        }
-
-        let format = image::ImageFormat::from_path(path.as_str()).ok();
-        let loaded = if format.is_some_and(|format| !super::animated::can_animate(format)) {
-            image::open(path.as_str()).map(|image| ImageInner::EmbeddedImage {
-                cache_key,
-                buffer: super::dynamic_image_to_shared_image_buffer(image),
-            })
-        } else {
-            std::fs::read(path.as_str()).map_err(image::ImageError::IoError).and_then(|data| {
-                let data = crate::SharedVector::from_slice(&data);
-                ImageInner::decode_with_cache_key(cache_key, ImageData::Shared(&data), format)
-            })
-        };
-        loaded.map_err(|err| crate::debug_log!("Error loading image from {}: {}", &path, err)).ok()
+/// Returns the parsed document of `key`, or makes it with `parse`.
+#[cfg(feature = "svg")]
+pub(super) fn cached_svg(
+    key: &ImageCacheKey,
+    parse: impl FnOnce() -> Option<super::ParsedSVG>,
+) -> Option<Rc<super::ParsedSVG>> {
+    cached(key, || {
+        let svg = parse()?;
+        let weight = svg.weight_in_bytes();
+        Some((svg, weight))
     })
 }
 
-/// Load an image by handing its URL to an `<img>` element for the browser to
-/// fetch. This is a web-only slintpad mechanism, not general network loading.
-#[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-pub(crate) fn load_as_html_image(url: &str) -> Option<Image> {
-    if url.is_empty() {
-        return None;
-    }
-    load(ImageCacheKey::URL(url.into()), |_| {
-        Some(ImageInner::HTMLImage(vtable::VRc::new(super::htmlimage::HTMLImage::new(url))))
-    })
-}
-
-pub(crate) fn load_image_from_embedded_data(
-    data: Slice<'static, u8>,
-    format: Slice<'_, u8>,
-) -> Option<Image> {
-    load(ImageCacheKey::from_embedded_image_data(data.as_slice()), |cache_key| {
-        ImageInner::load_from_data_with_cache_key(
-            cache_key,
-            ImageData::Static(data.as_slice()),
-            format,
-        )
-    })
-}
-
-#[cfg(all(target_arch = "wasm32", not(target_os = "emscripten"), not(feature = "image-decoders")))]
-pub(crate) fn load_image_from_data_uri(uri: &str, data: &[u8], format: &str) -> Option<Image> {
-    load(ImageCacheKey::URL(uri.into()), |cache_key| {
-        ImageInner::load_from_data_with_cache_key(
-            cache_key,
-            ImageData::Borrowed(data),
-            format.as_bytes().into(),
-        )
-    })
+/// Returns the parsed document of `image`, if it's an SVG.
+#[cfg(feature = "svg")]
+pub fn parsed_svg(image: &super::EncodedImage) -> Option<Rc<super::ParsedSVG>> {
+    cached_svg(image.source(), || image.parse_svg())
 }
 
 #[cfg(test)]
@@ -223,7 +127,8 @@ mod tests {
     use super::*;
 
     fn key(n: usize) -> ImageCacheKey {
-        ImageCacheKey::EmbeddedData(n)
+        static DATA: [u8; 8] = [0; 8];
+        ImageCacheKey::EmbeddedData(by_address::ByAddress((&DATA[n..n + 1]).into()))
     }
 
     fn is_cached(n: usize) -> bool {
@@ -284,5 +189,33 @@ mod tests {
                 .iter()
                 .all(|pixel| *pixel == Rgba8Pixel { r: 0, g: 255, b: 0, a: 255 })
         );
+    }
+
+    #[cfg(feature = "image-decoders")]
+    #[test]
+    fn loaded_file_can_be_deleted() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let path = temp_dir.path().join("deleted.png");
+        image::RgbImage::new(10, 7).save(&path).unwrap();
+        let image = crate::graphics::Image::load_from_path(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let size = Some(crate::graphics::IntSize::new(10, 7));
+        assert_eq!(image.to_rgba8().map(|pixels| pixels.size()), size);
+    }
+
+    #[cfg(feature = "image-decoders")]
+    #[test]
+    fn truncated_file_has_a_size_but_no_pixels() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let path = temp_dir.path().join("truncated.png");
+        image::RgbImage::from_fn(64, 64, |x, y| image::Rgb([x as u8, y as u8, 0]))
+            .save(&path)
+            .unwrap();
+        let data = std::fs::read(&path).unwrap();
+        std::fs::write(&path, &data[..data.len() / 2]).unwrap();
+
+        let image = crate::graphics::Image::load_from_path(&path).unwrap();
+        assert_eq!(image.size(), crate::graphics::IntSize::new(64, 64));
+        assert!(image.to_rgba8().is_none());
     }
 }
