@@ -36,7 +36,7 @@ public sealed class AsyncTests
     });
 
     [TestMethod]
-    public void AMainThatOutlivesItsRunDoesntQuitALaterRun() => SlintThread.Run(() =>
+    public void AMainThatOutlivesItsRunDoesNotQuitALaterRun() => SlintThread.Run(() =>
     {
         var finish = new TaskCompletionSource();
         EventLoop.Run(async () =>
