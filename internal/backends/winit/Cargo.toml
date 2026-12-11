@@ -223,3 +223,7 @@ required-features = ["x11", "renderer-software"]
 [[test]]
 name = "window_attributes_hook"
 harness = false
+
+[[test]]
+name = "fullscreen_toggle"
+harness = false
