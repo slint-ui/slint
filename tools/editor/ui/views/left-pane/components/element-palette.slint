@@ -6,9 +6,8 @@ import { Style, Metrics, Colors } from "../../../style.slint";
 import { Api, ElementLibraryGroup, ElementLibraryEntry, ElementLibrarySection } from "../../../api.slint";
 import { Diagnostics } from "../../../diagnostics.slint";
 import { Icons } from "../../../icons/index.slint";
-import { MutedLabel, PrimerTextInput, EditorScrollView, SidebarNotice } from "../../../components/index.slint";
+import { MutedLabel, PrimerTextInput, EditorScrollView, SidebarNotice, UnderlineTabs } from "../../../components/index.slint";
 import { ComponentPaletteRow } from "component-palette-row.slint";
-import { UnderlineTabs } from "underline-tabs.slint";
 
 component ElementPaletteGroup inherits VerticalLayout {
     vertical-stretch: 0;
@@ -122,7 +121,7 @@ export component ElementPalette inherits Rectangle {
 
         tabs := UnderlineTabs {
             labels: [@tr("Primitives"), @tr("Libraries")];
-            accessible-label: @tr("Element sources");
+            tab-list-label: @tr("Element sources");
         }
 
         search := PrimerTextInput {
