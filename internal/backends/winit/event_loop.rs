@@ -102,6 +102,15 @@ impl EventLoopState {
         }
     }
 
+    fn exit(&mut self, event_loop: &dyn ActiveEventLoop) {
+        self.suspend_all_hidden_windows();
+        if let Some(pump) = &mut self.pump {
+            pump.exit_requested = true;
+        } else {
+            event_loop.exit()
+        }
+    }
+
     /// Hand a native drag built by `WinitWindowAdapter::start_drag` to winit, now that the
     /// `ActiveEventLoop` is in hand.
     ///
@@ -211,12 +220,7 @@ impl winit::application::ApplicationHandler for EventLoopState {
                         .load(std::sync::atomic::Ordering::Relaxed)
                         == generation
                     {
-                        self.suspend_all_hidden_windows();
-                        if let Some(pump) = &mut self.pump {
-                            pump.exit_requested = true;
-                        } else {
-                            event_loop.exit()
-                        }
+                        self.exit(event_loop);
                     }
                     // else ignore the event, since it's from a previous run of the event loop
                 }
@@ -238,6 +242,11 @@ impl winit::application::ApplicationHandler for EventLoopState {
                 }
                 #[cfg(muda)]
                 CustomEvent::Muda(event) => {
+                    #[cfg(target_os = "macos")]
+                    if event.id() == crate::muda::QUIT_MENU_ITEM_ID {
+                        self.exit(event_loop);
+                        continue;
+                    }
                     if let Some((window_id, generation, entry_id, muda_type)) =
                         crate::muda::parse_menu_item_id(event.id())
                         && let Some(window) = self.shared_backend_data.window_by_id(window_id)
