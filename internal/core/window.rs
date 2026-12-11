@@ -738,6 +738,8 @@ pub struct WindowInner {
     buttons_blocked_by_menu: Cell<u8>,
     close_requested: Callback<(), CloseRequestResponse>,
     click_state: ClickState,
+    /// When the last tooltip was hidden, unless a press hid it.
+    pub(crate) tooltip_hidden_at: Cell<Option<crate::animations::Instant>>,
     ctx: core::cell::OnceCell<crate::SlintContext>,
     /// The native drag we started, if one is in flight.
     /// It holds the source and seed position to report completion and to arm the in-window
@@ -846,6 +848,7 @@ impl WindowInner {
             buttons_blocked_by_menu: Default::default(),
             close_requested: Default::default(),
             click_state: ClickState::default(),
+            tooltip_hidden_at: Default::default(),
             prevent_focus_change: Default::default(),
             ctx: Default::default(),
             menubar: Default::default(),

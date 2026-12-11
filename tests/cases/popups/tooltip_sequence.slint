@@ -1,0 +1,82 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+component Item inherits TouchArea {
+    in-out property <bool> tooltip-visible;
+    width: 100px;
+    Tooltip {
+        Rectangle {
+            init => { tooltip-visible = true; }
+        }
+    }
+}
+
+export component TestCase inherits Window {
+    width: 300px;
+    height: 100px;
+    out property <bool> first-shown <=> first.tooltip-visible;
+    out property <bool> second-shown <=> second.tooltip-visible;
+
+    first := Item { x: 0px; }
+    second := Item { x: 100px; }
+
+    public function reset() {
+        first.tooltip-visible = false;
+        second.tooltip-visible = false;
+    }
+}
+
+/*
+```rust
+use slint::{platform::{PointerEventButton, WindowEvent}, LogicalPosition};
+
+let instance = TestCase::new().unwrap();
+let move_to = |x: f32| instance.window().dispatch_event(WindowEvent::PointerMoved {
+    position: LogicalPosition::new(x, 50.0),
+});
+let popups = || slint_testing::WindowInner::from_pub(instance.window()).active_popups().len();
+
+// Moving to a neighbor shows its tooltip at once
+move_to(50.0);
+slint_testing::mock_elapsed_time(600);
+assert_eq!((instance.get_first_shown(), instance.get_second_shown()), (true, false));
+move_to(150.0);
+assert!(instance.get_second_shown());
+assert_eq!(popups(), 1);
+
+// Also back and forth, and after a short stop in between
+instance.invoke_reset();
+slint_testing::mock_elapsed_time(1000);
+move_to(50.0);
+assert!(instance.get_first_shown());
+move_to(250.0);
+assert_eq!(popups(), 0);
+slint_testing::mock_elapsed_time(300);
+move_to(150.0);
+assert!(instance.get_second_shown());
+
+// The delay applies again after a while
+move_to(250.0);
+instance.invoke_reset();
+slint_testing::mock_elapsed_time(500);
+move_to(50.0);
+assert!(!instance.get_first_shown());
+slint_testing::mock_elapsed_time(600);
+assert!(instance.get_first_shown());
+assert_eq!(popups(), 1);
+
+// A press hides the tooltip until the pointer enters an item again
+let position = LogicalPosition::new(50.0, 50.0);
+instance.window().dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+assert_eq!(popups(), 0);
+instance.window().dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+move_to(55.0);
+slint_testing::mock_elapsed_time(1000);
+assert_eq!(popups(), 0);
+instance.invoke_reset();
+move_to(150.0);
+assert!(!instance.get_second_shown());
+slint_testing::mock_elapsed_time(600);
+assert!(instance.get_second_shown());
+```
+*/
