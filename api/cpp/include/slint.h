@@ -141,6 +141,13 @@ inline std::optional<SharedString> debug_info_format_brush(const Brush &brush)
     return debug_info_format_color(brush.color());
 }
 
+inline void debug(const SharedString &str, std::u8string_view path, uint32_t line, uint32_t column)
+{
+    cbindgen_private::slint_debug_at(
+            &str, make_slice(reinterpret_cast<const uint8_t *>(path.data()), path.size()), line,
+            column);
+}
+
 } // namespace private_api
 
 namespace cbindgen_private {

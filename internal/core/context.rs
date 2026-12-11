@@ -513,7 +513,7 @@ impl SlintContext {
         if let Some(handler) = self.0.log_message_handler.borrow().as_ref() {
             handler(message);
         } else {
-            self.platform().debug_log(message.message_arguments());
+            self.platform().debug_log(format_args!("{message}"));
         }
     }
 

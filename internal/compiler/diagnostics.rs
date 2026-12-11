@@ -385,6 +385,21 @@ impl std::fmt::Display for Diagnostic {
     }
 }
 
+impl SourceLocation {
+    /// The path of the file, and the 1-based line and column.
+    /// `None` for an invalid span or without the source text, such as in the `slint!` macro,
+    /// where the line and column can't be computed.
+    pub fn path_line_column(&self) -> Option<(String, usize, usize)> {
+        let sf = self.source_file.as_ref()?;
+        if !self.span.is_valid() {
+            return None;
+        }
+        sf.source()?;
+        let (line, column) = sf.line_column(self.span.offset, ByteFormat::Utf8);
+        Some((sf.path.to_string(), line, column))
+    }
+}
+
 impl std::fmt::Display for SourceLocation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if let Some(sf) = &self.source_file {

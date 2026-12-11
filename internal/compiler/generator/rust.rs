@@ -3938,8 +3938,8 @@ fn compile_expression(expr: &Expression, ctx: &EvaluationContext) -> TokenStream
             let prop_type = ctx.property_ty(nr);
             primitive_property_value(prop_type, access)
         }
-        Expression::BuiltinFunctionCall { function, arguments, .. } => {
-            compile_builtin_function_call(function.clone(), arguments, ctx)
+        Expression::BuiltinFunctionCall { function, arguments, source_location } => {
+            compile_builtin_function_call(function.clone(), arguments, source_location, ctx)
         }
         Expression::CallBackCall { .. } => compile_callback_call(expr, ctx),
         Expression::FunctionCall { .. } => compile_function_call(expr, ctx),
@@ -4879,6 +4879,7 @@ fn popup_globals(window: &TokenStream, window_kind: &TokenStream) -> TokenStream
 fn compile_builtin_function_call(
     function: BuiltinFunction,
     arguments: &[Expression],
+    source_location: &Option<crate::diagnostics::SourceLocation>,
     ctx: &EvaluationContext,
 ) -> TokenStream {
     let mut a = arguments.iter().map(|a| compile_expression_to_value(a, ctx));
@@ -5319,7 +5320,11 @@ fn compile_builtin_function_call(
         }
         BuiltinFunction::Debug => (|| {
             let context = access_context(ctx);
-            quote!(slint::private_unstable_api::debug(&#context, #(#a)*))
+            let location = match source_location.as_ref().and_then(|l| l.path_line_column()) {
+                Some((path, line, column)) => quote!(Some((#path, #line, #column))),
+                None => quote!(None),
+            };
+            quote!(slint::private_unstable_api::debug(&#context, #location, #(#a)*))
         })(),
         BuiltinFunction::ImageSize => quote!( #(#a)*.size()),
         BuiltinFunction::ArrayLength => (|| {

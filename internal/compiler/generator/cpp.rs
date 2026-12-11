@@ -4531,8 +4531,8 @@ fn compile_expression(expr: &llr::Expression, ctx: &EvaluationContext) -> String
             )
         })(),
         Expression::PropertyReference(nr) => access_member(nr, ctx).get_property(),
-        Expression::BuiltinFunctionCall { function, arguments, .. } => {
-            compile_builtin_function_call(function.clone(), arguments, ctx)
+        Expression::BuiltinFunctionCall { function, arguments, source_location } => {
+            compile_builtin_function_call(function.clone(), arguments, source_location, ctx)
         }
         Expression::CallBackCall { callback, arguments } => (|| {
             let f = access_member(callback, ctx);
@@ -5267,6 +5267,7 @@ fn struct_field_access(base: String, s: &crate::langtype::Struct, name: &str) ->
 fn compile_builtin_function_call(
     function: BuiltinFunction,
     arguments: &[llr::Expression],
+    source_location: &Option<crate::diagnostics::SourceLocation>,
     ctx: &EvaluationContext,
 ) -> String {
     let mut a = arguments.iter().map(|a| compile_expression(a, ctx));
@@ -5306,7 +5307,13 @@ fn compile_builtin_function_call(
         BuiltinFunction::AnimationTick => "::slint::cbindgen_private::slint_animation_tick()".into(),
         BuiltinFunction::Debug => {
             ctx.generator_state.conditional_includes.iostream.set(true);
-            format!("::slint::private_api::debug({});", a.join(","))
+            let location = match source_location.as_ref().and_then(|l| l.path_line_column()) {
+                Some((path, line, column)) => {
+                    format!(r#", u8"{}", {line}, {column}"#, escape_string(&path))
+                }
+                None => String::new(),
+            };
+            format!("::slint::private_api::debug({}{location});", a.join(","))
         }
         BuiltinFunction::SetFocusItem => (|| {
             if let [llr::Expression::PropertyReference(pr)] = arguments {

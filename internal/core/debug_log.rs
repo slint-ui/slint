@@ -52,6 +52,16 @@ impl<'a> LogMessage<'a> {
     }
 }
 
+/// Prints the message, prefixed with `path:line:column: ` when it has a location.
+impl core::fmt::Display for LogMessage<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        if let Some(l) = &self.location {
+            write!(f, "{}:{}:{}: ", l.path, l.line, l.column)?;
+        }
+        f.write_fmt(self.arguments)
+    }
+}
+
 /// Log message handler type stored in a [`crate::SlintContext`].
 pub type LogMessageHandler = alloc::boxed::Box<dyn for<'a> Fn(LogMessage<'a>) + 'static>;
 
@@ -59,7 +69,7 @@ pub type LogMessageHandler = alloc::boxed::Box<dyn for<'a> Fn(LogMessage<'a>) + 
 pub fn log_message(message: LogMessage) {
     crate::context::GLOBAL_CONTEXT.with(|p| match p.get() {
         Some(ctx) => ctx.dispatch_log_message(message),
-        None => default_log_message(message.arguments),
+        None => default_log_message(format_args!("{message}")),
     });
 }
 

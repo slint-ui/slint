@@ -12,6 +12,8 @@ On this page we share different techniques and tools we've built into Slint that
 Use the <Link type="DebugFn" label="debug()" /> function to print the values of properties to stderr.
 It supports multiple arguments and different types. Non-scalar types (e.g. `struct` types) are usually
 represented as a single line `json` string.
+Each line starts with the path, line, and column of the `debug()` call,
+except in code compiled with Rust's `slint!` macro.
 
 **Example**
 
@@ -21,14 +23,14 @@ TouchArea {
         // a single constant string argument
         debug("moved");
 
-        // output: moved
+        // output: ui/app.slint:4:9: moved
     }
 
     pointer-event(event) => {
         // multiple variable arguments with different types
         debug(self.mouse-x, self.mouse-y, event);
 
-        // output: 135(px) 402(px) { button: other, kind: move, modifiers: { alt: false, control: false, meta: false, shift: false } }
+        // output: ui/app.slint:11:9: 135(px) 402(px) { button: other, kind: move, modifiers: { alt: false, control: false, meta: false, shift: false } }
     }
 }
 ```

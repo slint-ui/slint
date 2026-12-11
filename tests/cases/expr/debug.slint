@@ -67,9 +67,17 @@ export component TestCase inherits Window {
 
 /*
 ```rust
+// debug() prefixes each message with `path:line:column: `, except in the slint! macro
+fn strip_location(log: &str) -> String {
+    match log.find("debug.slint:") {
+        Some(i) => log[i..].split_once(": ").unwrap().1.into(),
+        None => log.into(),
+    }
+}
 let instance = TestCase::new().unwrap();
 let init_logs = slint_testing::access_testing_window(instance.window(), |w| w.take_debug_log());
-assert_eq!(init_logs, ["init"]);
+assert_eq!(init_logs.len(), 1, "{init_logs:?}");
+assert!(init_logs[0] == "init" || init_logs[0].ends_with("debug.slint:45:15: init"), "{init_logs:?}");
 assert!(instance.get_test());
 // The test binding called do-debug()
 let binding_logs = slint_testing::access_testing_window(instance.window(), |w| w.take_debug_log());
@@ -78,6 +86,7 @@ assert_eq!(binding_logs.len(), 15, "Expected 15 binding debug log entries, got: 
 instance.invoke_do_debug();
 let logs = slint_testing::access_testing_window(instance.window(), |w| w.take_debug_log());
 assert_eq!(logs.len(), 15, "Expected 15 debug log entries, got: {logs:?}");
+let logs: Vec<String> = logs.iter().map(|l| strip_location(l)).collect();
 assert_eq!(logs[0], "");
 assert_eq!(logs[1], "a string");
 assert_eq!(logs[2], "42");
