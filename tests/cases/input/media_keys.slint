@@ -1,0 +1,43 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// The media keys are in the `Key` namespace. (#11245)
+
+export component TestCase inherits Window {
+    in-out property <string> pressed;
+    forward-focus: scope;
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.MediaPlayPause {
+                root.pressed += "play-pause ";
+            } else if event.text == Key.MediaTrackNext {
+                root.pressed += "next ";
+            } else if event.text == Key.AudioVolumeMute {
+                root.pressed += "mute ";
+            }
+            accept
+        }
+    }
+}
+
+/*
+```rust
+use slint::platform::Key;
+
+let instance = TestCase::new().unwrap();
+for key in [Key::MediaPlayPause, Key::MediaTrackNext, Key::AudioVolumeMute] {
+    slint_testing::send_keyboard_string_sequence(&instance, &slint::SharedString::from(key));
+}
+assert_eq!(instance.get_pressed(), "play-pause next mute ");
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+slint_testing::send_keyboard_string_sequence(&instance, slint::platform::key_codes::MediaPlayPause);
+slint_testing::send_keyboard_string_sequence(&instance, slint::platform::key_codes::MediaTrackNext);
+slint_testing::send_keyboard_string_sequence(&instance, slint::platform::key_codes::AudioVolumeMute);
+assert_eq(instance.get_pressed(), "play-pause next mute ");
+```
+*/
