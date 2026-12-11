@@ -209,6 +209,7 @@ export default defineSlintDocsConfig({
                                     "guide/development/debugging_techniques",
                                     "guide/development/ui-testing",
                                     "guide/development/focus",
+                                    "guide/development/pointer-input",
                                     "guide/development/translations",
                                     "guide/development/fonts",
                                     {
