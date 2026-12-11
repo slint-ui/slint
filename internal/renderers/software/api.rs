@@ -207,6 +207,8 @@ pub struct SoftwareRenderer {
     pub(crate) text_layout_cache: sharedparley::TextLayoutCache,
     #[cfg(feature = "std")]
     pub(crate) item_image_cache: crate::ItemImageCache,
+    #[cfg(feature = "std")]
+    pub(crate) image_cache_last_drawing: i_slint_core::graphics::cache::LastDrawing,
 }
 
 impl Default for SoftwareRenderer {
@@ -223,6 +225,8 @@ impl Default for SoftwareRenderer {
             text_layout_cache: Default::default(),
             #[cfg(feature = "std")]
             item_image_cache: Default::default(),
+            #[cfg(feature = "std")]
+            image_cache_last_drawing: Default::default(),
         }
     }
 }

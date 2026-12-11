@@ -81,6 +81,13 @@ type TextPoint = euclid::Point2D<i32, PhysicalPx>;
 
 use fonts::with_font;
 
+/// The pixels of the raster images that are decoded when drawn, and the SVG documents.
+#[cfg(feature = "std")]
+type ImageCache = i_slint_core::graphics::cache::RendererImageCache<
+    i_slint_core::graphics::ImageCacheKey,
+    SharedImageBuffer,
+>;
+
 /// The pixels of the raster image that each item decodes when drawn.
 #[cfg(feature = "std")]
 type ItemImageCache = i_slint_core::item_rendering::ItemCache<Option<Rc<SharedImageBuffer>>>;
@@ -96,10 +103,10 @@ fn decoded_when_drawn(image: &ImageInner) -> Option<&i_slint_core::graphics::Enc
     }
 }
 
-/// Returns the pixels of an image that's [`decoded_when_drawn`], shared through the image cache.
+/// Returns the pixels of an image that's [`decoded_when_drawn`], shared through `cache`.
 #[cfg(feature = "std")]
-fn decoded_pixels(image: &ImageInner) -> Option<Rc<SharedImageBuffer>> {
-    i_slint_core::graphics::cache::cached(decoded_when_drawn(image)?.source(), || {
+fn decoded_pixels(cache: &ImageCache, image: &ImageInner) -> Option<Rc<SharedImageBuffer>> {
+    cache.image(Some(decoded_when_drawn(image)?.source().clone()), || {
         let pixels = image.render_to_buffer(None)?;
         let weight = i_slint_core::graphics::cache::buffer_weight(&pixels);
         Some((pixels, weight))
@@ -680,7 +687,16 @@ impl SoftwareRenderer {
                 dirty_region
             })
             .unwrap_or_default();
+        #[cfg(feature = "std")]
+        self.trim_image_cache(&renderer.actual_renderer.image_cache, size);
         Some((dirty_region, renderer.into_inner().raster_commands))
+    }
+
+    #[cfg(feature = "std")]
+    fn trim_image_cache(&self, image_cache: &ImageCache, window_size: PhysicalSize) {
+        let window_size =
+            i_slint_core::api::PhysicalSize::new(window_size.width as _, window_size.height as _);
+        image_cache.trim_after_drawing(window_size, &self.image_cache_last_drawing);
     }
 
     /// Computes the dirty region for this frame according to the repaint buffer type, converts
@@ -1540,6 +1556,8 @@ fn record_scanline_scene(
             post_render(&mut renderer.actual_renderer);
         }
     });
+    #[cfg(feature = "std")]
+    software_renderer.trim_image_cache(&renderer.actual_renderer.image_cache, size);
 
     software_renderer.measure_frame_rendered(&mut renderer);
 
@@ -2464,6 +2482,8 @@ struct SoftwareItemRenderer<'a, T> {
     text_layout_cache: &'a sharedparley::TextLayoutCache,
     #[cfg(feature = "std")]
     item_image_cache: &'a ItemImageCache,
+    #[cfg(feature = "std")]
+    image_cache: ImageCache,
 }
 
 impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
@@ -2496,6 +2516,24 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
             text_layout_cache,
             #[cfg(feature = "std")]
             item_image_cache,
+            #[cfg(feature = "std")]
+            image_cache: ImageCache::new(i_slint_core::graphics::cache::ImageCaches::of_window(
+                window,
+            )),
+        }
+    }
+
+    /// Renders `image` into a buffer, an SVG at `target_size`.
+    fn render_to_buffer(
+        &self,
+        image: &ImageInner,
+        target_size: euclid::Size2D<u32, PhysicalPx>,
+    ) -> Option<SharedImageBuffer> {
+        cfg_select! {
+            feature = "std" => {
+                self.image_cache.svg_cache().render_to_buffer(image, Some(target_size))
+            }
+            _ => image.render_to_buffer(Some(target_size)),
         }
     }
 
@@ -2797,7 +2835,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                 )
                 .round()
                 .cast();
-                if let Some(buffer) = image_inner.render_to_buffer(Some(svg_target_size)) {
+                if let Some(buffer) = self.render_to_buffer(image_inner, svg_target_size) {
                     let buf_size = buffer.size().cast::<f32>();
 
                     let alpha = if colorize.alpha() > 0 {
@@ -3206,7 +3244,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
                     let decoded = self
                         .item_image_cache
                         .get_or_update_cache_entry(_self_rc, || {
-                            decoded_pixels((&image.source()).into())
+                            decoded_pixels(&self.image_cache, (&image.source()).into())
                         })
                         .map(|pixels| ImageInner::EmbeddedImage(SharedImageBuffer::clone(&pixels)));
                     if decoded.is_none() && decoded_when_drawn(image_inner).is_some() {
@@ -3826,7 +3864,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
             return;
         };
         #[cfg(feature = "std")]
-        let decoded = decoded_pixels(image_inner)
+        let decoded = decoded_pixels(&self.image_cache, image_inner)
             .map(|pixels| ImageInner::EmbeddedImage(SharedImageBuffer::clone(&pixels)));
         #[cfg(feature = "std")]
         let image_inner = match &decoded {
