@@ -1,10 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Icons } from "../../icons/index.slint";
+import { DiagnosticBadge, Icons } from "../../icons/index.slint";
 import { Style, Metrics, Colors, Typography } from "../../style.slint";
 import { Api, EditorSurfaceMode } from "../../api.slint";
 import { Project } from "../../project.slint";
+import { Diagnostics, FileDiagnosticSummary } from "../../diagnostics.slint";
 import { Button, BodyLabel, EdgeDivider, HorizontalResizeDivider, MutedLabel, SidebarNotice, SidebarToggleButton } from "../../components/index.slint";
 import { FileTreeView } from "components/file-tree-view.slint";
 import { ElementPalette } from "components/element-palette.slint";
@@ -95,6 +96,8 @@ export component LeftPane inherits Rectangle {
             padding-bottom: 0px;
             spacing: Metrics.space-regular;
 
+            property <FileDiagnosticSummary> project-diagnostics: Diagnostics.file-diagnostics(Project.root-path);
+
             Rectangle {
                 height: file-tabs.height;
 
@@ -112,6 +115,16 @@ export component LeftPane inherits Rectangle {
                         horizontal-stretch: 1;
                         labels: [@tr("Files"), @tr("Assets")];
                         accessible-label: @tr("Project file views");
+                    }
+
+                    if project-diagnostics.error-count > 0 || project-diagnostics.warning-count > 0: project-badge := DiagnosticBadge {
+                        property <string> description: @tr("{} errors, {} warnings in the project", project-diagnostics.error-count, project-diagnostics.warning-count);
+                        width: Metrics.icon-medium;
+                        height: Metrics.icon-medium;
+                        foreground: project-diagnostics.error-count > 0 ? Colors.danger : Colors.warning;
+                        accessible-role: text;
+                        accessible-label: self.description;
+                        Tooltip { text: @markdown("\{project-badge.description}"); }
                     }
 
                     if file-tabs.selected == 0: Button {

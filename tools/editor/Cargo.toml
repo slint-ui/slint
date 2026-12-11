@@ -47,6 +47,7 @@ clru = { workspace = true }
 crossbeam-channel = "0.5"
 dunce = "1.0.5"
 futures-util = "0.3.32"
+image = { workspace = true }
 itertools = { workspace = true }
 jsonc-parser = "0.34.0"
 lsp-types = { workspace = true }
