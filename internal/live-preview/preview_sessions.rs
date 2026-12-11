@@ -212,14 +212,16 @@ impl PreviewSession {
                 }
                 let removed = self.file_cache.borrow_mut().remove(&url);
                 if let Some(CacheEntry::Loading(senders)) = removed {
+                    // The waiting build already sees the missing file through this reply.
                     for sender in senders {
                         let _ = sender.send(Err(std::io::Error::new(
                             std::io::ErrorKind::NotFound,
                             "File not found",
                         )));
                     }
+                } else {
+                    self.schedule_rebuild(&url, debounce_deadline);
                 }
-                self.schedule_rebuild(&url, debounce_deadline);
             }
             LspToPreviewMessage::SetContents { url, contents } => {
                 if !is_supported(url.url()) {
@@ -657,6 +659,98 @@ mod tests {
             self.0.borrow_mut().push(message.clone());
             Ok(())
         }
+    }
+
+    impl PreviewToLsp for mpsc::UnboundedSender<PreviewToLspMessage> {
+        fn send(&self, message: &PreviewToLspMessage) -> crate::protocol::Result<()> {
+            self.send(message.clone())?;
+            Ok(())
+        }
+    }
+
+    async fn wait_for_successful_reload(
+        from_preview: &mut mpsc::UnboundedReceiver<PreviewToLspMessage>,
+    ) {
+        tokio::time::timeout(REBUILD_DEBOUNCE * 5, async {
+            loop {
+                if let PreviewToLspMessage::DebuggerNotification(
+                    PreviewToDebuggerNotification::Reloaded { success },
+                ) = from_preview.recv().await.unwrap()
+                {
+                    assert!(success);
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    async fn count_missing_file_replies(
+        to_preview: &mpsc::UnboundedSender<LspToPreviewMessage>,
+        from_preview: &mut mpsc::UnboundedReceiver<PreviewToLspMessage>,
+        imported: &Url,
+    ) -> usize {
+        let deadline = tokio::time::Instant::now() + REBUILD_DEBOUNCE * 5;
+        let mut replies = 0;
+        while let Ok(message) = tokio::time::timeout_at(deadline, from_preview.recv()).await {
+            if let PreviewToLspMessage::RequestState { files, .. } = message.unwrap()
+                && files.contains(imported)
+            {
+                to_preview.send(LspToPreviewMessage::ForgetFile { url: imported.clone() }).unwrap();
+                replies += 1;
+            }
+        }
+        replies
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn missing_import_does_not_keep_requesting_contents() {
+        i_slint_backend_testing::init_no_event_loop();
+        let directory = tempfile::tempdir().unwrap();
+        let root = Url::from_directory_path(directory.path()).unwrap();
+        let component = PreviewComponent { url: root.join("main.slint").unwrap(), component: None };
+        let imported = root.join("imported.slint").unwrap();
+        let (to_preview, from_editor) = mpsc::unbounded_channel();
+        let (to_editor, mut from_preview) = mpsc::unbounded_channel();
+
+        let editor = async move {
+            let set_contents = |url, contents: &str| {
+                to_preview
+                    .send(LspToPreviewMessage::SetContents {
+                        url: VersionedUrl::new(url, None),
+                        contents: contents.into(),
+                    })
+                    .unwrap();
+            };
+            let imported_contents = "export component Imported {}";
+            set_contents(imported.clone(), imported_contents);
+            set_contents(
+                component.url.clone(),
+                r#"import { Imported } from "imported.slint";
+                export component Main inherits Window { Imported {} }"#,
+            );
+            to_preview.send(LspToPreviewMessage::ShowPreview(component)).unwrap();
+            wait_for_successful_reload(&mut from_preview).await;
+
+            to_preview.send(LspToPreviewMessage::ForgetFile { url: imported.clone() }).unwrap();
+            assert_eq!(
+                count_missing_file_replies(&to_preview, &mut from_preview, &imported).await,
+                1
+            );
+
+            set_contents(imported, imported_contents);
+            wait_for_successful_reload(&mut from_preview).await;
+        };
+        let (preview_result, ()) = tokio::task::LocalSet::new()
+            .run_until(async {
+                tokio::join!(
+                    run_with_channels(from_editor, Rc::new(to_editor), async |_| {}),
+                    editor
+                )
+            })
+            .await;
+        preview_result.unwrap();
     }
 
     fn take_diagnostics(
