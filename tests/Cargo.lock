@@ -2624,6 +2624,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "issue-3217-multiple-compile"
+version = "1.20.0"
+dependencies = [
+ "slint",
+ "slint-build",
+]
+
+[[package]]
 name = "itertools"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -393,6 +393,7 @@ pub fn spawn_local<F: core::future::Future + 'static>(
 /// Include the code generated with the slint-build crate from the build script. After calling `slint_build::compile`
 /// in your `build.rs` build script, the use of this macro includes the generated Rust code and makes the exported types
 /// available for you to instantiate.
+/// If the build script compiles several files, the macro includes the code generated for all of them.
 ///
 /// Check the documentation of the [`slint-build`](slint:rust:slint_build) crate for more information.
 #[macro_export]

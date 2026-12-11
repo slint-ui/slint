@@ -1,0 +1,16 @@
+# Copyright © SixtyFPS GmbH <info@slint.dev>
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+[package]
+name = "issue-3217-multiple-compile"
+version.workspace = true
+edition.workspace = true
+authors = ["Slint Developers <info@slint.dev>"]
+publish = false
+license = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0"
+
+[dependencies]
+slint = { workspace = true, features = ["std", "compat-1-2"] }
+
+[build-dependencies]
+slint-build = { path = "../../../api/rs/build" }
