@@ -74,7 +74,7 @@ fn render_path_with_style<T: TargetPixel>(
     clips: &mut Vec<ShapeClip>,
     paint: &Paint,
     style: zeno::Style,
-    buffer: &mut impl crate::target_pixel_buffer::TargetPixelBuffer<TargetPixel = T>,
+    buffer: &mut (impl crate::target_pixel_buffer::TargetPixelBuffer<TargetPixel = T> + ?Sized),
 ) {
     let path_width = path_geometry.size.width as usize;
     let path_height = path_geometry.size.height as usize;
@@ -112,7 +112,7 @@ fn draw_mask<T: TargetPixel>(
     clip_geometry: &PhysicalRect,
     clips: &[ShapeClip],
     paint: &Paint,
-    buffer: &mut impl crate::target_pixel_buffer::TargetPixelBuffer<TargetPixel = T>,
+    buffer: &mut (impl crate::target_pixel_buffer::TargetPixelBuffer<TargetPixel = T> + ?Sized),
 ) {
     let mask_height = mask_buffer.len() / mask_width;
     let x_start = (clip_geometry.min_x() as isize).max(mask_x_origin).max(0);
@@ -244,7 +244,7 @@ pub fn render_filled_path<T: TargetPixel>(
     clips: &mut Vec<ShapeClip>,
     paint: &Paint,
     fill_rule: i_slint_core::items::FillRule,
-    buffer: &mut impl crate::target_pixel_buffer::TargetPixelBuffer<TargetPixel = T>,
+    buffer: &mut (impl crate::target_pixel_buffer::TargetPixelBuffer<TargetPixel = T> + ?Sized),
 ) {
     let fill = match fill_rule {
         i_slint_core::items::FillRule::Evenodd => Fill::EvenOdd,
@@ -290,7 +290,7 @@ pub fn render_stroked_path<T: TargetPixel>(
     clips: &mut Vec<ShapeClip>,
     paint: &Paint,
     stroke_style: &StrokeStyle,
-    buffer: &mut impl crate::target_pixel_buffer::TargetPixelBuffer<TargetPixel = T>,
+    buffer: &mut (impl crate::target_pixel_buffer::TargetPixelBuffer<TargetPixel = T> + ?Sized),
 ) {
     let mut stroke = Stroke::new(stroke_style.width);
     stroke

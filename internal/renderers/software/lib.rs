@@ -34,14 +34,17 @@ use self::fonts::GlyphRenderer;
 use self::scene::*;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
+#[cfg(all(feature = "experimental", feature = "image-pixel-format-bgra8"))]
+use core::cell::RefCell;
 use core::pin::Pin;
 use euclid::Length;
 use fixed::Fixed;
 #[cfg(feature = "std")]
 use i_slint_core::api::PlatformError;
+#[cfg(all(feature = "experimental", feature = "image-pixel-format-bgra8"))]
+use i_slint_core::graphics::Bgra8Pixel;
 #[cfg(feature = "owned-pre-rendered-resources")]
 use i_slint_core::graphics::OwnedStorage;
-#[cfg(feature = "std")]
 use i_slint_core::graphics::Rgba8Pixel;
 use i_slint_core::graphics::boxshadow::{BoxShadowOptions, drop_shadow_bounding_rect};
 use i_slint_core::graphics::rendering_metrics_collector::RefreshMode;
@@ -617,6 +620,7 @@ impl SoftwareRenderer {
             rotation,
             #[cfg(feature = "systemfonts")]
             &self.text_layout_cache,
+            &self.layer_cache,
         );
         let mut renderer = self.partial_rendering_state.create_partial_renderer(buffer_renderer);
         let window_adapter = renderer.window_adapter.clone();
@@ -1142,6 +1146,7 @@ impl RendererSealed for SoftwareRenderer {
     ) -> Result<(), i_slint_core::platform::PlatformError> {
         #[cfg(feature = "systemfonts")]
         self.text_layout_cache.component_destroyed(component);
+        self.layer_cache.items.component_destroyed(component);
         self.partial_rendering_state.free_graphics_resources(component, items);
         Ok(())
     }
@@ -1473,6 +1478,7 @@ fn record_scanline_scene(
         software_renderer.rotation.get(),
         #[cfg(feature = "systemfonts")]
         &software_renderer.text_layout_cache,
+        &software_renderer.layer_cache,
     );
     let mut renderer = software_renderer.partial_rendering_state.create_partial_renderer(recorder);
     let window_adapter = renderer.window_adapter.clone();
@@ -1958,7 +1964,7 @@ fn gradient_commands(
     }
 }
 
-struct BufferRasterizer<'a, TargetPixelBuffer> {
+struct BufferRasterizer<'a, TargetPixelBuffer: ?Sized> {
     buffer: &'a mut TargetPixelBuffer,
     dirty_range_cache: Vec<core::ops::Range<i16>>,
     dirty_region: PhysicalRegion,
@@ -1968,7 +1974,7 @@ struct BufferRasterizer<'a, TargetPixelBuffer> {
     prepared_textures: Option<&'a mut PreparedTextures>,
 }
 
-impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
+impl<B: target_pixel_buffer::TargetPixelBuffer + ?Sized> BufferRasterizer<'_, B> {
     fn foreach_ranges(
         &mut self,
         geometry: &PhysicalRect,
@@ -2050,7 +2056,7 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
     }
 }
 
-impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
+impl<B: target_pixel_buffer::TargetPixelBuffer + ?Sized> BufferRasterizer<'_, B> {
     fn rasterize(&mut self, command: &RasterCommand, rounded_clips: &[RoundedClip]) {
         use RasterCommand::*;
         match command {
@@ -2203,7 +2209,9 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
     }
 }
 
-impl<B: target_pixel_buffer::TargetPixelBuffer> RasterCommandSink for BufferRasterizer<'_, B> {
+impl<B: target_pixel_buffer::TargetPixelBuffer + ?Sized> RasterCommandSink
+    for BufferRasterizer<'_, B>
+{
     fn push(&mut self, command: RasterCommand, rounded_clips: &[RoundedClip]) {
         self.rasterize(&command, rounded_clips);
     }
@@ -2433,7 +2441,7 @@ impl RasterCommandSink for ScanlineRasterCommands {
     }
 }
 
-struct SoftwareItemRenderer<'a, T> {
+struct SoftwareItemRenderer<'a, T: 'a> {
     raster_commands: T,
     state_stack: Vec<RenderState>,
     current_state: RenderState,
@@ -2443,6 +2451,30 @@ struct SoftwareItemRenderer<'a, T> {
     rotation: RotationInfo,
     #[cfg(feature = "systemfonts")]
     text_layout_cache: &'a sharedparley::TextLayoutCache,
+    layer_cache: &'a LayerCache,
+}
+
+/// Allocates the buffer for a layer of the given width and height, or `None` when it can't.
+#[cfg(all(feature = "experimental", feature = "image-pixel-format-bgra8"))]
+type LayerBufferFactory = alloc::boxed::Box<
+    dyn Fn(
+        u32,
+        u32,
+    ) -> Option<
+        alloc::boxed::Box<
+            dyn target_pixel_buffer::SharedImageTargetPixelBuffer<TargetPixel = Bgra8Pixel>,
+        >,
+    >,
+>;
+
+#[derive(Default)]
+struct LayerCache {
+    /// The rendered children of each layer item, and the position of their bounding rectangle.
+    items: i_slint_core::item_rendering::ItemCache<
+        Option<(euclid::Point2D<f32, PhysicalPx>, SharedImageBuffer)>,
+    >,
+    #[cfg(all(feature = "experimental", feature = "image-pixel-format-bgra8"))]
+    buffer_factory: RefCell<Option<LayerBufferFactory>>,
 }
 
 impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
@@ -2453,6 +2485,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
         raster_commands: T,
         orientation: RenderingRotation,
         #[cfg(feature = "systemfonts")] text_layout_cache: &'a sharedparley::TextLayoutCache,
+        layer_cache: &'a LayerCache,
     ) -> Self {
         Self {
             raster_commands,
@@ -2472,6 +2505,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
             rotation: RotationInfo { orientation, screen_size },
             #[cfg(feature = "systemfonts")]
             text_layout_cache,
+            layer_cache,
         }
     }
 
@@ -2482,6 +2516,37 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
         args.rotation = self.rotation.orientation;
         let region = dirty_region.clone();
         self.raster_commands.push(RasterCommand::Background { args, clip, region }, &[]);
+    }
+
+    /// Draws the rendered children of a layer, whose bounding rectangle starts at `origin`
+    /// relative to the layer item.
+    #[cfg(all(feature = "experimental", feature = "image-pixel-format-bgra8"))]
+    fn draw_layer(&mut self, origin: euclid::Point2D<f32, PhysicalPx>, layer: SharedImageBuffer) {
+        let IntSize { width, height, .. } = layer.size();
+        let item_offset = self.current_state.offset.cast::<f32>() * self.scale_factor;
+        let physical_clip = self.current_state.clip.cast::<f32>() * self.scale_factor;
+        let bounds = euclid::rect(origin.x, origin.y, width as f32, height as f32);
+        let Some(clipped) = bounds.intersection(&physical_clip) else { return };
+        let geometry = clipped.translate(item_offset.to_vector()).round_in();
+        let dst = item_offset + origin.to_vector();
+        let texture = target_pixel_buffer::DrawTextureArgs {
+            data: target_pixel_buffer::TextureDataContainer::Shared {
+                buffer: SharedBufferData::SharedImage(layer),
+                source_rect: euclid::rect(0, 0, width as _, height as _),
+            },
+            colorize: None,
+            alpha: (self.current_state.alpha * 255.) as u8,
+            dst_x: dst.x.round() as _,
+            dst_y: dst.y.round() as _,
+            dst_width: width as _,
+            dst_height: height as _,
+            rotation: self.rotation.orientation,
+            tiling: None,
+        };
+        if let Some(clip) = self.clip_to_rounded_clips(geometry.cast().transformed(self.rotation)) {
+            self.raster_commands
+                .push(RasterCommand::TargetTexture { texture, clip }, &self.rounded_clips);
+        }
     }
 
     fn should_draw(&self, rect: &LogicalRect) -> bool {
@@ -3657,6 +3722,31 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         self.current_state.alpha *= opacity;
     }
 
+    #[cfg_attr(
+        not(all(feature = "experimental", feature = "image-pixel-format-bgra8")),
+        allow(unused_variables)
+    )]
+    fn visit_layer(
+        &mut self,
+        layer_item: Pin<&i_slint_core::items::Layer>,
+        self_rc: &ItemRc,
+        _size: LogicalSize,
+    ) -> RenderingResult {
+        #[cfg(all(feature = "experimental", feature = "image-pixel-format-bgra8"))]
+        if layer_item.cache_rendering_hint()
+            && self.rotation.orientation == RenderingRotation::NoRotation
+            && self.layer_cache.buffer_factory.borrow().is_some()
+            && let Some((origin, layer)) = i_slint_core::item_rendering::render_layer(self, self_rc)
+        {
+            self.draw_layer(origin, layer);
+            return RenderingResult::ContinueRenderingWithoutChildren;
+        }
+        // Drops the entry of an empty layer, or of a layer whose buffer couldn't be allocated,
+        // so that the next frame tries again.
+        self.layer_cache.items.release(self_rc);
+        RenderingResult::ContinueRenderingChildren
+    }
+
     fn save_state(&mut self) {
         self.state_stack.push(self.current_state);
     }
@@ -3791,6 +3881,88 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
 
     fn as_any(&mut self) -> Option<&mut dyn core::any::Any> {
         None
+    }
+}
+
+/// The buffer from the factory, and its size in pixels.
+#[cfg(all(feature = "experimental", feature = "image-pixel-format-bgra8"))]
+struct LayerTarget {
+    buffer: alloc::boxed::Box<
+        dyn target_pixel_buffer::SharedImageTargetPixelBuffer<TargetPixel = Bgra8Pixel>,
+    >,
+    width: u32,
+    height: u32,
+}
+
+#[cfg(all(feature = "experimental", feature = "image-pixel-format-bgra8"))]
+impl<'a, T: RasterCommandSink + 'a> i_slint_core::item_rendering::LayerRenderer<'a>
+    for SoftwareItemRenderer<'a, T>
+{
+    type LayerTarget = LayerTarget;
+    type Image = SharedImageBuffer;
+
+    fn layer_cache(
+        &self,
+    ) -> &'a i_slint_core::item_rendering::ItemCache<
+        Option<(euclid::Point2D<f32, PhysicalPx>, SharedImageBuffer)>,
+    > {
+        &self.layer_cache.items
+    }
+
+    fn create_layer_target(
+        &mut self,
+        _item_rc: &ItemRc,
+        size: euclid::Size2D<f32, PhysicalPx>,
+    ) -> Option<Self::LayerTarget> {
+        // Reading the scale factor here renders the layer again when it changes.
+        self.window.scale_factor();
+        let (width, height) = (size.width.ceil() as u32, size.height.ceil() as u32);
+        let max = i16::MAX as u32;
+        if width == 0 || height == 0 || width > max || height > max {
+            return None;
+        }
+        let buffer =
+            self.layer_cache.buffer_factory.borrow().as_ref().and_then(|new| new(width, height))?;
+        Some(LayerTarget { buffer, width, height })
+    }
+
+    fn render_into_layer(
+        &mut self,
+        mut target: Self::LayerTarget,
+        item_rc: &ItemRc,
+        bounding_rect: LogicalRect,
+    ) -> Self::Image {
+        let (width, height) = (target.width, target.height);
+        let mut dirty_region = PhysicalRegion::default();
+        dirty_region.rectangles[0] =
+            euclid::Box2D::new(Default::default(), euclid::point2(width as i16, height as i16));
+        dirty_region.count = 1;
+        let rasterizer = BufferRasterizer {
+            buffer: &mut *target.buffer,
+            dirty_range_cache: Vec::new(),
+            dirty_region,
+            scale_factor: self.scale_factor,
+            clips: Vec::new(),
+            prepared_textures: None,
+        };
+        let mut layer = SoftwareItemRenderer::new(
+            euclid::size2(width as _, height as _),
+            self.scale_factor,
+            self.window,
+            rasterizer,
+            RenderingRotation::NoRotation,
+            #[cfg(feature = "systemfonts")]
+            self.text_layout_cache,
+            self.layer_cache,
+        );
+        layer.translate(-bounding_rect.origin.to_vector());
+        i_slint_core::item_rendering::render_item_children(
+            &mut layer,
+            item_rc.item_tree(),
+            item_rc.index() as isize,
+            &self.window.window_adapter(),
+        );
+        target.buffer.into_shared_image()
     }
 }
 

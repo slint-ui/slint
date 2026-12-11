@@ -14,7 +14,8 @@ pub use crate::target_pixel::{
 };
 #[cfg(feature = "experimental")]
 pub use crate::target_pixel_buffer::{
-    DrawRectangleArgs, DrawTextureArgs, TargetPixelBuffer, TexturePixelFormat,
+    DrawRectangleArgs, DrawTextureArgs, SharedImageTargetPixelBuffer, TargetPixelBuffer,
+    TexturePixelFormat,
 };
 pub use i_slint_core::partial_renderer::RepaintBufferType;
 
@@ -207,6 +208,7 @@ pub struct SoftwareRenderer {
     pub(crate) rendering_metrics_collector: Option<Rc<RenderingMetricsCollector>>,
     #[cfg(feature = "systemfonts")]
     pub(crate) text_layout_cache: sharedparley::TextLayoutCache,
+    pub(crate) layer_cache: crate::LayerCache,
 }
 
 impl Default for SoftwareRenderer {
@@ -221,6 +223,7 @@ impl Default for SoftwareRenderer {
             repaint_buffer_type: Default::default(),
             #[cfg(feature = "systemfonts")]
             text_layout_cache: Default::default(),
+            layer_cache: Default::default(),
         }
     }
 }
@@ -292,6 +295,33 @@ impl SoftwareRenderer {
     /// Return the current rotation. See [`Self::set_rendering_rotation()`]
     pub fn rendering_rotation(&self) -> RenderingRotation {
         self.rotation.get()
+    }
+
+    /// Sets the function that allocates the buffer a layer is rendered into.
+    ///
+    /// An element with `cache-rendering-hint` is a layer.
+    /// The renderer calls `factory` with the width and height of the layer in pixels.
+    /// A buffer it returns draws the layer's contents through its [`TargetPixelBuffer`] hooks.
+    /// The renderer then converts it to an image and draws that on every frame,
+    /// until a property of the layer's contents changes.
+    ///
+    /// Without a factory, when the factory returns `None`, or when the rendering rotation isn't
+    /// [`RenderingRotation::NoRotation`], the renderer doesn't cache the layer
+    /// and draws its contents on every frame.
+    #[cfg(all(feature = "experimental", feature = "image-pixel-format-bgra8"))]
+    pub fn set_layer_buffer_factory(
+        &self,
+        factory: impl Fn(
+            u32,
+            u32,
+        ) -> Option<
+            alloc::boxed::Box<
+                dyn SharedImageTargetPixelBuffer<TargetPixel = i_slint_core::graphics::Bgra8Pixel>,
+            >,
+        > + 'static,
+    ) {
+        *self.layer_cache.buffer_factory.borrow_mut() = Some(alloc::boxed::Box::new(factory));
+        self.layer_cache.items.clear_all();
     }
 
     /// Render the window to the given frame buffer.
