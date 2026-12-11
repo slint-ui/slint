@@ -587,16 +587,16 @@ impl EspBackend {
                         }),
                     };
                     if let Some(event) = event {
-                        window.try_dispatch_event(event)?;
+                        window.dispatch_event_with_result(event)?;
                     }
                 }
                 Ok(None) => {
                     if let Some(position) = last_touch.take() {
-                        window.try_dispatch_event(WindowEvent::PointerReleased {
+                        window.dispatch_event_with_result(WindowEvent::PointerReleased {
                             position,
                             button: PointerEventButton::Left,
                         })?;
-                        window.try_dispatch_event(WindowEvent::PointerExited)?;
+                        window.dispatch_event_with_result(WindowEvent::PointerExited)?;
                     }
                 }
                 Err(e) => error!("Touch read failed: {e:?}"),
