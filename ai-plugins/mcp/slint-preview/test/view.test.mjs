@@ -26,6 +26,7 @@ function startView({
     captureError,
     compile,
     toolCallError,
+    failFirstCallTo,
     callTool = () => ({}),
 } = {}) {
     const captures = [];
@@ -104,6 +105,14 @@ function startView({
                         resolveCapture(args);
                     }
                 }
+                let error = toolCallError;
+                if (
+                    failFirstCallTo &&
+                    message.params?.name === failFirstCallTo
+                ) {
+                    failFirstCallTo = undefined;
+                    error = { code: -32000, message: "Request timed out" };
+                }
                 if (message.id !== undefined)
                     queueMicrotask(() =>
                         onMessage({
@@ -111,9 +120,9 @@ function startView({
                             data: {
                                 jsonrpc: "2.0",
                                 id: message.id,
-                                ...(toolCallError &&
+                                ...(error &&
                                 message.method === "tools/call"
-                                    ? { error: toolCallError }
+                                    ? { error }
                                     : {
                                           result:
                                               message.method === "tools/call"
@@ -421,4 +430,14 @@ test("shows the message of a refused tool call", {
         view.status.textContent,
         "Couldn't capture the preview: Tool 'publish_preview_capture' is not permitted",
     );
+});
+
+test("keeps answering capture requests after a poll fails", {
+    timeout: 3000,
+}, async () => {
+    const view = startView({ failFirstCallTo: "poll_preview_capture" });
+    await view.preview();
+    const capture = await view.captured;
+    assert.equal(capture.captureId, "test-capture");
+    assert.equal(capture.png, "cGl4ZWxz");
 });
