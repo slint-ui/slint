@@ -82,6 +82,15 @@ pub trait TargetPixel: Sized + Copy {
             p.blend_into(pix, alpha);
         }
     }
+
+    /// Like `blend`, with the color `p` in straight alpha.
+    /// Pixels that store straight alpha can take `p` as it is.
+    #[doc(hidden)]
+    #[cfg(feature = "experimental")]
+    #[inline]
+    fn blend_straight(&mut self, p: Rgba8Pixel, _: InternalToken) {
+        self.blend(PremultipliedRgbaColor::premultiply(Color::from_argb_u8(p.a, p.r, p.g, p.b)))
+    }
 }
 
 /// The number of pixels [`blend_rgba_slice_in_bulk`] classifies at a time.
@@ -139,6 +148,9 @@ fn blend_rgba(pix: &mut impl TargetPixel, alpha: u8, p: Rgba8Pixel) {
     match alpha {
         0 => {}
         0xff => *pix = TargetPixel::from_rgb(p.r, p.g, p.b),
+        #[cfg(feature = "experimental")]
+        a => pix.blend_straight(Rgba8Pixel::new(p.r, p.g, p.b, a), InternalToken),
+        #[cfg(not(feature = "experimental"))]
         a => pix.blend(PremultipliedRgbaColor::premultiply(Color::from_argb_u8(a, p.r, p.g, p.b))),
     }
 }
@@ -185,6 +197,40 @@ impl TargetPixel for PremultipliedRgbaColor {
 
     fn background() -> Self {
         Self { red: 0, green: 0, blue: 0, alpha: 0 }
+    }
+}
+
+/// Stores straight alpha, so a texture drawn into a transparent buffer of these keeps its colors.
+#[cfg(all(feature = "experimental", feature = "image-pixel-format-bgra8"))]
+impl TargetPixel for i_slint_core::graphics::Bgra8Pixel {
+    #[inline]
+    fn blend(&mut self, color: PremultipliedRgbaColor) {
+        use i_slint_common::pre_rendered::{premultiply, unpremultiply};
+        let [red, green, blue, alpha] = premultiply([self.r, self.g, self.b, self.a]);
+        let mut pixel = PremultipliedRgbaColor { red, green, blue, alpha };
+        pixel.blend(color);
+        let [r, g, b, a] = unpremultiply([pixel.red, pixel.green, pixel.blue, pixel.alpha]);
+        *self = Self { b, g, r, a };
+    }
+
+    #[inline]
+    fn from_rgb(r: u8, g: u8, b: u8) -> Self {
+        Self { b, g, r, a: 255 }
+    }
+
+    fn background() -> Self {
+        Self::default()
+    }
+
+    #[inline]
+    fn blend_straight(&mut self, p: Rgba8Pixel, _: InternalToken) {
+        if self.a == 0 {
+            *self = Self { b: p.b, g: p.g, r: p.r, a: p.a };
+        } else {
+            self.blend(PremultipliedRgbaColor::premultiply(Color::from_argb_u8(
+                p.a, p.r, p.g, p.b,
+            )));
+        }
     }
 }
 

@@ -30,6 +30,7 @@ class PpaFrameBuffer
 {
 public:
     using Pixel = slint::platform::Rgb565Pixel;
+    using PreparedPixel = slint::Bgra8Pixel;
     using PhysicalRegion = slint::platform::SoftwareRenderer::PhysicalRegion;
     using DrawRectangleArgs = slint::platform::SoftwareRenderer::DrawRectangleArgs;
     using DrawTextureArgs = slint::platform::SoftwareRenderer::DrawTextureArgs;

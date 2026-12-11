@@ -50,7 +50,9 @@ if (slint_esp_ppa)
         message(FATAL_ERROR "SLINT_ESP_PPA uses the experimental software renderer API: "
             "set SLINT_ESP_EXPERIMENTAL to ON as well")
     endif()
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE SLINT_ESP_PPA=1)
+    target_compile_definitions(${COMPONENT_LIB} PUBLIC SLINT_ESP_PPA=1)
+    # The prepared copies of the Bgra images are BGRA8 shared images.
+    set(SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8 ON)
     if (NOT CONFIG_SPIRAM_XIP_FROM_PSRAM)
         message(WARNING "The PPA can't read the embedded images in flash: "
             "set CONFIG_SPIRAM_XIP_FROM_PSRAM so that they're copied to PSRAM")
