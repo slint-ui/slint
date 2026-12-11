@@ -263,7 +263,7 @@ setInterval(() => {
         const deadline = preview.lastPolledAt === null
             ? preview.requestedAt + Math.max(PREVIEW_TIMEOUT_MS, PREVIEW_POLL_TIMEOUT_MS)
             : preview.lastPolledAt + PREVIEW_POLL_TIMEOUT_MS;
-        if (now <= deadline) continue;
+        if (preview.failure || now <= deadline) continue;
         previews.delete(id);
         preview.failure = {
             error: "The preview stopped polling. It may be suspended or closed. " +
@@ -586,11 +586,10 @@ const toolCalls = {
         if (typeof args.previewId !== "string") {
             throw rpcError(-32602, "'previewId' must be a string");
         }
-        const preview = previews.get(args.previewId) ?? (
-            args.stage === "started" && args.captureId === undefined
-                ? registerPreview(args.previewId)
-                : undefined
-        );
+        let preview = previews.get(args.previewId);
+        // A reopened card starts again with the same ID.
+        const restarted = args.stage === "started" && args.captureId === undefined;
+        if (restarted && (!preview || preview.failure)) preview = registerPreview(args.previewId);
         if (!preview) {
             return textResult("This preview is unknown or inactive.");
         }
