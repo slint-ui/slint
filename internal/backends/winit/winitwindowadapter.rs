@@ -1242,7 +1242,7 @@ impl WinitWindowAdapter {
                 // controlAccentColor is only available on macOS 10.14 and later.
                 // Probe for it so that older systems fall back to the default palette
                 // instead of aborting with an unrecognized-selector exception.
-                if !NSColor::class().responds_to(objc2::sel!(controlAccentColor)) {
+                if !NSColor::class().metaclass().responds_to(objc2::sel!(controlAccentColor)) {
                     return Color::default();
                 }
                 let color = NSColor::controlAccentColor();
