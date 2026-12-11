@@ -1439,6 +1439,23 @@ fn build(l: &mut Loader) {
         ///
         /// When not part of a layout, its width or height default to 100% of the parent element. \{#sls.ref.toucharea.size}
         ///
+        /// <NotInSC>
+        /// In a layout, a `TouchArea` gets a cell of its own, next to its siblings, and doesn't cover them.
+        /// To make a whole component react to touch, declare the `TouchArea` next to the layout:
+        ///
+        /// ```slint
+        /// component Button inherits Rectangle {
+        ///     callback clicked <=> touch.clicked;
+        ///     HorizontalLayout {
+        ///         Text { text: "Press me"; }
+        ///     }
+        ///     touch := TouchArea { }
+        /// }
+        /// ```
+        ///
+        /// To make only a part of a layout react to touch, put that part inside of the `TouchArea`.
+        /// </NotInSC>
+        ///
         /// <OnlyInSC>
         /// Of the members of `TouchArea`, only `clicked` and the geometry properties are part of Slint SC. \{#sls.ref.toucharea.members}
         /// </OnlyInSC>
