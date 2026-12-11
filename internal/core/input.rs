@@ -1337,6 +1337,8 @@ impl InternalKeyEvent {
                 ('d', false) => return Some(TextShortcut::DeleteForward),
                 ('h', false) => return Some(TextShortcut::DeleteBackward),
                 ('k', false) => return Some(TextShortcut::DeleteToEndOfParagraph),
+                ('o', false) => return Some(TextShortcut::OpenLine),
+                ('t', false) => return Some(TextShortcut::Transpose),
                 ('f', true) => return Some(TextShortcut::Move(TextCursorDirection::ForwardByWord)),
                 ('b', true) => {
                     return Some(TextShortcut::Move(TextCursorDirection::BackwardByWord));
@@ -1412,6 +1414,10 @@ pub enum TextShortcut {
     /// Delete to the right of the cursor until the end of the paragraph,
     /// or the line break when the cursor is already there
     DeleteToEndOfParagraph,
+    /// Insert a line break after the cursor
+    OpenLine,
+    /// Swap the characters around the cursor, or the two before it at the end of a line
+    Transpose,
 }
 
 /// Represents how an item's key_event handler dealt with a key event.
