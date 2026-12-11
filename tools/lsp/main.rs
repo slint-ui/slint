@@ -55,22 +55,12 @@ use i_slint_live_preview::{
     protocol::PreviewToLspMessage,
 };
 
-#[cfg(not(any(
-    target_os = "openbsd",
-    target_os = "windows",
-    target_arch = "wasm32",
-    all(target_arch = "aarch64", target_os = "linux")
-)))]
-use tikv_jemallocator::Jemalloc;
-
-#[cfg(not(any(
-    target_os = "openbsd",
-    target_os = "windows",
-    target_arch = "wasm32",
-    all(target_arch = "aarch64", target_os = "linux")
-)))]
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"),
+    target_os = "macos"
+))]
 #[global_allocator]
-static GLOBAL: Jemalloc = Jemalloc;
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 const RECOMPILE_IDLE_TIMEOUT: Duration = Duration::from_millis(50);
 
