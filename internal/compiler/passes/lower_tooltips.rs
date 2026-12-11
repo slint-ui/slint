@@ -55,6 +55,7 @@ const WIDTH: &str = "width";
 const HEIGHT: &str = "height";
 const OFFSET: &str = "offset";
 const TEXT: &str = "text";
+const NO_FRAME: &str = "no-frame";
 
 /// Report an error and replace any named reference that points to the tooltip element itself.
 /// References to the tooltip's *children* are caught later by `lower_sub_windows::check_no_reference_to_sub_window`
@@ -422,6 +423,11 @@ fn lower_tooltips_in_component(
             tooltip_text,
             custom_children,
         );
+        if let Some(binding) = tooltip_config.borrow().binding(NO_FRAME) {
+            tooltip_content
+                .borrow_mut()
+                .set_binding(SmolStr::new_static(NO_FRAME), binding.clone());
+        }
         let popup_children = vec![tooltip_content.clone()];
 
         let popup_window = Element {

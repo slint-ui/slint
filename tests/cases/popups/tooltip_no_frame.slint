@@ -1,0 +1,57 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// `no-frame` hides the background and border that the style draws around a tooltip. (#12131)
+
+export component TestCase {
+    width: 300px;
+    height: 140px;
+
+    in property <bool> frameless: true;
+    in-out property <bool> custom-created;
+
+    Rectangle {
+        x: 10px;
+        y: 10px;
+        width: 100px;
+        height: 40px;
+
+        Tooltip {
+            no-frame: root.frameless;
+            Rectangle {
+                width: 50px;
+                height: 20px;
+                init => {
+                    root.custom-created = true;
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        x: 150px;
+        y: 10px;
+        width: 100px;
+        height: 40px;
+
+        Tooltip {
+            no-frame: !root.frameless;
+            text: @markdown("Framed");
+        }
+    }
+}
+
+/*
+```rust
+use slint::{platform::WindowEvent, LogicalPosition};
+
+let instance = TestCase::new().unwrap();
+
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(20.0, 20.0) });
+slint_testing::mock_elapsed_time(600);
+assert!(instance.get_custom_created());
+
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(160.0, 20.0) });
+slint_testing::mock_elapsed_time(600);
+```
+*/
