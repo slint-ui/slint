@@ -57,6 +57,13 @@ pub struct AndroidWindowAdapter {
     /// the next Unicode key.
     pending_dead_key: Cell<Option<char>>,
 
+    /// Whether the `OnBackInvokedCallback` was ever called.
+    /// Android 16 then also sends the Back key to the input queue, where it is ignored.
+    /// An application can disable the callback in its manifest, and gets only the key then.
+    back_invoked: Cell<bool>,
+    /// The Back key from the input queue that the callback hasn't followed yet, and when it came.
+    back_key: Cell<Option<(QueuedBackKey, std::time::Instant)>>,
+
     /// The text input the input method is connected to.
     #[cfg(feature = "native-activity")]
     ime_client: std::cell::RefCell<i_slint_core::item_tree::ItemWeak>,
@@ -259,6 +266,8 @@ impl AndroidWindowAdapter {
             show_menu_on_release: Cell::new(false),
             last_pressed_state: Cell::new(ButtonState(0)),
             pending_dead_key: Cell::new(None),
+            back_invoked: Cell::new(false),
+            back_key: Cell::new(None),
             #[cfg(feature = "native-activity")]
             ime_client: Default::default(),
             #[cfg(feature = "native-activity")]
@@ -360,21 +369,40 @@ impl AndroidWindowAdapter {
         loop {
             let mut result = Ok(());
             let read_input = iter.next(|event| match event {
-                InputEvent::KeyEvent(key_event) => match self.map_key_event(key_event) {
-                    Some(ev) => match self.window.dispatch_event_with_result(ev) {
-                        Ok(WindowEventDispatchResult::Accepted) => {
-                            // Like an input method's edits, keys hide the handles.
-                            self.show_cursor_handles.set(false);
-                            InputStatus::Handled
-                        }
-                        Ok(_) => InputStatus::Unhandled,
-                        Err(e) => {
-                            result = Err(e);
-                            InputStatus::Unhandled
-                        }
-                    },
-                    None => InputStatus::Unhandled,
-                },
+                InputEvent::KeyEvent(key_event)
+                    if key_event.key_code() == Keycode::Back && self.back_invoked.get() =>
+                {
+                    InputStatus::Handled
+                }
+                InputEvent::KeyEvent(key_event) => {
+                    let status = match self.map_key_event(key_event) {
+                        Some(ev) => match self.window.dispatch_event_with_result(ev) {
+                            Ok(WindowEventDispatchResult::Accepted) => {
+                                // Like an input method's edits, keys hide the handles.
+                                self.show_cursor_handles.set(false);
+                                InputStatus::Handled
+                            }
+                            Ok(_) => InputStatus::Unhandled,
+                            Err(e) => {
+                                result = Err(e);
+                                InputStatus::Unhandled
+                            }
+                        },
+                        None => InputStatus::Unhandled,
+                    };
+                    if key_event.key_code() == Keycode::Back {
+                        let accepted = status == InputStatus::Handled;
+                        let key = match key_event.action() {
+                            KeyAction::Down => Some(QueuedBackKey::Pressed(accepted)),
+                            KeyAction::Up => self.back_key.get().map(|(key, _)| {
+                                QueuedBackKey::Released(key.accepted() || accepted)
+                            }),
+                            _ => self.back_key.get().map(|(key, _)| key),
+                        };
+                        self.back_key.set(key.map(|key| (key, std::time::Instant::now())));
+                    }
+                    status
+                }
                 InputEvent::MotionEvent(motion_event) => {
                     let offset = self.offset.get();
                     let scale = self.window.scale_factor();
@@ -880,7 +908,52 @@ fn button_for_event(
     return PointerEventButton::Other;
 }
 
+/// How long after the Back key from the input queue the `OnBackInvokedCallback` can follow it.
+const BACK_KEY_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// How far the Back key from the input queue got, and whether an item accepted it.
+#[derive(Clone, Copy)]
+enum QueuedBackKey {
+    Pressed(bool),
+    Released(bool),
+}
+
+impl QueuedBackKey {
+    fn accepted(self) -> bool {
+        match self {
+            Self::Pressed(accepted) | Self::Released(accepted) => accepted,
+        }
+    }
+}
+
 impl AndroidWindowAdapter {
+    /// Handles the `OnBackInvokedCallback`, which Android calls when the Back key is released,
+    /// or at the end of a back gesture.
+    /// Returns whether an item accepted the key.
+    pub(crate) fn dispatch_back_invoked(&self) -> bool {
+        self.back_invoked.set(true);
+        let text: SharedString = Key::Back.into();
+        let accepted = |event| {
+            matches!(
+                self.window.dispatch_event_with_result(event),
+                Ok(WindowEventDispatchResult::Accepted)
+            )
+        };
+        // A key that the callback didn't follow, such as one sent only to the input queue,
+        // belongs to an earlier Back.
+        let back_key = self.back_key.take().filter(|(_, time)| time.elapsed() < BACK_KEY_TIMEOUT);
+        match back_key.map(|(key, _)| key) {
+            Some(QueuedBackKey::Released(accepted)) => accepted,
+            Some(QueuedBackKey::Pressed(press_accepted)) => {
+                accepted(WindowEvent::KeyReleased { text }) || press_accepted
+            }
+            None => {
+                let press_accepted = accepted(WindowEvent::KeyPressed { text: text.clone() });
+                accepted(WindowEvent::KeyReleased { text }) || press_accepted
+            }
+        }
+    }
+
     fn map_key_event(&self, key_event: &android_activity::input::KeyEvent) -> Option<WindowEvent> {
         let text = match self.layout_aware_text(key_event) {
             LayoutKey::Text(t) => t,
