@@ -39,3 +39,12 @@ msgstr[1] ""
 msgctxt "Greeter"
 msgid "Goodbye"
 msgstr ""
+
+#. aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+#. aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+#. aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+#. aaaaaaaaaaaaaaaaaaaaaaaaa
+#: sample.slint:13
+msgctxt "Greeter"
+msgid "Bye"
+msgstr ""
