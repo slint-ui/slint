@@ -3357,6 +3357,7 @@ dependencies = [
  "tiny-skia",
  "tokio",
  "tr",
+ "tracing",
  "ttf-parser",
  "unicode-linebreak",
  "unicode-script",
@@ -3541,6 +3542,7 @@ dependencies = [
  "num-traits",
  "skrifa 0.50.0",
  "swash",
+ "tracing",
  "zeno",
 ]
 
@@ -7124,6 +7126,7 @@ dependencies = [
  "cbindgen",
  "esp-backtrace",
  "esp-println",
+ "foldhash 0.2.0",
  "i-slint-backend-android-activity",
  "i-slint-backend-selector",
  "i-slint-backend-testing",
@@ -7133,9 +7136,12 @@ dependencies = [
  "i-slint-renderer-femtovg",
  "i-slint-renderer-skia",
  "i-slint-renderer-software",
+ "postcard",
  "proc-macro2",
  "raw-window-handle",
+ "serde",
  "slint-interpreter",
+ "tracing",
 ]
 
 [[package]]
