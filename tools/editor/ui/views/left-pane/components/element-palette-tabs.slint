@@ -4,7 +4,7 @@
 import { ButtonBase } from "../../../../../headless/headless.slint";
 import { Style, Colors, Typography, ElementPaletteTabStyle } from "../../../style.slint";
 
-component PaneTab inherits ButtonBase {
+component ElementPaletteTab inherits ButtonBase {
     in property <ElementPaletteTabStyle> style: Style.element-palette-tab;
     private property <bool> down: root.checked || root.pressed;
     private property <length> offset: root.pressed ? 1px : root.checked ? 0.5px : 0px;
@@ -59,25 +59,25 @@ component PaneTab inherits ButtonBase {
     }
 }
 
-export component PaneTabs inherits FocusScope {
+export component ElementPaletteTabs inherits FocusScope {
     in property <ElementPaletteTabStyle> style: Style.element-palette-tab;
-    in property <[string]> labels;
     in-out property <int> selected;
-    private property <int> focus-requested-index: -1;
     height: 32px;
     focus-on-tab-navigation: false;
     accessible-role: tab-list;
+    accessible-label: @tr("Element sources");
 
     function select(index: int) {
         root.selected = index;
-        root.focus-requested-index = index;
+        if index == 0 { primitives.focus(); }
+        else { libraries.focus(); }
     }
     key-pressed(event) => {
         if event.modifiers.control || event.modifiers.alt || event.modifiers.meta { return reject; }
-        if event.text == Key.LeftArrow { root.select(mod(root.selected + root.labels.length - 1, root.labels.length)); return accept; }
-        if event.text == Key.RightArrow { root.select(mod(root.selected + 1, root.labels.length)); return accept; }
+        if event.text == Key.LeftArrow { root.select(mod(root.selected + 1, 2)); return accept; }
+        if event.text == Key.RightArrow { root.select(mod(root.selected + 1, 2)); return accept; }
         if event.text == Key.Home { root.select(0); return accept; }
-        if event.text == Key.End { root.select(root.labels.length - 1); return accept; }
+        if event.text == Key.End { root.select(1); return accept; }
         return reject;
     }
     Rectangle {
@@ -92,18 +92,17 @@ export component PaneTabs inherits FocusScope {
             clip: true;
             HorizontalLayout {
                 spacing: 0.5px;
-                for label[index] in root.labels: PaneTab {
-                    private property <bool> focus-requested: root.focus-requested-index == index;
-                    changed focus-requested => {
-                        if self.focus-requested {
-                            self.focus();
-                            root.focus-requested-index = -1;
-                        }
-                    }
+                primitives := ElementPaletteTab {
                     style: root.style;
-                    text: label;
-                    checked: root.selected == index;
-                    clicked => { root.selected = index; }
+                    text: @tr("Primitives");
+                    checked: root.selected == 0;
+                    clicked => { root.selected = 0; }
+                }
+                libraries := ElementPaletteTab {
+                    style: root.style;
+                    text: @tr("Libraries");
+                    checked: root.selected == 1;
+                    clicked => { root.selected = 1; }
                 }
             }
         }

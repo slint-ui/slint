@@ -3,7 +3,7 @@
 
 import { Icons } from "../../icons/index.slint";
 import { Style, Metrics, Colors, Typography } from "../../style.slint";
-import { Api, EditorSurfaceMode, FileTreeFilter } from "../../api.slint";
+import { Api, EditorSurfaceMode } from "../../api.slint";
 import { Project } from "../../project.slint";
 import { Button, BodyLabel, EditorTooltip, EdgeDivider, HorizontalResizeDivider, MutedLabel, SidebarNotice, SidebarToggleButton } from "../../components/index.slint";
 import { FileTreeView } from "components/file-tree-view.slint";
@@ -154,7 +154,6 @@ export component LeftPane inherits Rectangle {
                     height: parent.height;
                     rename-right-extension: Style.sidebar-spacing.list-inset;
                     rows: Project.file-tree;
-                    filter: FileTreeFilter.slint-files;
                     accessible-label: @tr("Files");
                     empty-text: @tr("No Slint files in this project.");
                 }
@@ -165,7 +164,6 @@ export component LeftPane inherits Rectangle {
                     height: parent.height;
                     rename-right-extension: Style.sidebar-spacing.list-inset;
                     rows: Project.asset-tree;
-                    filter: FileTreeFilter.assets;
                     accessible-label: @tr("Assets");
                     empty-text: @tr("No images or fonts in this project.");
                 }
