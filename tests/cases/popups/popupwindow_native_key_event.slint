@@ -1,0 +1,90 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// A key event dispatched to a window reaches the focused item in its native popup window,
+// as with a virtual keyboard in the window. (#11113)
+// A native tooltip doesn't take the key events.
+
+export component TestCase inherits Window {
+    width: 300px;
+    height: 300px;
+
+    in-out property <string> text;
+    in-out property <string> main-text;
+    in-out property <bool> tooltip-shown;
+
+    main-input := TextInput {
+        x: 0px;
+        y: 0px;
+        width: 100px;
+        height: 30px;
+        text <=> root.main-text;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 200px;
+        width: 100px;
+        height: 100px;
+        Tooltip {
+            Rectangle {
+                init => {
+                    root.tooltip-shown = true;
+                }
+            }
+        }
+    }
+
+    popup := PopupWindow {
+        width: 200px;
+        height: 50px;
+        close-policy: no-auto-close;
+        input := TextInput {
+            text <=> root.text;
+        }
+        init => {
+            input.focus();
+        }
+    }
+
+    public function focus-main-input() {
+        main-input.focus();
+    }
+
+    public function show-popup() {
+        popup.show();
+    }
+}
+
+/*
+```rust
+use slint::{platform::WindowEvent, LogicalPosition};
+
+let instance = TestCase::new().unwrap();
+slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(true));
+
+instance.invoke_focus_main_input();
+instance.window().dispatch_event(WindowEvent::PointerMoved {
+    position: LogicalPosition::new(50.0, 250.0),
+});
+slint_testing::mock_elapsed_time(600);
+assert!(instance.get_tooltip_shown());
+slint_testing::send_keyboard_string_sequence(&instance, "xy");
+assert_eq!(instance.get_main_text(), "xy");
+
+instance.invoke_show_popup();
+slint_testing::send_keyboard_string_sequence(&instance, "abc");
+assert_eq!(instance.get_text(), "abc");
+assert_eq!(instance.get_main_text(), "xy");
+```
+
+```cpp
+auto handle = TestCase::create();
+TestCase &instance = *handle;
+slint_testing::set_use_native_popup(&instance, true);
+instance.invoke_show_popup();
+
+slint_testing::send_keyboard_string_sequence(&instance, "abc");
+assert_eq(instance.get_text(), "abc");
+```
+*/

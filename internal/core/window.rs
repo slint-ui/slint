@@ -979,6 +979,19 @@ impl WindowInner {
         generation.set(generation.get_untracked().wrapping_add(1));
     }
 
+    /// The window adapter of the top-most popup, not counting tooltips, if it's a native window.
+    /// That window holds the focus item.
+    fn top_level_popup_adapter(&self) -> Option<Rc<dyn WindowAdapter>> {
+        self.active_popups
+            .borrow()
+            .iter()
+            .rfind(|p| !matches!(p.window_kind, WindowKind::ToolTip))
+            .and_then(|p| match &p.location {
+                PopupWindowLocation::TopLevel(wa) => Some(wa.clone()),
+                PopupWindowLocation::ChildWindow(..) => None,
+            })
+    }
+
     /// Receive a mouse event and pass it to the items of the component to
     /// change their state.
     ///
@@ -1515,6 +1528,12 @@ impl WindowInner {
         &self,
         mut internal_key_event: InternalKeyEvent,
     ) -> crate::input::KeyEventResult {
+        if let Some(popup_wa) = self.top_level_popup_adapter() {
+            let result = popup_wa.window().0.process_key_input(internal_key_event);
+            self.ensure_tree_instantiated();
+            return result;
+        }
+
         self.ensure_tree_instantiated();
         // NFC-normalize the event text so that shortcut matching works consistently
         // regardless of the composed/decomposed form the backend provides
@@ -1730,11 +1749,7 @@ impl WindowInner {
             return;
         }
 
-        let popup_wa = self.active_popups.borrow().last().and_then(|p| match &p.location {
-            PopupWindowLocation::TopLevel(wa) => Some(wa.clone()),
-            PopupWindowLocation::ChildWindow(..) => None,
-        });
-        if let Some(popup_wa) = popup_wa {
+        if let Some(popup_wa) = self.top_level_popup_adapter() {
             // Set the focus item on the popup's Window instead
             popup_wa.window().0.set_focus_item(new_focus_item, set_focus, reason);
             return;
