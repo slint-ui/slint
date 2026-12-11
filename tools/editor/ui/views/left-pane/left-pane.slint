@@ -8,7 +8,7 @@ import { Project } from "../../project.slint";
 import { Button, BodyLabel, EdgeDivider, HorizontalResizeDivider, MutedLabel, SidebarNotice, SidebarToggleButton } from "../../components/index.slint";
 import { FileTreeView } from "components/file-tree-view.slint";
 import { ElementPalette } from "components/element-palette.slint";
-import { PaneTabs } from "components/pane-tabs.slint";
+import { UnderlineTabs } from "components/underline-tabs.slint";
 
 export component LeftPane inherits Rectangle {
     in property <bool> can-collapse: false;
@@ -95,25 +95,37 @@ export component LeftPane inherits Rectangle {
             padding-bottom: 0px;
             spacing: Metrics.space-regular;
 
-            HorizontalLayout {
-                spacing: Metrics.space-regular;
+            Rectangle {
+                height: file-tabs.height;
 
-                file-tabs := PaneTabs {
-                    labels: [@tr("Files"), @tr("Assets")];
-                    accessible-label: @tr("Project file views");
+                Rectangle {
+                    y: parent.height - self.height;
+                    height: Metrics.border-width;
+                    background: Colors.subtle-border;
                 }
 
-                Button {
-                    visible: file-tabs.selected == 0;
-                    width: self.height;
-                    height: file-tabs.height;
-                    icon: Icons.file-plus;
-                    icon-size: Metrics.icon-medium;
-                    colorize-icon: true;
-                    accessible-label: @tr("New Slint file");
-                    Tooltip { text: @markdown("\{@tr("New Slint file")}"); }
-                    enabled: Project.root-path != "" && file-tabs.selected == 0;
-                    clicked => { root.create-new-slint-file(); }
+                HorizontalLayout {
+                    spacing: Metrics.space-regular;
+                    cross-axis-alignment: center;
+
+                    file-tabs := UnderlineTabs {
+                        horizontal-stretch: 1;
+                        labels: [@tr("Files"), @tr("Assets")];
+                        accessible-label: @tr("Project file views");
+                    }
+
+                    if file-tabs.selected == 0: Button {
+                        width: self.height;
+                        height: Metrics.control-small;
+                        ghost: true;
+                        icon: Icons.file-plus;
+                        icon-size: Metrics.icon-medium;
+                        colorize-icon: true;
+                        accessible-label: @tr("New Slint file");
+                        Tooltip { text: @markdown("\{@tr("New Slint file")}"); }
+                        enabled: Project.root-path != "";
+                        clicked => { root.create-new-slint-file(); }
+                    }
                 }
             }
 

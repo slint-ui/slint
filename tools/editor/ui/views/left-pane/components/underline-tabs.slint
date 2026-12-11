@@ -1,0 +1,64 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Colors, Metrics, Typography } from "../../../style.slint";
+
+export component UnderlineTabs inherits FocusScope {
+    in property <[string]> labels;
+    in-out property <int> selected;
+    height: 32px;
+    accessible-role: tab-list;
+
+    key-pressed(event) => {
+        if event.modifiers.control || event.modifiers.alt || event.modifiers.meta { return reject; }
+        if event.text == Key.LeftArrow { root.selected = mod(root.selected + root.labels.length - 1, root.labels.length); return accept; }
+        if event.text == Key.RightArrow { root.selected = mod(root.selected + 1, root.labels.length); return accept; }
+        if event.text == Key.Home { root.selected = 0; return accept; }
+        if event.text == Key.End { root.selected = root.labels.length - 1; return accept; }
+        return reject;
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: Metrics.space-large;
+
+        for label[index] in root.labels: tab-item := Rectangle {
+            property <bool> checked: root.selected == index;
+            width: label-text.preferred-width;
+            accessible-role: tab;
+            accessible-label: label;
+            accessible-item-selected: self.checked;
+            accessible-action-default => { root.selected = index; }
+
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.selected = index; }
+            }
+
+            if root.has-focus && tab-item.checked: Rectangle {
+                x: -Metrics.space-tight;
+                y: Metrics.space-tight;
+                width: parent.width + 2 * Metrics.space-tight;
+                height: parent.height - 2 * Metrics.space-tight - 2px;
+                border-radius: Metrics.radius-small;
+                border-width: Metrics.border-width;
+                border-color: Colors.focus;
+            }
+
+            label-text := Text {
+                text: label;
+                color: tab-item.checked || touch.has-hover ? Colors.foreground : Colors.muted;
+                font-size: Typography.body.size;
+                font-weight: tab-item.checked ? 600 : 500;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                y: parent.height - self.height;
+                height: 2px;
+                border-radius: 1px;
+                background: tab-item.checked ? Colors.accent : transparent;
+            }
+        }
+    }
+}
