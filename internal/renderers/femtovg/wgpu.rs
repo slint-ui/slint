@@ -354,6 +354,14 @@ impl GraphicsBackend for WGPUBackend {
 }
 
 impl FemtoVGRenderer<WGPUBackend> {
+    /// Processes finished GPU work without blocking.
+    /// On native platforms, this is when wgpu runs the callback of a destroyed device.
+    pub fn poll_device(&self) {
+        if let Some(device) = self.graphics_backend.device.borrow().as_ref() {
+            let _ = device.poll(wgpu::PollType::Poll);
+        }
+    }
+
     /// Returns true if the surface is presented with its alpha channel honored, i.e. the
     /// transparent parts of the scene show whatever is behind the window.
     pub fn presentation_may_use_transparency(&self) -> bool {
