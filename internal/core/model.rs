@@ -202,6 +202,35 @@ pub trait Model {
         );
     }
 
+    /// Returns `true` if the model has no rows.
+    ///
+    /// This function doesn't register a dependency on the current binding.
+    fn is_empty(&self) -> bool {
+        self.row_count() == 0
+    }
+
+    /// Changes the data of a row in place.
+    ///
+    /// Calls `f` with the row's data from [`row_data`](Self::row_data),
+    /// then stores the result with [`set_row_data`](Self::set_row_data).
+    /// Does nothing if `row` has no data.
+    ///
+    /// ```
+    /// # use i_slint_core::model::*;
+    /// let model = VecModel::from(vec![(String::from("a"), 1), (String::from("b"), 2)]);
+    /// model.change_row_data(1, |(_, count)| *count += 10);
+    /// assert_eq!(model.row_data(1), Some((String::from("b"), 12)));
+    /// ```
+    fn change_row_data(&self, row: usize, f: impl FnOnce(&mut Self::Data))
+    where
+        Self: Sized,
+    {
+        if let Some(mut data) = self.row_data(row) {
+            f(&mut data);
+            self.set_row_data(row, data);
+        }
+    }
+
     /// Add a new row at the end of the model.
     ///
     /// The default implementation inserts the row after the last one with
@@ -476,6 +505,10 @@ impl<M: Model> Model for Rc<M> {
 
     fn row_count(&self) -> usize {
         (**self).row_count()
+    }
+
+    fn is_empty(&self) -> bool {
+        (**self).is_empty()
     }
 
     fn row_data(&self, row: usize) -> Option<Self::Data> {
@@ -992,6 +1025,10 @@ impl<T> Model for ModelRc<T> {
         self.0.as_ref().map_or(0, |model| model.row_count())
     }
 
+    fn is_empty(&self) -> bool {
+        self.0.as_ref().is_none_or(|model| model.is_empty())
+    }
+
     fn row_data(&self, row: usize) -> Option<Self::Data> {
         self.0.as_ref().and_then(|model| model.row_data(row))
     }
@@ -1099,6 +1136,25 @@ mod tests {
         assert!(!tracker.is_dirty());
         model.set_vec(vec![1, 2, 3]);
         assert!(tracker.is_dirty());
+    }
+
+    #[test]
+    fn test_is_empty_and_change_row_data() {
+        assert!(ModelRc::<i32>::default().is_empty());
+        let model = Rc::new(VecModel::<i32>::default());
+        let handle = ModelRc::from(model.clone());
+        assert!(handle.is_empty());
+        model.push(1);
+        assert!(!handle.is_empty());
+
+        let tracker = Box::pin(<crate::properties::PropertyTracker>::default());
+        tracker.as_ref().evaluate(|| handle.row_data_tracked(0));
+        handle.change_row_data(0, |x| *x += 41);
+        assert_eq!(handle.row_data(0), Some(42));
+        assert!(tracker.is_dirty());
+
+        handle.change_row_data(1, |_| unreachable!());
+        assert_eq!(model.row_count(), 1);
     }
 
     #[test]
