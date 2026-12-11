@@ -3,7 +3,7 @@
 
 import { Style, Colors, Metrics, Typography, InspectorStyle } from "../../style.slint";
 import { Diagnostics } from "../../diagnostics.slint";
-import { EdgeDivider, HorizontalResizeDivider, EditorScrollView } from "../../components/index.slint";
+import { EdgeDivider, HorizontalResizeDivider, EditorScrollView, PaneFocusScope } from "../../components/index.slint";
 import { InspectorCodeField, InspectorSection } from "../../components/inspector/index.slint";
 import { OutlinePane } from "../outline/index.slint";
 import { InspectorAppearanceFields } from "components/appearance-fields.slint";
@@ -29,6 +29,10 @@ export component InspectorPane inherits Rectangle {
     callback outline-drag-started();
     callback outline-pane-resized(length);
     callback outline-pane-reset();
+    in property <int> inspector-focus-request;
+    in property <int> outline-focus-request;
+    callback switch-from-inspector(bool);
+    callback switch-from-outline(bool);
 
     width: Style.panes.inspector-width;
     background: Style.panel-background;
@@ -65,170 +69,178 @@ export component InspectorPane inherits Rectangle {
         background: root.style.divider;
     }
 
-    inspector-scroll := EditorScrollView {
+    inspector-focus := PaneFocusScope {
         x: root.content-x;
         y: 0px;
         width: root.width - root.content-x;
         height: root.inspector-height;
-        content-width: self.width;
-        content-height: content.height;
-        content-y <=> root.inspector-scroll-y;
-        mouse-drag-pan-enabled: false;
-        vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
-        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+        accessible-label: @tr("Inspector pane");
+        focus-request: root.inspector-focus-request;
+        switch-pane(backwards) => { root.switch-from-inspector(backwards); }
 
-        content := Rectangle {
+        inspector-scroll := EditorScrollView {
             width: parent.width;
-            height: content-layout.preferred-height;
+            height: parent.height;
+            content-width: self.width;
+            content-height: content.height;
+            content-y <=> root.inspector-scroll-y;
+            mouse-drag-pan-enabled: false;
+            vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
 
-            content-layout := VerticalLayout {
+            content := Rectangle {
                 width: parent.width;
-                alignment: start;
+                height: content-layout.preferred-height;
 
-                if InspectorContext.has-backend-rect(): InspectorGeometrySection { }
+                content-layout := VerticalLayout {
+                    width: parent.width;
+                    alignment: start;
 
-                if InspectorContext.is-title-selection(): InspectorTitleSection { history-key(event) => { return root.history-key(event); } }
+                    if InspectorContext.has-backend-rect(): InspectorGeometrySection { }
 
-                if InspectorContext.has-text-property-selection(): InspectorTextContentSection { history-key(event) => { return root.history-key(event); } }
+                    if InspectorContext.is-title-selection(): InspectorTitleSection { history-key(event) => { return root.history-key(event); } }
 
-                if ((InspectorContext.is-root-selection() && !InspectorContext.is-title-selection()) || InspectorContext.is-rectangle-selection()): InspectorSection {
-                    title: @tr("InspectorAppearanceSection" => "APPEARANCE");
-                    use-shared-title: true;
+                    if InspectorContext.has-text-property-selection(): InspectorTextContentSection { history-key(event) => { return root.history-key(event); } }
 
-                    InspectorAppearanceFields {
-                        pane-width: root.width;
-                    }
-                }
+                    if ((InspectorContext.is-root-selection() && !InspectorContext.is-title-selection()) || InspectorContext.is-rectangle-selection()): InspectorSection {
+                        title: @tr("InspectorAppearanceSection" => "APPEARANCE");
+                        use-shared-title: true;
 
-                if InspectorContext.is-interaction-selection(): InspectorInteractionSection { }
-
-                if InspectorContext.is-menubar-selection(): InspectorSection {
-                    title: @tr("InspectorVisibilitySection" => "Visibility");
-
-                    InspectorBooleanPropertyRow {
-                        label: @tr("InspectorVisibilitySection" => "Visible");
-                        property-name: "visible";
-                    }
-                }
-
-                if InspectorContext.is-checked-selection(): InspectorSection {
-                    title: @tr("InspectorCheckedSection" => "State");
-
-                    InspectorBooleanPropertyRow {
-                        label: @tr("InspectorCheckedSection" => "Checked");
-                        property-name: "checked";
-                    }
-                }
-
-                if InspectorContext.has-current-index-selection(): InspectorSection {
-                    title: @tr("InspectorCurrentIndexSection" => "Selection");
-
-                    InspectorNumericPropertyRow {
-                        label: @tr("InspectorCurrentIndexSection" => "Current Index");
-                        accessible-name: @tr("InspectorCurrentIndexSection" => "Current index");
-                        property-name: "current-index";
-                        fallback: "-1";
-                    }
-                }
-
-                if InspectorContext.is-touch-area-selection(): InspectorEnumSection {
-                    title: @tr("InspectorMouseCursorSection" => "Mouse Cursor");
-                    property-name: "mouse-cursor";
-                    fallback: "default";
-                    options: InspectorEnumOptions.mouse-cursor-options;
-                }
-
-                if InspectorContext.is-primary-selection(): InspectorSection {
-                    title: @tr("InspectorPrimarySection" => "Emphasis");
-
-                    InspectorBooleanPropertyRow {
-                        label: @tr("InspectorPrimarySection" => "Primary");
-                        property-name: "primary";
-                    }
-                }
-
-                if InspectorContext.is-button-selection(): InspectorSection {
-                    title: @tr("InspectorColorizeIconSection" => "Icon");
-
-                    InspectorBooleanPropertyRow {
-                        label: @tr("InspectorColorizeIconSection" => "Colorize Icon");
-                        property-name: "colorize-icon";
-                    }
-                }
-
-                if InspectorContext.is-lineedit-selection(): InspectorEnumSection {
-                    title: @tr("InspectorInputTypeSection" => "Input Type");
-                    property-name: "input-type";
-                    fallback: "text";
-                    options: InspectorEnumOptions.input-type-options;
-                }
-
-                if InspectorContext.is-standard-button-selection(): InspectorEnumSection {
-                    title: @tr("InspectorStandardButtonKindSection" => "Kind");
-                    accessible-name: @tr("InspectorStandardButtonKindSection" => "Button Kind");
-                    property-name: "kind";
-                    fallback: "ok";
-                    options: InspectorEnumOptions.standard-button-kind-options;
-                }
-
-                if InspectorContext.is-layout-selection(): InspectorLayoutSection { }
-
-                if InspectorContext.has-layout-alignment-selection(): InspectorLayoutAlignmentSection { }
-
-                if InspectorContext.is-slider-selection() || InspectorContext.is-spinbox-selection(): InspectorRangeSection { }
-
-                if InspectorContext.is-progress-selection(): InspectorProgressSection { }
-
-                if InspectorContext.has-orientation-selection(): InspectorEnumSection {
-                    title: @tr("InspectorOrientationSection" => "Orientation");
-                    property-name: "orientation";
-                    fallback: InspectorContext.element-information.type-name == "RadioGroup" ? "vertical" : "horizontal";
-                    options: InspectorEnumOptions.orientation-options;
-                }
-
-                if InspectorContext.has-scrollbar-policy-selection(): InspectorScrollBarPolicySection { }
-
-                if InspectorContext.is-rectangle-selection(): InspectorBorderSection {
-                    pane-width: root.width;
-                }
-
-                if InspectorContext.is-image-selection(): InspectorImageSection {
-                    field-width: root.field-width;
-                }
-
-                if InspectorContext.has-placeholder-selection(): placeholder-section := InspectorSection {
-                    title: @tr("InspectorPlaceholderSection" => "Placeholder");
-
-                    HorizontalLayout {
-                        padding-left: Style.inspector-layout.padding;
-                        padding-right: Style.inspector-layout.padding;
-
-                        InspectorCodeField {
-                            accessible-name: @tr("InspectorPlaceholderSection" => "Placeholder text");
-                            prefix: placeholder-section.title;
-                            property-name: "placeholder-text";
-                            fallback: "\"\"";
-                            commit-key: InspectorContext.field-key(self.property-name);
+                        InspectorAppearanceFields {
+                            pane-width: root.width;
                         }
                     }
-                }
 
-                if InspectorContext.has-typography-selection(): InspectorTypographySection {
-                    field-width: root.field-width;
-                }
-                if InspectorContext.is-text-selection() || InspectorContext.is-styled-text-selection() || InspectorContext.has-only-horizontal-alignment(): InspectorTextAlignmentSection {
-                    show-vertical: !InspectorContext.has-only-horizontal-alignment();
-                }
-                if InspectorContext.is-text-selection() || InspectorContext.is-styled-text-selection(): InspectorTextWrapSection { }
-                if InspectorContext.is-text-selection(): InspectorEnumSection {
-                    title: @tr("InspectorTextOverflowSection" => "Text Overflow");
-                    property-name: "overflow";
-                    fallback: "clip";
-                    options: InspectorEnumOptions.text-overflow-options;
-                }
+                    if InspectorContext.is-interaction-selection(): InspectorInteractionSection { }
 
-                if InspectorContext.has-opacity-selection() && !InspectorContext.is-root-selection(): InspectorEffectsSection {
-                    field-width: root.field-width;
+                    if InspectorContext.is-menubar-selection(): InspectorSection {
+                        title: @tr("InspectorVisibilitySection" => "Visibility");
+
+                        InspectorBooleanPropertyRow {
+                            label: @tr("InspectorVisibilitySection" => "Visible");
+                            property-name: "visible";
+                        }
+                    }
+
+                    if InspectorContext.is-checked-selection(): InspectorSection {
+                        title: @tr("InspectorCheckedSection" => "State");
+
+                        InspectorBooleanPropertyRow {
+                            label: @tr("InspectorCheckedSection" => "Checked");
+                            property-name: "checked";
+                        }
+                    }
+
+                    if InspectorContext.has-current-index-selection(): InspectorSection {
+                        title: @tr("InspectorCurrentIndexSection" => "Selection");
+
+                        InspectorNumericPropertyRow {
+                            label: @tr("InspectorCurrentIndexSection" => "Current Index");
+                            accessible-name: @tr("InspectorCurrentIndexSection" => "Current index");
+                            property-name: "current-index";
+                            fallback: "-1";
+                        }
+                    }
+
+                    if InspectorContext.is-touch-area-selection(): InspectorEnumSection {
+                        title: @tr("InspectorMouseCursorSection" => "Mouse Cursor");
+                        property-name: "mouse-cursor";
+                        fallback: "default";
+                        options: InspectorEnumOptions.mouse-cursor-options;
+                    }
+
+                    if InspectorContext.is-primary-selection(): InspectorSection {
+                        title: @tr("InspectorPrimarySection" => "Emphasis");
+
+                        InspectorBooleanPropertyRow {
+                            label: @tr("InspectorPrimarySection" => "Primary");
+                            property-name: "primary";
+                        }
+                    }
+
+                    if InspectorContext.is-button-selection(): InspectorSection {
+                        title: @tr("InspectorColorizeIconSection" => "Icon");
+
+                        InspectorBooleanPropertyRow {
+                            label: @tr("InspectorColorizeIconSection" => "Colorize Icon");
+                            property-name: "colorize-icon";
+                        }
+                    }
+
+                    if InspectorContext.is-lineedit-selection(): InspectorEnumSection {
+                        title: @tr("InspectorInputTypeSection" => "Input Type");
+                        property-name: "input-type";
+                        fallback: "text";
+                        options: InspectorEnumOptions.input-type-options;
+                    }
+
+                    if InspectorContext.is-standard-button-selection(): InspectorEnumSection {
+                        title: @tr("InspectorStandardButtonKindSection" => "Kind");
+                        accessible-name: @tr("InspectorStandardButtonKindSection" => "Button Kind");
+                        property-name: "kind";
+                        fallback: "ok";
+                        options: InspectorEnumOptions.standard-button-kind-options;
+                    }
+
+                    if InspectorContext.is-layout-selection(): InspectorLayoutSection { }
+
+                    if InspectorContext.has-layout-alignment-selection(): InspectorLayoutAlignmentSection { }
+
+                    if InspectorContext.is-slider-selection() || InspectorContext.is-spinbox-selection(): InspectorRangeSection { }
+
+                    if InspectorContext.is-progress-selection(): InspectorProgressSection { }
+
+                    if InspectorContext.has-orientation-selection(): InspectorEnumSection {
+                        title: @tr("InspectorOrientationSection" => "Orientation");
+                        property-name: "orientation";
+                        fallback: InspectorContext.element-information.type-name == "RadioGroup" ? "vertical" : "horizontal";
+                        options: InspectorEnumOptions.orientation-options;
+                    }
+
+                    if InspectorContext.has-scrollbar-policy-selection(): InspectorScrollBarPolicySection { }
+
+                    if InspectorContext.is-rectangle-selection(): InspectorBorderSection {
+                        pane-width: root.width;
+                    }
+
+                    if InspectorContext.is-image-selection(): InspectorImageSection {
+                        field-width: root.field-width;
+                    }
+
+                    if InspectorContext.has-placeholder-selection(): placeholder-section := InspectorSection {
+                        title: @tr("InspectorPlaceholderSection" => "Placeholder");
+
+                        HorizontalLayout {
+                            padding-left: Style.inspector-layout.padding;
+                            padding-right: Style.inspector-layout.padding;
+
+                            InspectorCodeField {
+                                accessible-name: @tr("InspectorPlaceholderSection" => "Placeholder text");
+                                prefix: placeholder-section.title;
+                                property-name: "placeholder-text";
+                                fallback: "\"\"";
+                                commit-key: InspectorContext.field-key(self.property-name);
+                            }
+                        }
+                    }
+
+                    if InspectorContext.has-typography-selection(): InspectorTypographySection {
+                        field-width: root.field-width;
+                    }
+                    if InspectorContext.is-text-selection() || InspectorContext.is-styled-text-selection() || InspectorContext.has-only-horizontal-alignment(): InspectorTextAlignmentSection {
+                        show-vertical: !InspectorContext.has-only-horizontal-alignment();
+                    }
+                    if InspectorContext.is-text-selection() || InspectorContext.is-styled-text-selection(): InspectorTextWrapSection { }
+                    if InspectorContext.is-text-selection(): InspectorEnumSection {
+                        title: @tr("InspectorTextOverflowSection" => "Text Overflow");
+                        property-name: "overflow";
+                        fallback: "clip";
+                        options: InspectorEnumOptions.text-overflow-options;
+                    }
+
+                    if InspectorContext.has-opacity-selection() && !InspectorContext.is-root-selection(): InspectorEffectsSection {
+                        field-width: root.field-width;
+                    }
                 }
             }
         }
@@ -267,6 +279,8 @@ export component InspectorPane inherits Rectangle {
     }
 
     outline-pane := OutlinePane {
+        focus-request: root.outline-focus-request;
+        switch-pane(backwards) => { root.switch-from-outline(backwards); }
         x: root.content-x;
         y: root.inspector-height + root.split-height;
         width: root.width - root.content-x;
