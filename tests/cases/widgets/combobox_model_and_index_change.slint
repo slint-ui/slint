@@ -1,0 +1,65 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// When the model loses the current item and the application selects another item in the
+// same update, the application's `current-index` wins over the item the ComboBox clamped to. (#15506)
+
+import { ComboBox } from "std-widgets.slint";
+
+export component TestCase inherits Window {
+    width: 200px;
+    height: 50px;
+
+    // 0 to 2 select that item; 3 selects "Various", an item only listed then.
+    in-out property <int> kind: 1;
+    out property <int> index: box.current-index;
+    out property <string> value: box.current-value;
+
+    box := ComboBox {
+        model: root.kind == 3 ? ["A", "B", "C", "Various"] : ["A", "B", "C"];
+        current-index: root.kind;
+        property <int> shown: root.kind;
+        changed shown => {
+            self.current-index = self.shown;
+        }
+    }
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+let settle = || {
+    for _ in 0..3 {
+        slint_testing::mock_elapsed_time(0);
+    }
+};
+
+instance.set_kind(3);
+settle();
+assert_eq!(instance.get_index(), 3);
+assert_eq!(instance.get_value(), "Various");
+
+instance.set_kind(0);
+settle();
+assert_eq!(instance.get_index(), 0);
+assert_eq!(instance.get_value(), "A");
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+auto settle = [] {
+    for (int i = 0; i < 3; ++i)
+        slint_testing::mock_elapsed_time(0);
+};
+
+instance.set_kind(3);
+settle();
+assert_eq(instance.get_index(), 3);
+
+instance.set_kind(0);
+settle();
+assert_eq(instance.get_index(), 0);
+assert_eq(instance.get_value(), "A");
+```
+*/
