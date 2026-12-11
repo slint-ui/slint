@@ -1,7 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-use i_slint_compiler::object_tree::{ElementLocation, ElementProperty, ElementRc};
+use i_slint_compiler::element_type::ElementType;
+use i_slint_compiler::layout::LayoutKind;
+use i_slint_compiler::object_tree::{
+    DEFAULT_SLOT_NAME, ElementLocation, ElementProperty, ElementRc,
+};
 use i_slint_compiler::parser::{SyntaxKind, SyntaxNode, TextSize, syntax_nodes};
 
 /// Marks nodes that the language server and preview ignore during code analysis.
@@ -144,6 +148,24 @@ impl ElementRcNode {
 
     pub fn as_element(&self) -> &ElementRc {
         &self.element
+    }
+
+    /// Returns whether a layout positions the children of this element,
+    /// either the element itself or the one its component places `@children` in.
+    ///
+    /// The element must come from a `DocumentCache`: inlining removes the components.
+    pub fn lays_out_children(&self) -> bool {
+        let mut base_type = self.element.borrow().base_type.clone();
+        while let ElementType::Component(component) = &base_type {
+            let parent = component
+                .child_insertion_points
+                .borrow()
+                .get(DEFAULT_SLOT_NAME)
+                .map_or_else(|| component.root_element.clone(), |slot| slot.parent.clone());
+            base_type = parent.borrow().base_type.clone();
+        }
+        matches!(base_type, ElementType::Builtin(builtin)
+            if LayoutKind::from_builtin_name(&builtin.name).is_some())
     }
 
     pub fn parent(&self) -> Option<ElementRcNode> {
