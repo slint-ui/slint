@@ -1014,7 +1014,7 @@ impl RendererSealed for SoftwareRenderer {
         let pos = (pos.cast() * scale_factor).max(euclid::point2(0., 0.));
         let pos = TextPoint::new(pos.x as i32, pos.y as i32);
 
-        let byte_offset = with_font!(&font, |font| {
+        let (byte_offset, affinity) = with_font!(&font, |font| {
             let layout = fonts::text_layout_for_font(
                 font,
                 &font_request,
@@ -1032,7 +1032,7 @@ impl RendererSealed for SoftwareRenderer {
 
         (
             visual_representation.map_byte_offset_from_visual_text_to_actual_text(byte_offset),
-            i_slint_core::items::TextCursorAffinity::NextCharacter,
+            affinity,
         )
     }
 
