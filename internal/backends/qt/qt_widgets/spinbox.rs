@@ -34,6 +34,7 @@ pub struct NativeSpinBox {
     data: Property<NativeSpinBoxData>,
     widget_ptr: std::cell::Cell<SlintTypeErasedWidgetPtr>,
     animation_tracker: Property<i32>,
+    repeat_timer: i_slint_core::timers::Timer,
 }
 
 cpp! {{
@@ -90,6 +91,49 @@ impl NativeSpinBox {
 
     fn decrement(self: Pin<&Self>) {
         Self::FIELD_OFFSETS.decrement().apply_pin(self).call(&());
+    }
+
+    /// Steps if `control` is the up or down button and the value is editable.
+    /// Returns whether it stepped.
+    fn step_for_control(self: Pin<&Self>, control: u32) -> bool {
+        if !self.enabled() || self.read_only() {
+            return false;
+        }
+        if control == cpp!(unsafe []->u32 as "int" { return QStyle::SC_SpinBoxUp;}) {
+            self.increment();
+        } else if control == cpp!(unsafe []->u32 as "int" { return QStyle::SC_SpinBoxDown;}) {
+            self.decrement();
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// Repeats the step while the button stays pressed, like QAbstractSpinBox.
+    fn start_auto_repeat(self: Pin<&Self>, self_rc: &ItemRc) {
+        let mut delays = [0i32; 2];
+        let delays_ptr = delays.as_mut_ptr();
+        cpp!(unsafe [delays_ptr as "int*"] {
+            auto style = qApp->style();
+            delays_ptr[0] = style->styleHint(QStyle::SH_SpinBox_ClickAutoRepeatThreshold);
+            delays_ptr[1] = style->styleHint(QStyle::SH_SpinBox_ClickAutoRepeatRate);
+        });
+        let [threshold, rate] =
+            delays.map(|ms| core::time::Duration::from_millis(ms.max(1) as u64));
+        let self_weak = self_rc.downgrade();
+        let mut first_repeat = true;
+        self.repeat_timer.start(i_slint_core::timers::TimerMode::Repeated, threshold, move || {
+            let Some(self_rc) = self_weak.upgrade() else { return };
+            let Some(this) = self_rc.downcast::<NativeSpinBox>() else { return };
+            let this = this.as_pin_ref();
+            let data = this.data();
+            if !data.pressed || !this.step_for_control(data.active_controls) {
+                this.repeat_timer.stop();
+            } else if first_repeat {
+                first_repeat = false;
+                this.repeat_timer.set_interval(rate);
+            }
+        });
     }
 }
 
@@ -216,52 +260,39 @@ impl Item for NativeSpinBox {
 
             return style->hitTestComplexControl(QStyle::CC_SpinBox, &option, pos, widget);
         });
-        let changed = new_control != active_controls
-            || match event {
-                MouseEvent::Pressed { .. } => {
-                    data.pressed = true;
-                    true
+        let changed = match event {
+            MouseEvent::Pressed { button, .. } => {
+                data.pressed = true;
+                if *button == PointerEventButton::Left && self.step_for_control(new_control) {
+                    self.start_auto_repeat(self_rc);
                 }
-                MouseEvent::Exit => {
-                    data.pressed = false;
-                    true
+                true
+            }
+            MouseEvent::Exit => {
+                data.pressed = false;
+                self.repeat_timer.stop();
+                true
+            }
+            MouseEvent::Released { .. } => {
+                data.pressed = false;
+                self.repeat_timer.stop();
+                true
+            }
+            MouseEvent::Moved { .. } => false,
+            MouseEvent::Wheel { delta_y, .. } => {
+                if self.read_only() || !enabled {
+                    return InputEventResult::EventIgnored;
                 }
-                MouseEvent::Released { button, .. } => {
-                    data.pressed = false;
-                    if !self.read_only() {
-                        let left_button = *button == PointerEventButton::Left;
-                        if new_control
-                            == cpp!(unsafe []->u32 as "int" { return QStyle::SC_SpinBoxUp;})
-                            && enabled
-                            && left_button
-                        {
-                            self.increment();
-                        }
-                        if new_control
-                            == cpp!(unsafe []->u32 as "int" { return QStyle::SC_SpinBoxDown;})
-                            && enabled
-                            && left_button
-                        {
-                            self.decrement();
-                        }
-                    }
-                    true
+                if *delta_y > 0. {
+                    self.increment();
+                } else if *delta_y < 0. {
+                    self.decrement();
                 }
-                MouseEvent::Moved { .. } => false,
-                MouseEvent::Wheel { delta_y, .. } => {
-                    if self.read_only() || !enabled {
-                        return InputEventResult::EventIgnored;
-                    }
-                    if *delta_y > 0. {
-                        self.increment();
-                    } else if *delta_y < 0. {
-                        self.decrement();
-                    }
-                    true
-                }
-                MouseEvent::PinchGesture { .. } | MouseEvent::RotationGesture { .. } => false,
-                MouseEvent::DragMove { .. } | MouseEvent::Drop { .. } => false,
-            };
+                true
+            }
+            MouseEvent::PinchGesture { .. } | MouseEvent::RotationGesture { .. } => false,
+            MouseEvent::DragMove { .. } | MouseEvent::Drop { .. } => false,
+        } || new_control != active_controls;
         data.active_controls = new_control;
         if changed {
             self.data.set(data);

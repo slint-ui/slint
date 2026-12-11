@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { CosmicPalette, CosmicFontSettings, Icons } from "styling.slint";
-import { SpinBoxBase } from "../common/spinbox-base.slint";
+import { SpinBoxAutoRepeat, SpinBoxBase } from "../common/spinbox-base.slint";
 import { StateLayer } from "components.slint";
 
 import { SpinBoxInterface } from "../common/std-widget-interfaces.slint";
@@ -10,7 +10,7 @@ import { SpinBoxInterface } from "../common/std-widget-interfaces.slint";
 export component SpinBoxButton {
     in property <string> text;
 
-    callback clicked <=> state-layer.clicked;
+    callback clicked;
 
     min-width: 32px;
     min-height: 32px;
@@ -34,6 +34,26 @@ export component SpinBoxButton {
 
     state-layer := StateLayer {
         border-radius: background.border-radius;
+
+        // Only Space or Return, since a pointer press steps through `auto-repeat`.
+        clicked => {
+            if !self.pressed {
+                root.clicked();
+            }
+        }
+
+        pointer-event(event) => {
+            auto-repeat.handle-pointer-event(event);
+        }
+    }
+
+    auto-repeat := SpinBoxAutoRepeat {
+        pressed: state-layer.pressed;
+        mouse-x: state-layer.mouse-x;
+        mouse-y: state-layer.mouse-y;
+        step => {
+            root.clicked();
+        }
     }
 }
 

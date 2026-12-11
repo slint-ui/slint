@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { MaterialPalette, MaterialFontSettings, Icons } from "styling.slint";
-import { SpinBoxBase } from "../common/spinbox-base.slint";
+import { SpinBoxAutoRepeat, SpinBoxBase } from "../common/spinbox-base.slint";
 
 import { SpinBoxInterface } from "../common/std-widget-interfaces.slint";
 
@@ -12,7 +12,7 @@ component SpinBoxButton inherits Rectangle {
     in-out property <float> icon-opacity: 1;
     in-out property <brush> icon-fill: MaterialPalette.accent-foreground;
 
-    callback clicked <=> touch-area.clicked;
+    callback clicked;
 
     states [
         disabled when !root.enabled : {
@@ -50,7 +50,20 @@ component SpinBoxButton inherits Rectangle {
         @children
     }
 
-    touch-area := TouchArea { }
+    touch-area := TouchArea {
+        pointer-event(event) => {
+            auto-repeat.handle-pointer-event(event);
+        }
+    }
+
+    auto-repeat := SpinBoxAutoRepeat {
+        pressed: touch-area.pressed;
+        mouse-x: touch-area.mouse-x;
+        mouse-y: touch-area.mouse-y;
+        step => {
+            root.clicked();
+        }
+    }
 }
 
 // Increment and decrement a value in the given range.
