@@ -66,7 +66,7 @@ impl EncodedImage {
     }
 
     /// Renders the image: an SVG at `target_size_for_scalable_source` or its own size,
-    /// and an animation at its first frame.
+    /// and an animation at its first frame. Nothing is cached.
     #[cfg(feature = "std")]
     pub(crate) fn render_to_buffer(
         &self,
@@ -77,7 +77,7 @@ impl EncodedImage {
             EncodedImageKind::Raster(format) => self.decode(format),
             #[cfg(feature = "svg")]
             EncodedImageKind::Svg => {
-                super::cache::parsed_svg(self)?.render_to_buffer(_target_size_for_scalable_source)
+                self.parse_svg()?.render_to_buffer(_target_size_for_scalable_source)
             }
             #[cfg(feature = "image-decoders")]
             EncodedImageKind::Animated(format) => {

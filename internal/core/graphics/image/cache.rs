@@ -18,12 +18,6 @@ use core::cell::{Cell, RefCell};
 use core::hash::Hash;
 use std::collections::HashMap;
 
-/// Returns the parsed document of `image`, if it's an SVG, from the caches of the thread's context.
-#[cfg(feature = "svg")]
-pub fn parsed_svg(image: &super::EncodedImage) -> Option<Rc<super::ParsedSVG>> {
-    ImageCaches::current().svg_cache().get(image)
-}
-
 /// How many windows' worth of pixels a cache keeps of what nothing shows,
 /// so that an image shown again isn't loaded again.
 const UNUSED_WINDOWS: usize = 2;
