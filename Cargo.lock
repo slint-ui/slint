@@ -2713,14 +2713,14 @@ dependencies = [
 [[package]]
 name = "glutin"
 version = "0.32.3"
-source = "git+https://github.com/slint-ui/glutin?rev=86afe97d9254c3e424459a7fb6da953485be5320#86afe97d9254c3e424459a7fb6da953485be5320"
+source = "git+https://github.com/slint-ui/glutin?rev=8cccacc29e9cc0fcc209bc231dafd949572f8040#8cccacc29e9cc0fcc209bc231dafd949572f8040"
 dependencies = [
  "bitflags 2.13.2",
  "cfg_aliases",
  "dispatch2",
  "glutin_egl_sys",
  "glutin_glx_sys",
- "glutin_wgl_sys 0.6.1 (git+https://github.com/slint-ui/glutin?rev=86afe97d9254c3e424459a7fb6da953485be5320)",
+ "glutin_wgl_sys",
  "libloading 0.8.9",
  "objc2",
  "objc2-app-kit",
@@ -2737,7 +2737,7 @@ dependencies = [
 [[package]]
 name = "glutin-winit"
 version = "0.5.0"
-source = "git+https://github.com/slint-ui/glutin?rev=86afe97d9254c3e424459a7fb6da953485be5320#86afe97d9254c3e424459a7fb6da953485be5320"
+source = "git+https://github.com/slint-ui/glutin?rev=8cccacc29e9cc0fcc209bc231dafd949572f8040#8cccacc29e9cc0fcc209bc231dafd949572f8040"
 dependencies = [
  "cfg_aliases",
  "glutin",
@@ -2748,7 +2748,7 @@ dependencies = [
 [[package]]
 name = "glutin_egl_sys"
 version = "0.7.1"
-source = "git+https://github.com/slint-ui/glutin?rev=86afe97d9254c3e424459a7fb6da953485be5320#86afe97d9254c3e424459a7fb6da953485be5320"
+source = "git+https://github.com/slint-ui/glutin?rev=8cccacc29e9cc0fcc209bc231dafd949572f8040#8cccacc29e9cc0fcc209bc231dafd949572f8040"
 dependencies = [
  "gl_generator",
  "windows-sys 0.52.0",
@@ -2757,7 +2757,7 @@ dependencies = [
 [[package]]
 name = "glutin_glx_sys"
 version = "0.6.1"
-source = "git+https://github.com/slint-ui/glutin?rev=86afe97d9254c3e424459a7fb6da953485be5320#86afe97d9254c3e424459a7fb6da953485be5320"
+source = "git+https://github.com/slint-ui/glutin?rev=8cccacc29e9cc0fcc209bc231dafd949572f8040#8cccacc29e9cc0fcc209bc231dafd949572f8040"
 dependencies = [
  "gl_generator",
  "x11-dl",
@@ -2768,14 +2768,6 @@ name = "glutin_wgl_sys"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2c4ee00b289aba7a9e5306d57c2d05499b2e5dc427f84ac708bd2c090212cf3e"
-dependencies = [
- "gl_generator",
-]
-
-[[package]]
-name = "glutin_wgl_sys"
-version = "0.6.1"
-source = "git+https://github.com/slint-ui/glutin?rev=86afe97d9254c3e424459a7fb6da953485be5320#86afe97d9254c3e424459a7fb6da953485be5320"
 dependencies = [
  "gl_generator",
 ]
@@ -9305,7 +9297,7 @@ dependencies = [
  "cfg_aliases",
  "drm 0.15.0",
  "glow 0.17.0",
- "glutin_wgl_sys 0.6.1 (registry+https://github.com/rust-lang/crates.io-index)",
+ "glutin_wgl_sys",
  "gpu-allocator",
  "hashbrown 0.17.1",
  "js-sys",
@@ -9362,7 +9354,7 @@ dependencies = [
  "cfg_aliases",
  "drm 0.15.0",
  "glow 0.18.0",
- "glutin_wgl_sys 0.6.1 (registry+https://github.com/rust-lang/crates.io-index)",
+ "glutin_wgl_sys",
  "gpu-allocator",
  "hashbrown 0.17.1",
  "js-sys",
