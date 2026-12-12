@@ -1,0 +1,57 @@
+# Copyright © SixtyFPS GmbH <info@slint.dev>
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+# The Slint account publishes the license texts; the copies in LICENSES/ must
+# match the published version byte for byte.
+
+name: Legal Texts
+
+on:
+  pull_request:
+    paths:
+      - "LICENSES/LicenseRef-Slint-*.md"
+      - ".github/workflows/legal_texts.yaml"
+
+permissions:
+  contents: read
+
+jobs:
+  match_account:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Compare with https://account.slint.dev/api/v1/terms
+        run: |
+          set -euo pipefail
+          feed=$(curl -fsS --retry 3 https://account.slint.dev/api/v1/terms)
+          status=0
+          for file in LICENSES/LicenseRef-Slint-*.md; do
+            name=$(basename "$file" .md)
+            if [[ ! "$name" =~ ^[A-Za-z0-9._-]+$ ]]; then
+              echo "::error::Unexpected file name in LICENSES/"
+              status=1
+              continue
+            fi
+            case "$name" in
+              LicenseRef-Slint-Software-*) document=license ;;
+              LicenseRef-Slint-Royalty-free-*) document=royalty_free ;;
+              *) echo "::error file=$file::Unknown license file"; status=1; continue ;;
+            esac
+            version=${name##*-}
+            expected=$(jq -r --arg d "$document" --arg v "$version" \
+              '.documents[] | select(.document == $d) | .versions[] | select(.version == $v and .draft == false) | .sha256' <<<"$feed")
+            actual=$(sha256sum "$file" | cut -d' ' -f1)
+            if [ -z "$expected" ]; then
+              echo "::error file=$file::$document $version is not published on the account"
+              status=1
+            elif [ "$expected" != "$actual" ]; then
+              echo "::error file=$file::Differs from the published $document $version"
+              status=1
+            else
+              echo "$file matches $document $version"
+            fi
+          done
+          exit $status

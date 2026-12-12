@@ -394,7 +394,7 @@ Slint is open source and available under three licenses: you pick the one that f
   use the [Royalty-free License](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Royalty-free-2.0.md).
   It's free of charge, and only asks you to credit Slint, with the `AboutSlint` widget or the Slint badge on your website.
 - If your app is closed source and runs on an embedded device,
-  buy a [commercial license](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Software-3.0.md).
+  buy a [commercial license](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Software-4.0.md).
   See the [pricing](https://slint.dev/pricing).
 
 Your own code can stay under a permissive license such as MIT or Apache-2.0.
