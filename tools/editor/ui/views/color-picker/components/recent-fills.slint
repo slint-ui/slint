@@ -1,0 +1,53 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { ButtonBase } from "../../../../../headless/headless.slint";
+import { Properties, FillData } from "../../../properties.slint";
+import { Style, Metrics, Colors, Typography, FillPickerStyle } from "../../../style.slint";
+import { EditorScrollView } from "../../../components/index.slint";
+
+export component InspectorRecentFills inherits Rectangle {
+    in property <FillPickerStyle> style: Style.fill-picker;
+    in property <bool> allow-gradient;
+    in property <bool> editable;
+    callback chosen(FillData);
+    private property <[FillData]> fills: Properties.filter-recent-fills(Properties.recent-fills, root.allow-gradient);
+    height: Metrics.space-medium + root.style.recent-swatch-size;
+    Rectangle { y: 0px; height: Metrics.border-width; background: Style.inspector-layout.divider; }
+    HorizontalLayout {
+        padding-top: Metrics.space-medium;
+        spacing: Metrics.space-regular;
+        Text {
+            text: @tr("Recent fills"); color: Colors.muted;
+            font-size: Typography.caption.size - 1px;
+            vertical-alignment: center;
+        }
+        if root.fills.length == 0: Text {
+            text: @tr("None yet"); color: Colors.muted;
+            font-size: Typography.caption.size - 1px;
+            horizontal-alignment: right; vertical-alignment: center;
+        }
+        if root.fills.length > 0: EditorScrollView {
+            content-height: root.style.recent-swatch-size;
+            content-width: swatches.preferred-width;
+            swatches := HorizontalLayout {
+                spacing: Metrics.space-small;
+                for fill in root.fills: swatch := ButtonBase {
+                    width: root.style.recent-swatch-size;
+                    height: root.style.recent-swatch-size;
+                    enabled: root.editable;
+                    text: @tr("Recent fill {}", Properties.fill-expression(fill));
+                    focus-on-click: true;
+                    clicked => { root.chosen(fill); }
+
+                    background << Rectangle {
+                        border-radius: Metrics.radius-small;
+                        border-width: Metrics.border-width;
+                        border-color: swatch.has-focus ? Colors.accent : Style.inspector-layout.divider;
+                        background: Properties.fill-brush(fill);
+                    }
+                }
+            }
+        }
+    }
+}

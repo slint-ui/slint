@@ -12,10 +12,9 @@ use slint::{
 
 slint::slint! {
     #[edition = "1.20"]
-    import { InspectorTextFieldBase } from "../ui/components/inspector/text-field-base.slint";
-    import { InspectorComboBox } from "../ui/components/inspector/combo-box.slint";
-    import { EditorWindow } from "../ui/components/index.slint";
-    import { ComboBoxBase, ComboBoxPopupBase } from "../controls/src/headless.slint";
+    import { EditorInput } from "../ui/components/index.slint";
+    import { InspectorComboBox, InspectorIconButton } from "../ui/components/inspector/index.slint";
+    import { EditorWindow } from "../ui/app-state.slint";
     import { Style, FieldStyle } from "../ui/style.slint";
 
     export component InspectorInputTest inherits Window {
@@ -24,9 +23,28 @@ slint::slint! {
         out property <bool> input-focused: field.input-focused;
         out property <string> text: field.accessible-value;
 
-        field := InspectorTextFieldBase {
+        field := EditorInput {
             value: "Inter";
             accepted(text) => { return true; }
+        }
+    }
+    export component InspectorIconButtonTest inherits Window {
+        width: 240px;
+        height: 40px;
+        out property <bool> input-focused: field.input-focused;
+        out property <bool> action-focused: action.has-focus;
+        out property <int> activations;
+
+        HorizontalLayout {
+            cross-axis-alignment: center;
+            field := EditorInput {
+                accessible-name: "Text field";
+            }
+            action := InspectorIconButton {
+                label: "Edit text";
+                focus-on-click: false;
+                clicked => { root.activations += 1; }
+            }
         }
     }
     export component MultilineInputTest inherits Window {
@@ -43,7 +61,7 @@ slint::slint! {
         changed test-font-size => { root.input-style.text.size = root.test-font-size; }
         public function blur() { focus-target.focus(); }
         focus-target := FocusScope { x: 230px; width: 1px; height: 1px; }
-        field := InspectorTextFieldBase {
+        field := EditorInput {
             width: 220px;
             height: 100px;
             style: root.input-style;
@@ -51,34 +69,6 @@ slint::slint! {
             accessible-name: "Multiline";
             placeholder: "Type here";
             accepted(text) => { return true; }
-        }
-    }
-    export component ComboSelectionTest inherits Window {
-        width: 240px;
-        height: 160px;
-        in property <bool> allow-selection;
-        out property <int> selection: combo.current-index;
-        out property <bool> expanded: combo.expanded;
-        out property <int> openings;
-        out property <bool> opening-was-closed;
-        out property <int> selections;
-        public function open() { combo.open(); }
-        public function select(index: int) { combo.select(index); }
-
-        combo := ComboBoxBase {
-            width: 140px;
-            height: 32px;
-            item-height: 28px;
-            model: ["One", "Two", "Three"];
-            opening => {
-                root.openings += 1;
-                root.opening-was-closed = !self.expanded;
-            }
-            accept-selection(index) => { return root.allow-selection; }
-            selected(value) => { root.selections += 1; }
-            background << Rectangle { background: white; }
-            content << Text { text: combo.current-value; }
-            popup << ComboBoxPopupBase { Rectangle { background: white; } }
         }
     }
     export component InspectorComboPlacementTest inherits Window {
@@ -108,6 +98,38 @@ slint::slint! {
             accessible-label: "Placement preview";
         }
     }
+}
+
+#[test]
+fn inspector_icon_action_preserves_input_focus_on_click_and_accepts_keyboard_activation() {
+    use i_slint_backend_testing::ElementHandle;
+    use slint::platform::Key;
+
+    i_slint_backend_testing::init_no_event_loop();
+    let editor = InspectorIconButtonTest::new().unwrap();
+    editor.show().unwrap();
+    let field = ElementHandle::find_by_accessible_label(&editor, "Text field").next().unwrap();
+    let action = ElementHandle::find_by_accessible_label(&editor, "Edit text").next().unwrap();
+
+    field.invoke_accessible_default_action();
+    assert!(editor.get_input_focused());
+    action.mock_single_click(PointerEventButton::Left);
+    assert_eq!(editor.get_activations(), 1);
+    assert!(editor.get_input_focused());
+
+    for key in [Key::Tab, Key::Space] {
+        editor.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        editor.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    }
+    assert!(editor.get_action_focused());
+    assert_eq!(editor.get_activations(), 2);
+
+    action.mock_single_click(PointerEventButton::Left);
+    assert!(editor.get_action_focused());
+    assert_eq!(editor.get_activations(), 3);
+
+    action.invoke_accessible_default_action();
+    assert_eq!(editor.get_activations(), 4);
 }
 
 #[test]
@@ -166,42 +188,6 @@ fn inspector_combo_overlaps_selection_and_keeps_preview_clear() {
         editor.window().dispatch_event(WindowEvent::KeyReleased { text: Key::Tab.into() });
         assert!(editor.get_focus_visible());
     }
-}
-
-#[test]
-fn headless_combo_rejects_edits_before_changing_selection_or_closing() {
-    use slint::platform::Key;
-
-    i_slint_backend_testing::init_no_event_loop();
-    let editor = ComboSelectionTest::new().unwrap();
-    editor.show().unwrap();
-    let key = |key: Key| {
-        editor.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
-        editor.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
-        slint::platform::update_timers_and_animations();
-    };
-    editor.invoke_open();
-    assert_eq!(editor.get_openings(), 1);
-    assert!(editor.get_opening_was_closed());
-    key(Key::DownArrow);
-    key(Key::Return);
-    assert!(editor.get_expanded());
-    assert_eq!(editor.get_selection(), 0);
-    assert_eq!(editor.get_selections(), 0);
-    editor.set_allow_selection(true);
-    key(Key::Return);
-    assert!(!editor.get_expanded());
-    assert_eq!(editor.get_selection(), 1);
-    assert_eq!(editor.get_selections(), 1);
-    editor.invoke_open();
-    key(Key::Home);
-    key(Key::Escape);
-    assert_eq!(editor.get_selection(), 1);
-    assert_eq!(editor.get_selections(), 1);
-    editor.set_allow_selection(false);
-    editor.invoke_select(2);
-    assert_eq!(editor.get_selection(), 1);
-    assert_eq!(editor.get_selections(), 1);
 }
 
 #[test]

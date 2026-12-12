@@ -145,19 +145,31 @@ impl super::Surface for OpenGLSurface {
             pre_present_callback();
         }
 
-        self.glutin_surface.swap_buffers(current_context).map(|_| DrawOutcome::Success).map_err(
-            |glutin_error| {
-                format!("Skia OpenGL Renderer: Error swapping buffers: {glutin_error}").into()
-            },
-        )
+        let swapped = self.glutin_surface.swap_buffers(current_context);
+
+        // Android can take the window of a stopped activity away without telling the app.
+        // That is a skipped frame, and the next window draws again.
+        #[cfg(target_os = "android")]
+        if let Err(glutin_error) = &swapped
+            && matches!(
+                glutin_error.error_kind(),
+                glutin::error::ErrorKind::BadSurface | glutin::error::ErrorKind::BadNativeWindow
+            )
+        {
+            return Ok(DrawOutcome::Skipped);
+        }
+
+        swapped.map(|_| DrawOutcome::Success).map_err(|glutin_error| {
+            format!("Skia OpenGL Renderer: Error swapping buffers: {glutin_error}").into()
+        })
     }
 
     fn resize_event(&self, size: PhysicalWindowSize) -> Result<(), PlatformError> {
-        self.ensure_context_current()?;
-
         if let Some((width, height)) = size.width.try_into().ok().zip(size.height.try_into().ok()) {
             self.glutin_surface.resize(&self.glutin_context, width, height);
         }
+
+        self.ensure_context_current()?;
 
         Ok(())
     }
@@ -368,7 +380,8 @@ impl OpenGLSurface {
         // rendering anything at all. So we don't want to limit the configurations we get to see early on.
         // Commented out due to https://github.com/rust-windowing/glutin/issues/1640
         #[cfg(target_os = "macos")]
-        let config_template_builder = config_template_builder.with_transparency(true);
+        let config_template_builder =
+            config_template_builder.with_transparency(true).with_api(glutin::config::Api::OPENGL);
 
         // Upstream advises to use this only on Windows.
         #[cfg(target_family = "windows")]

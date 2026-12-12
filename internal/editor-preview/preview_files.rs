@@ -47,6 +47,7 @@ impl PreviewFileAccess {
 mod tests {
     use super::*;
     use crate::test::empty_document_cache;
+    use std::assert_matches;
 
     fn access(document_cache: &DocumentCache) -> PreviewFileAccess {
         PreviewFileAccess::new(document_cache, &HashSet::new())
@@ -218,9 +219,9 @@ mod tests {
         session.send_files_to_preview(0, std::slice::from_ref(&url));
 
         let recorded = recorded.borrow();
-        assert!(
-            matches!(recorded.as_slice(), [LspToPreviewMessage::ForgetFile { url: refused }] if refused == &url),
-            "{recorded:?}"
+        assert_matches!(
+            recorded.as_slice(),
+            [LspToPreviewMessage::ForgetFile { url: refused }] if refused == &url,
         );
     }
 
@@ -253,9 +254,6 @@ mod tests {
         session.send_files_to_preview(preview, &[url]);
 
         let recorded = recorded.borrow();
-        assert!(
-            matches!(recorded.as_slice(), [LspToPreviewMessage::SetContents { .. }]),
-            "{recorded:?}"
-        );
+        assert_matches!(recorded.as_slice(), [LspToPreviewMessage::SetContents { .. }]);
     }
 }

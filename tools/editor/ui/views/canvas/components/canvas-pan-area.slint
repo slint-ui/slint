@@ -1,0 +1,37 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { CanvasView } from "../../../canvas-view.slint";
+
+export component CanvasPanTarget inherits TouchArea {
+    in property <bool> pan-with-left-button;
+    in property <angle> pointer-rotation;
+    private property <Point> window-pointer: {
+        x: self.absolute-position.x + self.mouse-x * cos(root.pointer-rotation) - self.mouse-y * sin(root.pointer-rotation),
+        y: self.absolute-position.y + self.mouse-x * sin(root.pointer-rotation) + self.mouse-y * cos(root.pointer-rotation),
+    };
+    in property <MouseCursor> idle-cursor: default;
+    mouse-cursor: CanvasView.panning ? grabbing : root.idle-cursor;
+    callback canvas-pointer-event(PointerEvent);
+    callback pan-started();
+
+    pointer-event(event) => {
+        if CanvasView.pan-pointer-event(event, root.window-pointer, root.pan-with-left-button) {
+            if event.kind == PointerEventKind.down { root.pan-started(); }
+        } else {
+            root.canvas-pointer-event(event);
+        }
+    }
+}
+
+export component CanvasPanArea inherits CanvasPanTarget {
+    in property <bool> component-visible;
+    enabled: root.component-visible && CanvasView.navigation-enabled
+        && (CanvasView.space-pressed || CanvasView.panning);
+    pan-with-left-button: true;
+    idle-cursor: grab;
+    accessible-role: AccessibleRole.region;
+    accessible-label: @tr("Canvas pan area");
+
+    scroll-event(event) => { return CanvasView.scroll(event, { x: self.mouse-x, y: self.mouse-y }); }
+}

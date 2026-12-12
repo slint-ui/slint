@@ -316,7 +316,7 @@ impl<T: Into<LocalMemberIndex>> From<T> for LocalMemberReference {
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct TwoWayBinding {
-    pub prop1: LocalMemberReference,
+    pub prop1: MemberReference,
     pub prop2: MemberReference,
     /// `Some` when the binding targets a model row. `prop2` is then the
     /// `model_data` property of the enclosing `for`'s body sub-component,
@@ -587,7 +587,7 @@ pub struct SubComponent {
     pub items: TiVec<ItemInstanceIdx, Item>,
     pub repeated: TiVec<RepeatedElementIdx, RepeatedElement>,
     pub component_containers: Vec<ComponentContainerElement>,
-    pub popup_windows: Vec<PopupWindow>,
+    pub sub_windows: Vec<SubWindow>,
     /// The MenuItem trees. The index is stored in a Expression::NumberLiteral in the arguments of BuiltinFunction::ShowPopupMenu and BuiltinFunction::SetupMenuBar
     pub menu_item_trees: Vec<ItemTree>,
     pub timers: TiVec<TimerIdx, Timer>,
@@ -692,10 +692,15 @@ pub struct SubComponent {
 
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct PopupWindow {
+pub struct SubWindow {
     pub item_tree: ItemTree,
-    pub position: MutExpression,
-    pub is_tooltip: bool,
+    pub kind: SubWindowKind,
+}
+
+#[derive(Debug, Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum SubWindowKind {
+    Popup { position: MutExpression, is_tooltip: bool },
 }
 
 #[derive(Debug, Clone)]
@@ -870,6 +875,15 @@ pub struct CompilationUnit {
     #[cfg_attr(feature = "serde", serde(skip))]
     pub type_exports: Vec<TypeExport>,
     pub translations: Option<crate::translations::Translations>,
+    /// Embedded resources referenced by this compilation unit after LLR optimization passes prune
+    /// unused entries. Indices here are remapped and differ from
+    /// [`crate::object_tree::Document::embedded_file_resources`], which `slint-sc` and depfile
+    /// generation continue to use.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub embedded_file_resources: TiVec<
+        crate::embedded_resources::EmbeddedResourcesIdx,
+        crate::embedded_resources::EmbeddedResources,
+    >,
 }
 
 // The code generators may run on another thread, so the LLR must not reference the object tree.
@@ -905,10 +919,10 @@ impl CompilationUnit {
                     Some(&ParentScope::new(&ctx, Some(idx))),
                 );
             }
-            for popup in &sc.popup_windows {
+            for sub_window in &sc.sub_windows {
                 visit_component(
                     root,
-                    popup.item_tree.root,
+                    sub_window.item_tree.root,
                     visitor,
                     Some(&ParentScope::new(&ctx, None)),
                 );
@@ -1044,7 +1058,7 @@ impl CompilationUnit {
             for r in &sc.repeated {
                 trees[r.sub_tree.root] = Some(&r.sub_tree.tree);
             }
-            for p in &sc.popup_windows {
+            for p in &sc.sub_windows {
                 trees[p.item_tree.root] = Some(&p.item_tree.tree);
             }
         }

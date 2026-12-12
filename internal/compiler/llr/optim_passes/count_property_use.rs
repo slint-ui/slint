@@ -10,6 +10,37 @@ use crate::llr::{
     LocalMemberReference, MemberReference, ParentScope, PopupMenu,
 };
 
+pub fn reset_use_counts(root: &CompilationUnit) {
+    for sc in &root.sub_components {
+        for p in &sc.properties {
+            p.use_count.set(0);
+        }
+        for c in &sc.callbacks {
+            c.use_count.set(0);
+        }
+        for f in &sc.functions {
+            f.use_count.set(0);
+        }
+        for (_, b) in &sc.property_init {
+            b.use_count.set(0);
+        }
+    }
+    for g in &root.globals {
+        for p in &g.properties {
+            p.use_count.set(0);
+        }
+        for c in &g.callbacks {
+            c.use_count.set(0);
+        }
+        for f in &g.functions {
+            f.use_count.set(0);
+        }
+        for b in g.init_values.values() {
+            b.use_count.set(0);
+        }
+    }
+}
+
 pub fn count_property_use(root: &CompilationUnit) {
     // Visit the root properties that are used.
     // 1. the public properties
@@ -117,7 +148,7 @@ pub fn count_property_use(root: &CompilationUnit) {
 
         // 7. aliases (if they were not optimized, they are probably used)
         for twb in &sc.two_way_bindings {
-            visit_property(&twb.prop1.clone().into(), ctx);
+            visit_property(&twb.prop1, ctx);
             visit_property(&twb.prop2, ctx);
             if let &Some(p) = &twb.is_model {
                 let mut idx_prop = twb.prop2.clone();
@@ -145,15 +176,16 @@ pub fn count_property_use(root: &CompilationUnit) {
         }
 
         // 10. popup x/y coordinates
-        for popup in &sc.popup_windows {
+        for sub_window in &sc.sub_windows {
+            let crate::llr::SubWindowKind::Popup { position, .. } = &sub_window.kind;
             let parent_ctx = ParentScope::new(ctx, None);
             let popup_ctx = EvaluationContext::new_sub_component(
                 root,
-                popup.item_tree.root,
+                sub_window.item_tree.root,
                 (),
                 Some(&parent_ctx),
             );
-            popup.position.borrow().visit_property_references(&popup_ctx, &mut visit_property)
+            position.borrow().visit_property_references(&popup_ctx, &mut visit_property)
         }
         // 11. timer
         for timer in &sc.timers {

@@ -225,8 +225,7 @@ impl super::GPURenderingContext {
                     usage: TextureUsages::TEXTURE_BINDING | TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
                 },
-                // UNINITIALIZED is the tracker state wgpu 29 implicitly assigned to hal-imported
-                // textures; it only seeds barrier tracking and does not cause a zero-init clear.
+                // UNINITIALIZED only seeds barrier tracking and does not cause a zero-init clear.
                 TextureUses::UNINITIALIZED,
             );
 

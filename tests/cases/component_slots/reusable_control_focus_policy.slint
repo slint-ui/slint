@@ -1,7 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Button, CheckBox, Switch } from "../../../tools/editor/controls/src/basic.slint";
+import { Button, Switch } from "../../../tools/headless/basic.slint";
+import { CheckBoxBase } from "../../../tools/headless/headless.slint";
 
 export component TestCase inherits Window {
     width: 500px;
@@ -44,7 +45,7 @@ export component TestCase inherits Window {
         focus-on-click: root.click-focus;
         clicked => { root.activations += 1; }
     }
-    checkbox := CheckBox {
+    checkbox := CheckBoxBase {
         x: 20px;
         y: 160px;
         width: 200px;

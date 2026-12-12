@@ -497,19 +497,22 @@ enum SourceFormat {
     Rgba,
 }
 
-/// usvg renders SVG `<text>` against its own font database. The compiler has no
-/// `SlintContext`, so resolve those fonts against the collection shared with
-/// `embed_glyphs` (system fonts plus imported fonts) through the shared bridge.
+/// Parses an SVG, resolving `<text>` fonts through the shared bridge.
+/// The compiler has no `SlintContext`, so it queries the collection shared with
+/// `embed_glyphs` (system fonts plus imported fonts).
 #[cfg(feature = "renderer-software")]
-fn svg_font_options(
+fn parse_svg(
+    data: &[u8],
     font_collection: Option<&SharedFontCollection>,
-) -> resvg::usvg::Options<'static> {
+) -> Result<resvg::usvg::Tree, resvg::usvg::Error> {
     use i_slint_common::sharedfontique::svg as svg_fonts;
+    use resvg::usvg;
 
-    let Some(font_collection) = font_collection.cloned() else {
-        return resvg::usvg::Options::default();
+    let options = usvg::Options::default();
+    let Some(font_collection) = font_collection else {
+        return usvg::Tree::from_data(data, &options, &usvg::Resolvers::default());
     };
-    svg_fonts::options(move |families, attributes, require_char| {
+    let font_resolver = svg_fonts::FontResolver::new(|families, attributes, require_char| {
         let mut fonts = font_collection.lock().ok()?;
         let collection = &mut fonts.collection;
         svg_fonts::query_font(
@@ -519,7 +522,9 @@ fn svg_font_options(
             attributes,
             require_char,
         )
-    })
+    });
+    let resolvers = usvg::Resolvers { font: &font_resolver, ..Default::default() };
+    usvg::Tree::from_data(data, &options, &resolvers)
 }
 
 #[cfg(feature = "renderer-software")]
@@ -529,13 +534,13 @@ fn load_image_from_bytes(
     scale_factor: f32,
     font_collection: Option<&SharedFontCollection>,
 ) -> image::ImageResult<(image::RgbaImage, SourceFormat, IntSize)> {
-    use resvg::{tiny_skia, usvg};
+    use resvg::tiny_skia;
 
     let is_svg = matches!(extension, Some("svg") | Some("svgz"));
 
     if is_svg {
         let tree = {
-            usvg::Tree::from_data(data, &svg_font_options(font_collection)).map_err(|e| {
+            parse_svg(data, font_collection).map_err(|e| {
                 image::ImageError::Decoding(image::error::DecodingError::new(
                     image::error::ImageFormatHint::Name("svg".into()),
                     e,

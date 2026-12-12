@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 // This catalog owns palette entry identity and grouping. Presentation belongs in
-// ui/components/element-presentation.slint. Add each primitive to both sources;
+// ui/element-visuals.slint. Add each primitive to both sources;
 // metadata_is_complete checks every ElementKind except none, component, and widget.
 
 use crate::ui::ElementKind;

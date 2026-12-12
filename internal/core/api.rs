@@ -277,23 +277,6 @@ pub enum GraphicsAPI<'a> {
         /// `getContext` function on the HTML Canvas element.
         context_type: &'a str,
     },
-    /// The rendering is based on WGPU 29.x. Use the provided fields to submit commits to the provided
-    /// WGPU command queue.
-    ///
-    /// *Note*: This function is behind the [`unstable-wgpu-29` feature flag](slint:rust:slint/docs/cargo_features/#backends)
-    ///         and may be removed or changed in future minor releases, as new major WGPU releases become available.
-    ///
-    /// See also the [`slint::wgpu_29`](slint:rust:slint/wgpu_29) module.
-    #[cfg(feature = "unstable-wgpu-29")]
-    #[non_exhaustive]
-    WGPU29 {
-        /// The WGPU instance used for rendering.
-        instance: wgpu_29::Instance,
-        /// The WGPU device used for rendering.
-        device: wgpu_29::Device,
-        /// The WGPU queue for used for command submission.
-        queue: wgpu_29::Queue,
-    },
     /// The rendering is based on WGPU 30.x. Use the provided fields to submit commits to the provided
     /// WGPU command queue.
     ///
@@ -311,6 +294,23 @@ pub enum GraphicsAPI<'a> {
         /// The WGPU queue for used for command submission.
         queue: wgpu_30::Queue,
     },
+    /// The rendering is based on WGPU 31.x. Use the provided fields to submit commits to the provided
+    /// WGPU command queue.
+    ///
+    /// *Note*: This function is behind the [`unstable-wgpu-31` feature flag](slint:rust:slint/docs/cargo_features/#backends)
+    ///         and may be removed or changed in future minor releases, as new major WGPU releases become available.
+    ///
+    /// See also the [`slint::wgpu_31`](slint:rust:slint/wgpu_31) module.
+    #[cfg(feature = "unstable-wgpu-31")]
+    #[non_exhaustive]
+    WGPU31 {
+        /// The WGPU instance used for rendering.
+        instance: wgpu_31::Instance,
+        /// The WGPU device used for rendering.
+        device: wgpu_31::Device,
+        /// The WGPU queue for used for command submission.
+        queue: wgpu_31::Queue,
+    },
 }
 
 impl core::fmt::Debug for GraphicsAPI<'_> {
@@ -320,10 +320,10 @@ impl core::fmt::Debug for GraphicsAPI<'_> {
             GraphicsAPI::WebGL { context_type, .. } => {
                 write!(f, "GraphicsAPI::WebGL(context_type = {context_type})")
             }
-            #[cfg(feature = "unstable-wgpu-29")]
-            GraphicsAPI::WGPU29 { .. } => write!(f, "GraphicsAPI::WGPU29"),
             #[cfg(feature = "unstable-wgpu-30")]
             GraphicsAPI::WGPU30 { .. } => write!(f, "GraphicsAPI::WGPU30"),
+            #[cfg(feature = "unstable-wgpu-31")]
+            GraphicsAPI::WGPU31 { .. } => write!(f, "GraphicsAPI::WGPU31"),
         }
     }
 }
@@ -693,7 +693,7 @@ impl Window {
                 })
                 .into(),
             crate::platform::WindowEvent::PointerMoved { position } => {
-                self.0.software_cursor_position.set(Some(position.to_euclid().cast()));
+                self.0.set_pointer_position(Some(position.to_euclid().cast()));
                 self.0
                     .process_mouse_input(MouseEvent::Moved {
                         position: position.to_euclid().cast(),
@@ -716,7 +716,7 @@ impl Window {
                 // Teardown event — the runtime always acts on it (clears hover/grab state
                 // and dispatches Exit to the item stack), so report Accepted unconditionally
                 // rather than asking the hit-test whether anything consumed it.
-                self.0.software_cursor_position.set(None);
+                self.0.set_pointer_position(None);
                 self.0.process_mouse_input(MouseEvent::Exit);
                 WindowEventDispatchResult::Accepted
             }

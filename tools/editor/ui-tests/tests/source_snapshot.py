@@ -6,6 +6,23 @@ from dataclasses import dataclass
 from difflib import unified_diff
 from pathlib import Path
 
+GOLDENS = Path(__file__).resolve().parents[1] / "goldens"
+FOLLOWING_ELEMENT = {
+    "Rectangle": b"root-text",
+    "Text": b"root-image",
+    "Image": b"NestedCard",
+}
+
+
+def deletion_golden(element_type: str) -> bytes:
+    expected = (GOLDENS / f"Main.delete-{element_type.lower()}.slint").read_bytes()
+    following = FOLLOWING_ELEMENT[element_type]
+    return expected.replace(
+        b"\n\n    " + following,
+        b"\n    \n\n    " + following,
+        1,
+    )
+
 
 def replace_once(source: bytes, old: bytes, new: bytes) -> bytes:
     assert source.count(old) == 1

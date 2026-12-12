@@ -37,7 +37,10 @@ A `TimePicker` allows users to select a time using a clock interface or text inp
 
 ### time
 <SlintProperty propName="time" typeName="struct" structName="Time" >
-Set the initial displayed time.
+Set the displayed time.
+A new hour or minute set while the popup is open replaces the time shown.
+The time the popup returns keeps the seconds of `time` while the hour and minute stay,
+and has second 0 otherwise.
 
 ```slint "time: { hour: 12, minute: 24 };"
 TimePickerPopup {

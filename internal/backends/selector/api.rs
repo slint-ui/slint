@@ -35,7 +35,7 @@ pub struct BackendSelector {
     backend: Option<String>,
     renderer: Option<String>,
     selected: bool,
-    #[cfg(feature = "unstable-winit-030")]
+    #[cfg(feature = "unstable-winit-031")]
     winit_window_attributes_hook: Option<
         Box<
             dyn Fn(
@@ -43,9 +43,9 @@ pub struct BackendSelector {
             ) -> i_slint_backend_winit::winit::window::WindowAttributes,
         >,
     >,
-    #[cfg(feature = "unstable-winit-030")]
-    winit_event_loop_builder: Option<i_slint_backend_winit::EventLoopBuilder>,
-    #[cfg(feature = "unstable-winit-030")]
+    #[cfg(feature = "unstable-winit-031")]
+    winit_event_loop_builder: Option<i_slint_backend_winit::winit::event_loop::EventLoopBuilder>,
+    #[cfg(feature = "unstable-winit-031")]
     winit_custom_application_handler:
         Option<Box<dyn i_slint_backend_winit::CustomApplicationHandler>>,
     #[cfg(all(target_os = "linux", feature = "unstable-libinput-09"))]
@@ -140,17 +140,17 @@ impl BackendSelector {
     /// Adds the requirement to the selector that the backend must render using [WGPU](http://wgpu.rs).
     /// Use this when you integrate other WGPU-based renderers with a Slint UI.
     ///
-    /// *Note*: This function is behind the [`unstable-wgpu-29` feature flag](slint:rust:slint/docs/cargo_features/#backends)
+    /// *Note*: This function is behind the [`unstable-wgpu-31` feature flag](slint:rust:slint/docs/cargo_features/#backends)
     ///         and may be removed or changed in future minor releases, as new major WGPU releases become available.
     ///
-    /// See also the [`slint::wgpu_29`](slint:rust:slint/wgpu_29) module.
-    #[cfg(feature = "unstable-wgpu-29")]
+    /// See also the [`slint::wgpu_31`](slint:rust:slint/wgpu_31) module.
+    #[cfg(feature = "unstable-wgpu-31")]
     #[must_use]
-    pub fn require_wgpu_29(
+    pub fn require_wgpu_31(
         mut self,
-        configuration: i_slint_core::graphics::wgpu_29::api::WGPUConfiguration,
+        configuration: i_slint_core::graphics::wgpu_31::api::WGPUConfiguration,
     ) -> Self {
-        self.requested_graphics_api = Some(RequestedGraphicsAPI::WGPU29(configuration));
+        self.requested_graphics_api = Some(RequestedGraphicsAPI::WGPU31(configuration));
         self
     }
 
@@ -168,12 +168,12 @@ impl BackendSelector {
     ///     .unwrap();
     /// ```
     ///
-    /// *Note*: This function is behind the [`unstable-winit-030` feature flag](slint:rust:slint/docs/cargo_features/#backends)
+    /// *Note*: This function is behind the [`unstable-winit-031` feature flag](slint:rust:slint/docs/cargo_features/#backends)
     ///         and may be removed or changed in future minor releases, as new major Winit releases become available.
     ///
-    /// See also the [`slint::winit_030`](slint:rust:slint/winit_030) module
+    /// See also the [`slint::winit_031`](slint:rust:slint/winit_031) module
     #[must_use]
-    #[cfg(feature = "unstable-winit-030")]
+    #[cfg(feature = "unstable-winit-031")]
     pub fn with_winit_window_attributes_hook(
         mut self,
         hook: impl Fn(
@@ -189,15 +189,15 @@ impl BackendSelector {
     /// Configures this builder to use the specified winit event loop builder when creating the event
     /// loop.
     ///
-    /// *Note*: This function is behind the [`unstable-winit-030` feature flag](slint:rust:slint/docs/cargo_features/#backends)
+    /// *Note*: This function is behind the [`unstable-winit-031` feature flag](slint:rust:slint/docs/cargo_features/#backends)
     ///         and may be removed or changed in future minor releases, as new major Winit releases become available.
     ///
-    /// See also the [`slint::winit_030`](slint:rust:slint/winit_030) module
+    /// See also the [`slint::winit_031`](slint:rust:slint/winit_031) module
     #[must_use]
-    #[cfg(feature = "unstable-winit-030")]
+    #[cfg(feature = "unstable-winit-031")]
     pub fn with_winit_event_loop_builder(
         mut self,
-        event_loop_builder: i_slint_backend_winit::EventLoopBuilder,
+        event_loop_builder: i_slint_backend_winit::winit::event_loop::EventLoopBuilder,
     ) -> Self {
         self.winit_event_loop_builder = Some(event_loop_builder);
         self
@@ -207,12 +207,12 @@ impl BackendSelector {
     /// Configures this builder to invoke the functions on the supplied application handler whenever winit wakes up the
     /// event loop.
     ///
-    /// *Note*: This function is behind the [`unstable-winit-030` feature flag](slint:rust:slint/docs/cargo_features/#backends)
+    /// *Note*: This function is behind the [`unstable-winit-031` feature flag](slint:rust:slint/docs/cargo_features/#backends)
     ///         and may be removed or changed in future minor releases, as new major Winit releases become available.
     ///
-    /// See also the [`slint::winit_030`](slint:rust:slint/winit_030) module
+    /// See also the [`slint::winit_031`](slint:rust:slint/winit_031) module
     #[must_use]
-    #[cfg(feature = "unstable-winit-030")]
+    #[cfg(feature = "unstable-winit-031")]
     pub fn with_winit_custom_application_handler(
         mut self,
         custom_application_handler: impl i_slint_backend_winit::CustomApplicationHandler + 'static,
@@ -334,15 +334,15 @@ impl BackendSelector {
                     .into(),
             );
         }
-        #[cfg(feature = "unstable-wgpu-29")]
-        if matches!(self.requested_graphics_api, Some(RequestedGraphicsAPI::WGPU29(_)))
-            && !i_slint_core::graphics::wgpu_29::any_wgpu29_adapters_with_gpu(
+        #[cfg(feature = "unstable-wgpu-31")]
+        if matches!(self.requested_graphics_api, Some(RequestedGraphicsAPI::WGPU31(_)))
+            && !i_slint_core::graphics::wgpu_31::any_wgpu31_adapters_with_gpu(
                 self.requested_graphics_api.clone(),
-                i_slint_core::graphics::wgpu_29::default_backends_to_avoid(),
+                i_slint_core::graphics::wgpu_31::default_backends_to_avoid(),
             )
         {
             return Err(
-                "WGPU 29.x rendering was required but no GPU-backed WGPU adapter is available \
+                "WGPU 31.x rendering was required but no GPU-backed WGPU adapter is available \
                  for the requested backends. Set SLINT_WGPU_CPU=1 to allow CPU adapters."
                     .into(),
             );
@@ -382,19 +382,19 @@ impl BackendSelector {
                     None => builder,
                 };
 
-                #[cfg(feature = "unstable-winit-030")]
+                #[cfg(feature = "unstable-winit-031")]
                 let builder = match self.winit_window_attributes_hook.take() {
                     Some(hook) => builder.with_window_attributes_hook(hook),
                     None => builder,
                 };
 
-                #[cfg(feature = "unstable-winit-030")]
+                #[cfg(feature = "unstable-winit-031")]
                 let builder = match self.winit_event_loop_builder.take() {
                     Some(event_loop_builder) => builder.with_event_loop_builder(event_loop_builder),
                     None => builder,
                 };
 
-                #[cfg(feature = "unstable-winit-030")]
+                #[cfg(feature = "unstable-winit-031")]
                 let builder = match self.winit_custom_application_handler.take() {
                     Some(custom_application_handler) => {
                         builder.with_custom_application_handler(custom_application_handler)
