@@ -5,7 +5,7 @@ import { AppState } from "../../app-state.slint";
 import { EditorCursors } from "../../cursors/index.slint";
 import { CanvasView, PreviewMetrics } from "../../canvas-view.slint";
 import { Style, Metrics, ArtboardStyle, CanvasSurfaceStyle } from "../../style.slint";
-import { Api, DropMark, ElementKind, Hover } from "../../api.slint";
+import { Api, ElementKind, Hover } from "../../api.slint";
 import { Diagnostics, PreviewAvailability } from "../../diagnostics.slint";
 import { EditorGrid } from "../../components/index.slint";
 import { CanvasInteractionLayer } from "components/canvas-interaction-layer.slint";
@@ -108,7 +108,6 @@ export component EditorCanvas inherits TouchArea {
             changed has-drag => {
                 if !self.has-drag {
                     Api.drop-image = {};
-                    Api.drop-mark = { x1: -1px, y1: -1px, x2: -1px, y2: -1px };
                 }
             }
             can-drop(event) => {
@@ -123,7 +122,6 @@ export component EditorCanvas inherits TouchArea {
                             y: self.absolute-position.y + event.position.y,
                         },
                     );
-                    return DragAction.copy;
                 }
                 let preview = CanvasView.to-preview(event.position);
                 return Api.can-drop(event.data, preview.x, preview.y, true)
@@ -148,18 +146,6 @@ export component EditorCanvas inherits TouchArea {
                 }
                 return event.proposed-action;
             }
-        }
-
-        property <DropMark> drop-mark: Api.drop-mark;
-        if drop-mark.x1 >= 0.0 || drop-mark.y1 >= 0.0 || drop-mark.x2 >= 0.0 || drop-mark.y2 >= 0.0: Rectangle {
-            x: min(drop-mark.x1, drop-mark.x2) * CanvasView.zoom;
-            y: min(drop-mark.y1, drop-mark.y2) * CanvasView.zoom;
-            width: max((drop-mark.x2 - drop-mark.x1).abs() * CanvasView.zoom, 2px);
-            height: max((drop-mark.y2 - drop-mark.y1).abs() * CanvasView.zoom, 2px);
-            border-color: root.style.drop-indicator.foreground;
-            background: root.style.drop-indicator.background;
-            accessible-role: AccessibleRole.region;
-            accessible-label: @tr("Canvas drop marker");
         }
 
         if Api.drop-image.width > 0: Image {
