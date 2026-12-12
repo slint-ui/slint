@@ -57,6 +57,16 @@ export component TestCase inherits Window {
                 reject
             }
         }
+
+        TextInput {
+            x: 300px;
+            y: 300px;
+            width: 200px;
+            height: 10px;
+            font-family: "FixedTestFont";
+            font-size: 10px;
+            text: "Hello";
+        }
     }
 
 
@@ -137,6 +147,13 @@ instance.window().dispatch_event(WindowEvent::PointerReleased { position: Logica
 slint_testing::mock_elapsed_time(300);
 instance.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(25.0, 25.0), button: PointerEventButton::Right });
 instance.window().dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(25.0, 25.0), button: PointerEventButton::Right });
+assert_eq!(instance.get_result(), "Entry1");
+
+// With the focus in a text input, the menu key opens the menu below the caret.
+instance.set_result("".into());
+slint_testing::send_mouse_click(&instance, 345., 305.);
+slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(Key::Menu));
+slint_testing::send_mouse_click(&instance, 350., 320.);
 assert_eq!(instance.get_result(), "Entry1");
 ```
 
