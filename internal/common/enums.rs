@@ -97,7 +97,7 @@ macro_rules! for_each_enums {
 
             /// This enum describes whether an event was rejected or accepted by an event handler.
             #[non_exhaustive]
-            enum EventResult {
+            pub enum EventResult {
                 /// The event is rejected by this event handler and may then be handled by the parent item
                 Reject,
                 /// The event is accepted and won't be processed further
