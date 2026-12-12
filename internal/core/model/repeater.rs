@@ -480,6 +480,10 @@ pub trait ListViewProperties {
     /// Register the content properties as dependencies of the current
     /// binding evaluation without reading them.
     fn register_as_dependencies(&self);
+    /// Set the ListView's item at the anchor. A no-op when the ListView doesn't declare one.
+    fn item_at_anchor_set(&self, row: i32);
+    /// Set the anchor item's offset from the anchor line. A no-op when the ListView doesn't declare one.
+    fn item_anchor_offset_set(&self, offset: LogicalLength);
 }
 
 struct TypedListViewProps<'a> {
@@ -490,6 +494,8 @@ struct TypedListViewProps<'a> {
     /// from the layout heights
     content_height: Option<Pin<&'a Property<LogicalLength>>>,
     content_y: Pin<&'a Property<LogicalLength>>,
+    item_at_anchor: Option<Pin<&'a Property<i32>>>,
+    item_anchor_offset: Option<Pin<&'a Property<LogicalLength>>>,
 }
 
 impl ListViewProperties for TypedListViewProps<'_> {
@@ -527,6 +533,16 @@ impl ListViewProperties for TypedListViewProps<'_> {
         }
         self.content_y.register_as_dependency();
     }
+    fn item_at_anchor_set(&self, row: i32) {
+        if let Some(item_at_anchor) = self.item_at_anchor {
+            item_at_anchor.set(row);
+        }
+    }
+    fn item_anchor_offset_set(&self, offset: LogicalLength) {
+        if let Some(item_anchor_offset) = self.item_anchor_offset {
+            item_anchor_offset.set(offset);
+        }
+    }
 }
 
 /// Update only the instances visible in the ListView viewport.
@@ -549,6 +565,12 @@ fn update_visible_instances(
     let zero = LogicalLength::default();
     let mut content_width_value = listview_width.get();
     let listview_height = listview_height.get();
+    let set_anchor = |anchor: Option<(usize, Coord)>| {
+        let (row, offset) =
+            anchor.map_or((-1, zero), |(row, offset)| (row as i32, LogicalLength::new(offset)));
+        props.item_at_anchor_set(row);
+        props.item_anchor_offset_set(offset);
+    };
 
     if row_count == 0 {
         *scroll_to_row = None;
@@ -556,12 +578,14 @@ fn update_visible_instances(
         props.content_height_set(zero);
         props.content_y_set(zero);
         props.content_width_set(listview_width);
+        set_anchor(None);
         return false;
     }
     // A height of zero or less, like before the window has a size, leaves no viewport to fill.
     // Unlike with an empty model, the content geometry stays, so that the scroll position does too.
     if listview_height <= 0 as Coord {
         ops.clear();
+        set_anchor(None);
         return false;
     }
     if scroll_to_row
@@ -677,10 +701,9 @@ fn update_visible_instances(
     let target_row = scroll_to_row.as_ref().map(|request| request.row);
     let mut target_span;
     let mut bottom;
-    let mut current;
     let mut passes = 0;
     let mut closing_gap = false;
-    let end_row = loop {
+    let (end_row, anchor, fallback) = loop {
         // Move to the first row that reaches into the fill area.
         while row > 0 && y > fill_top {
             row -= 1;
@@ -701,10 +724,10 @@ fn update_visible_instances(
 
         // Lay out the rows down to the end of the fill area.
         target_span = None;
-        current = None;
+        let mut anchor = None;
         bottom = y;
         let mut idx = row;
-        loop {
+        let last_top = loop {
             measure_row(ops, &mut first_row, idx, &mut changed);
             let top = bottom;
             content_width_value =
@@ -714,27 +737,18 @@ fn update_visible_instances(
             }
             // The row that contains the snap line; with `end`, the line is the row's bottom.
             let contains_snap_line = if snap_fraction < 1 as Coord {
-                current.is_none() && bottom > snap_line
+                anchor.is_none() && bottom > snap_line
             } else {
                 top < snap_line
             };
-            if contains_snap_line {
-                current = Some((idx, top));
+            if contains_snap_line && top.max(0 as Coord) < bottom.min(listview_height) {
+                anchor = Some((idx, top));
             }
             idx += 1;
             if bottom >= layout_end || idx >= row_count {
-                break;
+                break top;
             }
-        }
-        // Without rows at the snap line, the closest row is the current item.
-        let current_fallback = if snap_fraction < 1 as Coord { idx - 1 } else { row };
-        if current.is_none() {
-            let top = y
-                + (row..current_fallback)
-                    .map(|r| ops.height(r - first_row).unwrap_or(0 as Coord))
-                    .sum::<Coord>();
-            current = Some((current_fallback, top));
-        }
+        };
 
         passes += 1;
         if bottom < listview_height && (row > 0 || y < 0 as Coord) && passes < 3 {
@@ -744,17 +758,19 @@ fn update_visible_instances(
             closing_gap = true;
             continue;
         }
-        break idx;
+        let fallback = if snap_fraction < 1 as Coord { (idx - 1, last_top) } else { (row, y) };
+        break (idx, anchor, fallback);
     };
 
     // Clean up instances that are not shown.
     ops.remove_first(row - first_row);
     first_row = row;
     ops.truncate(end_row - row);
-    let Some((current_row, current_top)) = current else { return changed };
+    let (current_row, current_top) = anchor.unwrap_or(fallback);
     let mut state = ops.layout_state();
     state.item_index = CurrentItem { row: current_row, instance_index: current_row - first_row };
     if ops.len() == 0 {
+        set_anchor(None);
         ops.set_layout_state(state);
         return changed;
     }
@@ -767,6 +783,7 @@ fn update_visible_instances(
     let new_content_y = current_top - state.anchor_y - state.snap_offset;
     state.previous_content_y = new_content_y;
     state.previous_anchor_viewport_y = current_top - state.snap_offset;
+    set_anchor(anchor.map(|(row, _)| (row, state.previous_anchor_viewport_y)));
     ops.set_layout_state(state.clone());
     props.content_height_set(LogicalLength::new(state.cached_item_height * row_count as Coord));
     props.content_width_set(LogicalLength::new(content_width_value));
@@ -1250,7 +1267,13 @@ impl<C: RepeatedItemTree + 'static> Repeater<C> {
         listview_width: LogicalLength,
         listview_height: Pin<&Property<LogicalLength>>,
     ) {
-        let props = TypedListViewProps { content_width, content_height, content_y };
+        let props = TypedListViewProps {
+            content_width,
+            content_height,
+            content_y,
+            item_at_anchor: None,
+            item_anchor_offset: None,
+        };
         self.track_changes_listview_callback(&props, listview_width);
         listview_height.register_as_dependency();
     }
@@ -1278,11 +1301,19 @@ impl<C: RepeatedItemTree + 'static> Repeater<C> {
         init: impl Fn() -> ItemTreeRc<C>,
         content_width: Option<Pin<&Property<LogicalLength>>>,
         content_height: Option<Pin<&Property<LogicalLength>>>,
+        item_at_anchor: Option<Pin<&Property<i32>>>,
+        item_anchor_offset: Option<Pin<&Property<LogicalLength>>>,
         content_y: Pin<&Property<LogicalLength>>,
         listview_width: LogicalLength,
         listview_height: Pin<&Property<LogicalLength>>,
     ) -> bool {
-        let props = TypedListViewProps { content_width, content_height, content_y };
+        let props = TypedListViewProps {
+            content_width,
+            content_height,
+            content_y,
+            item_at_anchor,
+            item_anchor_offset,
+        };
         self.ensure_updated_listview_callback(init, &props, listview_width, listview_height.get())
     }
 
@@ -1832,11 +1863,19 @@ mod ffi {
         row_count: usize,
         content_width: Option<Pin<&Property<LogicalLength>>>,
         content_height: Option<Pin<&Property<LogicalLength>>>,
+        item_at_anchor: Option<Pin<&Property<i32>>>,
+        item_anchor_offset: Option<Pin<&Property<LogicalLength>>>,
         content_y: Pin<&Property<LogicalLength>>,
         listview_width: LogicalLength,
         listview_height: LogicalLength,
     ) -> bool {
-        let props = TypedListViewProps { content_width, content_height, content_y };
+        let props = TypedListViewProps {
+            content_width,
+            content_height,
+            content_y,
+            item_at_anchor,
+            item_anchor_offset,
+        };
         // When a new item gets created in update_visible_instances and in its init
         // we call ensure-row-visible() we modify scroll_to_row
         // here we make a copy and reset `scroll_to_row`. If below `scroll_to_row`
