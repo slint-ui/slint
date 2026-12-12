@@ -33,7 +33,8 @@ env:
       "L": "LeonMatthes",
       "M": "Murmele",
       "R": "R-Cramer4",
-      "C": "0x6e"
+      "C": "0x6e",
+      "D": "dfaure-kdab"
     }
 
 jobs:
