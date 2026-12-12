@@ -892,6 +892,18 @@ pub trait ItemRenderer {
     fn as_any(&mut self) -> Option<&mut dyn core::any::Any>;
 }
 
+/// A layer image together with the clip it was rendered for.
+///
+/// A rounded clip only renders the visible part of its children, so the cached image is
+/// only valid while the current clip is unchanged. Renderers keep this in their layer cache.
+#[cfg(feature = "std")]
+pub struct CachedLayer<I> {
+    /// The current clip when the layer was rendered.
+    pub clip: LogicalRect,
+    /// The physical origin and image of the layer, or `None` when it had no area.
+    pub image: Option<(euclid::Point2D<f32, PhysicalPx>, I)>,
+}
+
 /// Renderer-backend hooks for [`Layer::render`], which owns the caching and
 /// bounds computation; implementors only describe how to allocate, render
 /// into, and unwrap a layer target.
@@ -906,9 +918,7 @@ pub trait LayerRenderer<'cache>: ItemRenderer {
     type Image: Clone;
 
     /// Access the renderer's layer cache.
-    fn layer_cache(
-        &self,
-    ) -> &'cache ItemCache<Option<(euclid::Point2D<f32, crate::lengths::PhysicalPx>, Self::Image)>>;
+    fn layer_cache(&self) -> &'cache ItemCache<CachedLayer<Self::Image>>;
 
     /// Allocate a target of the given physical size; `None` aborts rendering.
     fn create_layer_target(
@@ -934,40 +944,64 @@ pub trait LayerRenderer<'cache>: ItemRenderer {
 pub fn render_layer<'cache, R>(
     renderer: &mut R,
     item_rc: &ItemRc,
-) -> Option<(euclid::Point2D<f32, crate::lengths::PhysicalPx>, R::Image)>
+) -> Option<(euclid::Point2D<f32, PhysicalPx>, R::Image)>
 where
     R: LayerRenderer<'cache> + ?Sized + 'cache,
 {
     let cache = renderer.layer_cache();
     let scale_factor = renderer.scale_factor();
+    let clip = renderer.get_current_clip();
 
+    // A rounded clip only needs the part of its children that is inside the
+    // current clip. A cached layer (opacity or `cache-rendering-hint`) must
+    // keep the whole item so its texture stays valid while the item scrolls.
+    let is_clip = ItemRef::downcast_pin::<Clip>(item_rc.borrow()).is_some();
     let compute_bounds = |r: &R| -> LogicalRect {
-        item_children_bounding_rect(item_rc, &r.window().window_adapter())
-            .intersection(
-                &r.get_current_clip().union(&LogicalRect::from_size(item_rc.geometry().size)),
-            )
-            .unwrap_or_default()
+        let children = item_children_bounding_rect(item_rc, &r.window().window_adapter());
+        if is_clip {
+            children.intersection(&r.get_current_clip()).unwrap_or_default()
+        } else {
+            children
+                .intersection(
+                    &r.get_current_clip().union(&LogicalRect::from_size(item_rc.geometry().size)),
+                )
+                .unwrap_or_default()
+        }
     };
 
-    cache.get_or_update_cache_entry(item_rc, || {
-        // Don't track dependencies of the bounding rect here: the actual
-        // rendering below will track them as it walks the children.
-        let bounding_rect = crate::properties::evaluate_no_tracking(|| compute_bounds(renderer));
-        let physical_origin = bounding_rect.origin.cast() * scale_factor;
-        let layer_size = bounding_rect.size.cast() * scale_factor;
+    // A rounded clip layer only covers the visible part. Re-render it when the clip
+    // changes (scrolling, resizing, or moving the item); the old image stays in the
+    // cache while rendering so the backend can reuse its texture.
+    let cached = cache.get_or_update_cache_entry_ref_unless(
+        item_rc,
+        || {
+            // Don't track dependencies of the bounding rect here: the actual
+            // rendering below will track them as it walks the children.
+            let bounding_rect =
+                crate::properties::evaluate_no_tracking(|| compute_bounds(renderer));
+            let physical_origin = bounding_rect.origin.cast() * scale_factor;
+            let layer_size = bounding_rect.size.cast() * scale_factor;
 
-        let Some(target) = renderer.create_layer_target(item_rc, layer_size) else {
-            // Target allocation failed (typically a zero-sized layer). The
-            // children never ran, so their dependencies weren't tracked.
-            // Re-invoke the bounds closure with tracking enabled so the
-            // layer re-renders when the size becomes non-zero.
-            let _ = compute_bounds(renderer);
-            return None;
-        };
+            let image = match renderer.create_layer_target(item_rc, layer_size) {
+                Some(target) => Some((
+                    physical_origin,
+                    renderer.render_into_layer(target, item_rc, bounding_rect),
+                )),
+                None => {
+                    // Target allocation failed (typically a zero-sized layer). The
+                    // children never ran, so their dependencies weren't tracked.
+                    // Re-invoke the bounds closure with tracking enabled so the
+                    // layer re-renders when the size becomes non-zero.
+                    let _ = compute_bounds(renderer);
+                    None
+                }
+            };
+            CachedLayer { clip, image }
+        },
+        |cached| is_clip && cached.clip != clip,
+    );
 
-        let image = renderer.render_into_layer(target, item_rc, bounding_rect);
-        Some((physical_origin, image))
-    })
+    cached.image.clone()
 }
 
 /// Helper trait to express the features of an item renderer.

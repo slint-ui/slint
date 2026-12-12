@@ -202,6 +202,79 @@ pub fn run_test(testcase: TestCase) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
+fn clip_scroll_reveals_new_content() {
+    if init_femtovg().is_none() {
+        return;
+    }
+    let compiler = slint_interpreter::Compiler::default();
+    let compiled = crate::testing::poll_once(
+        compiler.build_from_source(
+            r#"
+        export component TestCase inherits Window {
+            width: 100px;
+            height: 100px;
+            background: white;
+            in-out property <length> scroll;
+
+            Flickable {
+                width: 100px;
+                height: 100px;
+                content-width: 100px;
+                content-height: 200px;
+                content-y: root.scroll;
+                interactive: false;
+
+                Rectangle {
+                    width: 100px;
+                    height: 200px;
+                    background: #eeeeee;
+                    clip: true;
+                    border-radius: 12px;
+
+                    Rectangle {
+                        x: 20px;
+                        y: 50px;
+                        width: 60px;
+                        height: 20px;
+                        background: red;
+                    }
+
+                    Rectangle {
+                        x: 20px;
+                        y: 150px;
+                        width: 60px;
+                        height: 20px;
+                        background: #00ff00;
+                    }
+                }
+            }
+        }
+        "#
+            .into(),
+            "clip_scroll_reveals_new_content.slint".into(),
+        ),
+    )
+    .unwrap();
+    assert!(!compiled.has_errors());
+    let component = compiled.components().last().unwrap().create().unwrap();
+    component.show().unwrap();
+
+    let pixel = |x: usize, y: usize| {
+        let image = component.window().take_snapshot().unwrap();
+        let pixel = image.as_slice()[y * image.width() as usize + x];
+        (pixel.r, pixel.g, pixel.b)
+    };
+
+    // The first frame layers only the red block inside the visible part of the clip.
+    assert_eq!(pixel(50, 60), (255, 0, 0));
+    assert_eq!(pixel(50, 80), (238, 238, 238));
+
+    // Scrolling changes the visible part; the cached layer must not blank the green block.
+    component.set_property("scroll", (-80.0).into()).unwrap();
+    assert_eq!(pixel(50, 80), (0, 255, 0));
+}
+
+#[test]
 fn shadow_tracks_source_paint() {
     if init_femtovg().is_none() {
         return;
