@@ -165,6 +165,8 @@ export component TestCase inherits Window {
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
 
+// A double click on Windows also selects the spaces after the word.
+i_slint_core::OPERATING_SYSTEM_OVERRIDE.set(Some(i_slint_core::items::OperatingSystemType::Linux));
 let instance = TestCase::new().unwrap();
 assert!(instance.get_test());
 assert_eq!(instance.invoke_copy_preset(), "Set in init");
@@ -251,6 +253,23 @@ pressed(5.0, 460.0);
 released(5.0, 460.0);
 assert_eq!(instance.invoke_copy_st(), "Select");
 assert_eq!(instance.get_link_clicks(), link_clicks + 1);
+
+// On Windows, a double click also selects the spaces after the word, and a drag drops them.
+i_slint_core::OPERATING_SYSTEM_OVERRIDE.set(Some(i_slint_core::items::OperatingSystemType::Windows));
+slint_testing::mock_elapsed_time(1000);
+pressed(5.0, 460.0);
+released(5.0, 460.0);
+pressed(5.0, 460.0);
+released(5.0, 460.0);
+assert_eq!(instance.invoke_copy_st(), "Select ");
+slint_testing::mock_elapsed_time(1000);
+pressed(5.0, 460.0);
+released(5.0, 460.0);
+pressed(5.0, 460.0);
+moved(8.0, 460.0);
+released(8.0, 460.0);
+assert_eq!(instance.invoke_copy_st(), "Select");
+i_slint_core::OPERATING_SYSTEM_OVERRIDE.set(Some(i_slint_core::items::OperatingSystemType::Linux));
 
 // A new text keeps the selection's offsets, clamped to it.
 instance.invoke_set_other_text();
@@ -358,7 +377,11 @@ pressed(5.0, 460.0);
 released(5.0, 460.0);
 pressed(5.0, 460.0);
 released(5.0, 460.0);
+#ifdef _WIN32
+assert_eq(instance.invoke_copy_st(), slint::SharedString("Select "));
+#else
 assert_eq(instance.invoke_copy_st(), slint::SharedString("Select"));
+#endif
 assert_eq(instance.get_link_clicks(), link_clicks + 1);
 
 // Below the lines `max-lines` keeps, the drag reaches the end of the last kept line.
