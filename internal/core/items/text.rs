@@ -277,6 +277,18 @@ enum SelectionUnit {
     Paragraph,
 }
 
+/// Whether the press `event` that selects a word also selects the spaces after it,
+/// as a double click does on Windows.
+fn selects_trailing_spaces(event: &MouseEvent) -> bool {
+    !event.is_from_touch()
+        && crate::detect_operating_system() == crate::items::OperatingSystemType::Windows
+}
+
+/// The end of the spaces and tabs that start at `offset` in `text`.
+fn end_of_spaces(text: &str, offset: usize) -> usize {
+    text.len() - text[offset..].trim_start_matches([' ', '\t']).len()
+}
+
 impl SelectionUnit {
     /// `click_count` counts the clicks before this one at the same spot.
     #[cfg(feature = "shared-parley")]
@@ -643,22 +655,30 @@ impl StyledTextItem {
     }
 
     /// Selects whole `unit`s, from the one at the anchor to the one under the pointer.
+    /// With `trailing_spaces`, a forward selection also takes the spaces after it.
     #[cfg(feature = "shared-parley")]
     fn select_to_pointer(
         self: Pin<&Self>,
         (offset, affinity): (usize, TextCursorAffinity),
         unit: SelectionUnit,
+        trailing_spaces: bool,
     ) {
         let styled = self.text();
         let clamp = |offset| crate::styled_text::clamp_byte_offset(&styled, offset);
         let anchor = clamp(self.anchor_position_byte_offset());
         let cursor = clamp(self.cursor_position_byte_offset());
-        let (anchor, focus) = selection_by_unit(
+        let (anchor, mut focus) = selection_by_unit(
             &styled,
             (anchor, word_affinity_at_anchor(anchor, cursor, affinity)),
             (clamp(offset as i32), affinity),
             unit,
         );
+        if trailing_spaces
+            && anchor < focus
+            && let Some((paragraph, range)) = crate::styled_text::paragraph_at(&styled, focus)
+        {
+            focus = range.start + end_of_spaces(&paragraph.text, focus - range.start);
+        }
         self.set_selection_offsets(anchor as i32, focus as i32);
     }
 
@@ -693,7 +713,8 @@ impl StyledTextItem {
                 if !window_adapter.window().0.context().modifiers().get().shift() {
                     self.set_selection_offsets(hit.0 as i32, hit.0 as i32);
                 }
-                self.select_to_pointer(hit, unit);
+                let trailing_spaces = unit == SelectionUnit::Word && selects_trailing_spaces(event);
+                self.select_to_pointer(hit, unit, trailing_spaces);
                 Some(InputEventResult::GrabMouse)
             }
             MouseEvent::Moved { position, .. } => {
@@ -703,7 +724,7 @@ impl StyledTextItem {
                 };
                 *cursor = selectable_text_cursor(false);
                 if let Some(hit) = offset_at(position) {
-                    self.select_to_pointer(hit, unit);
+                    self.select_to_pointer(hit, unit, false);
                 }
                 Some(InputEventResult::GrabMouse)
             }
@@ -1270,6 +1291,7 @@ impl Item for TextInput {
                     pressed,
                     clicked_offset,
                     clicked_affinity,
+                    pressed == 2 && selects_trailing_spaces(event),
                     window_adapter,
                     self_rc,
                 );
@@ -1327,6 +1349,7 @@ impl Item for TextInput {
                         pressed,
                         clicked_offset,
                         clicked_affinity,
+                        false,
                         window_adapter,
                         self_rc,
                     );
@@ -2441,16 +2464,18 @@ impl TextInput {
 
     /// Moves the cursor to the position under the pointer,
     /// selecting by words when `pressed` is 2, and by paragraphs when it is 3.
+    /// With `trailing_spaces`, the words also take the spaces after them.
     fn select_to_pointer(
         self: Pin<&Self>,
         pressed: u8,
         offset: i32,
         affinity: TextCursorAffinity,
+        trailing_spaces: bool,
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
     ) {
         match pressed {
-            2 => self.select_word(offset, affinity, window_adapter, self_rc),
+            2 => self.select_word(offset, affinity, trailing_spaces, window_adapter, self_rc),
             3 => self.select_paragraph(offset, window_adapter, self_rc),
             _ => self.set_cursor_position_with_affinity(
                 offset,
@@ -2465,10 +2490,12 @@ impl TextInput {
 
     /// Selects whole words, from the one at the anchor to the one at `cursor`.
     /// `cursor_affinity` picks one when `cursor` is between two words.
+    /// With `trailing_spaces`, a forward selection also takes the spaces after it.
     fn select_word(
         self: Pin<&Self>,
         cursor: i32,
         cursor_affinity: TextCursorAffinity,
+        trailing_spaces: bool,
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
     ) {
@@ -2476,11 +2503,14 @@ impl TextInput {
         let anchor = self.anchor_position(&text);
         let anchor_affinity =
             word_affinity_at_anchor(anchor, self.cursor_position(&text), cursor_affinity);
-        let (new_a, new_c) = word_selection(
+        let (new_a, mut new_c) = word_selection(
             &text,
             (anchor, anchor_affinity),
             (safe_byte_offset(cursor, &text), cursor_affinity),
         );
+        if trailing_spaces && new_a < new_c {
+            new_c = end_of_spaces(&text, new_c);
+        }
         self.as_ref().anchor_position_byte_offset.set(new_a as i32);
         self.set_cursor_position(
             new_c as i32,
@@ -2515,6 +2545,7 @@ impl TextInput {
         self.select_word(
             self.cursor_position_byte_offset(),
             self.cursor_affinity.get(),
+            false,
             window_adapter,
             self_rc,
         );

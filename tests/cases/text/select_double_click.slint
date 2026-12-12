@@ -17,6 +17,8 @@ export component TestCase inherits TextInput {
 ```rust
 use slint::{platform::WindowEvent, platform::Key, platform::PointerEventButton, LogicalPosition};
 
+// A double click on Windows also selects the spaces after the word.
+i_slint_core::OPERATING_SYSTEM_OVERRIDE.set(Some(i_slint_core::items::OperatingSystemType::Linux));
 let instance = TestCase::new().unwrap();
 // slint_testing::send_mouse_click(&instance, 50., 50.);
 assert!(instance.get_input_focused());
@@ -81,6 +83,44 @@ moved(65.0);
 assert_eq!(instance.get_test_anchor_pos(), 3);
 assert_eq!(instance.get_test_cursor_pos(), 9);
 released(65.0);
+```
+
+```rust
+// On Windows, a double click also selects the spaces after the word, but not a line break.
+// A drag, even a slight one, selects by words without them.
+use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
+i_slint_core::OPERATING_SYSTEM_OVERRIDE.set(Some(i_slint_core::items::OperatingSystemType::Windows));
+let instance = TestCase::new().unwrap();
+instance.set_test_text("foo bar  baz\nqux".into());
+let pressed = |x| instance.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(x, 6.0), button: PointerEventButton::Left });
+let released = |x| instance.window().dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(x, 6.0), button: PointerEventButton::Left });
+let moved = |x| instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(x, 6.0) });
+let selection = || (instance.get_test_anchor_pos(), instance.get_test_cursor_pos());
+let double_press = |x| {
+    slint_testing::mock_elapsed_time(1000);
+    pressed(x);
+    released(x);
+    pressed(x);
+};
+
+double_press(55.0);
+assert_eq!(selection(), (4, 9));
+released(55.0);
+assert_eq!(selection(), (4, 9));
+
+double_press(55.0);
+moved(57.0);
+assert_eq!(selection(), (4, 7));
+released(57.0);
+
+double_press(55.0);
+moved(52.0);
+assert_eq!(selection(), (4, 7));
+released(52.0);
+
+double_press(105.0);
+assert_eq!(selection(), (9, 12));
+released(105.0);
 ```
 
 ```rust
