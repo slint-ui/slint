@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
+import { inflateSync } from "node:zlib";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -303,6 +304,28 @@ test("check_slint handles the documented widget styles", async (context) => {
     }
 });
 
+test("check_slint renders in the requested color scheme", async () => {
+    const source = 'import { Palette } from "std-widgets.slint"; export component Main inherits Window { width: 4px; height: 4px; background: Palette.background; }';
+    // cspell:ignore IDAT
+    const redOfFirstPixel = async (colorScheme) => {
+        const response = await request("tools/call", { name: "check_slint", arguments: { source, colorScheme } });
+        const png = Buffer.from(response.result.content[1].data, "base64");
+        const imageData = [];
+        for (let offset = 8; offset < png.length;) {
+            const length = png.readUInt32BE(offset);
+            if (png.toString("latin1", offset + 4, offset + 8) === "IDAT") imageData.push(png.subarray(offset + 8, offset + 8 + length));
+            offset += length + 12;
+        }
+        const rows = inflateSync(Buffer.concat(imageData));
+        assert.equal(rows[0], 0, "the first row is unfiltered");
+        return rows[1];
+    };
+    assert.ok(await redOfFirstPixel("dark") < 100);
+    assert.ok(await redOfFirstPixel("light") > 200);
+    const invalid = await request("tools/call", { name: "check_slint", arguments: { source, colorScheme: "system" } });
+    assert.equal(invalid.error?.code, -32602);
+});
+
 test("takes either an absolute path or source, and a project root only with a path", async () => {
     const call = (args) =>
         request("tools/call", { name: "check_slint", arguments: args });
@@ -519,6 +542,29 @@ test("reports why a restored preview has no screenshot", async () => {
     assert.match(content[0].text, /Unknown property colour/);
     assert.equal(structuredContent.status, "error");
     assert.equal(isError, true);
+});
+
+test("keeps a failed preview's error until its card restarts", async () => {
+    for (const polls of [false, true]) {
+        const previewId = `failed-preview-${polls}`;
+        await callTool("publish_preview_capture", { previewId, stage: "started" });
+        if (polls) await callTool("poll_preview_capture", { previewId });
+        await callTool("publish_preview_capture", { previewId, error: "Unknown property colour" });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 6100));
+    for (const polls of [false, true]) {
+        const previewId = `failed-preview-${polls}`;
+        const failed = await callTool("get_preview_screenshot", { previewId });
+        assert.match(failed.content[0].text, /Unknown property colour/);
+
+        await callTool("publish_preview_capture", { previewId, stage: "started" });
+        await callTool("publish_preview_capture", { previewId, stage: "ready" });
+        const screenshot = callTool("get_preview_screenshot", { previewId });
+        await callTool("publish_preview_capture", {
+            previewId, captureId: await captureRequestId(previewId), png: "iVBORw0K",
+        });
+        assert.equal((await screenshot).structuredContent.status, "ready");
+    }
 });
 
 test("reports a crash while a screenshot is pending and ignores a late capture", async () => {

@@ -5,6 +5,15 @@ Do not add `ChangeLog:` commit trailers unless the user explicitly requests them
 Read [Test Best Practices](TESTING.md) before changing or running Visual Editor tests.
 Follow the additional UI guidance in [ui/AGENTS.md](ui/AGENTS.md) when editing the editor shell.
 
+## Editor Host and Preview
+
+Treat the editor host and the preview as separate processes, even when the standalone Visual Editor runs them in one process.
+Use the [live-preview protocol](../../docs/development/lsp-architecture.md#live-preview) for all requests and state updates between them.
+Each side owns its state. Only the editor accesses the file system directly. Only the preview updates its UI.
+For example, the preview requests a file rename, the host editor applies it to disk, and the preview updates its file tree from the resulting file changes the editor reports.
+
+Direct filesystem access in `preview/ui/file_tree.rs` violates this boundary and needs a future fix, so never follow its example.
+
 ## Property Inspector Architecture and Workflow
 
 The Visual Editor is primarily designed to edit the value of properties as they are **in the Slint source code**.

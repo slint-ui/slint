@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -81,7 +81,7 @@ function encodePng(frame) {
 }
 
 export async function checkSlint(previewInput) {
-    const colorScheme = systemColorScheme();
+    const colorScheme = previewInput.colorScheme ?? systemColorScheme();
     const checkerInstance = loadChecker();
     const { interpreter, runtime } = checkerInstance;
     const readSource = async (value) => {

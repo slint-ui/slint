@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore SCANOUT
 use gbm::AsRaw;
@@ -89,6 +89,10 @@ impl super::Presenter for GbmDisplay {
         });
 
         self.drm_output.present(front_buffer, fb)
+    }
+
+    fn cursor_plane(&self) -> Option<&dyn crate::fullscreenwindowadapter::CursorPlane> {
+        self.drm_output.cursor_size().map(|_| &self.drm_output as _)
     }
 }
 

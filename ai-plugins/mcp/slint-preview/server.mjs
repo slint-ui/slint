@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // MCP server over stdio that renders .slint source inline as an MCP App.
 // See https://github.com/modelcontextprotocol/ext-apps for the UI extension.
@@ -74,6 +74,8 @@ const widgetStyles = [
     "native",
 ];
 
+const colorSchemes = ["light", "dark"];
+
 const headlessTools = [
     {
         name: "check_slint",
@@ -118,6 +120,13 @@ const headlessTools = [
                     type: "string",
                     enum: widgetStyles,
                     description: "Widget style for std-widgets.slint.",
+                },
+                colorScheme: {
+                    type: "string",
+                    enum: colorSchemes,
+                    description:
+                        `Sets Palette.color-scheme for the check${headless ? "" : " and the preview"}, such as dark when asked for the dark mode version. ` +
+                        "Only what reads Palette.color-scheme changes.",
                 },
             },
             oneOf: [{ required: ["path"] }, { required: ["source"] }],
@@ -254,7 +263,7 @@ setInterval(() => {
         const deadline = preview.lastPolledAt === null
             ? preview.requestedAt + Math.max(PREVIEW_TIMEOUT_MS, PREVIEW_POLL_TIMEOUT_MS)
             : preview.lastPolledAt + PREVIEW_POLL_TIMEOUT_MS;
-        if (now <= deadline) continue;
+        if (preview.failure || now <= deadline) continue;
         previews.delete(id);
         preview.failure = {
             error: "The preview stopped polling. It may be suspended or closed. " +
@@ -366,6 +375,9 @@ const toolCalls = {
                 -32602,
                 `'style' must be one of: ${widgetStyles.join(", ")}`,
             );
+        }
+        if (args.colorScheme !== undefined && !colorSchemes.includes(args.colorScheme)) {
+            throw rpcError(-32602, `'colorScheme' must be one of: ${colorSchemes.join(", ")}`);
         }
         let checked;
         try {
@@ -574,11 +586,10 @@ const toolCalls = {
         if (typeof args.previewId !== "string") {
             throw rpcError(-32602, "'previewId' must be a string");
         }
-        const preview = previews.get(args.previewId) ?? (
-            args.stage === "started" && args.captureId === undefined
-                ? registerPreview(args.previewId)
-                : undefined
-        );
+        let preview = previews.get(args.previewId);
+        // A reopened card starts again with the same ID.
+        const restarted = args.stage === "started" && args.captureId === undefined;
+        if (restarted && (!preview || preview.failure)) preview = registerPreview(args.previewId);
         if (!preview) {
             return textResult("This preview is unknown or inactive.");
         }

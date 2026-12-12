@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore dedupe
 #![deny(unsafe_code)]
@@ -411,6 +411,6 @@ fn main() -> std::io::Result<()> {
         writeln!(cursor)?;
         fileaccess::write_file_if_changed(&depfile, &cursor.into_inner())?;
     }
-    diag.print_warnings_and_exit_on_error();
+    diag.print_styled_if_terminal();
     Ok(())
 }

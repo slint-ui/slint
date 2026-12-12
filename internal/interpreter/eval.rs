@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Tree-walking evaluator for [`llr::Expression`].
 //!
@@ -131,7 +131,7 @@ fn static_ancestor(
                 .repeated
                 .iter()
                 .map(|r| r.sub_tree.root)
-                .chain(sc.popup_windows.iter().map(|p| p.item_tree.root))
+                .chain(sc.sub_windows.iter().map(|p| p.item_tree.root))
                 .chain(sc.menu_item_trees.iter().map(|t| t.root));
             roots.any(|root| root == current).then_some(idx)
         })?;
@@ -2401,6 +2401,7 @@ fn call_builtin_function(
                     let blob =
                         i_slint_core::textlayout::sharedparley::fontique::Blob::new(data.clone());
                     _root.globals.context.font_context().borrow_mut().register_fonts(blob);
+                    _root.globals.context.mark_fonts_dirty();
                     return Value::Void;
                 }
                 // The browser has no file system to read the font from,
@@ -2552,10 +2553,13 @@ fn call_builtin_function(
         BuiltinFunction::SetFocusItem => (|| {
             if let Some(Expression::PropertyReference(mr)) = arguments.first()
                 && let Some((inst, flat_idx)) = resolve_item_rc_from_ref(ctx, mr)
-                && let Some(adapter) = find_window_adapter(ctx)
             {
                 let dyn_rc = VRc::into_dyn(inst);
                 let item_rc = i_slint_core::items::ItemRc::new(dyn_rc, flat_idx as u32);
+                let Some(adapter) = item_rc.window_adapter().or_else(|| find_window_adapter(ctx))
+                else {
+                    return Value::Void;
+                };
                 i_slint_core::window::WindowInner::from_pub(adapter.window()).set_focus_item(
                     &item_rc,
                     true,
@@ -2567,10 +2571,13 @@ fn call_builtin_function(
         BuiltinFunction::ClearFocusItem => (|| {
             if let Some(Expression::PropertyReference(mr)) = arguments.first()
                 && let Some((inst, flat_idx)) = resolve_item_rc_from_ref(ctx, mr)
-                && let Some(adapter) = find_window_adapter(ctx)
             {
                 let dyn_rc = VRc::into_dyn(inst);
                 let item_rc = i_slint_core::items::ItemRc::new(dyn_rc, flat_idx as u32);
+                let Some(adapter) = item_rc.window_adapter().or_else(|| find_window_adapter(ctx))
+                else {
+                    return Value::Void;
+                };
                 i_slint_core::window::WindowInner::from_pub(adapter.window()).set_focus_item(
                     &item_rc,
                     false,

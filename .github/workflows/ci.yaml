@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 name: CI
 
@@ -40,8 +40,8 @@ jobs:
             matrix:
                 include:
                     - os: blacksmith-16vcpu-windows-2025
-                      name: "Windows 2025 1.95"
-                      rust_version: "1.95"
+                      name: "Windows 2025 1.96"
+                      rust_version: "1.96"
                       # Blacksmith's Windows VMs have no WGPU adapter, not even WARP.
                       no_wgpu_adapter: true
                       # The platform-independent interpreter test driver only runs on macOS
@@ -78,8 +78,8 @@ jobs:
             fail-fast: false
             matrix:
                 include: ${{ fromJSON(inputs.full
-                    && '[{"name":"Rust and UI on macOS","os":"blacksmith-6vcpu-macos-15","run_ui_tests":true},{"name":"Rust and UI on Linux","os":"blacksmith-4vcpu-ubuntu-2204","run_ui_tests":true},{"name":"Rust on Windows","os":"blacksmith-4vcpu-windows-2025","run_ui_tests":false}]'
-                    || '[{"name":"Rust and UI on Linux","os":"blacksmith-4vcpu-ubuntu-2204","run_ui_tests":true}]') }}
+                    && '[{"name":"Rust and UI on macOS","os":"blacksmith-6vcpu-macos-15","run_ui_tests":true},{"name":"Rust and UI on Linux","os":"blacksmith-8vcpu-ubuntu-2204","run_ui_tests":true,"ui_test_workers":16},{"name":"Rust on Windows","os":"blacksmith-4vcpu-windows-2025","run_ui_tests":false}]'
+                    || '[{"name":"Rust and UI on Linux","os":"blacksmith-8vcpu-ubuntu-2204","run_ui_tests":true,"ui_test_workers":16}]') }}
         runs-on: ${{ matrix.os }}
         timeout-minutes: 120
         permissions:
@@ -90,8 +90,10 @@ jobs:
             SLINT_EMIT_DEBUG_INFO: '1'
             CARGO_PROFILE_DEV_OPT_LEVEL: '1'
             SAVE_EDITOR_DISK: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.full }}
-            # Twice the 3,458 MiB used by a clean Linux editor test build and its Cargo downloads.
-            EDITOR_DISK_LIMIT_MIB: 6916
+            # Twice the 3,458 MiB used by a clean Linux editor test build and its Cargo downloads,
+            # plus SCCACHE_CACHE_SIZE.
+            EDITOR_DISK_LIMIT_MIB: 8964
+            SCCACHE_CACHE_SIZE: 2G
         steps:
             - uses: actions/checkout@v7
             - uses: ./.github/actions/install-linux-dependencies
@@ -112,6 +114,15 @@ jobs:
             - name: Store Cargo downloads on the editor disk
               if: runner.os == 'Linux'
               run: echo "CARGO_HOME=$GITHUB_WORKSPACE/target/cargo-home" >> "$GITHUB_ENV"
+            - uses: taiki-e/install-action@v2
+              if: runner.os == 'Linux'
+              with:
+                  tool: sccache
+            - name: Store compiler outputs on the editor disk
+              if: runner.os == 'Linux'
+              run: |
+                  echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+                  echo "SCCACHE_DIR=$GITHUB_WORKSPACE/target/sccache" >> "$GITHUB_ENV"
             - name: Check editor disk size before building
               if: runner.os == 'Linux' && env.SAVE_EDITOR_DISK == 'true'
               id: editor-target
@@ -127,23 +138,23 @@ jobs:
                   fi
             - name: Test the visual editor
               run: cargo test --locked -p slint-editor --all-features --features slint/mcp --timings
+            - name: Show sccache statistics
+              if: always() && runner.os == 'Linux'
+              run: sccache --show-stats
             - uses: actions/setup-python@v7
               if: matrix.run_ui_tests
               with:
                   python-version: '3.11'
             - uses: astral-sh/setup-uv@v7
               if: matrix.run_ui_tests
-            - name: Get a testing-staging.slint.dev token
+            - name: Get a testing.slint.dev token
               if: matrix.run_ui_tests
               uses: slint-ui/ui-testing-auth@v1
-              with:
-                  account-url: https://account-staging.slint.dev
-                  audience: https://testing-staging.slint.dev
             - name: Install UI test dependencies
               if: matrix.run_ui_tests
               working-directory: tools/editor/ui-tests
               env:
-                  UV_INDEX: slint-private=https://testing-staging.slint.dev/simple/
+                  UV_INDEX: slint-private=https://testing.slint.dev/simple/
               run: uv sync --locked
             # ty needs slint-testing installed, so this also needs the private package.
             - name: Check visual editor UI tests
@@ -161,7 +172,7 @@ jobs:
                   RUST_LOG: slint_editor=debug,i_slint_editor_preview=debug
                   # cargo test builds the binary for the integration tests in tools/editor/tests.
                   SLINT_EDITOR_BINARY: ${{ github.workspace }}/target/debug/slint-editor
-              run: ./run-tests.sh --basetemp="${{ runner.temp }}/visual-editor-ui-tests"
+              run: ./run-tests.sh ${{ matrix.ui_test_workers && format('-n {0}', matrix.ui_test_workers) || '' }} --basetemp="${{ runner.temp }}/visual-editor-ui-tests"
 
             - name: Check clean editor build fits the sticky disk budget
               if: steps.editor-target.outputs.clean == 'true'
@@ -247,7 +258,7 @@ jobs:
                     - os: blacksmith-6vcpu-macos-15
                       rust_version: beta
                     - os: blacksmith-4vcpu-windows-2025
-                      rust_version: "1.95"
+                      rust_version: "1.96"
         runs-on: ${{ matrix.os }}
 
         steps:
@@ -310,7 +321,7 @@ jobs:
         strategy:
             matrix:
                 include: ${{ fromJSON((inputs.full || contains(fromJSON(inputs.changes), 'api_cpp'))
-                    && '[{"os":"blacksmith-4vcpu-windows-2025","rust_version":"nightly"},{"os":"blacksmith-6vcpu-macos-15","rust_version":"1.95"},{"os":"blacksmith-4vcpu-ubuntu-2204","rust_version":"stable"}]'
+                    && '[{"os":"blacksmith-4vcpu-windows-2025","rust_version":"nightly"},{"os":"blacksmith-6vcpu-macos-15","rust_version":"1.96"},{"os":"blacksmith-4vcpu-ubuntu-2204","rust_version":"stable"}]'
                     || '[{"os":"blacksmith-16vcpu-windows-2025","rust_version":"nightly"}]') }}
         runs-on: ${{ matrix.os }}
         steps:
@@ -318,6 +329,7 @@ jobs:
             - uses: ./.github/actions/install-linux-dependencies
               with:
                   force-gcc-10: true
+                  extra-packages: ninja-build
             - name: Install Qt
               uses: jurplel/install-qt-action@v4
               with:
@@ -357,6 +369,12 @@ jobs:
               if: runner.os == 'Linux'
               run: |
                   echo "SLINT_EMBED_RESOURCES=true" >> $GITHUB_ENV
+            - name: Install Ninja (macOS)
+              if: runner.os == 'macOS'
+              env:
+                  HOMEBREW_NO_AUTO_UPDATE: 1
+                  HOMEBREW_NO_INSTALL_CLEANUP: 1
+              run: command -v ninja || brew install ninja
             # The VTK example needs VTK 9.4 or newer, which only Homebrew provides as a package.
             # Installing it takes minutes, so only the full CI run builds the example.
             - name: Install VTK (macOS, full CI only)
@@ -368,7 +386,12 @@ jobs:
             - name: C++ Build
               shell: bash
               run: |
-                  cmake -S . -B "${{ runner.workspace }}/cppbuild" -DSLINT_BUILD_TESTING=ON -DSLINT_BUILD_EXAMPLES=ON -DCMAKE_BUILD_TYPE=Debug -DSLINT_FEATURE_RENDERER_SKIA=ON -DSLINT_FEATURE_BACKEND_QT=ON -DSLINT_FEATURE_EXPERIMENTAL=ON -DSLINT_FEATURE_TESTING=ON -DSLINT_FEATURE_IMAGE_PIXEL_FORMAT_RGB565=ON -DSLINT_FEATURE_IMAGE_PIXEL_FORMAT_GRAY8=ON
+                  # With make, tikv-jemalloc-sys passes make's jobserver to jemalloc's make a second time,
+                  # and Apple's make 3.81 rejects duplicate --jobserver-fds options.
+                  # Ninja doesn't export a jobserver, so only Cargo's reaches jemalloc's make.
+                  generator=()
+                  [ "$RUNNER_OS" = Windows ] || generator=(-G Ninja)
+                  cmake -S . -B "${{ runner.workspace }}/cppbuild" "${generator[@]}" -DSLINT_BUILD_TESTING=ON -DSLINT_BUILD_EXAMPLES=ON -DCMAKE_BUILD_TYPE=Debug -DSLINT_FEATURE_RENDERER_SKIA=ON -DSLINT_FEATURE_BACKEND_QT=ON -DSLINT_FEATURE_EXPERIMENTAL=ON -DSLINT_FEATURE_TESTING=ON -DSLINT_FEATURE_IMAGE_PIXEL_FORMAT_RGB565=ON -DSLINT_FEATURE_IMAGE_PIXEL_FORMAT_GRAY8=ON
                   build_jobs=$(python -c 'import os; print(os.process_cpu_count() or 1, end="")')
                   cmake --build "${{ runner.workspace }}/cppbuild" --config Debug --parallel "$build_jobs"
             # CMake skips the example without an error when it doesn't find VTK.
@@ -523,6 +546,7 @@ jobs:
                   cargo +esp check --manifest-path demos/Cargo.toml -p printerdemo_mcu --target xtensa-esp32s3-none-elf --no-default-features --features=mcu-board-support/esope-sld-c-w-s3 --config examples/mcu-board-support/esope_sld_c_w_s3/cargo-config.toml --release
                   cargo +esp check --manifest-path demos/Cargo.toml -p printerdemo_mcu --target xtensa-esp32s3-none-elf --no-default-features --features=mcu-board-support/waveshare-esp32-s3-touch-amoled-1-8 --config examples/mcu-board-support/waveshare_esp32_s3_touch_amoled_1_8/cargo-config.toml --release
                   cargo +esp check --manifest-path demos/Cargo.toml -p printerdemo_mcu --target xtensa-esp32s3-none-elf --no-default-features --features=mcu-board-support/m5stack-cores3 --config examples/mcu-board-support/m5stack_cores3/cargo-config.toml --release
+                  cargo +esp check --manifest-path demos/Cargo.toml -p printerdemo_mcu --target xtensa-esp32s3-none-elf --no-default-features --features=mcu-board-support/m5stack-stopwatch --config examples/mcu-board-support/m5stack_stopwatch/cargo-config.toml --release
             # The interpreter needs floating point coordinates
             - name: Check the mcu-viewer firmware
               if: ${{ inputs.full || contains(fromJSON(inputs.changes), 'examples_mcu') }}
@@ -991,8 +1015,8 @@ jobs:
             matrix:
                 include:
                     - os: blacksmith-4vcpu-ubuntu-2204
-                      name: "Ubuntu 22.04 1.95 (cargo update)"
-                      rust_version: "1.95"
+                      name: "Ubuntu 22.04 1.96 (cargo update)"
+                      rust_version: "1.96"
                       extra_args: "--exclude plotter"
                     - os: blacksmith-4vcpu-windows-2025
                       name: "Windows 2025 nightly (cargo update)"

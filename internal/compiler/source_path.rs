@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore Bubuntu
 
@@ -321,6 +321,7 @@ impl core::fmt::Display for SourcePath {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::assert_matches;
 
     #[track_caller]
     fn join(base: &str, relative: &str) -> SourcePath {
@@ -441,7 +442,7 @@ mod tests {
         ] {
             assert_eq!(is_absolute(path), absolute, "{path}");
         }
-        assert!(matches!(SourcePath::new("C:/ui/main.slint"), SourcePath::File(_)));
+        assert_matches!(SourcePath::new("C:/ui/main.slint"), SourcePath::File(_));
     }
 
     #[test]

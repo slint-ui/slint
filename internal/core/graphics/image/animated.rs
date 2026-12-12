@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore ANIMEXTS
 
@@ -389,6 +389,7 @@ mod tests {
         SharedPixelBuffer,
     };
     use super::AnimatedImage;
+    use core::assert_matches;
     use core::time::Duration;
     use std::vec::Vec;
 
@@ -527,7 +528,7 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("graphics/image/testdata/twice.png");
         let image = super::super::Image::load_from_path(&path).unwrap();
-        assert!(matches!(image.0, ImageInner::AnimatedImage(_)));
+        assert_matches!(image.0, ImageInner::AnimatedImage(_));
         assert_eq!(image.path(), Some(path.as_path()));
     }
 
@@ -560,10 +561,10 @@ mod tests {
     #[test]
     fn single_frame_gif_is_a_still_image() {
         let image = load(include_bytes!("testdata/single.gif"), image::ImageFormat::Gif);
-        assert!(matches!(
+        assert_matches!(
             image,
             ImageInner::EmbeddedImage { buffer: SharedImageBuffer::RGBA8Premultiplied(_), .. }
-        ));
+        );
     }
 
     #[test]
@@ -574,6 +575,6 @@ mod tests {
             .unwrap();
         let result =
             super::load(ImageCacheKey::Invalid, ImageData::Borrowed(&png), image::ImageFormat::Png);
-        assert!(matches!(result, Ok(None)));
+        assert_matches!(result, Ok(None));
     }
 }

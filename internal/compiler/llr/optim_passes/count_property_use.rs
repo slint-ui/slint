@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! This pass fills the Property::use_count
 //!
@@ -9,6 +9,37 @@ use crate::llr::{
     Animation, BindingExpression, CompilationUnit, EvaluationContext, Expression,
     LocalMemberReference, MemberReference, ParentScope, PopupMenu,
 };
+
+pub fn reset_use_counts(root: &CompilationUnit) {
+    for sc in &root.sub_components {
+        for p in &sc.properties {
+            p.use_count.set(0);
+        }
+        for c in &sc.callbacks {
+            c.use_count.set(0);
+        }
+        for f in &sc.functions {
+            f.use_count.set(0);
+        }
+        for (_, b) in &sc.property_init {
+            b.use_count.set(0);
+        }
+    }
+    for g in &root.globals {
+        for p in &g.properties {
+            p.use_count.set(0);
+        }
+        for c in &g.callbacks {
+            c.use_count.set(0);
+        }
+        for f in &g.functions {
+            f.use_count.set(0);
+        }
+        for b in g.init_values.values() {
+            b.use_count.set(0);
+        }
+    }
+}
 
 pub fn count_property_use(root: &CompilationUnit) {
     // Visit the root properties that are used.
@@ -145,15 +176,16 @@ pub fn count_property_use(root: &CompilationUnit) {
         }
 
         // 10. popup x/y coordinates
-        for popup in &sc.popup_windows {
+        for sub_window in &sc.sub_windows {
+            let crate::llr::SubWindowKind::Popup { position, .. } = &sub_window.kind;
             let parent_ctx = ParentScope::new(ctx, None);
             let popup_ctx = EvaluationContext::new_sub_component(
                 root,
-                popup.item_tree.root,
+                sub_window.item_tree.root,
                 (),
                 Some(&parent_ctx),
             );
-            popup.position.borrow().visit_property_references(&popup_ctx, &mut visit_property)
+            position.borrow().visit_property_references(&popup_ctx, &mut visit_property)
         }
         // 11. timer
         for timer in &sc.timers {

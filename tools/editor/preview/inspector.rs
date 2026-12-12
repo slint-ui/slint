@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use super::*;
 use slint::Model as _;
@@ -83,9 +83,8 @@ pub(super) fn cancel() {
     let (edit, overrides) = PREVIEW_STATE
         .with_borrow_mut(|state| (state.inspector_edit.take(), state.debug_hook_overrides.clone()));
     if let Some(edit) = edit {
-        let overrides = (*overrides).borrow();
         for property_edit in edit.properties {
-            if let Some(property) = overrides.get(&property_edit.override_id) {
+            if let Some(property) = overrides.lookup(&property_edit.override_id) {
                 property.as_ref().set(property_edit.previous_override);
             }
         }
@@ -253,10 +252,7 @@ pub(super) fn preview_property(name: SharedString, value: ui::PropertyEditValue)
     }
     let override_id = node.property(&name);
     let overrides = PREVIEW_STATE.with_borrow(|state| state.debug_hook_overrides.clone());
-    let mut overrides = (*overrides).borrow_mut();
-    let property = overrides
-        .entry(override_id.clone())
-        .or_insert_with(|| Box::pin(i_slint_core::Property::new(None)));
+    let property = overrides.get_or_create(&override_id);
     let previous_override = property.as_ref().get();
     PREVIEW_STATE.with_borrow_mut(|state| {
         let edit = state.inspector_edit.get_or_insert_with(|| Edit { key, properties: Vec::new() });
@@ -279,7 +275,6 @@ pub(super) fn preview_property(name: SharedString, value: ui::PropertyEditValue)
         fill: (value.kind == ui::PropertyEditKind::Fill).then_some(value.fill),
     }));
     property.as_ref().mark_dirty();
-    drop(overrides);
     if let Some(instance) = component_instance() {
         instance.window().request_redraw();
     }

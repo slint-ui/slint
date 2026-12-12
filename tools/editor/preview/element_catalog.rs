@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 pub use slint_editor::component_support::element_catalog::*;
 
@@ -17,7 +17,7 @@ mod tests {
         i_slint_backend_testing::init_no_event_loop();
         let source = r#"
             import { ElementKind } from "api.slint";
-            import { ElementVisuals } from "components/element-presentation.slint";
+            import { ElementVisuals } from "element-visuals.slint";
             export { ElementKind }
             export component MetadataProbe inherits Window {
                 public pure function label(kind: ElementKind) -> string {
