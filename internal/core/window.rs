@@ -873,6 +873,12 @@ impl WindowInner {
         self.mouse_input_state.replace(Default::default());
         self.buttons_blocked_by_menu.set(0);
         self.touch_state.replace(Default::default());
+        self.attach_component(component);
+    }
+
+    /// Like [`Self::set_component`], but keeps the focus, input, popup, and overlay state.
+    /// Use it for a new window whose component may already have taken the focus.
+    fn attach_component(&self, component: &ItemTreeRc) {
         self.component.replace(ItemTreeRc::downgrade(component));
         self.pinned_fields.window_properties_tracker.set_dirty(); // component changed, layout constraints for sure must be re-calculated
         let window_adapter = self.window_adapter();
@@ -2440,47 +2446,8 @@ impl WindowInner {
         window_kind: WindowKind,
         is_open_setter: Box<dyn Fn(bool)>,
     ) -> NonZeroU32 {
-        // Popups live in their own ItemTree, which was invisible to any
-        // earlier instantiation pass; materialize it before the layout queries below.
-        crate::item_tree::ensure_item_tree_instantiated(popup_componentrc);
-        let position = parent_item.map_to_native_window(
-            parent_item.geometry().origin + popup_access_position().to_euclid().to_vector(),
-        );
         let popup_component = ItemTreeRc::borrow_pin(popup_componentrc);
         let popup_root = popup_component.as_ref().get_item_ref(0);
-
-        let (mut w, mut h) = if let Some(window_item) =
-            ItemRef::downcast_pin::<crate::items::WindowItem>(popup_root)
-        {
-            (window_item.width(), window_item.height())
-        } else {
-            (LogicalLength::zero(), LogicalLength::zero())
-        };
-
-        let layout_info_h =
-            popup_component.as_ref().layout_info(crate::layout::Orientation::Horizontal);
-        let layout_info_v =
-            popup_component.as_ref().layout_info(crate::layout::Orientation::Vertical);
-
-        if w <= LogicalLength::zero() {
-            w = LogicalLength::new(layout_info_h.preferred);
-        }
-        if h <= LogicalLength::zero() {
-            h = LogicalLength::new(layout_info_v.preferred);
-        }
-        w = w.max(LogicalLength::new(layout_info_h.min)).min(LogicalLength::new(layout_info_h.max));
-        h = h.max(LogicalLength::new(layout_info_v.min)).min(LogicalLength::new(layout_info_v.max));
-
-        let size = crate::lengths::LogicalSize::from_lengths(w, h);
-
-        if let Some(window_item) = ItemRef::downcast_pin(popup_root) {
-            let width_property =
-                crate::items::WindowItem::FIELD_OFFSETS.width().apply_pin(window_item);
-            let height_property =
-                crate::items::WindowItem::FIELD_OFFSETS.height().apply_pin(window_item);
-            width_property.set(size.width_length());
-            height_property.set(size.height_length());
-        };
 
         let popup_id = self.next_popup_id.get();
         self.next_popup_id.set(popup_id.checked_add(1).unwrap());
@@ -2536,47 +2503,17 @@ impl WindowInner {
             popup_window_adapter.expect("It must be there because we set the global")
         };
 
-        // If the window adapter of the popup window and the parent window are equal, create a ChildWindow
-        // because we weren't able to create a dedicated popup adapter (for example if the backend does not support it).
-        let (location, properties_tracker) =
-            if Rc::ptr_eq(&parent_window_adapter, &popup_window_adapter) {
-                // Tooltips may extend past the window (e.g. above/left of the anchor); do not clamp.
-                let clip_region = Some(LogicalRect::new(
-                    LogicalPoint::new(0.0 as crate::Coord, 0.0 as crate::Coord),
-                    self.window_adapter().size().to_logical(self.scale_factor()).to_euclid(),
-                ));
-                let rect = popup::place_popup(
-                    popup::Placement::Fixed(LogicalRect::new(position, size)),
-                    &clip_region,
-                );
-                self.window_adapter().request_redraw();
-                (
-                    PopupWindowLocation::ChildWindow(rect.origin),
-                    Box::pin(PropertyTracker::new_with_dirty_handler(
-                        PopupWindowPropertiesTracker {
-                            parent_window_adapter_weak: parent_window_adapter_weak.clone(),
-                            popup_id,
-                        },
-                    )),
-                )
-            } else {
-                let popup_window = popup_window_adapter.window();
-                WindowInner::from_pub(popup_window).set_component(popup_componentrc);
-                WindowInner::from_pub(popup_window).kind.set(Some(window_kind));
-                popup_window.set_position(LogicalPosition::from_euclid(position));
-                popup_window.set_size(WindowSize::Logical(LogicalSize::from_euclid(size)));
+        let is_native = !Rc::ptr_eq(&parent_window_adapter, &popup_window_adapter);
 
-                popup_window_adapter.set_visible(true).expect("unable to show popup window");
-                (
-                    PopupWindowLocation::TopLevel(popup_window_adapter),
-                    Box::pin(PropertyTracker::new_with_dirty_handler(
-                        PopupWindowPropertiesTracker {
-                            parent_window_adapter_weak: parent_window_adapter_weak.clone(),
-                            popup_id,
-                        },
-                    )),
-                )
-            };
+        // Instantiating the popup runs `init` callbacks, which may call `focus()` (#15408).
+        // Focus changes need the popup's window to know its component, so set it already.
+        // `attach_component` comes after the size calculation below, because it writes the
+        // window's size into the root item.
+        if is_native {
+            let popup_window = WindowInner::from_pub(popup_window_adapter.window());
+            popup_window.component.replace(ItemTreeRc::downgrade(popup_componentrc));
+            popup_window.kind.set(Some(window_kind));
+        }
 
         let focus_item = if matches!(window_kind, WindowKind::ToolTip) {
             Default::default()
@@ -2584,6 +2521,82 @@ impl WindowInner {
             self.take_focus_item(&FocusEvent::FocusOut(FocusReason::PopupActivation))
                 .map(|item| item.downgrade())
                 .unwrap_or_default()
+        };
+
+        // Popups live in their own ItemTree, which was invisible to any
+        // earlier instantiation pass; materialize it before the layout queries below.
+        crate::item_tree::ensure_item_tree_instantiated(popup_componentrc);
+        let position = parent_item.map_to_native_window(
+            parent_item.geometry().origin + popup_access_position().to_euclid().to_vector(),
+        );
+
+        let (mut w, mut h) = if let Some(window_item) =
+            ItemRef::downcast_pin::<crate::items::WindowItem>(popup_root)
+        {
+            (window_item.width(), window_item.height())
+        } else {
+            (LogicalLength::zero(), LogicalLength::zero())
+        };
+
+        let layout_info_h =
+            popup_component.as_ref().layout_info(crate::layout::Orientation::Horizontal);
+        let layout_info_v =
+            popup_component.as_ref().layout_info(crate::layout::Orientation::Vertical);
+
+        if w <= LogicalLength::zero() {
+            w = LogicalLength::new(layout_info_h.preferred);
+        }
+        if h <= LogicalLength::zero() {
+            h = LogicalLength::new(layout_info_v.preferred);
+        }
+        w = w.max(LogicalLength::new(layout_info_h.min)).min(LogicalLength::new(layout_info_h.max));
+        h = h.max(LogicalLength::new(layout_info_v.min)).min(LogicalLength::new(layout_info_v.max));
+
+        let size = crate::lengths::LogicalSize::from_lengths(w, h);
+
+        if let Some(window_item) = ItemRef::downcast_pin(popup_root) {
+            let width_property =
+                crate::items::WindowItem::FIELD_OFFSETS.width().apply_pin(window_item);
+            let height_property =
+                crate::items::WindowItem::FIELD_OFFSETS.height().apply_pin(window_item);
+            width_property.set(size.width_length());
+            height_property.set(size.height_length());
+        };
+
+        // If the window adapter of the popup window and the parent window are equal, create a ChildWindow
+        // because we weren't able to create a dedicated popup adapter (for example if the backend does not support it).
+        let (location, properties_tracker) = if !is_native {
+            // Tooltips may extend past the window (e.g. above/left of the anchor); do not clamp.
+            let clip_region = Some(LogicalRect::new(
+                LogicalPoint::new(0.0 as crate::Coord, 0.0 as crate::Coord),
+                self.window_adapter().size().to_logical(self.scale_factor()).to_euclid(),
+            ));
+            let rect = popup::place_popup(
+                popup::Placement::Fixed(LogicalRect::new(position, size)),
+                &clip_region,
+            );
+            self.window_adapter().request_redraw();
+            (
+                PopupWindowLocation::ChildWindow(rect.origin),
+                Box::pin(PropertyTracker::new_with_dirty_handler(PopupWindowPropertiesTracker {
+                    parent_window_adapter_weak: parent_window_adapter_weak.clone(),
+                    popup_id,
+                })),
+            )
+        } else {
+            let popup_window = popup_window_adapter.window();
+            WindowInner::from_pub(popup_window).attach_component(popup_componentrc);
+            popup_window.set_position(LogicalPosition::from_euclid(position));
+            popup_window.set_size(WindowSize::Logical(LogicalSize::from_euclid(size)));
+
+            popup_window_adapter.set_visible(true).expect("unable to show popup window");
+            (
+                PopupWindowLocation::TopLevel(popup_window_adapter),
+                Box::pin(PropertyTracker::new_with_dirty_handler(PopupWindowPropertiesTracker {
+                    parent_window_adapter_weak: parent_window_adapter_weak.clone(),
+                    popup_id,
+                })),
+            )
         };
 
         // Reflect the freshly shown popup in the parent's `is-open` property; the matching `false` is
