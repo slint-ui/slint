@@ -850,6 +850,29 @@ impl Window {
     pub fn take_snapshot(&self) -> Result<SharedPixelBuffer<Rgba8Pixel>, PlatformError> {
         self.0.window_adapter().renderer().take_snapshot()
     }
+
+    /// Returns a copy of the text stored in the system clipboard, if any.
+    ///
+    /// This uses the default clipboard (the one used for Ctrl+C/Ctrl+V).
+    ///
+    /// Support depends on the platform backend.
+    pub fn clipboard_text(&self) -> Option<String> {
+        WindowInner::from_pub(self)
+            .context()
+            .platform()
+            .clipboard_text(crate::platform::Clipboard::DefaultClipboard)
+    }
+
+    /// Stores the given text in the system clipboard (the default clipboard,
+    /// used for Ctrl+C/Ctrl+V).
+    ///
+    /// Support depends on the platform backend.
+    pub fn set_clipboard_text(&self, text: &str) {
+        WindowInner::from_pub(self)
+            .context()
+            .platform()
+            .set_clipboard_text(text, crate::platform::Clipboard::DefaultClipboard)
+    }
 }
 
 #[i_slint_core_macros::slint_doc]
