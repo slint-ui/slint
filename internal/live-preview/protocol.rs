@@ -18,7 +18,7 @@ pub use lsp_to_preview::{
     LspToPreview, LspToPreviewMessage, PreviewComponent, PreviewConfig, RemoteConnectionState,
 };
 pub use pairing::PairingRejection;
-pub use preview_to_lsp::{PreviewTarget, PreviewToLsp, PreviewToLspMessage};
+pub use preview_to_lsp::{PreviewTarget, PreviewToLsp, PreviewToLspMessage, RestoreFile};
 pub use versioned_url::VersionedUrl;
 
 pub use lsp_types;

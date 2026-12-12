@@ -64,7 +64,7 @@ def test_gradient_stop_partial_hex_typing_cancels_without_source_changes(
         press_keys(window, text)
         assert field.accessible_value == text
         original.assert_unchanged_now()
-        screenshot(window).save(tmp_path / "partial-hex.png")
+        screenshot(window, settle=False).save(tmp_path / "partial-hex.png")
         press_key(window, keys.Escape)
         expect(query(window, "Close Fill")).to_be_hidden()
         original.assert_unchanged()
@@ -114,7 +114,7 @@ def test_live_rgb_typing_preserves_edit_start_alpha(
             window, label + " opacity", slint_testing.AccessibleRole.TextInput
         ).accessible_value == ("50" if alpha else "100")
         original.assert_unchanged_now()
-        screenshot(window).save(tmp_path / "alpha-edit.png")
+        screenshot(window, settle=False).save(tmp_path / "alpha-edit.png")
         if surface == "stop-picker":
             click(window, "Close Stop color")
         click(window, "Close Fill")

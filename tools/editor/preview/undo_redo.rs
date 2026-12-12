@@ -1,184 +1,376 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-use super::ui;
-use core::hash::{Hash as _, Hasher as _};
+//! Keep a way back when an edit breaks the preview, even if another editor made the change.
+//!
+//! ## Undo and Redo
+//!
+//! Each open source file has its own history. Switching files and coming back picks up where
+//! the user left off. We record the contents seen at each compile attempt so that several edits
+//! picked up together form one undo/redo step and edits that break compilation can be undone.
+//!
+//! The host writes the file. A write can fail silently, or another writer can change the file
+//! first. That's why we track both the contents we last saw and the contents we asked for.
+//! If the request times out, the user can still undo or redo from the last confirmed state.
+//!
+//! ## Restore a Working Preview
+//!
+//! A change to an import can break the preview even when the open file hasn't changed and therefore
+//! undo in the current file cannot fix it.
+//! Restore therefore saves the inputs that last compiled together, including images, fonts,
+//! and the project file when used. We keep that snapshot until we have another confirmed working
+//! preview. So the user can retry if Restore doesn't apply correctly.
+//!
+//! ## Known Limits
+//!
+//! - Undo covers edits to the open file. If it only re-exports a component, edits to the
+//!   component's defining file fall outside that history. File creation, deletion, and renaming
+//!   also fall outside ordinary Undo.
+//! - Restore can overwrite later work in several files. The warning shows which files and how
+//!   old the snapshot is. To undo a whole Restore or a multi-file edit such as extracting a
+//!   component, we'd need to remember which changes belonged to the same action.
+
+use super::{Compiled, PREVIEW_STATE, PreviewState, SourceCodeCache, ui};
 use i_slint_compiler::source_path::SourcePath;
-use i_slint_editor_preview::editing::text_edit;
 use i_slint_live_preview::protocol::PreviewToLspMessage;
+use lsp_types::Url;
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::rc::{Rc, Weak};
+use std::time::SystemTime;
 
-use std::collections::HashMap;
+type RestoreFiles = BTreeMap<Url, i_slint_live_preview::protocol::RestoreFile>;
 
-type FileHashes = HashMap<lsp_types::Url, u64>;
+const MAX_UNDO_ENTRIES: usize = 64;
 
-pub(super) struct EditItem {
-    pub(super) title: String,
-    pub(super) edit: lsp_types::WorkspaceEdit,
-    pub(super) file_hashes: FileHashes,
+pub(super) enum Contents {
+    Source(Rc<str>),
+    Asset(Rc<[u8]>),
 }
 
-pub fn compute_file_hashes(
-    edits: &[i_slint_editor_preview::editing::text_edit::EditedText],
-) -> FileHashes {
-    edits.iter().map(|e| (e.url.clone(), content_hash(&e.contents))).collect()
-}
-
-fn content_hash(content: &str) -> u64 {
-    let mut hasher = std::hash::DefaultHasher::new();
-    content.hash(&mut hasher);
-    hasher.finish()
-}
-
-fn prepare_history_edit(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    source_code: &super::SourceCodeCache,
-    item: &EditItem,
-) -> Option<(lsp_types::WorkspaceEdit, FileHashes)> {
-    for (url, expected) in &item.file_hashes {
-        let source_file = super::workspace_edit_source_file(document_cache, source_code, url)?;
-        let cached = source_file.source()?;
-        let disk = SourcePath::from_url(url).read_to_string().ok()?;
-        let cached_hash = content_hash(cached);
-        let disk_hash = content_hash(&disk);
-        if cached_hash != *expected || disk_hash != *expected {
-            tracing::debug!(%url, expected, cached_hash, disk_hash, "Preview: history source mismatch");
-            return None;
+impl Contents {
+    pub fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Source(source) => source.as_bytes(),
+            Self::Asset(asset) => asset,
         }
     }
-    let result =
-        text_edit::apply_workspace_edit_with_source(&item.edit, document_cache.format, |url| {
-            super::workspace_edit_source_file(document_cache, source_code, url)
-        })
-        .ok()?;
-    let reverse = text_edit::reversed_edit_with_source(&item.edit, document_cache.format, |url| {
-        super::workspace_edit_source_file(document_cache, source_code, url)
-    })?;
-    Some((reverse, compute_file_hashes(&result)))
+}
+
+pub(super) struct Snapshot {
+    pub files: BTreeMap<Url, Contents>,
+    pub compiled_at: SystemTime,
+}
+
+impl Snapshot {
+    pub(super) fn capture(
+        compiled: &Compiled,
+        sources: &SourceCodeCache,
+        versions: &i_slint_editor_preview::document_cache::SourceFileVersionMap,
+        assets: &mut HashMap<Url, Weak<[u8]>>,
+    ) -> Option<Self> {
+        let mut files = BTreeMap::new();
+        for path in versions.keys().filter(|path| !path.is_builtin()) {
+            let url = path.to_url()?;
+            files.insert(url.clone(), Contents::Source(sources.get(&url)?.code.clone()));
+        }
+        assets.retain(|_, bytes| bytes.strong_count() > 0);
+        for document in compiled.raw_type_loader.all_documents() {
+            for path in document
+                .referenced_file_resources
+                .borrow()
+                .iter()
+                .chain(document.custom_fonts.iter().map(|(path, _)| path))
+                .filter(|path| !path.is_builtin())
+            {
+                let url = path.to_url()?;
+                if let std::collections::btree_map::Entry::Vacant(slot) = files.entry(url) {
+                    // TODO: Only the editor host should read project assets from disk.
+                    // Use host-provided bytes for both canvas rendering and Restore snapshots.
+                    let bytes = path.read().ok()?;
+                    let shared = assets
+                        .get(slot.key())
+                        .and_then(Weak::upgrade)
+                        .filter(|previous| **previous == *bytes)
+                        .unwrap_or_else(|| Rc::from(bytes.as_ref()));
+                    assets.insert(slot.key().clone(), Rc::downgrade(&shared));
+                    slot.insert(Contents::Asset(shared));
+                }
+            }
+        }
+        Some(Self { files, compiled_at: SystemTime::now() })
+    }
+    fn prepare_restore(
+        &self,
+        project_root: Option<&std::path::Path>,
+        sources: &SourceCodeCache,
+    ) -> Option<(RestoreFiles, String)> {
+        let mut files = BTreeMap::new();
+        let mut paths = Vec::new();
+        for (url, contents) in &self.files {
+            let path = url.to_file_path().ok()?;
+            let expected =
+                sources.get(url).map(|source| crate::fingerprint(source.code.as_bytes()));
+            let display_path =
+                project_root.and_then(|root| path.strip_prefix(root).ok()).unwrap_or(&path);
+            paths.push(display_path.display().to_string());
+            files.insert(
+                url.clone(),
+                i_slint_live_preview::protocol::RestoreFile {
+                    expected,
+                    contents: contents.bytes().to_vec(),
+                },
+            );
+        }
+        let minutes = self.compiled_at.elapsed().unwrap_or_default().as_secs() / 60;
+        let hours = minutes / 60;
+        let age = match minutes {
+            0 => tr::tr!("Last successful compile was just now"),
+            1..60 => tr::tr!(
+                "Last successful compile was {} minute ago"
+                    | "Last successful compile was {} minutes ago" % minutes,
+                minutes
+            ),
+            _ => tr::tr!(
+                "Last successful compile was {} hour ago"
+                    | "Last successful compile was {} hours ago" % hours,
+                hours
+            ),
+        };
+        Some((files, format!("{age}\n\n• {}", paths.join("\n• "))))
+    }
+}
+
+struct Entry {
+    contents: Rc<str>,
+    compilation: u64,
 }
 
 #[derive(Default)]
-pub struct UndoRedoStack {
-    undo_stack: Vec<EditItem>,
-    redo_stack: Vec<EditItem>,
+struct Timeline {
+    entries: VecDeque<Entry>,
+    current: usize,
+    expected: usize,
+    // A proposed edit sits after the redo entries so canceling it preserves them.
+    staged: bool,
 }
 
-impl UndoRedoStack {
-    /// Clear the undo/redo stack
-    pub fn clear(&mut self) {
-        self.undo_stack.clear();
-        self.redo_stack.clear();
+impl Timeline {
+    fn record(&mut self, contents: Rc<str>, compilation: u64) {
+        if self.entries.get(self.current).is_some_and(|entry| entry.contents == contents) {
+            return;
+        }
+        if !self.staged
+            && self.current != self.expected
+            && self.entries[self.expected].contents == contents
+        {
+            self.current = self.expected;
+            return;
+        }
+        self.entries.truncate(self.current + 1);
+        self.entries.push_back(Entry { contents, compilation });
+        self.current = self.entries.len() - 1;
+        self.expected = self.current;
+        self.staged = false;
     }
+}
 
-    pub fn push(
+#[derive(Default)]
+pub(super) struct History {
+    timelines: HashMap<Url, Timeline>,
+    snapshots: HashMap<Url, Snapshot>,
+    assets: HashMap<Url, Weak<[u8]>>,
+    restore: Option<(Url, RestoreFiles)>,
+    compilation: u64,
+}
+
+impl History {
+    pub(super) fn save_snapshot(
         &mut self,
-        title: String,
-        reverse_edit: Option<lsp_types::WorkspaceEdit>,
-        file_hashes: FileHashes,
+        url: &Url,
+        compiled: &Compiled,
+        sources: &SourceCodeCache,
+        versions: &i_slint_editor_preview::document_cache::SourceFileVersionMap,
     ) {
-        match reverse_edit {
-            Some(edit) => {
-                self.push_item(EditItem { title, edit, file_hashes });
-            }
-            None => {
-                self.clear();
-            }
+        if let Some(snapshot) = Snapshot::capture(compiled, sources, versions, &mut self.assets) {
+            self.snapshots.insert(url.clone(), snapshot);
         }
     }
 
-    pub(super) fn push_item(&mut self, item: EditItem) {
-        self.undo_stack.push(item);
-        self.redo_stack.clear();
+    pub(super) fn record(&mut self, url: &Url, contents: Rc<str>) {
+        self.compilation = self.compilation.wrapping_add(1);
+        self.timelines.entry(url.clone()).or_default().record(contents, self.compilation);
+        self.cap_history_size();
     }
 
-    pub fn check_set_contents_valid(&mut self, url: &lsp_types::Url, content: &str) -> bool {
-        let expected = self
-            .undo_stack
-            .iter()
-            .rev()
-            .chain(self.redo_stack.iter().rev())
-            .find_map(|item| item.file_hashes.get(url));
-        let ok = expected.is_none_or(|hash| *hash == content_hash(content));
-        if !ok {
-            self.clear();
+    fn cap_history_size(&mut self) {
+        while self
+            .timelines
+            .values()
+            .map(|timeline| timeline.current.min(timeline.expected))
+            .sum::<usize>()
+            > MAX_UNDO_ENTRIES
+        {
+            let oldest = self
+                .timelines
+                .values_mut()
+                .filter(|timeline| timeline.current.min(timeline.expected) > 0)
+                .max_by_key(|timeline| {
+                    self.compilation.wrapping_sub(timeline.entries[0].compilation)
+                })
+                .unwrap();
+            oldest.entries.pop_front();
+            oldest.current -= 1;
+            oldest.expected -= 1;
         }
-        ok
     }
+
+    pub(super) fn stage(&mut self, url: &Url, contents: Rc<str>) {
+        if let Some(timeline) = self.timelines.get_mut(url)
+            && timeline.entries[timeline.current].contents != contents
+        {
+            timeline.staged = true;
+            timeline.expected = timeline.entries.len();
+            timeline.entries.push_back(Entry { contents, compilation: self.compilation });
+        }
+    }
+
+    pub(super) fn cancel(&mut self) {
+        for timeline in self.timelines.values_mut() {
+            if timeline.staged {
+                timeline.entries.pop_back();
+                timeline.staged = false;
+            }
+            timeline.expected = timeline.current;
+        }
+    }
+}
+
+pub(super) fn update_controls(state: &PreviewState) {
+    let Some(api) = state.api.upgrade() else { return };
+    let timeline = state
+        .current_previewed_component
+        .as_ref()
+        .and_then(|component| state.history.timelines.get(&component.url));
+    api.set_has_restore(
+        !edit_pending(state)
+            && state
+                .current_component()
+                .is_some_and(|component| state.history.snapshots.contains_key(&component.url)),
+    );
+    api.set_has_undo(!edit_pending(state) && timeline.is_some_and(|timeline| timeline.current > 0));
+    api.set_has_redo(
+        !edit_pending(state)
+            && timeline.is_some_and(|timeline| timeline.current + 1 < timeline.entries.len()),
+    );
+}
+
+pub(super) fn image_open(state: &PreviewState) -> bool {
+    state
+        .api
+        .upgrade()
+        .is_some_and(|api| api.get_editor_surface_mode() == ui::EditorSurfaceMode::Image)
 }
 
 pub fn setup(api: &ui::Api<'_>) {
-    api.on_undo(|| {
-        let Some(document_cache) = super::document_cache() else { return };
-        super::PREVIEW_STATE.with_borrow_mut(|state| {
-            if !text_edit_ready(state) {
-                state.pending_history.push_back(false);
-                return;
-            }
-            let Some(edit) = state.undo_redo_stack.undo_stack.pop() else {
-                tracing::debug!("Preview: Undo requested without history");
-                return;
-            };
-            let Some((reverse, file_hashes)) =
-                prepare_history_edit(&document_cache, &state.source_code, &edit)
-            else {
-                state.undo_redo_stack.clear();
-                set_undo_redo_enabled(state);
-                return;
-            };
-            state.wait_for_documents(file_hashes.keys());
-            state.undo_redo_stack.redo_stack.push(EditItem {
-                title: edit.title.clone(),
-                edit: reverse,
-                file_hashes,
-            });
-            state
-                .to_lsp
-                .borrow()
-                .as_ref()
-                .unwrap()
-                .send(&PreviewToLspMessage::SendWorkspaceEdit {
-                    label: Some(format!("Undo \"{}\"", edit.title)),
-                    edit: edit.edit,
-                })
-                .unwrap();
-            set_undo_redo_enabled(state);
-        })
+    api.on_request_restore(request_restore);
+    api.on_finish_restore(finish_restore);
+    api.on_undo(|| move_cursor(false));
+    api.on_redo(|| move_cursor(true));
+}
+
+fn request_restore() {
+    PREVIEW_STATE.with_borrow_mut(|state| {
+        if image_open(state) || !text_edit_ready(state) {
+            return;
+        }
+        let Some(component) = state.current_component() else { return };
+        let Some(snapshot) = state.history.snapshots.get(&component.url) else { return };
+        let project_root =
+            state.current_project_root.as_ref().and_then(|root| root.to_file_path().ok());
+        let Some((files, warning)) =
+            snapshot.prepare_restore(project_root.as_deref(), &state.source_code)
+        else {
+            return;
+        };
+        state.history.restore = Some((component.url, files));
+        if let Some(api) = state.api.upgrade() {
+            api.set_restore_warning(warning.into());
+        }
     });
-    api.on_redo(|| {
-        let Some(document_cache) = super::document_cache() else { return };
-        super::PREVIEW_STATE.with_borrow_mut(|state| {
-            if !text_edit_ready(state) {
-                state.pending_history.push_back(true);
-                return;
-            }
-            let Some(edit) = state.undo_redo_stack.redo_stack.pop() else {
-                tracing::debug!("Preview: Redo requested without history");
-                return;
-            };
-            let Some((reverse, file_hashes)) =
-                prepare_history_edit(&document_cache, &state.source_code, &edit)
-            else {
-                state.undo_redo_stack.clear();
-                set_undo_redo_enabled(state);
-                return;
-            };
-            state.wait_for_documents(file_hashes.keys());
-            state.undo_redo_stack.undo_stack.push(EditItem {
-                title: edit.title.clone(),
-                edit: reverse,
-                file_hashes,
-            });
-            state
-                .to_lsp
-                .borrow()
-                .as_ref()
-                .unwrap()
-                .send(&PreviewToLspMessage::SendWorkspaceEdit {
-                    label: Some(format!("Redo \"{}\"", edit.title)),
-                    edit: edit.edit,
-                })
-                .unwrap();
-            set_undo_redo_enabled(state);
-        })
+}
+
+fn finish_restore(confirmed: bool) {
+    PREVIEW_STATE.with_borrow_mut(|state| {
+        let Some((url, files)) = state.history.restore.take() else { return };
+        if let Some(api) = state.api.upgrade() {
+            api.set_restore_warning(Default::default());
+        }
+        if !confirmed
+            || image_open(state)
+            || !text_edit_ready(state)
+            || state.current_component().is_none_or(|component| component.url != url)
+        {
+            return;
+        }
+        let changed = files
+            .iter()
+            .filter(|(_, file)| file.expected != Some(crate::fingerprint(&file.contents)))
+            .map(|(url, _)| url);
+        state.wait_for_documents(changed);
+        state
+            .to_lsp
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .send(&PreviewToLspMessage::RestoreFiles { files })
+            .unwrap();
+    })
+}
+
+fn move_cursor(redo: bool) {
+    PREVIEW_STATE.with_borrow_mut(|state| {
+        if image_open(state) || !text_edit_ready(state) {
+            return;
+        }
+        let Some(component) = state.current_component() else { return };
+        let format = state.format();
+        let Some(timeline) = state.history.timelines.get_mut(&component.url) else { return };
+        let Some(target) = timeline.current.checked_add_signed(if redo { 1 } else { -1 }) else {
+            return;
+        };
+        let Some(entry) = timeline.entries.get(target) else { return };
+        let current = &timeline.entries[timeline.current].contents;
+        let source = i_slint_compiler::diagnostics::SourceFileInner::new(
+            SourcePath::from_url(&component.url),
+            current.to_string(),
+        );
+        let end = i_slint_editor_preview::util::text_size_to_lsp_position(
+            &std::sync::Arc::new(source),
+            (current.len() as u32).into(),
+            format,
+        );
+        let edit = i_slint_editor_preview::editing::create_workspace_edit(
+            component.url.clone(),
+            None,
+            vec![lsp_types::TextEdit {
+                range: lsp_types::Range::new(Default::default(), end),
+                new_text: entry.contents.to_string(),
+            }],
+        );
+        let fingerprints = [(component.url.clone(), crate::fingerprint(current.as_bytes()))].into();
+        timeline.expected = target;
+        state.wait_for_documents(std::iter::once(&component.url));
+        state
+            .to_lsp
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .send(&PreviewToLspMessage::SendWorkspaceEdit {
+                fingerprints,
+                label: Some(if redo { "Redo" } else { "Undo" }.into()),
+                edit,
+            })
+            .unwrap();
     });
 }
 
@@ -190,119 +382,45 @@ pub(super) fn text_edit_ready(state: &super::PreviewState) -> bool {
     state.pending_documents.is_empty() && state.loading_state == super::PreviewFutureState::Pending
 }
 
-pub(super) fn apply_pending() {
-    loop {
-        let next = super::PREVIEW_STATE.with_borrow_mut(|state| {
-            if !text_edit_ready(state) {
-                return None;
-            }
-            Some((state.api.upgrade()?, state.pending_history.pop_front()?))
-        });
-        let Some((api, redo)) = next else { return };
-        if redo {
-            api.invoke_redo();
-        } else {
-            api.invoke_undo();
-        }
-    }
-}
-
-pub fn set_undo_redo_enabled(state: &super::PreviewState) {
-    if let Some(api) = state.api.upgrade() {
-        api.set_undo_enabled(!state.undo_redo_stack.undo_stack.is_empty());
-        api.set_redo_enabled(!state.undo_redo_stack.redo_stack.is_empty());
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::preview::tests::{apply_availability_test_source, availability_test_editor};
+    use slint::ComponentHandle;
 
-    fn item(url: &lsp_types::Url, content: &str) -> EditItem {
-        EditItem {
-            title: "Edit".into(),
-            edit: Default::default(),
-            file_hashes: HashMap::from([(url.clone(), content_hash(content))]),
+    #[test]
+    fn history_cap_evicts_the_oldest_entry_across_counter_wraparound() {
+        let mut history = History { compilation: u64::MAX - 1, ..Default::default() };
+        let older_file = Url::parse("file:///older.slint").unwrap();
+        let newer_file = Url::parse("file:///newer.slint").unwrap();
+
+        history.record(&older_file, "A1".into());
+        history.record(&older_file, "A2".into());
+        for revision in 0..=MAX_UNDO_ENTRIES {
+            history.record(&newer_file, revision.to_string().into());
         }
+
+        assert_eq!(history.timelines[&older_file].current, 0);
+        assert_eq!(history.timelines[&newer_file].current, MAX_UNDO_ENTRIES);
     }
 
     #[test]
-    fn external_change_invalidates_redo_without_undo() {
-        let url = lsp_types::Url::parse("file:///rectangle.slint").unwrap();
-        let mut stack = UndoRedoStack::default();
-        stack.redo_stack.push(item(&url, "x: 80px;"));
-        assert!(stack.check_set_contents_valid(&url, "x: 80px;"));
-        assert!(!stack.check_set_contents_valid(&url, "x: 900px;"));
-        assert!(stack.undo_stack.is_empty());
-        assert!(stack.redo_stack.is_empty());
-    }
+    fn cancel_drops_the_prepared_restore_and_keeps_the_snapshot() {
+        let editor = availability_test_editor();
+        apply_availability_test_source(&editor, "export component Main inherits Window {}", true);
+        let api = editor.global::<ui::Api>();
+        setup(&api);
+        api.invoke_request_restore();
+        assert!(!api.get_restore_warning().is_empty());
 
-    #[test]
-    fn validates_each_file_in_history() {
-        let first = lsp_types::Url::parse("file:///first.slint").unwrap();
-        let second = lsp_types::Url::parse("file:///second.slint").unwrap();
-        let mut stack = UndoRedoStack::default();
-        stack.undo_stack.push(item(&first, "first edit"));
-        stack.undo_stack.push(item(&second, "second edit"));
-        assert!(stack.check_set_contents_valid(&first, "first edit"));
-        assert!(!stack.check_set_contents_valid(&first, "external edit"));
-        assert!(stack.undo_stack.is_empty());
-    }
+        i_slint_backend_testing::ElementHandle::find_by_accessible_label(&editor, "Cancel")
+            .next()
+            .unwrap()
+            .invoke_accessible_default_action();
 
-    #[test]
-    fn validates_nearest_redo_state_and_ignores_unrelated_files() {
-        let url = lsp_types::Url::parse("file:///rectangle.slint").unwrap();
-        let unrelated = lsp_types::Url::parse("file:///unrelated.slint").unwrap();
-        let mut stack = UndoRedoStack::default();
-        stack.redo_stack.push(item(&url, "x: 104px;"));
-        stack.redo_stack.push(item(&url, "x: 80px;"));
-        assert!(stack.check_set_contents_valid(&url, "x: 80px;"));
-        assert!(stack.check_set_contents_valid(&unrelated, "external edit"));
-        assert_eq!(stack.redo_stack.len(), 2);
-    }
-
-    #[test]
-    fn unchanged_source_notifications_preserve_pending_history() {
-        use crate::preview::{PREVIEW_STATE, PreviewState, SourceCodeCacheEntry};
-        use i_slint_live_preview::protocol::VersionedUrl;
-
-        let url = lsp_types::Url::parse("file:///rectangle.slint").unwrap();
-        let second = url.join("second.slint").unwrap();
-        let unrelated = url.join("unrelated.slint").unwrap();
-        for undo in [true, false] {
-            PREVIEW_STATE.with_borrow_mut(|state| {
-                *state = PreviewState::default();
-                state.source_code.insert(
-                    url.clone(),
-                    SourceCodeCacheEntry { version: None, code: "original".into() },
-                );
-                state.pending_documents.extend([url.clone(), second.clone()]);
-                let stack = &mut state.undo_redo_stack;
-                if undo {
-                    stack.undo_stack.push(item(&url, "edited"));
-                } else {
-                    stack.redo_stack.push(item(&url, "edited"));
-                }
-            });
-            crate::preview::set_contents(
-                &VersionedUrl::new(unrelated.clone(), None),
-                String::new(),
-            );
-            PREVIEW_STATE.with_borrow(|state| assert_eq!(state.pending_documents.len(), 2));
-            crate::preview::set_contents(&VersionedUrl::new(second.clone(), None), String::new());
-            PREVIEW_STATE.with_borrow(|state| assert_eq!(state.pending_documents.len(), 1));
-            crate::preview::set_contents(&VersionedUrl::new(url.clone(), None), "original".into());
-            PREVIEW_STATE.with_borrow(|state| {
-                assert!(!edit_pending(state));
-                let stack = &state.undo_redo_stack;
-                assert_eq!(stack.undo_stack.len() + stack.redo_stack.len(), 1);
-            });
-            crate::preview::set_contents(&VersionedUrl::new(url.clone(), None), "external".into());
-            PREVIEW_STATE.with_borrow(|state| {
-                let stack = &state.undo_redo_stack;
-                assert!(stack.undo_stack.is_empty());
-                assert!(stack.redo_stack.is_empty());
-            });
-        }
+        assert!(api.get_restore_warning().is_empty());
+        PREVIEW_STATE.with_borrow(|state| assert!(state.history.restore.is_none()));
+        api.invoke_request_restore();
+        assert!(!api.get_restore_warning().is_empty());
     }
 }

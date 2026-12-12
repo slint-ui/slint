@@ -200,7 +200,9 @@ def test_viewer_transport_and_popup(
             assert element(
                 window, "Search again", role=slint_testing.AccessibleRole.Button
             ).accessible_enabled
-            screenshot(window).save(tmp_path / "device-manager-unreachable.png")
+            screenshot(window, settle=False).save(
+                tmp_path / "device-manager-unreachable.png"
+            )
             element(
                 window, "192.168.1.42", role=slint_testing.AccessibleRole.TextInput
             ).single_click(left)
