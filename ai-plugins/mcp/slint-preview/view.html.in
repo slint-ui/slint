@@ -793,12 +793,18 @@
     }
     if (activePreviewId !== previewId) return;
     await publish({ previewId, stage: "ready" });
-    pollCaptureRequests(previewId).catch(() => {});
+    pollCaptureRequests(previewId);
   }
 
   async function pollCaptureRequests(previewId) {
     while (activePreviewId === previewId) {
-      const result = await request("tools/call", { name: "poll_preview_capture", arguments: { previewId } });
+      let result;
+      try {
+        result = await request("tools/call", { name: "poll_preview_capture", arguments: { previewId } });
+      } catch {
+        await delay(CAPTURE_POLL_INTERVAL_MS);
+        continue;
+      }
       if (activePreviewId !== previewId || !result?.structuredContent?.active) return;
       const { captureId } = result.structuredContent;
       if (captureId) {
@@ -808,7 +814,7 @@
         } catch (error) {
           capture = { error: `Couldn't capture the preview: ${error.message ?? error}` };
         }
-        await publish({ previewId, captureId, runtime: interpreter?.runtime, ...capture });
+        await publish({ previewId, captureId, runtime: interpreter?.runtime, ...capture }).catch(() => {});
       }
       await delay(CAPTURE_POLL_INTERVAL_MS);
     }
