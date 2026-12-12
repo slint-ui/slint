@@ -20,6 +20,7 @@ from ui_driver import (
 
 TAB_SOURCE = "TabCases.slint"
 RADIO_GROUP_SOURCE = "RadioGroupCases.slint"
+MENU_BAR_SOURCE = "MenuBarCases.slint"
 
 
 @pytest.mark.parametrize(
@@ -67,12 +68,23 @@ RADIO_GROUP_SOURCE = "RadioGroupCases.slint"
                 b'        RadioButton {\n            text: "Option 2";\n        }\n'
             ),
         ),
+        (
+            MENU_BAR_SOURCE,
+            "app-menu-bar",
+            "Add Menu",
+            b"            file-separator := MenuSeparator { }\n        }\n",
+            (
+                b"            file-separator := MenuSeparator { }\n        }\n"
+                b'        Menu {\n            title: "Menu 2";\n        }\n'
+            ),
+        ),
     ],
     ids=(
         "empty-tab-widget",
         "after-existing-tab",
         "empty-radio-group",
         "after-existing-radio-button",
+        "after-existing-menu",
     ),
 )
 def test_add_child_appends_child(
@@ -108,8 +120,9 @@ def test_add_child_appends_child(
     [
         (TAB_SOURCE, "first-tab", "Add Tab"),
         (RADIO_GROUP_SOURCE, "first-option", "Add Radio Button"),
+        (MENU_BAR_SOURCE, "file-menu", "Add Menu"),
     ],
-    ids=("tab", "radio-button"),
+    ids=("tab", "radio-button", "menu"),
 )
 def test_add_child_is_hidden_for_other_elements(
     editor_binary: Path,
@@ -145,8 +158,30 @@ def test_add_child_is_hidden_for_other_elements(
             "Remove Radio Button",
             b'first-option := RadioButton {\n            text: "Option 1";\n        }',
         ),
+        (
+            MENU_BAR_SOURCE,
+            "file-menu",
+            "Remove Menu",
+            (
+                b'file-menu := Menu {\n            title: "File";\n'
+                b'            open-item := MenuItem {\n                title: "Open";\n            }\n'
+                b"            file-separator := MenuSeparator { }\n        }"
+            ),
+        ),
+        (
+            MENU_BAR_SOURCE,
+            "open-item",
+            "Remove Menu Item",
+            b'open-item := MenuItem {\n                title: "Open";\n            }',
+        ),
+        (
+            MENU_BAR_SOURCE,
+            "file-separator",
+            "Remove Separator",
+            b"file-separator := MenuSeparator { }",
+        ),
     ],
-    ids=("tab", "radio-button"),
+    ids=("tab", "radio-button", "menu", "menu-item", "menu-separator"),
 )
 def test_remove_child_deletes_child(
     editor_binary: Path,
@@ -180,8 +215,9 @@ def test_remove_child_deletes_child(
     [
         (TAB_SOURCE, "tabs", "Remove Tab"),
         (RADIO_GROUP_SOURCE, "group", "Remove Radio Button"),
+        (MENU_BAR_SOURCE, "app-menu-bar", "Remove Menu"),
     ],
-    ids=("tab-widget", "radio-group"),
+    ids=("tab-widget", "radio-group", "menu-bar"),
 )
 def test_remove_child_is_hidden_for_other_elements(
     editor_binary: Path,
