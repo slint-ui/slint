@@ -16,6 +16,12 @@ export component TestCase inherits Rectangle {
     in-out property<string> t12: 0.00000012345.to-precision(1);
     in-out property<string> t13: 0.00000012345.to-precision(10.0);
     in-out property<string> t14: 5.123456.to-precision(-1);
+    in-out property<string> t15: 9.99.to-precision(2);
+    in-out property<string> t16: 99.99.to-precision(3);
+    in-out property<string> t17: 0.0999.to-precision(2);
+    in-out property<string> t18: 999.7.to-precision(3);
+    in-out property<string> t19: 0.0.to-precision(3);
+    out property<bool> test: t15 == "10" && t16 == "100" && t17 == "0.10" && t18 == "1.00e3" && t19 == "0.00";
 }
 /*
 ```cpp
@@ -35,6 +41,11 @@ assert_eq(instance.get_t11(), "-1234.50");
 assert_eq(instance.get_t12(), "1e-7");
 assert_eq(instance.get_t13(), "1.234500000e-7");
 assert_eq(instance.get_t14(), "5.123456");
+assert_eq(instance.get_t15(), "10");
+assert_eq(instance.get_t16(), "100");
+assert_eq(instance.get_t17(), "0.10");
+assert_eq(instance.get_t18(), "1.00e3");
+assert_eq(instance.get_t19(), "0.00");
 ```
 
 ```rust
@@ -53,6 +64,11 @@ assert_eq!(instance.get_t11(), "-1234.50");
 assert_eq!(instance.get_t12(), "1e-7");
 assert_eq!(instance.get_t13(), "1.234500000e-7");
 assert_eq!(instance.get_t14(), "5.123456");
+assert_eq!(instance.get_t15(), "10");
+assert_eq!(instance.get_t16(), "100");
+assert_eq!(instance.get_t17(), "0.10");
+assert_eq!(instance.get_t18(), "1.00e3");
+assert_eq!(instance.get_t19(), "0.00");
 ```
 
 ```js
@@ -71,5 +87,10 @@ assert.equal(instance.t11, "-1234.50");
 assert.equal(instance.t12, "1e-7");
 assert.equal(instance.t13, "1.234500000e-7");
 assert.equal(instance.t14, "5.123456");
+assert.equal(instance.t15, "10");
+assert.equal(instance.t16, "100");
+assert.equal(instance.t17, "0.10");
+assert.equal(instance.t18, "1.00e3");
+assert.equal(instance.t19, "0.00");
 ```
 */
