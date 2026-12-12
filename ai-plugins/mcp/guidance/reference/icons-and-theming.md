@@ -50,3 +50,8 @@ If a design specifies glyphs as raw geometry and ships no asset files, **generat
   }
   ```
   Every component reads `Theme.bg` etc., so theme switching is automatic.
+- Don't add a light/dark switch just to show both schemes.
+  Expose `preference` in the UI only when the design includes an appearance setting.
+  To review both schemes, pass `colorScheme: "light"` and `colorScheme: "dark"` to `check_slint`.
+  When the plugin offers `publish_preview`, its live preview card has Light and Dark buttons that set `Palette.color-scheme`,
+  so a UI built this way switches with them.

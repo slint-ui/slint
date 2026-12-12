@@ -202,4 +202,8 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for FemtoVGRendererAdapt
     fn size(&self) -> i_slint_core::api::PhysicalSize {
         self.size
     }
+
+    fn cursor_plane(&self) -> Option<&dyn crate::fullscreenwindowadapter::CursorPlane> {
+        self.gbm_display.cursor_plane()
+    }
 }

@@ -185,7 +185,7 @@ sources = [
 ]
 outputs = ["tools/lsp/pkg/*"]
 run = "pnpm run build:wasm_lsp"
-tools = { "ubi:wasm-bindgen/wasm-pack" = "0.15.1" }
+tools = { "github:wasm-bindgen/wasm-pack" = "0.15.1" }
 depends = ["prepare:pnpm-install"]
 
 ["build:interpreter:wasm"]
@@ -194,16 +194,15 @@ dir = "tools/slintpad"
 sources = ["api/wasm-interpreter/Cargo.toml", "api/wasm-interpreter/src/**/*.rs"]
 outputs = ["api/wasm-interpreter/pkg/*"]
 run = "pnpm run build:wasm_interpreter"
-tools = { "ubi:wasm-bindgen/wasm-pack" = "0.15.1" }
+tools = { "github:wasm-bindgen/wasm-pack" = "0.15.1" }
 depends = ["prepare:pnpm-install"]
 
 ["prepare:pnpm-install"]
 hide = true
-run = "pnpm install --frozen-lockfile"
-depends = ["fix:pnpm:lock"]
+run = "pnpm install --frozen-lockfile --yes"
 # The reuse check fails on gitignored files (node_modules, .astro) that
 # appear while it runs, so everything that generates them waits for it.
-wait_for = ["lint:legal:reuse"]
+wait_for = ["fix:pnpm:lock", "lint:legal:reuse"]
 
 ### Run
 

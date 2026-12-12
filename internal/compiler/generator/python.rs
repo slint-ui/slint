@@ -594,7 +594,11 @@ pub fn generate(
     }
 
     let input_path = match &compiler_config.input_project_directory {
-        Some(project_directory) => std::fs::canonicalize(project_directory)?,
+        Some(project_directory) => {
+            std::fs::canonicalize(project_directory.as_native_path().ok_or_else(|| {
+                std::io::Error::other("Cannot determine path of the project directory")
+            })?)?
+        }
         None => std::path::absolute(
             doc.node
                 .as_ref()

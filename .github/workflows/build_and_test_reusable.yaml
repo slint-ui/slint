@@ -210,7 +210,7 @@ jobs:
               if: runner.os == 'Windows' && inputs.test_integration
               env:
                 SLINT_LIVE_PREVIEW: 1
-              run: cargo test --locked --verbose --all-features --manifest-path tests/Cargo.toml --features slint/live-preview -p test-driver-rust -- --skip=_qt::t
+              run: cargo test --locked --verbose --all-features --manifest-path tests/Cargo.toml --features slint/live-preview -p test-driver-rust -p bapp -- --skip=_qt::t
               shell: bash
             # The linked Skia libraries are plain files in out/skia; the
             # subdirectories are ninja intermediates from a source build and

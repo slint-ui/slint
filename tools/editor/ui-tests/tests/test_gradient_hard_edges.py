@@ -6,6 +6,7 @@
 from io import BytesIO
 from pathlib import Path
 
+import pytest
 from editor_sync import wait_for_source
 from gradient_interactions import (
     center,
@@ -17,6 +18,8 @@ from gradient_interactions import (
 from PIL import Image
 from source_snapshot import SourceSnapshot, wait_for_source_change
 from ui_driver import double_click_at, first_window, launch_editor, select_outline_row
+
+pytestmark = pytest.mark.usefixtures("canvas_scene_directory")
 
 
 def test_coincident_canvas_insertion_preserves_rendering(

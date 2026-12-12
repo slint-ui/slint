@@ -211,7 +211,9 @@ impl RuntimeItem {
     }
 
     fn geometry(&self, root: &VRc<ItemTreeVTable, Instance>) -> Option<HighlightedRect> {
-        *self.geometry.get_or_init(|| item_geometry(&self.instance, root, self.flat_index))
+        *self
+            .geometry
+            .get_or_init(|| item_geometry(&self.as_item_rc(), &VRc::into_dyn(root.clone())))
     }
 }
 
@@ -542,14 +544,9 @@ fn collect_runtime_items_front_to_back(
     }
 }
 
-fn item_geometry(
-    instance: &VRc<ItemTreeVTable, Instance>,
-    root: &VRc<ItemTreeVTable, Instance>,
-    flat_idx: usize,
-) -> Option<HighlightedRect> {
-    let vrc = VRc::into_dyn(instance.clone());
-    let root_vrc = VRc::into_dyn(root.clone());
-    let item_rc = ItemRc::new(vrc.clone(), flat_idx as u32);
+/// Returns the geometry of `item_rc` in the coordinates of `root_vrc`, an ancestor item tree,
+/// or `None` if `item_rc` is empty.
+pub(crate) fn item_geometry(item_rc: &ItemRc, root_vrc: &ItemTreeRc) -> Option<HighlightedRect> {
     let geometry = item_rc.geometry();
     if geometry.size.is_empty() {
         return None;
@@ -558,13 +555,13 @@ fn item_geometry(
     // `lower_property_to_element`) take over the element's geometry and lay the element
     // out at (0,0) inside themselves, so measuring the parent frame from the element
     // directly would collapse `rect.origin - parent_origin` to ~0.
-    let (anchor, transform_rotation) = geometry_anchor(&item_rc);
+    let (anchor, transform_rotation) = geometry_anchor(item_rc);
 
     // Neither transform adds its item's own x/y, so `parent_transform` maps the element's
     // source-parent coordinate system, and `to_root` the coordinate system the injected
     // wrappers place the element in — the element's own transform included.
-    let to_root = item_rc.transform_to_item_tree(&root_vrc);
-    let parent_transform = anchor.transform_to_item_tree(&root_vrc);
+    let to_root = item_rc.transform_to_item_tree(root_vrc);
+    let parent_transform = anchor.transform_to_item_tree(root_vrc);
     let map_axis = |axis: euclid::Vector2D<f32, _>| to_root.transform_vector(axis).cast();
 
     let origin: LogicalPoint = to_root.transform_point(geometry.origin.cast()).cast();
@@ -582,7 +579,7 @@ fn item_geometry(
         },
         angle: x_axis.y.atan2(x_axis.x).to_degrees(),
         renders_as_rectangle: are_perpendicular(x_axis, y_axis),
-        local_rect: if anchor == item_rc { geometry } else { anchor.geometry() },
+        local_rect: if anchor == *item_rc { geometry } else { anchor.geometry() },
         parent_transform,
         transform_rotation,
         corner_radii: item_corner_radii(item_rc.borrow()),

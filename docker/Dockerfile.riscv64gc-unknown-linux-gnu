@@ -17,7 +17,7 @@ RUN sed -i 's/^deb http/deb [arch=amd64] http/' /etc/apt/sources.list && \
     DEBIAN_FRONTEND=noninteractive apt-get install --assume-yes --no-install-recommends \
         libc6-dev:riscv64 libgcc-12-dev:riscv64 libstdc++-12-dev:riscv64 \
         libfontconfig1-dev:riscv64 libxcb1-dev:riscv64 libxcb-render0-dev:riscv64 libxcb-shape0-dev:riscv64 libxcb-xfixes0-dev:riscv64 \
-        libxkbcommon-dev:riscv64 libinput-dev:riscv64 libudev-dev:riscv64 libgbm-dev:riscv64 libseat-dev:riscv64 libssl-dev:riscv64
+        libxkbcommon-dev:riscv64 libinput-dev:riscv64 libudev-dev:riscv64 libgbm-dev:riscv64 libseat-dev:riscv64 libsystemd-dev:riscv64 libssl-dev:riscv64
 # Absolute symlinks are made relative so that they resolve inside /sysroot.
 RUN mkdir -p /sysroot/usr/lib /sysroot/usr/share && \
     cp -a /usr/include /sysroot/usr/ && \

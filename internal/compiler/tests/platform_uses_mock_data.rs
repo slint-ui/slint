@@ -7,6 +7,7 @@
 //! ones the Node.js and Python APIs perform when dynamically loading a `.slint` file, which
 //! have no other way to distinguish themselves from a preview tool.
 
+use core::assert_matches;
 use i_slint_compiler::diagnostics::BuildDiagnostics;
 use i_slint_compiler::expression_tree::Expression;
 use i_slint_compiler::generator::OutputFormat;
@@ -29,9 +30,10 @@ fn uses_mock_data_folds_to(config: CompilerConfiguration, expected: bool) {
     let root_element = component.root_element.borrow();
     let binding = root_element.binding("test").unwrap();
     let folded = binding.expression.ignore_debug_hooks();
-    assert!(
-        matches!(folded, Expression::BoolLiteral(b) if *b == expected),
-        "Platform.uses-mock-data did not fold to a BoolLiteral({expected}), got {folded:?}"
+    assert_matches!(
+        folded,
+        Expression::BoolLiteral(b) if *b == expected,
+        "expected {expected}",
     );
 }
 

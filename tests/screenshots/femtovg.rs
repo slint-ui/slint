@@ -16,7 +16,7 @@ use i_slint_core::renderer::Renderer;
 use i_slint_core::window::WindowAdapter;
 use i_slint_renderer_femtovg::FemtoVGWGPURenderer;
 use slint_interpreter::ComponentHandle;
-use wgpu_30 as wgpu;
+use wgpu_31 as wgpu;
 
 struct ScreenshotBackend {
     wgpu: &'static SharedWgpu,
@@ -98,9 +98,9 @@ fn shared_wgpu() -> Option<&'static SharedWgpu> {
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
         // Match Slint's backend selection. Initializing both DX12 and Mesa's OpenGL driver
         // crashes inside D3D12 on Windows CI before an adapter can be requested.
-        descriptor.backends = i_slint_core::graphics::wgpu_30::mask_backends(
+        descriptor.backends = i_slint_core::graphics::wgpu_31::mask_backends(
             descriptor.backends,
-            i_slint_core::graphics::wgpu_30::default_backends_to_avoid(),
+            i_slint_core::graphics::wgpu_31::default_backends_to_avoid(),
         );
         let instance = wgpu::Instance::new(descriptor);
         // wgpu's native backends resolve these requests on the first poll.

@@ -64,12 +64,15 @@ fn file_diagnostics(
     summary
 }
 
-fn project_root() -> Option<PathBuf> {
+pub(crate) fn project_root() -> Option<PathBuf> {
     crate::preview::PREVIEW_STATE
         .with_borrow(|state| state.current_project_root.as_ref()?.to_file_path().ok())
 }
 
-fn format_location(diagnostic: &ui::Diagnostic, project_root: Option<&Path>) -> SharedString {
+pub(crate) fn format_location(
+    diagnostic: &ui::Diagnostic,
+    project_root: Option<&Path>,
+) -> SharedString {
     if diagnostic.file.is_empty() {
         return SharedString::default();
     }
@@ -93,28 +96,39 @@ fn copy_to_clipboard(global: &ui::Diagnostics<'_>) {
     let project_root = project_root();
     let text = entries
         .iter()
-        .map(|diagnostic| {
-            let location = format_location(&diagnostic, project_root.as_deref());
-            let level = match diagnostic.level {
-                ui::DiagnosticLevel::Debug => "debug",
-                ui::DiagnosticLevel::Note => "note",
-                ui::DiagnosticLevel::Info => "info",
-                ui::DiagnosticLevel::Warning => "warning",
-                ui::DiagnosticLevel::Error => "error",
-            };
-            if location.is_empty() {
-                format!("{level}: {}", diagnostic.message)
-            } else {
-                format!("{location}: {level}: {}", diagnostic.message)
-            }
-        })
+        .map(|diagnostic| format_diagnostic(&diagnostic, project_root.as_deref()))
         .collect::<Vec<_>>()
         .join("\n");
+    set_clipboard_text(&text, "diagnostics");
+}
+
+/// Formats `diagnostic` as one line, like the compiler's output.
+pub(crate) fn format_diagnostic(
+    diagnostic: &ui::Diagnostic,
+    project_root: Option<&Path>,
+) -> String {
+    let location = format_location(diagnostic, project_root);
+    let level = match diagnostic.level {
+        ui::DiagnosticLevel::Debug => "debug",
+        ui::DiagnosticLevel::Note => "note",
+        ui::DiagnosticLevel::Info => "info",
+        ui::DiagnosticLevel::Warning => "warning",
+        ui::DiagnosticLevel::Error => "error",
+    };
+    if location.is_empty() {
+        format!("{level}: {}", diagnostic.message)
+    } else {
+        format!("{location}: {level}: {}", diagnostic.message)
+    }
+}
+
+/// `what` names the text in the warning when copying fails.
+pub(crate) fn set_clipboard_text(text: &str, what: &str) {
     if let Err(error) = i_slint_backend_selector::with_platform(|platform| {
-        platform.set_clipboard_text(&text, Clipboard::DefaultClipboard);
+        platform.set_clipboard_text(text, Clipboard::DefaultClipboard);
         Ok(())
     }) {
-        tracing::warn!("Failed to copy diagnostics to clipboard: {error}");
+        tracing::warn!("Failed to copy {what} to clipboard: {error}");
     }
 }
 

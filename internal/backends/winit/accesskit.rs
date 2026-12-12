@@ -10,7 +10,6 @@ use i_slint_core::accessibility::accesskit_tree::{
 use i_slint_core::item_tree::ItemTreeRef;
 
 use super::WinitWindowAdapter;
-use crate::SlintEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 
 /// The AccessKit adapter connects the given window adapter's accesskit node tree, built by

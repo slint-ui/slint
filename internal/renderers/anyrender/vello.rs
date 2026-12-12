@@ -4,8 +4,8 @@
 //! [`SlintWindowRenderer`] implementation rendering through [`vello`] on WGPU.
 //!
 //! The WGPU instance, adapter, device and surface come from
-//! [`i_slint_core::graphics::wgpu_30`], the same initialization the FemtoVG
-//! and Skia renderers use, so a device requested through
+//! [`i_slint_core::graphics::wgpu_30`], the same initialization the Skia
+//! renderer uses with wgpu 30, so a device requested through
 //! `BackendSelector::require_wgpu_30()` is honored here too. Only the scene
 //! recording is taken from [`anyrender_vello`]; its window renderer, which
 //! sets WGPU up on its own, is not used.
@@ -354,7 +354,7 @@ impl VelloWindowRenderer {
 
         // The default `Opaque` discards the scene's alpha; pick a translucent
         // mode if offered. Metal (CAMetalLayer) only offers `PostMultiplied`,
-        // so it must be a fallback - same choice as the FemtoVG renderer.
+        // so it must be a fallback.
         if transparent {
             use wgpu::CompositeAlphaMode::{PostMultiplied, PreMultiplied};
             if let Some(mode) = [PreMultiplied, PostMultiplied]

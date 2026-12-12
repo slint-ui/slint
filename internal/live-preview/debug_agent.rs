@@ -3,11 +3,14 @@
 
 use std::{collections::HashSet, path::PathBuf, rc::Weak, sync::Arc};
 
+use i_slint_compiler::object_tree::ElementLocation;
+use i_slint_compiler::source_path::SourcePath;
+use i_slint_core::item_tree::ItemWeak;
 use i_slint_core::textlayout::sharedparley::fontique;
 use lsp_types::Url;
 use slint_interpreter::ComponentInstance;
 
-use crate::inspector::InspectorOverlay;
+use crate::inspector::{Highlight, InspectorOverlay};
 use crate::preview_sessions::PreviewSessionEvent;
 use crate::protocol::{
     DebuggerToPreviewMessage, DebuggerToPreviewNotification, PreviewComponent, PreviewToLsp,
@@ -17,13 +20,14 @@ use crate::protocol::{
 /// The part of a preview that serves the editor's tools,
 /// shared by every preview that runs a [`crate::preview_sessions::PreviewSession`].
 ///
-/// It forwards the `debug()` output to the editor, draws the editor's highlight,
+/// It forwards the `debug()` output to the editor, draws the editor's and debugger's highlight,
 /// registers the fonts the editor sends, and answers the debugger's system-testing requests.
 /// Pass each [`PreviewSessionEvent`] to [`Self::handle_event()`],
 /// and call [`Self::show()`] for each component instance the preview puts on screen.
 pub struct DebugAgent {
     inspector: Option<InspectorOverlay>,
-    highlight: Option<(Url, u32)>,
+    editor_highlight: Option<ElementLocation>,
+    debugger_highlight: Option<ItemWeak>,
     registered_fonts: HashSet<Url>,
     to_editor: Weak<dyn PreviewToLsp>,
 }
@@ -66,7 +70,13 @@ impl DebugAgent {
                     .ok();
             })))
         })?;
-        Ok(Self { inspector: None, highlight: None, registered_fonts: HashSet::new(), to_editor })
+        Ok(Self {
+            inspector: None,
+            editor_highlight: None,
+            debugger_highlight: None,
+            registered_fonts: HashSet::new(),
+            to_editor,
+        })
     }
 
     /// Handles `event` for `shown`, the instance on screen,
@@ -83,10 +93,14 @@ impl DebugAgent {
             PreviewSessionEvent::ContentsChanged => return Some(PreviewUpdate::ContentsChanged),
             PreviewSessionEvent::SetUserSettings { .. } => {}
             PreviewSessionEvent::HighlightFromEditor { url, offset } => {
-                self.highlight = url.map(|url| (url, offset));
-                if let Some(inspector) = &self.inspector {
-                    inspector.update(shown, self.highlight.as_ref());
-                }
+                tracing::debug!("Highlighting {url:?} at {offset}");
+                self.highlight_from_editor(
+                    url.map(|url| ElementLocation {
+                        path: SourcePath::from_url(&url),
+                        offset: offset.into(),
+                    }),
+                    shown,
+                );
             }
             PreviewSessionEvent::RegisterFont { url, contents } => {
                 if !self.registered_fonts.insert(url.clone()) {
@@ -112,6 +126,18 @@ impl DebugAgent {
             PreviewSessionEvent::DebuggerNotification(
                 DebuggerToPreviewNotification::SetInspectMode { .. },
             ) => {}
+            PreviewSessionEvent::DebuggerNotification(
+                DebuggerToPreviewNotification::HighlightItem { handle },
+            ) => {
+                let item = handle.and_then(|handle| match crate::system_testing::item(handle) {
+                    Ok(item) => Some(item.downgrade()),
+                    Err(error) => {
+                        tracing::debug!("Cannot highlight the element {handle:?}: {error}");
+                        None
+                    }
+                });
+                self.highlight_from_debugger(item, shown);
+            }
         }
         None
     }
@@ -133,7 +159,7 @@ impl DebugAgent {
         let inspector =
             self.inspector.as_ref().ok_or_else(|| anyhow::anyhow!("No inspector overlay"))?;
         inspector.attach()?;
-        inspector.update(Some(instance), self.highlight.as_ref());
+        inspector.update(Some(instance), self.highlight().as_ref());
         Ok(())
     }
 
@@ -147,9 +173,40 @@ impl DebugAgent {
     /// Forgets the highlight of an editor that disconnected,
     /// and removes it from `shown`, the instance on screen.
     pub fn reset(&mut self, shown: Option<&ComponentInstance>) {
-        self.highlight = None;
+        self.editor_highlight = None;
+        self.debugger_highlight = None;
+        self.update_highlight(shown);
+    }
+
+    fn highlight_from_editor(
+        &mut self,
+        location: Option<ElementLocation>,
+        shown: Option<&ComponentInstance>,
+    ) {
+        self.editor_highlight = location;
+        self.debugger_highlight = None;
+        self.update_highlight(shown);
+    }
+
+    fn highlight_from_debugger(
+        &mut self,
+        item: Option<ItemWeak>,
+        shown: Option<&ComponentInstance>,
+    ) {
+        self.debugger_highlight = item;
+        self.update_highlight(shown);
+    }
+
+    fn highlight(&self) -> Option<Highlight> {
+        self.debugger_highlight
+            .clone()
+            .map(Highlight::Item)
+            .or_else(|| self.editor_highlight.clone().map(Highlight::Source))
+    }
+
+    fn update_highlight(&self, shown: Option<&ComponentInstance>) {
         if let Some(inspector) = &self.inspector {
-            inspector.update(shown, None);
+            inspector.update(shown, self.highlight().as_ref());
         }
     }
 }
@@ -160,5 +217,56 @@ impl Drop for DebugAgent {
             context.set_log_message_handler(None);
         })
         .ok();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct NoEditor;
+
+    impl PreviewToLsp for NoEditor {
+        fn send(&self, _: &PreviewToLspMessage) -> crate::protocol::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn agent() -> DebugAgent {
+        DebugAgent {
+            inspector: None,
+            editor_highlight: None,
+            debugger_highlight: None,
+            registered_fonts: HashSet::new(),
+            to_editor: Weak::<NoEditor>::new(),
+        }
+    }
+
+    fn location(offset: u32) -> ElementLocation {
+        ElementLocation { path: SourcePath::new("main.slint"), offset: offset.into() }
+    }
+
+    #[test]
+    fn the_last_highlight_sent_is_shown_and_the_debugger_hands_back_to_the_editor() {
+        let mut agent = agent();
+        agent.highlight_from_editor(Some(location(1)), None);
+        agent.highlight_from_debugger(Some(ItemWeak::default()), None);
+        assert!(matches!(agent.highlight(), Some(Highlight::Item(_))));
+        agent.highlight_from_debugger(None, None);
+        assert!(
+            matches!(agent.highlight(), Some(Highlight::Source(source)) if source == location(1))
+        );
+
+        agent.highlight_from_debugger(Some(ItemWeak::default()), None);
+        agent.highlight_from_editor(Some(location(2)), None);
+        assert!(
+            matches!(agent.highlight(), Some(Highlight::Source(source)) if source == location(2))
+        );
+        agent.highlight_from_debugger(None, None);
+        assert!(
+            matches!(agent.highlight(), Some(Highlight::Source(source)) if source == location(2))
+        );
+        agent.highlight_from_editor(None, None);
+        assert!(agent.highlight().is_none());
     }
 }

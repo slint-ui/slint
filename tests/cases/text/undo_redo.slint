@@ -55,10 +55,13 @@ assert_eq!(instance.get_test_text(), "");
 
 instance.invoke_do_redo();
 assert_eq!(instance.get_test_text(), "First line");
+assert_eq!(instance.get_test_cursor_pos(), 10);
 instance.invoke_do_redo();
 assert_eq!(instance.get_test_text(), "First line\n");
+assert_eq!(instance.get_test_cursor_pos(), 11);
 instance.invoke_do_redo();
 assert_eq!(instance.get_test_text(), "First line\nSecond line");
+assert_eq!(instance.get_test_cursor_pos(), 22);
 
 // select all -> delete -> undo should restore text + selection
 instance.invoke_do_select_all();
@@ -97,16 +100,37 @@ assert_eq!(instance.get_test_text(), "Hello");
 ctrl_key(&instance, "z", false);
 assert_eq!(instance.get_test_text(), "");
 
-// Ctrl+Shift+Z (Linux/macOS) + Ctrl+Y (Windows)
+// Ctrl+Shift+Z
 ctrl_key(&instance, "z", true);
-ctrl_key(&instance, "y", false);
 assert_eq!(instance.get_test_text(), "Hello");
 ctrl_key(&instance, "z", true);
-ctrl_key(&instance, "y", false);
 assert_eq!(instance.get_test_text(), "Hello\n");
 ctrl_key(&instance, "z", true);
-ctrl_key(&instance, "y", false);
 assert_eq!(instance.get_test_text(), "Hello\nWorld");
+
+// Redoing a deletion puts the cursor where the text was
+slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(Key::LeftArrow));
+slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(Key::LeftArrow));
+slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(Key::Delete));
+assert_eq!(instance.get_test_text(), "Hello\nWord");
+instance.invoke_do_undo();
+assert_eq!(instance.get_test_text(), "Hello\nWorld");
+instance.invoke_do_redo();
+assert_eq!(instance.get_test_text(), "Hello\nWord");
+assert_eq!(instance.get_test_cursor_pos(), 9);
+assert!(!instance.get_has_selection());
+
+// Undoing a replaced selection first removes the new text, then brings the old one back selected
+instance.invoke_do_select_all();
+slint_testing::send_keyboard_string_sequence(&instance, "x");
+assert_eq!(instance.get_test_text(), "x");
+instance.invoke_do_undo();
+assert_eq!(instance.get_test_text(), "");
+assert_eq!(instance.get_test_cursor_pos(), 0);
+assert!(!instance.get_has_selection());
+instance.invoke_do_undo();
+assert_eq!(instance.get_test_text(), "Hello\nWord");
+assert!(instance.get_has_selection());
 ```
 */
 
@@ -128,10 +152,13 @@ assert_eq(instance.get_test_text(), "");
 
 instance.invoke_do_redo();
 assert_eq(instance.get_test_text(), "First line");
+assert_eq(instance.get_test_cursor_pos(), 10);
 instance.invoke_do_redo();
 assert_eq(instance.get_test_text(), "First line\n");
+assert_eq(instance.get_test_cursor_pos(), 11);
 instance.invoke_do_redo();
 assert_eq(instance.get_test_text(), "First line\nSecond line");
+assert_eq(instance.get_test_cursor_pos(), 22);
 
 // select all -> delete -> undo should restore text + selection
 instance.invoke_do_select_all();

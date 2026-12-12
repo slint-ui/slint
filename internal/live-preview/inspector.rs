@@ -3,12 +3,21 @@
 
 use std::path::PathBuf;
 
-use i_slint_compiler::source_path::SourcePath;
+use i_slint_compiler::object_tree::ElementLocation;
 use i_slint_core::InternalToken;
-use i_slint_core::item_tree::ItemTreeRc;
+use i_slint_core::item_tree::{ItemTreeRc, ItemWeak};
 use i_slint_core::model::{ModelRc, VecModel};
 use i_slint_core::window::{WindowAdapterRc, WindowInner};
 use slint_interpreter::{ComponentHandle as _, Struct, Value};
+
+/// What the inspector overlay highlights.
+#[derive(Clone)]
+pub enum Highlight {
+    /// Every instance of the element defined at this location.
+    Source(ElementLocation),
+    /// A single item.
+    Item(ItemWeak),
+}
 
 pub struct InspectorOverlay {
     component: slint_interpreter::ComponentInstance,
@@ -53,25 +62,38 @@ impl InspectorOverlay {
     pub fn update(
         &self,
         user_instance: Option<&slint_interpreter::ComponentInstance>,
-        highlight: Option<&(lsp_types::Url, u32)>,
+        highlight: Option<&Highlight>,
     ) {
-        tracing::debug!("Updating highlight: {highlight:?}");
-        let highlight = user_instance.zip(highlight).map(|(instance, (url, offset))| {
-            let location = i_slint_compiler::object_tree::ElementLocation {
-                path: SourcePath::from_url(url),
-                offset: (*offset).into(),
-            };
-            (instance.as_weak(), location)
-        });
+        let highlight = user_instance
+            .zip(highlight)
+            .map(|(instance, highlight)| (instance.as_weak(), highlight.clone()));
         self.component
             .set_callback("highlight-positions", move |_| {
-                let highlights: Vec<Value> = highlight
+                let Some((instance, highlight)) = highlight
                     .as_ref()
-                    .and_then(|(instance, location)| {
-                        instance.upgrade().map(|instance| (instance, location))
-                    })
+                    .and_then(|(instance, highlight)| Some((instance.upgrade()?, highlight)))
+                else {
+                    return Value::Model(ModelRc::default());
+                };
+                let geometries = match highlight {
+                    Highlight::Source(location) => instance.component_positions(location),
+                    Highlight::Item(item) => item
+                        .upgrade()
+                        // An item of another window, such as a popup's, has other coordinates.
+                        .filter(|item| {
+                            item.window_adapter().is_some_and(|adapter| {
+                                std::rc::Rc::ptr_eq(
+                                    &adapter,
+                                    &WindowInner::from_pub(instance.window()).window_adapter(),
+                                )
+                            })
+                        })
+                        .and_then(|item| instance.item_position(&item, InternalToken))
+                        .into_iter()
+                        .collect(),
+                };
+                let highlights: Vec<Value> = geometries
                     .into_iter()
-                    .flat_map(|(instance, location)| instance.component_positions(location))
                     .map(|geometry| {
                         Value::Struct(Struct::from_iter([
                             ("x".into(), Value::Number(geometry.rect.origin.x.into())),

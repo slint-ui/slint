@@ -4,6 +4,7 @@
 //! Code to help with writing tests for the language server
 
 use lsp_types::Url;
+use std::assert_matches;
 
 use i_slint_live_preview::file_watcher::FileChangeKind;
 
@@ -92,7 +93,7 @@ fn accurate_diagnostics_in_dependencies() {
         &lsp_types::TextDocumentIdentifier { uri: foo_url.clone() },
     )
     .expect("foo.slint should still be loaded");
-    assert!(matches!(sym, lsp_types::DocumentSymbolResponse::Nested(result) if !result.is_empty()));
+    assert_matches!(sym, lsp_types::DocumentSymbolResponse::Nested(result) if !result.is_empty());
 
     let (foo_url, diag) = load(
         &mut ctx.session,
@@ -241,10 +242,10 @@ fn request_state_re_sends_only_targeted_files_when_present() {
 
     let messages = messages.borrow();
     assert_eq!(messages.len(), 1);
-    assert!(matches!(
+    assert_matches!(
         messages[0],
         i_slint_live_preview::protocol::LspToPreviewMessage::SetContents { .. }
-    ));
+    );
 }
 
 /// Test for issue #11304

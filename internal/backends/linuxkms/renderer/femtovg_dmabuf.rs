@@ -14,7 +14,7 @@ use i_slint_core::graphics::RequestedGraphicsAPI;
 use i_slint_core::platform::PlatformError;
 use i_slint_core::renderer::DrawOutcome;
 use i_slint_renderer_femtovg::{FemtoVGWGPURenderer, FemtoVGWGPURendererExt};
-use wgpu_30 as wgpu;
+use wgpu_31 as wgpu;
 
 use super::dmabuf::{init_wgpu, wait_for_gpu};
 use crate::display::RenderingRotation;
@@ -98,5 +98,9 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for FemtoVGDmabufRendere
 
     fn size(&self) -> PhysicalWindowSize {
         self.size
+    }
+
+    fn cursor_plane(&self) -> Option<&dyn crate::fullscreenwindowadapter::CursorPlane> {
+        self.display.drm_output.cursor_size().map(|_| &self.display as _)
     }
 }

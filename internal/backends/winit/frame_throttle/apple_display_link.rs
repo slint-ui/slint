@@ -85,7 +85,7 @@ impl Drop for CADisplayLinkFrameThrottle {
 }
 
 impl super::FrameThrottle for CADisplayLinkFrameThrottle {
-    fn request_throttled_redraw(&self, winit_window: &winit::window::Window) {
+    fn request_throttled_redraw(&self, winit_window: &dyn winit::window::Window) {
         request_screen_frame_rate(&self.display_link, winit_window);
         self.display_link.setPaused(false);
     }
@@ -93,7 +93,10 @@ impl super::FrameThrottle for CADisplayLinkFrameThrottle {
 
 /// macOS already drives the link at the display's rate, so there is nothing to ask for.
 #[cfg(target_os = "macos")]
-fn request_screen_frame_rate(_display_link: &CADisplayLink, _winit_window: &winit::window::Window) {
+fn request_screen_frame_rate(
+    _display_link: &CADisplayLink,
+    _winit_window: &dyn winit::window::Window,
+) {
 }
 
 /// Ask for the screen's full refresh rate, which iOS otherwise limits to 60Hz.
@@ -102,7 +105,10 @@ fn request_screen_frame_rate(_display_link: &CADisplayLink, _winit_window: &wini
 /// `CADisableMinimumFrameDurationOnPhone`; see the iOS platform guide under `docs/astro`.
 /// The minimum leaves the system room to halve the rate when it needs to.
 #[cfg(ios_and_friends)]
-fn request_screen_frame_rate(display_link: &CADisplayLink, winit_window: &winit::window::Window) {
+fn request_screen_frame_rate(
+    display_link: &CADisplayLink,
+    winit_window: &dyn winit::window::Window,
+) {
     use objc2::sel;
     use objc2_quartz_core::CAFrameRateRange;
 
@@ -114,12 +120,14 @@ fn request_screen_frame_rate(display_link: &CADisplayLink, winit_window: &winit:
 
     // Ask on every redraw rather than once at creation, so that a window moving to
     // a screen with a different rate picks the new one up.
-    let Some(millihertz) =
-        winit_window.current_monitor().and_then(|monitor| monitor.refresh_rate_millihertz())
+    let Some(millihertz) = winit_window
+        .current_monitor()
+        .and_then(|monitor| monitor.current_video_mode())
+        .and_then(|mode| mode.refresh_rate_millihertz())
     else {
         return;
     };
-    let max = millihertz as f32 / 1000.;
+    let max = millihertz.get() as f32 / 1000.;
     // A 60Hz screen has nothing to unlock, and asking would only widen the range
     // downwards, leaving the system free to settle at 30.
     if max <= 60. {
@@ -148,7 +156,7 @@ fn into_throttle(
 #[cfg(target_os = "macos")]
 pub(super) fn try_create(
     window_adapter: Weak<WinitWindowAdapter>,
-    winit_window: &winit::window::Window,
+    winit_window: &dyn winit::window::Window,
 ) -> Option<Box<dyn super::FrameThrottle>> {
     use objc2::runtime::AnyClass;
     use objc2::sel;
@@ -173,7 +181,7 @@ pub(super) fn try_create(
 #[cfg(ios_and_friends)]
 pub(super) fn try_create(
     window_adapter: Weak<WinitWindowAdapter>,
-    _winit_window: &winit::window::Window,
+    _winit_window: &dyn winit::window::Window,
 ) -> Option<Box<dyn super::FrameThrottle>> {
     use objc2::sel;
 

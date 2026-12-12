@@ -24,15 +24,15 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::rc::Weak;
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
 use winit::event::WindowEvent;
-use winit::event_loop::ActiveEventLoop;
+use winit::event_loop::{ActiveEventLoop, EventLoopBuilder};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod clipboard;
+mod drag_and_drop;
 mod drag_resize_window;
-mod winit_compat;
 mod winitwindowadapter;
+use drag_and_drop::PendingNativeDrag;
 use winitwindowadapter::*;
 pub(crate) mod event_loop;
 mod frame_throttle;
@@ -44,22 +44,9 @@ mod touch_finger_id;
 #[cfg(target_os = "windows")]
 mod windows_settings;
 
+use core::sync::atomic::AtomicUsize;
 /// Re-export of the winit crate.
 pub use winit;
-
-/// Internal type used by the winit backend for thread communication and window system updates.
-///
-/// See also [`EventLoopBuilder`]
-#[non_exhaustive]
-#[derive(Debug)]
-pub struct SlintEvent(CustomEvent);
-
-#[i_slint_core_macros::slint_doc]
-/// Convenience alias for the event loop builder used by Slint.
-///
-/// It can be used to configure the event loop with
-/// [`slint::BackendSelector::with_winit_event_loop_builder()`](slint:rust:slint/struct.BackendSelector.html#method.with_winit_event_loop_builder)
-pub type EventLoopBuilder = winit::event_loop::EventLoopBuilder<SlintEvent>;
 
 /// Returned by callbacks passed to [`Window::on_winit_window_event`](WinitWindowAccessor::on_winit_window_event)
 /// to determine if winit events should propagate to the Slint event loop.
@@ -103,10 +90,27 @@ mod renderer {
         // Got winit::Event::Resumed
         fn resume(
             &self,
-            active_event_loop: &ActiveEventLoop,
+            active_event_loop: &dyn ActiveEventLoop,
             window_attributes: winit::window::WindowAttributes,
             window_adapter_weak: Weak<crate::winitwindowadapter::WinitWindowAdapter>,
-        ) -> Result<Arc<winit::window::Window>, PlatformError>;
+        ) -> Result<Arc<dyn winit::window::Window>, PlatformError>;
+    }
+
+    /// Create the window a renderer renders into, naming it in the error.
+    #[allow(dead_code, reason = "No renderer module is compiled in a FemtoVG only build")]
+    pub(crate) fn create_window(
+        active_event_loop: &dyn ActiveEventLoop,
+        window_attributes: winit::window::WindowAttributes,
+        renderer_name: &str,
+    ) -> Result<Arc<dyn winit::window::Window>, PlatformError> {
+        Ok(active_event_loop
+            .create_window(window_attributes)
+            .map_err(|winit_os_error| {
+                PlatformError::from(format!(
+                    "Error creating native window for {renderer_name} rendering: {winit_os_error}"
+                ))
+            })?
+            .into())
     }
 
     #[cfg(enable_femtovg_renderer)]
@@ -155,10 +159,10 @@ fn default_renderer_factory(
         enable_skia_renderer => {
             renderer::skia::WinitSkiaRenderer::new_suspended(shared_backend_data)
         }
-        feature = "renderer-femtovg-wgpu" => {
+        all(enable_femtovg_renderer, feature = "renderer-femtovg-wgpu") => {
             renderer::femtovg::WGPUFemtoVGRenderer::new_suspended(shared_backend_data)
         }
-        all(feature = "renderer-femtovg", supports_opengl) => {
+        all(enable_femtovg_renderer, supports_opengl) => {
             renderer::femtovg::GlutinFemtoVGRenderer::new_suspended(shared_backend_data)
         }
         feature = "renderer-software" => {
@@ -178,22 +182,22 @@ fn default_renderer_factory(
 fn try_create_window_with_fallback_renderer(
     shared_backend_data: &Rc<SharedBackendData>,
     attrs: winit::window::WindowAttributes,
-    _proxy: &winit::event_loop::EventLoopProxy<SlintEvent>,
     #[cfg(all(muda, target_os = "macos"))] muda_enable_default_menu_bar: bool,
+    parent: Weak<WinitWindowAdapter>,
 ) -> Option<Rc<WinitWindowAdapter>> {
-    let renderer_factories: [fn(
-        &Rc<SharedBackendData>,
-    ) -> Result<Box<dyn WinitCompatibleRenderer>, PlatformError>; _] = [
+    type RendererFactory =
+        fn(&Rc<SharedBackendData>) -> Result<Box<dyn WinitCompatibleRenderer>, PlatformError>;
+    let renderer_factories: &[RendererFactory] = &[
         #[cfg(enable_skia_renderer)]
         |shared_backend_data: &Rc<SharedBackendData>| {
             renderer::skia::WinitSkiaRenderer::factory_for_graphics_api(
                 shared_backend_data.requested_graphics_api.as_ref(),
             )?(shared_backend_data)
         },
-        #[cfg(feature = "renderer-femtovg-wgpu")]
+        #[cfg(all(enable_femtovg_renderer, feature = "renderer-femtovg-wgpu"))]
         renderer::femtovg::WGPUFemtoVGRenderer::new_suspended,
         #[cfg(all(
-            feature = "renderer-femtovg",
+            enable_femtovg_renderer,
             supports_opengl,
             not(feature = "renderer-femtovg-wgpu")
         ))]
@@ -204,15 +208,14 @@ fn try_create_window_with_fallback_renderer(
         #[cfg(feature = "renderer-vello")]
         renderer::vello::WinitVelloRenderer::new_suspended,
     ];
-    renderer_factories.into_iter().find_map(|renderer_factory| {
+    renderer_factories.iter().find_map(|renderer_factory| {
         Some(WinitWindowAdapter::new(
             shared_backend_data.clone(),
             renderer_factory(shared_backend_data).ok()?,
             attrs.clone(),
-            #[cfg(any(enable_accesskit, muda))]
-            _proxy.clone(),
             #[cfg(all(muda, target_os = "macos"))]
             muda_enable_default_menu_bar,
+            parent.clone(),
         ))
     })
 }
@@ -236,16 +239,26 @@ pub mod native_widgets {}
 #[allow(unused_variables)]
 pub trait CustomApplicationHandler {
     /// Re-implement to intercept the [`ApplicationHandler::resumed()`](winit::application::ApplicationHandler::resumed()) event.
-    fn resumed(&mut self, _event_loop: &ActiveEventLoop) -> EventResult {
+    fn resumed(&mut self, _event_loop: &dyn ActiveEventLoop) -> EventResult {
+        EventResult::Propagate
+    }
+
+    /// Re-implement to intercept the [`ApplicationHandler::can_create_surfaces()`](winit::application::ApplicationHandler::can_create_surfaces()) event.
+    fn can_create_surfaces(&mut self, _event_loop: &dyn ActiveEventLoop) -> EventResult {
+        EventResult::Propagate
+    }
+
+    /// Re-implement to intercept the [`ApplicationHandler::proxy_wake_up()`](winit::application::ApplicationHandler::proxy_wake_up()) event.
+    fn proxy_wake_up(&mut self, _event_loop: &dyn ActiveEventLoop) -> EventResult {
         EventResult::Propagate
     }
 
     /// Re-implement to intercept the [`ApplicationHandler::window_event()`](winit::application::ApplicationHandler::window_event()) event.
     fn window_event(
         &mut self,
-        event_loop: &ActiveEventLoop,
+        event_loop: &dyn ActiveEventLoop,
         window_id: winit::window::WindowId,
-        winit_window: Option<&winit::window::Window>,
+        winit_window: Option<&dyn winit::window::Window>,
         slint_window: Option<&i_slint_core::api::Window>,
         event: &winit::event::WindowEvent,
     ) -> EventResult {
@@ -255,7 +268,7 @@ pub trait CustomApplicationHandler {
     /// Re-implement to intercept the [`ApplicationHandler::new_events()`](winit::application::ApplicationHandler::new_events()) event.
     fn new_events(
         &mut self,
-        event_loop: &ActiveEventLoop,
+        event_loop: &dyn ActiveEventLoop,
         cause: winit::event::StartCause,
     ) -> EventResult {
         EventResult::Propagate
@@ -264,30 +277,30 @@ pub trait CustomApplicationHandler {
     /// Re-implement to intercept the [`ApplicationHandler::device_event()`](winit::application::ApplicationHandler::device_event()) event.
     fn device_event(
         &mut self,
-        event_loop: &ActiveEventLoop,
-        device_id: winit::event::DeviceId,
+        event_loop: &dyn ActiveEventLoop,
+        device_id: Option<winit::event::DeviceId>,
         event: winit::event::DeviceEvent,
     ) -> EventResult {
         EventResult::Propagate
     }
 
     /// Re-implement to intercept the [`ApplicationHandler::about_to_wait()`](winit::application::ApplicationHandler::about_to_wait()) event.
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) -> EventResult {
+    fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) -> EventResult {
         EventResult::Propagate
     }
 
     /// Re-implement to intercept the [`ApplicationHandler::suspended()`](winit::application::ApplicationHandler::suspended()) event.
-    fn suspended(&mut self, event_loop: &ActiveEventLoop) -> EventResult {
+    fn suspended(&mut self, event_loop: &dyn ActiveEventLoop) -> EventResult {
         EventResult::Propagate
     }
 
-    /// Re-implement to intercept the [`ApplicationHandler::exiting()`](winit::application::ApplicationHandler::exiting()) event.
-    fn exiting(&mut self, event_loop: &ActiveEventLoop) -> EventResult {
+    /// Re-implement to intercept the [`ApplicationHandler::destroy_surfaces()`](winit::application::ApplicationHandler::destroy_surfaces()) event.
+    fn destroy_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) -> EventResult {
         EventResult::Propagate
     }
 
     /// Re-implement to intercept the [`ApplicationHandler::memory_warning()`](winit::application::ApplicationHandler::memory_warning()) event.
-    fn memory_warning(&mut self, event_loop: &ActiveEventLoop) -> EventResult {
+    fn memory_warning(&mut self, event_loop: &dyn ActiveEventLoop) -> EventResult {
         EventResult::Propagate
     }
 }
@@ -372,8 +385,8 @@ impl BackendBuilder {
     }
 
     #[cfg(target_family = "wasm")]
-    /// Configures this builder to spawn the event loop using [`winit::platform::web::EventLoopExtWebSys::spawn()`]
-    /// run `run_event_loop()` is called.
+    /// Configures this builder to spawn the event loop rather than block in it when
+    /// `run_event_loop()` is called.
     pub fn with_spawn_event_loop(mut self, enable: bool) -> Self {
         self.spawn_event_loop = enable;
         self
@@ -407,7 +420,7 @@ impl BackendBuilder {
     pub fn build(self) -> Result<Backend, PlatformError> {
         #[allow(unused_mut)]
         let mut event_loop_builder =
-            self.event_loop_builder.unwrap_or_else(winit::event_loop::EventLoop::with_user_event);
+            self.event_loop_builder.unwrap_or_else(winit::event_loop::EventLoop::builder);
 
         // Never use winit's menu bar. Either we provide one ourselves with muda, or
         // the user provides one.
@@ -466,15 +479,25 @@ pub(crate) struct SharedBackendData {
     /// At most one window buffers a move at a time.
     pending_mouse_move: Cell<Option<(Weak<WinitWindowAdapter>, LogicalPoint)>>,
     /// Hidden windows, checked by [`SharedBackendData::warn_about_windows_kept_alive`].
-    hidden_winit_windows: RefCell<Vec<std::sync::Weak<winit::window::Window>>>,
+    hidden_winit_windows: RefCell<Vec<std::sync::Weak<dyn winit::window::Window>>>,
     #[cfg(not(target_arch = "wasm32"))]
     clipboard: std::cell::RefCell<clipboard::ClipboardPair>,
-    not_running_event_loop: RefCell<Option<winit::event_loop::EventLoop<SlintEvent>>>,
-    event_loop_proxy: winit::event_loop::EventLoopProxy<SlintEvent>,
+    not_running_event_loop: RefCell<Option<winit::event_loop::EventLoop>>,
+    event_loop_proxy: winit::event_loop::EventLoopProxy,
+    event_queue: Arc<std::sync::Mutex<std::collections::VecDeque<CustomEvent>>>,
     /// The generation is used to determine if a quit_event_loop call is meant for the current
     /// event loop or is from a stale event.
     event_loop_generation: Arc<AtomicUsize>,
     is_wayland: bool,
+    /// A native drag a `DragArea` requested, built and waiting to be handed to the active event
+    /// loop. See [`WinitWindowAdapter::start_drag`] and `EventLoopState::start_drag_if_pending`.
+    pub(crate) pending_drag: RefCell<Option<PendingNativeDrag>>,
+    /// Data of incoming native drags, keyed by winit's data-transfer id. winit delivers it
+    /// asynchronously via `DataTransferReceived`, so we accumulate it here and read it when
+    /// dispatching `DragMove`/`Drop` to `DropArea`s.
+    pub(crate) incoming_transfers: RefCell<
+        HashMap<winit::data_transfer::DataTransferId, i_slint_core::data_transfer::DataTransfer>,
+    >,
     /// Desktop settings read from the XDG portal (cursor blink, appearance query).
     #[cfg(xdg_desktop_settings)]
     desktop_settings: xdg_desktop_settings::DesktopSettings,
@@ -581,8 +604,11 @@ impl SharedBackendData {
             clipboard: RefCell::new(clipboard),
             not_running_event_loop: RefCell::new(Some(event_loop)),
             event_loop_proxy,
+            event_queue: Default::default(),
             event_loop_generation: Default::default(),
             is_wayland,
+            pending_drag: None.into(),
+            incoming_transfers: Default::default(),
             #[cfg(xdg_desktop_settings)]
             desktop_settings: xdg_desktop_settings::DesktopSettings::new(),
             #[cfg(target_os = "ios")]
@@ -592,42 +618,42 @@ impl SharedBackendData {
         })
     }
 
-    // Disable automatic keyboard shortcut localization on macOS by injecting
-    // applicationShouldAutomaticallyLocalizeKeyEquivalents: into winit's delegate class.
-    //
-    // This is necessary to make the keyboard shortcuts declared in Slint work as intended on macOS, instead of being automatically localized by the system.
-    //
-    // This is done at runtime because winit 0.30 doesn't allow replacing its delegate.
-    // TODO: Replace with a proper delegate class when upgrading to the next winit version.
+    /// Installs an application delegate that keeps macOS from localizing the keyboard shortcuts
+    /// declared in Slint.
     #[cfg(target_os = "macos")]
     fn disable_macos_automatic_shortcut_localization() {
-        use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
-        use objc2::sel;
+        use objc2::rc::Retained;
+        use objc2::runtime::{NSObject, ProtocolObject};
+        use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
+        use objc2_app_kit::{NSApplication, NSApplicationDelegate};
+        use objc2_foundation::NSObjectProtocol;
 
-        unsafe extern "C-unwind" fn should_not_localize(
-            _this: *mut AnyObject,
-            _cmd: Sel,
-            _app: *mut AnyObject,
-        ) -> Bool {
-            Bool::NO
-        }
+        define_class!(
+            #[unsafe(super(NSObject))]
+            #[thread_kind = MainThreadOnly]
+            #[name = "SlintApplicationDelegate"]
+            struct ApplicationDelegate;
 
-        let sel = sel!(applicationShouldAutomaticallyLocalizeKeyEquivalents:);
-        if let Some(cls) = AnyClass::get(c"WinitApplicationDelegate")
-            && cls.instance_method(sel).is_none()
-        {
-            unsafe {
-                objc2::ffi::class_addMethod(
-                    (cls as *const AnyClass).cast_mut(),
-                    sel,
-                    core::mem::transmute::<
-                        unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> Bool,
-                        Imp,
-                    >(should_not_localize),
-                    c"B@:@".as_ptr(),
-                );
+            unsafe impl NSObjectProtocol for ApplicationDelegate {}
+
+            unsafe impl NSApplicationDelegate for ApplicationDelegate {
+                #[unsafe(method(applicationShouldAutomaticallyLocalizeKeyEquivalents:))]
+                fn should_localize_key_equivalents(&self, _application: &NSApplication) -> bool {
+                    false
+                }
             }
+        );
+
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let application = NSApplication::sharedApplication(mtm);
+        if application.delegate().is_some() {
+            return;
         }
+        let delegate: Retained<ApplicationDelegate> =
+            unsafe { msg_send![ApplicationDelegate::alloc(mtm), init] };
+        application.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        // `NSApplication` doesn't retain its delegate.
+        std::mem::forget(delegate);
     }
 
     pub fn register_window(&self, id: winit::window::WindowId, window: Rc<WinitWindowAdapter>) {
@@ -655,7 +681,7 @@ impl SharedBackendData {
 
     pub fn create_inactive_windows(
         &self,
-        event_loop: &winit::event_loop::ActiveEventLoop,
+        event_loop: &dyn winit::event_loop::ActiveEventLoop,
     ) -> Result<(), PlatformError> {
         // Wait for the appearance query so windows aren't shown with default colors;
         // the next `about_to_wait` retries once it clears.
@@ -707,7 +733,7 @@ impl SharedBackendData {
         }
     }
 
-    pub(crate) fn watch_hidden_window(&self, window: &Arc<winit::window::Window>) {
+    pub(crate) fn watch_hidden_window(&self, window: &Arc<dyn winit::window::Window>) {
         self.hidden_winit_windows.borrow_mut().push(Arc::downgrade(window));
     }
 
@@ -806,8 +832,12 @@ impl Backend {
 
 /// Proxy of the event loop of the winit backend that was installed as the platform, so
 /// that [`invoke_from_active_event_loop`] can reach it from any thread.
-static GLOBAL_PROXY: std::sync::Mutex<Option<winit::event_loop::EventLoopProxy<SlintEvent>>> =
-    std::sync::Mutex::new(None);
+type GlobalProxy = (
+    winit::event_loop::EventLoopProxy,
+    Arc<std::sync::Mutex<std::collections::VecDeque<CustomEvent>>>,
+);
+
+static GLOBAL_PROXY: std::sync::Mutex<Option<GlobalProxy>> = std::sync::Mutex::new(None);
 
 /// Schedules a callback to be invoked in the winit event loop, and passes winit's
 /// [`ActiveEventLoop`] to it.
@@ -818,14 +848,16 @@ static GLOBAL_PROXY: std::sync::Mutex<Option<winit::event_loop::EventLoopProxy<S
 /// windows.
 ///
 /// This function can be called from any thread. It returns an error if the winit backend hasn't
-/// been installed yet, or if the event loop has terminated.
+/// been installed yet. The callback is queued for the next turn of the event loop, so one posted
+/// while the loop isn't running waits for it to start rather than being reported as an error.
 pub fn invoke_from_active_event_loop(
-    func: impl FnOnce(&ActiveEventLoop) + Send + 'static,
+    func: impl FnOnce(&dyn ActiveEventLoop) + Send + 'static,
 ) -> Result<(), EventLoopError> {
-    let proxy = GLOBAL_PROXY.lock().unwrap().clone().ok_or(EventLoopError::NoEventLoopProvider)?;
-    proxy
-        .send_event(SlintEvent(CustomEvent::UserEventWithEventLoop(Box::new(func))))
-        .map_err(|_| EventLoopError::EventLoopTerminated)
+    let (proxy, queue) =
+        GLOBAL_PROXY.lock().unwrap().clone().ok_or(EventLoopError::NoEventLoopProvider)?;
+    queue.lock().unwrap().push_back(CustomEvent::UserEventWithEventLoop(Box::new(func)));
+    proxy.wake_up();
+    Ok(())
 }
 
 #[allow(unused)]
@@ -943,9 +975,9 @@ impl i_slint_core::platform::Platform for Backend {
                 try_create_window_with_fallback_renderer(
                     &self.shared_data,
                     attrs.clone(),
-                    &self.shared_data.event_loop_proxy.clone(),
                     #[cfg(all(muda, target_os = "macos"))]
                     self.muda_enable_default_menu_bar_bar,
+                    Weak::default(),
                 )
                 .ok_or_else(|| format!("Winit backend failed to find a suitable renderer: {e}"))
             },
@@ -954,10 +986,9 @@ impl i_slint_core::platform::Platform for Backend {
                     self.shared_data.clone(),
                     renderer,
                     attrs.clone(),
-                    #[cfg(any(enable_accesskit, muda))]
-                    self.shared_data.event_loop_proxy.clone(),
                     #[cfg(all(muda, target_os = "macos"))]
                     self.muda_enable_default_menu_bar_bar,
+                    Weak::new(),
                 ))
             },
         )?;
@@ -993,10 +1024,10 @@ impl i_slint_core::platform::Platform for Backend {
         let (new_state, status) = loop_state.pump_events(timeout)?;
         *self.event_loop_state.borrow_mut() = Some(new_state);
         match status {
-            winit::platform::pump_events::PumpStatus::Continue => {
+            winit::event_loop::pump_events::PumpStatus::Continue => {
                 Ok(core::ops::ControlFlow::Continue(()))
             }
-            winit::platform::pump_events::PumpStatus::Exit(code) => {
+            winit::event_loop::pump_events::PumpStatus::Exit(code) => {
                 if code == 0 {
                     Ok(core::ops::ControlFlow::Break(()))
                 } else {
@@ -1007,45 +1038,41 @@ impl i_slint_core::platform::Platform for Backend {
     }
 
     fn new_event_loop_proxy(&self) -> Option<Box<dyn EventLoopProxy>> {
-        struct Proxy(winit::event_loop::EventLoopProxy<SlintEvent>, Arc<AtomicUsize>);
+        struct Proxy(
+            winit::event_loop::EventLoopProxy,
+            Arc<std::sync::Mutex<std::collections::VecDeque<CustomEvent>>>,
+            Arc<AtomicUsize>,
+        );
         impl EventLoopProxy for Proxy {
             fn quit_event_loop(&self) -> Result<(), EventLoopError> {
                 if cfg!(target_family = "wasm") {
                     // winit destroys its event loop when it exits, and can't run another one.
                     return Ok(());
                 }
-                let generation = self.1.load(std::sync::atomic::Ordering::Relaxed);
-                self.0
-                    .send_event(SlintEvent(CustomEvent::Exit(generation)))
-                    .map_err(|_| EventLoopError::EventLoopTerminated)
+                let generation = self.2.load(std::sync::atomic::Ordering::Relaxed);
+                self.1.lock().unwrap().push_back(CustomEvent::Exit(generation));
+                self.0.wake_up();
+                Ok(())
             }
 
             fn invoke_from_event_loop(
                 &self,
                 event: Box<dyn FnOnce() + Send>,
             ) -> Result<(), EventLoopError> {
-                // Calling send_event is usually done by winit at the bottom of the stack,
-                // in event handlers, and thus winit might decide to process the event
-                // immediately within that stack.
-                // To prevent re-entrancy issues that might happen by getting the application
-                // event processed on top of the current stack, set winit in Poll mode so that
-                // events are queued and process on top of a clean stack during a requested animation
-                // frame a few moments later.
-                // This also allows batching multiple post_event calls and redraw their state changes
-                // all at once.
-                #[cfg(target_arch = "wasm32")]
-                self.0
-                    .send_event(SlintEvent(CustomEvent::WakeEventLoopWorkaround))
-                    .map_err(|_| EventLoopError::EventLoopTerminated)?;
-
-                self.0
-                    .send_event(SlintEvent(CustomEvent::UserEvent(event)))
-                    .map_err(|_| EventLoopError::EventLoopTerminated)
+                let mut queue = self.1.lock().unwrap();
+                queue.push_back(CustomEvent::UserEvent(event));
+                drop(queue);
+                self.0.wake_up();
+                Ok(())
             }
         }
-        *GLOBAL_PROXY.lock().unwrap() = Some(self.shared_data.event_loop_proxy.clone());
+        *GLOBAL_PROXY.lock().unwrap() = Some((
+            self.shared_data.event_loop_proxy.clone(),
+            Arc::clone(&self.shared_data.event_queue),
+        ));
         Some(Box::new(Proxy(
             self.shared_data.event_loop_proxy.clone(),
+            Arc::clone(&self.shared_data.event_queue),
             Arc::clone(&self.shared_data.event_loop_generation),
         )))
     }
@@ -1172,8 +1199,10 @@ pub trait WinitWindowAccessor: private::WinitWindowAccessorSealed {
     fn has_winit_window(&self) -> bool;
     /// Invokes the specified callback with a reference to the [`winit::window::Window`] that exists for this Slint window
     /// and returns `Some(T)`; otherwise `None`.
-    fn with_winit_window<T>(&self, callback: impl FnOnce(&winit::window::Window) -> T)
-    -> Option<T>;
+    fn with_winit_window<T>(
+        &self,
+        callback: impl FnOnce(&dyn winit::window::Window) -> T,
+    ) -> Option<T>;
     /// Registers a window event filter callback for this Slint window.
     ///
     /// The callback is invoked in the winit event loop whenever a window event is received with a reference to the
@@ -1196,7 +1225,7 @@ pub trait WinitWindowAccessor: private::WinitWindowAccessorSealed {
     ///
     /// ```rust,no_run
     /// // Bring winit and accessor traits into scope.
-    /// use slint::winit_030::{WinitWindowAccessor, winit};
+    /// use slint::winit_031::{WinitWindowAccessor, winit};
     ///
     /// slint::slint!{
     ///     #[edition = "1.20"]
@@ -1235,7 +1264,7 @@ pub trait WinitWindowAccessor: private::WinitWindowAccessorSealed {
     /// ```
     fn winit_window(
         &self,
-    ) -> impl std::future::Future<Output = Result<Arc<winit::window::Window>, PlatformError>>;
+    ) -> impl std::future::Future<Output = Result<Arc<dyn winit::window::Window>, PlatformError>>;
 
     /// Dispatches `event` as if winit had delivered it to this window.
     ///
@@ -1253,7 +1282,7 @@ pub trait WinitWindowAccessor: private::WinitWindowAccessorSealed {
     /// or has no winit window yet because it was never shown.
     fn dispatch_winit_window_event(
         &self,
-        event_loop: &ActiveEventLoop,
+        event_loop: &dyn ActiveEventLoop,
         event: &WindowEvent,
     ) -> Result<(), PlatformError>;
 }
@@ -1269,18 +1298,19 @@ impl WinitWindowAccessor for i_slint_core::api::Window {
 
     fn with_winit_window<T>(
         &self,
-        callback: impl FnOnce(&winit::window::Window) -> T,
+        callback: impl FnOnce(&dyn winit::window::Window) -> T,
     ) -> Option<T> {
         i_slint_core::window::WindowInner::from_pub(self)
             .window_adapter()
             .internal(i_slint_core::InternalToken)
             .and_then(|wa| (wa as &dyn core::any::Any).downcast_ref::<WinitWindowAdapter>())
-            .and_then(|adapter| adapter.winit_window().map(|w| callback(&w)))
+            .and_then(|adapter| adapter.winit_window().map(|w| callback(&*w)))
     }
 
     fn winit_window(
         &self,
-    ) -> impl std::future::Future<Output = Result<Arc<winit::window::Window>, PlatformError>> {
+    ) -> impl std::future::Future<Output = Result<Arc<dyn winit::window::Window>, PlatformError>>
+    {
         Box::pin(async move {
             let adapter_weak = i_slint_core::window::WindowInner::from_pub(self)
                 .window_adapter()
@@ -1314,7 +1344,7 @@ impl WinitWindowAccessor for i_slint_core::api::Window {
 
     fn dispatch_winit_window_event(
         &self,
-        event_loop: &ActiveEventLoop,
+        event_loop: &dyn ActiveEventLoop,
         event: &WindowEvent,
     ) -> Result<(), PlatformError> {
         let adapter = i_slint_core::window::WindowInner::from_pub(self).window_adapter();
@@ -1324,7 +1354,7 @@ impl WinitWindowAccessor for i_slint_core::api::Window {
         if let Some(adapter) = adapter
             && let Some(winit_window) = adapter.winit_window()
         {
-            adapter.dispatch_winit_window_event(event_loop, &winit_window, event)
+            adapter.dispatch_winit_window_event(event_loop, &*winit_window, event)
         } else {
             Err(PlatformError::OtherError(
                 "Slint window is not backed by a Winit window adapter".to_string().into(),
@@ -1338,11 +1368,11 @@ fn create_renderer(
     shared_data: &Rc<SharedBackendData>,
 ) -> Result<Box<dyn WinitCompatibleRenderer>, PlatformError> {
     match (shared_data.renderer_name.as_deref(), shared_data.requested_graphics_api.as_ref()) {
-        #[cfg(all(feature = "renderer-femtovg", supports_opengl))]
+        #[cfg(all(enable_femtovg_renderer, supports_opengl))]
         (Some("gl" | "femtovg"), _) => {
             renderer::femtovg::GlutinFemtoVGRenderer::new_suspended(shared_data)
         }
-        #[cfg(feature = "renderer-femtovg-wgpu")]
+        #[cfg(all(enable_femtovg_renderer, feature = "renderer-femtovg-wgpu"))]
         (Some("femtovg-wgpu"), maybe_graphics_api) => {
             match maybe_graphics_api {
                 None
@@ -1351,10 +1381,10 @@ fn create_renderer(
                     | RequestedGraphicsAPI::Vulkan
                     | RequestedGraphicsAPI::Direct3D,
                 ) => {}
-                #[cfg(feature = "unstable-wgpu-30")]
-                Some(RequestedGraphicsAPI::WGPU30(..)) => {}
+                #[cfg(feature = "unstable-wgpu-31")]
+                Some(RequestedGraphicsAPI::WGPU31(..)) => {}
                 Some(_) => {
-                    return Err("The FemtoVG WGPU renderer supports only the Metal, Vulkan, Direct3D, or WGPU30 graphics API selection".into());
+                    return Err("The FemtoVG WGPU renderer supports only the Metal, Vulkan, Direct3D, or WGPU31 graphics API selection".into());
                 }
             }
             renderer::femtovg::WGPUFemtoVGRenderer::new_suspended(shared_data)
@@ -1372,20 +1402,16 @@ fn create_renderer(
         #[cfg(enable_skia_wgpu)]
         (Some("skia-wgpu"), maybe_graphics_api) => match maybe_graphics_api {
             None => core::cfg_select! {
-                skia_wgpu_30 => {
-                    renderer::skia::WinitSkiaRenderer::new_wgpu_30_suspended(shared_data)
-                }
-                _ => {
-                    renderer::skia::WinitSkiaRenderer::new_wgpu_29_suspended(shared_data)
-                }
+                skia_wgpu_31 => renderer::skia::WinitSkiaRenderer::new_wgpu_31_suspended(shared_data),
+                _ => renderer::skia::WinitSkiaRenderer::new_wgpu_30_suspended(shared_data),
             },
             #[cfg(feature = "unstable-wgpu-30")]
             Some(RequestedGraphicsAPI::WGPU30(..)) => {
                 renderer::skia::WinitSkiaRenderer::new_wgpu_30_suspended(shared_data)
             }
-            #[cfg(feature = "unstable-wgpu-29")]
-            Some(RequestedGraphicsAPI::WGPU29(..)) => {
-                renderer::skia::WinitSkiaRenderer::new_wgpu_29_suspended(shared_data)
+            #[cfg(feature = "unstable-wgpu-31")]
+            Some(RequestedGraphicsAPI::WGPU31(..)) => {
+                renderer::skia::WinitSkiaRenderer::new_wgpu_31_suspended(shared_data)
             }
             Some(_) => {
                 Err("Skia with WGPU doesn't support non-WGPU graphics API".to_string().into())
@@ -1423,31 +1449,31 @@ fn create_renderer(
                 Err(PlatformError::NoPlatform)
             }
         }
-        #[cfg(feature = "unstable-wgpu-29")]
-        (None, Some(RequestedGraphicsAPI::WGPU29(..))) => {
-            core::cfg_select! {
-                enable_skia_wgpu => {
-                    renderer::skia::WinitSkiaRenderer::new_wgpu_29_suspended(shared_data)
-                }
-                _ => {
-                    Err("unstable-wgpu-29 was enabled but no renderer was selected. Please select renderer-skia*".into())
-                }
-            }
-        }
         #[cfg(feature = "unstable-wgpu-30")]
         (None, Some(RequestedGraphicsAPI::WGPU30(..))) => {
             core::cfg_select! {
                 enable_skia_wgpu => {
                     renderer::skia::WinitSkiaRenderer::new_wgpu_30_suspended(shared_data)
                 }
-                feature = "renderer-femtovg-wgpu" => {
-                    renderer::femtovg::WGPUFemtoVGRenderer::new_suspended(shared_data)
-                }
                 feature = "renderer-vello" => {
                     renderer::vello::WinitVelloRenderer::new_suspended(shared_data)
                 }
                 _ => {
-                    Err("unstable-wgpu-30 was enabled but no renderer was selected. Please select renderer-skia*, renderer-femtovg-wgpu, or renderer-vello".into())
+                    Err("unstable-wgpu-30 was enabled but no renderer supports it. Please select renderer-skia* or renderer-vello".into())
+                }
+            }
+        }
+        #[cfg(feature = "unstable-wgpu-31")]
+        (None, Some(RequestedGraphicsAPI::WGPU31(..))) => {
+            core::cfg_select! {
+                skia_wgpu_31 => {
+                    renderer::skia::WinitSkiaRenderer::new_wgpu_31_suspended(shared_data)
+                }
+                all(enable_femtovg_renderer, feature = "renderer-femtovg-wgpu") => {
+                    renderer::femtovg::WGPUFemtoVGRenderer::new_suspended(shared_data)
+                }
+                _ => {
+                    Err("unstable-wgpu-31 was enabled but no renderer supports it. Please select renderer-skia* or renderer-femtovg-wgpu".into())
                 }
             }
         }
@@ -1456,7 +1482,7 @@ fn create_renderer(
                 enable_skia_renderer => {
                     renderer::skia::WinitSkiaRenderer::factory_for_graphics_api(Some(_requested_graphics_api))?(shared_data)
                 }
-                all(feature = "renderer-femtovg", supports_opengl) => {
+                all(enable_femtovg_renderer, supports_opengl) => {
                     renderer::femtovg::GlutinFemtoVGRenderer::new_suspended(shared_data)
                 }
                 _ => {

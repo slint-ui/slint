@@ -4,6 +4,8 @@
 # cspell:ignore tobytes
 
 import contextlib
+import json
+import sys
 from collections.abc import Iterator
 from io import BytesIO
 from pathlib import Path
@@ -220,6 +222,60 @@ def launch_editor(
 
         finally:
             current_editor_sync.reset(token)
+
+
+def editor_settings_file(environment: dict[str, str]) -> Path:
+    if sys.platform == "darwin":
+        directory = (
+            Path(environment["HOME"])
+            / "Library/Application Support/dev.Slint.visual-editor"
+        )
+    else:
+        directory = Path(environment["XDG_CONFIG_HOME"]) / "slint/visual-editor"
+    return directory / "visual-editor-user-settings.json"
+
+
+def write_editor_settings(environment: dict[str, str], **fields: object) -> None:
+    path = editor_settings_file(environment)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"version": 1, **fields}))
+
+
+def seed_recent_project(environment: dict[str, str], source: Path) -> None:
+    project = {
+        "root": str(source.parent),
+        "preview": {"url": source.as_uri(), "component": "Main"},
+    }
+    write_editor_settings(environment, recent_projects=[project])
+
+
+def wait_for_recent_project(environment: dict[str, str], source: Path) -> None:
+    settings = editor_settings_file(environment)
+
+    def latest_url() -> str | None:
+        if not settings.is_file():
+            return None
+        recent = json.loads(settings.read_text()).get("recent_projects", [])
+        return recent[0]["preview"]["url"] if recent else None
+
+    expect.poll(latest_url).to_equal(source.as_uri())
+
+
+def open_recent_project(window: slint_testing.Window, name: str) -> None:
+    left = slint_testing.PointerEventButton.Left
+    element(window, "File").single_click(left)
+    element(window, "Open Recent").single_click(left)
+    item = wait_until(
+        lambda: next(
+            (
+                item
+                for item in elements(window, name)
+                if item.accessible_role != slint_testing.AccessibleRole.ListItem
+            ),
+            None,
+        )
+    )
+    item.single_click(left)
 
 
 def file_row(window: slint_testing.Window, path: Path) -> slint_testing.Element:

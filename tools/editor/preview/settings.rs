@@ -18,17 +18,43 @@ pub(crate) struct Project {
     pub root: PathBuf,
     pub preview: PreviewComponent,
     #[serde(default)]
-    pub selected_canvas_preset: i32,
+    pub selected_display_id: ui::DisplayId,
 }
 
-#[derive(Default, Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+fn default_personal_displays() -> Vec<ui::Display> {
+    [("Desktop", 1280, 720, false), ("Mobile", 390, 844, true), ("Tablet", 768, 1024, true)]
+        .into_iter()
+        .map(|(name, width, height, rotatable)| ui::Display {
+            name: name.into(),
+            width,
+            height,
+            rotatable,
+        })
+        .collect()
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "VisualEditorSettingsSerde", into = "VisualEditorSettingsSerde")]
 pub(crate) struct VisualEditorSettings {
     recent_projects: Vec<Project>,
+    pub(crate) personal_displays: Vec<ui::Display>,
     pub(crate) elements_pane_height: Option<i32>,
     pub(crate) outline_pane_height: Option<i32>,
     pub(crate) left_pane_width: Option<i32>,
     pub(crate) inspector_pane_width: Option<i32>,
+}
+
+impl Default for VisualEditorSettings {
+    fn default() -> Self {
+        Self {
+            recent_projects: Vec::new(),
+            personal_displays: default_personal_displays(),
+            elements_pane_height: None,
+            outline_pane_height: None,
+            left_pane_width: None,
+            inspector_pane_width: None,
+        }
+    }
 }
 
 impl VisualEditorSettings {
@@ -51,7 +77,7 @@ impl VisualEditorSettings {
         if let Some(existing) =
             self.recent_projects.iter().find(|recent| recent.root == project.root)
         {
-            project.selected_canvas_preset = existing.selected_canvas_preset;
+            project.selected_display_id = existing.selected_display_id;
         }
         if self.recent_projects.first() == Some(&project) {
             return false;
@@ -62,23 +88,31 @@ impl VisualEditorSettings {
         true
     }
 
-    pub(crate) fn selected_canvas_preset(&self, root: &Path) -> i32 {
+    pub(crate) fn selected_display_id(&self, root: &Path) -> ui::DisplayId {
         self.recent_projects
             .iter()
             .find(|recent| recent.has_root(root))
-            .map_or(0, |project| project.selected_canvas_preset.max(0))
+            .map(|project| project.selected_display_id)
+            .unwrap_or_default()
     }
 
-    pub(crate) fn set_selected_canvas_preset(&mut self, root: &Path, index: i32) -> bool {
+    pub(crate) fn set_selected_display_id(&mut self, root: &Path, id: ui::DisplayId) -> bool {
         let Some(project) = self.recent_projects.iter_mut().find(|recent| recent.has_root(root))
         else {
             return false;
         };
-        if project.selected_canvas_preset == index {
+        if project.selected_display_id == id {
             return false;
         }
-        project.selected_canvas_preset = index;
+        project.selected_display_id = id;
         true
+    }
+
+    pub(super) fn personal_display_removed(&mut self, removed: ui::DisplayId) {
+        for recent in &mut self.recent_projects {
+            recent.selected_display_id =
+                super::displays::after_delete(recent.selected_display_id, removed);
+        }
     }
 
     pub(crate) fn clear_recent_projects(&mut self) -> bool {
@@ -164,26 +198,29 @@ impl Project {
         }
         let url = Url::from_file_path(&path)
             .map_err(|_| format!("Failed to convert {} to URL", path.display()))?;
-        Ok(Self { root, preview: PreviewComponent { url, component }, selected_canvas_preset: 0 })
+        Ok(Self {
+            root,
+            preview: PreviewComponent { url, component },
+            selected_display_id: Default::default(),
+        })
     }
 }
 
 /// Helper struct, should be able to load older formats and convert it into the current
 /// [`VisualEditorSettings`].
-#[derive(serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-#[serde(deny_unknown_fields)]
+#[derive(Default, serde::Deserialize, serde::Serialize)]
+#[serde(default, rename_all = "snake_case")]
 struct VisualEditorSettingsSerde {
     version: u32,
-    #[serde(default)]
+    personal_displays: Vec<ui::Display>,
     recent_projects: Vec<Project>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     elements_pane_height: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     outline_pane_height: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     left_pane_width: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     inspector_pane_width: Option<i32>,
 }
 
@@ -202,6 +239,11 @@ impl TryFrom<VisualEditorSettingsSerde> for VisualEditorSettings {
         recent_projects.truncate(MAX_RECENT_PROJECTS);
         Ok(Self {
             recent_projects,
+            personal_displays: if settings.personal_displays.is_empty() {
+                default_personal_displays()
+            } else {
+                settings.personal_displays
+            },
             elements_pane_height: positive_size(settings.elements_pane_height),
             outline_pane_height: positive_size(settings.outline_pane_height),
             left_pane_width: positive_size(settings.left_pane_width),
@@ -214,6 +256,7 @@ impl From<VisualEditorSettings> for VisualEditorSettingsSerde {
     fn from(value: VisualEditorSettings) -> Self {
         let VisualEditorSettings {
             recent_projects,
+            personal_displays,
             elements_pane_height,
             outline_pane_height,
             left_pane_width,
@@ -222,6 +265,7 @@ impl From<VisualEditorSettings> for VisualEditorSettingsSerde {
         Self {
             version: VisualEditorSettings::CURRENT_VERSION,
             recent_projects,
+            personal_displays,
             elements_pane_height: positive_size(elements_pane_height),
             outline_pane_height: positive_size(outline_pane_height),
             left_pane_width: positive_size(left_pane_width),
@@ -243,7 +287,7 @@ mod tests {
     fn recent_project(root: impl Into<PathBuf>, url: Url, component: &str) -> Project {
         Project {
             root: root.into(),
-            selected_canvas_preset: 0,
+            selected_display_id: Default::default(),
             preview: PreviewComponent { url, component: Some(component.into()) },
         }
     }
@@ -256,6 +300,7 @@ mod tests {
                 Url::parse("file:///project/main.slint").unwrap(),
                 "MainWindow",
             )],
+            personal_displays: default_personal_displays(),
             elements_pane_height: None,
             outline_pane_height: None,
             left_pane_width: None,
@@ -278,9 +323,23 @@ mod tests {
     }
 
     #[test]
+    // This is important if the user ever downgrades their visual editor
+    // We don't want to just nuke all settings.
+    // Let's try to load the settings that are available and ignore the others
+    fn settings_ignore_unknown_entries() {
+        assert_eq!(
+            VisualEditorSettings::deserialize(
+                r#"{"version": 1, "elements_pane_height": 5, "unknown": "Hello world!"}"#
+            ),
+            Some(VisualEditorSettings { elements_pane_height: Some(5), ..Default::default() })
+        );
+    }
+
+    #[test]
     fn pane_heights_round_trip_and_non_positive_values_are_unset() {
         let settings = VisualEditorSettings {
             recent_projects: Vec::new(),
+            personal_displays: default_personal_displays(),
             elements_pane_height: Some(320),
             outline_pane_height: Some(240),
             left_pane_width: Some(400),
@@ -351,7 +410,7 @@ mod tests {
     }
 
     #[test]
-    fn selected_canvas_preset_survives_preview_updates_and_older_settings() {
+    fn selected_display_id_survives_preview_updates_and_defaults_for_old_settings() {
         let root = Path::new("/project");
         let mut settings = VisualEditorSettings::default();
         settings.add_recent_project(recent_project(
@@ -359,28 +418,27 @@ mod tests {
             Url::parse("file:///project/main.slint").unwrap(),
             "Main",
         ));
-        assert!(settings.set_selected_canvas_preset(root, 1));
+        assert!(settings.set_selected_display_id(root, ui::DisplayId { personal: true, index: 1 }));
         settings.add_recent_project(recent_project(
             root,
             Url::parse("file:///project/other.slint").unwrap(),
             "Other",
         ));
-        assert_eq!(settings.selected_canvas_preset(root), 1);
+        assert_eq!(settings.selected_display_id(root), ui::DisplayId { personal: true, index: 1 });
         let serialized = settings.serialize();
         assert_eq!(
-            VisualEditorSettings::deserialize(&serialized).unwrap().selected_canvas_preset(root),
-            1
+            VisualEditorSettings::deserialize(&serialized).unwrap().selected_display_id(root),
+            ui::DisplayId { personal: true, index: 1 }
         );
         let mut old: serde_json::Value = serde_json::from_str(&serialized).unwrap();
-        old["recent_projects"][0].as_object_mut().unwrap().remove("selected_canvas_preset");
+        old["recent_projects"][0].as_object_mut().unwrap().remove("selected_display_id");
+        old["recent_projects"][0]["selected_canvas_preset"] = 2.into();
         assert_eq!(
-            VisualEditorSettings::deserialize(&old.to_string())
-                .unwrap()
-                .selected_canvas_preset(root),
-            0
+            VisualEditorSettings::deserialize(&old.to_string()).unwrap().selected_display_id(root),
+            ui::DisplayId::default()
         );
         assert!(settings.clear_recent_projects());
-        assert_eq!(settings.selected_canvas_preset(root), 0);
+        assert_eq!(settings.selected_display_id(root), ui::DisplayId::default());
     }
 
     #[test]
@@ -394,11 +452,24 @@ mod tests {
             Url::from_directory_path(&canonical_root).unwrap().to_file_path().unwrap();
         let mut settings = VisualEditorSettings::default();
         settings.add_recent_project(project);
-        assert!(settings.set_selected_canvas_preset(&normalized_root, 1));
+        assert!(
+            settings.set_selected_display_id(
+                &normalized_root,
+                ui::DisplayId { personal: true, index: 1 }
+            )
+        );
         for root in [&canonical_root, &normalized_root] {
-            assert_eq!(settings.selected_canvas_preset(root), 1);
+            assert_eq!(
+                settings.selected_display_id(root),
+                ui::DisplayId { personal: true, index: 1 }
+            );
         }
-        assert!(!settings.set_selected_canvas_preset(&normalized_root, 1));
+        assert!(
+            !settings.set_selected_display_id(
+                &normalized_root,
+                ui::DisplayId { personal: true, index: 1 }
+            )
+        );
     }
 
     #[test]
@@ -437,6 +508,7 @@ mod tests {
                     "Missing",
                 ),
             ],
+            personal_displays: default_personal_displays(),
             elements_pane_height: None,
             outline_pane_height: None,
             left_pane_width: None,

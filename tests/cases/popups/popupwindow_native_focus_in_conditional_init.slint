@@ -1,0 +1,52 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// An element inside an `if` in a native popup takes focus in its init callback (#15408).
+
+export global Properties {
+    in-out property <string> text;
+}
+
+export component TestCase inherits Window {
+    width: 400px;
+    height: 300px;
+
+    popup := PopupWindow {
+        width: 300px;
+        height: 100px;
+        VerticalLayout {
+            if true: TextInput {
+                text <=> Properties.text;
+                init => {
+                    self.focus();
+                }
+            }
+        }
+    }
+
+    public function show-popup() {
+        popup.show();
+    }
+}
+
+/*
+```rust
+use slint::platform::WindowEvent;
+
+let instance = TestCase::new().unwrap();
+slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(true));
+instance.invoke_show_popup();
+
+let inner = slint_testing::WindowInner::from_pub(instance.window());
+let popups = inner.active_popups();
+let slint_testing::PopupWindowLocation::TopLevel(adapter) = &popups[0].location else {
+    panic!("the popup should have its own window");
+};
+let popup_window = adapter.window();
+assert_eq!(popup_window.size(), slint::PhysicalSize::new(300, 100));
+
+popup_window.dispatch_event(WindowEvent::KeyPressed { text: "x".into() });
+popup_window.dispatch_event(WindowEvent::KeyReleased { text: "x".into() });
+assert_eq!(instance.global::<Properties<'_>>().get_text(), "x");
+```
+*/

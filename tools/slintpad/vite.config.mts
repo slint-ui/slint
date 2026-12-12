@@ -26,6 +26,7 @@ export default defineConfig(() => {
             },
         },
         resolve: {
+            dedupe: ["vscode", "monaco-editor"],
             alias: {
                 "@lsp": resolve(__dirname, "../lsp/pkg"),
                 "@interpreter": resolve(

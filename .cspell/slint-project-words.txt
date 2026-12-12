@@ -129,6 +129,7 @@ cpos
 cppbuild
 cppdocs
 cppreference
+crtc
 CSPRNG
 cstyle
 Csvg
@@ -190,6 +191,7 @@ DYLD
 eabi
 eabihf
 Eeprom
+EINVAL
 eiusmod
 ELCDIF
 elems
@@ -205,6 +207,7 @@ epoll
 entrancy
 enummember
 eprintln
+ERANGE
 esope
 espidf
 esplash
@@ -334,6 +337,7 @@ itertools
 ivars
 Jemalloc
 jemallocator
+jtag
 kateversion
 Kconfig
 KDAB
@@ -382,6 +386,7 @@ librsvg
 libseat
 libslint
 libstdc
+libsystemd
 libudev
 libuv
 libtest
@@ -436,6 +441,7 @@ mipidsi
 miscompile
 modalnavigationdrawer
 modelprop
+modesetting
 monomorphizes
 MOSI
 msgctx
@@ -548,6 +554,7 @@ pystruct
 pytest
 qreal
 qskinny
+QSPI
 qtbase
 qtsvg
 qttypes

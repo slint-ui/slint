@@ -38,12 +38,13 @@ mod lower_component_container;
 pub(crate) mod lower_layout;
 mod lower_menus;
 mod lower_platform;
-mod lower_popups;
 mod lower_property_to_element;
 mod lower_radiogroup;
 mod lower_repeated_rows;
 mod lower_shadows;
+mod lower_slot_collections;
 mod lower_states;
+mod lower_sub_windows;
 mod lower_tabwidget;
 mod lower_text_input_interface;
 mod lower_timers;
@@ -118,6 +119,7 @@ pub async fn run_passes(
     // is preserved and hooks can be attributed to the correct source location.
     if type_loader.compiler_config.debug_hooks {
         let root_components = doc.exported_roots().collect::<Vec<_>>();
+        inject_debug_hooks::inject_global_debug_hooks(type_loader);
         inject_debug_hooks::inject_debug_hooks(
             &root_components,
             &symbol_counters,
@@ -136,6 +138,21 @@ pub async fn run_passes(
     lower_menus::lower_menus(doc, type_loader, diag).await;
     lower_component_container::lower_component_container(doc, type_loader, diag);
     collect_subcomponents::collect_subcomponents(doc);
+    let has_new_errors = |diag: &crate::diagnostics::BuildDiagnostics, before: usize| {
+        diag.iter()
+            .skip(before)
+            .any(|diagnostic| diagnostic.level() == crate::diagnostics::DiagnosticLevel::Error)
+    };
+    let diagnostics_before_slot_collections = diag.iter().count();
+    lower_slot_collections::lower_slot_collections(
+        doc,
+        &symbol_counters,
+        &mut forwarded_references,
+        diag,
+    );
+    if has_new_errors(diag, diagnostics_before_slot_collections) {
+        return raw_type_loader;
+    }
 
     doc.visit_all_used_components(|component| {
         apply_default_properties_from_style::apply_default_properties_from_style(
@@ -156,17 +173,12 @@ pub async fn run_passes(
         lower_text_input_interface::lower_text_input_interface(component);
         compile_paths::check_derived_paths(component, &doc.local_registry, diag);
         repeater_component::process_repeater_components(component);
-        lower_popups::lower_popups(component, &doc.local_registry, diag);
+        lower_sub_windows::lower_sub_windows(component, &doc.local_registry, diag);
         collect_init_code::collect_init_code(component);
         lower_timers::lower_timers(component, diag);
         lower_menus::remove_root_menus(component);
     });
 
-    let has_new_errors = |diag: &crate::diagnostics::BuildDiagnostics, before: usize| {
-        diag.iter()
-            .skip(before)
-            .any(|diagnostic| diagnostic.level() == crate::diagnostics::DiagnosticLevel::Error)
-    };
     let diagnostics_before_typed_slots = diag.iter().count();
     doc.visit_all_used_components(|component| {
         let is_exported_root =

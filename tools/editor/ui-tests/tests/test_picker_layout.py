@@ -26,6 +26,8 @@ from ui_driver import (
     wait_until,
 )
 
+pytestmark = pytest.mark.usefixtures("canvas_scene_directory")
+
 
 @pytest.mark.parametrize("kind", ["linear", "radial", "conic"])
 @pytest.mark.parametrize("count", [2, 32])

@@ -74,6 +74,8 @@ const widgetStyles = [
     "native",
 ];
 
+const colorSchemes = ["light", "dark"];
+
 const headlessTools = [
     {
         name: "check_slint",
@@ -118,6 +120,13 @@ const headlessTools = [
                     type: "string",
                     enum: widgetStyles,
                     description: "Widget style for std-widgets.slint.",
+                },
+                colorScheme: {
+                    type: "string",
+                    enum: colorSchemes,
+                    description:
+                        `Sets Palette.color-scheme for the check${headless ? "" : " and the preview"}, such as dark when asked for the dark mode version. ` +
+                        "Only what reads Palette.color-scheme changes.",
                 },
             },
             oneOf: [{ required: ["path"] }, { required: ["source"] }],
@@ -254,7 +263,7 @@ setInterval(() => {
         const deadline = preview.lastPolledAt === null
             ? preview.requestedAt + Math.max(PREVIEW_TIMEOUT_MS, PREVIEW_POLL_TIMEOUT_MS)
             : preview.lastPolledAt + PREVIEW_POLL_TIMEOUT_MS;
-        if (now <= deadline) continue;
+        if (preview.failure || now <= deadline) continue;
         previews.delete(id);
         preview.failure = {
             error: "The preview stopped polling. It may be suspended or closed. " +
@@ -367,6 +376,9 @@ const toolCalls = {
                 `'style' must be one of: ${widgetStyles.join(", ")}`,
             );
         }
+        if (args.colorScheme !== undefined && !colorSchemes.includes(args.colorScheme)) {
+            throw rpcError(-32602, `'colorScheme' must be one of: ${colorSchemes.join(", ")}`);
+        }
         let checked;
         try {
             const { checkSlint } = await import("./checker.mjs");
@@ -451,17 +463,22 @@ const toolCalls = {
         removePreparation(args.previewId);
         if (!previews.has(args.previewId)) registerPreview(args.previewId);
         latestPreviewId = args.previewId;
+        const structuredContent = {
+            previewId: args.previewId,
+            preview: preparation.input,
+        };
+        // The view needs these inputs again whenever the host rebuilds the card.
+        // Claude restores a saved card with only `content` and `isError`,
+        // so `content` repeats the JSON, as the MCP spec recommends for structured results.
+        // Claude shows the model either the text or `structuredContent`, never both.
+        //
+        // For Codex, we used to use the _meta key, which isn't presented to the model.
+        // However, Claude does not present the _meta key to the preview again when reloading.
+        // So we have to use structuredContent anyhow for Claude, which makes the _meta key
+        // redundant.
         return {
-            content: [
-                {
-                    type: "text",
-                    text: `Requested Slint preview ${args.previewId}. Use the screenshot returned by check_slint for the visual review.`,
-                },
-            ],
-            _meta: {
-                "slint/previewId": args.previewId,
-                "slint/preview": preparation.input,
-            },
+            content: [{ type: "text", text: JSON.stringify(structuredContent) }],
+            structuredContent,
         };
     },
     get_preview_screenshot: async (args) => {
@@ -569,11 +586,10 @@ const toolCalls = {
         if (typeof args.previewId !== "string") {
             throw rpcError(-32602, "'previewId' must be a string");
         }
-        const preview = previews.get(args.previewId) ?? (
-            args.stage === "started" && args.captureId === undefined
-                ? registerPreview(args.previewId)
-                : undefined
-        );
+        let preview = previews.get(args.previewId);
+        // A reopened card starts again with the same ID.
+        const restarted = args.stage === "started" && args.captureId === undefined;
+        if (restarted && (!preview || preview.failure)) preview = registerPreview(args.previewId);
         if (!preview) {
             return textResult("This preview is unknown or inactive.");
         }

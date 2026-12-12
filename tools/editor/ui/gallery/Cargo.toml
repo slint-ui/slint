@@ -23,7 +23,7 @@ bench = false
 i-slint-common = { workspace = true }
 i-slint-core = { workspace = true, features = ["std"] }
 itertools = { workspace = true }
-slint = { workspace = true, features = ["compat-1-2", "backend-winit", "renderer-skia", "unstable-winit-030"] }
+slint = { workspace = true, features = ["compat-1-2", "backend-winit", "renderer-skia", "unstable-winit-031"] }
 tr = { workspace = true }
 
 [build-dependencies]

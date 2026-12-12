@@ -17,8 +17,9 @@ The `slint` crate re-exports its modules from these crates:
 - `platform::software_renderer`: `i_slint_renderer_software::api`.
 - `platform::femtovg_renderer` and `platform::skia_renderer`: selected items from `i_slint_renderer_femtovg` and `i_slint_renderer_skia`.
 - `language`: the built-in structs and enums from `i_slint_core::items`.
-- `wgpu_29` and `wgpu_30`: `i_slint_core::graphics::wgpu_*::api`.
-- `winit_030`: selected items from `i_slint_backend_winit`.
+- `wgpu_30`: `i_slint_core::graphics::wgpu_30::api`.
+- `wgpu_31`: `i_slint_core::graphics::wgpu_31::api`.
+- `winit_031`: selected items from `i_slint_backend_winit`.
 - `fontique_013`: `fontique`, through `i_slint_common::sharedfontique`.
 - `android`: `i_slint_backend_android_activity`.
 

@@ -1079,12 +1079,12 @@ pub fn create_drop_element_workspace_edit(
     });
     let for_loop = if is_list_view { "for _ in 3: " } else { "" };
 
+    let in_layout = document_cache
+        .element_node_at(&drop_info.target_element_node.location())
+        .unwrap_or_else(|| drop_info.target_element_node.clone())
+        .lays_out_children();
     let default_size: &[editor_preview::editing::PropertyChange] =
-        if drop_info.target_element_node.layout_kind() == ui::LayoutKind::None {
-            &component.default_size
-        } else {
-            &[]
-        };
+        if in_layout { &[] } else { &component.default_size };
 
     let new_text = if component.default_properties.is_empty() && default_size.is_empty() {
         format!(
@@ -1698,5 +1698,72 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
             "struct S { }  \n\ncomponent TestComponent { }\n\ncomponent C { }",
             26,
         );
+    }
+
+    #[test]
+    fn test_drop_default_size() {
+        const CODE: &str = r#"import { GroupBox, Slider } from "std-widgets.slint";
+
+component Wrapper inherits GroupBox { @children }
+component Derived inherits VerticalLayout { }
+component Boxed {
+    VerticalLayout {
+        Rectangle { @children }
+    }
+}
+
+export component Main {
+    GroupBox {
+    }
+    Wrapper {
+    }
+    Derived {
+    }
+    HorizontalLayout {
+    }
+    Boxed {
+    }
+    Rectangle {
+    }
+}
+"#;
+        let url = test::main_test_file_name().to_url().unwrap();
+        super::preview::PREVIEW_STATE.with_borrow_mut(|state| {
+            state.source_code.insert(
+                url.clone(),
+                super::preview::SourceCodeCacheEntry { version: None, code: CODE.into() },
+            );
+        });
+        let document_cache = test::compile_test_with_sources(
+            "fluent",
+            HashMap::from([(url.clone(), CODE.to_string())]),
+            true,
+        );
+        let slider = editor_preview::component_catalog::std_widgets_info("Slider", false);
+
+        for (target, in_layout) in [
+            ("GroupBox", true),
+            ("Wrapper", true),
+            ("Derived", true),
+            ("HorizontalLayout", true),
+            ("Boxed", false),
+            ("Rectangle", false),
+        ] {
+            let offset = CODE.find(&format!("    {target} {{\n    }}")).unwrap() + 4;
+            let target_element_node =
+                document_cache.element_at_offset(&url, TextSize::new(offset as u32)).unwrap();
+            let drop_info = super::DropInformation {
+                insert_info: super::insert_position_at_end(&target_element_node).unwrap(),
+                target_element_node,
+                drop_mark: None,
+                child_index: usize::MAX,
+            };
+            let (edit, _) =
+                super::create_drop_element_workspace_edit(&document_cache, &slider, &drop_info)
+                    .unwrap();
+            let result = text_edit::apply_workspace_edit(&document_cache, &edit).unwrap();
+            assert!(result[0].contents.contains("value: 42"), "{target}");
+            assert_eq!(result[0].contents.contains("width: 160px"), !in_layout, "{target}");
+        }
     }
 }

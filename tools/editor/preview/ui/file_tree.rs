@@ -11,7 +11,9 @@ use std::rc::Rc;
 use i_slint_core::platform::Clipboard;
 use i_slint_live_preview::protocol::PreviewComponent;
 use lsp_types::Url;
-use slint::{Image, Model, ModelRc, SharedString, ToSharedString as _, VecModel};
+use slint::{
+    ComponentHandle as _, Image, Model, ModelRc, SharedString, ToSharedString as _, VecModel,
+};
 
 use super::{Api, EditorSurfaceMode, FileTreeNode, FileTreeNodeKind, ImageAssetPreview, Project};
 
@@ -75,37 +77,45 @@ pub fn setup(
         }
     });
 
+    project.on_delete_file(|path| {
+        if let Ok(uri) = Url::from_file_path(path.as_str())
+            && let Err(error) =
+                super::super::send_file_edit(lsp_types::ResourceOp::Delete(lsp_types::DeleteFile {
+                    uri,
+                    options: None,
+                }))
+        {
+            tracing::warn!("Failed to send file deletion: {error}");
+        }
+    });
     let controller_for_rename = controller.clone();
     api.on_file_tree_rename(move |path, name| {
-        let Some(api) = api_weak.upgrade() else { return tr::tr!("No editor available").into() };
-        let Some(project) = project_weak.upgrade() else {
-            return tr::tr!("No project available").into();
-        };
-        if super::super::file_edit_pending() {
-            return tr::tr!("Wait for the pending edit to finish").into();
-        }
+        let path = Path::new(path.as_str());
         let mut controller = controller_for_rename.borrow_mut();
-        let Some(controller) = controller.as_mut() else {
-            return tr::tr!("No project available").into();
-        };
-        match controller.rename_file(Path::new(path.as_str()), name.as_str()) {
-            Ok((path, selected)) => {
-                super::super::invalidate_file_history();
-                controller.publish(&project);
-                if selected {
-                    if is_slint_file(&path) {
-                        super::super::request_preview_path(&path, None);
-                    } else if is_image_file(&path) {
-                        api.set_selected_image_asset(load_image_asset_preview(
-                            &controller.root,
-                            &path,
-                        ));
-                    }
+        let Some(tree) = controller.as_mut() else { return tr::tr!("No project available").into() };
+        tree.rename_target(path, name.as_str())
+            .and_then(|target| {
+                let follow_image =
+                    tree.selected_path.as_deref() == Some(path) && is_image_file(path);
+                let destination_available = follow_image && !target.exists();
+                let local_uri = |path: &Path| {
+                    Url::from_file_path(path).map_err(|_| tr::tr!("Expected a local file"))
+                };
+                let rename = lsp_types::RenameFile {
+                    old_uri: local_uri(path)?,
+                    new_uri: local_uri(&target)?,
+                    options: None,
+                    annotation_id: None,
+                };
+                super::super::send_file_edit(lsp_types::ResourceOp::Rename(rename))?;
+                if follow_image {
+                    tree.pending_image_rename = destination_available.then_some(target);
                 }
-                SharedString::default()
-            }
-            Err(error) => error.into(),
-        }
+                Ok(())
+            })
+            .err()
+            .unwrap_or_default()
+            .into()
     });
 
     api.on_image_nine_slice_expression(format_nine_slice_expression);
@@ -149,19 +159,22 @@ pub(super) fn open_file_manager(
     path: &Path,
     #[cfg_attr(not(target_os = "linux"), expect(unused_variables))] window: &slint::Window,
 ) {
-    cfg_if::cfg_if! {
-        if #[cfg(target_os = "windows")] {
+    cfg_select! {
+        target_os = "windows" => {
             use std::os::windows::process::CommandExt as _;
             // explorer.exe doesn't follow the usual quoting rules for `/select,`.
             let result = std::process::Command::new("explorer")
                 .raw_arg(format!("/select,\"{}\"", dunce::simplified(path).display()))
                 .spawn();
-        } else if #[cfg(target_os = "macos")] {
+        }
+        target_os = "macos" => {
             let result = std::process::Command::new("open").arg("-R").arg(path).spawn();
-        } else if #[cfg(target_os = "linux")] {
+        }
+        target_os = "linux" => {
             open_directory_with_activation_token(path, window);
             let result = std::io::Result::Ok(());
-        } else {
+        }
+        _ => {
             open_parent_directory(path);
             let result = std::io::Result::Ok(());
         }
@@ -178,7 +191,7 @@ pub(super) fn open_file_manager(
 /// winit delivers the token asynchronously as `WindowEvent::ActivationTokenDone`.
 #[cfg(target_os = "linux")]
 fn open_directory_with_activation_token(path: &Path, window: &slint::Window) {
-    use slint::winit_030::{EventResult, WinitWindowAccessor as _, winit};
+    use slint::winit_031::{EventResult, WinitWindowAccessor as _, winit};
     use winit::platform::startup_notify::WindowExtStartupNotify as _;
 
     let Some(serial) =
@@ -245,6 +258,7 @@ pub(in crate::preview) struct FileTreeController {
     root: PathBuf,
     expanded: HashSet<PathBuf>,
     selected_path: Option<PathBuf>,
+    pending_image_rename: Option<PathBuf>,
     active_folder_path: PathBuf,
 }
 
@@ -263,7 +277,7 @@ impl FileTreeController {
             .unwrap_or(&root)
             .to_path_buf();
 
-        Self { root, expanded, selected_path, active_folder_path }
+        Self { root, expanded, selected_path, pending_image_rename: None, active_folder_path }
     }
 
     fn open_from_file_tree(&mut self, path: &Path, api: &Api<'_>, project: &Project<'_>) {
@@ -297,6 +311,7 @@ impl FileTreeController {
     }
 
     fn select(&mut self, path: &Path) {
+        self.pending_image_rename = None;
         self.selected_path = Some(path.to_path_buf());
         self.active_folder_path = active_folder_for_path(path).unwrap_or(&self.root).to_path_buf();
     }
@@ -323,7 +338,7 @@ impl FileTreeController {
         self.publish(project);
     }
 
-    fn rename_file(&mut self, path: &Path, name: &str) -> Result<(PathBuf, bool), String> {
+    fn rename_target(&self, path: &Path, name: &str) -> Result<PathBuf, String> {
         let path = self.path_in_root(path).ok_or_else(|| tr::tr!("File is outside the project"))?;
         if !std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_file()) {
             return Err(tr::tr!("Only files can be renamed"));
@@ -337,29 +352,12 @@ impl FileTreeController {
         }
 
         let target = path.parent().ok_or_else(|| tr::tr!("File has no parent folder"))?.join(name);
-        if target == path {
-            return Ok((path, self.selected_path.as_ref() == Some(&target)));
-        }
-        let selected = self.selected_path.as_ref() == Some(&path);
-        if selected && file_surface_kind(&path) != file_surface_kind(&target) {
+        if self.selected_path.as_ref() == Some(&path)
+            && file_surface_kind(&path) != file_surface_kind(&target)
+        {
             return Err(tr::tr!("Keep the file type when renaming the open file"));
         }
-
-        match std::fs::symlink_metadata(&target) {
-            Ok(_) => return Err(tr::tr!("A file with that name already exists")),
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                return Err(tr::tr!("Could not rename file: {}", error));
-            }
-            Err(_) => {}
-        }
-        if let Err(error) = std::fs::rename(&path, &target) {
-            return Err(tr::tr!("Could not rename file: {}", error));
-        }
-        let target = std::fs::canonicalize(&target).unwrap_or(target);
-        if selected {
-            self.selected_path = Some(target.clone());
-        }
-        Ok((target, selected))
+        Ok(target)
     }
 
     fn publish(&self, project: &Project<'_>) {
@@ -410,6 +408,31 @@ fn create_new_component_file(root: &Path) -> std::io::Result<PathBuf> {
         return Ok(path);
     }
     unreachable!("unbounded file-name search must find a free path")
+}
+
+pub(in crate::preview) fn refresh_parent(url: &Url) {
+    let Ok(path) = url.to_file_path() else { return };
+    super::super::PREVIEW_STATE.with_borrow(|state| {
+        let Some(editor) = &state.editor_ui else { return };
+        let Some(controller) = &state.file_tree_controller else { return };
+        let mut controller = controller.borrow_mut();
+        let Some(tree) = controller.as_mut() else { return };
+        if !path.parent().is_some_and(|parent| parent.starts_with(&tree.root)) {
+            return;
+        }
+        if tree.selected_path.as_deref() == Some(&path) && !path.is_file() {
+            let api = editor.global::<Api>();
+            if let Some(target) = tree.pending_image_rename.take().filter(|target| target.is_file())
+            {
+                tree.open_from_file_tree(&target, &api, &editor.global::<Project>());
+                return;
+            }
+            tree.selected_path = None;
+            api.set_selected_image_asset(Default::default());
+            api.set_editor_surface_mode(EditorSurfaceMode::Component);
+        }
+        tree.publish(&editor.global::<Project>());
+    });
 }
 
 pub(in crate::preview) fn open_project(
@@ -466,7 +489,7 @@ fn is_slint_file(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("slint"))
 }
 
-fn is_image_file(path: &Path) -> bool {
+pub(in crate::preview) fn is_image_file(path: &Path) -> bool {
     path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| {
         matches!(extension.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "svg")
     })
@@ -532,7 +555,10 @@ fn source_path(source_uri: &str) -> Option<PathBuf> {
     i_slint_compiler::source_path::SourcePath::from(Url::parse(source_uri).ok()?).into_native_path()
 }
 
-fn image_url_expression(source_path: &Path, image_path: &Path) -> Option<String> {
+pub(in crate::preview) fn image_url_expression(
+    source_path: &Path,
+    image_path: &Path,
+) -> Option<String> {
     let source_directory = source_path.parent()?;
     let relative_path = pathdiff::diff_paths(image_path, source_directory)
         .unwrap_or_else(|| image_path.to_path_buf());
@@ -858,7 +884,7 @@ mod tests {
         assert_ne!(collapsed, expanded);
         assert_eq!(labels(&collapsed.iter().collect::<Vec<_>>()), initial_labels);
 
-        controller.rename_file(&source, "zz.slint").unwrap();
+        fs::rename(&source, tree.root.join("zz.slint")).unwrap();
         controller.publish(&project);
         let renamed = project.get_file_tree();
         assert_ne!(renamed, collapsed);
@@ -1177,63 +1203,13 @@ mod tests {
     }
 
     #[test]
-    fn rename_file_moves_file_and_selection() {
-        let tree = TempTree::new();
-        let source = tree.file("old.slint");
-        fs::write(&source, "original").unwrap();
-        let mut controller = FileTreeController::new(tree.root.clone(), Some(source.clone()));
-
-        let (target, selected) = controller.rename_file(&source, "new.slint").unwrap();
-
-        assert!(selected);
-        assert!(!source.exists());
-        assert_eq!(fs::read_to_string(&target).unwrap(), "original");
-        assert_eq!(controller.selected_path, Some(target));
-    }
-
-    #[test]
-    fn rename_file_does_not_replace_existing_file() {
-        let tree = TempTree::new();
-        let source = tree.file("source.slint");
-        let target = tree.file("target.slint");
-        fs::write(&target, "keep").unwrap();
-        let mut controller = FileTreeController::new(tree.root.clone(), None);
-
-        assert_eq!(
-            controller.rename_file(&source, "target.slint").unwrap_err(),
-            "A file with that name already exists"
-        );
-        assert!(source.exists());
-        assert_eq!(fs::read_to_string(target).unwrap(), "keep");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn rename_file_does_not_replace_dangling_symlink() {
-        use std::os::unix::fs::symlink;
-
-        let tree = TempTree::new();
-        let source = tree.file("source.slint");
-        let target = tree.root.join("target.slint");
-        symlink("missing.slint", &target).unwrap();
-        let mut controller = FileTreeController::new(tree.root.clone(), None);
-
-        assert_eq!(
-            controller.rename_file(&source, "target.slint").unwrap_err(),
-            "A file with that name already exists"
-        );
-        assert!(source.exists());
-        assert!(fs::symlink_metadata(target).unwrap().file_type().is_symlink());
-    }
-
-    #[test]
     fn rename_file_rejects_surface_change_for_selected_file() {
         let tree = TempTree::new();
         let source = tree.file("source.slint");
-        let mut controller = FileTreeController::new(tree.root.clone(), Some(source.clone()));
+        let controller = FileTreeController::new(tree.root.clone(), Some(source.clone()));
 
         assert_eq!(
-            controller.rename_file(&source, "source.png").unwrap_err(),
+            controller.rename_target(&source, "source.png").unwrap_err(),
             "Keep the file type when renaming the open file"
         );
         assert!(source.exists());
@@ -1244,14 +1220,14 @@ mod tests {
         let tree = TempTree::new();
         let folder = tree.dir("folder");
         let source = tree.file("source.slint");
-        let mut controller = FileTreeController::new(tree.root.clone(), None);
+        let controller = FileTreeController::new(tree.root.clone(), None);
 
         assert_eq!(
-            controller.rename_file(&folder, "renamed").unwrap_err(),
+            controller.rename_target(&folder, "renamed").unwrap_err(),
             "Only files can be renamed"
         );
         for name in ["", ".", "..", "nested/name.slint", "nested\\name.slint"] {
-            assert!(controller.rename_file(&source, name).is_err());
+            assert!(controller.rename_target(&source, name).is_err());
         }
     }
 
@@ -1260,10 +1236,10 @@ mod tests {
     fn rename_file_rejects_windows_prefix() {
         let tree = TempTree::new();
         let source = tree.file("source.slint");
-        let mut controller = FileTreeController::new(tree.root.clone(), None);
+        let controller = FileTreeController::new(tree.root.clone(), None);
 
         assert_eq!(
-            controller.rename_file(&source, "C:name.slint").unwrap_err(),
+            controller.rename_target(&source, "C:name.slint").unwrap_err(),
             "Enter a valid file name"
         );
         assert!(source.exists());

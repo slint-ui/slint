@@ -861,6 +861,28 @@ public:
             };
         }
 
+        /// Rasterizes the frame into \a buffer, like SoftwareRenderer::render() renders into a
+        /// TargetPixelBuffer.
+        PhysicalRegion rasterize_into_buffer(TargetPixelBuffer<Rgb8Pixel> *buffer) const
+        {
+            auto wrapper = buffer->wrap();
+            return PhysicalRegion {
+                cbindgen_private::slint_recorded_raster_commands_rasterize_accel_rgb8(inner,
+                                                                                      &wrapper)
+            };
+        }
+
+        /// Rasterizes the frame into \a buffer, like SoftwareRenderer::render() renders into a
+        /// TargetPixelBuffer.
+        PhysicalRegion rasterize_into_buffer(TargetPixelBuffer<Rgb565Pixel> *buffer) const
+        {
+            auto wrapper = buffer->wrap();
+            return PhysicalRegion {
+                cbindgen_private::slint_recorded_raster_commands_rasterize_accel_rgb565(inner,
+                                                                                        &wrapper)
+            };
+        }
+
     private:
         friend class SoftwareRenderer;
         explicit RecordedRasterCommands(void *inner) : inner(inner) { }

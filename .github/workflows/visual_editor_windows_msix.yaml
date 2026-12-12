@@ -242,7 +242,7 @@ jobs:
             # Everything the manifest refers to has to be inside the layout:
             # `makeappx` resolves those paths within the package, not on disk.
             Copy-Item "$tiles/*.png" "$dist/Assets/"
-            Copy-Item "exe/slint-visual-editor-$arch/slint-editor.exe" "$dist/slint-visual-editor.exe"
+            Copy-Item "exe/slint-visual-editor-$arch/slint-editor.exe" "$dist/"
 
             # Each slice carries its own manifest, naming the version and the
             # architecture it was built for. Everything else about the slices

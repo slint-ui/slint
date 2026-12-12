@@ -74,6 +74,7 @@ fn without_side_effects(expression: &Expression) -> bool {
         // A property reference may cause re-evaluation of a property, which may result in
         // side effects
         Expression::PropertyReference(_) => false,
+        Expression::SlotCollectionMetadata(_) => false,
         Expression::ElementReference(_) => false,
         Expression::RepeaterIndexReference { .. } => true,
         Expression::RepeaterModelReference { .. } => true,
@@ -101,13 +102,13 @@ fn without_side_effects(expression: &Expression) -> bool {
         Expression::PathData(_) => true,
         Expression::EasingCurve(_) => true,
         Expression::MouseCursor(_) => true,
-        Expression::LinearGradient { angle, stops } => {
+        Expression::LinearGradient { angle, color_space: _, stops } => {
             without_side_effects(angle)
                 && stops
                     .iter()
                     .all(|(start, end)| without_side_effects(start) && without_side_effects(end))
         }
-        Expression::RadialGradient { center, shape, stops } => {
+        Expression::RadialGradient { center, shape, color_space: _, stops } => {
             center
                 .as_ref()
                 .is_none_or(|(cx, cy)| without_side_effects(cx) && without_side_effects(cy))
@@ -116,7 +117,7 @@ fn without_side_effects(expression: &Expression) -> bool {
                     .iter()
                     .all(|(start, end)| without_side_effects(start) && without_side_effects(end))
         }
-        Expression::ConicGradient { from_angle, center, stops } => {
+        Expression::ConicGradient { from_angle, center, color_space: _, stops } => {
             without_side_effects(from_angle)
                 && center
                     .as_ref()

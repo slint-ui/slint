@@ -144,7 +144,6 @@ material_components:
  - 'ui-libraries/material/**'
  - 'docs/common/**'
  - *js_config
- - *ci_config
 
 api_cpp:
  - 'api/cpp/**'

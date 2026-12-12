@@ -25,7 +25,7 @@ function loadChecker() {
         );
         checker = {
             interpreter,
-            runtime: `Slint ${version} (MCP Wasm software)`,
+            runtime: `Slint ${version}`,
         };
         return checker;
     } catch (error) {
@@ -81,7 +81,7 @@ function encodePng(frame) {
 }
 
 export async function checkSlint(previewInput) {
-    const colorScheme = systemColorScheme();
+    const colorScheme = previewInput.colorScheme ?? systemColorScheme();
     const checkerInstance = loadChecker();
     const { interpreter, runtime } = checkerInstance;
     const readSource = async (value) => {

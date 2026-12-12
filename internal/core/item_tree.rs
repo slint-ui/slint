@@ -1157,14 +1157,21 @@ impl ItemRc {
         })
     }
 
-    /// Returns the inverse of the children transform.
+    /// Maps `point` from the coordinates of this item's parent to those of its children,
+    /// the inverse of `step_transform`.
     ///
-    /// None if children_transform is None or in the case of
-    /// non-invertible transforms (which should be extremely rare).
-    pub fn inverse_children_transform(&self) -> Option<ItemTransform> {
-        self.children_transform()
-            // Should practically always be possible.
-            .and_then(|child_transform| child_transform.inverse())
+    /// Returns `None` if the children transform can't be inverted, such as with `transform-scale: 0`.
+    pub fn map_to_children(
+        &self,
+        point: LogicalPoint,
+        supports_transformations: bool,
+    ) -> Option<LogicalPoint> {
+        let point = point - self.geometry().origin.to_vector();
+        if supports_transformations && let Some(transform) = self.children_transform() {
+            Some(transform.inverse()?.transform_point(point.cast()).cast())
+        } else {
+            Some(point)
+        }
     }
 
     /// Scrolls every `Flickable` ancestor up to the nearest popup by the smallest amount that brings `self` into view.
@@ -1810,6 +1817,7 @@ mod tests {
     use crate::items::{Clip, Transform, WindowItem};
     use crate::lengths::LogicalLength;
     use crate::lengths::LogicalSize;
+    use core::assert_matches;
     use euclid::Point2D;
     use std::{boxed::Box, rc::Rc, vec};
 
@@ -3459,10 +3467,10 @@ mod tests {
         // Check if the first item is a dynamic tree!
         let comp_ref_pin = vtable::VRc::borrow_pin(&root.item_tree);
         let item_tree_array = crate::item_tree::ItemTreeNodeArray::new(&comp_ref_pin);
-        assert!(matches!(
+        assert_matches!(
             item_tree_array.get(1).expect("Must be one element"),
             ItemTreeNode::DynamicTree { .. }
-        ));
+        );
         // Because of the dynamic tree, the item tree is not the same as for the root
         let first_child_of_first_child = first_child.first_child().expect("We have one child");
 

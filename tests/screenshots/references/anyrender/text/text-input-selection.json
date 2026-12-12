@@ -590,7 +590,7 @@
   "PopLayer",
   {
     "PushClipLayer": {
-      "clip": "M18,0 L28.548,0 L28.548,64 L18,64 Z",
+      "clip": "M18,0 L29.028,0 L29.028,64 L18,64 Z",
       "fill": "NonZero",
       "transform": [
         1.0,
@@ -732,32 +732,7 @@
       },
       "brush_transform": null,
       "fill": "NonZero",
-      "shape": "M18,17.706 L26,17.706 L26,35.412 L18,35.412 Z",
-      "transform": [
-        1.0,
-        0.0,
-        0.0,
-        1.0,
-        32.0,
-        0.0
-      ]
-    }
-  },
-  {
-    "Fill": {
-      "brush": {
-        "Solid": {
-          "components": [
-            1.0,
-            0.0,
-            0.0,
-            1.0
-          ]
-        }
-      },
-      "brush_transform": null,
-      "fill": "NonZero",
-      "shape": "M0,35.412 L4,35.412 L4,53.118 L0,53.118 Z",
+      "shape": "M18,17.706 L30,17.706 L30,35.412 L18,35.412 Z",
       "transform": [
         1.0,
         0.0,
@@ -995,7 +970,7 @@
   "PopLayer",
   {
     "PushClipLayer": {
-      "clip": "M0,0 L4,0 L4,64 L0,64 Z",
+      "clip": "M25.714,0 L30,0 L30,64 L25.714,64 Z",
       "fill": "NonZero",
       "transform": [
         1.0,
@@ -1032,29 +1007,9 @@
       "glyph_transform": null,
       "glyphs": [
         {
-          "id": 209,
-          "x": 0.0,
-          "y": 49.309
-        },
-        {
-          "id": 74,
-          "x": 7.826,
-          "y": 49.309
-        },
-        {
-          "id": 209,
-          "x": 11.18,
-          "y": 49.309
-        },
-        {
-          "id": 74,
-          "x": 19.006,
-          "y": 49.309
-        },
-        {
-          "id": 209,
-          "x": 22.36,
-          "y": 49.309
+          "id": 71,
+          "x": 25.714,
+          "y": 31.603
         }
       ],
       "hint": false,
@@ -1075,7 +1030,7 @@
   "PopLayer",
   {
     "PushClipLayer": {
-      "clip": "M4,0 L30.186,0 L30.186,64 L4,64 Z",
+      "clip": "M30,0 L30.186,0 L30.186,64 L30,64 Z",
       "fill": "NonZero",
       "transform": [
         1.0,
@@ -1112,29 +1067,9 @@
       "glyph_transform": null,
       "glyphs": [
         {
-          "id": 209,
-          "x": 0.0,
-          "y": 49.309
-        },
-        {
-          "id": 74,
-          "x": 7.826,
-          "y": 49.309
-        },
-        {
-          "id": 209,
-          "x": 11.18,
-          "y": 49.309
-        },
-        {
-          "id": 74,
-          "x": 19.006,
-          "y": 49.309
-        },
-        {
-          "id": 209,
-          "x": 22.36,
-          "y": 49.309
+          "id": 71,
+          "x": 25.714,
+          "y": 31.603
         }
       ],
       "hint": false,
@@ -1180,16 +1115,121 @@
         {
           "id": 74,
           "x": 0.0,
-          "y": 67.015
+          "y": 49.309
+        }
+      ],
+      "hint": false,
+      "normalized_coords": [],
+      "style": {
+        "Fill": "NonZero"
+      },
+      "transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        32.0,
+        0.0
+      ]
+    }
+  },
+  {
+    "GlyphRun": {
+      "brush": {
+        "Solid": {
+          "components": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "brush_alpha": 1.0,
+      "embolden": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "font_data": {
+        "index": 0,
+        "resource_id": 0
+      },
+      "font_size": 13.0,
+      "glyph_transform": null,
+      "glyphs": [
+        {
+          "id": 74,
+          "x": 3.354,
+          "y": 49.309
         },
         {
           "id": 209,
-          "x": 3.354,
+          "x": 6.708,
+          "y": 49.309
+        },
+        {
+          "id": 74,
+          "x": 14.534,
+          "y": 49.309
+        },
+        {
+          "id": 209,
+          "x": 17.888,
+          "y": 49.309
+        },
+        {
+          "id": 74,
+          "x": 25.714,
+          "y": 49.309
+        }
+      ],
+      "hint": false,
+      "normalized_coords": [],
+      "style": {
+        "Fill": "NonZero"
+      },
+      "transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        32.0,
+        0.0
+      ]
+    }
+  },
+  {
+    "GlyphRun": {
+      "brush": {
+        "Solid": {
+          "components": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "brush_alpha": 1.0,
+      "embolden": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "font_data": {
+        "index": 0,
+        "resource_id": 0
+      },
+      "font_size": 13.0,
+      "glyph_transform": null,
+      "glyphs": [
+        {
+          "id": 209,
+          "x": 0.0,
           "y": 67.015
         },
         {
           "id": 74,
-          "x": 11.18,
+          "x": 7.826,
           "y": 67.015
         }
       ],

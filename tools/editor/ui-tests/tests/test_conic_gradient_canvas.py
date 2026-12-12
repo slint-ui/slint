@@ -35,8 +35,8 @@ from ui_driver import (
 
 
 @pytest.fixture
-def conic_scene(tmp_path):
-    path = tmp_path / "ConicGradientScene.slint"
+def conic_scene(canvas_scene_directory):
+    path = canvas_scene_directory / "ConicGradientScene.slint"
     path.write_text("""export component ConicGradientScene inherits Window {
     width: 400px;
     height: 400px;

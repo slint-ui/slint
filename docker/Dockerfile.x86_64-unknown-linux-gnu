@@ -11,7 +11,7 @@ RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install --assume-yes --no-install-recommends \
         libc6-dev libgcc-12-dev libstdc++-12-dev \
         libfontconfig1-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-        libxkbcommon-dev libinput-dev libudev-dev libgbm-dev libseat-dev libssl-dev
+        libxkbcommon-dev libinput-dev libudev-dev libgbm-dev libseat-dev libsystemd-dev libssl-dev
 # Absolute symlinks are made relative so that they resolve inside /sysroot.
 RUN mkdir -p /sysroot/usr/lib /sysroot/usr/share && \
     cp -a /usr/include /sysroot/usr/ && \

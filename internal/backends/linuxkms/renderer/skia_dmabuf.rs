@@ -11,8 +11,8 @@ use i_slint_core::api::PhysicalSize as PhysicalWindowSize;
 use i_slint_core::graphics::RequestedGraphicsAPI;
 use i_slint_core::platform::PlatformError;
 use i_slint_core::renderer::DrawOutcome;
-use i_slint_renderer_skia::{SkiaWGPU30RenderTarget, SkiaWGPU30Renderer, SkiaWGPU30RendererExt};
-use wgpu_30 as wgpu;
+use i_slint_renderer_skia::{SkiaWGPU31RenderTarget, SkiaWGPU31Renderer, SkiaWGPU31RendererExt};
+use wgpu_31 as wgpu;
 
 use super::dmabuf::init_wgpu;
 use crate::display::RenderingRotation;
@@ -30,13 +30,13 @@ pub struct SkiaDmabufRendererAdapter {
     /// One for each of the display's buffers, in the same order.
     /// Declared before `renderer`, so that the Skia surfaces are freed
     /// while the Skia context and the wgpu device still exist.
-    targets: Vec<SkiaWGPU30RenderTarget>,
+    targets: Vec<SkiaWGPU31RenderTarget>,
     /// The number of the frame each target holds, for the age that partial rendering needs.
     /// `None` until a frame got through its release, which keeping the contents requires.
     held_frames: [Cell<Option<u64>>; BUFFER_COUNT],
     /// The number of the next frame.
     next_frame: Cell<u64>,
-    renderer: SkiaWGPU30Renderer,
+    renderer: SkiaWGPU31Renderer,
     display: GbmDmabufDisplay,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -58,7 +58,7 @@ impl SkiaDmabufRendererAdapter {
         let barriers = ScanoutBarriers::new(&device, BUFFER_COUNT)?;
 
         let mut renderer =
-            SkiaWGPU30Renderer::new(instance, adapter, device.clone(), queue.clone())?;
+            SkiaWGPU31Renderer::new(instance, adapter, device.clone(), queue.clone())?;
         renderer.enable_partial_rendering();
         let targets = display
             .textures()
@@ -153,5 +153,9 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for SkiaDmabufRendererAd
 
     fn size(&self) -> PhysicalWindowSize {
         self.size
+    }
+
+    fn cursor_plane(&self) -> Option<&dyn crate::fullscreenwindowadapter::CursorPlane> {
+        self.display.drm_output.cursor_size().map(|_| &self.display as _)
     }
 }

@@ -11,14 +11,13 @@
 # doxygen = "1.13.2" ## This is not available anywhere
 # graphviz = "12.2.1" ## This is not available anywhere
 
-"ubi:sharkdp/fd" = "10.5.1"
+"github:sharkdp/fd" = "10.5.1"
 "rust" = { version = "stable", profile = "default" }
 node = "24"
-# Not the default aqua backend: it has no packaging for pnpm 11's release
-# tarballs, and ubi picks the bundled Node.js binary out of them.
-"npm:pnpm" = "11.26.0"
+# Not the default aqua backend: it has no packaging for pnpm's release tarballs.
+"npm:pnpm" = "12.26.0"
 taplo = "0.10.0"
-"ubi:wasm-bindgen/wasm-pack" = "0.15.1"
+"github:wasm-bindgen/wasm-pack" = "0.15.1"
 uv = "0.10.4"
 
 [task_config]

@@ -4,7 +4,6 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::winit_compat::WindowSurfaceSizeExt;
 use crate::winitwindowadapter::physical_size_to_slint;
 use i_slint_core::graphics::RequestedGraphicsAPI;
 use i_slint_core::platform::PlatformError;
@@ -91,22 +90,22 @@ impl WinitSkiaRenderer {
         }))
     }
 
-    #[cfg(feature = "unstable-wgpu-29")]
-    pub fn new_wgpu_29_suspended(
-        shared_backend_data: &Rc<crate::SharedBackendData>,
-    ) -> Result<Box<dyn super::WinitCompatibleRenderer>, PlatformError> {
-        Ok(Box::new(Self {
-            renderer: SkiaRenderer::default_wgpu_29(&shared_backend_data.skia_context),
-            requested_graphics_api: shared_backend_data.requested_graphics_api.clone(),
-        }))
-    }
-
     #[cfg(skia_wgpu_30)]
     pub fn new_wgpu_30_suspended(
         shared_backend_data: &Rc<crate::SharedBackendData>,
     ) -> Result<Box<dyn super::WinitCompatibleRenderer>, PlatformError> {
         Ok(Box::new(Self {
             renderer: SkiaRenderer::default_wgpu_30(&shared_backend_data.skia_context),
+            requested_graphics_api: shared_backend_data.requested_graphics_api.clone(),
+        }))
+    }
+
+    #[cfg(skia_wgpu_31)]
+    pub fn new_wgpu_31_suspended(
+        shared_backend_data: &Rc<crate::SharedBackendData>,
+    ) -> Result<Box<dyn super::WinitCompatibleRenderer>, PlatformError> {
+        Ok(Box::new(Self {
+            renderer: SkiaRenderer::default_wgpu_31(&shared_backend_data.skia_context),
             requested_graphics_api: shared_backend_data.requested_graphics_api.clone(),
         }))
     }
@@ -167,10 +166,10 @@ impl WinitSkiaRenderer {
                                 .into(),
                         );
                     }
-                    #[cfg(feature = "unstable-wgpu-29")]
-                    RequestedGraphicsAPI::WGPU29(..) => Ok(Self::new_wgpu_29_suspended),
                     #[cfg(feature = "unstable-wgpu-30")]
                     RequestedGraphicsAPI::WGPU30(..) => Ok(Self::new_wgpu_30_suspended),
+                    #[cfg(feature = "unstable-wgpu-31")]
+                    RequestedGraphicsAPI::WGPU31(..) => Ok(Self::new_wgpu_31_suspended),
                     // The enum's variants follow i-slint-core's `unstable-wgpu-*` features, which
                     // another crate can enable without this one's.
                     #[allow(unreachable_patterns)]
@@ -218,25 +217,21 @@ impl super::WinitCompatibleRenderer for WinitSkiaRenderer {
 
     fn resume(
         &self,
-        active_event_loop: &winit::event_loop::ActiveEventLoop,
+        active_event_loop: &dyn winit::event_loop::ActiveEventLoop,
         window_attributes: winit::window::WindowAttributes,
         _window_adapter_weak: std::rc::Weak<crate::winitwindowadapter::WinitWindowAdapter>,
-    ) -> Result<Arc<winit::window::Window>, PlatformError> {
+    ) -> Result<Arc<dyn winit::window::Window>, PlatformError> {
         let transparent = window_attributes.transparent;
-        let winit_window = Arc::new(active_event_loop.create_window(window_attributes).map_err(
-            |winit_os_error| {
-                PlatformError::from(format!(
-                    "Error creating native window for Skia rendering: {}",
-                    winit_os_error
-                ))
-            },
-        )?);
+        let winit_window = super::create_window(active_event_loop, window_attributes, "Skia")?;
 
         let size = winit_window.surface_size();
 
+        // The renderer keeps a sized handle, so wrap the unsized one.
+        let arc_of_arc = Arc::new(winit_window.clone());
+
         self.renderer.set_window_handle(
-            winit_window.clone(),
-            winit_window.clone(),
+            arc_of_arc.clone(),
+            arc_of_arc,
             physical_size_to_slint(&size),
             self.requested_graphics_api.clone(),
             transparent,

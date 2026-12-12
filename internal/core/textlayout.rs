@@ -29,7 +29,9 @@ use alloc::vec::Vec;
 
 use euclid::num::{One, Zero};
 
-use crate::items::{TextHorizontalAlignment, TextOverflow, TextVerticalAlignment, TextWrap};
+use crate::items::{
+    TextCursorAffinity, TextHorizontalAlignment, TextOverflow, TextVerticalAlignment, TextWrap,
+};
 
 /// The font size to lay text out with when neither the `.slint` code nor the platform
 /// provide one. Last level of the precedence chain in
@@ -449,30 +451,39 @@ impl<Font: AbstractFont> TextParagraphLayout<'_, Font> {
         (cursor_x, cursor_y)
     }
 
-    /// Returns the bytes offset for the given position
-    pub fn byte_offset_for_position(&self, (pos_x, pos_y): (Font::Length, Font::Length)) -> usize {
+    /// Returns the bytes offset for the given position,
+    /// with the affinity towards the character under it.
+    pub fn byte_offset_for_position(
+        &self,
+        (pos_x, pos_y): (Font::Length, Font::Length),
+    ) -> (usize, TextCursorAffinity) {
         let mut byte_offset = 0;
+        let mut affinity = TextCursorAffinity::NextCharacter;
         let two = Font::LengthPrimitive::one() + Font::LengthPrimitive::one();
 
         self.layout_lines(
             &mut |glyphs, line_x, line_y, line, _| {
                 if pos_y >= line_y + self.layout.line_height() {
                     byte_offset = line.byte_range.end;
+                    affinity = TextCursorAffinity::PreviousCharacter;
                     return core::ops::ControlFlow::Continue(());
                 }
 
                 if line.is_empty() {
                     byte_offset = line.byte_range.start;
+                    affinity = TextCursorAffinity::NextCharacter;
                     return core::ops::ControlFlow::Break(());
                 }
 
                 byte_offset = line.byte_range.end;
+                affinity = TextCursorAffinity::PreviousCharacter;
                 while let Some(positioned_glyph) = glyphs.next() {
                     if pos_x >= line_x + positioned_glyph.x
                         && pos_x <= line_x + positioned_glyph.x + positioned_glyph.advance
                     {
                         if pos_x < line_x + positioned_glyph.x + positioned_glyph.advance / two {
                             byte_offset = positioned_glyph.text_byte_offset;
+                            affinity = TextCursorAffinity::NextCharacter;
                             break;
                         } else if let Some(next_glyph) = glyphs.next() {
                             byte_offset = next_glyph.text_byte_offset;
@@ -485,7 +496,7 @@ impl<Font: AbstractFont> TextParagraphLayout<'_, Font> {
             },
             None,
         );
-        byte_offset
+        (byte_offset, affinity)
     }
 }
 
@@ -858,7 +869,7 @@ fn test_line_height() {
     };
 
     assert_eq!(paragraph.cursor_pos_for_byte_offset(4), (0., 15.));
-    assert_eq!(paragraph.byte_offset_for_position((0., 16.)), 4);
+    assert_eq!(paragraph.byte_offset_for_position((0., 16.)).0, 4);
 
     let paragraph = TextParagraphLayout {
         string: "One\nTwo\nThree",
@@ -956,7 +967,7 @@ fn byte_offset_for_empty_line() {
         max_lines: None,
     };
 
-    assert_eq!(paragraph.byte_offset_for_position((0., 10.)), 6);
+    assert_eq!(paragraph.byte_offset_for_position((0., 10.)).0, 6);
 }
 
 #[test]
@@ -977,8 +988,8 @@ fn byte_offset_for_trailing_empty_line() {
         max_lines: None,
     };
 
-    assert_eq!(paragraph.byte_offset_for_position((0., 15.)), 6);
-    assert_eq!(paragraph.byte_offset_for_position((0., 50.)), 6);
+    assert_eq!(paragraph.byte_offset_for_position((0., 15.)).0, 6);
+    assert_eq!(paragraph.byte_offset_for_position((0., 50.)).0, 6);
 }
 
 #[test]
@@ -1022,27 +1033,33 @@ fn test_byte_offset() {
         max_lines: None,
     };
 
-    assert_eq!(paragraph.byte_offset_for_position((0., 0.)), 0);
+    assert_eq!(paragraph.byte_offset_for_position((0., 0.)).0, 0);
 
     let e_offset = text
         .char_indices()
         .find_map(|(offset, ch)| if ch == 'e' { Some(offset) } else { None })
         .unwrap();
 
-    assert_eq!(paragraph.byte_offset_for_position((14., 0.)), e_offset);
+    assert_eq!(
+        paragraph.byte_offset_for_position((14., 0.)),
+        (e_offset, TextCursorAffinity::NextCharacter)
+    );
 
     let l_offset = text
         .char_indices()
         .find_map(|(offset, ch)| if ch == 'l' { Some(offset) } else { None })
         .unwrap();
-    assert_eq!(paragraph.byte_offset_for_position((15., 0.)), l_offset);
+    assert_eq!(
+        paragraph.byte_offset_for_position((15., 0.)),
+        (l_offset, TextCursorAffinity::PreviousCharacter)
+    );
 
     let w_offset = text
         .char_indices()
         .find_map(|(offset, ch)| if ch == 'W' { Some(offset) } else { None })
         .unwrap();
 
-    assert_eq!(paragraph.byte_offset_for_position((10., 10.)), w_offset + 1);
+    assert_eq!(paragraph.byte_offset_for_position((10., 10.)).0, w_offset + 1);
 
     let o_offset = text
         .char_indices()
@@ -1050,7 +1067,7 @@ fn test_byte_offset() {
         .find_map(|(offset, ch)| if ch == 'o' { Some(offset) } else { None })
         .unwrap();
 
-    assert_eq!(paragraph.byte_offset_for_position((15., 10.)), o_offset + 1);
+    assert_eq!(paragraph.byte_offset_for_position((15., 10.)).0, o_offset + 1);
 
     let d_offset = text
         .char_indices()
@@ -1058,7 +1075,7 @@ fn test_byte_offset() {
         .find_map(|(offset, ch)| if ch == 'd' { Some(offset) } else { None })
         .unwrap();
 
-    assert_eq!(paragraph.byte_offset_for_position((40., 10.)), d_offset);
+    assert_eq!(paragraph.byte_offset_for_position((40., 10.)).0, d_offset);
 
     let end_offset = end_helper_text
         .char_indices()
@@ -1066,8 +1083,8 @@ fn test_byte_offset() {
         .find_map(|(offset, ch)| if ch == '!' { Some(offset) } else { None })
         .unwrap();
 
-    assert_eq!(paragraph.byte_offset_for_position((45., 10.)), end_offset);
-    assert_eq!(paragraph.byte_offset_for_position((0., 20.)), end_offset);
+    assert_eq!(paragraph.byte_offset_for_position((45., 10.)).0, end_offset);
+    assert_eq!(paragraph.byte_offset_for_position((0., 20.)).0, end_offset);
 }
 
 #[test]

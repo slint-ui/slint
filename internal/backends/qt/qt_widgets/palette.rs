@@ -42,6 +42,7 @@ pub struct NativePalette {
     pub selection_foreground: Property<Brush>,
     pub border: Property<Brush>,
     pub color_scheme: Property<ColorScheme>,
+    pub accent_color: Property<Color>,
     pub style_change_listener: core::cell::Cell<*const u8>,
 }
 
@@ -66,6 +67,7 @@ impl NativePalette {
             selection_background: Default::default(),
             selection_foreground: Default::default(),
             color_scheme: Default::default(),
+            accent_color: Default::default(),
             style_change_listener: core::cell::Cell::new(core::ptr::null()),
         })
     }
@@ -124,6 +126,8 @@ impl NativePalette {
         });
         let accent_foreground = Color::from_argb_encoded(accent_foreground);
         self.accent_foreground.set(Brush::from(accent_foreground));
+        // Qt's accent. Qt draws the widgets itself, so setting this changes nothing here.
+        self.accent_color.set(accent_foreground);
 
         let control_background = cpp!(unsafe[] -> u32 as "QRgb" {
             return qApp->palette().color(QPalette::Button).rgba();

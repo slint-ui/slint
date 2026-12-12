@@ -102,7 +102,10 @@ SPDX-FileCopyrightText = "Grida <https://github.com/gridaco/grida>"
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
-path = ["tools/editor/ui-tests/fixtures/editor-project/assets/checker.svg"]
+path = [
+  "tools/editor/ui-tests/fixtures/editor-project/assets/checker.svg",
+  "tools/editor/ui-tests/fixtures/editor-project/slint-project.json",
+]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
 SPDX-License-Identifier = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0"
@@ -140,6 +143,7 @@ path = [
   "pnpm-lock.yaml",
   "rustfmt.toml",
   "*.md",
+  ".agents/skills/*/*.md",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
@@ -242,8 +246,11 @@ path = [
 
   "ai-plugins/*.json",
   "ai-plugins/.claude-plugin/*.json",
+  "ai-plugins/mcp/*.json",
+  "ai-plugins/mcp/.antigravity-plugin/*.json",
   "ai-plugins/mcp/.codex-plugin/*.json",
   "ai-plugins/mcp/.claude-plugin/*.json",
+  "ai-plugins/mcp/.plugin/*.json",
   "ai-plugins/.cursor-plugin/*.json",
   "ai-plugins/**/*.md",
 ]
@@ -751,6 +758,7 @@ path = [
   "tools/editor/ui/icons/lucide/move.svg",
   "tools/editor/ui/icons/lucide/plus.svg",
   "tools/editor/ui/icons/lucide/smartphone.svg",
+  "tools/editor/ui/icons/lucide/smartphone-landscape.svg",
   "tools/editor/ui/icons/lucide/square.svg",
   "tools/editor/ui/icons/lucide/square-filled.svg",
   "tools/editor/ui/icons/lucide/trash.svg",

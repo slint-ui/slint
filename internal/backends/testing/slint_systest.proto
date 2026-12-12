@@ -304,6 +304,24 @@ message RequestUnsubscribe {
     uint64 subscription_id = 1;
 }
 
+// Returns the elements drawn under position in window_handle, topmost first.
+// An element is under the position when its rectangle contains it,
+// and no clip, zero opacity, zero scale, or 'visible: false' hides it there.
+// A 'clip: true' element hides its children over its border and outside its rounded corners.
+// The elements are the ones that RequestGetElementChildren lists.
+message RequestElementsAtPosition {
+    Handle window_handle = 1;
+    LogicalPosition position = 2;
+}
+
+// Returns the elements that RequestGetElementChildren lists element_handle under,
+// from a window root down to its parent.
+// Empty for a window root.
+// Fails for an element under no window root.
+message RequestGetElementAncestors {
+    Handle element_handle = 1;
+}
+
 message RequestQueryElementDescendants {
     Handle element_handle = 1;
     repeated ElementQueryInstruction query_stack = 2;
@@ -348,6 +366,8 @@ message RequestToAUT {
         RequestGetElementChildren request_get_element_children = 18;
         RequestSubscribeElementProperties request_subscribe_element_properties = 19;
         RequestUnsubscribe request_unsubscribe = 20;
+        RequestElementsAtPosition request_elements_at_position = 21;
+        RequestGetElementAncestors request_get_element_ancestors = 22;
     }
 }
 
@@ -538,6 +558,19 @@ message InsertedChildren {
 message SubscriptionEnded {
 }
 
+message ElementAtPosition {
+    Handle handle = 1;
+    // The axis-aligned bounds of the element's rectangle, in window coordinates.
+    LogicalPosition bounds_origin = 2;
+    LogicalSize bounds_size = 3;
+}
+
+message ElementsAtPositionResponse {
+    repeated ElementAtPosition elements = 1;
+    // True when more elements are under the position than the application keeps handles for.
+    bool truncated = 2;
+}
+
 message ElementQueryResponse {
     repeated Handle element_handles = 1;
 }
@@ -600,5 +633,6 @@ message AUTResponse {
         GetElementChildrenResponse get_element_children_response = 19;
         SubscribeElementPropertiesResponse subscribe_element_properties_response = 20;
         UnsubscribeResponse unsubscribe_response = 21;
+        ElementsAtPositionResponse elements_at_position_response = 22;
     }
 }

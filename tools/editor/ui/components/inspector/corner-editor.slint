@@ -5,7 +5,8 @@ import { Style, Metrics, Colors, Typography, CornerEditorStyle } from "../../sty
 
 import { InspectorValueField } from "value-field.slint";
 import { InspectorSlider } from "slider.slint";
-import { InspectorCornerModeSelector } from "corner-mode-selector.slint";
+import { SegmentedControl } from "../index.slint";
+import { Icons } from "../../icons/index.slint";
 
 export component InspectorCornerEditor inherits Rectangle {
     in property <CornerEditorStyle> style: Style.corner-editor;
@@ -34,11 +35,16 @@ export component InspectorCornerEditor inherits Rectangle {
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
-            InspectorCornerModeSelector {
+            SegmentedControl {
                 style: root.style.mode;
-                separate: root.separate;
-                chosen(separate) => {
-                    if separate {
+                accessible-label: @tr("Corner radius mode");
+                first-icon: Icons.corners-all;
+                first-label: @tr("All corners");
+                second-icon: Icons.corners-separate;
+                second-label: @tr("Separate corners");
+                selected-index: root.separate ? 1 : 0;
+                chosen(index) => {
+                    if index == 1 {
                         root.canceled();
                         root.separate = true;
                     } else if root.separate {

@@ -11,8 +11,11 @@ use prost::Message;
 use std::io::Cursor;
 use std::rc::Rc;
 
-use crate::introspection::{self, IntrospectionState, dispatch, proto, subscriptions};
+use crate::introspection::{self, IntrospectionState, dispatch, subscriptions};
 use introspection::handle_to_index;
+
+/// The messages of `slint_systest.proto`, for clients of [`handle_encoded_request`].
+pub use crate::introspection::proto;
 
 const SERVER_VAR: &str = "SLINT_TEST_SERVER";
 
@@ -232,6 +235,29 @@ impl TestingClient {
                     state, parent, sink,
                 )?)
             }
+            Req::RequestElementsAtPosition(proto::RequestElementsAtPosition {
+                window_handle,
+                position,
+            }) => {
+                let window_index = handle_to_index(window_handle.ok_or_else(|| {
+                    "elements at position request missing window handle".to_string()
+                })?)?;
+                let position = position
+                    .ok_or_else(|| "elements at position request missing position".to_string())?;
+                Resp::ElementsAtPositionResponse(dispatch::elements_at_position(
+                    state,
+                    window_index,
+                    position,
+                )?)
+            }
+            Req::RequestGetElementAncestors(proto::RequestGetElementAncestors {
+                element_handle,
+            }) => {
+                let element_index = handle_to_index(element_handle.ok_or_else(|| {
+                    "get element ancestors request missing element handle".to_string()
+                })?)?;
+                Resp::Elements(dispatch::element_ancestors(state, element_index)?)
+            }
             Req::RequestSubscribeElementProperties(proto::RequestSubscribeElementProperties {
                 element_handle,
             }) => {
@@ -275,6 +301,13 @@ pub async fn handle_encoded_request(request: &[u8], sink: NotificationSink) -> V
         proto::aut_response::Msg::Error(proto::ErrorResponse { message })
     });
     proto::AutResponse { msg: Some(response) }.encode_to_vec()
+}
+
+/// Returns the item of the element that `handle` refers to,
+/// a handle from a response of [`handle_encoded_request`].
+pub fn item(handle: proto::Handle) -> Result<i_slint_core::items::ItemRc, String> {
+    let element = introspection::shared_state().element("item", handle_to_index(handle)?)?;
+    element.item().ok_or_else(|| "The element was destroyed".into())
 }
 
 pub fn init() -> Result<(), EventLoopError> {
@@ -450,6 +483,7 @@ fn convert_window_event(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     fn handle_encoded(request: &[u8]) -> Option<proto::aut_response::Msg> {
         let response =
@@ -464,10 +498,10 @@ mod tests {
                 proto::RequestWindowListMessage {},
             )),
         };
-        assert!(matches!(
+        assert_matches!(
             handle_encoded(&request.encode_to_vec()),
             Some(proto::aut_response::Msg::WindowList(_))
-        ));
+        );
     }
 
     #[test]
@@ -493,7 +527,7 @@ mod tests {
 
     #[test]
     fn undecodable_request_gets_error_response() {
-        assert!(matches!(handle_encoded(&[0xff]), Some(proto::aut_response::Msg::Error(_))));
+        assert_matches!(handle_encoded(&[0xff]), Some(proto::aut_response::Msg::Error(_)));
     }
 
     #[test]

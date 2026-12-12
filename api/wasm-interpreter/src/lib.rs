@@ -322,8 +322,7 @@ pub struct WrappedCompiledComp(slint_interpreter::ComponentDefinition);
 /// A font the page loaded through `@font-face` doesn't count:
 /// the canvas renderer doesn't consult the CSS font database.
 ///
-/// Text that was already laid out keeps the font it was shaped with,
-/// so register the font before compiling the component that uses it.
+/// Text that's already visible is laid out again with the new font.
 ///
 /// Throws if the platform isn't initialized yet, or if the data declares no font family.
 #[wasm_bindgen]
@@ -336,7 +335,9 @@ pub fn register_font_from_memory(data: Vec<u8>) -> Result<(), JsValue> {
     let blob = fontique::Blob::new(std::sync::Arc::new(data));
 
     let registered = i_slint_core::with_existing_context(|ctx| {
-        ctx.font_context().borrow_mut().register_fonts(blob)
+        let registered = ctx.font_context().borrow_mut().register_fonts(blob);
+        ctx.mark_fonts_dirty();
+        registered
     })?;
 
     if registered.is_empty() {

@@ -693,6 +693,7 @@ fn crossbeam_tokio_adapter(
 /// A response that gets lost shows up as a timeout.
 #[tokio::test]
 async fn fast_client_responses_complete() {
+    use std::assert_matches;
     let (connection, client) = Connection::memory();
     let connection = Arc::new(connection);
     let queue = OutgoingRequestQueue::default();
@@ -721,10 +722,7 @@ async fn fast_client_responses_complete() {
             )
             .unwrap();
         let result = tokio::time::timeout(Duration::from_secs(2), response).await;
-        assert!(
-            matches!(&result, Ok(Ok(values)) if values.is_empty()),
-            "round {round}: {result:?}"
-        );
+        assert_matches!(&result, Ok(Ok(values)) if values.is_empty(), "round {round}");
     }
 
     let response = notifier
@@ -737,7 +735,7 @@ async fn fast_client_responses_complete() {
         )
         .unwrap();
     let result = tokio::time::timeout(Duration::from_secs(2), response).await;
-    assert!(matches!(&result, Ok(Err(err)) if err.to_string() == "refused"), "{result:?}");
+    assert_matches!(&result, Ok(Err(err)) if err.to_string() == "refused");
 
     notifier.send_notification::<lsp_types::notification::Exit>(()).unwrap();
     client.join().unwrap();

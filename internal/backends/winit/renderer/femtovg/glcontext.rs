@@ -5,7 +5,6 @@
 
 use std::{num::NonZeroU32, sync::Arc};
 
-use crate::winit_compat::WindowSurfaceSizeExt;
 use glutin::{
     config::GlConfig,
     context::{ContextApi, ContextAttributesBuilder},
@@ -19,7 +18,7 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 pub struct OpenGLContext {
     context: glutin::context::PossiblyCurrentContext,
     surface: glutin::surface::Surface<glutin::surface::WindowSurface>,
-    winit_window: Arc<winit::window::Window>,
+    winit_window: Arc<dyn winit::window::Window>,
 }
 
 unsafe impl i_slint_renderer_femtovg::opengl::OpenGLInterface for OpenGLContext {
@@ -46,8 +45,8 @@ unsafe impl i_slint_renderer_femtovg::opengl::OpenGLInterface for OpenGLContext 
         width: NonZeroU32,
         height: NonZeroU32,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.ensure_current()?;
         self.surface.resize(&self.context, width, height);
+        self.ensure_current()?;
 
         Ok(())
     }
@@ -60,9 +59,52 @@ unsafe impl i_slint_renderer_femtovg::opengl::OpenGLInterface for OpenGLContext 
 impl OpenGLContext {
     pub(crate) fn new_context(
         window_attributes: winit::window::WindowAttributes,
-        active_event_loop: &winit::event_loop::ActiveEventLoop,
+        active_event_loop: &dyn winit::event_loop::ActiveEventLoop,
         requested_opengl_version: Option<RequestedOpenGLVersion>,
-    ) -> Result<(Arc<winit::window::Window>, Self), PlatformError> {
+    ) -> Result<(Arc<dyn winit::window::Window>, Self), PlatformError> {
+        // Prefer EGL on Linux and other Unix systems, where GLX remains the fallback. EGL is
+        // needed to import dma-buf frames, for example from hardware video decoders. Keep the
+        // native API first on Windows (WGL) and macOS (CGL).
+        #[cfg(not(any(target_os = "windows", target_vendor = "apple")))]
+        {
+            // EGL may initialize and then fail creating the context or surface (#2162), which
+            // glutin's EglThenGlx does not recover from. Retry from scratch with GLX first.
+            Self::new_context_with_preference(
+                window_attributes.clone(),
+                active_event_loop,
+                requested_opengl_version.clone(),
+                glutin_winit::ApiPreference::PreferEgl,
+            )
+            .or_else(|egl_error| {
+                Self::new_context_with_preference(
+                    window_attributes,
+                    active_event_loop,
+                    requested_opengl_version,
+                    glutin_winit::ApiPreference::FallbackEgl,
+                )
+                .map_err(|fallback_error| {
+                    format!(
+                        "{egl_error}; retrying with the native OpenGL API first also failed: {fallback_error}"
+                    )
+                    .into()
+                })
+            })
+        }
+        #[cfg(any(target_os = "windows", target_vendor = "apple"))]
+        Self::new_context_with_preference(
+            window_attributes,
+            active_event_loop,
+            requested_opengl_version,
+            glutin_winit::ApiPreference::FallbackEgl,
+        )
+    }
+
+    fn new_context_with_preference(
+        window_attributes: winit::window::WindowAttributes,
+        active_event_loop: &dyn winit::event_loop::ActiveEventLoop,
+        requested_opengl_version: Option<RequestedOpenGLVersion>,
+        api_preference: glutin_winit::ApiPreference,
+    ) -> Result<(Arc<dyn winit::window::Window>, Self), PlatformError> {
         let config_template_builder = glutin::config::ConfigTemplateBuilder::new();
 
         // On macOS, there's only one GL config and that's initialized based on the values in the config template
@@ -73,10 +115,11 @@ impl OpenGLContext {
         // rendering anything at all. So we don't want to limit the configurations we get to see early on.
         // Commented out due to https://github.com/rust-windowing/glutin/issues/1640
         #[cfg(target_os = "macos")]
-        let config_template_builder = config_template_builder.with_transparency(true);
+        let config_template_builder =
+            config_template_builder.with_transparency(true).with_api(glutin::config::Api::OPENGL);
 
         let display_builder = glutin_winit::DisplayBuilder::new()
-            .with_preference(glutin_winit::ApiPreference::FallbackEgl)
+            .with_preference(api_preference)
             .with_window_attributes(Some(window_attributes.clone()));
         let config_picker = |it: Box<dyn Iterator<Item = glutin::config::Config> + '_>| {
             it.reduce(|accum, config| {
@@ -225,7 +268,7 @@ impl OpenGLContext {
             )
             .ok();
 
-        let window = Arc::new(window);
+        let window: Arc<dyn winit::window::Window> = window.into();
 
         Ok((window.clone(), Self { context, surface, winit_window: window }))
     }

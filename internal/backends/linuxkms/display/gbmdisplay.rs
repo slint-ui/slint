@@ -90,6 +90,10 @@ impl super::Presenter for GbmDisplay {
 
         self.drm_output.present(front_buffer, fb)
     }
+
+    fn cursor_plane(&self) -> Option<&dyn crate::fullscreenwindowadapter::CursorPlane> {
+        self.drm_output.cursor_size().map(|_| &self.drm_output as _)
+    }
 }
 
 impl raw_window_handle::HasWindowHandle for GbmDisplay {

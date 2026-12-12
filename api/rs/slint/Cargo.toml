@@ -289,15 +289,8 @@ backend-android-activity-05 = [
 #! slint = { version = "~1.20", features = ["unstable-wgpu-30"] }
 #! ```
 
-## Enable support for [WGPU](http://wgpu.rs) based rendering and expose WGPU based APIs based on WGPU version 29.x.
-unstable-wgpu-29 = [
-  "i-slint-core/unstable-wgpu-29",
-  "i-slint-backend-selector/unstable-wgpu-29",
-  "i-slint-backend-android-activity?/unstable-wgpu-29",
-  "dep:wgpu-29",
-]
-
 ## Enable support for [WGPU](http://wgpu.rs) based rendering and expose WGPU based APIs based on WGPU version 30.x.
+## Only the Skia and Vello renderers support WGPU 30.
 unstable-wgpu-30 = [
   "i-slint-core/unstable-wgpu-30",
   "i-slint-backend-selector/unstable-wgpu-30",
@@ -305,8 +298,17 @@ unstable-wgpu-30 = [
   "dep:wgpu-30",
 ]
 
-## Expose [winit](https://crates.io/crates/winit) based APIs in the winit backend, based on winit version 0.30.x.
-unstable-winit-030 = ["backend-winit", "dep:i-slint-backend-winit", "i-slint-backend-selector/unstable-winit-030"]
+## Enable support for [WGPU](http://wgpu.rs) based rendering and expose WGPU based APIs based on WGPU version 31.x.
+## Only the Skia and FemtoVG renderers support WGPU 31.
+unstable-wgpu-31 = [
+  "i-slint-core/unstable-wgpu-31",
+  "i-slint-backend-selector/unstable-wgpu-31",
+  "i-slint-backend-android-activity?/unstable-wgpu-31",
+  "dep:wgpu-31",
+]
+
+## Expose [winit](https://crates.io/crates/winit) based APIs in the winit backend, based on winit version 0.31.x.
+unstable-winit-031 = ["backend-winit", "dep:i-slint-backend-winit", "i-slint-backend-selector/unstable-winit-031"]
 
 ## Enable support for exposing [libinput](https://docs.rs/input/latest/input/index.html) related APIs in the LinuxKMS backend.
 unstable-libinput-09 = ["i-slint-backend-selector/unstable-libinput-09"]
@@ -333,8 +335,8 @@ pin-weak = { version = "1.1", default-features = false }
 raw-window-handle-06 = { workspace = true, optional = true }
 
 
-wgpu-29 = { workspace = true, optional = true }
 wgpu-30 = { workspace = true, optional = true }
+wgpu-31 = { workspace = true, optional = true }
 
 i-slint-backend-winit = { workspace = true, optional = true }
 i-slint-renderer-skia = { workspace = true, optional = true }
@@ -376,9 +378,9 @@ features = [
   "image-pixel-format-gray8",
   "renderer-femtovg",
   "raw-window-handle-06",
-  "unstable-wgpu-29",
   "unstable-wgpu-30",
-  "unstable-winit-030",
+  "unstable-wgpu-31",
+  "unstable-winit-031",
   "unstable-libinput-09",
   "unstable-fontique-013",
 ]

@@ -367,6 +367,7 @@ impl DeviceSession {
 mod tests {
     use super::*;
     use alloc::vec;
+    use std::assert_matches;
 
     fn decode_all<T: DeserializeOwned>(bytes: &[u8]) -> Vec<Received<T>> {
         let mut decoder = FrameDecoder::default();
@@ -503,7 +504,7 @@ mod tests {
         let mut events = Vec::new();
         session.push(&frames[0], |e| events.push(e));
         session.push(&frames[2], |e| events.push(e));
-        assert!(matches!(events.as_slice(), [DeviceEvent::Error(_)]));
+        assert_matches!(events.as_slice(), [DeviceEvent::Error(_)]);
         assert_eq!(session.blob(1), None);
     }
 
@@ -515,6 +516,6 @@ mod tests {
         for frame in store_frames(2, &unit, false) {
             session.push(&frame, |e| events.push(e));
         }
-        assert!(matches!(events.as_slice(), [DeviceEvent::Error(_)]));
+        assert_matches!(events.as_slice(), [DeviceEvent::Error(_)]);
     }
 }

@@ -91,7 +91,7 @@ pub(crate) fn as_skia_image(
             canvas,
             surface,
         ),
-        #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+        #[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
         ImageInner::WGPUTexture(any_wgpu_texture) => {
             surface.and_then(|surface| surface.import_wgpu_texture(canvas, any_wgpu_texture))
         }

@@ -4,6 +4,7 @@
 // cSpell: ignore descr
 
 mod code_actions;
+mod color;
 pub mod completion;
 mod formatting;
 mod goto;
@@ -33,12 +34,11 @@ use i_slint_live_preview::protocol::{LspToPreviewMessage, SourceFileVersion};
 
 use lsp_types::TextDocumentPositionParams;
 use lsp_types::{
-    ClientCapabilities, CodeActionProviderCapability, CodeLens, CodeLensOptions, Color,
-    ColorInformation, ColorPresentation, Command, CompletionOptions, DocumentSymbol,
-    DocumentSymbolResponse, InitializeParams, InitializeResult, OneOf, Position,
-    PrepareRenameResponse, RenameOptions, SemanticTokensFullOptions, SemanticTokensLegend,
-    SemanticTokensOptions, ServerCapabilities, ServerInfo, TextDocumentSyncCapability, TextEdit,
-    Url, WorkDoneProgressOptions,
+    ClientCapabilities, CodeActionProviderCapability, CodeLens, CodeLensOptions, Command,
+    CompletionOptions, DocumentSymbol, DocumentSymbolResponse, InitializeParams, InitializeResult,
+    OneOf, Position, PrepareRenameResponse, RenameOptions, SemanticTokensFullOptions,
+    SemanticTokensLegend, SemanticTokensOptions, ServerCapabilities, ServerInfo,
+    TextDocumentSyncCapability, TextEdit, Url, WorkDoneProgressOptions,
     request::{
         CodeActionRequest, CodeLensRequest, ColorPresentationRequest, Completion, DocumentColor,
         DocumentHighlightRequest, DocumentSymbolRequest, ExecuteCommand, Formatting,
@@ -495,7 +495,12 @@ pub fn register_request_handlers(rh: &mut RequestHandler) {
         )
         .and_then(|(token, _)| {
             let capabilities = ctx.init_param.capabilities.clone();
-            code_actions::get_code_actions(&ctx.session.document_cache, token, &capabilities)
+            code_actions::get_code_actions(
+                &ctx.session.document_cache,
+                token,
+                &capabilities,
+                &params.context.diagnostics,
+            )
         });
         Ok(result)
     });
@@ -524,32 +529,11 @@ pub fn register_request_handlers(rh: &mut RequestHandler) {
         Ok(None::<serde_json::Value>)
     });
     rh.register::<DocumentColor>(|params, ctx| {
-        Ok(get_document_color(&mut ctx.session.document_cache, &params.text_document)
+        Ok(color::get_document_color(&mut ctx.session.document_cache, &params.text_document)
             .unwrap_or_default())
     });
-    rh.register::<ColorPresentationRequest>(|params, _ctx| {
-        // Convert the color from the color picker to a string representation. This could try to produce a minimal
-        // representation.
-        let requested_color = params.color;
-
-        let color_literal = if requested_color.alpha < 1. {
-            format!(
-                "#{:0>2x}{:0>2x}{:0>2x}{:0>2x}",
-                (requested_color.red * 255.) as u8,
-                (requested_color.green * 255.) as u8,
-                (requested_color.blue * 255.) as u8,
-                (requested_color.alpha * 255.) as u8
-            )
-        } else {
-            format!(
-                "#{:0>2x}{:0>2x}{:0>2x}",
-                (requested_color.red * 255.) as u8,
-                (requested_color.green * 255.) as u8,
-                (requested_color.blue * 255.) as u8,
-            )
-        };
-
-        Ok(vec![ColorPresentation { label: color_literal, ..Default::default() }])
+    rh.register::<ColorPresentationRequest>(|params, ctx| {
+        Ok(color::color_presentations(&ctx.session.document_cache, params))
     });
     rh.register::<DocumentSymbolRequest>(|params, ctx| {
         Ok(get_document_symbols(&mut ctx.session.document_cache, &params.text_document))
@@ -1147,39 +1131,6 @@ pub fn token_at_offset(doc: &syntax_nodes::Document, offset: TextSize) -> Option
     Some(token)
 }
 
-fn get_document_color(
-    document_cache: &mut editor_preview::DocumentCache,
-    text_document: &lsp_types::TextDocumentIdentifier,
-) -> Option<Vec<ColorInformation>> {
-    let mut result = Vec::new();
-    let doc = document_cache.get_document(&text_document.uri)?;
-    let root_node = doc.node.as_ref()?;
-    let mut token = root_node.first_token()?;
-    loop {
-        if token.kind() == SyntaxKind::ColorLiteral {
-            (|| -> Option<()> {
-                let range = util::token_to_lsp_range(&token, document_cache.format);
-                let col = i_slint_common::color_parsing::parse_color_literal(token.text())?;
-                let shift = |s: u32| -> f32 { ((col >> s) & 0xff) as f32 / 255. };
-                result.push(ColorInformation {
-                    range,
-                    color: Color {
-                        alpha: shift(24),
-                        red: shift(16),
-                        green: shift(8),
-                        blue: shift(0),
-                    },
-                });
-                Some(())
-            })();
-        }
-        token = match token.next_token() {
-            Some(token) => token,
-            None => break Some(result),
-        }
-    }
-}
-
 /// Retrieve the document outline
 fn get_document_symbols(
     document_cache: &mut editor_preview::DocumentCache,
@@ -1596,6 +1547,7 @@ pub async fn load_configuration(ctx: &mut Context) -> editor_preview::Result<()>
 pub mod tests {
     use super::test;
     use super::*;
+    use std::assert_matches;
 
     use crate::language::test::{
         complex_document_cache, loaded_document_cache, loaded_document_cache_with_file_name,
@@ -1808,10 +1760,10 @@ pub mod tests {
 
         schedule_host_language_rename_followup(&context, &declaration, "total");
 
-        assert!(matches!(
+        assert_matches!(
             client.receiver.recv_timeout(std::time::Duration::from_millis(50)),
             Err(crossbeam_channel::RecvTimeoutError::Timeout)
-        ));
+        );
     }
 
     #[test]
@@ -1967,51 +1919,6 @@ pub mod tests {
             ctx.session.reload_document(Url::parse("file:///non/existent/file.slint").unwrap()),
         )
         .expect("reload_document failed");
-    }
-
-    #[test]
-    fn test_text_document_color_no_color_set() {
-        let (mut dc, uri, _) = loaded_document_cache(
-            r#"
-            component Main inherits Rectangle { }
-            "#
-            .into(),
-        );
-
-        let result = get_document_color(&mut dc, &lsp_types::TextDocumentIdentifier { uri })
-            .expect("Color Vec was returned");
-        assert!(result.is_empty());
-    }
-
-    #[test]
-    fn test_text_document_color_rgba_color() {
-        let (mut dc, uri, _) = loaded_document_cache(
-            r#"
-            component Main inherits Rectangle {
-                background: #1200FF80;
-            }
-            "#
-            .into(),
-        );
-
-        let result = get_document_color(&mut dc, &lsp_types::TextDocumentIdentifier { uri })
-            .expect("Color Vec was returned");
-
-        assert_eq!(result.len(), 1);
-
-        let start = &result[0].range.start;
-        assert_eq!(start.line, 2);
-        assert_eq!(start.character, 28); // TODO: Why is this not 30?
-
-        let end = &result[0].range.end;
-        assert_eq!(end.line, 2);
-        assert_eq!(end.character, 37); // TODO: Why is this not 39?
-
-        let color = &result[0].color;
-        assert_eq!(f64::trunc(color.red as f64 * 255.0), 18.0);
-        assert_eq!(f64::trunc(color.green as f64 * 255.0), 0.0);
-        assert_eq!(f64::trunc(color.blue as f64 * 255.0), 255.0);
-        assert_eq!(f64::trunc(color.alpha as f64 * 255.0), 128.0);
     }
 
     #[test]
@@ -2291,9 +2198,10 @@ enum {}
         show_preview_command(&[serde_json::to_value(&source_url).unwrap()], &mut context).unwrap();
         let nested_root_url = Url::from_directory_path(&nested_root).unwrap();
         let replay = messages.borrow();
-        assert!(
-            matches!(replay.first(), Some(LspToPreviewMessage::OpenProject { root: Some(root) })
-            if root == &nested_root_url)
+        assert_matches!(
+            replay.first(),
+            Some(LspToPreviewMessage::OpenProject { root: Some(root) })
+                if root == &nested_root_url,
         );
         let configuration_index = replay
             .iter()
@@ -2328,10 +2236,10 @@ enum {}
         messages.borrow_mut().clear();
         sync_preview_project_root(&mut context.session).unwrap();
         let outer_root_url = Url::from_directory_path(outer_root).unwrap();
-        assert!(matches!(
+        assert_matches!(
             messages.borrow().first(),
-            Some(LspToPreviewMessage::OpenProject { root: Some(root) }) if root == &outer_root_url
-        ));
+            Some(LspToPreviewMessage::OpenProject { root: Some(root) }) if root == &outer_root_url,
+        );
         assert!(messages.borrow().iter().any(|message| {
             matches!(message, LspToPreviewMessage::ShowPreview(component)
                 if component.url == source_url)
@@ -2345,18 +2253,19 @@ enum {}
         .unwrap();
         messages.borrow_mut().clear();
         sync_preview_project_root(&mut context.session).unwrap();
-        assert!(matches!(
+        assert_matches!(
             messages.borrow().first(),
             Some(LspToPreviewMessage::OpenProject { root: None })
-        ));
+        );
 
         std::fs::write(&outer_manifest, r#"{"edition":"1.20"}"#).unwrap();
         i_slint_compiler::poll_ready(context.session.reload_document(source_url)).unwrap();
         messages.borrow_mut().clear();
         sync_preview_project_root(&mut context.session).unwrap();
-        assert!(
-            matches!(messages.borrow().first(), Some(LspToPreviewMessage::OpenProject { root: Some(root) })
-            if root == &outer_root_url)
+        assert_matches!(
+            messages.borrow().first(),
+            Some(LspToPreviewMessage::OpenProject { root: Some(root) })
+                if root == &outer_root_url,
         );
     }
 
@@ -2418,10 +2327,10 @@ enum {}
 
         show_preview_command(&[serde_json::to_value(&source_url).unwrap()], &mut context).unwrap();
         let root_url = Url::parse("slintpad:/project/").unwrap();
-        assert!(matches!(
+        assert_matches!(
             messages.borrow().first(),
-            Some(LspToPreviewMessage::OpenProject { root: Some(root) }) if root == &root_url
-        ));
+            Some(LspToPreviewMessage::OpenProject { root: Some(root) }) if root == &root_url,
+        );
     }
 
     #[cfg(all(unix, any(feature = "preview-builtin", feature = "preview-external")))]
@@ -2435,7 +2344,7 @@ enum {}
         let error =
             show_preview_command(&[serde_json::to_value(&source_url).unwrap()], &mut context)
                 .unwrap_err();
-        assert!(matches!(error.code, LspErrorCode::RequestFailed));
+        assert_matches!(error.code, LspErrorCode::RequestFailed);
         assert!(error.message.contains(&source_url.to_file_path().unwrap().display().to_string()));
         assert!(messages.borrow().is_empty());
 

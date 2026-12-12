@@ -122,7 +122,7 @@ fn image_weight(image: &ImageInner) -> usize {
         ImageInner::OwnedTextures(textures) => textures.data.len(),
         ImageInner::BorrowedOpenGLTexture(..) => 0, // Assume storage in GPU memory
         ImageInner::NineSlice(nine) => image_weight(&nine.0),
-        #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+        #[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
         ImageInner::WGPUTexture(..) => 0, // The texture is imported from the application and will never reside in our cache.
         ImageInner::AnimatedImage(animated) => animated.weight_in_bytes(),
     }
@@ -266,19 +266,15 @@ mod tests {
 
         let green_image = image::RgbImage::from_pixel(10, 10, image::Rgb([0, 255, 0]));
 
-        std::thread::sleep(std::time::Duration::from_secs(2));
-
         green_image.save(&test_path).unwrap();
 
-        /* Can't use this until we use Rust 1.78
         let mod_time = std::fs::metadata(&test_path).unwrap().modified().unwrap();
         std::fs::File::options()
             .write(true)
             .open(&test_path)
             .unwrap()
-            .set_modified(mod_time.checked_add(std::time::Duration::from_secs(2)).unwrap())
+            .set_modified(mod_time.checked_add(std::time::Duration::from_millis(10)).unwrap())
             .unwrap();
-        */
 
         let green_slint_image = crate::graphics::Image::load_from_path(&test_path).unwrap();
         let buffer = green_slint_image.to_rgba8().unwrap();

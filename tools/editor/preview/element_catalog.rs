@@ -17,7 +17,7 @@ mod tests {
         i_slint_backend_testing::init_no_event_loop();
         let source = r#"
             import { ElementKind } from "api.slint";
-            import { ElementVisuals } from "components/element-presentation.slint";
+            import { ElementVisuals } from "element-visuals.slint";
             export { ElementKind }
             export component MetadataProbe inherits Window {
                 public pure function label(kind: ElementKind) -> string {

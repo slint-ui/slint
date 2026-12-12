@@ -60,8 +60,8 @@ targets:
               public.filename-extension:
                 - slint
               public.mime-type:
-                - text/x-slint
                 - text/slint
+                - text/x-slint
         CFBundleDocumentTypes:
           - CFBundleTypeName: Slint UI File
             CFBundleTypeRole: Editor

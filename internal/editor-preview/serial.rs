@@ -719,6 +719,7 @@ mod tests {
     use i_slint_live_preview::protocol::VersionedUrl;
     use i_slint_live_preview::serial::{DeviceEvent, DeviceSession};
     use slint_interpreter::LoadedResource;
+    use std::assert_matches;
 
     #[test]
     fn identifies_a_device_by_its_serial_number_on_any_port() {
@@ -969,9 +970,10 @@ mod tests {
         assert_eq!(ended, Ok(()));
         assert!(shown.is_empty(), "{shown:?}");
         assert!(logs.iter().any(|line| line.starts_with("The design has errors")), "{logs:?}");
-        assert!(
-            matches!(problems.last(), Some(Some(p)) if p.starts_with("The design has errors")),
-            "{problems:?}"
+        assert_matches!(
+            problems.last(),
+            Some(Some(p)) if p.starts_with("The design has errors"),
+            "{problems:?}",
         );
     }
 
@@ -1017,10 +1019,7 @@ mod tests {
         assert!(seen.last().unwrap().ends_with(": Panic at main.rs:1: out of memory"), "{seen:?}");
         // Reported in the preview, after the connection itself and the design it showed
         let problems: Vec<_> = fake.problems.try_iter().collect();
-        assert!(
-            matches!(problems.as_slice(), [None, None, Some(p)] if p.contains("Panic")),
-            "{problems:?}"
-        );
+        assert_matches!(problems.as_slice(), [None, None, Some(p)] if p.contains("Panic"));
         std::thread::sleep(REBUILD_DEBOUNCE * 3);
         let (ended, _, shown) = fake.stop();
         assert_eq!(ended, Ok(()));

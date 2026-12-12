@@ -113,7 +113,7 @@ impl PrettyPrinter<'_> {
             writeln!(
                 self.writer,
                 "{} <=> {}{}{};",
-                DisplayLocalRef(&twb.prop1, &ctx),
+                DisplayPropertyRef(&twb.prop1, &ctx),
                 DisplayPropertyRef(&twb.prop2, &ctx),
                 if twb.field_access.is_empty() { "" } else { "." },
                 twb.field_access.join(".")
@@ -147,7 +147,7 @@ impl PrettyPrinter<'_> {
             writeln!(
                 self.writer,
                 "animate {} {{ {} }};",
-                DisplayLocalRef(p, &ctx),
+                DisplayPropertyRef(&p.clone().into(), &ctx),
                 DisplayExpression(a, &ctx)
             )?
         }
@@ -299,17 +299,18 @@ impl PrettyPrinter<'_> {
             write!(self.writer, "menu : /*@menu({i})*/ ")?;
             self.print_component(root, t.root, Some(&ParentScope::new(&ctx, None)))?
         }
-        for (i, w) in sc.popup_windows.iter().enumerate() {
+        for (i, w) in sc.sub_windows.iter().enumerate() {
             self.indent()?;
             let parent = ParentScope::new(&ctx, None);
+            let crate::llr::SubWindowKind::Popup { position, is_tooltip } = &w.kind;
             // The position is evaluated in the popup's own scope.
             let popup_ctx =
                 EvaluationContext::new_sub_component(root, w.item_tree.root, (), Some(&parent));
             write!(
                 self.writer,
                 "{} at {} : /*@popup({i})*/ ",
-                if w.is_tooltip { "tooltip" } else { "popup" },
-                DisplayExpression(&w.position.borrow(), &popup_ctx)
+                if *is_tooltip { "tooltip" } else { "popup" },
+                DisplayExpression(&position.borrow(), &popup_ctx)
             )?;
             self.print_component(root, w.item_tree.root, Some(&parent))?
         }
@@ -458,13 +459,6 @@ impl<T> Display for DisplayPropertyRef<'_, T> {
     }
 }
 
-pub struct DisplayLocalRef<'a, T>(pub &'a LocalMemberReference, pub &'a EvaluationContext<'a, T>);
-impl<T> Display for DisplayLocalRef<'_, T> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> Result {
-        print_local_ref(f, self.1, self.0, 0)
-    }
-}
-
 fn print_local_ref<T>(
     f: &mut std::fmt::Formatter<'_>,
     ctx: &EvaluationContext<T>,
@@ -600,13 +594,16 @@ impl<'a, T> Display for DisplayExpression<'a, T> {
             ),
             Expression::EasingCurve(x) => write!(f, "{x:?}"),
             Expression::MouseCursor(x) => write!(f, "{x:?}"),
-            Expression::LinearGradient { angle, stops } => write!(
-                f,
-                "@linear-gradient({}, {})",
-                e(angle),
-                stops.iter().map(|(e1, e2)| format!("{} {}", e(e1), e(e2))).join(", ")
-            ),
-            Expression::RadialGradient { center, shape, stops } => {
+            Expression::LinearGradient { angle, color_space, stops } => {
+                write!(
+                    f,
+                    "@linear-gradient({}{}, {})",
+                    e(angle),
+                    color_space.css_suffix(),
+                    stops.iter().map(|(e1, e2)| format!("{} {}", e(e1), e(e2))).join(", ")
+                )
+            }
+            Expression::RadialGradient { center, shape, color_space, stops } => {
                 let center_str = center
                     .as_ref()
                     .map(|(cx, cy)| format!(" at {} {}", e(cx), e(cy)))
@@ -627,19 +624,21 @@ impl<'a, T> Display for DisplayExpression<'a, T> {
                 };
                 write!(
                     f,
-                    "@radial-gradient({shape_str}{center_str}, {})",
+                    "@radial-gradient({shape_str}{center_str}{}, {})",
+                    color_space.css_suffix(),
                     stops.iter().map(|(e1, e2)| format!("{} {}", e(e1), e(e2))).join(", ")
                 )
             }
-            Expression::ConicGradient { from_angle, center, stops } => {
+            Expression::ConicGradient { from_angle, center, color_space, stops } => {
                 let center_str = center
                     .as_ref()
                     .map(|(cx, cy)| format!(" at {} {}", e(cx), e(cy)))
                     .unwrap_or_default();
                 write!(
                     f,
-                    "@conic-gradient(from {}{center_str}, {})",
+                    "@conic-gradient(from {}{center_str}{}, {})",
                     e(from_angle),
+                    color_space.css_suffix(),
                     stops.iter().map(|(e1, e2)| format!("{} {}", e(e1), e(e2))).join(", ")
                 )
             }

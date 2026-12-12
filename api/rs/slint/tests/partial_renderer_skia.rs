@@ -3,100 +3,14 @@
 
 //! Tests of the partial renderer with the Skia renderer.
 
-use i_slint_renderer_skia::SkiaRenderer;
-use i_slint_renderer_skia::SkiaSharedContext;
-use i_slint_renderer_skia::skia_safe;
-use slint::platform::{PlatformError, WindowAdapter};
-use slint::{Model, PhysicalSize, SharedPixelBuffer};
-use std::cell::{Cell, RefCell};
-use std::rc::{Rc, Weak};
+mod skia_window;
 
-thread_local! {
-    static SKIA_WINDOW: Rc<SkiaTestWindow> = SkiaTestWindow::new();
-}
-
-struct TestPlatform;
-impl slint::platform::Platform for TestPlatform {
-    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
-        Ok(SKIA_WINDOW.with(|x| x.clone()))
-    }
-}
+use skia_window::SkiaTestWindow;
+use slint::Model;
+use slint::platform::WindowAdapter;
+use std::rc::Rc;
 
 const BYTES_PER_PIXEL: usize = 4;
-
-struct SkiaTestWindow {
-    window: slint::Window,
-    renderer: SkiaRenderer,
-    needs_redraw: Cell<bool>,
-    size: Cell<slint::PhysicalSize>,
-    render_buffer: Rc<SkiaTestSoftwareBuffer>,
-}
-
-impl SkiaTestWindow {
-    fn new() -> Rc<Self> {
-        let render_buffer = Rc::new(SkiaTestSoftwareBuffer::default());
-        let renderer = SkiaRenderer::new_with_surface(
-            &SkiaSharedContext::default(),
-            Box::new(i_slint_renderer_skia::software_surface::SoftwareSurface::from(
-                render_buffer.clone(),
-            )),
-        );
-        Rc::new_cyclic(|w: &Weak<Self>| Self {
-            window: slint::Window::new(w.clone()),
-            renderer,
-            needs_redraw: Default::default(),
-            size: Default::default(),
-            render_buffer,
-        })
-    }
-
-    fn draw_if_needed(&self) -> bool {
-        if self.needs_redraw.replace(false) {
-            let _ = self.renderer.render().unwrap();
-            true
-        } else {
-            false
-        }
-    }
-
-    fn last_dirty_region_bounding_box_size(&self) -> Option<slint::LogicalSize> {
-        self.render_buffer.last_dirty_region.borrow().as_ref().map(|r| {
-            let size = r.bounding_rect().size;
-            slint::LogicalSize::new(size.width as _, size.height as _)
-        })
-    }
-    fn pixel(&self, x: u32, y: u32) -> slint::Rgba8Pixel {
-        let pixels = self.render_buffer.pixels.borrow();
-        let pixels = pixels.as_ref().unwrap();
-        pixels.as_slice()[(y * pixels.width() + x) as usize]
-    }
-    fn last_dirty_region_bounding_box_origin(&self) -> Option<slint::LogicalPosition> {
-        self.render_buffer.last_dirty_region.borrow().as_ref().map(|r| {
-            let origin = r.bounding_rect().origin;
-            slint::LogicalPosition::new(origin.x as _, origin.y as _)
-        })
-    }
-}
-
-/// Creates a component with `create` and shows it in the Skia test window, after a first full frame.
-fn show_in_skia_window<T: slint::ComponentHandle>(
-    create: impl FnOnce() -> Result<T, PlatformError>,
-    width: u32,
-    height: u32,
-) -> (T, Rc<SkiaTestWindow>) {
-    slint::platform::set_platform(Box::new(TestPlatform)).ok();
-    let window = SKIA_WINDOW.with(|w| w.clone());
-    let ui = create().unwrap();
-    window.set_size(slint::PhysicalSize::new(width, height).into());
-    ui.show().unwrap();
-    assert!(window.draw_if_needed());
-    assert_eq!(
-        window.last_dirty_region_bounding_box_size(),
-        Some(slint::LogicalSize::new(width as f32, height as f32))
-    );
-    assert!(!window.draw_if_needed());
-    (ui, window)
-}
 
 /// A color the renderer never writes, as it's not opaque.
 const MARKER: slint::Rgba8Pixel = slint::Rgba8Pixel::new(1, 2, 3, 4);
@@ -133,85 +47,6 @@ fn assert_skia_repaints(window: &SkiaTestWindow, rects: &[(u32, u32, u32, u32)])
     }
 }
 
-impl WindowAdapter for SkiaTestWindow {
-    fn window(&self) -> &slint::Window {
-        &self.window
-    }
-
-    fn size(&self) -> PhysicalSize {
-        self.size.get()
-    }
-
-    fn renderer(&self) -> &dyn slint::platform::Renderer {
-        &self.renderer
-    }
-
-    fn set_size(&self, size: slint::WindowSize) {
-        self.size.set(size.to_physical(1.));
-        self.window
-            .dispatch_event(slint::platform::WindowEvent::Resized { size: size.to_logical(1.) })
-    }
-
-    fn request_redraw(&self) {
-        self.needs_redraw.set(true);
-    }
-}
-
-#[derive(Default)]
-struct SkiaTestSoftwareBuffer {
-    pixels: RefCell<Option<SharedPixelBuffer<slint::Rgba8Pixel>>>,
-    last_dirty_region: RefCell<Option<i_slint_core::partial_renderer::DirtyRegion>>,
-    /// The age to report for a buffer that exists, instead of 1.
-    buffer_age: Cell<Option<u8>>,
-}
-
-impl i_slint_renderer_skia::software_surface::RenderBuffer for SkiaTestSoftwareBuffer {
-    fn with_buffer(
-        &self,
-        _window: &slint::Window,
-        size: PhysicalSize,
-        render_callback: &mut dyn FnMut(
-            std::num::NonZeroU32,
-            std::num::NonZeroU32,
-            i_slint_renderer_skia::skia_safe::ColorType,
-            u8,
-            &mut [u8],
-        ) -> Result<
-            Option<i_slint_core::partial_renderer::DirtyRegion>,
-            i_slint_core::platform::PlatformError,
-        >,
-    ) -> Result<(), i_slint_core::platform::PlatformError> {
-        let Some((width, height)): Option<(std::num::NonZeroU32, std::num::NonZeroU32)> =
-            size.width.try_into().ok().zip(size.height.try_into().ok())
-        else {
-            // Nothing to render
-            return Ok(());
-        };
-
-        let mut shared_pixel_buffer = self.pixels.borrow_mut().take();
-
-        if shared_pixel_buffer.as_ref().is_some_and(|existing_buffer| {
-            existing_buffer.width() != width.get() || existing_buffer.height() != height.get()
-        }) {
-            shared_pixel_buffer = None;
-        }
-
-        let mut age = self.buffer_age.get().unwrap_or(1);
-        let pixels = shared_pixel_buffer.get_or_insert_with(|| {
-            age = 0;
-            SharedPixelBuffer::new(width.get(), height.get())
-        });
-
-        let bytes = bytemuck::cast_slice_mut(pixels.make_mut_slice());
-        *self.last_dirty_region.borrow_mut() =
-            render_callback(width, height, skia_safe::ColorType::RGBA8888, age, bytes)?;
-
-        *self.pixels.borrow_mut() = shared_pixel_buffer;
-
-        Ok(())
-    }
-}
-
 #[test]
 fn rotated_image() {
     slint::slint! {
@@ -230,7 +65,7 @@ fn rotated_image() {
         }
     }
 
-    let (ui, window) = show_in_skia_window(Ui::new, 250, 250);
+    let (ui, window) = skia_window::show_in_skia_window(Ui::new, 250, 250);
 
     ui.set_x_pos(51.);
 
@@ -262,7 +97,7 @@ fn shadow_redraw_beyond_geometry() {
         }
     }
 
-    let (ui, window) = show_in_skia_window(Ui::new, 250, 250);
+    let (ui, window) = skia_window::show_in_skia_window(Ui::new, 250, 250);
 
     ui.set_x_pos(20.);
 
@@ -300,8 +135,7 @@ slint::slint! {
 /// with the model of their colors.
 fn show_four_rectangles() -> (FourRectangles, Rc<SkiaTestWindow>, Rc<slint::VecModel<slint::Color>>)
 {
-    slint::platform::set_platform(Box::new(TestPlatform)).ok();
-    let window = SKIA_WINDOW.with(|w| w.clone());
+    let window = skia_window::window();
     let ui = FourRectangles::new().unwrap();
     let colors = Rc::new(slint::VecModel::from(vec![slint::Color::from_rgb_u8(255, 0, 0); 4]));
     ui.set_colors(colors.clone().into());
@@ -395,7 +229,7 @@ fn backdrop_blur_redraws_as_a_whole() {
         }
     }
 
-    let (ui, window) = show_in_skia_window(Ui::new, 250, 250);
+    let (ui, window) = skia_window::show_in_skia_window(Ui::new, 250, 250);
 
     // Moving far from the blur only repaints the old and new position.
     ui.set_x_pos(20.);
@@ -427,7 +261,7 @@ fn backdrop_blur_opacity_over_translucent_backdrop() {
         }
     }
 
-    let (_ui, window) = show_in_skia_window(Ui::new, 250, 250);
+    let (_ui, window) = skia_window::show_in_skia_window(Ui::new, 250, 250);
 
     // Blurring and fading a uniform backdrop leaves it as it is, inside and outside the blur.
     let expected = slint::Rgba8Pixel { r: 64, g: 64, b: 64, a: 64 };
@@ -468,7 +302,7 @@ fn backdrop_blur_redraws_as_a_whole_for_a_removed_item() {
         }
     }
 
-    let (ui, window) = show_in_skia_window(Ui::new, 250, 250);
+    let (ui, window) = skia_window::show_in_skia_window(Ui::new, 250, 250);
 
     // The removed rectangle overlaps the blur, so the whole blur and its 3 * 4px margin repaint.
     ui.set_show(false);
@@ -506,7 +340,7 @@ fn backdrop_blur_redraws_for_changes_outside_its_clip() {
         }
     }
 
-    let (ui, window) = show_in_skia_window(Ui::new, 250, 250);
+    let (ui, window) = skia_window::show_in_skia_window(Ui::new, 250, 250);
 
     // The red rectangle is outside the clip, but within the 3 * 4px the blur samples beyond it.
     // Everything the blur samples is repainted, including the parts outside of the clip,
@@ -532,7 +366,7 @@ fn text_alignment() {
         }
     }
 
-    let (ui, window) = show_in_skia_window(Ui::new, 250, 250);
+    let (ui, window) = skia_window::show_in_skia_window(Ui::new, 250, 250);
 
     ui.set_c(slint::Color::from_rgb_u8(45, 12, 13));
 
@@ -568,7 +402,7 @@ fn partial_rendering_does_not_cull_scaled_items() {
         }
     }
 
-    let (ui, window) = show_in_skia_window(Ui::new, 300, 300);
+    let (ui, window) = skia_window::show_in_skia_window(Ui::new, 300, 300);
 
     // Check that the scaled rectangle is visible via pixel data.
     // At scale 0.5 from origin (0,0), rect at local (400,400) size 100
@@ -639,7 +473,7 @@ fn partial_rendering_does_not_cull_rotated_items() {
         }
     }
 
-    let (_ui, window) = show_in_skia_window(Ui::new, 300, 300);
+    let (_ui, window) = skia_window::show_in_skia_window(Ui::new, 300, 300);
 
     // 90° clockwise rotation around (150,150):
     // local (250,150) → screen (100,250). Check center at (125, 275).
@@ -692,7 +526,7 @@ fn partial_rendering_nested_scales() {
         }
     }
 
-    let (_ui, window) = show_in_skia_window(Ui::new, 300, 300);
+    let (_ui, window) = skia_window::show_in_skia_window(Ui::new, 300, 300);
 
     // Combined scale 0.25: local (800,800) size 200 → screen (200,200) size 50.
     {
@@ -748,7 +582,7 @@ fn layer_visible_after_becoming_non_zero_sized() {
     // Frame 1: the layer is 0-height, so the cache update closure returns
     // None. The fix re-invokes the bounds closure with tracking so the
     // dependency on `content-height` gets registered.
-    let (ui, window) = show_in_skia_window(Ui::new, 32, 32);
+    let (ui, window) = skia_window::show_in_skia_window(Ui::new, 32, 32);
 
     ui.set_content_height(24.);
 
@@ -807,8 +641,7 @@ fn layer_rendered_at_correct_position() {
         }
     }
 
-    slint::platform::set_platform(Box::new(TestPlatform)).ok();
-    let window = SKIA_WINDOW.with(|w| w.clone());
+    let window = skia_window::window();
     let ui = Ui::new().unwrap();
     window.set_size(slint::PhysicalSize::new(64, 64).into());
     ui.show().unwrap();
@@ -922,7 +755,8 @@ fn partial_rendering_popup_position_size_change() {
     const RGB_COLOR_WINDOW: (u8, u8, u8) = (255, 0, 0);
     const RGB_COLOR_POPUP: (u8, u8, u8) = (0, 0, 255);
 
-    let (ui, window) = show_in_skia_window(Ui::new, WINDOW_WIDTH as u32, WINDOW_HEIGHT as u32);
+    let (ui, window) =
+        skia_window::show_in_skia_window(Ui::new, WINDOW_WIDTH as u32, WINDOW_HEIGHT as u32);
 
     let get_pixel_values = |pixel_index: usize| {
         let pixels = window.render_buffer.pixels.borrow();
@@ -1069,7 +903,7 @@ fn nested_opacity_layers() {
         }
     }
 
-    let (ui, window) = show_in_skia_window(Ui::new, 180, 260);
+    let (ui, window) = skia_window::show_in_skia_window(Ui::new, 180, 260);
 
     ui.set_overlap_color(GREEN.into());
     assert_skia_repaints(&window, &[(0, 0, 15, 15)]);
@@ -1138,7 +972,7 @@ fn cached_layer_between_opacity_layers() {
         }
     }
 
-    let (ui, window) = show_in_skia_window(Ui::new, 180, 260);
+    let (ui, window) = skia_window::show_in_skia_window(Ui::new, 180, 260);
 
     for color in [GREEN, slint::Color::default()] {
         ui.set_crossing_color(color.into());
@@ -1170,7 +1004,7 @@ fn opacity_layer_child_change_after_scrolling_into_view() {
         }
     }
 
-    let (ui, window) = show_in_skia_window(Ui::new, 180, 260);
+    let (ui, window) = skia_window::show_in_skia_window(Ui::new, 180, 260);
 
     ui.set_content_y(-90.);
     assert_skia_repaints(&window, &[(10, 10, 60, 40)]);

@@ -92,22 +92,21 @@ raw-window-handle-06 = ["i-slint-core/raw-window-handle-06", "i-slint-backend-wi
 system-testing = ["renderer-software", "i-slint-backend-testing/system-testing"]
 mcp = ["renderer-software", "i-slint-backend-testing/mcp"]
 
-unstable-wgpu-29 = [
-  "i-slint-core/unstable-wgpu-29",
-  "i-slint-renderer-skia?/unstable-wgpu-29",
-  "i-slint-backend-winit?/unstable-wgpu-29",
-  "i-slint-backend-linuxkms?/unstable-wgpu-29",
-]
-
 unstable-wgpu-30 = [
   "i-slint-core/unstable-wgpu-30",
   "i-slint-renderer-skia?/unstable-wgpu-30",
-  "i-slint-renderer-femtovg?/unstable-wgpu-30",
   "i-slint-backend-winit?/unstable-wgpu-30",
   "i-slint-backend-linuxkms?/unstable-wgpu-30",
 ]
+unstable-wgpu-31 = [
+  "i-slint-core/unstable-wgpu-31",
+  "i-slint-renderer-skia?/unstable-wgpu-31",
+  "i-slint-renderer-femtovg?/unstable-wgpu-31",
+  "i-slint-backend-winit?/unstable-wgpu-31",
+  "i-slint-backend-linuxkms?/unstable-wgpu-31",
+]
 
-unstable-winit-030 = ["i-slint-backend-winit"]
+unstable-winit-031 = ["i-slint-backend-winit"]
 
 unstable-libinput-09 = ["dep:input", "i-slint-backend-linuxkms?/libinput"]
 
@@ -140,7 +139,7 @@ cfg_aliases = { workspace = true }
 i-slint-common = { workspace = true }
 
 [dev-dependencies]
-slint = { path = "../../../api/rs/slint", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "unstable-winit-030"] }
+slint = { path = "../../../api/rs/slint", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "unstable-winit-031"] }
 
 [package.metadata.docs.rs]
 features = ["renderer-software"]

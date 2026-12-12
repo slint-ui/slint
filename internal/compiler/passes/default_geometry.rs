@@ -829,6 +829,7 @@ fn default_clip(image: &ElementRc, dim: &str, offset: &'static str) -> Expressio
 #[test]
 fn test_no_property_for_100pc() {
     //! Test that we don't generate x or y property to center elements if the size is filling the parent
+    use core::assert_matches;
     let mut compiler_config =
         crate::CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
     compiler_config.style = Some("fluent".into());
@@ -866,18 +867,18 @@ fn test_no_property_for_100pc() {
     let root_elem = doc.inner_components.last().unwrap().root_element.borrow();
 
     // const propagation must have seen that the x and y property are literal 0
-    assert!(matches!(
+    assert_matches!(
         root_elem.binding("r2x").unwrap().value_expression(),
-        Expression::NumberLiteral(v, _) if *v == 0.
-    ));
-    assert!(matches!(
+        Expression::NumberLiteral(v, _) if *v == 0.,
+    );
+    assert_matches!(
         root_elem.binding("r2y").unwrap().value_expression(),
-        Expression::NumberLiteral(v, _) if *v == 0.
-    ));
-    assert!(matches!(
+        Expression::NumberLiteral(v, _) if *v == 0.,
+    );
+    assert_matches!(
         root_elem.binding("r3y").unwrap().value_expression(),
-        Expression::NumberLiteral(v, _) if *v == 0.
-    ));
+        Expression::NumberLiteral(v, _) if *v == 0.,
+    );
     // this one is 50% so it should be set to be in the center
     assert!(!matches!(
         root_elem.binding("r3x").unwrap().value_expression(),

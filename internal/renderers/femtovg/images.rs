@@ -21,8 +21,8 @@ where
 {
     fn convert_opengl_texture(opengl_texture: &BorrowedOpenGLTexture) -> Self::NativeTexture;
 
-    #[cfg(feature = "unstable-wgpu-30")]
-    fn convert_wgpu_30_texture(wgpu_texture: wgpu_30::Texture) -> Self::NativeTexture;
+    #[cfg(feature = "unstable-wgpu-31")]
+    fn convert_wgpu_31_texture(wgpu_texture: wgpu_31::Texture) -> Self::NativeTexture;
 }
 
 impl TextureImporter for femtovg::renderer::OpenGl {
@@ -33,20 +33,20 @@ impl TextureImporter for femtovg::renderer::OpenGl {
         return opengl_texture.texture.clone();
     }
 
-    #[cfg(feature = "unstable-wgpu-30")]
-    fn convert_wgpu_30_texture(_wgpu_texture: wgpu_30::Texture) -> Self::NativeTexture {
+    #[cfg(feature = "unstable-wgpu-31")]
+    fn convert_wgpu_31_texture(_wgpu_texture: wgpu_31::Texture) -> Self::NativeTexture {
         unimplemented!()
     }
 }
 
-#[cfg(feature = "wgpu-30")]
+#[cfg(feature = "wgpu-31")]
 impl TextureImporter for femtovg::renderer::WGPURenderer {
     fn convert_opengl_texture(_opengl_texture: &BorrowedOpenGLTexture) -> Self::NativeTexture {
         todo!()
     }
 
-    #[cfg(feature = "unstable-wgpu-30")]
-    fn convert_wgpu_30_texture(wgpu_texture: wgpu_30::Texture) -> Self::NativeTexture {
+    #[cfg(feature = "unstable-wgpu-31")]
+    fn convert_wgpu_31_texture(wgpu_texture: wgpu_31::Texture) -> Self::NativeTexture {
         wgpu_texture
     }
 }
@@ -200,10 +200,10 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
                     )
                     .unwrap()
             }
-            #[cfg(feature = "unstable-wgpu-30")]
+            #[cfg(feature = "unstable-wgpu-31")]
             ImageInner::WGPUTexture(texture) => {
                 #[allow(irrefutable_let_patterns)]
-                let i_slint_core::graphics::WGPUTexture::WGPU30Texture(texture) = &**texture else {
+                let i_slint_core::graphics::WGPUTexture::WGPU31Texture(texture) = &**texture else {
                     return None;
                 };
                 let texture = texture.clone();
@@ -212,7 +212,7 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
                 canvas
                     .borrow_mut()
                     .create_image_from_native_texture(
-                        <R as TextureImporter>::convert_wgpu_30_texture(texture),
+                        <R as TextureImporter>::convert_wgpu_31_texture(texture),
                         femtovg::ImageInfo::new(
                             image_flags,
                             size.width as _,
@@ -336,6 +336,11 @@ fn image_buffer_to_image_source(
         // `ImgRef` that overstates its buffer reads out of bounds.
         assert!(pixels.len() as u64 >= read);
         imgref::ImgRef::new(&pixels[..read as usize], buffer.width() as _, buffer.height() as _)
+    }
+
+    // imgref panics on a stride of 0, and wgpu rejects a texture with no area.
+    if buffer.size().is_empty() {
+        return None;
     }
 
     match buffer {

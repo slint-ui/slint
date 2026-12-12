@@ -2,13 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 export component TestCase inherits TextInput {
+    font-family: "FixedTestFont";
+    font-size: 10px;
     width: 100phx;
     height: 100phx;
-    in-out property<string> test_text: self.text;
+    single-line: false;
+    in-out property<string> test_text <=> self.text;
     in-out property<int> test_cursor_pos: self.cursor_position_byte_offset;
     in-out property<int> test_anchor_pos: self.anchor_position_byte_offset;
     in-out property<bool> has_selection: self.test_cursor_pos != self.test_anchor_pos;
     in-out property<bool> input_focused: self.has_focus;
+
+    public function select(anchor: int, cursor: int) {
+        self.set-selection-offsets(anchor, cursor);
+    }
 }
 
 /*
@@ -163,7 +170,9 @@ press(&instance, Key::LeftArrow, 6);
 send_move_mod_modifier(&instance, true);
 press(&instance, Key::Delete, 1);
 send_move_mod_modifier(&instance, false);
-assert_eq!(instance.get_test_text(), "First Fifth");
+// On Windows, moving by word goes to the start of the next one.
+let expected = if cfg!(target_os = "windows") { "FirstWord Fifth" } else { "First Fifth" };
+assert_eq!(instance.get_test_text(), expected);
 
 // Select all and start over
 slint_testing::send_keyboard_char(&instance, Key::Control.into(), true);
@@ -201,5 +210,197 @@ send_move_mod_modifier(&instance, true);
 press(&instance, Key::Delete, 1);
 send_move_mod_modifier(&instance, false);
 assert_eq!(instance.get_test_text(), "Fist Send");
+```
+
+```rust
+// The keyboard shortcuts that aren't the same on every platform
+use i_slint_core::input::key_codes::{
+    Alt as ALT, Backspace as BACKSPACE, Control as CTRL, Delete as DELETE, DownArrow as DOWN,
+    End as END, Home as HOME, Insert as INSERT, LeftArrow as LEFT, Meta as META,
+    RightArrow as RIGHT, Shift as SHIFT, UpArrow as UP,
+};
+use i_slint_core::items::OperatingSystemType::{self, Linux, Macos, Windows};
+
+const ALL: &[OperatingSystemType] = &[Windows, Linux, Macos];
+
+let instance = TestCase::new().unwrap();
+slint_testing::send_mouse_click(&instance, 50., 50.);
+
+// In these strings, `|` is the cursor, and `^` the other end of the selection.
+let set = |state: &str| {
+    let cursor = state.replace('^', "").find('|').unwrap() as i32;
+    let anchor = state.replace('|', "").find('^').map_or(cursor, |a| a as i32);
+    instance.set_test_text(state.replace(['|', '^'], "").into());
+    instance.invoke_select(anchor, cursor);
+};
+let state = || {
+    let (cursor, anchor) = (instance.get_test_cursor_pos() as usize, instance.get_test_anchor_pos() as usize);
+    let mut text = instance.get_test_text().to_string();
+    let mut marks = vec![(cursor, '|')];
+    if anchor != cursor {
+        marks.push((anchor, '^'));
+    }
+    marks.sort();
+    for (offset, mark) in marks.into_iter().rev() {
+        text.insert(offset, mark);
+    }
+    text
+};
+let check = |platforms: &[OperatingSystemType], keys: &[char], before: &str, after: &str| {
+    for os in platforms {
+        i_slint_core::OPERATING_SYSTEM_OVERRIDE.set(Some(*os));
+        set(before);
+        slint_testing::send_key_combo(&instance, keys.iter().copied());
+        assert_eq!(state(), after, "{keys:?} on {os:?}, from {before:?}");
+    }
+};
+
+// By word
+check(&[Windows], &[CTRL, RIGHT], "fo|o  bar", "foo  |bar");
+check(&[Windows], &[CTRL, RIGHT], "foo  |bar", "foo  bar|");
+check(&[Linux], &[CTRL, RIGHT], "fo|o  bar", "foo|  bar");
+check(&[Macos], &[ALT, RIGHT], "fo|o  bar", "foo|  bar");
+check(&[Windows], &[CTRL, DELETE], "fo|o  bar", "fo|bar");
+// On Windows, it stops at punctuation and at the end of the line
+check(&[Windows], &[CTRL, RIGHT], "fo|o!!! bar", "foo|!!! bar");
+check(&[Windows], &[CTRL, RIGHT], "foo|!!! bar", "foo!!! |bar");
+check(&[Windows], &[CTRL, RIGHT], "foo |= (bar", "foo = |(bar");
+check(&[Windows], &[CTRL, RIGHT], "fo|o  \n\nbar", "foo  |\n\nbar");
+check(&[Windows], &[CTRL, RIGHT], "foo|\n\nbar", "foo\n|\nbar");
+check(&[Windows], &[CTRL, RIGHT], "foo\n|\nbar", "foo\n\n|bar");
+check(&[Windows], &[CTRL, RIGHT], "|日本", "日|本");
+check(&[Windows], &[CTRL, DELETE], "fo|o\n\nbar", "fo|\n\nbar");
+check(&[Windows], &[CTRL, LEFT], "foo!!! b|ar", "foo!!! |bar");
+check(&[Windows], &[CTRL, LEFT], "foo!!! |bar", "foo|!!! bar");
+check(&[Windows], &[CTRL, LEFT], "foo|!!! bar", "|foo!!! bar");
+check(&[Windows], &[CTRL, LEFT], "foo = (|bar", "foo = |(bar");
+check(&[Windows], &[CTRL, LEFT], "foo\n\n  |bar", "foo\n\n|  bar");
+check(&[Windows], &[CTRL, LEFT], "foo\n\n|bar", "foo\n|\nbar");
+check(&[Windows], &[CTRL, LEFT], "foo\n|\nbar", "foo|\n\nbar");
+check(&[Windows], &[CTRL, LEFT], "|foo", "|foo");
+check(&[Windows], &[CTRL, LEFT], "日本|", "日|本");
+check(&[Windows], &[CTRL, LEFT], "foo can'|t", "foo |can't");
+check(&[Windows], &[CTRL, BACKSPACE], "foo\n|bar", "foo|bar");
+check(&[Linux], &[CTRL, LEFT], "foo!!! |bar", "|foo!!! bar");
+check(&[Macos], &[ALT, LEFT], "foo!!! |bar", "|foo!!! bar");
+check(&[Linux], &[CTRL, DELETE], "fo|o  bar", "fo|  bar");
+
+// By paragraph
+for (platforms, modifier) in [(&[Windows, Linux][..], CTRL), (&[Macos], ALT)] {
+    check(platforms, &[modifier, UP], "one\n\nth|ree", "one\n\n|three");
+    check(platforms, &[modifier, UP], "one\n\n|three", "one\n|\nthree");
+    check(platforms, &[modifier, UP], "one\n|\nthree", "|one\n\nthree");
+}
+for (platforms, modifier) in [(&[Linux][..], CTRL), (&[Macos], ALT)] {
+    check(platforms, &[modifier, DOWN], "o|ne\n\nthree", "one|\n\nthree");
+    check(platforms, &[modifier, DOWN], "one|\n\nthree", "one\n|\nthree");
+    check(platforms, &[modifier, DOWN], "one\n|\nthree", "one\n\nthree|");
+}
+check(&[Windows], &[CTRL, DOWN], "o|ne\n\nthree", "one\n|\nthree");
+check(&[Windows], &[CTRL, DOWN], "one\n|\nthree", "one\n\n|three");
+check(&[Windows], &[CTRL, DOWN], "one\n\n|three", "one\n\nthree|");
+check(&[Windows], &[CTRL, SHIFT, DOWN], "o|ne\ntwo", "o^ne\n|two");
+
+// Clipboard
+check(&[Windows, Linux], &[SHIFT, DELETE], "f|oo", "f|oo");
+check(&[Macos], &[SHIFT, DELETE], "f|oo", "f|o");
+check(&[Windows, Linux], &[SHIFT, DELETE], "^cut| foo", "| foo");
+check(&[Windows, Linux], &[SHIFT, INSERT], "|-", "cut|-");
+check(&[Windows, Linux], &[CTRL, INSERT], "^copy| foo", "^copy| foo");
+check(&[Windows, Linux], &[SHIFT, INSERT], "|-", "copy|-");
+check(&[Macos], &[SHIFT, INSERT], "a|b", "a|b");
+
+// Undo and redo
+let check_undo = |platforms: &[OperatingSystemType], undo: &[char], redo: &[char], after: &str| {
+    for os in platforms {
+        i_slint_core::OPERATING_SYSTEM_OVERRIDE.set(Some(*os));
+        set("|");
+        slint_testing::send_keyboard_string_sequence(&instance, "foo");
+        slint_testing::send_key_combo(&instance, undo.iter().copied());
+        assert_eq!(instance.get_test_text(), "", "undo with {undo:?} on {os:?}");
+        slint_testing::send_key_combo(&instance, redo.iter().copied());
+        assert_eq!(instance.get_test_text(), after, "redo with {redo:?} on {os:?}");
+    }
+};
+check_undo(ALL, &[CTRL, 'z'], &[CTRL, SHIFT, 'Z'], "foo");
+check_undo(&[Windows, Linux], &[CTRL, 'z'], &[CTRL, 'y'], "foo");
+check_undo(&[Macos], &[CTRL, 'z'], &[CTRL, 'y'], "");
+check_undo(&[Windows], &[ALT, BACKSPACE], &[ALT, SHIFT, BACKSPACE], "foo");
+check(&[Macos], &[ALT, BACKSPACE], "foo bar|", "foo |");
+check(&[Linux], &[ALT, BACKSPACE], "foo bar|", "foo ba|");
+
+// Deselect
+check(&[Linux], &[CTRL, SHIFT, 'A'], "^foo| bar", "foo| bar");
+// The input method knows that the selection is gone
+let requests = slint_testing::access_testing_window(instance.window(), |w| w.ime_requests.take());
+let Some(i_slint_core::window::InputMethodRequest::Update(properties)) = requests.last() else {
+    panic!("{requests:?}");
+};
+assert_eq!(properties.anchor_position, None);
+check(&[Windows, Macos], &[CTRL, SHIFT, 'A'], "^foo| bar", "^foo| bar");
+
+// The letter shortcuts need exactly Ctrl, or Ctrl+Shift
+check(ALL, &[CTRL, META, 'a'], "foo| bar", "foo| bar");
+check(&[Linux, Macos], &[CTRL, ALT, 'a'], "foo| bar", "foo| bar");
+check(&[Linux], &[CTRL, ALT, SHIFT, 'A'], "^foo| bar", "^foo| bar");
+
+// Delete to the start of the line, and to the end of the paragraph
+check(&[Linux], &[CTRL, SHIFT, BACKSPACE], "one\ntwo th|ree", "one\n|ree");
+check(&[Windows], &[CTRL, SHIFT, BACKSPACE], "one\ntwo th|ree", "one\ntwo |ree");
+check(&[Windows], &[CTRL, SHIFT, DELETE], "o|ne two\nthree", "o|two\nthree");
+for (platforms, keys) in [(&[Linux], &[CTRL, SHIFT, DELETE][..]), (&[Macos], &[META, 'k'])] {
+    check(platforms, keys, "o|ne two\nthree", "o|\nthree");
+    check(platforms, keys, "o|\nthree", "o|three");
+    check(platforms, keys, "three|", "three|");
+}
+
+// The Control key on macOS
+for (keys, after) in [
+    (&[META, 'a'][..], "one\n|four\nfive"),
+    (&[META, LEFT], "one\n|four\nfive"),
+    (&[META, 'e'], "one\nfour|\nfive"),
+    (&[META, RIGHT], "one\nfour|\nfive"),
+    (&[META, 'b'], "one\nf|our\nfive"),
+    (&[META, 'f'], "one\nfou|r\nfive"),
+    (&[META, 'p'], "on|e\nfour\nfive"),
+    (&[META, 'n'], "one\nfour\nfi|ve"),
+    (&[META, 'h'], "one\nf|ur\nfive"),
+    (&[META, 'd'], "one\nfo|r\nfive"),
+    (&[META, SHIFT, 'E'], "one\nfo^ur|\nfive"),
+    (&[SHIFT, HOME], "|one\nfo^ur\nfive"),
+    (&[SHIFT, END], "one\nfo^ur\nfive|"),
+] {
+    check(&[Macos], keys, "one\nfo|ur\nfive", after);
+}
+check(&[Windows, Linux], &[META, LEFT], "fo|ur", "f|our");
+check(&[Macos], &[META, ALT, 'b'], "foo b|ar", "foo |bar");
+check(&[Macos], &[META, ALT, 'f'], "f|oo bar", "foo| bar");
+check(&[Macos], &[META, ALT, SHIFT, 'F'], "f|oo bar", "f^oo| bar");
+check(&[Macos], &[META, ALT, BACKSPACE], "foo bar|", "foo |");
+
+// Open a line
+check(&[Macos], &[META, 'o'], "fo|o", "fo|\no");
+check(&[Macos], &[META, 'o'], "f^o|o", "f|\no");
+
+// Transpose
+check(&[Macos], &[META, 't'], "abc|\nd", "acb|\nd");
+check(&[Macos], &[META, 't'], "a日|éb", "aé日|b");
+check(&[Macos], &[META, 't'], "ab\n|cd", "ab\n|cd");
+check(&[Macos], &[META, 't'], "ab\nc|", "ab\nc|");
+check(&[Macos], &[META, 't'], "a^b|c", "a^b|c");
+
+// Like any replaced text, it takes two steps to undo
+check(&[Macos], &[META, 't'], "a|bc", "ba|c");
+slint_testing::send_key_combo(&instance, [CTRL, 'z']);
+slint_testing::send_key_combo(&instance, [CTRL, 'z']);
+assert_eq!(instance.get_test_text(), "abc");
+
+// Not a shortcut, and no text either
+check(ALL, &[CTRL, 'j'], "fo|o", "fo|o");
+check(ALL, &[META, 'j'], "fo|o", "fo|o");
+check(ALL, &[META, SHIFT, 'J'], "fo|o", "fo|o");
+check(ALL, &[SHIFT, 'J'], "fo|o", "foJ|o");
+
+i_slint_core::OPERATING_SYSTEM_OVERRIDE.set(None);
 ```
 */

@@ -19,6 +19,16 @@ on:
         default: ''
 
 jobs:
+  warm-mise-cache:
+    if: github.repository == 'slint-ui/slint' && github.ref == 'refs/heads/master'
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: useblacksmith/checkout@v1
+      - uses: ./.github/actions/setup-autofix-tools
+
   discover-and-trigger:
     if: github.repository == 'slint-ui/slint'
     runs-on: ubuntu-latest

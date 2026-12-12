@@ -114,6 +114,7 @@ impl Opening {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     fn pair() -> (Sealer, Opener) {
         (Sealer::new([7u8; 32]), Opener::new([7u8; 32]))
@@ -179,7 +180,7 @@ mod tests {
         let (mut sealing, mut opening) = (Sealing::Plaintext, Opening::Plaintext);
         let sent = sealing.seal(b"open".to_vec()).unwrap();
         assert_eq!(sent, b"open");
-        assert!(matches!(opening.open(&sent).unwrap(), Cow::Borrowed(b"open")));
+        assert_matches!(opening.open(&sent).unwrap(), Cow::Borrowed(b"open"));
     }
 
     #[test]

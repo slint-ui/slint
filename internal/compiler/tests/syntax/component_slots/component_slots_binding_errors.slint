@@ -27,9 +27,13 @@ export component FailDuplicateAssignment inherits Rectangle {
 
 export component FailUnknownSlot inherits Rectangle {
     SlotHost {
-        footer << Rectangle { }
+        footer << recovered := Rectangle {
 //      >    <error{Unknown slot 'footer' in 'SlotHost'}
+            no-such-property: true;
+//          >              <error{Unknown property no-such-property in Rectangle}
+        }
     }
+    out property <length> recovered-width: recovered.width;
 }
 
 export component ForwardTargetHost inherits Rectangle {

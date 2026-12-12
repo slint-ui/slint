@@ -24,11 +24,8 @@ pub fn collect_structs_and_enums(doc: &Document) {
 
     let mut used_types = doc.used_types.borrow_mut();
     used_types.structs_and_enums = Vec::with_capacity(hash.len());
-    while let Some(next) = hash.iter().next() {
-        let key = next.0.clone();
-
+    while let Some(key) = hash.keys().next().cloned() {
         sort_types(&mut hash, &key, &mut |key, ty| {
-            // Here, using BTreeMap::pop_first would be great when it is stable
             let used_struct_and_enums = &mut used_types.structs_and_enums;
 
             if let Some(library_info) = doc.library_exports.get(key.as_str()) {

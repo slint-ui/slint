@@ -51,10 +51,10 @@ pub async fn compile(
         crate::load_root_file(path, source_code, Default::default(), config, false).await;
     let compiled =
         loader.get_document(path).filter(|_| !diagnostics.has_errors()).map(|document| {
-            (
-                super::lower_to_item_tree::lower_to_item_tree(document, &loader.compiler_config),
-                crate::embedded_resources::pre_rendered_resources(document),
-            )
+            let unit =
+                super::lower_to_item_tree::lower_to_item_tree(document, &loader.compiler_config);
+            let resources = crate::embedded_resources::pre_rendered_resources(&unit);
+            (unit, resources)
         });
     (diagnostics, compiled)
 }
