@@ -23,6 +23,11 @@
 //! } }
 //! ```
 //!
+//! `@ignores_pointer_events` before the name of an item declares that the item ignores every
+//! pointer event and forwards it to its children, so that pointer dispatch can skip subtrees that
+//! only contain such items. It isn't inherited, and `tests/pointer_dispatch.rs` in the interpreter
+//! checks it against the runtime items.
+//!
 //! `element!` declares an element `.slint` code can use. An element names the native item it
 //! lowers to; the compiler picks the smallest item in that item's parent chain that has every
 //! property the element uses, so a `Rectangle { }` becomes an `Empty`. Members declared on the
@@ -171,6 +176,7 @@ macro_rules! visibility {
 /// An `@flag` of an element; a bare flag names a `BuiltinElement` field.
 macro_rules! flag {
     ($e:ident sc) => { $e.element.slint_sc = true };
+    ($e:ident ignores_pointer_events) => { $e.class.ignores_pointer_events = true };
     ($e:ident skip_inherited) => { $e.element.docs.truncate(1) };
     ($e:ident expands_to_parent_geometry) => { $e.element.default_size_binding = DefaultSizeBinding::ExpandsToParentGeometry };
     ($e:ident implicit_size) => { $e.element.default_size_binding = DefaultSizeBinding::ImplicitSize };
@@ -495,8 +501,9 @@ impl Loader<'_> {
 /// The declarations. `item!` declares a runtime item, `element!` an element of the language.
 fn build(l: &mut Loader) {
     macro_rules! item {
-        ($Name:ident $(: $Parent:ident)? { $($body:tt)* }) => {{
+        ($(@$flag:ident)* $Name:ident $(: $Parent:ident)? { $($body:tt)* }) => {{
             let mut e = l.item(stringify!($Name), None $(.or(Some(stringify!($Parent))))?);
+            $( flag!(e $flag); )*
             members!(l e $($body)*);
             l.finish_item(e);
         }};
@@ -511,14 +518,14 @@ fn build(l: &mut Loader) {
         }};
     }
 
-    item! { Empty { } }
+    item! { @ignores_pointer_events Empty { } }
 
     element! {
         @is_internal @constant_layout_info(1.)
         Empty: Empty
     }
 
-    item! { Rectangle: Empty {
+    item! { @ignores_pointer_events Rectangle: Empty {
         /// The background brush of this `Rectangle`, filling its geometry. \{#sls.ref.rectangle.background}
         ///
         /// Without a `background` and without a border, the `Rectangle` paints nothing. \{#sls.ref.rectangle.empty}
@@ -550,7 +557,7 @@ fn build(l: &mut Loader) {
         @deprecated in property <brush> color <=> background;
     } }
 
-    item! { BasicBorderRectangle: Rectangle {
+    item! { @ignores_pointer_events BasicBorderRectangle: Rectangle {
         /// ```slint imageAlt="rectangle border-color" width="200" height="200"
         /// Rectangle {
         ///     width: 200px;
@@ -631,7 +638,7 @@ fn build(l: &mut Loader) {
         in property <length> border-radius;
     } }
 
-    item! { BorderRectangle: BasicBorderRectangle {
+    item! { @ignores_pointer_events BorderRectangle: BasicBorderRectangle {
         //! To target specific corners with different values use the following properties:
         ///
         in property <length> border-top-left-radius: computed;
@@ -817,7 +824,7 @@ fn build(l: &mut Loader) {
         Rectangle: BorderRectangle
     }
 
-    item! { ImageItem: Empty {
+    item! { @ignores_pointer_events ImageItem: Empty {
         in property <length> width: computed;
         in property <length> height: computed;
         /// When set, the image is used as an alpha mask and is drawn in the given color (or with the gradient).
@@ -898,7 +905,7 @@ fn build(l: &mut Loader) {
         @deprecated in property <angle> rotation-angle <=> transform-rotation;
     } }
 
-    item! { ClippedImage: ImageItem {
+    item! { @ignores_pointer_events ClippedImage: ImageItem {
         /// The horizontal alignment of the image within the element.
         in property <ImageHorizontalAlignment> horizontal-alignment;
         /// The vertical alignment of the image within the element.
@@ -1049,7 +1056,7 @@ fn build(l: &mut Loader) {
         ComponentContainer: ComponentContainer
     }
 
-    item! { Transform: Empty {
+    item! { @ignores_pointer_events Transform: Empty {
         in property <angle> transform-rotation;
         in property <percent> transform-scale-x;
         in property <percent> transform-scale-y;
@@ -1061,7 +1068,7 @@ fn build(l: &mut Loader) {
         Transform: Transform
     }
 
-    item! { SimpleText: Empty {
+    item! { @ignores_pointer_events SimpleText: Empty {
         in property <length> width: computed;
         in property <length> height: computed;
         /// The color of the text.
@@ -1121,7 +1128,7 @@ fn build(l: &mut Loader) {
         @deprecated in property <angle> rotation-angle <=> transform-rotation;
     } }
 
-    item! { ComplexText: SimpleText {
+    item! { @ignores_pointer_events ComplexText: SimpleText {
         /// The name of the font family selected for rendering the text.
         ///
         /// ```slint 'font-family: "Comic Sans MS";' imageAlt="text font-family" width="200" height="200" needsBackground
@@ -2384,7 +2391,7 @@ fn build(l: &mut Loader) {
         WindowMoveArea: WindowMoveArea
     }
 
-    item! { BoxShadow: Empty {
+    item! { @ignores_pointer_events BoxShadow: Empty {
         in property <brush> background;
         in property <brush> border-color;
         in property <length> border-width;
@@ -2405,7 +2412,7 @@ fn build(l: &mut Loader) {
         BoxShadow: BoxShadow
     }
 
-    item! { BackdropBlur: Empty {
+    item! { @ignores_pointer_events BackdropBlur: Empty {
         in property <length> blur;
         in property <length> border-top-left-radius;
         in property <length> border-top-right-radius;
@@ -2612,7 +2619,7 @@ fn build(l: &mut Loader) {
         Clip: Clip
     }
 
-    item! { Opacity {
+    item! { @ignores_pointer_events Opacity {
         in property <float> opacity: 1;
         in property <bool> wraps-backdrop-blur;
     } }
@@ -2622,7 +2629,7 @@ fn build(l: &mut Loader) {
         Opacity: Opacity
     }
 
-    item! { Layer: Empty {
+    item! { @ignores_pointer_events Layer: Empty {
         in property <bool> cache-rendering-hint;
         in property <bool> wraps-backdrop-blur;
     } }
@@ -3272,7 +3279,7 @@ fn build(l: &mut Loader) {
         Close
     }
 
-    item! { Path {
+    item! { @ignores_pointer_events Path {
         /// The color for filling the shape of the path.
         in property <brush> fill;
         /// The fill rule to use for the path.

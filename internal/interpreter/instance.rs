@@ -1043,6 +1043,7 @@ fn build_tree_nodes(
             Either::Left(item_idx) => (
                 ItemTreeNode::Item {
                     is_accessible: node.is_accessible,
+                    skip_pointer_dispatch: node.skip_pointer_dispatch,
                     children_count: node.children.len() as u32,
                     children_index: children_offset as u32,
                     parent_index,

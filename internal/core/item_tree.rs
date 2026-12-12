@@ -590,6 +590,17 @@ impl ItemRc {
         (clip, geometry)
     }
 
+    /// Returns true when neither this item nor any item below it handles pointer events, so
+    /// that pointer dispatch can skip the subtree.
+    pub fn skip_pointer_dispatch(&self) -> bool {
+        let comp_ref_pin = vtable::VRc::borrow_pin(&self.item_tree);
+        let item_tree = crate::item_tree::ItemTreeNodeArray::new(&comp_ref_pin);
+        match item_tree.get(self.index) {
+            Some(ItemTreeNode::Item { skip_pointer_dispatch, .. }) => *skip_pointer_dispatch,
+            _ => false,
+        }
+    }
+
     pub fn is_accessible(&self) -> bool {
         let comp_ref_pin = vtable::VRc::borrow_pin(&self.item_tree);
         let item_tree = crate::item_tree::ItemTreeNodeArray::new(&comp_ref_pin);
@@ -1300,6 +1311,11 @@ pub enum ItemTreeNode {
     Item {
         /// True when the item has accessibility properties attached
         is_accessible: bool,
+
+        /// True when neither this item nor any item below it handles pointer events (mouse,
+        /// touch, wheel, drag and drop, gestures), so pointer dispatch skips the subtree without
+        /// computing geometry. False is always safe
+        skip_pointer_dispatch: bool,
 
         /// number of children
         children_count: u32,
@@ -2035,6 +2051,7 @@ mod tests {
             parent_component: None,
             item_tree: vec![ItemTreeNode::Item {
                 is_accessible: false,
+                skip_pointer_dispatch: false,
                 children_count: 0,
                 children_index: 1,
                 parent_index: 0,
@@ -2088,6 +2105,7 @@ mod tests {
                 // Root
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 3,
                     children_index: 1,
                     parent_index: 0,
@@ -2096,6 +2114,7 @@ mod tests {
                 // First child of the root
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 0,
                     children_index: 4, // Does not matter because children_count is zero
                     parent_index: 0,   // Root as parent
@@ -2104,6 +2123,7 @@ mod tests {
                 // Second child of the root
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 0,
                     children_index: 4, // Does not matter because children_count is zero
                     parent_index: 0,   // Root as parent
@@ -2112,6 +2132,7 @@ mod tests {
                 // Third child of the root
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 0,
                     children_index: 4, // Does not matter because children_count is zero
                     parent_index: 0,   // Root as parent
@@ -2224,6 +2245,7 @@ mod tests {
             item_tree: vec![
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 1,
                     children_index: 1,
                     parent_index: 0,
@@ -2286,6 +2308,7 @@ mod tests {
                 // Root
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 3,
                     children_index: 1,
                     parent_index: 0,
@@ -2294,6 +2317,7 @@ mod tests {
                 // First child
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 0,
                     children_index: 4, // Does not matter because children_count is zero
                     parent_index: 0,   // Root as parent
@@ -2302,6 +2326,7 @@ mod tests {
                 ItemTreeNode::DynamicTree { index: 0, parent_index: 0 },
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 0,
                     children_index: 4,
                     parent_index: 0, // Root as parent
@@ -2319,6 +2344,7 @@ mod tests {
             parent_component: Some(VRc::downgrade(&VRc::into_dyn(component.clone()))),
             item_tree: vec![ItemTreeNode::Item {
                 is_accessible: false,
+                skip_pointer_dispatch: false,
                 children_count: 0,
                 children_index: 1,
                 parent_index: 2,
@@ -2427,6 +2453,7 @@ mod tests {
                 // Root
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 3,
                     children_index: 1,
                     parent_index: 0,
@@ -2435,6 +2462,7 @@ mod tests {
                 // First child
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 0,
                     children_index: 4,
                     parent_index: 0,
@@ -2446,6 +2474,7 @@ mod tests {
                 // Third child
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 0,
                     children_index: 4,
                     parent_index: 0,
@@ -2465,6 +2494,7 @@ mod tests {
                 // Root
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 1,
                     children_index: 1,
                     parent_index: 2,
@@ -2485,6 +2515,7 @@ mod tests {
             item_tree: vec![
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 1,
                     children_index: 1,
                     parent_index: 1,
@@ -2492,6 +2523,7 @@ mod tests {
                 },
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 0,
                     children_index: 2,
                     parent_index: 0,
@@ -2631,6 +2663,7 @@ mod tests {
             item_tree: vec![
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 2,
                     children_index: 1,
                     parent_index: 0,
@@ -2639,6 +2672,7 @@ mod tests {
                 ItemTreeNode::DynamicTree { index: 0, parent_index: 0 },
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 0,
                     children_index: 4,
                     parent_index: 0,
@@ -2657,6 +2691,7 @@ mod tests {
                 parent_component: Some(VRc::downgrade(&VRc::into_dyn(component.clone()))),
                 item_tree: vec![ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 0,
                     children_index: 1,
                     parent_index: 1,
@@ -2672,6 +2707,7 @@ mod tests {
                 parent_component: Some(VRc::downgrade(&VRc::into_dyn(component.clone()))),
                 item_tree: vec![ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 0,
                     children_index: 1,
                     parent_index: 1,
@@ -2687,6 +2723,7 @@ mod tests {
                 parent_component: Some(VRc::downgrade(&VRc::into_dyn(component.clone()))),
                 item_tree: vec![ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 0,
                     children_index: 1,
                     parent_index: 1,
@@ -2738,6 +2775,7 @@ mod tests {
     fn test_component_item_tree_root_only() {
         let nodes = vec![ItemTreeNode::Item {
             is_accessible: false,
+            skip_pointer_dispatch: false,
             children_count: 0,
             children_index: 1,
             parent_index: 0,
@@ -2758,6 +2796,7 @@ mod tests {
         let nodes = vec![
             ItemTreeNode::Item {
                 is_accessible: false,
+                skip_pointer_dispatch: false,
                 children_count: 1,
                 children_index: 1,
                 parent_index: 0,
@@ -2765,6 +2804,7 @@ mod tests {
             },
             ItemTreeNode::Item {
                 is_accessible: false,
+                skip_pointer_dispatch: false,
                 children_count: 0,
                 children_index: 2,
                 parent_index: 0,
@@ -2789,6 +2829,7 @@ mod tests {
         let nodes = vec![
             ItemTreeNode::Item {
                 is_accessible: false,
+                skip_pointer_dispatch: false,
                 children_count: 3,
                 children_index: 1,
                 parent_index: 0,
@@ -2796,6 +2837,7 @@ mod tests {
             },
             ItemTreeNode::Item {
                 is_accessible: false,
+                skip_pointer_dispatch: false,
                 children_count: 0,
                 children_index: 4,
                 parent_index: 0,
@@ -2803,6 +2845,7 @@ mod tests {
             },
             ItemTreeNode::Item {
                 is_accessible: false,
+                skip_pointer_dispatch: false,
                 children_count: 0,
                 children_index: 4,
                 parent_index: 0,
@@ -2810,6 +2853,7 @@ mod tests {
             },
             ItemTreeNode::Item {
                 is_accessible: false,
+                skip_pointer_dispatch: false,
                 children_count: 0,
                 children_index: 4,
                 parent_index: 0,
@@ -2854,6 +2898,7 @@ mod tests {
                     // Root
                     ItemTreeNode::Item {
                         is_accessible: false,
+                        skip_pointer_dispatch: false,
                         children_count: 1,
                         children_index: 1,
                         parent_index: 0,
@@ -2862,6 +2907,7 @@ mod tests {
                     // First child
                     ItemTreeNode::Item {
                         is_accessible: false,
+                        skip_pointer_dispatch: false,
                         children_count: 1,
                         children_index: 2, // Monotonic increasing
                         parent_index: 0,
@@ -2870,6 +2916,7 @@ mod tests {
                     // First child of the first child of the root
                     ItemTreeNode::Item {
                         is_accessible: false,
+                        skip_pointer_dispatch: false,
                         children_count: 0,
                         children_index: 3, // Not relevant because it has no children
                         parent_index: 1,
@@ -3034,6 +3081,7 @@ mod tests {
                 item_tree: vec![
                     ItemTreeNode::Item {
                         is_accessible: false,
+                        skip_pointer_dispatch: false,
                         children_count: 1,
                         children_index: 1,
                         parent_index: 0,
@@ -3041,6 +3089,7 @@ mod tests {
                     },
                     ItemTreeNode::Item {
                         is_accessible: false,
+                        skip_pointer_dispatch: false,
                         children_count: 1,
                         children_index: 2,
                         parent_index: 0,
@@ -3048,6 +3097,7 @@ mod tests {
                     },
                     ItemTreeNode::Item {
                         is_accessible: false,
+                        skip_pointer_dispatch: false,
                         children_count: 1,
                         children_index: 3,
                         parent_index: 1,
@@ -3055,6 +3105,7 @@ mod tests {
                     },
                     ItemTreeNode::Item {
                         is_accessible: false,
+                        skip_pointer_dispatch: false,
                         children_count: 0,
                         children_index: 4,
                         parent_index: 2,
@@ -3390,6 +3441,7 @@ mod tests {
                 // Root
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 1,
                     children_index: 1,
                     parent_index: 0,
@@ -3410,6 +3462,7 @@ mod tests {
                 // Root
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 1,
                     children_index: 1,
                     parent_index: 1, // The index in the parent item tree
@@ -3418,6 +3471,7 @@ mod tests {
                 // First child
                 ItemTreeNode::Item {
                     is_accessible: false,
+                    skip_pointer_dispatch: false,
                     children_count: 0,
                     children_index: 0,
                     parent_index: 0,
