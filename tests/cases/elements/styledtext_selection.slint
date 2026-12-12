@@ -40,6 +40,14 @@ export component TestCase inherits Window {
         text: @markdown("<u></u>\n\nSecond paragraph");
     }
 
+    // Each character is a word. They have the same width.
+    touching := StyledText {
+        x: 0;
+        y: 200px;
+        selectable: true;
+        text: @markdown("日本語");
+    }
+
     // Selected in `init`, before any mouse event.
     preset := StyledText {
         x: 0;
@@ -83,6 +91,7 @@ export component TestCase inherits Window {
     out property <bool> plain_has_selection: plain.has-selection;
     out property <bool> cut_has_selection: cut.has-selection;
     out property <bool> blank_has_selection: blank.has-selection;
+    out property <length> touching_width: touching.width;
     out property <string> pasted_text: pasted.text;
 
     // Reads a bubble's selection back through the clipboard.
@@ -111,6 +120,11 @@ export component TestCase inherits Window {
 
     public function copy-blank() -> string {
         blank.copy();
+        return paste();
+    }
+
+    public function copy-touching() -> string {
+        touching.copy();
         return paste();
     }
 
@@ -269,6 +283,22 @@ assert!(instance.get_blank_has_selection());
 assert_eq!(instance.invoke_copy_blank(), "Second paragraph");
 // The press took the focus from `cut`, and its selection with it.
 assert!(!instance.get_cut_has_selection());
+
+// A double click selects the word under the pointer, also on the first half of its character.
+let x = instance.get_touching_width() * 0.4;
+slint_testing::mock_elapsed_time(1000);
+slint_testing::send_mouse_click(&instance, x, 205.0);
+slint_testing::send_mouse_click(&instance, x, 205.0);
+assert_eq!(instance.invoke_copy_touching(), "本");
+// With Shift, from a cursor without a selection
+slint_testing::mock_elapsed_time(1000);
+slint_testing::send_mouse_click(&instance, x, 205.0);
+slint_testing::mock_elapsed_time(1000);
+slint_testing::send_keyboard_char(&instance, slint::platform::Key::Shift.into(), true);
+slint_testing::send_mouse_click(&instance, x, 205.0);
+slint_testing::send_mouse_click(&instance, x, 205.0);
+slint_testing::send_keyboard_char(&instance, slint::platform::Key::Shift.into(), false);
+assert_eq!(instance.invoke_copy_touching(), "本");
 
 // The programmatic selection API, as `TextEdit` exposes it.
 instance.invoke_reset_text();
