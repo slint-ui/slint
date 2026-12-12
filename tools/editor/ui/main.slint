@@ -31,7 +31,7 @@ import {
 import { FloatingSurface, SidebarToggleButton, TooltipOverlay, VerticalResizeDivider, ShellTitleBar } from "components/index.slint";
 import { ShadowSession, ShadowGesture, ShadowValues, InspectorShadowPicker, ShadowOverlay } from "views/shadow-picker/index.slint";
 import { FillSession, FillSessionRequest, FillSessionTarget, InspectorFillPicker, GradientOverlay } from "views/color-picker/index.slint";
-import { CanvasPanArea, EditorCanvas } from "views/canvas/index.slint";
+import { CanvasContextMenu, CanvasPanArea, EditorCanvas } from "views/canvas/index.slint";
 import { DragPreview, FileActionPopup, UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "views/shell/index.slint";
 import { ImageAssetEditor } from "views/image-editor/index.slint";
 import { InspectorPane } from "views/inspector/index.slint";
@@ -549,9 +549,13 @@ export component EditorUi inherits Window {
                         canvas-viewport := Rectangle {
                             clip: true;
 
-                            if Api.editor-surface-mode == EditorSurfaceMode.component: EditorCanvas {
-                                shift-pressed: editor.shift-pressed;
-                                real-element-selected => { editor.focus(); }
+                            if Api.editor-surface-mode == EditorSurfaceMode.component: CanvasContextMenu {
+                                has-editable-selection: root.has-editable-selection;
+
+                                EditorCanvas {
+                                    shift-pressed: editor.shift-pressed;
+                                    real-element-selected => { editor.focus(); }
+                                }
                             }
 
                             if Api.editor-surface-mode == EditorSurfaceMode.image: ImageAssetEditor {
