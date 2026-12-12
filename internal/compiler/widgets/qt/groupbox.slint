@@ -9,12 +9,61 @@ export component GroupBox {
     in property title <=> native.title;
     in property enabled <=> native.enabled;
     in property <length> content-padding: -1px;
+    @shadowable in property checkable <=> native.checkable;
+    @shadowable in-out property <bool> checked: true;
+    @shadowable out property <bool> has-focus: focus-scope.has-focus;
+
+    @shadowable callback toggled;
+
+    changed checkable => {
+        if !root.checkable {
+            focus-scope.clear-focus();
+        }
+    }
 
     accessible-role: groupbox;
     accessible-label: root.title;
     accessible-enabled: root.enabled;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.checkable && root.checked;
+    accessible-action-default => {
+        root.toggle();
+    }
+
+    forward-focus: focus-scope;
+
+    function toggle() {
+        if root.checkable && root.enabled {
+            root.checked = !root.checked;
+            root.toggled();
+        }
+    }
+
+    focus-scope := FocusScope {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        enabled: root.checkable && root.enabled;
+
+        key-pressed(event) => {
+            if event.text == Key.Space {
+                root.toggle();
+                return accept;
+            }
+            reject
+        }
+    }
 
     native := NativeGroupBox {
+        checked: root.checked;
+        has-focus: root.has-focus;
+
+        clicked => {
+            focus-scope.focus();
+            root.toggle();
+        }
+
         GridLayout {
             padding-left: root.content-padding >= 0 ? root.content-padding : native.native-padding-left;
             padding-right: root.content-padding >= 0 ? root.content-padding : native.native-padding-right;

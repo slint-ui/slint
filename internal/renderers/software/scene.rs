@@ -452,15 +452,18 @@ impl<'a> Texture<'a> {
     }
 }
 
+/// The fractional bits of [`TextureExtra::dx`] and [`TextureExtra::dy`].
+pub const DELTA_SHIFT: usize = 15;
+
 #[derive(Clone, Copy, Debug)]
 pub struct TextureExtra {
     /// Delta x: the amount of "image pixel" that we need to skip for each physical pixel in the target buffer
-    pub dx: Fixed<u16, 8>,
-    pub dy: Fixed<u16, 8>,
+    pub dx: Fixed<u32, DELTA_SHIFT>,
+    pub dy: Fixed<u32, DELTA_SHIFT>,
     /// Offset which is the coordinate of the "image pixel" which going to be drawn
     /// at the origin of the command's geometry
-    pub off_x: Fixed<u16, 4>,
-    pub off_y: Fixed<u16, 4>,
+    pub off_x: Fixed<u32, DELTA_SHIFT>,
+    pub off_y: Fixed<u32, DELTA_SHIFT>,
     /// Color to colorize. When not transparent, consider that the image is an alpha map and always use that color.
     /// The alpha of this color is ignored. (it is supposed to be mixed in `Self::alpha`)
     pub colorize: Color,
@@ -510,10 +513,17 @@ impl TextureExtra {
             } else {
                 (texture.dst_width as i32, texture.dst_height as i32)
             };
-            // Ensure at least 1/256 to avoid division by zero in draw_texture_line
-            let dx = Fixed::<i32, 8>::from_fraction(source_size.width, dst_w).max(Fixed(1));
-            let dy = Fixed::<i32, 8>::from_fraction(source_size.height, dst_h).max(Fixed(1));
-            (dx, dy)
+            // Round up, so that a target pixel starting exactly on a source pixel edge samples
+            // that source pixel, unless the last target pixel would then sample past the source.
+            // Ensure at least one unit to avoid division by zero in draw_texture_line.
+            let step = |source: i32, dst: i32| {
+                let source = source << DELTA_SHIFT;
+                let up = (source as u32).div_ceil(dst as u32) as i32;
+                Fixed::<i32, DELTA_SHIFT>(
+                    if up * (dst - 1) < source { up } else { source / dst }.max(1),
+                )
+            };
+            (step(source_size.width, dst_w), step(source_size.height, dst_h))
         };
 
         Some((

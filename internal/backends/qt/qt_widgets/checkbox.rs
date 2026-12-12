@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 use i_slint_core::cursor::MouseCursorInner;
-use i_slint_core::input::{FocusEventResult, InternalKeyEvent, KeyEventType, key_codes};
+use i_slint_core::input::{
+    FocusEventResult, FocusReason, InternalKeyEvent, KeyEventType, key_codes,
+};
 use i_slint_core::platform::PointerEventButton;
 
 use super::*;
@@ -82,7 +84,7 @@ impl Item for NativeCheckBox {
     fn input_event(
         self: Pin<&Self>,
         event: &MouseEvent,
-        _window_adapter: &Rc<dyn WindowAdapter>,
+        window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &i_slint_core::items::ItemRc,
         _: &mut MouseCursorInner,
     ) -> InputEventResult {
@@ -98,6 +100,17 @@ impl Item for NativeCheckBox {
                 if *button == PointerEventButton::Left
                     && LogicalRect::new(LogicalPoint::default(), geo.size).contains(*position)
                 {
+                    let click_focus = cpp!(unsafe [] -> bool as "bool" {
+                        ensure_initialized();
+                        return qApp->style()->styleHint(QStyle::SH_Button_FocusPolicy) & Qt::ClickFocus;
+                    });
+                    if click_focus && !self.has_focus() {
+                        WindowInner::from_pub(window_adapter.window()).set_focus_item(
+                            self_rc,
+                            true,
+                            FocusReason::PointerClick,
+                        );
+                    }
                     Self::FIELD_OFFSETS.checked().apply_pin(self).set(!self.checked());
                     Self::FIELD_OFFSETS.toggled().apply_pin(self).call(&())
                 }

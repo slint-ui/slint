@@ -130,6 +130,12 @@ macro_rules! for_each_builtin_function {
             StyledTextHasSelection: pure fn styled_text_has_selection(styled_text: ItemArg<StyledTextItem> => ElementReference) -> bool {
                 styled_text.item.has_selection()
             }
+            StyledTextOffsetAt: pure fn styled_text_offset_at(styled_text: ItemArg<StyledTextItem> => ElementReference, position: LogicalPosition) -> i32 {
+                with_window_adapter(&styled_text.rc, |w| styled_text.item.offset_at(position.to_euclid(), w, &styled_text.rc))
+            }
+            SelectedText: pure fn selected_text(text_input: ItemArg<TextInput> => ElementReference) -> SharedString {
+                text_input.item.selected_text()
+            }
             ItemFontMetrics: pure fn item_font_metrics(element: ItemRc => ElementReference) -> FontMetrics {
                 with_window_adapter(&element, |w| crate::items::text_item_font_metrics(w, &element))
             }
@@ -187,6 +193,7 @@ macro_rules! for_each_builtin_function {
             ReducedMotion: pure fn reduced_motion(&context) -> bool {
                 cfg!(feature = "std") && context.motion_preference() == crate::MotionPreference::Reduced
             }
+            KeyboardModifiers: pure fn keyboard_modifiers(&context) -> KeyboardModifiers { context.modifiers().get().into() }
             SupportsNativeMenuBar: pure fn() -> bool
             /// Setup the menu bar
             ///
@@ -214,6 +221,8 @@ macro_rules! for_each_builtin_function {
             ParseDate: pure fn(date: SharedString, format: SharedString) -> [i32]
             TextInputFocused: pure fn() -> bool
             SetTextInputFocused: impure fn(focused: bool) -> ()
+            TextInputType: pure fn() -> InputType
+            TextInputMethodHints: pure fn() -> InputMethodHints
             #[strum(disabled)]
             ImplicitLayoutInfo(Orientation): pure fn(element: ElementReference, constraint: f32) -> LayoutInfo
             SwipeGestureHandlerCancel: impure fn swipe_gesture_handler_cancel(handler: ItemArg<SwipeGestureHandler> => ElementReference) -> () {

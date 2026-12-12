@@ -913,6 +913,7 @@ pub(crate) fn invoke_element_accessibility_action(
             element.invoke_accessible_decrement_action()
         }
         proto::ElementAccessibilityAction::Expand => element.invoke_accessible_expand_action(),
+        proto::ElementAccessibilityAction::Collapse => element.invoke_accessible_collapse_action(),
     }
 }
 
@@ -946,6 +947,9 @@ pub(crate) fn convert_to_proto_accessible_role(
         i_slint_core::items::AccessibleRole::WindowTitleBar => {
             proto::AccessibleRole::WindowTitleBar
         }
+        i_slint_core::items::AccessibleRole::MenuBar => proto::AccessibleRole::MenuBar,
+        i_slint_core::items::AccessibleRole::Menu => proto::AccessibleRole::Menu,
+        i_slint_core::items::AccessibleRole::MenuItem => proto::AccessibleRole::MenuItem,
         i_slint_core::items::AccessibleRole::Banner => proto::AccessibleRole::Banner,
         i_slint_core::items::AccessibleRole::Complementary => proto::AccessibleRole::Complementary,
         i_slint_core::items::AccessibleRole::ContentInfo => proto::AccessibleRole::ContentInfo,
@@ -999,6 +1003,9 @@ pub(crate) fn convert_from_proto_accessible_role(
         proto::AccessibleRole::WindowTitleBar => {
             i_slint_core::items::AccessibleRole::WindowTitleBar
         }
+        proto::AccessibleRole::MenuBar => i_slint_core::items::AccessibleRole::MenuBar,
+        proto::AccessibleRole::Menu => i_slint_core::items::AccessibleRole::Menu,
+        proto::AccessibleRole::MenuItem => i_slint_core::items::AccessibleRole::MenuItem,
         proto::AccessibleRole::Banner => i_slint_core::items::AccessibleRole::Banner,
         proto::AccessibleRole::Complementary => i_slint_core::items::AccessibleRole::Complementary,
         proto::AccessibleRole::ContentInfo => i_slint_core::items::AccessibleRole::ContentInfo,

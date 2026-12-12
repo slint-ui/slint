@@ -90,20 +90,25 @@ don't have content and default to fill their parent element:
 -   `ScaleRotateGestureHandler`
 
 Layouts are also defaulting to fill the parent, regardless of their own preferred size.
-Other elements, including custom ones that don't inherit from a base, default to using their preferred size.
+Other elements, including custom ones that don't inherit from a base, default to using their [preferred size](#size-constraints).
+So a component that doesn't inherit from a base doesn't fill its parent, even if it contains a `Rectangle`.
+Its preferred size comes from its children, and a `Rectangle` without children has a preferred size of zero.
+In this example, `Wrapper` and its red rectangle have a size of zero, so they're invisible:
 
-### Preferred Size
+```slint
+component Wrapper {
+    Rectangle { background: red; }
+}
 
-You can specify the preferred size of elements with the `preferred-width` and `preferred-height` properties.
+export component Example inherits Window {
+    width: 100px;
+    height: 100px;
+    Wrapper {}
+}
+```
 
-When not explicitly set, the preferred size depends on the children, and is the preferred size of the
-child that has the bigger preferred size, whose `x` and `y` property are not set.
-The preferred size is therefore computed from the child to the parent, just like other constraints (maximum and minimum size), unless explicitly overwritten.
-A child created with `if` or `for` is left out, unless the project targets the [edition](../../concepts/editions/) 1.19 or newer.
-A `Flickable` or `ScrollView` is the exception: it takes its content size from a layout child, static or repeated, and from nothing else.
-
-A special case is to set the preferred size to be the size of the parent using `100%` as value.
-For example, this component uses the size of the parent by default:
+To make a component fill its parent, inherit from `Rectangle`,
+or set its preferred size to `100%` of the parent:
 
 ```slint
 export component MyComponent {
@@ -112,6 +117,62 @@ export component MyComponent {
     // ...
 }
 ```
+
+## Size Constraints
+
+Each element has a minimum, a maximum, and a preferred size along each axis.
+Layouts use them to size their children.
+Outside a layout, an element that doesn't fill its parent takes its preferred size, or its minimum size if that's bigger.
+The maximum size doesn't limit it.
+Set these constraints explicitly with the following properties:
+
+-   `min-width` and `min-height`
+-   `max-width` and `max-height`
+-   `preferred-width` and `preferred-height`
+
+A constraint that you don't set comes from the element's content:
+
+-   `Text`, `Image`, and most widgets compute it from what they show, such as their text or image.
+-   A layout computes it from its children, its spacing, and its padding.
+-   Any other element merges the constraints of its children:
+    the biggest minimum and preferred size, and the smallest maximum size win.
+
+The constraints therefore propagate from each child to its parent, up to the window.
+Only children whose `x` and `y` properties aren't set take part.
+A child created with `if` or `for` is left out, unless the project targets the [edition](../../concepts/editions/) 1.19 or newer.
+A `Flickable` or `ScrollView` is the exception: it takes its content size from a layout child, static or repeated, and from nothing else.
+
+The `width` and `height` of a child aren't constraints, so the parent ignores them.
+It still takes the constraints of the child's own content.
+To make the parent account for the child's size, set `min-width` or `preferred-width` on the child instead,
+or place the child in a layout.
+
+### Explicit Constraints
+
+In a layout, a constraint that you set on a child replaces the one from the child's content, and only that one.
+For example, `max-height: 10px` replaces the maximum height, but the minimum height still comes from the content.
+
+When the minimum size is bigger than the maximum size, the layout gives the element its minimum size.
+The layout keeps the preferred size within the minimum and maximum size.
+In this example, the minimum height of the content wins over the maximum height of the outer rectangle,
+so the outer rectangle is 100px tall:
+
+```slint
+export component Example inherits Window {
+    VerticalLayout {
+        Rectangle {
+            max-height: 10px;
+            VerticalLayout {
+                Rectangle { min-height: 100px; }
+            }
+        }
+    }
+}
+```
+
+An element with a `width` or `height` has a fixed size in a layout:
+its minimum and maximum size along that axis are both set to that value, whatever its content.
+Content that needs more space overflows the element.
 
 ## Automatic Placement Using Layouts
 
@@ -122,18 +183,8 @@ Slint comes with different layout elements that automatically calculate the posi
 
 You can also nest layouts to create complex user interfaces.
 
-You can tune the automatic placement using different constraints, to accommodate the design of your user
-interface. Each element has a minimum, a maximum size, and a preferred size. Set these explicitly using the
-following properties:
-
--   `min-width`
--   `min-height`
--   `max-width`
--   `max-height`
--   `preferred-width`
--   `preferred-height`
-
-Any element with a specified `width` and `height` has a fixed size in a layout.
+You can tune the automatic placement with the [size constraints](#size-constraints) of the children,
+to accommodate the design of your user interface.
 
 When there is extra space in a layout, elements can stretch along the layout axis. You can control this stretch
 factor between the element and its siblings with these properties:
@@ -143,10 +194,6 @@ factor between the element and its siblings with these properties:
 
 A value of `0` means that the element won't stretch at all. All elements stretch
 equally if they all have a stretch factor of `1`.
-
-The default value of these constraint properties may depends on the content of the element.
-If the element's `x` or `y` isn't set, these constraints are also automatically
-applied to the parent element.
 
 ## Common Properties on Layout Elements
 
@@ -250,8 +297,7 @@ See [Geometry](../../../../reference/language/geometry/) in the language referen
 ### Alignment
 
 Each element is sized according to its `width` or `height` if specified.
-Otherwise, it gets its preferred size, kept within its minimum and maximum size.
-The preferred size comes from the `preferred-width` and `preferred-height` properties, an inner layout, or the element's content, such as the text of a `Text`.
+Otherwise, it gets its [preferred size](#size-constraints), kept within its minimum and maximum size.
 
 The elements are placed along the layout axis according to the alignment.
 Elements only grow beyond their preferred size if the `alignment` property of the layout is `LayoutAlignment.stretch` (the default).
@@ -325,7 +371,6 @@ The stretched size won't exceed the maximum size.
 If the layout is smaller than the sum of the preferred sizes, the elements shrink proportional to their stretch factor,
 but not below their minimum size.
 So a `min-height: 0px` lets an element shrink below its preferred height, but doesn't change how extra space is shared.
-When the minimum size is bigger than the maximum size, the minimum size wins.
 The stretch factor is a floating point number. The elements that have a default content size usually defaults to 0
 while elements that default to the size of their parents defaults to 1.
 An element with a stretch factor of 0 keeps its preferred size, unless all the other elements also have a stretch

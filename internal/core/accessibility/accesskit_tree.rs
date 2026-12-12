@@ -274,6 +274,7 @@ impl AccessKitTree {
                 _ => return None,
             },
             Action::Expand => AccessibilityAction::Expand,
+            Action::Collapse => AccessibilityAction::Collapse,
             Action::SetTextSelection => {
                 let Some(accesskit::ActionData::SetTextSelection(sel)) = request.data.as_ref()
                 else {
@@ -743,6 +744,12 @@ impl AccessKitTree {
                     crate::items::AccessibleRole::RadioButton => Role::RadioButton,
                     crate::items::AccessibleRole::RadioGroup => Role::RadioGroup,
                     crate::items::AccessibleRole::WindowTitleBar => Role::TitleBar,
+                    crate::items::AccessibleRole::MenuBar => Role::MenuBar,
+                    crate::items::AccessibleRole::Menu => Role::Menu,
+                    crate::items::AccessibleRole::MenuItem if is_checkable => {
+                        Role::MenuItemCheckBox
+                    }
+                    crate::items::AccessibleRole::MenuItem => Role::MenuItem,
                     crate::items::AccessibleRole::Banner => Role::Banner,
                     crate::items::AccessibleRole::Complementary => Role::Complementary,
                     crate::items::AccessibleRole::ContentInfo => Role::ContentInfo,
@@ -952,6 +959,9 @@ impl AccessKitTree {
         }
         if supported.contains(SupportedAccessibilityAction::Expand) {
             node.add_action(accesskit::Action::Expand);
+        }
+        if supported.contains(SupportedAccessibilityAction::Collapse) {
+            node.add_action(accesskit::Action::Collapse);
         }
 
         node

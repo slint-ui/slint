@@ -141,6 +141,13 @@ inline std::optional<SharedString> debug_info_format_brush(const Brush &brush)
     return debug_info_format_color(brush.color());
 }
 
+inline void debug(const SharedString &str, std::u8string_view path, uint32_t line, uint32_t column)
+{
+    cbindgen_private::slint_debug_at(
+            &str, make_slice(reinterpret_cast<const uint8_t *>(path.data()), path.size()), line,
+            column);
+}
+
 } // namespace private_api
 
 namespace cbindgen_private {
@@ -213,10 +220,16 @@ organize_grid_layout(cbindgen_private::Slice<cbindgen_private::GridLayoutInputDa
 
 inline SharedVector<uint16_t> organize_dialog_button_layout(
         cbindgen_private::Slice<cbindgen_private::GridLayoutInputData> input_data,
+        cbindgen_private::Slice<int> repeater_indices, cbindgen_private::Slice<int> repeater_steps,
         cbindgen_private::Slice<DialogButtonRole> dialog_button_roles)
 {
     SharedVector<uint16_t> result;
-    cbindgen_private::slint_organize_dialog_button_layout(input_data, dialog_button_roles, &result);
+    cbindgen_private::Slice<uint32_t> ri =
+            make_slice(reinterpret_cast<uint32_t *>(repeater_indices.ptr), repeater_indices.len);
+    cbindgen_private::Slice<uint32_t> rs =
+            make_slice(reinterpret_cast<uint32_t *>(repeater_steps.ptr), repeater_steps.len);
+    cbindgen_private::slint_organize_dialog_button_layout(input_data, ri, rs, dialog_button_roles,
+                                                          &result);
     return result;
 }
 

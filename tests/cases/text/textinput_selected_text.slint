@@ -1,0 +1,137 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { LineEdit, TextEdit } from "std-widgets.slint";
+
+export component TestCase inherits Window {
+    width: 200phx;
+    height: 200phx;
+
+    in-out property <bool> password;
+
+    VerticalLayout {
+        ti := TextInput {
+            text: "Hello World";
+            input-type: root.password ? InputType.password : InputType.text;
+        }
+
+        le := LineEdit {
+            text: "Line";
+        }
+
+        pw := LineEdit {
+            text: "secret";
+            input-type: InputType.password;
+        }
+
+        te := TextEdit {
+            text: "Multi\nline";
+        }
+    }
+
+    out property <string> selected: ti.selected-text;
+    out property <string> le-selected: le.selected-text;
+    out property <string> te-selected: te.selected-text;
+    out property <string> pw-selected: pw.selected-text;
+    out property <bool> pw-has-selection: pw.has-selection;
+    out property <int> selected-length: ti.selected-text.character-count;
+
+    public function select(anchor: int, focus: int) {
+        ti.set-selection-offsets(anchor, focus);
+    }
+
+    public function select-all-widgets() {
+        le.select-all();
+        te.select-all();
+        pw.select-all();
+    }
+
+    out property <bool> test: ti.selected-text == "" && le.selected-text == "" && te.selected-text == "";
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert!(instance.get_test());
+assert_eq!(instance.get_selected_length(), 0);
+
+instance.invoke_select(0, 5);
+assert_eq!(instance.get_selected(), "Hello");
+assert_eq!(instance.get_selected_length(), 5);
+
+// The focus end may precede the anchor.
+instance.invoke_select(11, 6);
+assert_eq!(instance.get_selected(), "World");
+
+instance.invoke_select(6, 100);
+assert_eq!(instance.get_selected(), "World");
+
+instance.invoke_select(3, 3);
+assert_eq!(instance.get_selected(), "");
+assert_eq!(instance.get_selected_length(), 0);
+
+instance.invoke_select(0, 5);
+instance.set_password(true);
+assert_eq!(instance.get_selected(), "");
+assert_eq!(instance.get_selected_length(), 0);
+
+instance.invoke_select_all_widgets();
+assert_eq!(instance.get_le_selected(), "Line");
+assert_eq!(instance.get_te_selected(), "Multi\nline");
+assert!(instance.get_pw_has_selection());
+assert_eq!(instance.get_pw_selected(), "");
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert(instance.get_test());
+assert_eq(instance.get_selected_length(), 0);
+
+instance.invoke_select(0, 5);
+assert_eq(instance.get_selected(), "Hello");
+assert_eq(instance.get_selected_length(), 5);
+
+instance.invoke_select(11, 6);
+assert_eq(instance.get_selected(), "World");
+
+instance.invoke_select(6, 100);
+assert_eq(instance.get_selected(), "World");
+
+instance.invoke_select(3, 3);
+assert_eq(instance.get_selected(), "");
+assert_eq(instance.get_selected_length(), 0);
+
+instance.invoke_select(0, 5);
+instance.set_password(true);
+assert_eq(instance.get_selected(), "");
+assert_eq(instance.get_selected_length(), 0);
+
+instance.invoke_select_all_widgets();
+assert_eq(instance.get_le_selected(), "Line");
+assert_eq(instance.get_te_selected(), "Multi\nline");
+assert(instance.get_pw_has_selection());
+assert_eq(instance.get_pw_selected(), "");
+```
+
+```js
+var instance = new slint.TestCase({});
+assert(instance.test);
+instance.select(0, 5);
+assert.equal(instance.selected, "Hello");
+assert.equal(instance.selected_length, 5);
+instance.select(11, 6);
+assert.equal(instance.selected, "World");
+instance.select(6, 100);
+assert.equal(instance.selected, "World");
+instance.select(3, 3);
+assert.equal(instance.selected, "");
+instance.password = true;
+assert.equal(instance.selected, "");
+instance.select_all_widgets();
+assert.equal(instance.le_selected, "Line");
+assert.equal(instance.te_selected, "Multi\nline");
+assert(instance.pw_has_selection);
+assert.equal(instance.pw_selected, "");
+```
+*/

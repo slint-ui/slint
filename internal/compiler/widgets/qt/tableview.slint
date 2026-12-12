@@ -14,6 +14,7 @@ export component StandardTableView {
     callback sort-ascending(column: int);
     callback sort-descending(column: int);
     callback row-pointer-event(row: int, event: PointerEvent, position: Point);
+    callback row-double-clicked(row: int);
     callback current-row-changed(current-row: int);
     @shadowable callback scrolled <=> scroll-view.scrolled;
     accessible-role: table;
@@ -84,6 +85,10 @@ export component StandardTableView {
                 clicked => {
                     root.focus();
                     root.set-current-row(i);
+                }
+
+                double-clicked => {
+                    root.row-double-clicked(i);
                 }
 
                 pointer-event(pe) => {

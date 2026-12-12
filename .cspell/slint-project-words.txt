@@ -82,6 +82,7 @@ cfgs
 CFLAGS
 chacha
 charmap
+charmaps
 checkboxtile
 checkmark
 checkstate
@@ -161,6 +162,7 @@ devcode
 devenv
 dfaure
 dgettext
+Dimitar
 directx
 dists
 divp
@@ -190,6 +192,8 @@ Dxgi
 DYLD
 eabi
 eabihf
+EBDT
+EBLC
 Eeprom
 EINVAL
 eiusmod
@@ -277,6 +281,7 @@ globallogic
 Globus
 gltf
 glutin
+glyf
 glyphclusters
 gnueabihf
 goldens
@@ -409,6 +414,7 @@ llms
 llvmpipe
 Lmaterial
 LOADADDR
+loca
 LOWORD
 lpfn
 lpsz
@@ -514,6 +520,7 @@ PCLK
 pdoc
 peniko
 picotool
+pipefail
 pixabay
 pixelcolor
 pkgs
@@ -525,6 +532,7 @@ Preedit
 PREMUL
 premultiplication
 premultiply
+premultiplying
 PRIMASK
 printk
 println
@@ -581,6 +589,7 @@ Renderable
 Renesas
 repr
 reqwest
+resizability
 respawn
 resvg
 rfind
@@ -721,6 +730,7 @@ tonalbutton
 toolkits
 TOPLEVEL
 Torizon
+Toshkov
 toucharea
 toupper
 trunc
@@ -747,6 +757,7 @@ unpark
 unparseable
 unpic
 Unpremul
+unpremultiplied
 unpremultiplies
 unpremultiply
 unsendable
@@ -794,6 +805,7 @@ wldisplay
 wlsurface
 WNDCLASS
 wordlike
+Wpedantic
 WQXGA
 writeback
 wrappable
@@ -818,5 +830,6 @@ Zbuild
 zephyrproject
 Zeroable
 zeroconf
+Zhekov
 zstd
 தோசை

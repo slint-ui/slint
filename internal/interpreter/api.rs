@@ -1996,7 +1996,11 @@ impl ComponentInstance {
         item: &i_slint_core::items::ItemRc,
         _: i_slint_core::InternalToken,
     ) -> Option<crate::highlight::HighlightedRect> {
-        crate::highlight::item_geometry(item, &vtable::VRc::into_dyn(self.inner.vrc().clone()))
+        crate::highlight::item_geometry(
+            item,
+            &vtable::VRc::into_dyn(self.inner.vrc().clone()),
+            i_slint_core::lengths::LogicalVector::zero(),
+        )
     }
 
     #[doc(hidden)]

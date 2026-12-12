@@ -221,13 +221,23 @@ impl CompilerConfiguration {
     /// If given a relative path, it will be resolved relative to `$CARGO_MANIFEST_DIR`.
     ///
     /// The translation files should be in the gettext `.po` format and follow this pattern:
-    /// `<path>/<lang>/LC_MESSAGES/<crate>.po`
+    /// `<path>/<lang>/LC_MESSAGES/<crate>.po`, or `<domain>.po` with [`Self::with_translation_domain()`].
     #[must_use]
     pub fn with_bundled_translations(
         mut self,
         path: impl Into<std::path::PathBuf>,
     ) -> CompilerConfiguration {
         self.overrides.bundled_translations_path = Some(path.into());
+        self
+    }
+
+    /// With [bundled translations](Self::with_bundled_translations), report a compilation error for
+    /// each `@tr()` that lacks a translation in one of the languages.
+    ///
+    /// Use this to catch strings that were added or changed without updating the translations.
+    #[must_use]
+    pub fn with_missing_translations_as_errors(mut self, enable: bool) -> Self {
+        self.overrides.missing_translations_are_errors = Some(enable);
         self
     }
 
@@ -242,6 +252,21 @@ impl CompilerConfiguration {
         default_translation_context: DefaultTranslationContext,
     ) -> Self {
         self.overrides.default_translation_context = Some(default_translation_context);
+        self
+    }
+
+    /// Sets the translation domain, which defaults to the package name.
+    ///
+    /// With [bundled translations](Self::with_bundled_translations),
+    /// the translation files are then `<path>/<lang>/LC_MESSAGES/<domain>.po`.
+    /// Use this to share translation files between several packages.
+    ///
+    /// With gettext,
+    /// [`slint::init_translations!`](https://docs.rs/slint/latest/slint/macro.init_translations.html) binds only the package name as domain,
+    /// so use this option with bundled translations.
+    #[must_use]
+    pub fn with_translation_domain(mut self, domain: impl Into<String>) -> Self {
+        self.overrides.translation_domain = Some(domain.into());
         self
     }
 
@@ -392,6 +417,13 @@ fn project_file_path_in(manifest_dir: impl AsRef<Path>) -> PathBuf {
 /// slint::include_modules!();
 /// ```
 ///
+/// To compile several `.slint` files, call this function once for each of them.
+/// `slint::include_modules!()` then includes the code generated for all of them.
+/// Each file gets its own copy of the structs and enums it uses,
+/// so the files must not export or use types with the same name,
+/// and at most one of them may export no component.
+/// To share types, compile a single file that re-exports the components of the others.
+///
 /// The path is relative to the `CARGO_MANIFEST_DIR`.
 ///
 /// In case of compilation error, the errors are shown in `stderr`, the error
@@ -436,16 +468,12 @@ pub fn compile_with_config(
         path.as_ref().to_path_buf(),
     ))?;
 
-    let absolute_rust_output_file_path =
-        Path::new(&env::var_os("OUT_DIR").ok_or(CompileError::NotRunViaCargo)?).join(
-            input
-                .source
-                .as_native_path()
-                .and_then(Path::file_stem)
-                .map(Path::new)
-                .unwrap_or_else(|| Path::new("slint_out"))
-                .with_extension("rs"),
-        );
+    let source_key = input.source.to_string();
+    let absolute_rust_output_file_path = output_file_path(
+        Path::new(&env::var_os("OUT_DIR").ok_or(CompileError::NotRunViaCargo)?),
+        &source_key,
+        input.source.as_native_path().and_then(Path::file_stem).unwrap_or("slint_out".as_ref()),
+    );
 
     let config = config.resolve_for_cargo(input.project_file.as_ref(), &manifest_path);
 
@@ -475,7 +503,9 @@ pub fn compile_with_config(
     let paths_dependencies =
         compile_resolved(input, input_files, &absolute_rust_output_file_path, config)?;
 
-    for path_dependency in paths_dependencies {
+    // Cargo reruns the build script on every build while a `rerun-if-changed` path is missing,
+    // such as a `slint-project.json` that doesn't exist.
+    for path_dependency in paths_dependencies.iter().filter(|path| path.exists()) {
         println!("cargo:rerun-if-changed={}", path_dependency.display());
     }
 
@@ -489,12 +519,50 @@ pub fn compile_with_config(
     println!("cargo:rerun-if-env-changed=SLINT_BUNDLE_TRANSLATIONS");
     println!("cargo:rerun-if-env-changed=SLINT_ENABLE_EXPERIMENTAL_FEATURES");
 
-    println!(
-        "cargo:rustc-env=SLINT_INCLUDE_GENERATED={}",
-        absolute_rust_output_file_path.display()
-    );
+    let include_path = record_generated_file(source_key, absolute_rust_output_file_path)?;
+    println!("cargo:rustc-env=SLINT_INCLUDE_GENERATED={}", include_path.display());
 
     Ok(())
+}
+
+// Cargo keeps only the last `SLINT_INCLUDE_GENERATED` value,
+// so after several `compile` calls it names a file that includes all generated files.
+static GENERATED_FILES: std::sync::Mutex<Vec<(String, PathBuf)>> =
+    std::sync::Mutex::new(Vec::new());
+const INCLUDE_ALL_FILE_NAME: &str = "_slint_include_modules.rs";
+
+fn output_file_path(out_dir: &Path, source: &str, stem: &std::ffi::OsStr) -> PathBuf {
+    let generated_files = GENERATED_FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, path)) = generated_files.iter().find(|(s, _)| s == source) {
+        return path.clone();
+    }
+    let is_free = |path: &PathBuf| {
+        !path.ends_with(INCLUDE_ALL_FILE_NAME) && generated_files.iter().all(|(_, p)| p != path)
+    };
+    let mut path = out_dir.join(Path::new(stem).with_extension("rs"));
+    let mut index = 1;
+    while !is_free(&path) {
+        let mut name = stem.to_os_string();
+        name.push(format!("_{index}.rs"));
+        path = out_dir.join(name);
+        index += 1;
+    }
+    path
+}
+
+fn record_generated_file(source: String, generated_file: PathBuf) -> Result<PathBuf, CompileError> {
+    let mut generated_files = GENERATED_FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if !generated_files.iter().any(|(s, _)| *s == source) {
+        generated_files.push((source, generated_file));
+    }
+    if let [(_, single)] = generated_files.as_slice() {
+        return Ok(single.clone());
+    }
+    let path = generated_files[0].1.with_file_name(INCLUDE_ALL_FILE_NAME);
+    let content: String =
+        generated_files.iter().map(|(_, f)| format!("include!({f:?});\n")).collect();
+    std::fs::write(&path, content).map_err(CompileError::SaveError)?;
+    Ok(path)
 }
 
 /// Similar to [`compile_with_config`], but meant to be used independently of cargo.
@@ -548,7 +616,9 @@ fn compile_resolved(
     output_rust_file_path: &Path,
     mut compiler_config: i_slint_compiler::CompilerConfiguration,
 ) -> Result<Vec<std::path::PathBuf>, CompileError> {
-    compiler_config.translation_domain = std::env::var("CARGO_PKG_NAME").ok();
+    if compiler_config.translation_domain.is_none() {
+        compiler_config.translation_domain = std::env::var("CARGO_PKG_NAME").ok();
+    }
     compiler_config.input_project_directory =
         input.project_file.as_ref().map(|project_file| project_file.source_path().parent());
 
@@ -722,6 +792,31 @@ mod tests {
             "{messages:?}"
         );
         assert!(!output_path.exists());
+    }
+
+    #[test]
+    fn translation_domain_selects_the_bundled_translation_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let source_path = directory.path().join("main.slint");
+        let output_path = directory.path().join("main.rs");
+        std::fs::write(
+            &source_path,
+            r#"export component Main inherits Window { out property <string> greeting: @tr("Hello"); }"#,
+        )
+        .unwrap();
+        let translations = directory.path().join("lang");
+        std::fs::create_dir_all(translations.join("fr/LC_MESSAGES")).unwrap();
+        std::fs::write(
+            translations.join("fr/LC_MESSAGES/shared.po"),
+            "msgid \"\"\nmsgstr \"\"\n\"Language: fr\\n\"\n\nmsgctxt \"Main\"\nmsgid \"Hello\"\nmsgstr \"Bonjour\"\n",
+        )
+        .unwrap();
+
+        let config = CompilerConfiguration::new()
+            .with_bundled_translations(&translations)
+            .with_translation_domain("shared");
+        compile_with_output_path(&source_path, &output_path, config).unwrap();
+        assert!(std::fs::read_to_string(&output_path).unwrap().contains("Bonjour"));
     }
 }
 

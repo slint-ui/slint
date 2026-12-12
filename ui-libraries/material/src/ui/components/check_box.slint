@@ -120,11 +120,16 @@ export component CheckBoxTile inherits ListTile {
 
     callback checked_state_changed <=> check_box.checked_state_changed;
 
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: root.check_state != CheckState.unchecked;
+
     Rectangle {
         horizontal-stretch: 0;
 
         check_box := CheckBox {
             enabled: root.enabled;
+            accessible-role: none;
         }
     }
 

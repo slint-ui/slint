@@ -92,9 +92,8 @@ instance.window().dispatch_event(WindowEvent::PointerPressed { position: Logical
 slint_testing::mock_elapsed_time(16);
 assert_eq!(instance.get_inner_x(), 0.);
 assert_eq!(instance.get_outer_y(), 500.);
-// TODO: A small movement will currently break this the delayed pressed event, as the outer flickable
-// is then accepting the event, which cancels the delayed pressed event!
-// instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(95.0, 100.0) });
+// A small movement keeps the delayed press
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(95.0, 100.0) });
 instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(90.0, 100.0) });
 slint_testing::mock_elapsed_time(120); // we need to wait enough because of the delay in the outer one
 instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(90.0, 100.0) });

@@ -123,9 +123,11 @@ pub(crate) fn element_candidates_at(
     position: LogicalPoint,
 ) -> Vec<ElementCandidate> {
     let sources = SourceOccurrences::new(root);
-    let root_item_tree = VRc::into_dyn(root.clone());
     let mut runtime_items = Vec::new();
-    collect_runtime_items_front_to_back(&root_item_tree, 0, Some(root), &mut runtime_items);
+    for popup in sources.popups.iter().rev().map(|(popup, _)| popup).chain([root]) {
+        let item_tree = VRc::into_dyn(popup.clone());
+        collect_runtime_items_front_to_back(&item_tree, 0, Some(popup), &mut runtime_items);
+    }
 
     let mut candidates = Vec::new();
     let mut seen = HashSet::new();
@@ -189,6 +191,7 @@ pub(super) struct RuntimeItem {
     flat_index: usize,
     owner: Pin<Rc<SubComponentInstance>>,
     local_item_index: ItemInstanceIdx,
+    popup_offset: LogicalVector,
     geometry: OnceCell<Option<HighlightedRect>>,
 }
 
@@ -200,7 +203,9 @@ impl RuntimeItem {
     pub(super) fn corners(&self, root: &VRc<ItemTreeVTable, Instance>) -> [LogicalPoint; 4] {
         let item = self.as_item_rc();
         let geometry = item.geometry();
-        let to_root = item.transform_to_item_tree(&VRc::into_dyn(root.clone()));
+        let to_root = item
+            .transform_to_item_tree(&VRc::into_dyn(root.clone()))
+            .then(&ItemTransform::translation(self.popup_offset.x, self.popup_offset.y));
         [
             geometry.origin,
             LogicalPoint::new(geometry.max_x(), geometry.min_y()),
@@ -211,9 +216,9 @@ impl RuntimeItem {
     }
 
     fn geometry(&self, root: &VRc<ItemTreeVTable, Instance>) -> Option<HighlightedRect> {
-        *self
-            .geometry
-            .get_or_init(|| item_geometry(&self.as_item_rc(), &VRc::into_dyn(root.clone())))
+        *self.geometry.get_or_init(|| {
+            item_geometry(&self.as_item_rc(), &VRc::into_dyn(root.clone()), self.popup_offset)
+        })
     }
 }
 
@@ -260,6 +265,7 @@ impl SourceElement {
 
 pub(super) struct SourceOccurrences<'a> {
     root: &'a VRc<ItemTreeVTable, Instance>,
+    popups: Vec<(VRc<ItemTreeVTable, Instance>, LogicalVector)>,
     pub(super) items: Vec<RuntimeItem>,
     // Maps an owning `Instance` and its flat item index to an index in `items`.
     item_indices: HashMap<(*const Instance, usize), usize>,
@@ -271,15 +277,25 @@ pub(super) struct SourceOccurrences<'a> {
 impl<'a> SourceOccurrences<'a> {
     pub(super) fn new(root: &'a VRc<ItemTreeVTable, Instance>) -> Self {
         i_slint_core::item_tree::ensure_item_tree_instantiated(&VRc::into_dyn(root.clone()));
+        let root_instances = all_instances(root);
+        let popups = open_popups(root, &root_instances);
+        let instances: Vec<_> = root_instances
+            .into_iter()
+            .map(|instance| (instance, LogicalVector::zero()))
+            .chain(popups.iter().flat_map(|(popup, offset)| {
+                all_instances(popup).into_iter().map(|instance| (instance, *offset))
+            }))
+            .collect();
         let mut sources = Self {
             root,
+            popups: Vec::new(),
             items: Vec::new(),
             item_indices: HashMap::new(),
             elements: BTreeMap::new(),
             enclosing_elements: HashMap::new(),
         };
         let mut local_item_indices = HashMap::new();
-        for instance in all_instances(root) {
+        for (instance, popup_offset) in instances {
             for (flat_index, entry) in instance.item_table.iter().enumerate() {
                 let Some((path, local_item_index)) = entry else { continue };
                 let mut owner = instance.root_sub_component.clone();
@@ -297,11 +313,17 @@ impl<'a> SourceOccurrences<'a> {
                     flat_index,
                     owner,
                     local_item_index: *local_item_index,
+                    popup_offset,
                     geometry: OnceCell::new(),
                 });
             }
         }
-        sources.elements = sources.collect_sources(&root.root_sub_component, &local_item_indices);
+        for tree in [root].into_iter().chain(popups.iter().map(|(popup, _)| popup)) {
+            let tree_elements =
+                sources.collect_sources(&tree.root_sub_component, &local_item_indices);
+            merge_sources(&mut sources.elements, tree_elements.into_values());
+        }
+        sources.popups = popups;
         for element in sources.elements.values_mut() {
             element.item_indices.sort_unstable();
             element.item_indices.dedup();
@@ -479,6 +501,44 @@ fn all_instances(root: &VRc<ItemTreeVTable, Instance>) -> Vec<VRc<ItemTreeVTable
     instances
 }
 
+/// The open popups opened from `instances` or from one of these popups, in stacking order,
+/// each with the translation from its coordinates to `root`'s.
+fn open_popups(
+    root: &VRc<ItemTreeVTable, Instance>,
+    instances: &[VRc<ItemTreeVTable, Instance>],
+) -> Vec<(VRc<ItemTreeVTable, Instance>, LogicalVector)> {
+    let root_item = ItemRc::new_root(VRc::into_dyn(root.clone()));
+    let Some(window_adapter) = root_item.window_adapter() else { return Vec::new() };
+    let root_origin = root_item.map_to_window(root_item.geometry().origin);
+    let mut owners: HashSet<*const Instance> =
+        instances.iter().map(|instance| core::ptr::from_ref(&**instance)).collect();
+    let mut popups = Vec::new();
+    for popup in
+        i_slint_core::window::WindowInner::from_pub(window_adapter.window()).active_popups().iter()
+    {
+        // Popups in their own native window aren't drawn in this coordinate system.
+        let i_slint_core::window::PopupWindowLocation::ChildWindow(location) = popup.location
+        else {
+            continue;
+        };
+        let parent = popup.parent_item.upgrade().and_then(|parent| instance_of(parent.item_tree()));
+        if !parent.is_some_and(|parent| owners.contains(&core::ptr::from_ref(&*parent))) {
+            continue;
+        }
+        let Some(popup_instance) = instance_of(&popup.component) else { continue };
+        owners.extend(all_instances(&popup_instance).iter().map(|i| core::ptr::from_ref(&**i)));
+        popups.push((popup_instance, location - root_origin));
+    }
+    popups
+}
+
+fn instance_of(item_tree: &ItemTreeRc) -> Option<VRc<ItemTreeVTable, Instance>> {
+    VRc::borrow(item_tree)
+        .downcast::<Instance>()
+        .and_then(|instance| instance.self_weak.get())
+        .and_then(|instance| instance.upgrade())
+}
+
 fn collect_instances(
     instance: &VRc<ItemTreeVTable, Instance>,
     instances: &mut Vec<VRc<ItemTreeVTable, Instance>>,
@@ -516,10 +576,7 @@ fn collect_runtime_items_front_to_back(
         let child_instance = if VRc::ptr_eq(child_item_tree, item_tree) {
             instance
         } else {
-            resolved_instance = VRc::borrow(child_item_tree)
-                .downcast::<Instance>()
-                .and_then(|instance| instance.self_weak.get())
-                .and_then(|instance| instance.upgrade());
+            resolved_instance = instance_of(child_item_tree);
             resolved_instance.as_ref()
         };
         collect_runtime_items_front_to_back(
@@ -545,8 +602,12 @@ fn collect_runtime_items_front_to_back(
 }
 
 /// Returns the geometry of `item_rc` in the coordinates of `root_vrc`, an ancestor item tree,
-/// or `None` if `item_rc` is empty.
-pub(crate) fn item_geometry(item_rc: &ItemRc, root_vrc: &ItemTreeRc) -> Option<HighlightedRect> {
+/// moved by `popup_offset`, or `None` if `item_rc` is empty.
+pub(crate) fn item_geometry(
+    item_rc: &ItemRc,
+    root_vrc: &ItemTreeRc,
+    popup_offset: LogicalVector,
+) -> Option<HighlightedRect> {
     let geometry = item_rc.geometry();
     if geometry.size.is_empty() {
         return None;
@@ -560,8 +621,9 @@ pub(crate) fn item_geometry(item_rc: &ItemRc, root_vrc: &ItemTreeRc) -> Option<H
     // Neither transform adds its item's own x/y, so `parent_transform` maps the element's
     // source-parent coordinate system, and `to_root` the coordinate system the injected
     // wrappers place the element in — the element's own transform included.
-    let to_root = item_rc.transform_to_item_tree(root_vrc);
-    let parent_transform = anchor.transform_to_item_tree(root_vrc);
+    let popup_offset = ItemTransform::translation(popup_offset.x, popup_offset.y);
+    let to_root = item_rc.transform_to_item_tree(root_vrc).then(&popup_offset);
+    let parent_transform = anchor.transform_to_item_tree(root_vrc).then(&popup_offset);
     let map_axis = |axis: euclid::Vector2D<f32, _>| to_root.transform_vector(axis).cast();
 
     let origin: LogicalPoint = to_root.transform_point(geometry.origin.cast()).cast();
@@ -680,12 +742,13 @@ fn source_location_contains(source_location: &SourceLocation, target: &ElementLo
 mod tests {
     use crate::prelude::*;
     use crate::{
-        ComponentInstance,
+        ComponentHandle, ComponentInstance,
         debug_hook::tests::{compile_with_debug_hooks, test_path},
     };
     use VRc;
     use i_slint_core::item_tree::ParentItemTraversalMode;
     use i_slint_core::items::{BoxShadow, Clip, ItemRc, Layer, Opacity, Transform};
+    use i_slint_core::lengths::{LogicalPoint, LogicalRect, LogicalSize};
 
     fn geometry_of(
         instance: &ComponentInstance,
@@ -717,6 +780,116 @@ mod tests {
         .next()
         .unwrap_or_else(|| panic!("runtime item for {element_id}"));
         ItemRc::new(VRc::into_dyn(runtime_instance), flat_index as u32)
+    }
+
+    #[test]
+    fn elements_in_open_popup() {
+        let code = r#"
+export component Win inherits Window {
+    width: 300px;
+    height: 200px;
+    callback open-popup();
+    open-popup => { popup.show(); }
+    popup := PopupWindow {
+        x: 40px;
+        y: 30px;
+        width: 100px;
+        height: 80px;
+        inner := Rectangle {
+            x: 10px;
+            y: 20px;
+            width: 30px;
+            height: 40px;
+            background: red;
+        }
+    }
+}
+"#;
+        let instance = compile_with_debug_hooks(code);
+        instance.show().unwrap();
+        let offset = code.find("inner := Rectangle").unwrap() + "inner := ".len();
+        assert!(
+            instance
+                .component_positions(&i_slint_compiler::object_tree::ElementLocation {
+                    path: test_path(),
+                    offset: (offset as u32).into(),
+                })
+                .is_empty()
+        );
+
+        instance.invoke("open-popup", &[]).unwrap();
+        let rect = geometry_of(&instance, code, "inner :=").rect;
+        assert_eq!(rect, LogicalRect::new(LogicalPoint::new(50., 50.), LogicalSize::new(30., 40.)));
+
+        let candidates = instance.element_candidates_at(LogicalPoint::new(60., 60.));
+        let first = candidates.first().expect("candidate in the popup");
+        assert_eq!(first.source_location.span.offset, offset);
+    }
+
+    #[test]
+    fn elements_in_open_popup_of_embedded_component() {
+        i_slint_backend_testing::init_no_event_loop();
+        let code = r#"
+export component Inner inherits Rectangle {
+    callback open-popup();
+    open-popup => { popup.show(); }
+    popup := PopupWindow {
+        x: 40px;
+        y: 30px;
+        width: 100px;
+        height: 80px;
+        inner := Rectangle { x: 10px; y: 20px; width: 30px; height: 40px; }
+    }
+}
+"#;
+        let mut compiler = crate::api::compiler_with_debug_info();
+        compiler.compiler_configuration(i_slint_core::InternalToken).debug_hooks = true;
+        let inner = i_slint_compiler::poll_ready(compiler.build_from_source_path(
+            Some(code.to_string()),
+            test_path(),
+            i_slint_core::InternalToken,
+        ));
+        let inner = inner.components().next().unwrap();
+        let embedded = Rc::new(RefCell::new(None));
+        let factory = i_slint_core::component_factory::ComponentFactory::new({
+            let embedded = embedded.clone();
+            move |ctx| {
+                let instance = inner.create_embedded(ctx).ok()?;
+                *embedded.borrow_mut() = Some(instance.clone_strong());
+                Some(instance)
+            }
+        });
+
+        let mut compiler = crate::Compiler::default();
+        compiler.compiler_configuration(i_slint_core::InternalToken).experimental_features =
+            i_slint_compiler::ExperimentalFeatures::all();
+        let outer = i_slint_compiler::poll_ready(compiler.build_from_source(
+            r#"
+export component Outer inherits Window {
+    width: 300px;
+    height: 200px;
+    in property <component-factory> factory;
+    ComponentContainer { x: 15px; y: 25px; width: 200px; height: 150px; component-factory: factory; }
+}
+"#
+            .into(),
+            Default::default(),
+        ));
+        assert!(!outer.has_errors(), "{:?}", outer.diagnostics().collect::<Vec<_>>());
+        let outer = outer.component("Outer").unwrap().create().unwrap();
+        outer.set_property("factory", crate::Value::ComponentFactory(factory)).unwrap();
+        outer.show().unwrap();
+        // The container instantiates its component when it's laid out.
+        outer.window().request_redraw();
+        i_slint_core::item_tree::ensure_item_tree_instantiated(&VRc::into_dyn(
+            outer.inner.vrc().clone(),
+        ));
+        let instance = embedded.borrow_mut().take().expect("embedded instance");
+
+        instance.invoke("open-popup", &[]).unwrap();
+        // In the embedded component's coordinates, like the rest of the highlight geometry.
+        let rect = geometry_of(&instance, code, "inner :=").rect;
+        assert_eq!(rect, LogicalRect::new(LogicalPoint::new(50., 50.), LogicalSize::new(30., 40.)));
     }
 
     #[test]

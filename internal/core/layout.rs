@@ -509,13 +509,6 @@ impl Default for GridLayoutInputData {
 pub type GridLayoutOrganizedData = SharedVector<u16>;
 
 impl GridLayoutOrganizedData {
-    fn push_cell(&mut self, col: u16, colspan: u16, row: u16, rowspan: u16) {
-        self.push(col);
-        self.push(colspan);
-        self.push(row);
-        self.push(rowspan);
-    }
-
     fn col_or_row_and_span(
         &self,
         cell_number: usize,
@@ -635,6 +628,25 @@ impl<'a> OrganizedDataGenerator<'a> {
             result,
         }
     }
+    /// A generator for the `input_len` cells of a layout, of which the repeaters produced some.
+    fn for_input(
+        repeater_indices: &'a [u32],
+        repeater_steps: &'a [u32],
+        input_len: usize,
+        result: &'a mut GridLayoutOrganizedData,
+    ) -> Self {
+        // Cache size: static_cells * 4 + num_repeaters * 4 (jump cells)
+        //              + per repeater: rep_count * step * 4 (data)
+        let total_repeated_cells = total_repeated_cells(repeater_indices, repeater_steps);
+        Self::new(
+            repeater_indices,
+            repeater_steps,
+            input_len - total_repeated_cells,
+            repeater_indices.len() / 2,
+            total_repeated_cells,
+            result,
+        )
+    }
     fn add(&mut self, col: u16, colspan: u16, row: u16, rowspan: u16) {
         let res = self.result.make_mut_slice();
         loop {
@@ -687,15 +699,16 @@ impl<'a> OrganizedDataGenerator<'a> {
     }
 }
 
-/// Given the cells of a layout of a Dialog, re-order the buttons according to the platform
-/// This function assume that the `roles` contains the roles of the button which are the first cells in `input_data`
+/// Given the cells of a layout of a Dialog, re-order the buttons according to the platform.
+/// The main widget is the cell in row 0.
+/// Each button is a cell in row 1 whose `col` is one plus its index in `dialog_button_roles`.
+/// Buttons can be repeated, so a role can have zero or several cells.
 pub fn organize_dialog_button_layout(
     input_data: Slice<GridLayoutInputData>,
+    repeater_indices: Slice<u32>,
+    repeater_steps: Slice<u32>,
     dialog_button_roles: Slice<DialogButtonRole>,
 ) -> GridLayoutOrganizedData {
-    let mut organized_data = GridLayoutOrganizedData::default();
-    organized_data.reserve(input_data.len() * 4);
-
     #[cfg(feature = "std")]
     fn is_kde() -> bool {
         // assume some Unix, check if XDG_CURRENT_DESKTOP starts with K
@@ -756,33 +769,41 @@ pub fn organize_dialog_button_layout(
         }
     };
 
-    // Reorder the actual buttons according to expected_order
-    let mut column_for_input: Vec<usize> = Vec::with_capacity(dialog_button_roles.len());
+    let roles: Vec<_> = input_data
+        .iter()
+        .map(|cell| {
+            dialog_button_roles
+                .as_slice()
+                .get((cell.col as usize).wrapping_sub(1))
+                .filter(|_| cell.row == 1.)
+        })
+        .collect();
+    let mut column_for_input = alloc::vec![None; input_data.len()];
+    let mut column_count = 0;
     for role in expected_order.iter() {
         if role == &DialogButtonRole::None {
-            column_for_input.push(usize::MAX); // empty column, ensure nothing will match
+            column_count += 1; // spacer
             continue;
         }
-        for (idx, r) in dialog_button_roles.as_slice().iter().enumerate() {
-            if *r == *role {
-                column_for_input.push(idx);
+        for (idx, cell_role) in roles.iter().enumerate() {
+            if *cell_role == Some(role) {
+                column_for_input[idx] = Some(column_count);
+                column_count += 1;
             }
         }
     }
 
-    for (input_index, cell) in input_data.as_slice().iter().enumerate() {
-        let col = column_for_input.iter().position(|&x| x == input_index);
-        if let Some(col) = col {
-            organized_data.push_cell(col as _, cell.colspan as _, cell.row as _, cell.rowspan as _);
-        } else {
-            // This is used for the main window (which is the only cell which isn't a button)
-            // Given lower_dialog_layout(), this will always be a single cell at 0,0 with a colspan of number_of_buttons
-            organized_data.push_cell(
-                cell.col as _,
-                cell.colspan as _,
-                cell.row as _,
-                cell.rowspan as _,
-            );
+    let mut organized_data = GridLayoutOrganizedData::default();
+    let mut generator = OrganizedDataGenerator::for_input(
+        repeater_indices.as_slice(),
+        repeater_steps.as_slice(),
+        input_data.len(),
+        &mut organized_data,
+    );
+    for column in column_for_input {
+        match column {
+            Some(column) => generator.add(column, 1, 1, 1),
+            None => generator.add(0, column_count, 0, 1),
         }
     }
     organized_data
@@ -823,18 +844,10 @@ fn organize_grid_layout_impl(
     repeater_steps: Slice<u32>,
 ) -> (GridLayoutOrganizedData, Errors) {
     let mut organized_data = GridLayoutOrganizedData::default();
-    // Cache size: static_cells * 4 + num_repeaters * 4 (jump cells)
-    //              + per repeater: rep_count * step * 4 (data)
-    let num_repeaters = repeater_indices.len() / 2;
-    let total_repeated_cells =
-        total_repeated_cells(repeater_indices.as_slice(), repeater_steps.as_slice());
-    let static_cells = input_data.len() - total_repeated_cells;
-    let mut generator = OrganizedDataGenerator::new(
+    let mut generator = OrganizedDataGenerator::for_input(
         repeater_indices.as_slice(),
         repeater_steps.as_slice(),
-        static_cells,
-        num_repeaters,
-        total_repeated_cells,
+        input_data.len(),
         &mut organized_data,
     );
     let mut errors = Vec::new();
@@ -2485,10 +2498,17 @@ pub(crate) mod ffi {
     #[unsafe(no_mangle)]
     pub extern "C" fn slint_organize_dialog_button_layout(
         input_data: Slice<GridLayoutInputData>,
+        repeater_indices: Slice<u32>,
+        repeater_steps: Slice<u32>,
         dialog_button_roles: Slice<DialogButtonRole>,
         result: &mut GridLayoutOrganizedData,
     ) {
-        *result = super::organize_dialog_button_layout(input_data, dialog_button_roles);
+        *result = super::organize_dialog_button_layout(
+            input_data,
+            repeater_indices,
+            repeater_steps,
+            dialog_button_roles,
+        );
     }
 
     #[unsafe(no_mangle)]

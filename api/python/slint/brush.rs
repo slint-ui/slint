@@ -78,7 +78,7 @@ impl PyColor {
 
         match value {
             PyColorInput::ColorStr(color_str) => {
-                parse_color(&color_str).map(|color| Self { color }).ok_or_else(|| {
+                color_str.parse().map(|color| Self { color }).map_err(|_| {
                     pyo3::exceptions::PyRuntimeError::new_err(format!(
                         "Could not convert {color_str} to Color."
                     ))
@@ -153,15 +153,6 @@ impl PyColor {
     fn __eq__(&self, other: &Self) -> bool {
         self.color == other.color
     }
-}
-
-/// Parses a color as a `.slint` file writes it, such as `#rrggbbaa` or a named color.
-fn parse_color(string: &str) -> Option<slint_interpreter::Color> {
-    use i_slint_common::color_parsing::{named_colors, parse_color_literal};
-    let string = string.trim();
-    let argb = parse_color_literal(string)
-        .or_else(|| named_colors().get(string.to_ascii_lowercase().as_str()).copied())?;
-    Some(slint_interpreter::Color::from_argb_encoded(argb))
 }
 
 impl From<slint_interpreter::Color> for PyColor {

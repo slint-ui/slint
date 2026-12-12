@@ -185,10 +185,12 @@ pub(crate) fn call_extra_builtin(
                 .into()
         }
         "organize_dialog_button_layout" => {
-            let input = to_grid_input_data(&a[0]);
-            let roles = to_dialog_roles(&a[1]);
+            let (input, ri, rs) = (to_grid_input_data(&a[0]), to_u32_vec(&a[1]), to_u32_vec(&a[2]));
+            let roles = to_dialog_roles(&a[3]);
             Value::ArrayOfU16(i_slint_core::layout::organize_dialog_button_layout(
                 Slice::from_slice(&input),
+                Slice::from_slice(&ri),
+                Slice::from_slice(&rs),
                 Slice::from_slice(&roles),
             ))
         }

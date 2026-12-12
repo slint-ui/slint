@@ -16,6 +16,7 @@ use std::rc::Rc;
 
 const CLOSE_ON_CLICK: &str = "close-on-click";
 const CLOSE_POLICY: &str = "close-policy";
+const CLOSED: &str = "closed";
 
 pub fn is_popup_window(element: &ElementRc) -> bool {
     match &element.borrow().base_type {
@@ -147,8 +148,11 @@ pub(super) fn lower_popup_window(
     // is only instantiated while shown, that read cannot resolve into the popup. Instead, synthesize a
     // property on the parent and redirect every `<popup>.is-open` reference to it. The runtime keeps
     // this property in sync (true on show, false on close); see the generators and window.rs.
+    let closed_handler = popup_window_element.borrow_mut().take_binding(CLOSED);
+    report_closed_handler_in_base(popup_window_element, diag);
+
     let is_open = {
-        let mut referenced = false;
+        let mut referenced = closed_handler.is_some();
         visit_all_named_references(&parent_component, &mut |nr| {
             if Rc::ptr_eq(&nr.element(), popup_window_element) && nr.name() == "is-open" {
                 referenced = true;
@@ -170,6 +174,24 @@ pub(super) fn lower_popup_window(
                     *nr = target.clone();
                 }
             });
+            if let Some(handler) = closed_handler {
+                parent_component
+                    .root_element
+                    .borrow_mut()
+                    .change_callbacks
+                    .entry(is_open_ref.name().clone())
+                    .or_default()
+                    .get_mut()
+                    .push(Expression::Condition {
+                        condition: Box::new(Expression::UnaryOp {
+                            sub: Box::new(Expression::PropertyReference(is_open_ref.clone())),
+                            op: '!',
+                        }),
+                        true_expr: Box::new(handler.expression),
+                        false_expr: Box::new(Expression::CodeBlock(Vec::new())),
+                        source_location: None,
+                    });
+            }
             Some(is_open_ref)
         } else {
             None
@@ -223,6 +245,21 @@ pub(super) fn lower_popup_window(
     });
 }
 
+/// The handler is moved out of the popup where it's used, so one set in a base component wouldn't run.
+fn report_closed_handler_in_base(popup_window_element: &ElementRc, diag: &mut BuildDiagnostics) {
+    let mut base = popup_window_element.borrow().base_type.clone();
+    while let ElementType::Component(b) = base {
+        if let Some(binding) = b.root_element.borrow().binding(CLOSED) {
+            diag.push_error(
+                "Set the 'closed' handler where the PopupWindow is used, not in the component that inherits it".into(),
+                &binding.span,
+            );
+            return;
+        }
+        base = b.root_element.borrow().base_type.clone();
+    }
+}
+
 /// Make a PopupWindow inherit from Window instead.
 /// The popup is only instantiated while shown, so its own `is-open` is constantly true.
 fn lower_to_window(popup_window_element: &ElementRc, window_type: &ElementType) {
@@ -230,9 +267,13 @@ fn lower_to_window(popup_window_element: &ElementRc, window_type: &ElementType) 
     if !matches!(popup.base_type, ElementType::Builtin(_)) {
         return;
     }
-    #[cfg(debug_assertions)]
     let popup_type = popup.base_type.clone();
+    let closed_type = popup_type.as_builtin().properties[CLOSED].ty.clone();
     popup.base_type = window_type.clone();
+    popup.property_declarations.insert(
+        SmolStr::new_static(CLOSED),
+        PropertyDeclaration { synthesized: true, ..closed_type.into() },
+    );
     let is_open = SmolStr::new_static("is-open");
     popup.property_declarations.insert(
         is_open.clone(),

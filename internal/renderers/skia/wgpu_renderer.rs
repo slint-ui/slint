@@ -309,6 +309,10 @@ impl SkiaWGPU31RendererExt for SkiaWGPU31Renderer {
 
 #[doc(hidden)]
 impl<Surface> RendererSealed for SkiaWGPURendererGeneric<Surface> {
+    fn name(&self) -> &'static str {
+        RendererSealed::name(&self.renderer)
+    }
+
     fn text_layout_cache(
         &self,
     ) -> Option<&i_slint_core::textlayout::sharedparley::TextLayoutCache> {

@@ -17,6 +17,7 @@ export component TimePickerPopup inherits PopupWindow {
 
     in property <bool> use-24-hour-format <=> base.use-24-hour-format;
     in property <string> title: @tr("Select time");
+    @shadowable in property <bool> start-with-text-input;
     in property <Time> time <=> base.time;
 
     callback canceled();
@@ -36,6 +37,7 @@ export component TimePickerPopup inherits PopupWindow {
         padding: 8px;
         base := TimePickerBase {
             title: root.title;
+            selection-mode: !root.start-with-text-input;
             style: {
                 foreground: FluentPalette.foreground,
                 vertical-spacing: 8px,

@@ -1,0 +1,114 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// Issue #4290: a cursor at the end of the text follows text appended from outside,
+// so a TextEdit used as a log scrolls to its end.
+
+import { TextEdit } from "std-widgets.slint";
+
+export component TestCase inherits Window {
+    width: 200px;
+    height: 200px;
+
+    VerticalLayout {
+        ti := TextInput { }
+        initial := TextInput {
+            text: "Initial text";
+        }
+        te := TextEdit {
+            height: 60px;
+        }
+    }
+
+    in-out property <string> input-text <=> ti.text;
+    out property <int> input-cursor: ti.cursor-position-byte-offset;
+    out property <int> initial-cursor: initial.cursor-position-byte-offset;
+    in-out property <string> log <=> te.text;
+    out property <length> log-content-y: te.content-y;
+
+    public function move-cursor-to-start() {
+        ti.set-selection-offsets(0, 0);
+    }
+    public function select-all() {
+        ti.select-all();
+    }
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+// Text set before the first event loop iteration isn't initial text, so it moves the cursor.
+instance.set_input_text("Hello".into());
+slint_testing::mock_elapsed_time(0);
+// The initial text doesn't move the cursor.
+assert_eq!(instance.get_initial_cursor(), 0);
+assert_eq!(instance.get_input_cursor(), 5);
+instance.set_input_text("Hello World".into());
+slint_testing::mock_elapsed_time(0);
+assert_eq!(instance.get_input_cursor(), 11);
+
+// Replacing the text doesn't count as appending: the cursor is clamped instead.
+instance.set_input_text("Hi".into());
+slint_testing::mock_elapsed_time(0);
+assert_eq!(instance.get_input_cursor(), 2);
+
+// A cursor that isn't at the end stays where it is.
+instance.invoke_move_cursor_to_start();
+instance.set_input_text("Hi there".into());
+slint_testing::mock_elapsed_time(0);
+assert_eq!(instance.get_input_cursor(), 0);
+
+// A selection that ends at the end doesn't follow.
+instance.invoke_select_all();
+instance.set_input_text("Hi there!".into());
+slint_testing::mock_elapsed_time(0);
+assert_eq!(instance.get_input_cursor(), 8);
+
+let mut log = String::new();
+for i in 0..20 {
+    log.push_str(&format!("line {i}\n"));
+    instance.set_log(log.as_str().into());
+    slint_testing::mock_elapsed_time(0);
+}
+assert!(instance.get_log_content_y() < -100., "content-y: {}", instance.get_log_content_y());
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+// Text set before the first event loop iteration isn't initial text, so it moves the cursor.
+instance.set_input_text("Hello");
+slint_testing::mock_elapsed_time(0);
+// The initial text doesn't move the cursor.
+assert_eq(instance.get_initial_cursor(), 0);
+assert_eq(instance.get_input_cursor(), 5);
+instance.set_input_text("Hello World");
+slint_testing::mock_elapsed_time(0);
+assert_eq(instance.get_input_cursor(), 11);
+
+// Replacing the text doesn't count as appending: the cursor is clamped instead.
+instance.set_input_text("Hi");
+slint_testing::mock_elapsed_time(0);
+assert_eq(instance.get_input_cursor(), 2);
+
+// A cursor that isn't at the end stays where it is.
+instance.invoke_move_cursor_to_start();
+instance.set_input_text("Hi there");
+slint_testing::mock_elapsed_time(0);
+assert_eq(instance.get_input_cursor(), 0);
+
+// A selection that ends at the end doesn't follow.
+instance.invoke_select_all();
+instance.set_input_text("Hi there!");
+slint_testing::mock_elapsed_time(0);
+assert_eq(instance.get_input_cursor(), 8);
+
+std::string log;
+for (int i = 0; i < 20; ++i) {
+    log += "line " + std::to_string(i) + "\n";
+    instance.set_log(slint::SharedString(log));
+    slint_testing::mock_elapsed_time(0);
+}
+assert(instance.get_log_content_y() < -100.);
+```
+*/

@@ -21,9 +21,13 @@ use std::rc::{Rc, Weak};
 mod named_slots;
 
 #[derive(Copy, Clone, Eq, PartialEq)]
+#[allow(clippy::enum_variant_names)]
 pub enum InlineSelection {
     InlineAllComponents,
     InlineOnlyRequiredComponents,
+    /// Components that inherit an element only valid as the child of specific elements,
+    /// such as `Menu`, as the passes lowering these elements don't handle sub-components.
+    InlineOnlyInheritedChildElements,
 }
 
 pub fn inline(doc: &Document, inline_selection: InlineSelection, diag: &mut BuildDiagnostics) {
@@ -56,6 +60,7 @@ pub fn inline(doc: &Document, inline_selection: InlineSelection, diag: &mut Buil
                             // We always inline other roots as a component can't be both a sub component and a root
                             || roots.contains(&ByAddress(c.clone()))
                     }
+                    InlineSelection::InlineOnlyInheritedChildElements => inherits_child_element(&c),
                 } {
                     inline_element(elem, &c, component, diag);
                 }
@@ -77,6 +82,16 @@ pub fn inline(doc: &Document, inline_selection: InlineSelection, diag: &mut Buil
         let inlined_init_code = core::mem::take(&mut init_code.inlined_init_code);
         init_code.constructor_code.splice(0..0, inlined_init_code.into_values().flatten());
     }
+}
+
+/// Whether `component` inherits an element that is only valid as the child of specific elements,
+/// such as `Menu`.
+pub fn inherits_child_element(component: &Component) -> bool {
+    component
+        .root_element
+        .borrow()
+        .builtin_type()
+        .is_some_and(|b| crate::typeregister::is_inheritable_child_element(&b.name))
 }
 
 fn element_key(e: ElementRc) -> ByAddress<ElementRc> {
@@ -165,7 +180,8 @@ fn inline_element(
     // restricted to specific child types, such as `Path`, gets the placeholder too.
     if !inlined_insertion_points.contains_key(DEFAULT_SLOT_NAME)
         && let Some(builtin) = inlined_component.root_element.borrow().builtin_type()
-        && !builtin.is_non_item_type
+        && (!builtin.is_non_item_type
+            || crate::typeregister::is_inheritable_child_element(&builtin.name))
     {
         let cip_node = inlined_component
             .node

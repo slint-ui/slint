@@ -11,6 +11,7 @@ use crate::language::test::{
 pub struct CodeActionRequest {
     source: String,
     cursor: usize,
+    selection_end: usize,
     snippets: bool,
     experimental: bool,
     extra_files: Vec<(&'static str, String)>,
@@ -28,11 +29,17 @@ impl CodeActionRequest {
         Self {
             source: source.into(),
             cursor,
+            selection_end: cursor,
             snippets: false,
             experimental: false,
             extra_files: Vec::new(),
             edited: None,
         }
+    }
+
+    pub fn selecting_to(mut self, selection_end: usize) -> Self {
+        self.selection_end = selection_end;
+        self
     }
 
     pub fn snippets(mut self) -> Self {
@@ -116,8 +123,14 @@ impl CodeActionRequest {
             (self.cursor as u32).into(),
         )
         .unwrap();
-        let actions = super::get_code_actions(&document_cache, token, &capabilities, &diagnostics)
-            .unwrap_or_default();
+        let actions = super::get_code_actions(
+            &document_cache,
+            token,
+            (self.selection_end as u32).into(),
+            &capabilities,
+            &diagnostics,
+        )
+        .unwrap_or_default();
         CodeActions { document_cache, url, cursor: self.cursor, actions }
     }
 }

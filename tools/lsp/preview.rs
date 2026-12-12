@@ -222,8 +222,7 @@ pub struct PreviewState {
     workspace_edit_sent: bool,
     known_components: Vec<ComponentInformation>,
     preview_loading_delay_timer: Option<slint::Timer>,
-    initial_live_data: preview_data::PreviewDataMap,
-    current_live_data: preview_data::PreviewDataMap,
+    user_live_data: preview_data::PreviewDataMap,
     undo_redo_stack: undo_redo::UndoRedoStack,
 
     source_code: SourceCodeCache,
@@ -254,6 +253,9 @@ impl PreviewState {
     }
 
     pub fn set_current_component(&mut self, component: PreviewComponent) {
+        if self.current_previewed_component.as_ref() != Some(&component) {
+            self.user_live_data.clear();
+        }
         self.current_previewed_component = Some(component);
     }
 
@@ -357,9 +359,9 @@ pub(super) fn update_user_settings_from_ui(settings: PreviewUserSettings) {
     });
 }
 
-fn set_current_live_data(mut result: preview_data::PreviewDataMap) {
+fn add_user_live_data(mut data: preview_data::PreviewDataMap) {
     PREVIEW_STATE.with_borrow_mut(|preview_state| {
-        preview_state.current_live_data.append(&mut result);
+        preview_state.user_live_data.append(&mut data);
     })
 }
 
@@ -368,35 +370,10 @@ fn apply_live_preview_data() {
         return;
     };
 
-    let new_initial_data = preview_data::query_preview_data_properties_and_callbacks(&instance);
-
-    let (mut previous_initial, mut previous_current) =
-        PREVIEW_STATE.with_borrow_mut(|preview_state| {
-            (
-                std::mem::replace(&mut preview_state.initial_live_data, new_initial_data),
-                std::mem::take(&mut preview_state.current_live_data),
-            )
-        });
-
-    while let Some((kc, vc)) = previous_current.pop_last() {
-        let prev = previous_initial.pop_last();
-
-        let vc = vc.value.unwrap_or_default();
-
-        if matches!(vc, slint_interpreter::Value::Void) {
-            continue;
-        }
-
-        if let Some((ki, vi)) = prev {
-            let vi = vi.value.unwrap_or_default();
-
-            if ki == kc && vi == vc {
-                continue;
-            }
-        }
-
-        let _ = preview_data::set_preview_data(&instance, &kc.container, &kc.property_name, vc);
-    }
+    let mut data = PREVIEW_STATE
+        .with_borrow_mut(|preview_state| std::mem::take(&mut preview_state.user_live_data));
+    preview_data::reapply_preview_data(&instance, &mut data);
+    PREVIEW_STATE.with_borrow_mut(|preview_state| preview_state.user_live_data = data);
 }
 
 fn set_contents(url: &VersionedUrl, content: String) {
@@ -1472,6 +1449,9 @@ pub fn load_preview(preview_component: PreviewComponent, behavior: LoadBehavior)
         behavior
     );
     PREVIEW_STATE.with_borrow_mut(|preview_state| {
+        if behavior == LoadBehavior::LoadWithoutLiveData {
+            preview_state.user_live_data.clear();
+        }
         match behavior {
             LoadBehavior::Reload => {}
             LoadBehavior::Load
@@ -1624,15 +1604,6 @@ async fn reload_preview_impl(
     config: PreviewConfig,
 ) -> Result<(), PlatformError> {
     start_parsing();
-
-    if let Some(component_instance) = component_instance() {
-        let live_preview_data = if behavior != LoadBehavior::LoadWithoutLiveData {
-            preview_data::query_preview_data_properties_and_callbacks(&component_instance)
-        } else {
-            preview_data::PreviewDataMap::default()
-        };
-        set_current_live_data(live_preview_data);
-    }
 
     let path = SourcePath::from_url(&component.url);
     let (version, source) = match get_url_from_cache(&component.url) {
@@ -2133,18 +2104,17 @@ fn update_preview_area(
         app_window.clone_strong()
     });
 
-    app_window.show().and_then(|_| {
-        if matches!(behavior, LoadBehavior::BringWindowToFront) {
-            let window_inner = i_slint_core::window::WindowInner::from_pub(app_window.window());
-            if let Some(window_adapter_internal) =
-                window_inner.window_adapter().internal(i_slint_core::InternalToken)
-            {
-                window_adapter_internal.bring_to_front()?;
-            }
+    if !app_window.window().is_visible() {
+        app_window.show()?;
+    }
+    if matches!(behavior, LoadBehavior::BringWindowToFront) {
+        let window_inner = i_slint_core::window::WindowInner::from_pub(app_window.window());
+        if let Some(window_adapter_internal) =
+            window_inner.window_adapter().internal(i_slint_core::InternalToken)
+        {
+            window_adapter_internal.bring_to_front()?;
         }
-
-        Ok(())
-    })?;
+    }
 
     element_selection::reselect_element();
     Ok(())

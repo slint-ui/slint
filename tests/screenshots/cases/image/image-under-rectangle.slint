@@ -1,0 +1,31 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// SIZE=56x56
+// SLINT_SCALE_FACTOR=1.75
+// ROTATION_THRESHOLD=450 - a rotated render rounds half-pixel positions the other way
+
+// A Rectangle covers an Image of the same geometry at fractional device positions, see #8796.
+
+component Tile inherits Rectangle {
+    width: 8px;
+    height: 8px;
+    Image {
+        source: @image-url("border-image.png");
+        width: parent.width;
+        height: parent.height;
+    }
+    Rectangle {
+        background: blue;
+    }
+}
+
+export component TestCase inherits Window {
+    background: white;
+    Tile { x: 1px; y: 1px; }
+    Tile { x: 11px; y: 1px; }
+    Tile { x: 21px; y: 1px; }
+    Tile { x: 2px; y: 10px; }
+    Tile { x: 12px; y: 10px; }
+    Tile { x: 22px; y: 10px; }
+}

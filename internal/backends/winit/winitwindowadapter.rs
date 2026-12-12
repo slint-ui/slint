@@ -3,7 +3,7 @@
 
 //! This module contains the GraphicsWindow that used to be within corelib.
 
-// cspell:ignore accesskit borderless capslock corelib nesw webgl winit winsys xlib
+// cspell:ignore accesskit borderless capslock corelib metaclass nesw webgl winit winsys xlib
 
 use core::cell::{Cell, RefCell};
 #[cfg(target_os = "macos")]
@@ -339,6 +339,40 @@ fn test_is_same_icon() {
     assert!(!is_same_icon(&icon, &pixels()));
 }
 
+/// Returns the text of a key event in Slint's key encoding, or an empty string if the key has none.
+fn key_text(
+    key: &Key,
+    location: winit::keyboard::KeyLocation,
+    text: Option<&str>,
+    dead_key_as_text: bool,
+) -> SharedString {
+    macro_rules! winit_key_to_char {
+        ($($char:literal # $name:ident # $($shifted:ident)? $(=> $($_muda:ident)? # $($_qt:ident)|* # $($winit:ident $(($pos:ident))?)|* # $($_xkb:ident)|* )? ;)*) => {
+            #[cfg_attr(slint_nightly_test, allow(non_exhaustive_omitted_patterns))]
+            match key {
+                $( $( $(
+                            Key::Named(winit::keyboard::NamedKey::$winit)
+                            $(if location == winit::keyboard::KeyLocation::$pos)?
+                            => $char.into(),
+                )* )? )*
+                Key::Character(str) => str.as_str().into(),
+                Key::Dead(Some(accent)) if dead_key_as_text => accent.to_string().into(),
+                _ => text.unwrap_or_default().into(),
+            }
+        }
+    }
+    i_slint_common::for_each_keys!(winit_key_to_char)
+}
+
+#[test]
+fn test_key_text_dead_key() {
+    use winit::keyboard::KeyLocation;
+    let circumflex = Key::Dead(Some('^'));
+    assert_eq!(key_text(&circumflex, KeyLocation::Standard, None, true), "^");
+    assert_eq!(key_text(&circumflex, KeyLocation::Standard, None, false), "");
+    assert_eq!(key_text(&Key::Dead(None), KeyLocation::Standard, None, true), "");
+}
+
 fn window_is_resizable(
     min_size: Option<corelib::api::LogicalSize>,
     max_size: Option<corelib::api::LogicalSize>,
@@ -501,12 +535,19 @@ pub struct WinitWindowAdapter {
     /// Indicates if the window is shown, from the perspective of the API user.
     shown: Cell<WindowVisibility>,
     window_level: Cell<winit::window::WindowLevel>,
+    /// The attributes returned by the window attributes hook, to recreate the window with.
+    initial_window_attributes: WindowAttributes,
+    /// The last `no-frame` and resizability that Slint applied, so that a property update
+    /// doesn't overwrite what the window attributes hook set unless the `.slint` value changes.
+    no_frame: Cell<bool>,
+    resizable: Cell<bool>,
     maximized: Cell<bool>,
     minimized: Cell<bool>,
     fullscreen: Cell<bool>,
     /// Specifies if the current platform supports native popup
     /// with winit or not
     support_native_popup: Cell<bool>,
+    ime_allowed: Cell<bool>,
     /// Mirrors the transparency the live window was given, so that a property update only
     /// reaches the NSWindow when the value actually changes.
     #[cfg(target_os = "macos")]
@@ -587,6 +628,7 @@ impl WinitWindowAdapter {
         #[cfg(all(muda, target_os = "macos"))] muda_enable_default_menu_bar: bool,
         parent: Weak<Self>,
     ) -> Rc<Self> {
+        let has_explicit_size = window_attributes.surface_size.is_some();
         let self_rc = Rc::new_cyclic(|self_weak| Self {
             shared_backend_data: shared_backend_data.clone(),
             window: corelib::api::Window::new(self_weak.clone() as _),
@@ -595,9 +637,13 @@ impl WinitWindowAdapter {
             constraints: Default::default(),
             shown: Default::default(),
             window_level: Default::default(),
+            initial_window_attributes: window_attributes.clone(),
+            no_frame: Cell::new(false),
+            resizable: Cell::new(true),
             maximized: Cell::default(),
             minimized: Cell::default(),
             fullscreen: Cell::default(),
+            ime_allowed: Cell::default(),
             #[cfg(target_os = "macos")]
             transparent: Cell::default(),
             winit_window_or_none: RefCell::new(WinitWindowOrNone::None(window_attributes.into())),
@@ -605,7 +651,7 @@ impl WinitWindowAdapter {
             size: Cell::default(),
             pending_requested_size: Cell::new(None),
             physical_size_before_scale_factor: Cell::new(None),
-            has_explicit_size: Default::default(),
+            has_explicit_size: Cell::new(has_explicit_size),
             pending_resize_event_after_show: Default::default(),
             has_presentable_frame: Default::default(),
             renderer,
@@ -682,8 +728,11 @@ impl WinitWindowAdapter {
     /// what's behind the window, and a frameless one needs it so the rounded corners aren't
     /// filled in.
     #[cfg(target_os = "macos")]
-    fn wants_transparent(window_item: core::pin::Pin<&corelib::items::WindowItem>) -> bool {
-        !window_item.background().is_opaque() || window_item.no_frame()
+    fn wants_transparent(
+        window_item: core::pin::Pin<&corelib::items::WindowItem>,
+        decorated: bool,
+    ) -> bool {
+        !window_item.background().is_opaque() || !decorated
     }
 
     pub fn ensure_window(
@@ -772,7 +821,8 @@ impl WinitWindowAdapter {
 
         #[cfg(target_os = "macos")]
         if let Some(window_item) = WindowInner::from_pub(self.window()).window_item() {
-            let transparent = Self::wants_transparent(window_item.as_pin_ref());
+            let transparent =
+                Self::wants_transparent(window_item.as_pin_ref(), window_attributes.decorations);
             window_attributes = window_attributes.with_transparent(transparent);
             self.transparent.set(transparent);
         }
@@ -954,9 +1004,13 @@ impl WinitWindowAdapter {
         // and the redraw that requests borrows `winit_window_or_none`.
         self.renderer().suspend()?;
 
-        let mut attributes = Self::window_attributes().unwrap_or_default();
+        let mut attributes = self.initial_window_attributes.clone();
+        attributes.visible = false;
         attributes.surface_size = Some(physical_size_to_winit(self.size.get()).into());
         attributes.position = last_window_rc.outer_position().ok().map(|pos| pos.into());
+        attributes.decorations = last_window_rc.is_decorated();
+        attributes.resizable = last_window_rc.is_resizable();
+        attributes.fullscreen = last_window_rc.fullscreen();
         *self.winit_window_or_none.borrow_mut() = WinitWindowOrNone::None(attributes.into());
 
         // Note: Don't register the window in inactive_windows for re-creation later, as creating the window
@@ -1242,7 +1296,7 @@ impl WinitWindowAdapter {
                 // controlAccentColor is only available on macOS 10.14 and later.
                 // Probe for it so that older systems fall back to the default palette
                 // instead of aborting with an unrecognized-selector exception.
-                if !NSColor::class().responds_to(objc2::sel!(controlAccentColor)) {
+                if !NSColor::class().metaclass().responds_to(objc2::sel!(controlAccentColor)) {
                     return Color::default();
                 }
                 let color = NSColor::controlAccentColor();
@@ -1381,6 +1435,7 @@ impl WinitWindowAdapter {
         // window will remain in fullscreen. Fullscreen must be false to switch
         // to maximized.
         let fullscreen = winit_window.fullscreen().is_some();
+        self.fullscreen.set(fullscreen);
         if fullscreen != self.window().is_fullscreen() {
             self.window().set_fullscreen(fullscreen);
         }
@@ -1458,7 +1513,10 @@ impl WinitWindowAdapter {
                     && self.menubar().is_none()
                 {
                     *muda_adapter.borrow_mut() =
-                        Some(crate::muda::MudaAdapter::setup_default_menu_bar()?);
+                        Some(crate::muda::MudaAdapter::setup_default_menu_bar(
+                            &self.shared_backend_data.event_loop_proxy,
+                            &self.shared_backend_data.event_queue,
+                        )?);
                 }
 
                 if let Some(muda_adapter) = muda_adapter.borrow().as_ref() {
@@ -1591,31 +1649,14 @@ impl WinitWindowAdapter {
                     key_code
                 };
 
-                fn to_slint_key(event: &winit::event::KeyEvent, key_code: &Key) -> SharedString {
-                    macro_rules! winit_key_to_char {
-                        ($($char:literal # $name:ident # $($shifted:ident)? $(=> $($_muda:ident)? # $($_qt:ident)|* # $($winit:ident $(($pos:ident))?)|* # $($_xkb:ident)|* )? ;)*) => {
-                            #[cfg_attr(slint_nightly_test, allow(non_exhaustive_omitted_patterns))]
-                            match key_code {
-                                $( $( $(
-                                            winit::keyboard::Key::Named(winit::keyboard::NamedKey::$winit)
-                                            $(if event.location == winit::keyboard::KeyLocation::$pos)?
-                                            => $char.into(),
-                                )* )? )*
-                                    winit::keyboard::Key::Character(str) => str.as_str().into(),
-                                _ => {
-                                    if let Some(text) = &event.text {
-                                        text.as_str().into()
-                                    } else {
-                                        "".into()
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    i_slint_common::for_each_keys!(winit_key_to_char)
-                }
+                // #10862
+                let dead_key_as_text = cfg!(not(target_arch = "wasm32")) && !self.ime_allowed.get();
+                let to_slint_key = |key_code: &Key| {
+                    key_text(key_code, event.location, event.text.as_deref(), dead_key_as_text)
+                };
+
                 #[allow(unused_mut)]
-                let mut text = to_slint_key(event, &key_code);
+                let mut text = to_slint_key(&key_code);
 
                 #[cfg(target_os = "windows")]
                 let text_without_modifiers = {
@@ -1628,7 +1669,7 @@ impl WinitWindowAdapter {
                     // The text_without_modifiers also let's us disambiguate between a Ctrl+Alt
                     // combination used to imply AltGr or not.
                     // The latter case should be treated as a shortcut, the former should not.
-                    let text_without_modifiers = to_slint_key(event, &event.key_without_modifiers);
+                    let text_without_modifiers = to_slint_key(&event.key_without_modifiers);
                     // Skip the fallback for dead keys so the accent composes instead of being inserted.
                     if text.is_empty()
                         && !text_without_modifiers.is_empty()
@@ -2136,6 +2177,12 @@ impl WinitWindowAdapter {
 
             winit_window.set_visible(true);
 
+            // X11 window managers ignore a `_NET_WM_STATE` change for an unmapped window,
+            // which is where winit applies the level the window was created with.
+            if self.window_level.get() != winit::window::WindowLevel::Normal {
+                winit_window.set_window_level(self.window_level.get());
+            }
+
             // X11 and Windows discard what is drawn into a window that isn't mapped,
             // which the buffer age a software surface reports doesn't account for.
             self.renderer().as_core_renderer().mark_dirty_region(
@@ -2362,13 +2409,16 @@ impl WindowAdapter for WinitWindowAdapter {
             ));
         }
         winit_window_or_none.set_title(&properties.title());
-        winit_window_or_none.set_decorations(!window_item.no_frame());
+        let no_frame = window_item.no_frame();
+        if self.no_frame.replace(no_frame) != no_frame {
+            winit_window_or_none.set_decorations(!no_frame);
+        }
 
         // Follow a background brush that changes while the window is up. The renderer has to
         // come along: its surface keeps or discards the scene's alpha to match the window.
         #[cfg(target_os = "macos")]
         if let WinitWindowOrNone::HasWindow { window, .. } = &*winit_window_or_none {
-            let transparent = Self::wants_transparent(window_item);
+            let transparent = Self::wants_transparent(window_item, window.is_decorated());
             if self.transparent.replace(transparent) != transparent {
                 window.set_transparent(transparent);
                 if let Err(err) = self.renderer.set_transparent(transparent) {
@@ -2438,14 +2488,12 @@ impl WindowAdapter for WinitWindowAdapter {
 
         let m = properties.is_fullscreen();
         if m != self.fullscreen.get() {
-            if m {
-                if winit_window_or_none.fullscreen().is_none() {
-                    winit_window_or_none
-                        .set_fullscreen(Some(winit::monitor::Fullscreen::Borderless(None)));
-                }
-            } else {
-                winit_window_or_none.set_fullscreen(None);
-            }
+            // Keep a fullscreen mode set through winit, such as an exclusive video mode.
+            winit_window_or_none.set_fullscreen(m.then(|| {
+                winit_window_or_none
+                    .fullscreen()
+                    .unwrap_or(winit::monitor::Fullscreen::Borderless(None))
+            }));
             self.fullscreen.set(m);
         }
 
@@ -2474,19 +2522,28 @@ impl WindowAdapter for WinitWindowAdapter {
             return;
         }
 
-        self.constraints.set(new_constraints);
+        let old_constraints = self.constraints.replace(new_constraints);
 
         let resizable = window_is_resizable(new_constraints.min, new_constraints.max);
         // we must call set_resizable before setting the min and max size otherwise setting the min and max size don't work on X11
-        winit_window_or_none.set_resizable(resizable);
+        let resizable_changed = self.resizable.replace(resizable) != resizable;
+        if resizable_changed {
+            winit_window_or_none.set_resizable(resizable);
+        }
         // Important: Filter out (temporary?) zero width/heights, to avoid attempting to create a zero surface. For example, with wayland
         // the client-side rendering ends up passing a zero width/height to the renderer.
         let winit_min_inner =
             new_constraints.min.map(logical_size_to_winit).map(filter_out_zero_width_or_height);
-        winit_window_or_none.set_min_surface_size(winit_min_inner.map(Into::into));
         let winit_max_inner =
             new_constraints.max.map(logical_size_to_winit).map(filter_out_zero_width_or_height);
-        winit_window_or_none.set_max_surface_size(winit_max_inner.map(Into::into));
+        // On X11, the min and max size replace the size hints that make a window non-resizable.
+        if resizable_changed
+            || old_constraints.min != new_constraints.min
+            || old_constraints.max != new_constraints.max
+        {
+            winit_window_or_none.set_min_surface_size(winit_min_inner.map(Into::into));
+            winit_window_or_none.set_max_surface_size(winit_max_inner.map(Into::into));
+        }
 
         if !platform_dictates_window_size() {
             adjust_window_size_to_satisfy_constraints(self, winit_min_inner, winit_max_inner);
@@ -2513,6 +2570,10 @@ impl WindowAdapter for WinitWindowAdapter {
 }
 
 impl WindowAdapterInternal for WinitWindowAdapter {
+    fn backend_name(&self) -> &'static str {
+        "winit"
+    }
+
     fn start_window_move(&self) {
         if let Some(winit_window) = self.winit_window_or_none.borrow().as_window() {
             let _ = winit_window.drag_window();
@@ -2653,6 +2714,13 @@ impl WindowAdapterInternal for WinitWindowAdapter {
     }
 
     fn input_method_request(&self, request: corelib::window::InputMethodRequest) {
+        #[cfg(not(target_arch = "wasm32"))]
+        match &request {
+            corelib::window::InputMethodRequest::Enable(_) => self.ime_allowed.set(true),
+            corelib::window::InputMethodRequest::Disable => self.ime_allowed.set(false),
+            _ => {}
+        }
+
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(winit_window) = self.winit_window_or_none.borrow().as_window() {
             let ime_data = |props: &corelib::window::InputMethodProperties| {

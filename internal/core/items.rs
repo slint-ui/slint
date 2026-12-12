@@ -39,7 +39,7 @@ use crate::lengths::{
 pub use crate::menus::MenuItem;
 #[cfg(feature = "rtti")]
 use crate::rtti::*;
-use crate::window::{WindowAdapter, WindowAdapterRc, WindowInner};
+use crate::window::{WindowAdapter, WindowAdapterRc, WindowInner, WindowKind};
 use crate::{Callback, Coord, Property, SharedString};
 use alloc::rc::Rc;
 use const_field_offset::FieldOffsets;
@@ -1274,6 +1274,7 @@ pub struct WindowItem {
     pub width: Property<LogicalLength>,
     pub height: Property<LogicalLength>,
     pub safe_area_insets: Property<Edges>,
+    pub active: Property<bool>,
     pub virtual_keyboard_position: Property<LogicalPosition>,
     pub virtual_keyboard_size: Property<crate::api::LogicalSize>,
     pub background: Property<Brush>,
@@ -2109,6 +2110,9 @@ macro_rules! declare_enums {
 
 i_slint_common::for_each_enums!(declare_enums);
 
+/// How long after a tooltip is hidden another one shows up without a delay.
+const TOOLTIP_GRACE_PERIOD: Duration = Duration::from_millis(400);
+
 /// Internal transparent hover tracker synthesized by tooltip lowering.
 #[repr(C)]
 #[derive(FieldOffsets, Default, SlintElement)]
@@ -2145,14 +2149,14 @@ impl Item for TooltipArea {
     fn input_event_filter_before_children(
         self: Pin<&Self>,
         event: &MouseEvent,
-        _window_adapter: &Rc<dyn WindowAdapter>,
+        window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
         _: &mut MouseCursorInner,
     ) -> InputEventFilterResult {
         // Track hover in the filter stage so enter/leave transitions are reliable,
         // independent of later input handling.
         if matches!(event, MouseEvent::DragMove { .. } | MouseEvent::Drop { .. }) {
-            self.set_hover_state(false, self_rc);
+            self.set_hover_state(false, window_adapter, self_rc);
             return InputEventFilterResult::ForwardAndIgnore;
         }
 
@@ -2162,10 +2166,13 @@ impl Item for TooltipArea {
         }
 
         let next_hover = !matches!(event, MouseEvent::Exit);
-        self.set_hover_state(next_hover, self_rc);
+        self.set_hover_state(next_hover, window_adapter, self_rc);
 
-        if next_hover && !self.popup_visible.get() && matches!(event, MouseEvent::Moved { .. }) {
-            self.schedule_show(self_rc);
+        // A long press on a touch screen shows the tooltip, so only a mouse press hides it.
+        if matches!(event, MouseEvent::Pressed { .. }) && !event.is_from_touch() {
+            let window = WindowInner::from_pub(window_adapter.window());
+            self.hide_now(window);
+            window.tooltip_hidden_at.set(None);
         }
 
         // Observe without claiming: siblings still receive the event; the routing tracks
@@ -2176,12 +2183,12 @@ impl Item for TooltipArea {
     fn input_event(
         self: Pin<&Self>,
         event: &MouseEvent,
-        _window_adapter: &Rc<dyn WindowAdapter>,
-        _self_rc: &ItemRc,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        self_rc: &ItemRc,
         _: &mut MouseCursorInner,
     ) -> InputEventResult {
         if matches!(event, MouseEvent::Exit) {
-            self.set_hover_state(false, _self_rc);
+            self.set_hover_state(false, window_adapter, self_rc);
         }
         InputEventResult::EventIgnored
     }
@@ -2237,13 +2244,18 @@ impl Item for TooltipArea {
 }
 
 impl TooltipArea {
-    fn schedule_show(self: Pin<&Self>, self_rc: &ItemRc) {
+    fn schedule_show(self: Pin<&Self>, window: &WindowInner, self_rc: &ItemRc) {
+        // The pointer can enter an item before it leaves the previous one.
+        let skips_delay = || {
+            window.active_popups().iter().any(|p| matches!(p.window_kind, WindowKind::ToolTip))
+                || window.tooltip_hidden_at.get().is_some_and(|hidden_at| {
+                    crate::animations::Instant::now(window.context()).duration_since(hidden_at)
+                        < TOOLTIP_GRACE_PERIOD
+                })
+        };
         let delay_ms = self.delay().max(0) as u64;
-        if delay_ms == 0 {
-            if self.has_hover() {
-                self.show.call(&());
-                self.popup_visible.set(true);
-            }
+        if delay_ms == 0 || skips_delay() {
+            self.show_now();
             return;
         }
 
@@ -2255,33 +2267,44 @@ impl TooltipArea {
             move || {
                 let Some(self_rc) = self_weak.upgrade() else { return };
                 let Some(tooltip_area) = self_rc.downcast::<TooltipArea>() else { return };
-                let tooltip_area = tooltip_area.as_pin_ref();
-                if tooltip_area.has_hover() {
-                    tooltip_area.show.call(&());
-                    tooltip_area.popup_visible.set(true);
-                }
+                tooltip_area.as_pin_ref().show_now();
             },
         );
     }
 
-    fn hide_now(self: Pin<&Self>) {
+    fn show_now(self: Pin<&Self>) {
+        if !self.has_hover() {
+            return;
+        }
+        crate::properties::evaluate_no_tracking(|| self.show.call(&()));
+        self.popup_visible.set(true);
+    }
+
+    fn hide_now(self: Pin<&Self>, window: &WindowInner) {
         self.timer.stop();
         if self.popup_visible.replace(false) {
-            self.hide.call(&());
+            crate::properties::evaluate_no_tracking(|| self.hide.call(&()));
+            window.tooltip_hidden_at.set(Some(crate::animations::Instant::now(window.context())));
         }
     }
 
-    fn set_hover_state(self: Pin<&Self>, new_hover: bool, self_rc: &ItemRc) {
+    fn set_hover_state(
+        self: Pin<&Self>,
+        new_hover: bool,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        self_rc: &ItemRc,
+    ) {
         let old_hover = self.has_hover();
         if old_hover == new_hover {
             return;
         }
 
         Self::FIELD_OFFSETS.has_hover().apply_pin(self).set(new_hover);
+        let window = WindowInner::from_pub(window_adapter.window());
         if new_hover {
-            self.schedule_show(self_rc);
+            self.schedule_show(window, self_rc);
         } else {
-            self.hide_now();
+            self.hide_now(window);
         }
     }
 }

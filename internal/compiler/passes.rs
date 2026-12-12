@@ -135,6 +135,29 @@ pub async fn run_passes(
     lower_tooltips::lower_tooltips(doc, type_loader, diag).await;
     lower_tabwidget::lower_tabwidget(doc, type_loader, diag).await;
     lower_radiogroup::lower_radiogroup(doc, type_loader, diag).await;
+    let inherited_child_elements = doc
+        .used_types
+        .borrow()
+        .sub_components
+        .iter()
+        .filter(|c| inlining::inherits_child_element(c))
+        .cloned()
+        .collect::<Vec<_>>();
+    if !inherited_child_elements.is_empty() {
+        for component in &inherited_child_elements {
+            let edition = component.root_element.borrow().edition();
+            lower_states::lower_states(
+                component,
+                &doc.local_registry,
+                &symbol_counters,
+                &mut forwarded_references,
+                edition,
+                diag,
+            );
+        }
+        inlining::inline(doc, inlining::InlineSelection::InlineOnlyInheritedChildElements, diag);
+        collect_subcomponents::collect_subcomponents(doc);
+    }
     lower_menus::lower_menus(doc, type_loader, diag).await;
     lower_component_container::lower_component_container(doc, type_loader, diag);
     collect_subcomponents::collect_subcomponents(doc);
@@ -225,11 +248,11 @@ pub async fn run_passes(
         focus_handling::call_focus_on_init(popup_menu_impl);
     }
 
+    border_radius::handle_border_radius(doc, diag);
     doc.visit_all_used_components(|component| {
         // After inlining, so that path elements added through `@children` or to a
         // component inheriting `Path` are direct children of the `Path` element
         compile_paths::compile_paths(component, &doc.local_registry, diag);
-        border_radius::handle_border_radius(component, diag);
         check_drag_area::check_drag_area(component, diag);
         deprecated_rotation_origin::handle_rotation_origin(component, diag);
         flickable::handle_flickable(component, &global_type_registry.borrow());
@@ -380,6 +403,9 @@ pub async fn run_passes(
             &mut diag.all_loaded_files,
         ) {
             Ok(builder) => {
+                if type_loader.compiler_config.missing_translations_are_errors {
+                    builder.report_missing_translations(doc, diag);
+                }
                 doc.translation_builder = Some(builder);
             }
             Err(err) => {

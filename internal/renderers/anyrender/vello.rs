@@ -507,6 +507,8 @@ impl WindowRenderer for VelloWindowRenderer {
 }
 
 impl SlintWindowRenderer for VelloWindowRenderer {
+    const NAME: &'static str = "vello";
+
     fn winsys_info(&self) -> String {
         self.state
             .as_ref()

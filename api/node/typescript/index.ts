@@ -110,14 +110,34 @@ export interface Window {
     minimized: boolean;
 
     /**
+     * Gets or sets whether the window stays above all other windows.
+     * Setting it only has an effect on window managers that support it.
+     */
+    alwaysOnTop: boolean;
+
+    /**
      * Returns the visibility state of the window. This function can return false even if you previously called show()
-     * on it, for example if the user minimized the window.
+     * on it, for example when an Android app is in the background.
      */
     get visible(): boolean;
 
     /**
+     * Returns the name of the backend that created this window, such as `"winit"`, `"qt"`, or `"linuxkms"`.
+     */
+    get backendName(): string;
+
+    /**
+     * Returns the name of the renderer that renders this window, such as `"skia"`, `"femtovg"`, `"software"`, or `"qt"`.
+     * Use it together with `backendName` to log which backend and renderer Slint selected.
+     */
+    get rendererName(): string;
+
+    /**
      * Shows the window on the screen. An additional strong reference on the
      * associated component is maintained while the window is visible.
+     *
+     * If the window is already shown, this brings it to the front and asks the windowing
+     * system to focus it. Some windowing systems ignore this request.
      */
     show(): void;
 

@@ -92,15 +92,7 @@ impl Timer {
         interval: core::time::Duration,
         callback: impl FnMut() + 'static,
     ) {
-        // Keep firing on the list this timer already belongs to. Only a timer that was
-        // never started, or whose list went away with its context, picks a new one.
-        let (timers, slot) = match self.resolve() {
-            Some(resolved) => resolved,
-            None => {
-                let Some(timers) = current_timers() else { return };
-                (timers, None)
-            }
-        };
+        let Some((timers, slot)) = self.resolve_or_current() else { return };
 
         let handle = list_handle(&timers);
         let slot = timers.borrow_mut().start_or_restart_timer(
@@ -167,7 +159,8 @@ impl Timer {
     /// with a duration and callback, then the time when the callback will be next invoked
     /// is re-calculated to be in the specified duration relative to when this function is called.
     ///
-    /// Does nothing if the timer was never started.
+    /// A timer that only has a callback from [`Self::set_callback()`] starts with the interval from [`Self::set_interval()`].
+    /// Does nothing if the timer was never started and has no callback from [`Self::set_callback()`].
     pub fn restart(&self) {
         if let Some((timers, slot)) = self.started() {
             timers.borrow_mut().deactivate_timer(slot);
@@ -193,6 +186,42 @@ impl Timer {
         }
     }
 
+    /// Sets the function to call when the timer fires, without starting or stopping the timer.
+    ///
+    /// Use this to set up the callback once, and start the timer later with [`Self::restart()`].
+    /// A timer that was never started becomes a stopped [`Repeated`](TimerMode::Repeated) timer with an interval of 0ms,
+    /// so call [`Self::set_interval()`] after this function and before [`Self::restart()`].
+    ///
+    /// ```rust
+    /// # i_slint_backend_testing::init_no_event_loop();
+    /// use slint::Timer;
+    /// let timer = Timer::default();
+    /// timer.set_callback(|| println!("Fired"));
+    /// // later:
+    /// timer.set_interval(std::time::Duration::from_millis(200));
+    /// timer.restart();
+    /// assert!(timer.running());
+    /// ```
+    pub fn set_callback(&self, callback: impl FnMut() + 'static) {
+        let Some((timers, slot)) = self.resolve_or_current() else { return };
+        let callback = CallbackVariant::MultiFire(Box::new(callback));
+        if let Some(slot) = slot {
+            let old = core::mem::replace(&mut timers.borrow_mut().timers[slot].callback, callback);
+            // drop the callback without having the list borrowed
+            drop(old);
+            return;
+        }
+        let slot = timers.borrow_mut().timers.insert(TimerData {
+            duration: core::time::Duration::ZERO,
+            mode: TimerMode::Repeated,
+            running: false,
+            removed: false,
+            being_activated: false,
+            callback,
+        });
+        self.set_ids(list_handle(&timers), Some(slot));
+    }
+
     /// Returns the interval of the timer. If the timer was never started, the returned duration is 0ms.
     pub fn interval(&self) -> core::time::Duration {
         self.started()
@@ -212,16 +241,24 @@ impl Timer {
     ///
     /// `None` when the timer has no list at all, or when that list has gone away with the
     /// context owning it — in which case the slot it names no longer means anything, and
-    /// every operation but [`Self::start`] does nothing. The inner `Option` is `None` for a
-    /// timer that has a list but was never started, as [`Self::with_list`] produces.
+    /// every operation but [`Self::start`] and [`Self::set_callback`] does nothing.
+    /// The inner `Option` is `None` for a timer that has a list but was never started,
+    /// as [`Self::with_list`] produces.
     fn resolve(&self) -> Option<(TimerListRc, Option<usize>)> {
         let id = usize::from(self.id.get()?);
         let timers = list_from_handle(id >> LIST_SHIFT)?;
         Some((timers, (id & SLOT_MASK).checked_sub(1)))
     }
 
+    /// Like [`Self::resolve`], but a timer without a list, or whose list went away with its context,
+    /// gets the current list.
+    fn resolve_or_current(&self) -> Option<(TimerListRc, Option<usize>)> {
+        self.resolve().or_else(|| Some((current_timers()?, None)))
+    }
+
     /// The list and slot of a timer that has been started and whose list is still alive.
-    /// `None` in every other case, which is what all operations but [`Self::start`] want.
+    /// `None` in every other case,
+    /// which is what all operations but [`Self::start`] and [`Self::set_callback`] want.
     fn started(&self) -> Option<(TimerListRc, usize)> {
         let (timers, slot) = self.resolve()?;
         Some((timers, slot?))
@@ -1007,6 +1044,57 @@ assert_eq!(called.get(), 1);
  */
 #[cfg(doctest)]
 const _RECURSIVE_UPDATE_TIMERS: () = ();
+
+/**
+ * Test that set_callback() doesn't start or stop the timer, and that restart() uses the callback.
+```rust
+i_slint_backend_testing::init_no_event_loop();
+use slint::{Timer, TimerMode};
+use std::{rc::Rc, cell::Cell, time::Duration};
+let called = Rc::new(Cell::new(0));
+let timer = Rc::new(Timer::default());
+let (called_, timer_) = (called.clone(), Rc::downgrade(&timer));
+timer.set_callback(move || {
+    called_.set(called_.get() + 1);
+    timer_.upgrade().unwrap().stop();
+});
+assert!(!timer.running());
+assert_eq!(timer.interval(), Duration::ZERO);
+i_slint_backend_testing::mock_elapsed_time(100);
+assert_eq!(called.get(), 0);
+
+timer.set_interval(Duration::from_millis(100));
+timer.restart();
+assert!(timer.running());
+i_slint_backend_testing::mock_elapsed_time(150);
+assert_eq!(called.get(), 1);
+assert!(!timer.running());
+
+// Replacing the callback of a running timer keeps it running with its mode and interval.
+let called_ = called.clone();
+timer.start(TimerMode::Repeated, Duration::from_millis(100), || unreachable!());
+timer.set_callback(move || called_.set(called_.get() + 10));
+assert!(timer.running());
+i_slint_backend_testing::mock_elapsed_time(110);
+assert_eq!(called.get(), 11);
+i_slint_backend_testing::mock_elapsed_time(100);
+assert_eq!(called.get(), 21);
+
+// A callback that replaces itself keeps the new callback after it returns.
+let (called_, timer_) = (called.clone(), Rc::downgrade(&timer));
+timer.set_callback(move || {
+    called_.set(called_.get() + 100);
+    let called_ = called_.clone();
+    timer_.upgrade().unwrap().set_callback(move || called_.set(called_.get() + 1000));
+});
+i_slint_backend_testing::mock_elapsed_time(100);
+assert_eq!(called.get(), 121);
+i_slint_backend_testing::mock_elapsed_time(100);
+assert_eq!(called.get(), 1121);
+```
+ */
+#[cfg(doctest)]
+const _TIMER_SET_CALLBACK: () = ();
 
 /**
  * Test that starting a singleshot timer works

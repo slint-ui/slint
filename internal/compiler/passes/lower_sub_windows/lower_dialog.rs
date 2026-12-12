@@ -5,7 +5,7 @@
 
 use crate::diagnostics::{BuildDiagnostics, Spanned};
 use crate::element_type::PropertyLookupMode;
-use crate::expression_tree::{BindingExpression, Expression, NamedReference};
+use crate::expression_tree::{BindingExpression, Callable, Expression, NamedReference};
 use crate::expression_types::Orientation;
 use crate::langtype::Type;
 use crate::layout::{GridLayout, Layout, LayoutGeometry, create_new_prop};
@@ -81,8 +81,13 @@ pub fn lower_dialog_layout(
     let mut num_cached_items: usize = 0;
     let layout_children = std::mem::take(&mut dialog_element.borrow_mut().children);
     for layout_child in &layout_children {
-        let dialog_button_role_binding =
-            layout_child.borrow_mut().take_binding("dialog-button-role");
+        let is_repeated = layout_child.borrow().repeated.is_some();
+        let button = if is_repeated {
+            layout_child.borrow().base_type.as_component().root_element.clone()
+        } else {
+            layout_child.clone()
+        };
+        let dialog_button_role_binding = button.borrow_mut().take_binding("dialog-button-role");
         let is_button = if let Some(role_binding) = dialog_button_role_binding {
             if let Expression::EnumerationValue(val) = role_binding.expression.ignore_debug_hooks()
             {
@@ -101,19 +106,25 @@ pub fn lower_dialog_layout(
                     &role_binding,
                 );
             }
-            if is_standard_button(&layout_child.borrow()) {
+            if is_standard_button(&button.borrow()) {
                 diag.push_warning(
                     "'dialog-button-role' overrides the role that a 'StandardButton' gets from its 'kind': remove it, or use a 'Button' for a custom role".into(),
                     &role_binding,
                 );
             }
             true
-        } else if is_standard_button(&layout_child.borrow()) {
-            // layout_child is a StandardButton
-            match layout_child.borrow().binding("kind") {
+        } else if is_standard_button(&button.borrow()) {
+            if layout_child.borrow().repeated.as_ref().is_some_and(|r| !r.is_conditional_element) {
+                diag.push_error(
+                    "A 'StandardButton' in a Dialog can't be repeated with 'for': use 'if'".into(),
+                    &*layout_child.borrow(),
+                );
+            }
+            let mut forward_clicked = None;
+            match button.borrow().binding("kind") {
                 None => diag.push_error(
                     "The `kind` property of the StandardButton in a Dialog must be set".into(),
-                    &*layout_child.borrow(),
+                    &*button.borrow(),
                 ),
                 Some(binding) => {
                     if let Expression::EnumerationValue(val) =
@@ -148,36 +159,86 @@ pub fn lower_dialog_layout(
                                 .unwrap()
                                 .root_element,
                         ) {
-                            let clicked_ty = layout_child
+                            let clicked_ty = button
                                 .borrow()
                                 .lookup_property("clicked", PropertyLookupMode::ComponentLocal)
                                 .property_type;
-                            if matches!(&clicked_ty, Type::Callback { .. })
-                                && layout_child.borrow().binding("clicked").is_none_or(|c| {
+                            if let Type::Callback(callback) = &clicked_ty
+                                && button.borrow().binding("clicked").is_none_or(|c| {
                                     matches!(c.value_expression(), Expression::Invalid)
                                 })
                             {
-                                dialog_element
-                                    .borrow_mut()
-                                    .property_declarations
-                                    .entry(format_smolstr!("{}-clicked", kind))
-                                    .or_insert_with(|| PropertyDeclaration {
-                                        property_type: clicked_ty,
-                                        node: None,
-                                        expose_in_public_api: true,
-                                        is_alias: Some(NamedReference::new(
-                                            layout_child,
-                                            SmolStr::new_static("clicked"),
+                                let name = format_smolstr!("{}-clicked", kind);
+                                let has_two_way_binding = dialog_element
+                                    .borrow()
+                                    .binding(&name)
+                                    .is_some_and(|b| !b.two_way_bindings.is_empty());
+                                let clicked = NamedReference::new(
+                                    layout_child,
+                                    SmolStr::new_static("clicked"),
+                                );
+                                let mut dialog = dialog_element.borrow_mut();
+                                let forward = match dialog.property_declarations.get_mut(&name) {
+                                    Some(_) if has_two_way_binding => false,
+                                    Some(decl) if decl.property_type == clicked_ty => {
+                                        if is_repeated {
+                                            decl.is_alias.is_none()
+                                        } else {
+                                            decl.is_alias.get_or_insert(clicked);
+                                            false
+                                        }
+                                    }
+                                    Some(decl) => {
+                                        diag.push_warning(
+                                            format!(
+                                                "The '{kind}' StandardButton isn't connected to '{name}' because it isn't declared as 'callback {name}()'"
+                                            ),
+                                            &decl.node,
+                                        );
+                                        false
+                                    }
+                                    None => {
+                                        dialog.property_declarations.insert(
+                                            name.clone(),
+                                            PropertyDeclaration {
+                                                property_type: clicked_ty.clone(),
+                                                node: None,
+                                                expose_in_public_api: true,
+                                                is_alias: (!is_repeated).then_some(clicked),
+                                                visibility: PropertyVisibility::InOut,
+                                                pure: None,
+                                                shadowed_name: None,
+                                                shadowable: false,
+                                                testable: false,
+                                                moved_from: None,
+                                                deprecated: None,
+                                                synthesized: false,
+                                            },
+                                        );
+                                        is_repeated
+                                    }
+                                };
+                                drop(dialog);
+                                if forward {
+                                    forward_clicked = Some(Expression::FunctionCall {
+                                        function: Callable::Callback(NamedReference::new(
+                                            dialog_element,
+                                            name,
                                         )),
-                                        visibility: PropertyVisibility::InOut,
-                                        pure: None,
-                                        shadowed_name: None,
-                                        shadowable: false,
-                                        testable: false,
-                                        moved_from: None,
-                                        deprecated: None,
-                                        synthesized: false,
+                                        arguments: callback
+                                            .args
+                                            .iter()
+                                            .enumerate()
+                                            .map(|(index, ty)| {
+                                                Expression::FunctionParameterReference {
+                                                    index,
+                                                    ty: ty.clone(),
+                                                }
+                                            })
+                                            .collect(),
+                                        source_location: Some(button.borrow().to_source_location()),
                                     });
+                                }
                             }
                         }
                     } else {
@@ -188,6 +249,11 @@ pub fn lower_dialog_layout(
                         );
                     }
                 }
+            }
+            if let Some(forward_clicked) = forward_clicked {
+                button
+                    .borrow_mut()
+                    .set_binding(SmolStr::new_static("clicked"), forward_clicked.into());
             }
             true
         } else {

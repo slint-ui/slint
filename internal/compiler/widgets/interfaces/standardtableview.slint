@@ -12,6 +12,7 @@ export interface StandardTableView inherits ScrollView {
     in-out property <int> current-row;
 
     callback current-row-changed(current-row: int);
+    callback row-double-clicked(row: int);
     callback row-pointer-event(row: int, event: PointerEvent, position: Point);
     callback sort-ascending(column: int);
     callback sort-descending(column: int);

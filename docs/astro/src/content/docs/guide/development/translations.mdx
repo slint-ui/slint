@@ -274,7 +274,13 @@ let config = slint_build::CompilerConfiguration::new()
 slint_build::compile_with_config("path/to/main-ui.slint", config).unwrap();
 ```
 
-The `<domain>` is the crate name.
+The `<domain>` is the crate name,
+unless you set it with <LangRefLink lang="rust-slint-build" relpath="struct.compilerconfiguration#method.with_translation_domain">`with_translation_domain()`</LangRefLink>.
+Set the same domain in several crates to share their bundled translation files.
+With gettext, `slint::init_translations!` binds only the crate name as domain, so don't set a different one.
+Strings without a translation in one of the bundled languages show in the original language.
+To catch them at build time, make them compilation errors with
+<LangRefLink lang="rust-slint-build" relpath="struct.compilerconfiguration#method.with_missing_translations_as_errors">`with_missing_translations_as_errors(true)`</LangRefLink>.
 </TabItem>
 <TabItem label="C++" icon="seti:cpp">
 Set the <LangRefLink lang="cpp" relpath="cmake-reference/bundle-translations/">`SLINT_BUNDLE_TRANSLATIONS`</LangRefLink> property in CMake:

@@ -432,11 +432,12 @@ mod current_binding_storage {
     ) -> T {
         let old = current.replace(binding.unwrap_or(core::ptr::null()));
         let old_pool = current_pool.replace(ManuallyDrop::new(pool));
-        let res = f();
-        current.set(old);
-        // The nodes that were not reused are dropped, which unlinks them.
-        drop(ManuallyDrop::into_inner(current_pool.replace(old_pool)));
-        res
+        scopeguard::defer! {
+            current.set(old);
+            // The nodes that were not reused are dropped, which unlinks them.
+            drop(ManuallyDrop::into_inner(current_pool.replace(old_pool)));
+        }
+        f()
     }
 
     #[cfg(feature = "std")]
@@ -1874,6 +1875,36 @@ fn test_nested_property_tracker_evaluate_if_dirty() {
     assert!(inner_tracker.is_dirty());
     let r = outer_tracker.as_ref().evaluate(|| cache_or_evaluate());
     assert_eq!(r, 12);
+}
+
+#[test]
+fn test_panic_in_evaluation_restores_current_binding() {
+    let outer_tracker = Box::pin(<PropertyTracker>::default());
+    let inner_tracker = Box::pin(<PropertyTracker>::default());
+    let panics = Box::pin(Property::new(1));
+    let prop = Box::pin(Property::new(42));
+
+    let evaluate_and_panic = || {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            inner_tracker.as_ref().evaluate(|| {
+                panics.as_ref().get();
+                panic!("in an evaluation");
+            })
+        }));
+        assert!(result.is_err());
+    };
+
+    evaluate_and_panic();
+    assert!(!is_currently_tracking());
+
+    outer_tracker.as_ref().evaluate(|| {
+        evaluate_and_panic();
+        prop.as_ref().get()
+    });
+    assert!(!is_currently_tracking());
+    assert!(!outer_tracker.is_dirty());
+    prop.as_ref().set(11);
+    assert!(outer_tracker.is_dirty());
 }
 
 #[cfg(feature = "ffi")]

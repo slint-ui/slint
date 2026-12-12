@@ -202,27 +202,35 @@ enum Event {
     Other(Box<dyn FnOnce() + Send + 'static>),
 }
 
-type EventQueue = Arc<Mutex<Vec<Event>>>;
+/// The events posted to the event loop, or `None` once the activity is destroyed.
+type EventQueue = Arc<Mutex<Option<Vec<Event>>>>;
 
 struct AndroidEventLoopProxy {
     event_queue: EventQueue,
     waker: android_activity::AndroidAppWaker,
 }
 
-impl i_slint_core::platform::EventLoopProxy for AndroidEventLoopProxy {
-    fn quit_event_loop(&self) -> Result<(), EventLoopError> {
-        self.event_queue.lock().unwrap().push(Event::Quit);
+impl AndroidEventLoopProxy {
+    fn post(&self, event: Event) -> Result<(), EventLoopError> {
+        match &mut *self.event_queue.lock().unwrap() {
+            Some(queue) => queue.push(event),
+            None => return Err(EventLoopError::EventLoopTerminated),
+        }
         self.waker.wake();
         Ok(())
+    }
+}
+
+impl i_slint_core::platform::EventLoopProxy for AndroidEventLoopProxy {
+    fn quit_event_loop(&self) -> Result<(), EventLoopError> {
+        self.post(Event::Quit)
     }
 
     fn invoke_from_event_loop(
         &self,
         event: Box<dyn FnOnce() + Send>,
     ) -> Result<(), EventLoopError> {
-        self.event_queue.lock().unwrap().push(Event::Other(event));
-        self.waker.wake();
-        Ok(())
+        self.post(Event::Other(event))
     }
 }
 

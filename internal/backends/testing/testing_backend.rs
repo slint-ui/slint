@@ -224,6 +224,7 @@ impl i_slint_core::platform::Platform for TestingBackend {
             simulate_native_drag: Cell::new(false),
             native_drag: Default::default(),
             window_move_requests: Default::default(),
+            bring_to_front_requests: Default::default(),
             #[cfg(supports_headless)]
             renderer_name: self.renderer_name.clone(),
             #[cfg(supports_headless)]
@@ -239,8 +240,10 @@ impl i_slint_core::platform::Platform for TestingBackend {
 
     fn duration_since_start(&self) -> core::time::Duration {
         if self.mock_time {
-            // The slint::testing::mock_elapsed_time updates the animation tick directly
-            i_slint_core::animations::current_tick().into()
+            // The slint::testing::mock_elapsed_time updates the animation tick directly.
+            // Like a real clock, reading it doesn't make the current binding depend on it.
+            i_slint_core::properties::evaluate_no_tracking(i_slint_core::animations::current_tick)
+                .into()
         } else {
             static INITIAL_INSTANT: std::sync::OnceLock<std::time::Instant> =
                 std::sync::OnceLock::new();
@@ -331,6 +334,7 @@ pub struct TestingWindow {
     /// so the receive-side helpers can build the drop they deliver to a target window.
     native_drag: RefCell<Option<(i_slint_core::data_transfer::DataTransfer, AllowedDragActions)>>,
     window_move_requests: Cell<usize>,
+    bring_to_front_requests: Cell<usize>,
     /// Remembered for child popups, so they pick the same rasterizer.
     #[cfg(supports_headless)]
     renderer_name: Option<SharedString>,
@@ -373,6 +377,10 @@ impl TestingWindow {
     /// Number of interactive window moves requested via `WindowMoveArea`.
     pub fn window_move_request_count(&self) -> usize {
         self.window_move_requests.get()
+    }
+
+    pub fn bring_to_front_request_count(&self) -> usize {
+        self.bring_to_front_requests.get()
     }
 
     #[allow(dead_code)]
@@ -439,6 +447,10 @@ impl TestingWindow {
 }
 
 impl WindowAdapterInternal for TestingWindow {
+    fn backend_name(&self) -> &'static str {
+        "testing"
+    }
+
     fn input_method_request(&self, request: i_slint_core::window::InputMethodRequest) {
         self.ime_requests.borrow_mut().push(request)
     }
@@ -453,6 +465,11 @@ impl WindowAdapterInternal for TestingWindow {
 
     fn start_window_move(&self) {
         self.window_move_requests.set(self.window_move_requests.get() + 1);
+    }
+
+    fn bring_to_front(&self) -> Result<(), i_slint_core::platform::PlatformError> {
+        self.bring_to_front_requests.set(self.bring_to_front_requests.get() + 1);
+        Ok(())
     }
 
     fn set_mouse_cursor(
@@ -502,6 +519,7 @@ impl WindowAdapterInternal for TestingWindow {
                 simulate_native_drag: self.simulate_native_drag.clone(),
                 native_drag: Default::default(),
                 window_move_requests: Default::default(),
+                bring_to_front_requests: Default::default(),
                 #[cfg(supports_headless)]
                 renderer_name: self.renderer_name.clone(),
                 #[cfg(supports_headless)]
@@ -551,6 +569,10 @@ impl WindowAdapter for TestingWindow {
 }
 
 impl RendererSealed for TestingWindow {
+    fn name(&self) -> &'static str {
+        "testing"
+    }
+
     fn text_size(
         &self,
         text_item: Pin<&dyn i_slint_core::item_rendering::RenderString>,
@@ -845,5 +867,23 @@ mod tests {
         assert_eq!(ALL_TESTING_WINDOWS.with(|list| list.borrow().len()), 1);
         drop(adapter);
         assert_eq!(ALL_TESTING_WINDOWS.with(|list| list.borrow().len()), 0);
+    }
+
+    #[test]
+    fn backend_and_renderer_name() {
+        let names = |_renderer_name: Option<&str>| {
+            let backend = TestingBackend::new(TestingBackendOptions {
+                #[cfg(supports_headless)]
+                renderer_name: _renderer_name.map(Into::into),
+                ..Default::default()
+            });
+            let adapter = backend.create_window_adapter().unwrap();
+            (adapter.window().backend_name(), adapter.window().renderer_name())
+        };
+        assert_eq!(names(None), ("testing", "testing"));
+        #[cfg(feature = "renderer-software")]
+        assert_eq!(names(Some("software")), ("testing", "software"));
+        #[cfg(skia_headless)]
+        assert_eq!(names(Some("skia")), ("testing", "skia"));
     }
 }

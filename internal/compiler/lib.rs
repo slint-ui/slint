@@ -242,6 +242,9 @@ pub struct CompilerConfiguration {
     /// When Some, this is the path where the translations are looked at to bundle the translations
     #[cfg(feature = "bundle-translations")]
     pub bundled_translations_path: Option<std::path::PathBuf>,
+    /// When bundling translations, report an error for each `@tr()` that lacks a translation
+    #[cfg(feature = "bundle-translations")]
+    pub missing_translations_are_errors: bool,
     /// Default translation context
     pub default_translation_context: DefaultTranslationContext,
 
@@ -414,6 +417,8 @@ impl CompilerConfiguration {
             bundled_translations_path: std::env::var("SLINT_BUNDLE_TRANSLATIONS")
                 .ok()
                 .map(|x| x.into()),
+            #[cfg(feature = "bundle-translations")]
+            missing_translations_are_errors: false,
             library_name: None,
             rust_module: None,
             input_project_directory: None,

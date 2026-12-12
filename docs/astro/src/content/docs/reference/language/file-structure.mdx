@@ -52,6 +52,11 @@ and a binding in the component body may bind them. \{#sls.file.component.inherit
 
 The identifier `Base` shall resolve to a built-in element, to a component defined earlier in the file, or to an [imported](../imports/) component. \{#sls.file.component.inherits.base}
 
+<NotInSC>
+Outside Slint SC, `Base` may also name a component defined later in the file.
+Components, structs, and enums can likewise be used anywhere in the file, before or after their declaration.
+</NotInSC>
+
 The braces `{` and `}` delimit the *component body*. \{#sls.file.component.body-braces}
 
 ## Component Bodies

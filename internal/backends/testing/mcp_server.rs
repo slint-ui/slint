@@ -124,7 +124,7 @@ const TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "invoke_accessibility_action",
-        description: "Invoke an accessibility action: 'Default_' (activate buttons, toggle checkboxes), 'Increment'/'Decrement' (sliders, spinboxes), 'Expand' (combo boxes). Preferred over click_element when the element's role suggests a semantic action.",
+        description: "Invoke an accessibility action: 'Default_' (activate buttons, toggle checkboxes), 'Increment'/'Decrement' (sliders, spinboxes), 'Expand'/'Collapse' (combo boxes, tree items). Preferred over click_element when the element's role suggests a semantic action.",
         request_type: "RequestInvokeElementAccessibilityAction",
         optional_fields: &[],
     },
@@ -704,7 +704,7 @@ async fn handle_mcp_request(state: &IntrospectionState, body: &str) -> Option<Va
                     "- AccessibleRole: Unknown, Button, Checkbox, Combobox, List, Slider, Spinbox, Tab, TabList, Text, Table, Tree, ProgressIndicator, TextInput, Switch, ListItem, TabPanel, Groupbox, Image, RadioButton, RadioGroup, Banner, Complementary, ContentInfo, Form, Main, Navigation, Region, Search\n",
                     "- PointerEventButton: Left, Right, Middle, Back, Forward, Other\n",
                     "- ClickAction: SingleClick, DoubleClick\n",
-                    "- ElementAccessibilityAction: Default_, Increment, Decrement, Expand\n",
+                    "- ElementAccessibilityAction: Default_, Increment, Decrement, Expand, Collapse\n",
                     "- KeyEventType: PressAndRelease, Press, Release\n",
                     "- RecordedEventResult: Unspecified, Accepted, Rejected (Unspecified appears only on malformed data)\n",
                     "- LayoutKind: NotALayout, HorizontalLayout, VerticalLayout, GridLayout, FlexboxLayout\n",

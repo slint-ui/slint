@@ -376,17 +376,8 @@ impl Item for StyledTextItem {
         // The offsets come from the parley layout, so a renderer drawing another one (the
         // software renderer with a bitmap font) gets no mouse selection.
         if self.selectable() && renderer.text_has_parley_layout(self, self_rc) {
-            let offset_at = |position: &LogicalPoint| {
-                crate::textlayout::sharedparley::byte_offset_under_cursor(
-                    scale_factor,
-                    self,
-                    self_rc,
-                    LogicalSize::from_lengths(self.width(), self.height()),
-                    *position * scale_factor,
-                    window_adapter.window(),
-                    renderer.text_layout_cache(),
-                )
-            };
+            let offset_at =
+                |position: &LogicalPoint| self.byte_offset_at(*position, window_adapter, self_rc);
             if let Some(result) = self.selection_mouse_event(
                 event,
                 &find_link,
@@ -585,6 +576,45 @@ impl StyledTextItem {
     ) -> FontMetrics {
         let font_request = self.font_request(self_rc);
         window_adapter.renderer().font_metrics(font_request)
+    }
+
+    /// The byte offset into the raw text of the character closest to `position`,
+    /// or 0 when the renderer doesn't use a layout that can tell.
+    #[cfg_attr(not(feature = "shared-parley"), allow(unused))]
+    pub fn offset_at(
+        self: Pin<&Self>,
+        position: LogicalPoint,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        self_rc: &ItemRc,
+    ) -> i32 {
+        #[cfg(feature = "shared-parley")]
+        if window_adapter.renderer().text_has_parley_layout(self, self_rc) {
+            return self
+                .byte_offset_at(position, window_adapter, self_rc)
+                .map_or(0, |(offset, _)| offset as i32);
+        }
+        0
+    }
+
+    #[cfg(feature = "shared-parley")]
+    fn byte_offset_at(
+        self: Pin<&Self>,
+        position: LogicalPoint,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        self_rc: &ItemRc,
+    ) -> Option<(usize, TextCursorAffinity)> {
+        let window = window_adapter.window();
+        let scale_factor =
+            crate::lengths::ScaleFactor::new(WindowInner::from_pub(window).scale_factor());
+        crate::textlayout::sharedparley::byte_offset_under_cursor(
+            scale_factor,
+            self,
+            self_rc,
+            LogicalSize::from_lengths(self.width(), self.height()),
+            position * scale_factor,
+            window,
+            window_adapter.renderer().text_layout_cache(),
+        )
     }
 
     /// Whether text is selected, for the `has-selection` property.
@@ -1058,11 +1088,20 @@ fn text_layout_info(
     }
 }
 
+/// Calls [`TextInput::notify_selection_changed`] when an event handler returns.
+struct NotifySelectionChangedOnDrop<'a>(Pin<&'a TextInput>);
+
+impl Drop for NotifySelectionChangedOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.notify_selection_changed();
+    }
+}
+
 #[repr(C)]
 #[derive(Default, Clone, Copy, PartialEq)]
 /// Similar as `Option<core::ops::Range<i32>>` but `repr(C)`
 ///
-/// This is the selection within a preedit
+/// This is the selection within a preedit, or the last reported selection of a `TextInput`.
 struct PreEditSelection {
     valid: bool,
     start: i32,
@@ -1132,11 +1171,14 @@ pub struct TextInput {
     pub enabled: Property<bool>,
     pub accepted: Callback<VoidArg>,
     pub cursor_position_changed: Callback<PointArg>,
+    pub selection_changed: Callback<VoidArg>,
     pub edited: Callback<VoidArg>,
     pub key_pressed: Callback<KeyEventArg, EventResult>,
     pub key_released: Callback<KeyEventArg, EventResult>,
     pub single_line: Property<bool>,
     pub read_only: Property<bool>,
+    pub focus_on_click: Property<bool>,
+    pub focus_on_tab_navigation: Property<bool>,
     pub preedit_text: Property<SharedString>,
     /// A selection within the preedit (cursor and anchor)
     preedit_selection: Property<PreEditSelection>,
@@ -1146,6 +1188,8 @@ pub struct TextInput {
     preferred_x_pos: Cell<Coord>,
     /// 0 = not pressed, 1 = single press, 2 = double clicked+press , ...
     pressed: Cell<u8>,
+    /// The selection as of the last `selection-changed` callback.
+    reported_selection: Cell<PreEditSelection>,
     undo_items: Cell<SharedVector<UndoItem>>,
     redo_items: Cell<SharedVector<UndoItem>>,
     /// Mirror of `text` as of the last internal edit. Used by the change handler installed
@@ -1154,6 +1198,9 @@ pub struct TextInput {
     internal_text: Cell<SharedString>,
     /// Runs `align_to_text` whenever `text` is assigned externally (see issues #331 and #9024).
     text_change_tracker: crate::properties::ChangeTracker,
+    /// How often `text_change_tracker` evaluated `text`, saturating at 2.
+    /// The first evaluation sees the initial text, which `init` can't seed when it comes from a binding.
+    text_evaluations: Cell<u8>,
 }
 
 impl Item for TextInput {
@@ -1167,7 +1214,13 @@ impl Item for TextInput {
                 self_weak
                     .upgrade()
                     .and_then(|rc| rc.downcast::<TextInput>())
-                    .map(|text_input| text_input.as_pin_ref().text())
+                    .map(|text_input| {
+                        let text_input = text_input.as_pin_ref();
+                        text_input
+                            .text_evaluations
+                            .set((text_input.text_evaluations.get() + 1).min(2));
+                        text_input.text()
+                    })
                     .unwrap_or_default()
             },
             |self_weak, new_text| {
@@ -1248,9 +1301,12 @@ impl Item for TextInput {
         self_rc: &ItemRc,
         cursor: &mut super::MouseCursorInner,
     ) -> InputEventResult {
-        if !self.enabled() {
+        if !self.enabled()
+            || (!self.focus_on_click() && !self.has_focus() && self.as_ref().pressed.get() == 0)
+        {
             return InputEventResult::EventIgnored;
         }
+        let _notify = NotifySelectionChangedOnDrop(self);
 
         *cursor = super::MouseCursorInner::BuiltIn(super::BuiltInMouseCursor::Text);
 
@@ -1279,6 +1335,7 @@ impl Item for TextInput {
                     window_adapter,
                     self_rc,
                 );
+                self.remember_pointer_selection(window_adapter, *position);
 
                 return InputEventResult::GrabMouse;
             }
@@ -1320,6 +1377,21 @@ impl Item for TextInput {
             MouseEvent::Moved { position, .. } => {
                 let pressed = self.as_ref().pressed.get();
                 if pressed > 0 {
+                    let pointer = WindowInner::from_pub(window_adapter.window())
+                        .text_input_pointer_selection
+                        .get();
+                    if self.anchor_position_byte_offset() != pointer.anchor
+                        || self.cursor_position_byte_offset() != pointer.cursor
+                    {
+                        // Keep a selection the application set through a click's jitter (#13739)
+                        if !super::drag_n_drop::exceeds_drag_threshold(
+                            pointer.press_position,
+                            *position,
+                        ) {
+                            return InputEventResult::GrabMouse;
+                        }
+                        self.as_ref().anchor_position_byte_offset.set(pointer.anchor);
+                    }
                     let (clicked_offset, clicked_affinity) =
                         self.byte_offset_for_position(*position, window_adapter, self_rc);
                     let clicked_offset = clicked_offset as i32;
@@ -1336,6 +1408,7 @@ impl Item for TextInput {
                         window_adapter,
                         self_rc,
                     );
+                    self.remember_pointer_selection(window_adapter, pointer.press_position);
                     return InputEventResult::GrabMouse;
                 }
             }
@@ -1362,6 +1435,7 @@ impl Item for TextInput {
         if !self.enabled() {
             return KeyEventResult::EventIgnored;
         }
+        let _notify = NotifySelectionChangedOnDrop(self);
         match event.event_type {
             KeyEventType::KeyPressed => {
                 // invoke first key_pressed callback to give the developer/designer the possibility to implement a custom behavior
@@ -1572,14 +1646,35 @@ impl Item for TextInput {
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
     ) -> FocusEventResult {
+        let _notify = NotifySelectionChangedOnDrop(self);
         match event {
-            FocusEvent::FocusIn(_reason) => {
+            FocusEvent::FocusIn(reason) => {
                 if !self.enabled() {
                     return FocusEventResult::FocusIgnored;
+                }
+                match reason {
+                    FocusReason::TabNavigation if !self.focus_on_tab_navigation() => {
+                        return FocusEventResult::FocusIgnored;
+                    }
+                    FocusReason::PointerClick if !self.focus_on_click() => {
+                        return FocusEventResult::FocusIgnored;
+                    }
+                    _ => (),
                 }
                 self.has_focus.set(true);
                 self.show_cursor(window_adapter);
                 let window_inner = WindowInner::from_pub(window_adapter.window());
+                window_inner.bind_text_input_type_and_hints(
+                    self_rc,
+                    |item| {
+                        item.downcast::<TextInput>()
+                            .map_or_else(Default::default, |t| t.as_pin_ref().input_type())
+                    },
+                    |item| {
+                        item.downcast::<TextInput>()
+                            .map_or_else(Default::default, |t| t.as_pin_ref().input_method_hints())
+                    },
+                );
                 window_inner.set_text_input_focused(true);
                 // Keep the IME cursor rectangle in sync when the TextInput moves, e.g. in a Flickable
                 window_inner.track_focus_item_position(self_rc, |item, window_adapter| {
@@ -1597,7 +1692,7 @@ impl Item for TextInput {
 
                     // Like line edits on Windows and Linux.
                     if cfg!(not(target_vendor = "apple"))
-                        && *_reason == FocusReason::TabNavigation
+                        && *reason == FocusReason::TabNavigation
                         && self.single_line()
                     {
                         self.select_all(window_adapter, self_rc);
@@ -1852,6 +1947,9 @@ pub struct TextInputVisualRepresentation {
 /// measuring, hit-testing and drawing agree on the shaped text and can share it.
 pub(crate) const PASSWORD_CHARACTER: char = '\u{25cf}';
 
+/// The characters a single-line `TextInput` shows, and inserts, as spaces.
+const LINE_BREAKS: [char; 2] = ['\r', '\n'];
+
 /// Replaces every character of `text` with [`PASSWORD_CHARACTER`].
 pub(crate) fn mask_password(text: &str) -> SharedString {
     core::iter::repeat_n(PASSWORD_CHARACTER, text.chars().count()).collect()
@@ -1915,7 +2013,29 @@ fn cursor_uses_selection_color() -> bool {
     )
 }
 
+/// The selection that the pointer set last in the pressed `TextInput`, and where the press was.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PointerSelection {
+    anchor: i32,
+    cursor: i32,
+    press_position: LogicalPoint,
+}
+
 impl TextInput {
+    fn remember_pointer_selection(
+        self: Pin<&Self>,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        press_position: LogicalPoint,
+    ) {
+        WindowInner::from_pub(window_adapter.window()).text_input_pointer_selection.set(
+            PointerSelection {
+                anchor: self.anchor_position_byte_offset(),
+                cursor: self.cursor_position_byte_offset(),
+                press_position,
+            },
+        );
+    }
+
     fn show_cursor(&self, window_adapter: &Rc<dyn WindowAdapter>) {
         WindowInner::from_pub(window_adapter.window())
             .set_cursor_blink_binding(&self.cursor_visible);
@@ -2085,6 +2205,7 @@ impl TextInput {
     /// assigned `text` directly), so realign all derived state to the new text: clamp the
     /// cursor and anchor offsets to valid boundaries (issue #331) and clear the undo/redo
     /// stacks, whose positions refer to the now-replaced text (issue #9024).
+    /// A cursor at the end, without a selection, follows appended text instead (issue #4290).
     fn align_to_text(self: Pin<&Self>, new_text: &SharedString, self_rc: &ItemRc) {
         let previous_text = self.internal_text.replace(new_text.clone());
         if previous_text == *new_text {
@@ -2097,9 +2218,20 @@ impl TextInput {
         self.redo_items.set(Default::default());
 
         let old_cursor = self.cursor_position_byte_offset();
-        let clamped_cursor = safe_grapheme_boundary_offset(old_cursor, new_text) as i32;
-        let clamped_anchor =
-            safe_grapheme_boundary_offset(self.anchor_position_byte_offset(), new_text) as i32;
+        let old_anchor = self.anchor_position_byte_offset();
+        let is_initial_text = previous_text.is_empty() && self.text_evaluations.get() < 2;
+        let (clamped_cursor, clamped_anchor) = if !is_initial_text
+            && old_cursor == old_anchor
+            && old_cursor as usize == previous_text.len()
+            && new_text.starts_with(previous_text.as_str())
+        {
+            (new_text.len() as i32, new_text.len() as i32)
+        } else {
+            (
+                safe_grapheme_boundary_offset(old_cursor, new_text) as i32,
+                safe_grapheme_boundary_offset(old_anchor, new_text) as i32,
+            )
+        };
         self.anchor_position_byte_offset.set(clamped_anchor);
 
         if let Some(window_adapter) = self_rc.window_adapter() {
@@ -2337,6 +2469,14 @@ impl TextInput {
         anchor_pos != cursor_pos
     }
 
+    pub fn selected_text(self: Pin<&Self>) -> SharedString {
+        if self.is_password() {
+            return SharedString::default();
+        }
+        let (anchor_pos, cursor_pos) = self.selection_anchor_and_cursor();
+        self.text()[anchor_pos..cursor_pos].into()
+    }
+
     fn insert(
         self: Pin<&Self>,
         access: TextEditAccess,
@@ -2352,8 +2492,8 @@ impl TextInput {
         let mut text: String = self.text().into();
         let cursor_pos = self.selection_anchor_and_cursor().1;
         let mut inserted_text: SharedString = text_to_insert.into();
-        if text_to_insert.contains('\n') && self.single_line() {
-            inserted_text = text_to_insert.replace('\n', " ").into();
+        if text_to_insert.contains(LINE_BREAKS) && self.single_line() {
+            inserted_text = text_to_insert.replace(LINE_BREAKS, " ").into();
             text.insert_str(cursor_pos, &inserted_text);
         } else {
             text.insert_str(cursor_pos, text_to_insert);
@@ -2419,6 +2559,7 @@ impl TextInput {
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
     ) {
+        let _notify = NotifySelectionChangedOnDrop(self);
         if self.is_password() {
             return;
         }
@@ -2447,6 +2588,7 @@ impl TextInput {
         );
         // Keep the cursor visible while it moves, as for the arrow keys.
         self.show_cursor(window_adapter);
+        self.notify_selection_changed();
     }
 
     pub fn select_all(self: Pin<&Self>, window_adapter: &Rc<dyn WindowAdapter>, self_rc: &ItemRc) {
@@ -2464,6 +2606,7 @@ impl TextInput {
             window_adapter,
             self_rc,
         );
+        self.notify_selection_changed();
     }
 
     pub fn clear_selection(
@@ -2473,6 +2616,20 @@ impl TextInput {
     ) {
         self.as_ref().anchor_position_byte_offset.set(self.as_ref().cursor_position_byte_offset());
         self.update_ime(window_adapter, self_rc);
+        self.notify_selection_changed();
+    }
+
+    /// Invokes `selection-changed` if the selection differs from the last reported one,
+    /// unless a mouse button is still held to select.
+    fn notify_selection_changed(self: Pin<&Self>) {
+        if self.pressed.get() > 0 {
+            return;
+        }
+        let (start, end) = self.selection_anchor_and_cursor();
+        let selection = PreEditSelection::from((start != end).then_some(start as i32..end as i32));
+        if self.reported_selection.replace(selection) != selection {
+            Self::FIELD_OFFSETS.selection_changed().apply_pin(self).call(&());
+        }
     }
 
     /// Moves the cursor to the position under the pointer,
@@ -2585,19 +2742,15 @@ impl TextInput {
         window_adapter: &Rc<dyn WindowAdapter>,
         clipboard: Clipboard,
     ) {
-        if self.is_password() {
+        let text = self.selected_text();
+        if text.is_empty() {
             return;
         }
-        let (anchor, cursor) = self.selection_anchor_and_cursor();
-        if anchor == cursor {
-            return;
-        }
-        let text = self.text();
 
         WindowInner::from_pub(window_adapter.window())
             .context()
             .platform()
-            .set_clipboard_text(&text[anchor..cursor], clipboard);
+            .set_clipboard_text(&text, clipboard);
     }
 
     pub fn paste(
@@ -2606,6 +2759,7 @@ impl TextInput {
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
     ) {
+        let _notify = NotifySelectionChangedOnDrop(self);
         self.paste_clipboard(access, window_adapter, self_rc, Clipboard::DefaultClipboard);
     }
 
@@ -2628,7 +2782,8 @@ impl TextInput {
 
     /// Returns the `text` property with the IME composition (preedit) inserted at the cursor, and
     /// the byte range that composition occupies within the returned string. The range is empty
-    /// when no composition is in progress, in which case the text is returned unchanged.
+    /// when no composition is in progress.
+    /// In a single-line input, each line break becomes a space, so byte offsets match `text`.
     ///
     /// Password fields are *not* masked here; callers that render or measure the text apply the
     /// substitution themselves, because the masking character is renderer-specific.
@@ -2637,16 +2792,19 @@ impl TextInput {
     /// nor the selection nor the colors, so that callers which only need the string -- sizing above
     /// all -- don't end up making the layout depend on the blinking cursor.
     pub(crate) fn text_with_preedit(self: Pin<&Self>) -> (SharedString, core::ops::Range<usize>) {
-        let text = self.text();
+        let mut text = self.text();
         let preedit_text = self.preedit_text();
-        if preedit_text.is_empty() {
-            return (text, Default::default());
+        let mut composition = 0..0;
+        if !preedit_text.is_empty() {
+            let cursor_position = self.cursor_position(&text);
+            composition = cursor_position..cursor_position + preedit_text.len();
+            text =
+                [&text[..cursor_position], &preedit_text, &text[cursor_position..]].concat().into();
         }
-        let cursor_position = self.cursor_position(&text);
-        (
-            [&text[..cursor_position], &preedit_text, &text[cursor_position..]].concat().into(),
-            cursor_position..cursor_position + preedit_text.len(),
-        )
+        if self.single_line() && text.contains(LINE_BREAKS) {
+            text = text.replace(LINE_BREAKS, " ").into();
+        }
+        (text, composition)
     }
 
     /// Returns a [`TextInputVisualRepresentation`] struct that contains all the fields necessary for rendering the text input,
@@ -2753,11 +2911,13 @@ impl TextInput {
         self_rc: &ItemRc,
     ) {
         if !self.has_focus() {
-            WindowInner::from_pub(window_adapter.window()).set_focus_item(
-                self_rc,
-                true,
-                FocusReason::PointerClick,
-            );
+            if self.focus_on_click() {
+                WindowInner::from_pub(window_adapter.window()).set_focus_item(
+                    self_rc,
+                    true,
+                    FocusReason::PointerClick,
+                );
+            }
         } else if !self.read_only()
             && let Some(w) = window_adapter.internal(crate::InternalToken)
         {
@@ -2809,6 +2969,7 @@ impl TextInput {
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
     ) {
+        let _notify = NotifySelectionChangedOnDrop(self);
         // The change tracker runs delayed, so `text` may have been assigned since (#13814).
         self.align_to_text(&self.text(), self_rc);
         let mut items = self.undo_items.take();
@@ -2850,6 +3011,7 @@ impl TextInput {
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
     ) {
+        let _notify = NotifySelectionChangedOnDrop(self);
         // See `undo`.
         self.align_to_text(&self.text(), self_rc);
         let mut items = self.redo_items.take();

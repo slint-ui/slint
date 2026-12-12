@@ -13,8 +13,10 @@ export component TabImpl inherits NativeTab {
     accessible-item-selectable: true;
     accessible-item-selected: root.tab-index == root.current;
     accessible-action-default => {
-        root.current = root.tab-index;
-        root.current-focused = root.tab-index;
+        if root.enabled {
+            root.current = root.tab-index;
+            root.current-focused = root.tab-index;
+        }
     }
 }
 
@@ -34,11 +36,11 @@ component QtTabBarBase inherits TabBarBase {
 
         key-pressed(event) => {
             if (event.text == Key.LeftArrow) {
-                root.current = root.previous-tab();
+                root.current = root.previous-tab(root.current);
                 return accept;
             }
             if (event.text == Key.RightArrow) {
-                root.current = root.next-tab();
+                root.current = root.next-tab(root.current);
                 return accept;
             }
             return reject;

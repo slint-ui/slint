@@ -815,6 +815,58 @@ fn weak_mapped_self(sub_component_name: &str) -> String {
     )
 }
 
+/// Returns true if `unit` uses `ComponentContainer` or the `component-factory` type,
+/// which the C++ library doesn't implement.
+fn uses_component_factory(unit: &llr::CompilationUnit, used_types: &[Type]) -> bool {
+    fn contains(ty: &Type) -> bool {
+        match ty {
+            Type::ComponentFactory => true,
+            Type::Struct(s) => s.fields.values().any(contains),
+            Type::Array(element) => contains(element),
+            Type::Callback(f) | Type::Function(f) => {
+                f.args.iter().chain([&f.return_type]).any(contains)
+            }
+            _ => false,
+        }
+    }
+    fn api_contains(public: &llr::PublicProperties, private: &llr::PrivateProperties) -> bool {
+        public.values().any(|p| contains(&p.ty)) || private.iter().any(|(_, ty)| contains(ty))
+    }
+    fn members_contain(
+        properties: &[llr::Property],
+        callbacks: &[llr::Callback],
+        functions: &[llr::Function],
+    ) -> bool {
+        properties.iter().any(|p| contains(&p.ty))
+            || callbacks.iter().any(|c| c.args.iter().chain([&c.ret_ty]).any(contains))
+            || functions.iter().any(|f| f.args.iter().chain([&f.ret_ty]).any(contains))
+    }
+
+    if used_types.iter().any(contains)
+        || unit
+            .public_components
+            .iter()
+            .any(|c| api_contains(&c.public_properties, &c.private_properties))
+        || unit.globals.iter().any(|g| {
+            api_contains(&g.public_properties, &g.private_properties)
+                || members_contain(&g.properties.raw, &g.callbacks.raw, &g.functions.raw)
+        })
+        || unit.sub_components.iter().any(|sc| {
+            sc.items.iter().any(|item| item.ty.class_name == "ComponentContainer")
+                || members_contain(&sc.properties.raw, &sc.callbacks.raw, &sc.functions.raw)
+        })
+    {
+        return true;
+    }
+    let mut found = false;
+    unit.for_each_expression(&mut |expression, _| {
+        expression
+            .borrow()
+            .visit_recursive(&mut |e| found |= matches!(e, llr::Expression::EmptyComponentFactory))
+    });
+    found
+}
+
 /// Returns the text of the C++ code produced by the given root component
 pub fn generate(
     doc: &Document,
@@ -838,6 +890,12 @@ pub fn generate(
     }
 
     let llr = llr::lower_to_item_tree::lower_to_item_tree(doc, compiler_config);
+
+    if uses_component_factory(&llr, &doc.used_types.borrow().structs_and_enums) {
+        return Err(std::io::Error::other(
+            "The C++ code generator doesn't support 'ComponentContainer' and the 'component-factory' type. Use the interpreter or Rust for them",
+        ));
+    }
 
     let mut file = generate_types(&doc.used_types.borrow().structs_and_enums, &config, &llr);
 
@@ -4531,8 +4589,8 @@ fn compile_expression(expr: &llr::Expression, ctx: &EvaluationContext) -> String
             )
         })(),
         Expression::PropertyReference(nr) => access_member(nr, ctx).get_property(),
-        Expression::BuiltinFunctionCall { function, arguments, .. } => {
-            compile_builtin_function_call(function.clone(), arguments, ctx)
+        Expression::BuiltinFunctionCall { function, arguments, source_location } => {
+            compile_builtin_function_call(function.clone(), arguments, source_location, ctx)
         }
         Expression::CallBackCall { callback, arguments } => (|| {
             let f = access_member(callback, ctx);
@@ -5267,6 +5325,7 @@ fn struct_field_access(base: String, s: &crate::langtype::Struct, name: &str) ->
 fn compile_builtin_function_call(
     function: BuiltinFunction,
     arguments: &[llr::Expression],
+    source_location: &Option<crate::diagnostics::SourceLocation>,
     ctx: &EvaluationContext,
 ) -> String {
     let mut a = arguments.iter().map(|a| compile_expression(a, ctx));
@@ -5306,7 +5365,13 @@ fn compile_builtin_function_call(
         BuiltinFunction::AnimationTick => "::slint::cbindgen_private::slint_animation_tick()".into(),
         BuiltinFunction::Debug => {
             ctx.generator_state.conditional_includes.iostream.set(true);
-            format!("::slint::private_api::debug({});", a.join(","))
+            let location = match source_location.as_ref().and_then(|l| l.path_line_column()) {
+                Some((path, line, column)) => {
+                    format!(r#", u8"{}", {line}, {column}"#, escape_string(&path))
+                }
+                None => String::new(),
+            };
+            format!("::slint::private_api::debug({}{location});", a.join(","))
         }
         BuiltinFunction::SetFocusItem => (|| {
             if let [llr::Expression::PropertyReference(pr)] = arguments {
@@ -5478,6 +5543,12 @@ fn compile_builtin_function_call(
         }
         BuiltinFunction::TextInputFocused => {
             format!("{}.text_input_focused()", access_window_field(ctx))
+        }
+        BuiltinFunction::TextInputType => {
+            format!("{}.text_input_type()", access_window_field(ctx))
+        }
+        BuiltinFunction::TextInputMethodHints => {
+            format!("{}.text_input_method_hints()", access_window_field(ctx))
         }
         BuiltinFunction::ShowPopupWindow => (|| {
             // `owner_ref` is the popup's declaring component (its `popup_id` and scope); `anchor_ref`

@@ -195,7 +195,7 @@ pub fn embed_glyphs(
             let font = family
                 .as_ref()
                 .and_then(|family| {
-                    collection.first_match([fontique::QueryFamily::from(family.as_str())])
+                    collection.first_match([sharedfontique::query_family(family.as_str())])
                 })
                 .or_else(|| {
                     let fallback = collection.first_match(
@@ -471,6 +471,20 @@ fn embed_alpha_map_glyphs(
                         let image = swash::scale::Render::new(&[swash::scale::Source::Outline])
                             .format(swash::zeno::Format::Alpha)
                             .render(&mut scaler, glyph_id);
+                        // Bitmap-only fonts, such as Terminus in OTB format, have no or empty outlines.
+                        let image = match image {
+                            Some(image)
+                                if image.placement.width > 0 && image.placement.height > 0 =>
+                            {
+                                Some(image)
+                            }
+                            outline => swash::scale::Render::new(&[swash::scale::Source::Bitmap(
+                                swash::scale::StrikeWith::BestFit,
+                            )])
+                            .format(swash::zeno::Format::Alpha)
+                            .render(&mut scaler, glyph_id)
+                            .or(outline),
+                        };
 
                         match image {
                             Some(image) => {

@@ -1,0 +1,101 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+export component TestCase inherits Window {
+    width: 100px;
+    height: 100px;
+
+    out property <bool> shift: TextInputInterface.keyboard-modifiers.shift;
+    out property <bool> control: TextInputInterface.keyboard-modifiers.control;
+    out property <string> moved-with;
+
+    TouchArea {
+        moved => {
+            root.moved-with = TextInputInterface.keyboard-modifiers.shift ? "shift" : "none";
+        }
+    }
+
+    out property <bool> test: TextInputInterface.keyboard-modifiers == { alt: false, control: false, shift: false, meta: false };
+}
+
+/*
+```rust
+use slint::{platform::{Key, PointerEventButton, WindowEvent}, LogicalPosition};
+
+let instance = TestCase::new().unwrap();
+assert!(instance.get_test());
+assert!(!instance.get_shift());
+
+instance.window().dispatch_event(WindowEvent::KeyPressed { text: Key::Shift.into() });
+assert!(instance.get_shift());
+assert!(!instance.get_control());
+assert!(!instance.get_test());
+
+instance.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(10., 10.), button: PointerEventButton::Left });
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(20., 20.) });
+assert_eq!(instance.get_moved_with(), "shift");
+
+instance.window().dispatch_event(WindowEvent::KeyReleased { text: Key::Shift.into() });
+assert!(!instance.get_shift());
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(30., 30.) });
+assert_eq!(instance.get_moved_with(), "none");
+instance.window().dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(30., 30.), button: PointerEventButton::Left });
+
+instance.window().dispatch_event(WindowEvent::KeyPressed { text: Key::Control.into() });
+assert!(instance.get_control());
+instance.window().dispatch_event(WindowEvent::KeyReleased { text: Key::Control.into() });
+assert!(instance.get_test());
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert(instance.get_test());
+
+slint_testing::send_keyboard_char(&instance, slint::SharedString(slint::platform::key_codes::Shift), true);
+assert(instance.get_shift());
+assert(!instance.get_control());
+assert(!instance.get_test());
+
+instance.window().dispatch_pointer_press_event(slint::LogicalPosition({ 10.0, 10.0 }), slint::PointerEventButton::Left);
+instance.window().dispatch_pointer_move_event(slint::LogicalPosition({ 20.0, 20.0 }));
+assert_eq(instance.get_moved_with(), "shift");
+
+slint_testing::send_keyboard_char(&instance, slint::SharedString(slint::platform::key_codes::Shift), false);
+assert(!instance.get_shift());
+instance.window().dispatch_pointer_move_event(slint::LogicalPosition({ 30.0, 30.0 }));
+assert_eq(instance.get_moved_with(), "none");
+instance.window().dispatch_pointer_release_event(slint::LogicalPosition({ 30.0, 30.0 }), slint::PointerEventButton::Left);
+
+slint_testing::send_keyboard_char(&instance, slint::SharedString(slint::platform::key_codes::Control), true);
+assert(instance.get_control());
+slint_testing::send_keyboard_char(&instance, slint::SharedString(slint::platform::key_codes::Control), false);
+assert(instance.get_test());
+```
+
+```js
+var instance = new slint.TestCase();
+assert(instance.test);
+assert(!instance.shift);
+
+instance.window.dispatchEvent({ type: "key-pressed", text: "\u0010" });
+assert(instance.shift);
+assert(!instance.control);
+assert(!instance.test);
+
+instance.window.dispatchEvent({ type: "pointer-pressed", position: { x: 10, y: 10 }, button: "left" });
+instance.window.dispatchEvent({ type: "pointer-moved", position: { x: 20, y: 20 } });
+assert.equal(instance.moved_with, "shift");
+
+instance.window.dispatchEvent({ type: "key-released", text: "\u0010" });
+assert(!instance.shift);
+instance.window.dispatchEvent({ type: "pointer-moved", position: { x: 30, y: 30 } });
+assert.equal(instance.moved_with, "none");
+instance.window.dispatchEvent({ type: "pointer-released", position: { x: 30, y: 30 }, button: "left" });
+
+instance.window.dispatchEvent({ type: "key-pressed", text: "\u0011" });
+assert(instance.control);
+instance.window.dispatchEvent({ type: "key-released", text: "\u0011" });
+assert(instance.test);
+```
+*/

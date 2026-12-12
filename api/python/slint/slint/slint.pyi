@@ -340,8 +340,21 @@ class Window:
     r"""
     A window that renders the scene of a component on the screen.
     To get the window of a component, use `Component.window`.
+    Use it to query and change the window's position, size, and state.
     """
 
+    @property
+    def visible(self) -> bool: ...
+    @property
+    def scale_factor(self) -> float: ...
+    logical_position: LogicalPosition
+    logical_size: LogicalSize
+    fullscreen: bool
+    maximized: bool
+    minimized: bool
+    def show(self) -> None: ...
+    def hide(self) -> None: ...
+    def request_redraw(self) -> None: ...
     def take_snapshot(self) -> Image:
         r"""
         Takes a snapshot of the window contents and returns it as an image.

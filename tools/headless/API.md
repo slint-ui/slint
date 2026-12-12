@@ -86,7 +86,7 @@ Sources: [headless](check_box_base.slint), [standard interface](../../internal/c
 | Direction | Property | Type | Default or Meaning |
 | --- | --- | --- | --- |
 | `in` | `focus-on-click`, `focus-on-tab-navigation` | `bool` | `false`, `true`, as in ButtonBase |
-| `out` | `hovered`, `pressed` | `bool` | Current interaction state |
+| `out` | `hovered` | `bool` | Current interaction state |
 
 Public function: `activate()` changes `checked` and emits `toggled()` when enabled.
 CheckBoxBase also accepts the seven padding and spacing inputs from the shared table, defaulting to zero.

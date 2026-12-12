@@ -24,6 +24,23 @@ export component Example inherits Window {
 
 A `SmallAppBar` is a compact version of the app bar that displays the app title and optional action buttons in a smaller, more condensed layout.
 
+For a custom title, such as a logo or a search field, leave `title` empty and add child elements instead:
+
+```slint playground
+import { SmallAppBar, MaterialWindow } from "@material";
+export component Example inherits MaterialWindow {
+    width: 400px;
+    SmallAppBar {
+        Text {
+            text: "Logo";
+            font-family: "Noto Serif";
+            font-size: 22px;
+            vertical-alignment: center;
+        }
+    }
+}
+```
+
 ## Properties
 
 ### show-background
@@ -34,6 +51,11 @@ Whether to show show the background color of the app bar or be transparent.
 ### leading-button
 <SlintProperty propName="leading-button" typeName="struct" structName="IconButtonItem">
 An icon button item displayed at the start of the app bar, typically used for navigation.
+</SlintProperty>
+
+### subtitle
+<SlintProperty propName="subtitle" typeName="string">
+A smaller text displayed below the title.
 </SlintProperty>
 
 ### title

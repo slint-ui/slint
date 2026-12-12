@@ -41,6 +41,43 @@ A ScrollView will always instantiate all of its children, so its performance may
 If you want to display a long list of items, use a <Link type="ListView"/> instead, which only instantiates visible children.
 :::
 
+## Keep the End in View
+
+To keep a chat or a log view scrolled to the end,
+set `content-y` in `init` and whenever `content-height` changes:
+
+```slint playground
+import { ScrollView, Button, VerticalBox } from "std-widgets.slint";
+export component Example inherits Window {
+    width: 200px;
+    height: 200px;
+    in-out property <int> message-count: 3;
+    VerticalBox {
+        ScrollView {
+            VerticalLayout {
+                for index in root.message-count : Text { text: "Message \{index + 1}"; }
+            }
+            function scroll-to-end() {
+                self.content-y = min(0px, self.visible-height - self.content-height);
+            }
+            init => { self.scroll-to-end(); }
+            changed content-height => { self.scroll-to-end(); }
+        }
+        Button {
+            text: "Add Message";
+            clicked => {
+                root.message-count += 1;
+            }
+        }
+    }
+}
+```
+
+This also scrolls to the end when the user has scrolled up to read older content.
+
+In a <Link type="ListView"/>, call [`ensure-row-visible()`](../listview/#ensure-row-visiblerow-int-behavior-scrollbehavior) on the last row whenever you add a row.
+A ListView only estimates its `content-height`, because it only instantiates the visible rows.
+
 ## Properties
 
 ### enabled
@@ -80,17 +117,20 @@ This property was formerly known as `viewport-x`, which is still available as a 
 ### content-y
 <SlintProperty propName="content-y" typeName="length" propertyVisibility="in-out">
 The `y` position of the scrollable content relative to the scrollview. This is usually a negative value.
+Set it to scroll from code, as in [Keep the End in View](#keep-the-end-in-view).
 This property was formerly known as `viewport-y`, which is still available as a deprecated alias.
 </SlintProperty>
 
 ### visible-width
 <SlintProperty propName="visible-width" typeName="length" propertyVisibility="out">
-The width of the visible area of the ScrollView (not including the scrollbar)
+The width of the visible area of the ScrollView.
+The scrollbars overlay this area, except in the `qt` style, where they're next to it.
 </SlintProperty>
 
 ### visible-height
 <SlintProperty propName="visible-height" typeName="length" propertyVisibility="out">
-The height of the visible area of the ScrollView (not including the scrollbar)
+The height of the visible area of the ScrollView.
+The scrollbars overlay this area, except in the `qt` style, where they're next to it.
 </SlintProperty>
 
 ### vertical-scrollbar-policy

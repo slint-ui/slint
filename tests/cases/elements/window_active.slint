@@ -1,0 +1,32 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// `Window.active` follows the activation of the window, and `changed active` runs. (#4460)
+
+export component TestCase inherits Window {
+    in-out property <int> changes;
+    out property <bool> window-active: self.active;
+
+    changed active => {
+        root.changes += 1;
+    }
+}
+
+/*
+```rust
+use slint::platform::WindowEvent;
+
+let instance = TestCase::new().unwrap();
+assert!(!instance.get_window_active());
+
+instance.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
+assert!(instance.get_window_active());
+slint::platform::update_timers_and_animations();
+assert_eq!(instance.get_changes(), 1);
+
+instance.window().dispatch_event(WindowEvent::WindowActiveChanged(false));
+assert!(!instance.get_window_active());
+slint::platform::update_timers_and_animations();
+assert_eq!(instance.get_changes(), 2);
+```
+*/

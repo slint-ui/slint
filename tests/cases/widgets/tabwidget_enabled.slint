@@ -1,0 +1,112 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { TabWidget } from "std-widgets.slint";
+
+export component TestCase inherits Window {
+    width: 300px;
+    height: 200px;
+    in-out property <int> current-index <=> tab-widget.current-index;
+    in-out property <bool> first-enabled: true;
+    in-out property <bool> second-enabled: false;
+
+    tab-widget := TabWidget {
+        Tab {
+            title: "First";
+            enabled: root.first-enabled;
+        }
+
+        Tab {
+            title: "Second";
+            enabled: root.second-enabled;
+        }
+
+        Tab {
+            title: "Third";
+        }
+
+        Tab {
+            title: "Fourth";
+            enabled: false;
+        }
+    }
+}
+
+/*
+```rust
+use i_slint_backend_testing::{AccessibleRole, ElementQuery};
+
+let instance = TestCase::new().unwrap();
+
+let tab_bar = ElementQuery::from_root(&instance)
+    .match_descendants()
+    .match_accessible_role(AccessibleRole::TabList)
+    .find_first()
+    .unwrap();
+
+let second = slint_testing::ElementHandle::find_by_accessible_label(&instance, "Second").next().unwrap();
+let fourth = slint_testing::ElementHandle::find_by_accessible_label(&instance, "Fourth").next().unwrap();
+assert_eq!(second.accessible_enabled(), Some(false));
+
+// Activating a disabled tab doesn't select it
+second.invoke_accessible_default_action();
+assert_eq!(instance.get_current_index(), 0);
+
+// Scrolling skips the disabled tabs
+tab_bar.scroll(0., -50.);
+assert_eq!(instance.get_current_index(), 2);
+tab_bar.scroll(0., -50.);
+assert_eq!(instance.get_current_index(), 2);
+tab_bar.scroll(0., 50.);
+assert_eq!(instance.get_current_index(), 0);
+
+// Enabling a tab makes it reachable
+instance.set_second_enabled(true);
+assert_eq!(second.accessible_enabled(), Some(true));
+tab_bar.scroll(0., -50.);
+assert_eq!(instance.get_current_index(), 1);
+second.invoke_accessible_default_action();
+assert_eq!(instance.get_current_index(), 1);
+
+fourth.invoke_accessible_default_action();
+assert_eq!(instance.get_current_index(), 1);
+
+// Scrolling from an out-of-range index starts from the last tab
+instance.set_current_index(10);
+tab_bar.scroll(0., 50.);
+assert_eq!(instance.get_current_index(), 2);
+```
+
+```rust
+use slint::platform::Key;
+use slint::SharedString;
+
+let instance = TestCase::new().unwrap();
+instance.set_first_enabled(false);
+instance.set_current_index(2);
+slint_testing::send_keyboard_string_sequence(&instance, "\t");
+
+// Moves with an arrow key, then presses Return, which selects the focused tab in the styles
+// where arrow keys only move the focus.
+let press = |key: Key| {
+    slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(key));
+    slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(Key::Return));
+};
+
+// In most styles, the focus starts on the disabled first tab
+slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(Key::Return));
+slint_testing::send_keyboard_string_sequence(&instance, " ");
+assert_eq!(instance.get_current_index(), 2);
+
+press(Key::RightArrow);
+assert_eq!(instance.get_current_index(), 2);
+press(Key::RightArrow);
+assert_eq!(instance.get_current_index(), 2);
+press(Key::LeftArrow);
+assert_eq!(instance.get_current_index(), 2);
+
+instance.set_second_enabled(true);
+press(Key::LeftArrow);
+assert_eq!(instance.get_current_index(), 1);
+```
+*/

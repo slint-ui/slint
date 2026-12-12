@@ -1,0 +1,55 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// #8761: clicking a CheckBox gives it the keyboard focus, except in the Cupertino style.
+// The Qt style follows the style's SH_Button_FocusPolicy hint.
+//ignore: style-cupertino,style-qt
+
+import { CheckBox, LineEdit } from "std-widgets.slint";
+export component TestCase inherits Window {
+    width: 300px;
+    height: 100px;
+    forward-focus: edit;
+
+    out property <string> text <=> edit.text;
+    out property <bool> checked <=> checkbox.checked;
+    out property <bool> checkbox-has-focus <=> checkbox.has-focus;
+    out property <length> checkbox-center-y: checkbox.y + checkbox.height / 2;
+
+    VerticalLayout {
+        edit := LineEdit { }
+        checkbox := CheckBox { text: "Check"; }
+    }
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+slint_testing::send_keyboard_string_sequence(&instance, "a");
+assert_eq!(instance.get_text(), "a");
+
+slint_testing::send_mouse_click(&instance, 10., instance.get_checkbox_center_y());
+assert!(instance.get_checked());
+assert!(instance.get_checkbox_has_focus());
+
+// Space now toggles the CheckBox instead of typing into the LineEdit.
+slint_testing::send_keyboard_string_sequence(&instance, " ");
+assert!(!instance.get_checked());
+assert_eq!(instance.get_text(), "a");
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+slint_testing::send_keyboard_string_sequence(&instance, "a");
+assert_eq(instance.get_text(), "a");
+
+slint_testing::send_mouse_click(&instance, 10., instance.get_checkbox_center_y());
+assert(instance.get_checked());
+assert(instance.get_checkbox_has_focus());
+
+slint_testing::send_keyboard_string_sequence(&instance, " ");
+assert(!instance.get_checked());
+assert_eq(instance.get_text(), "a");
+```
+*/

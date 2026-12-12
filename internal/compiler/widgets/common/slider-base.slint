@@ -11,13 +11,19 @@ export component SliderBase {
     in property <float> maximum: 100;
     in property <float> step: 1;
     in property <Orientation> orientation;
+    in property <bool> inverted;
     in property <length> handle-x;
     in property <length> handle-y;
     in property <length> handle-width;
     in property <length> handle-height;
-    out property <bool> pressed <=> touch-area.pressed;
+    @shadowable out property <bool> pressed <=> touch-area.pressed;
     out property <bool> has-hover <=> touch-area.has-hover;
     out property <bool> vertical: root.orientation == Orientation.vertical;
+    // The start is the left or top end.
+    out property <bool> minimum-at-start: root.vertical == root.inverted;
+    out property <float> handle-ratio: (root.minimum-at-start ? root.value - root.minimum : root.maximum - root.value) / (root.maximum - root.minimum);
+    out property <length> fill-start: root.minimum-at-start ? root.ref-size / 2 : root.handle-position + root.ref-size / 2;
+    out property <length> fill-length: root.minimum-at-start ? root.handle-position : (root.vertical ? root.height : root.width) - root.handle-position - root.ref-size;
     out property <bool> has-focus <=> focus-scope.has-focus;
     out property <bool> handle-has-hover: touch-area.mouse-x >= root.handle-x && touch-area.mouse-x <= root.handle-x + root.handle-width &&
         touch-area.mouse-y >= root.handle-y && touch-area.mouse-y <= root.handle-y + root.handle-height;
@@ -28,6 +34,7 @@ export component SliderBase {
     callback released(value: float);
 
     private property <length> ref-size: !root.vertical ? root.handle-width : root.handle-height;
+    private property <length> handle-position: root.vertical ? root.handle-y : root.handle-x;
 
     forward-focus: focus-scope;
 
@@ -49,8 +56,9 @@ export component SliderBase {
 
 
             if (!root.handle-has-hover) {
-                root.set-value((!root.vertical ? root.size-to-value(touch-area.mouse-x, root.width) :
-                    root.size-to-value(root.height - touch-area.mouse-y, root.height)) + root.minimum);
+                let position = root.vertical ? touch-area.mouse-y : touch-area.mouse-x;
+                let size = root.vertical ? root.height : root.width;
+                root.set-value(root.size-to-value(root.minimum-at-start ? position : size - position, size) + root.minimum);
             }
 
             self.pressed-value = value;
@@ -63,9 +71,9 @@ export component SliderBase {
                 return;
             }
 
-            root.set-value(self.pressed-value + (!vertical ? root.size-to-value(touch-area.mouse-x - touch-area.pressed-x, root.width - root.ref-size) :
-                root.size-to-value(touch-area.pressed-y - touch-area.mouse-y, root.height - root.ref-size))
-            );
+            let delta = !vertical ? root.size-to-value(touch-area.mouse-x - touch-area.pressed-x, root.width - root.ref-size) :
+                root.size-to-value(touch-area.pressed-y - touch-area.mouse-y, root.height - root.ref-size);
+            root.set-value(self.pressed-value + (root.inverted ? -delta : delta));
         }
     }
 
@@ -81,11 +89,14 @@ export component SliderBase {
                 return reject;
             }
 
-            if ((!vertical && event.text == Key.RightArrow) || (vertical && event.text == Key.UpArrow)) {
-                root.increment();
-                return accept;
-            } else if ((!vertical && event.text == Key.LeftArrow) || (vertical && event.text == Key.DownArrow)) {
-                root.decrement();
+            let forward = (!vertical && event.text == Key.RightArrow) || (vertical && event.text == Key.UpArrow);
+            let backward = (!vertical && event.text == Key.LeftArrow) || (vertical && event.text == Key.DownArrow);
+            if forward || backward {
+                if forward != root.inverted {
+                    root.increment();
+                } else {
+                    root.decrement();
+                }
                 return accept;
             } else if (event.text == Key.Home) {
                 root.set-value(root.minimum);

@@ -10,6 +10,7 @@ import { IconButtonItem } from "./bottom_app_bar.slint";
 
 component BaseAppBar {
     in property <string> title;
+    in property <string> subtitle;
     in property <IconButtonItem> leading_button;
     in property <bool> show_background;
     in property <[IconButtonItem]> trailing_buttons;
@@ -25,6 +26,8 @@ component BaseAppBar {
 
     callback leading_button_clicked();
     callback trailing_button_clicked(index: int);
+
+    property <bool> title_in_row: !root.two_rows && (root.title != "" || root.subtitle != "");
 
     min_width: layout.min_width;
     min_height: layout.min_height;
@@ -57,18 +60,32 @@ component BaseAppBar {
                     }
                 }
 
-                if !root.two_rows : MaterialText {
+                if root.title_in_row : VerticalLayout {
+                    alignment: root.subtitle == "" ? stretch : center;
                     horizontal_stretch: 1;
-                    text: root.title;
-                    vertical_alignment: center;
-                    horizontal_alignment: root.horizontal_alignment;
-                    color: MaterialPalette.on_surface;
-                    style: root.text_style;
+
+                    MaterialText {
+                        text: root.title;
+                        vertical_alignment: center;
+                        horizontal_alignment: root.horizontal_alignment;
+                        color: MaterialPalette.on_surface;
+                        style: root.text_style;
+                    }
+
+                    if root.subtitle != "" : MaterialText {
+                        text: root.subtitle;
+                        horizontal_alignment: root.horizontal_alignment;
+                        color: MaterialPalette.on_surface_variant;
+                        style: MaterialTypography.label_medium;
+                    }
                 }
 
+                @children
+
                 // spacer
-                if root.two_rows : Rectangle {
-                    horizontal_stretch: 1;
+                if !root.title_in_row : Rectangle {
+                    // A custom title takes the space first.
+                    horizontal_stretch: root.two_rows ? 1 : 0.001;
                 }
 
                 if root.trailing_buttons.length > 0 : VerticalLayout {
@@ -144,6 +161,7 @@ export component AppBar {
 
 export component SmallAppBar {
     in property <string> title;
+    in property <string> subtitle;
     in property <IconButtonItem> leading_button;
     in property <[IconButtonItem]> trailing_buttons;
     in property <bool> show_background;
@@ -156,6 +174,7 @@ export component SmallAppBar {
     HorizontalLayout {
         base := BaseAppBar {
             title: root.title;
+            subtitle: root.subtitle;
             horizontal_alignment: left;
             leading_button: root.leading_button;
             trailing_buttons: root.trailing_buttons;
@@ -173,6 +192,8 @@ export component SmallAppBar {
             trailing_button_clicked(index) => {
                 root.trailing_button_clicked(index);
             }
+
+            @children
         }
     }
 }

@@ -1,0 +1,66 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { ScrollView } from "std-widgets.slint";
+
+export component TestCase inherits Window {
+    width: 100px;
+    height: 100px;
+    in property <bool> always-off;
+    in property <bool> always-on;
+    in property <bool> wide;
+    out property <int> clicked;
+    out property <length> visible-height: scroll-view.visible-height;
+
+    scroll-view := ScrollView {
+        horizontal-scrollbar-policy: root.always-off ? ScrollBarPolicy.always-off : root.always-on ? ScrollBarPolicy.always-on : ScrollBarPolicy.as-needed;
+        content-width: root.wide ? 200px : 50px;
+        TouchArea {
+            width: 80px;
+            clicked => {
+                root.clicked += 1;
+            }
+        }
+    }
+}
+
+/*
+Without a horizontal scrollbar, the content reaches the bottom of the ScrollView,
+also when it overflows horizontally.
+A visible horizontal scrollbar takes the clicks at the bottom.
+
+```rust
+let instance = TestCase::new().unwrap();
+slint_testing::send_mouse_click(&instance, 40., 86.);
+assert_eq!(instance.get_clicked(), 1);
+let visible_height = instance.get_visible_height();
+
+instance.set_wide(true);
+instance.set_always_off(true);
+assert_eq!(instance.get_visible_height(), visible_height);
+
+instance.set_wide(false);
+instance.set_always_off(false);
+instance.set_always_on(true);
+slint_testing::send_mouse_click(&instance, 40., 95.);
+assert_eq!(instance.get_clicked(), 1);
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+slint_testing::send_mouse_click(&instance, 40., 86.);
+assert_eq(instance.get_clicked(), 1);
+auto visible_height = instance.get_visible_height();
+
+instance.set_wide(true);
+instance.set_always_off(true);
+assert_eq(instance.get_visible_height(), visible_height);
+
+instance.set_wide(false);
+instance.set_always_off(false);
+instance.set_always_on(true);
+slint_testing::send_mouse_click(&instance, 40., 95.);
+assert_eq(instance.get_clicked(), 1);
+```
+*/

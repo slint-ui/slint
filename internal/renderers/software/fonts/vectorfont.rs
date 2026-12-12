@@ -309,7 +309,17 @@ impl VectorFont {
                         .cap(swash::zeno::Cap::Butt);
                     render.style(stroke);
                 }
-                let image = render.render(&mut scaler, glyph_id)?;
+                let image = render.render(&mut scaler, glyph_id);
+                // Bitmap-only fonts, such as Terminus in OTB format, have no or empty outlines.
+                let image = match image {
+                    Some(image) if image.placement.width > 0 && image.placement.height > 0 => image,
+                    outline => swash::scale::Render::new(&[swash::scale::Source::Bitmap(
+                        swash::scale::StrikeWith::BestFit,
+                    )])
+                    .format(swash::zeno::Format::Alpha)
+                    .render(&mut scaler, glyph_id)
+                    .or(outline)?,
+                };
 
                 let placement = image.placement;
                 let pixels = match image.content {

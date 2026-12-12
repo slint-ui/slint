@@ -1,0 +1,59 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// A component inheriting Row is a row of the GridLayout it's in (#8879).
+
+component LabeledRow inherits Row {
+    in property <string> label;
+    in property <bool> tall;
+    out property <length> field-x: field.x;
+    out property <length> field-y: field.y;
+    Rectangle { width: 30phx; height: 10phx; }
+    field := Rectangle { width: 50phx; height: 20phx; }
+    states [
+        is-tall when tall: { field.height: 30phx; }
+    ]
+}
+
+export component TestCase inherits Window {
+    width: 200phx;
+    height: 200phx;
+
+    GridLayout {
+        spacing: 0phx;
+        x: 0phx;
+        y: 0phx;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        first := LabeledRow { label: "First"; tall: true; }
+        second := LabeledRow {
+            label: "Second";
+            extra := Rectangle { width: 10phx; height: 10phx; }
+        }
+        for i in 2: repeated := LabeledRow { }
+        last := Rectangle { width: 10phx; height: 10phx; }
+    }
+
+    out property <bool> test: first.field-x == 30phx && first.field-y == 0phx
+        && second.field-x == 30phx && second.field-y == 30phx
+        && extra.x == 80phx && extra.y == 30phx
+        && last.x == 0phx && last.y == 90phx;
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert!(instance.get_test());
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert(instance.get_test());
+```
+
+```js
+var instance = new slint.TestCase();
+assert(instance.test);
+```
+*/

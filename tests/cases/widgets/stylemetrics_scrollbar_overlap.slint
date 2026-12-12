@@ -1,0 +1,38 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// The vertical scroll bar covers at most `StyleMetrics.scrollbar-overlap` of the content. (#14232)
+
+import { ListView, StyleMetrics } from "std-widgets.slint";
+
+export component TestCase inherits Window {
+    width: 200px;
+    height: 100px;
+
+    out property <length> overlap: StyleMetrics.scrollbar-overlap;
+
+    ListView {
+        for i in 20: Rectangle {
+            height: 20px;
+        }
+    }
+}
+
+/*
+```rust
+use slint_testing::ElementQuery;
+
+let instance = TestCase::new().unwrap();
+let flickable = ElementQuery::from_root(&instance).match_type_name("Flickable").find_first().unwrap();
+let content_end = flickable.absolute_position().x + flickable.size().width;
+let bars: Vec<_> = ElementQuery::from_root(&instance)
+    .match_type_name("ScrollBar")
+    .find_all()
+    .into_iter()
+    .filter(|bar| bar.size().height > bar.size().width && bar.size().width > 0.)
+    .collect();
+assert_eq!(bars.len(), 1);
+let covered = content_end - bars[0].absolute_position().x;
+assert!(covered <= instance.get_overlap() + 0.01, "covered {covered}, overlap {}", instance.get_overlap());
+```
+*/

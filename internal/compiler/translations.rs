@@ -195,11 +195,10 @@ impl TranslationsBuilder {
                 plural: is_plural.then(|| n.into()),
             },
             Entry::Vacant(entry) => {
-                let messages = self.catalogs.iter().map(|catalog| {
-                    catalog
-                        .find_by_msgid_msgctxt(original.as_str(), contextid.as_str())
-                        .filter(|entry| entry.translated())
-                });
+                let messages = self
+                    .catalogs
+                    .iter()
+                    .map(|catalog| find_translated(catalog, &original, &contextid));
                 let idx = if is_plural {
                     let messages = std::iter::once(Some(vec![original.clone(), plural.clone()]))
                         .chain(messages.map(|opt_entry| {
@@ -236,6 +235,73 @@ impl TranslationsBuilder {
                 }
             }
         }
+    }
+
+    /// Reports an error for each `@tr()` that lacks a translation in one of the loaded languages.
+    pub fn report_missing_translations(
+        &self,
+        doc: &crate::object_tree::Document,
+        diag: &mut crate::diagnostics::BuildDiagnostics,
+    ) {
+        use crate::builtin_functions::BuiltinFunction;
+        use crate::expression_tree::{Callable, Expression as TreeExpression};
+        let mut seen = std::collections::HashSet::new();
+        doc.visit_all_used_components(|component| {
+            crate::object_tree::visit_all_expressions(component, |expr, _| {
+                expr.visit_recursive(&mut |expr| {
+                    let TreeExpression::FunctionCall {
+                        function: Callable::Builtin(BuiltinFunction::Translate),
+                        arguments,
+                        source_location: Some(location),
+                    } = expr
+                    else {
+                        return;
+                    };
+                    let [
+                        TreeExpression::StringLiteral(original),
+                        TreeExpression::StringLiteral(context),
+                        _,
+                        _,
+                        _,
+                        TreeExpression::StringLiteral(plural),
+                    ] = arguments.as_slice()
+                    else {
+                        return;
+                    };
+                    let Some(file) = location.source_file.as_ref().map(|f| f.path()) else {
+                        return;
+                    };
+                    if file.is_builtin() || !seen.insert((file.to_owned(), location.span.offset)) {
+                        return;
+                    }
+                    let missing = self
+                        .catalogs
+                        .iter()
+                        .zip(self.languages.iter().skip(1))
+                        .filter(|(catalog, _)| match find_translated(catalog, original, context) {
+                            Some(entry) if plural.is_empty() => entry.msgstr.is_none(),
+                            Some(entry) => entry.msgstr_plural.is_empty(),
+                            None => true,
+                        })
+                        .map(|(_, (language, _))| format!("'{language}'"))
+                        .collect::<Vec<_>>();
+                    if !missing.is_empty() {
+                        let context = if context.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" in context '{context}'")
+                        };
+                        diag.push_error(
+                            format!(
+                                "No translation of '{original}'{context} for {}. Add it to the translation files",
+                                missing.join(", ")
+                            ),
+                            location,
+                        );
+                    }
+                })
+            });
+        });
     }
 
     /// The translations, with equal strings sharing one range of the text.
@@ -298,6 +364,15 @@ impl TranslationsBuilder {
                 .flat_map(|str| str.chars()),
         );
     }
+}
+
+#[cfg(feature = "bundle-translations")]
+fn find_translated(
+    catalog: &rspolib::POFile,
+    msgid: &str,
+    msgctxt: &str,
+) -> Option<rspolib::POEntry> {
+    catalog.find_by_msgid_msgctxt(msgid, msgctxt).filter(|entry| entry.translated())
 }
 
 #[cfg(feature = "bundle-translations")]
@@ -578,4 +653,34 @@ mod plural_rule_parser {
             "(((Mod(arg_0, 10.0) = 1.0) & (Mod(arg_0, 100.0) ! 11.0)) ? 0.0 : (((Mod(arg_0, 10.0) ≥ 2.0) & ((Mod(arg_0, 10.0) ≤ 4.0) & ((Mod(arg_0, 100.0) < 10.0) | (Mod(arg_0, 100.0) ≥ 20.0)))) ? 1.0 : 2.0))",
         );
     }
+}
+
+#[cfg(feature = "bundle-translations")]
+#[test]
+fn missing_translations_are_reported() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/cases/translations");
+    let mut config = crate::CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+    config.bundled_translations_path = Some(directory.clone());
+    config.translation_domain = Some("bundle".into());
+    config.missing_translations_are_errors = true;
+    let mut diag = crate::diagnostics::BuildDiagnostics::default();
+    let mut source = std::fs::read_to_string(directory.join("bundle.slint")).unwrap();
+    // The context menu of the LineEdit has untranslated strings, but in a builtin file.
+    source.push_str("import { LineEdit } from \"std-widgets.slint\";\n");
+    source.push_str("export component UsesLineEdit { LineEdit {} }\n");
+    let path = SourcePath::File(directory.join("bundle.slint"));
+    let node = crate::parser::parse(source, Some(path), config.edition, &mut diag);
+    let (_, diag, _) = crate::poll_ready(crate::compile_syntax_node(node, diag, config));
+    let missing = diag
+        .iter()
+        .map(|d| d.message())
+        .filter(|message| message.starts_with("No translation"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        missing,
+        [
+            "No translation of 'Untranslated string' in context 'TestCase' for 'fr', 'up'. Add it to the translation files",
+            "No translation of 'Translated to empty' in context 'TestCase' for 'fr', 'up'. Add it to the translation files",
+        ]
+    );
 }

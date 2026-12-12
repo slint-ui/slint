@@ -603,3 +603,235 @@ fn measuring_content_widths_reuses_unchanged_paragraphs() {
     let maxes = |widths: &[parley::ContentWidths]| widths.iter().map(|w| w.max).collect::<Vec<_>>();
     assert_eq!(maxes(&widths), [-1., fresh[1].max, fresh[2].max, -1.]);
 }
+
+#[test]
+fn emoji_ranges_follow_the_unicode_presentation() {
+    let emoji = |text: &'static str| -> Vec<&str> {
+        super::shaping::emoji_ranges(text).into_iter().map(|range| &text[range]).collect()
+    };
+    assert_eq!(emoji("plain 123 #"), Vec::<&str>::new());
+    assert_eq!(emoji("é ❤ ©"), Vec::<&str>::new());
+    assert_eq!(emoji("a😀🎉b 👍🏽"), ["😀🎉", "👍🏽"]);
+    assert_eq!(emoji("❤\u{fe0f} 1\u{fe0f}\u{20e3} 😀\u{fe0e}"), ["❤\u{fe0f}", "1\u{fe0f}\u{20e3}"]);
+    assert_eq!(emoji("x👩\u{200d}💻🇨🇭"), ["👩\u{200d}💻🇨🇭"]);
+}
+
+#[test]
+fn emoji_font_comes_before_the_text_fallbacks() {
+    // Both fonts have the emoji. Twemoji takes the place of a text font with emoji glyphs.
+    let twemoji = include_bytes!("../../../../tests/screenshots/fonts/TwemojiMozilla-Subset.ttf");
+    let noto = include_bytes!("../../../../tests/screenshots/fonts/NotoColorEmoji-Subset.ttf");
+
+    let font_for_emoji = |family: Option<&str>| {
+        let mut font_ctx = test_font_context();
+        for (generic, data) in [
+            (fontique::GenericFamily::SystemUi, &twemoji[..]),
+            (fontique::GenericFamily::Emoji, noto),
+        ] {
+            let collection = &mut font_ctx.inner.collection;
+            let fonts =
+                collection.register_fonts(fontique::Blob::new(Arc::new(data.to_vec())), None);
+            collection.set_generic_families(generic, fonts.iter().map(|(id, _)| *id));
+        }
+        let builder = super::shaping::LayoutWithoutLineBreaksBuilder::new(
+            Some(FontRequest { family: family.map(Into::into), ..Default::default() }),
+            None,
+            TextWrap::NoWrap,
+            None,
+            ScaleFactor::new(1.0),
+        );
+        let layout =
+            layout_text_in_context(&mut font_ctx, "😀", &builder, LayoutOptions::default());
+        let run = layout.paragraphs[0].layout.lines().next().unwrap().runs().next().unwrap();
+        run.font().data.data().to_vec()
+    };
+
+    assert!(font_for_emoji(None) == noto);
+    assert!(font_for_emoji(Some("No Such Font")) == noto);
+    assert!(font_for_emoji(Some("Twemoji Mozilla")) == twemoji);
+}
+
+#[test]
+fn code_span_keeps_its_font_for_emoji() {
+    let twemoji = include_bytes!("../../../../tests/screenshots/fonts/TwemojiMozilla-Subset.ttf");
+    let noto = include_bytes!("../../../../tests/screenshots/fonts/NotoColorEmoji-Subset.ttf");
+    let mut font_ctx = test_font_context();
+    for (generic, data) in
+        [(fontique::GenericFamily::Monospace, &twemoji[..]), (fontique::GenericFamily::Emoji, noto)]
+    {
+        let collection = &mut font_ctx.inner.collection;
+        let fonts = collection.register_fonts(fontique::Blob::new(Arc::new(data.to_vec())), None);
+        collection.set_generic_families(generic, fonts.iter().map(|(id, _)| *id));
+    }
+    let builder = super::shaping::LayoutWithoutLineBreaksBuilder::new(
+        None,
+        None,
+        TextWrap::NoWrap,
+        None,
+        ScaleFactor::new(1.0),
+    );
+    let source = markdown_source("`😀`", &builder);
+    let paragraphs = create_text_paragraphs(&source, &mut font_ctx, None);
+    let layout = layout(
+        &builder,
+        &mut font_ctx,
+        paragraphs,
+        ScaleFactor::new(1.0),
+        LayoutOptions::default(),
+        None,
+    );
+    let run = layout.paragraphs[0].layout.lines().next().unwrap().runs().next().unwrap();
+    assert!(run.font().data.data() == twemoji);
+}
+
+#[test]
+fn registered_font_is_a_fallback_for_its_scripts() {
+    // The default font has no Latin glyphs, so "abc" can only come from the registered font.
+    let mut font_ctx = parley::FontContext {
+        collection: fontique::Collection::new(fontique::CollectionOptions {
+            system_fonts: false,
+            ..Default::default()
+        }),
+        source_cache: Default::default(),
+    };
+    let symbols =
+        include_bytes!("../../../../tests/screenshots/fonts/NotoSansSymbols2-Regular.ttf");
+    let families = font_ctx.collection.register_fonts(fontique::Blob::new(Arc::new(symbols)), None);
+    font_ctx.collection.set_generic_families(
+        fontique::GenericFamily::SansSerif,
+        families.iter().map(|(id, _)| *id),
+    );
+    let mut font_ctx = FontContext::new(font_ctx);
+
+    let latin = fontique::Blob::new(Arc::new(include_bytes!(
+        "../../../../tests/screenshots/fonts/NotoSans-Regular.ttf"
+    )));
+    font_ctx.register_fonts(latin.clone());
+
+    let builder = super::shaping::plain_builder_for_tests();
+    let source = plain_source("abc", &builder);
+    let paragraphs = create_text_paragraphs(&source, &mut font_ctx, None);
+    let layout = layout(
+        &builder,
+        &mut font_ctx,
+        paragraphs,
+        ScaleFactor::new(1.0),
+        LayoutOptions::default(),
+        None,
+    );
+    let mut runs = 0;
+    for line in layout.paragraphs[0].layout.lines() {
+        for item in line.items() {
+            if let parley::PositionedLayoutItem::GlyphRun(run) = item {
+                assert_eq!(run.run().font().data.id(), latin.id());
+                runs += 1;
+            }
+        }
+    }
+    assert_eq!(runs, 1);
+}
+
+#[test]
+fn letter_spacing_is_not_applied_at_the_end_of_a_line() {
+    let builder = |spacing: f32| {
+        super::shaping::LayoutWithoutLineBreaksBuilder::new(
+            Some(FontRequest {
+                pixel_size: Some(LogicalLength::new(20.0)),
+                letter_spacing: Some(LogicalLength::new(spacing)),
+                ..Default::default()
+            }),
+            None,
+            TextWrap::NoWrap,
+            None,
+            ScaleFactor::new(1.0),
+        )
+    };
+    let spacing = 24.0;
+    let ink_extent = |layout: &Layout| {
+        let line = layout.paragraphs[0].layout.lines().next().unwrap();
+        let mut glyphs = line.items().flat_map(|item| match item {
+            parley::PositionedLayoutItem::GlyphRun(run) => run.positioned_glyphs().collect(),
+            _ => Vec::new(),
+        });
+        let first = glyphs.next().unwrap();
+        let last = glyphs.last().unwrap();
+        (first.x, last.x + last.advance - spacing)
+    };
+
+    let unconstrained = layout_text_with_builder("abc", builder(spacing), LayoutOptions::default());
+    let (start, end) = ink_extent(&unconstrained);
+    assert_eq!(start, 0.0);
+    assert!((unconstrained.max_width.get() - end).abs() < 0.01);
+
+    let width = 300.0;
+    let aligned = |horizontal_align| {
+        layout_text_with_builder(
+            "abc",
+            builder(spacing),
+            LayoutOptions {
+                max_width: Some(LogicalLength::new(width)),
+                horizontal_align,
+                ..Default::default()
+            },
+        )
+    };
+    let centered = aligned(Some(TextHorizontalAlignment::Center));
+    let (start, end) = ink_extent(&centered);
+    assert!((start - (width - end)).abs() < 0.01, "margins {start} and {} differ", width - end);
+
+    // The caret at the end of right-aligned text stays inside the box.
+    let right_aligned = aligned(Some(TextHorizontalAlignment::Right));
+    let cursor = right_aligned.cursor_rect_for_byte_offset(
+        3,
+        crate::items::TextCursorAffinity::NextCharacter,
+        PhysicalLength::new(1.0),
+    );
+    assert!((cursor.origin.x - width).abs() < 0.01, "cursor at {}", cursor.origin.x);
+
+    // A spacing more negative than the glyph's advance still leaves the glyph a width.
+    let negative = layout_text_with_builder("a", builder(-30.0), LayoutOptions::default());
+    assert!(negative.max_width.get() > 0.0);
+}
+
+#[test]
+fn font_family_selects_a_generic_family() {
+    let mut font_ctx = test_font_context();
+    let monospace = fontique::Blob::new(Arc::new(include_bytes!(
+        "../../../../tests/screenshots/fonts/NotoSans-Regular.ttf"
+    )));
+    let families = font_ctx.collection.register_fonts(monospace.clone(), None);
+    font_ctx.collection.set_generic_families(
+        fontique::GenericFamily::Monospace,
+        families.iter().map(|(id, _)| *id),
+    );
+
+    let font_request = FontRequest { family: Some("monospace".into()), ..Default::default() };
+    assert_eq!(font_ctx.query_font(&font_request).unwrap().font.blob.id(), monospace.id());
+
+    let builder = super::shaping::LayoutWithoutLineBreaksBuilder::new(
+        Some(font_request),
+        None,
+        TextWrap::NoWrap,
+        None,
+        ScaleFactor::new(1.0),
+    );
+    let source = plain_source("abc", &builder);
+    let paragraphs = create_text_paragraphs(&source, &mut font_ctx, None);
+    let layout = layout(
+        &builder,
+        &mut font_ctx,
+        paragraphs,
+        ScaleFactor::new(1.0),
+        LayoutOptions::default(),
+        None,
+    );
+    let line = layout.paragraphs[0].layout.lines().next().unwrap();
+    let fonts = line
+        .items()
+        .filter_map(|item| match item {
+            parley::PositionedLayoutItem::GlyphRun(run) => Some(run.run().font().data.id()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(fonts, [monospace.id()]);
+}

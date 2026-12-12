@@ -20,5 +20,8 @@ export component Ijk inherits Dialog { Rectangle {} }
 export component Xyz {}
 //               > <warning{Exported component 'Xyz' doesn't inherit Window. No code will be generated for it}
 
+export component Mno inherits Menu { MenuItem { } }
+//               > <warning{Exported component 'Mno' inherits 'Menu' and can only be used as a child element. No code will be generated for it}
+
 export component Last {}
 //               >  <warning{Exported component 'Last' doesn't inherit Window. This is deprecated}

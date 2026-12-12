@@ -126,6 +126,7 @@ pub(super) fn layout(
     let max_physical_height = options.max_height.map(|max_height| max_height * scale_factor);
 
     let inputs = LineBreakingInputs::new(&options, max_physical_width);
+    let letter_spacing = layout_builder.physical_letter_spacing();
     if let Some(line_breaking) =
         line_breaking.filter(|line_breaking| line_breaking.inputs == inputs)
     {
@@ -142,9 +143,17 @@ pub(super) fn layout(
             elision_info: line_breaking.elision_info,
             line_limit_cut: line_breaking.line_limit_cut,
             line_breaking_inputs: inputs,
+            letter_spacing,
             broke_lines: false,
         };
     }
+
+    // Parley adds the letter spacing after every character, including the last one of a line.
+    // CSS Text 3 § 7.2 doesn't apply it at the end of a line, so the text aligns and fits by its
+    // last character. Widening the box by the spacing does the same for breaking, alignment, and
+    // elision.
+    let line_width =
+        max_physical_width.map(|width| (width + letter_spacing).max(PhysicalLength::zero()));
 
     // Returned None if failed to get the ellipsis glyph for some rare reason.
     let get_ellipsis_glyph = |font_context: &mut FontContext| {
@@ -161,7 +170,7 @@ pub(super) fn layout(
     };
 
     let elision_info = if let (TextOverflow::Elide, Some(max_physical_width)) =
-        (options.text_overflow, max_physical_width)
+        (options.text_overflow, line_width)
     {
         get_ellipsis_glyph(font_context).map(|(ellipsis_glyph, font_for_ellipsis_glyph)| {
             ElisionInfo { ellipsis_glyph, font_for_ellipsis_glyph, max_physical_width }
@@ -176,8 +185,7 @@ pub(super) fn layout(
         && matches!(inputs.alignment, None | Some(parley::Alignment::Left));
     let mut para_y = 0.0;
     for para in paragraphs.iter_mut() {
-        let max_width =
-            if width_aligns_only && !para.layout.is_rtl() { None } else { max_physical_width };
+        let max_width = if width_aligns_only && !para.layout.is_rtl() { None } else { line_width };
         para.break_lines(max_width, inputs.alignment);
         para.y = PhysicalLength::new(para_y);
         para_y += para.layout.height();
@@ -192,6 +200,7 @@ pub(super) fn layout(
         .iter()
         .take(visible_paragraph_count)
         .enumerate()
+        .filter(|(_, p)| !p.range.is_empty())
         .map(|(paragraph_index, p)| {
             // The max width is used for the ellipsis computation when eliding text. We *want* to exclude whitespace
             // for that, but we can't at the glyph run level, so the glyph runs always *do* include whitespace glyphs,
@@ -213,6 +222,7 @@ pub(super) fn layout(
                 _ => PhysicalLength::new(p.layout.full_width()),
             }
         })
+        .map(|width| width - letter_spacing)
         .fold(PhysicalLength::zero(), PhysicalLength::max);
     // With an active line limit, the height only extends to the bottom of the last kept line, so
     // that the preferred height and vertical alignment are based on what is actually shown.
@@ -242,18 +252,24 @@ pub(super) fn layout(
         max_physical_height,
         line_limit_cut,
         line_breaking_inputs: inputs,
+        letter_spacing,
         broke_lines: true,
     }
 }
 
 /// The size of `paragraphs` without a maximum width or line limit, as [`layout`] measures it.
 /// Returns whether the lines of any paragraph had to be broken again.
-pub(super) fn unconstrained_size(paragraphs: &mut [TextParagraph]) -> (PhysicalSize, bool) {
+pub(super) fn unconstrained_size(
+    paragraphs: &mut [TextParagraph],
+    letter_spacing: PhysicalLength,
+) -> (PhysicalSize, bool) {
     let mut size = PhysicalSize::zero();
     let mut broke_lines = false;
     for paragraph in paragraphs {
         let (paragraph_size, broke) = paragraph.unconstrained_size();
-        size.width = size.width.max(paragraph_size.width);
+        if !paragraph.range.is_empty() {
+            size.width = size.width.max(paragraph_size.width - letter_spacing.get());
+        }
         size.height += paragraph_size.height;
         broke_lines |= broke;
     }
@@ -352,6 +368,9 @@ pub(super) struct Layout {
     pub(super) line_limit_cut: Option<(usize, usize)>,
     /// What the paragraphs' lines are currently broken for; travels back into the cache entry.
     line_breaking_inputs: LineBreakingInputs,
+    /// The spacing parley adds after the last character of each line, which [`layout`] leaves
+    /// out of the box.
+    letter_spacing: PhysicalLength,
     /// Whether this layout ran the full breaking pass rather than reusing a [`RetainedLineBreaking`].
     /// Read by the `layout_miss_count` test counter.
     pub(super) broke_lines: bool,
@@ -571,10 +590,21 @@ impl Layout {
             affinity.into(),
         );
         let rect = cursor.geometry(&paragraph.layout, cursor_width.get());
+        // parley puts the caret at the end of a line after the trailing letter spacing.
+        let line_end = paragraph
+            .layout
+            .lines()
+            .find(|line| rect.y0 < line.metrics().block_max_coord as f64)
+            .map(|line| {
+                let metrics = line.metrics();
+                metrics.offset + metrics.inline_min_coord + metrics.advance
+                    - self.letter_spacing.get()
+            });
+        let x = line_end.map_or(rect.x0 as f32, |line_end| (rect.x0 as f32).min(line_end));
 
         PhysicalRect::new(
             PhysicalPoint::from_lengths(
-                PhysicalLength::new(rect.x0 as _),
+                PhysicalLength::new(x),
                 PhysicalLength::new(rect.y0 as _) + self.y_offset + paragraph.y,
             ),
             PhysicalSize::new(rect.width() as _, rect.height() as _),

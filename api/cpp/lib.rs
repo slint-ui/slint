@@ -232,6 +232,20 @@ pub extern "C" fn slint_debug(string: &SharedString) {
     i_slint_core::debug_log!("{string}");
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn slint_debug_at(string: &SharedString, path: Slice<u8>, line: u32, column: u32) {
+    use i_slint_core::debug_log::*;
+    log_message(LogMessage::new(
+        LogMessageSource::SlintCode,
+        Some(LogMessageLocation {
+            path: core::str::from_utf8(&path).unwrap_or_default(),
+            line: line as usize,
+            column: column as usize,
+        }),
+        format_args!("{string}"),
+    ));
+}
+
 #[cfg(not(feature = "std"))]
 mod allocator {
     use core::alloc::Layout;

@@ -74,6 +74,7 @@ fn render_path_with_style<T: TargetPixel>(
     clips: &mut Vec<ShapeClip>,
     paint: &Paint,
     style: zeno::Style,
+    anti_alias: bool,
     buffer: &mut impl crate::target_pixel_buffer::TargetPixelBuffer<TargetPixel = T>,
 ) {
     let path_width = path_geometry.size.width as usize;
@@ -89,6 +90,12 @@ fn render_path_with_style<T: TargetPixel>(
         .size(path_width as u32, path_height as u32)
         .style(style)
         .render_into(&mut mask_buffer, None);
+    // zeno only rasterizes with anti-aliasing.
+    if !anti_alias {
+        for coverage in mask_buffer.iter_mut() {
+            *coverage = if *coverage < 128 { 0 } else { u8::MAX };
+        }
+    }
 
     for clip_geometry in region.iter_box().map(|r| r.to_rect()) {
         clips.clear();
@@ -235,6 +242,7 @@ fn blend_with_coverage<T: TargetPixel>(
 /// * `clips` - Scratch space for the rounded clips of one rectangle of `region`
 /// * `paint` - What to fill the path's coverage with
 /// * `fill_rule` - How overlapping and nested contours determine the inside of the path
+/// * `anti_alias` - Whether to blend the edges, or to fill each pixel fully or not at all
 /// * `buffer` - The target pixel buffer
 pub fn render_filled_path<T: TargetPixel>(
     commands: &[Command],
@@ -244,6 +252,7 @@ pub fn render_filled_path<T: TargetPixel>(
     clips: &mut Vec<ShapeClip>,
     paint: &Paint,
     fill_rule: i_slint_core::items::FillRule,
+    anti_alias: bool,
     buffer: &mut impl crate::target_pixel_buffer::TargetPixelBuffer<TargetPixel = T>,
 ) {
     let fill = match fill_rule {
@@ -258,6 +267,7 @@ pub fn render_filled_path<T: TargetPixel>(
         clips,
         paint,
         zeno::Style::Fill(fill),
+        anti_alias,
         buffer,
     );
 }
@@ -281,6 +291,7 @@ pub struct StrokeStyle {
 /// * `clips` - Scratch space for the rounded clips of one rectangle of `region`
 /// * `paint` - What to fill the path's coverage with
 /// * `stroke_width` - The width of the stroke
+/// * `anti_alias` - Whether to blend the edges, or to fill each pixel fully or not at all
 /// * `buffer` - The target pixel buffer
 pub fn render_stroked_path<T: TargetPixel>(
     commands: &[Command],
@@ -290,6 +301,7 @@ pub fn render_stroked_path<T: TargetPixel>(
     clips: &mut Vec<ShapeClip>,
     paint: &Paint,
     stroke_style: &StrokeStyle,
+    anti_alias: bool,
     buffer: &mut impl crate::target_pixel_buffer::TargetPixelBuffer<TargetPixel = T>,
 ) {
     let mut stroke = Stroke::new(stroke_style.width);
@@ -316,6 +328,7 @@ pub fn render_stroked_path<T: TargetPixel>(
         clips,
         paint,
         style,
+        anti_alias,
         buffer,
     );
 }

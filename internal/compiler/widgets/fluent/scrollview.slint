@@ -4,6 +4,7 @@
 import { FluentPalette, Icons } from "styling.slint";
 
 import { ScrollViewInterface } from "../common/std-widget-interfaces.slint";
+import { StyleMetrics } from "style-base.slint";
 
 component ScrollViewButton inherits TouchArea {
     in property <image> icon;
@@ -188,7 +189,7 @@ export component ScrollView {
 
     vertical-bar := ScrollBar {
         enabled: root.enabled;
-        width: 14px;
+        width: StyleMetrics.scrollbar-overlap;
         x: flickable.width + flickable.x - self.width;
         y: flickable.y;
         height: horizontal-bar.visible ? parent.height - horizontal-bar.height : parent.height;

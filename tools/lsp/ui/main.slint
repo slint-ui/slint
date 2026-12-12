@@ -48,6 +48,7 @@ export component PreviewUi inherits Window {
     in-out property <bool> library-widget: false;
     property <bool> remote-mode: Api.preview-mode == PreviewMode.Remote;
     in-out property <bool> select-mode: false;
+    property <length> right-panel-width: EditorSizeSettings.property-bar-width;
 
     function notify-preview-user-settings-changed() {
         // Redundant updates (e.g. the deferred `changed` handlers fired right
@@ -219,9 +220,29 @@ export component PreviewUi inherits Window {
 
     ap := VerticalLayout {
         if !Api.show-preview-ui: no-ui-drawing-rect := Rectangle {
-            VerticalLayout {
-                ComponentContainer {
-                    component-factory: Api.preview-area;
+            min-width: no-ui-container.min-width;
+            max-width: no-ui-container.max-width;
+            preferred-width: no-ui-container.preferred-width;
+            min-height: no-ui-container.min-height;
+            max-height: no-ui-container.max-height;
+            preferred-height: no-ui-container.preferred-height;
+
+            changed width => {
+                no-ui-container.width = self.width;
+            }
+            changed height => {
+                no-ui-container.height = self.height;
+            }
+
+            // See preview-area-container in preview-view.slint (#3989, #7256)
+            no-ui-container := ComponentContainer {
+                component-factory: Api.preview-area;
+                width: 0px;
+                height: 0px;
+
+                init => {
+                    self.width = no-ui-drawing-rect.width;
+                    self.height = no-ui-drawing-rect.height;
                 }
             }
         }
@@ -336,7 +357,7 @@ export component PreviewUi inherits Window {
                     }
 
                     if properties-widget || outline-widget || data-widget : right-panel := Rectangle {
-                        width: EditorSizeSettings.property-bar-width + right-panel-border.width;
+                        width: root.right-panel-width + right-panel-border.width;
 
                         right-panel-border := Rectangle {
                             x: 0px;
@@ -358,7 +379,7 @@ export component PreviewUi inherits Window {
                             y: 0;
                             height: widget-count > 1 ? usable-height * effective-ratio1 : parent.height;
                             x: right-panel-border.width;
-                            width: EditorSizeSettings.property-bar-width;
+                            width: root.right-panel-width;
                             opacity: preview.preview-is-current ? 1.0 : 0.3;
                             enabled: preview.preview-is-current;
                             properties-visible <=> root.properties-widget;
@@ -368,7 +389,7 @@ export component PreviewUi inherits Window {
                             y: usable-height * effective-ratio1;
                             height: splitter-height;
                             x: right-panel-border.width;
-                            width: EditorSizeSettings.property-bar-width;
+                            width: root.right-panel-width;
 
                             moved => {
                                 ratio1 = Math.clamp((self.y + self.mouse-y - self.pressed-y) / usable-height, 0, 1);
@@ -383,7 +404,7 @@ export component PreviewUi inherits Window {
                             y: properties-widget ? usable-height * effective-ratio1 + splitter-height : 0;
                             height: usable-height * (1 - (properties-widget ? effective-ratio1 : 0) - (data-widget ? effective-ratio2 : 0));
                             x: right-panel-border.width;
-                            width: EditorSizeSettings.property-bar-width;
+                            width: root.right-panel-width;
                             opacity: preview.preview-is-current ? 1.0 : 0.3;
                             enabled: preview.preview-is-current;
                             outline <=> root.outline-widget;
@@ -393,7 +414,7 @@ export component PreviewUi inherits Window {
                             y: parent.height - self.height - usable-height * effective-ratio2;
                             height: splitter-height;
                             x: right-panel-border.width;
-                            width: EditorSizeSettings.property-bar-width;
+                            width: root.right-panel-width;
                             moved => {
                                 ratio2 = 1 - Math.clamp((self.y + self.mouse-y - self.pressed-y) / usable-height, 0, 1);
                             }
@@ -407,11 +428,23 @@ export component PreviewUi inherits Window {
                             y: parent.height - self.height;
                             height: usable-height * (outline-widget ? effective-ratio2 : properties-widget ? (1 - effective-ratio1) : 1);
                             x: right-panel-border.width;
-                            width: EditorSizeSettings.property-bar-width;
+                            width: root.right-panel-width;
 
                             data-visible <=> root.data-widget;
                             opacity: preview.preview-is-current ? 1.0 : 0.3;
                             enabled: preview.preview-is-current;
+                        }
+
+                        TouchArea {
+                            x: 0px;
+                            width: 6px;
+                            mouse-cursor: ew-resize;
+                            moved => {
+                                root.right-panel-width = Math.clamp(
+                                    root.right-panel-width - (self.mouse-x - self.pressed-x),
+                                    EditorSizeSettings.side-bar-width,
+                                    max(EditorSizeSettings.side-bar-width, root.width / 2));
+                            }
                         }
                     }
                 }

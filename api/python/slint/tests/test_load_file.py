@@ -3,11 +3,12 @@
 
 # cSpell:ignore wohoo
 
+import gc
 from pathlib import Path
 
 import pytest
 
-from slint import CompileError, load_file
+from slint import CompileError, LogicalPosition, LogicalSize, Window, load_file
 from slint import slint as native
 
 
@@ -111,6 +112,42 @@ def test_system_tray_has_no_window_attribute() -> None:
     tray = module.Tray()
     assert not hasattr(tray, "window")
     del tray
+
+
+def test_window() -> None:
+    module = load_file(base_dir() / "test-system-tray.slint")
+
+    instance = module.Win()
+    window = instance.window
+    assert isinstance(window, Window)
+
+    assert not window.visible
+    window.show()
+    assert window.visible
+    window.hide()
+    assert not window.visible
+
+    assert window.scale_factor == 1.0
+    window.logical_size = LogicalSize(320, 240)
+    assert window.logical_size == LogicalSize(320, 240)
+    assert isinstance(window.logical_position, LogicalPosition)
+
+    for state in ["fullscreen", "maximized", "minimized"]:
+        assert not getattr(window, state)
+        setattr(window, state, True)
+        assert getattr(window, state)
+        setattr(window, state, False)
+        assert not getattr(window, state)
+
+    window.request_redraw()
+    del window
+    del instance
+
+    window = module.Win().window
+    gc.collect()
+    with pytest.raises(RuntimeError):
+        window.maximized = True
+    del window
 
 
 def test_constructor_kwargs() -> None:

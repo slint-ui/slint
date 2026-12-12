@@ -124,6 +124,8 @@ macro_rules! builtin_type {
     (RgbaColorU8) => { $crate::typeregister::builtin_structs::get(&$crate::langtype::BuiltinStruct::ColorRgba).into() };
     (HsvaColor) => { $crate::typeregister::builtin_structs::get(&$crate::langtype::BuiltinStruct::ColorHsva).into() };
     (OklchColor) => { $crate::typeregister::builtin_structs::get(&$crate::langtype::BuiltinStruct::ColorOklch).into() };
+    (InputMethodHints) => { $crate::typeregister::builtin_structs::get(&$crate::langtype::BuiltinStruct::InputMethodHints).into() };
+    (KeyboardModifiers) => { $crate::typeregister::builtin_structs::get(&$crate::langtype::BuiltinStruct::KeyboardModifiers).into() };
     (Size) => { $crate::typeregister::builtin_structs::get(&$crate::langtype::BuiltinStruct::Size).into() };
     (NoArgCallback) => { $crate::typeregister::noarg_callback_type() };
     (ScaleFactor) => {

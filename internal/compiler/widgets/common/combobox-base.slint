@@ -17,6 +17,9 @@ export component ComboBoxBase {
     // Set from the ComboBox when the popup has the focus
     in-out property <bool> popup-has-focus;
 
+    // The last `current-value` written by `update-current-value`, which needs no lookup.
+    property <string> resolved-value;
+
     callback selected(current-value: string);
     callback show-popup();
     callback close-popup();
@@ -70,10 +73,11 @@ export component ComboBoxBase {
 
     function update-current-value() {
         if root.current-index < 0 || root.current-index >= root.model.length {
-            root.current-value = "";
-            return;
+            root.resolved-value = "";
+        } else {
+            root.resolved-value = root.model[root.current-index];
         }
-        root.current-value = root.model[root.current-index];
+        root.current-value = root.resolved-value;
     }
 
     changed model => {
@@ -95,7 +99,9 @@ export component ComboBoxBase {
     // holds is a no-op even when the "select the first match" contract says it shouldn't be.
     // See https://github.com/slint-ui/slint/issues/11970.
     changed current-value => {
-        root.reverse-lookup-current-value();
+        if root.current-value != root.resolved-value {
+            root.reverse-lookup-current-value();
+        }
     }
 
     // `ComboBox { current-value: "..."; }` replaces the default binding above, so a

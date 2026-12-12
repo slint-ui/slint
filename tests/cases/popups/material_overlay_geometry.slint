@@ -1,0 +1,133 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// In compact windows, the Material overlays use the width of the window.
+// They keep their content inside of the safe area.
+
+import {
+    Dialog,
+    FullscreenDialog,
+    MaterialWindow,
+    ModalBottomSheet,
+    SnackBar,
+} from "../../../ui-libraries/material/src/material.slint";
+
+export component TestCase inherits MaterialWindow {
+    width: self.window-width;
+    height: 800px;
+    in property <length> window-width: 412px;
+    in property <string> message: "snack-bar";
+
+    sheet := ModalBottomSheet {
+        width: root.width;
+        height: root.height;
+        Text { text: "sheet"; }
+    }
+    snack-bar := SnackBar {
+        width: root.width;
+        height: root.height;
+        text: root.message;
+        has-close-button: true;
+    }
+    dialog := Dialog {
+        width: root.width;
+        height: root.height;
+        title: "dialog";
+    }
+    fullscreen-dialog := FullscreenDialog {
+        width: root.width;
+        height: root.height;
+        title: "fullscreen-dialog";
+        Text { text: "content"; vertical-alignment: bottom; }
+    }
+
+    public function show(index: int) {
+        if index == 0 { sheet.show(); }
+        if index == 1 { snack-bar.show(); }
+        if index == 2 { dialog.show(); }
+        if index == 3 { fullscreen-dialog.show(); }
+    }
+    public function close() {
+        sheet.close();
+        snack-bar.close();
+        dialog.close();
+        fullscreen-dialog.close();
+    }
+}
+
+/*
+```rust
+use slint_testing::ElementHandle;
+
+let instance = TestCase::new().unwrap();
+let check = |window: f32, message: &str, sheet: std::ops::RangeInclusive<f32>, snack_bar: std::ops::RangeInclusive<f32>| {
+    instance.set_window_width(window);
+    instance.set_message(message.into());
+    let check_width = |id: &str, expected: std::ops::RangeInclusive<f32>| {
+        let element = ElementHandle::find_by_element_id(&instance, id).next().expect(id);
+        let width = element.size().width;
+        assert!(expected.contains(&width), "{id} is {width} wide in a window of {window}");
+        assert_eq!(element.absolute_position().x, (window - width) / 2.);
+        instance.invoke_close();
+    };
+    instance.invoke_show(0);
+    check_width("ModalBottomSheet::sheet", sheet);
+    instance.invoke_show(1);
+    check_width("SnackBar::snack-bar", snack_bar);
+};
+
+let long = "A message that takes more room than the minimum width of a snack bar in a large window";
+check(412., "Sent", 412.0..=412.0, 380.0..=380.0);
+check(412., long, 412.0..=412.0, 380.0..=380.0);
+check(700., "Sent", 588.0..=588.0, 344.0..=344.0);
+check(1200., long, 640.0..=640.0, 345.0..=600.0);
+check(1200., &long.repeat(4), 640.0..=640.0, 600.0..=600.0);
+// Just above the compact width, the snack bar keeps its margins.
+check(620., &long.repeat(4), 0.0..=620.0, 588.0..=588.0);
+```
+
+```rust
+use slint_testing::ElementHandle;
+
+let instance = TestCase::new().unwrap();
+let (top, bottom, left, right) = (100., 60., 10., 30.);
+i_slint_core::window::WindowInner::from_pub(instance.window())
+    .set_window_item_safe_area(i_slint_core::lengths::LogicalEdges::new(top, bottom, left, right));
+slint_testing::mock_elapsed_time(1);
+
+let rect = |element: ElementHandle| {
+    let (position, size) = (element.absolute_position(), element.size());
+    (position.x, position.y, position.x + size.width, position.y + size.height)
+};
+let show = |index| {
+    instance.invoke_close();
+    instance.invoke_show(index);
+    for _ in 0..4 {
+        slint_testing::mock_elapsed_time(500);
+    }
+};
+let by_id = |id: &str| rect(ElementHandle::find_by_element_id(&instance, id).next().expect(id));
+let by_label = |label: &str| rect(ElementHandle::find_by_accessible_label(&instance, label).next().expect(label));
+
+// The background of the sheet extends to the edge of the window.
+show(0);
+assert_eq!(by_id("ModalBottomSheet::sheet").3, 800.);
+assert_eq!(by_label("sheet").3, 800. - bottom - 8.);
+
+show(1);
+assert_eq!(by_id("SnackBar::snack-bar").3, 800. - bottom - 30.);
+assert_eq!(by_id("SnackBar::snack-bar").0, left + 16.);
+assert_eq!(by_id("SnackBar::snack-bar").2, 412. - right - 16.);
+
+show(2);
+let dialog = by_id("BaseDialog::background-layer");
+assert_eq!(dialog.0 - left, 412. - right - dialog.2);
+assert_eq!(dialog.1 - top, 800. - bottom - dialog.3);
+
+show(3);
+assert_eq!(by_id("FullscreenDialog::background-layer"), (0., 0., 412., 800.));
+assert!(by_label("fullscreen-dialog").1 >= top);
+let content = by_label("content");
+assert_eq!((content.0, content.2, content.3), (left, 412. - right, 800. - bottom));
+```
+*/

@@ -23,6 +23,7 @@ export component Switch {
     min_height: MaterialStyleMetrics.size_32;
 
     accessible-enabled: root.enabled;
+    accessible-label: root.tooltip;
     accessible-checkable: true;
     accessible-checked <=> root.checked;
     accessible-role: switch;

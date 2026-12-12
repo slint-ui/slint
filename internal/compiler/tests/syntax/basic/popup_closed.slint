@@ -1,0 +1,25 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// A PopupWindow's `closed` handler runs after the popup is gone, from the enclosing component (#3781)
+
+component MyPopup inherits PopupWindow {
+    closed => { debug("closed"); }
+//  >error{Set the 'closed' handler where the PopupWindow is used, not in the component that inherits it}
+}
+//<<<<error{Set the 'closed' handler where the PopupWindow is used, not in the component that inherits it}
+
+export component A inherits Window {
+    property <int> count;
+
+    popup := PopupWindow {
+        closed => {
+            root.count += 1;
+            r.background = blue;
+//          >           <error{Cannot access property or callback 'r.background' inside of a PopupWindow from enclosing component}
+        }
+        r := Rectangle { }
+    }
+
+    MyPopup { }
+}

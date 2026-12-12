@@ -16,6 +16,8 @@ use alloc::string::String;
 pub use crate::data_transfer::DataTransfer;
 #[cfg(target_has_atomic = "ptr")]
 pub use crate::future::*;
+#[cfg(feature = "std")]
+pub use crate::graphics::ParseColorError;
 pub use crate::graphics::{
     Brush, Color, Gray8Pixel, Image, LoadImageError, OklchColor, Rgb8Pixel, Rgb565Pixel,
     Rgba8Pixel, RgbaColor, SharedPixelBuffer,
@@ -503,6 +505,9 @@ impl Window {
     /// Shows the window on the screen. An additional strong reference on the
     /// associated component is maintained while the window is visible.
     ///
+    /// If the window is already shown, this brings it to the front and asks the windowing
+    /// system to focus it. Some windowing systems ignore this request.
+    ///
     /// Call [`Self::hide()`] to make the window invisible again, and drop the additional
     /// strong reference.
     pub fn show(&self) -> Result<(), PlatformError> {
@@ -599,6 +604,18 @@ impl Window {
         self.0.set_minimized(minimized);
     }
 
+    /// Returns true if the window is set to stay above all other windows.
+    /// It returns the requested state, also on window managers that ignore it.
+    pub fn is_always_on_top(&self) -> bool {
+        self.0.is_always_on_top()
+    }
+
+    /// Place the window above all other windows, or not.
+    /// This only has an effect on window managers that support it.
+    pub fn set_always_on_top(&self, always_on_top: bool) {
+        self.0.set_always_on_top(always_on_top);
+    }
+
     /// The area of the window covered by the software keyboard is changing (animated).
     #[doc(hidden)]
     pub fn set_virtual_keyboard(
@@ -672,26 +689,30 @@ impl Window {
             })
             .flatten();
         let dispatch_result = match event {
-            crate::platform::WindowEvent::PointerPressed { position, button } => self
-                .0
-                .process_mouse_input(MouseEvent::Pressed {
-                    position: position.to_euclid().cast(),
-                    button,
-                    click_count: 0,
-                    touch_finger_id: 0,
-                    event_time: None,
-                })
-                .into(),
-            crate::platform::WindowEvent::PointerReleased { position, button } => self
-                .0
-                .process_mouse_input(MouseEvent::Released {
-                    position: position.to_euclid().cast(),
-                    button,
-                    click_count: 0,
-                    touch_finger_id: 0,
-                    event_time: None,
-                })
-                .into(),
+            crate::platform::WindowEvent::PointerPressed { position, button } => {
+                self.0.software_cursor_position.set(Some(position.to_euclid().cast()));
+                self.0
+                    .process_mouse_input(MouseEvent::Pressed {
+                        position: position.to_euclid().cast(),
+                        button,
+                        click_count: 0,
+                        touch_finger_id: 0,
+                        event_time: None,
+                    })
+                    .into()
+            }
+            crate::platform::WindowEvent::PointerReleased { position, button } => {
+                self.0.software_cursor_position.set(Some(position.to_euclid().cast()));
+                self.0
+                    .process_mouse_input(MouseEvent::Released {
+                        position: position.to_euclid().cast(),
+                        button,
+                        click_count: 0,
+                        touch_finger_id: 0,
+                        event_time: None,
+                    })
+                    .into()
+            }
             crate::platform::WindowEvent::PointerMoved { position } => {
                 self.0.set_pointer_position(Some(position.to_euclid().cast()));
                 self.0
@@ -807,9 +828,27 @@ impl Window {
     }
 
     /// Returns the visibility state of the window. This function can return false even if you previously called show()
-    /// on it, for example if the user minimized the window.
+    /// on it, for example when an Android app is in the background.
     pub fn is_visible(&self) -> bool {
         self.0.is_visible()
+    }
+
+    /// Returns the name of the backend that created this window, such as `"winit"`, `"qt"`, or `"linuxkms"`.
+    ///
+    /// Returns an empty string if a custom platform created the window.
+    pub fn backend_name(&self) -> &'static str {
+        self.0
+            .window_adapter()
+            .internal(crate::InternalToken)
+            .map_or("", |internal| internal.backend_name())
+    }
+
+    /// Returns the name of the renderer that renders this window,
+    /// such as `"skia"`, `"femtovg"`, `"software"`, or `"qt"`.
+    ///
+    /// Use it together with [`Self::backend_name()`] to log which backend and renderer Slint selected.
+    pub fn renderer_name(&self) -> &'static str {
+        self.0.window_adapter().renderer().name()
     }
 
     /// Returns a struct that implements the raw window handle traits to access the windowing system specific window

@@ -427,6 +427,10 @@ impl WindowAdapter for EmscriptenWindowAdapter {
 }
 
 impl WindowAdapterInternal for EmscriptenWindowAdapter {
+    fn backend_name(&self) -> &'static str {
+        "emscripten"
+    }
+
     fn set_mouse_cursor(&self, cursor: MouseCursorInner) -> MouseCursorHandling {
         match cursor {
             MouseCursorInner::BuiltIn(cursor) => set_cursor(&cursor.to_string()),

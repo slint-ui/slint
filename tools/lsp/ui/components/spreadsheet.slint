@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Palette } from "std-widgets.slint";
+import { Button, Palette } from "std-widgets.slint";
 import { Api, PreviewData, PreviewDataKind, PropertyValue, PropertyValueKind, PropertyValueTable } from "../api.slint";
 import { StatusLineApi } from "../components/status-line.slint";
 import { EditorSizeSettings, Icons, EditorSpaceSettings } from "../components/styling.slint";
@@ -297,6 +297,17 @@ export component Spreadsheet {
                         height: self.height
                     };
                     ew.show();
+                }
+            }
+        }
+
+        if root.current-table.is-array && root.current-table.values.length == 0: HorizontalLayout {
+            RowMarker { }
+
+            Button {
+                text: @tr("Add Row");
+                clicked => {
+                    Api.insert-row-into-value-table(root.current-table, 0);
                 }
             }
         }

@@ -3,7 +3,7 @@
 
 import { CupertinoPalette, CupertinoFontSettings, Icons } from "styling.slint";
 import { FocusBorder } from "components.slint";
-import { SpinBoxBase } from "../common/spinbox-base.slint";
+import { SpinBoxAutoRepeat, SpinBoxBase } from "../common/spinbox-base.slint";
 
 import { SpinBoxInterface } from "../common/std-widget-interfaces.slint";
 
@@ -11,7 +11,7 @@ component SpinBoxButton {
     in property <bool> enabled <=> touch-area.enabled;
     in property <image> icon <=> icon.source;
 
-    callback clicked <=> touch-area.clicked;
+    callback clicked;
 
     private property <brush> background: CupertinoPalette.accent-background;
     private property <brush> icon-color: CupertinoPalette.accent-foreground;
@@ -57,7 +57,20 @@ component SpinBoxButton {
         }
     }
 
-    touch-area := TouchArea { }
+    touch-area := TouchArea {
+        pointer-event(event) => {
+            auto-repeat.handle-pointer-event(event);
+        }
+    }
+
+    auto-repeat := SpinBoxAutoRepeat {
+        pressed: touch-area.pressed;
+        mouse-x: touch-area.mouse-x;
+        mouse-y: touch-area.mouse-y;
+        step => {
+            root.clicked();
+        }
+    }
 }
 
 export component SpinBox {
@@ -73,7 +86,7 @@ export component SpinBox {
 
     accessible-role: spinbox;
     accessible-enabled: root.enabled;
-    accessible-value: root.value;
+    accessible-value: base.displayed-value;
     accessible-value-minimum: root.minimum;
     accessible-value-maximum: root.maximum;
     accessible-value-step: root.step-size;

@@ -151,6 +151,7 @@ fn builtin_function_cost(function: &BuiltinFunction) -> isize {
         BuiltinFunction::HasSelection
         | BuiltinFunction::StyledTextHasSelection
         | BuiltinFunction::ContextMenuIsOpen => PROPERTY_ACCESS_COST,
+        BuiltinFunction::SelectedText => PROPERTY_ACCESS_COST + ALLOC_COST,
         BuiltinFunction::ItemFontMetrics => PROPERTY_ACCESS_COST,
         BuiltinFunction::StringToFloat => 50,
         BuiltinFunction::StringIsFloat => 50,
@@ -176,10 +177,12 @@ fn builtin_function_cost(function: &BuiltinFunction) -> isize {
         BuiltinFunction::Rgb => 50,
         BuiltinFunction::Hsv => 50,
         BuiltinFunction::Oklch => 50,
-        // Between `INLINE_THRESHOLD` and `INLINE_SINGLE_THRESHOLD` because it can be expensive:
-        // a Text lays out its text to measure it, so the call isn't repeated in several readers,
+        // Between `INLINE_THRESHOLD` and `INLINE_SINGLE_THRESHOLD` because these can be expensive:
+        // they lay out the text, so the call isn't repeated in several readers,
         // but it's inlined into a single one.
-        BuiltinFunction::ImplicitLayoutInfo(_) => 3 * PROPERTY_ACCESS_COST,
+        BuiltinFunction::ImplicitLayoutInfo(_) | BuiltinFunction::StyledTextOffsetAt => {
+            3 * PROPERTY_ACCESS_COST
+        }
         BuiltinFunction::ItemAbsolutePosition => isize::MAX,
         BuiltinFunction::RegisterCustomFontByPath => isize::MAX,
         BuiltinFunction::RegisterCustomFontByMemory => isize::MAX,
@@ -187,6 +190,7 @@ fn builtin_function_cost(function: &BuiltinFunction) -> isize {
         BuiltinFunction::ColorScheme => PROPERTY_ACCESS_COST,
         BuiltinFunction::AccentColor => PROPERTY_ACCESS_COST,
         BuiltinFunction::ReducedMotion => PROPERTY_ACCESS_COST,
+        BuiltinFunction::KeyboardModifiers => PROPERTY_ACCESS_COST,
         BuiltinFunction::SupportsNativeMenuBar => 10,
         BuiltinFunction::SetupMenuBar => isize::MAX,
         BuiltinFunction::SetupSystemTrayIcon => isize::MAX,
@@ -198,6 +202,9 @@ fn builtin_function_cost(function: &BuiltinFunction) -> isize {
         BuiltinFunction::ParseDate => isize::MAX,
         BuiltinFunction::SetTextInputFocused => PROPERTY_ACCESS_COST,
         BuiltinFunction::TextInputFocused => PROPERTY_ACCESS_COST,
+        BuiltinFunction::TextInputType | BuiltinFunction::TextInputMethodHints => {
+            PROPERTY_ACCESS_COST
+        }
         BuiltinFunction::Translate => 2 * ALLOC_COST + PROPERTY_ACCESS_COST,
         BuiltinFunction::Use24HourFormat => 2 * ALLOC_COST + PROPERTY_ACCESS_COST,
         BuiltinFunction::UpdateTimers => 10,

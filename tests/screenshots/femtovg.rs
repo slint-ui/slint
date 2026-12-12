@@ -216,3 +216,184 @@ fn shadow_spread_preserves_adjusted_corner_radii() {
     }
     crate::shadow::assert_shadow_spread_preserves_adjusted_corner_radii();
 }
+
+/// The WGPU device for [`images_above_max_texture_size_draw_in_tiles`]: its texture limit is
+/// smaller than the test image, but not than the window.
+fn small_texture_wgpu() -> Option<&'static SharedWgpu> {
+    static WGPU: OnceLock<Option<SharedWgpu>> = OnceLock::new();
+    WGPU.get_or_init(|| {
+        let shared = shared_wgpu()?;
+        let adapter = crate::testing::poll_once(
+            shared.instance.request_adapter(&wgpu::RequestAdapterOptions::default()),
+        )
+        .expect("adapter request is ready")
+        .ok()?;
+        let descriptor = wgpu::DeviceDescriptor {
+            required_limits: wgpu::Limits { max_texture_dimension_2d: 128, ..Default::default() },
+            ..Default::default()
+        };
+        let (device, queue) = crate::testing::poll_once(adapter.request_device(&descriptor))
+            .expect("device request is ready")
+            .ok()?;
+        Some(SharedWgpu { instance: shared.instance.clone(), device, queue, ..*shared })
+    })
+    .as_ref()
+}
+
+#[test]
+fn images_above_max_texture_size_draw_in_tiles() {
+    crate::testing::force_reference_os();
+    let Some(wgpu) = small_texture_wgpu() else {
+        return;
+    };
+    i_slint_core::platform::set_platform(Box::new(ScreenshotBackend { wgpu }))
+        .expect("platform already initialized");
+
+    // Tiles split this image at x = 126.
+    let source_pixel = |x: u32, y: u32| (x as u8, (y * 10) as u8, 255 - x as u8);
+    let mut buffer =
+        i_slint_core::graphics::SharedPixelBuffer::<i_slint_core::graphics::Rgba8Pixel>::new(
+            200, 24,
+        );
+    for (i, pixel) in buffer.make_mut_slice().iter_mut().enumerate() {
+        let (r, g, b) = source_pixel(i as u32 % 200, i as u32 / 200);
+        *pixel = i_slint_core::graphics::Rgba8Pixel::new(r, g, b, 255);
+    }
+
+    let compiler = slint_interpreter::Compiler::default();
+    let compiled = crate::testing::poll_once(
+        compiler.build_from_source(
+            r#"
+        export component TestCase inherits Window {
+            width: 120px;
+            height: 120px;
+            background: black;
+            in property <image> source;
+            VerticalLayout {
+                Image { x: -60px; width: 200px; height: 24px; source: root.source; }
+                Image { x: -60px; width: 200px; height: 24px; source: root.source; colorize: red; }
+                Image {
+                    x: -150px; width: 270px; height: 24px; source: root.source;
+                    horizontal-tiling: repeat; horizontal-alignment: left;
+                }
+                Image {
+                    x: -100px; width: 220px; height: 24px; source: root.source;
+                    source-clip-x: 50; source-clip-width: 130;
+                    horizontal-tiling: repeat; horizontal-alignment: left;
+                }
+                Image {
+                    width: 120px; height: 24px; source: root.source;
+                    source-clip-x: 50; source-clip-width: 20;
+                    horizontal-tiling: repeat; horizontal-alignment: left;
+                }
+            }
+        }
+        "#
+            .into(),
+            "images_above_max_texture_size_draw_in_tiles.slint".into(),
+        ),
+    )
+    .unwrap();
+    compiled.print_diagnostics();
+    assert!(!compiled.has_errors());
+    let component = compiled.components().last().unwrap().create().unwrap();
+    component
+        .set_property(
+            "source",
+            slint_interpreter::Value::Image(slint_interpreter::Image::from_rgba8(buffer)),
+        )
+        .unwrap();
+    component.show().unwrap();
+    let screenshot = component.window().take_snapshot().unwrap();
+    assert_eq!((screenshot.width(), screenshot.height()), (120, 120));
+
+    let rows: [&dyn Fn(u32, u32) -> (u8, u8, u8); 5] = [
+        &|x, y| source_pixel(x + 60, y),
+        &|_, _| (255, 0, 0),
+        &|x, y| source_pixel((x + 150) % 200, y),
+        &|x, y| source_pixel(50 + (x + 100) % 130, y),
+        &|x, y| source_pixel(50 + x % 20, y),
+    ];
+    for (row, expected) in rows.iter().enumerate() {
+        for y in 0..24 {
+            for x in 0..120 {
+                let pixel = screenshot.as_slice()[(row * 24 + y as usize) * 120 + x as usize];
+                let (r, g, b) = expected(x, y);
+                let close = |actual: u8, expected: u8| actual.abs_diff(expected) <= 3;
+                assert!(
+                    close(pixel.r, r) && close(pixel.g, g) && close(pixel.b, b),
+                    "row {row}, pixel ({x}, {y}): expected {:?}, got {pixel:?}",
+                    (r, g, b),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn rotated_child_keeps_its_center_in_a_rounded_clip() {
+    if init_femtovg().is_none() {
+        return;
+    }
+    let mut compiler = slint_interpreter::Compiler::default();
+    compiler.set_style("fluent".into());
+    let compiled = crate::testing::poll_once(
+        compiler.build_from_source(
+            r#"
+            component Spinner inherits Rectangle {
+                in property <angle> angle;
+                y: 20px;
+                width: 44px;
+                height: 44px;
+                border-radius: 22px;
+                Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 6px;
+                    background: white;
+                    transform-rotation: root.angle;
+                }
+            }
+
+            export component TestCase inherits Window {
+                in property <angle> angle;
+                width: 160px;
+                height: 80px;
+                background: black;
+                Spinner { x: 20px; clip: true; angle: root.angle; }
+                Spinner { x: 100px; clip: false; angle: root.angle; }
+            }
+            "#
+            .into(),
+            Default::default(),
+        ),
+    )
+    .unwrap();
+    compiled.print_diagnostics();
+    let component = compiled.components().last().unwrap().create().unwrap();
+    component.window().set_size(PhysicalSize::new(160, 80));
+    component.show().unwrap();
+
+    for angle in (0..90).step_by(10) {
+        component.set_property("angle", (angle as f64).into()).unwrap();
+        let screenshot = component.window().take_snapshot().unwrap();
+        let center = |columns: std::ops::Range<u32>| {
+            let (mut x_sum, mut y_sum, mut sum) = (0., 0., 0.);
+            for (i, pixel) in screenshot.as_slice().iter().enumerate() {
+                let (x, y) = (i as u32 % screenshot.width(), i as u32 / screenshot.width());
+                if columns.contains(&x) {
+                    let weight = pixel.g as f32;
+                    x_sum += (x - columns.start) as f32 * weight;
+                    y_sum += y as f32 * weight;
+                    sum += weight;
+                }
+            }
+            (x_sum / sum, y_sum / sum)
+        };
+        let (clipped, unclipped) = (center(0..80), center(80..160));
+        assert!(
+            (clipped.0 - unclipped.0).abs() < 0.1 && (clipped.1 - unclipped.1).abs() < 0.1,
+            "at {angle} degrees, the center is at {clipped:?} with a clip and {unclipped:?} without"
+        );
+    }
+}

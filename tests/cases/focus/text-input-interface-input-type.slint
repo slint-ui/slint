@@ -1,0 +1,102 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+export component TestCase inherits Window {
+    width: 100px;
+    height: 100px;
+
+    callback focus-number();
+    focus-number => { number-input.focus(); }
+    callback focus-text();
+    focus-text => { text-input.focus(); }
+    callback focus-scope();
+    focus-scope => { fs.focus(); }
+
+    in-out property <bool> as-password;
+    in-out property <bool> number-auto-correct;
+
+    number-input := TextInput {
+        input-type: as-password ? InputType.password : InputType.number;
+        input-method-hints: { auto-correct: number-auto-correct };
+    }
+    text-input := TextInput {
+        y: 50px;
+        input-method-hints: { capitalization: CapitalizationMode.words, auto-complete: false };
+    }
+    fs := FocusScope { }
+
+    init => { number-input.focus(); }
+
+    out property <bool> is-number: TextInputInterface.input-type == InputType.number;
+    out property <bool> is-text: TextInputInterface.input-type == InputType.text;
+    out property <bool> is-password: TextInputInterface.input-type == InputType.password;
+    out property <bool> auto-correct: TextInputInterface.input-method-hints.auto-correct;
+    out property <bool> auto-complete: TextInputInterface.input-method-hints.auto-complete;
+    out property <bool> capitalize-words: TextInputInterface.input-method-hints.capitalization == CapitalizationMode.words;
+
+    out property <bool> test: is-number && !auto-correct && auto-complete && !capitalize-words;
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert!(instance.get_test());
+instance.invoke_focus_text();
+assert!(instance.get_is_text());
+assert!(instance.get_auto_correct());
+assert!(!instance.get_auto_complete());
+assert!(instance.get_capitalize_words());
+// The values stay those of the last focused TextInput
+instance.invoke_focus_scope();
+assert!(instance.get_is_text());
+assert!(instance.get_capitalize_words());
+instance.invoke_focus_number();
+assert!(instance.get_is_number());
+assert!(!instance.get_auto_correct());
+// The values follow changes of the focused TextInput
+instance.set_as_password(true);
+instance.set_number_auto_correct(true);
+assert!(instance.get_is_password());
+assert!(instance.get_auto_correct());
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert(instance.get_test());
+instance.invoke_focus_text();
+assert(instance.get_is_text());
+assert(instance.get_auto_correct());
+assert(!instance.get_auto_complete());
+assert(instance.get_capitalize_words());
+instance.invoke_focus_scope();
+assert(instance.get_is_text());
+assert(instance.get_capitalize_words());
+instance.invoke_focus_number();
+assert(instance.get_is_number());
+assert(!instance.get_auto_correct());
+instance.set_as_password(true);
+instance.set_number_auto_correct(true);
+assert(instance.get_is_password());
+assert(instance.get_auto_correct());
+```
+
+```js
+var instance = new slint.TestCase({});
+assert(instance.test);
+instance.focus_text();
+assert(instance.is_text);
+assert(instance.auto_correct);
+assert(!instance.auto_complete);
+assert(instance.capitalize_words);
+instance.focus_scope();
+assert(instance.is_text);
+instance.focus_number();
+assert(instance.is_number);
+assert(!instance.auto_correct);
+instance.as_password = true;
+instance.number_auto_correct = true;
+assert(instance.is_password);
+assert(instance.auto_correct);
+```
+*/

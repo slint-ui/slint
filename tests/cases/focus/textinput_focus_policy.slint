@@ -1,0 +1,109 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+export component TestCase inherits Window {
+    width: 100phx;
+    height: 300phx;
+
+    VerticalLayout {
+        ti1 := TextInput {
+            height: 100phx;
+            text: "first";
+        }
+
+        ti2 := TextInput {
+            height: 100phx;
+            text: "selectable";
+            read-only: true;
+            focus-on-tab-navigation: false;
+        }
+
+        TouchArea {
+            height: 100phx;
+            clicked => {
+                root.clicks-below-ti3 += 1;
+            }
+
+            ti3 := TextInput {
+                width: 100%;
+                height: 100%;
+                text: "tab only";
+                focus-on-click: false;
+            }
+        }
+    }
+
+    public function focus-ti3() {
+        ti3.focus();
+    }
+
+    out property <bool> ti1-has-focus: ti1.has-focus;
+    out property <bool> ti2-has-focus: ti2.has-focus;
+    out property <bool> ti3-has-focus: ti3.has-focus;
+    out property <int> clicks-below-ti3;
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+
+slint_testing::send_keyboard_string_sequence(&instance, "\t");
+assert!(instance.get_ti1_has_focus());
+
+// ti2 is skipped
+slint_testing::send_keyboard_string_sequence(&instance, "\t");
+assert!(!instance.get_ti1_has_focus());
+assert!(!instance.get_ti2_has_focus());
+assert!(instance.get_ti3_has_focus());
+
+slint_testing::send_keyboard_string_sequence(&instance, "\t");
+assert!(instance.get_ti1_has_focus());
+assert!(!instance.get_ti3_has_focus());
+
+// Backwards, ti2 is skipped too
+slint_testing::send_keyboard_string_sequence(&instance, "\u{19}");
+assert!(instance.get_ti3_has_focus());
+slint_testing::send_keyboard_string_sequence(&instance, "\u{19}");
+assert!(instance.get_ti1_has_focus());
+
+// A click still focuses ti2
+slint_testing::send_mouse_click(&instance, 50., 150.);
+assert!(instance.get_ti2_has_focus());
+assert!(!instance.get_ti1_has_focus());
+
+// A click doesn't focus ti3 and passes through it
+slint_testing::send_mouse_click(&instance, 50., 250.);
+assert!(instance.get_ti2_has_focus());
+assert!(!instance.get_ti3_has_focus());
+assert_eq!(instance.get_clicks_below_ti3(), 1);
+
+// Programmatic focus still works
+instance.invoke_focus_ti3();
+assert!(instance.get_ti3_has_focus());
+assert!(!instance.get_ti2_has_focus());
+
+// Once focused, ti3 handles clicks itself
+slint_testing::send_mouse_click(&instance, 50., 250.);
+assert!(instance.get_ti3_has_focus());
+assert_eq!(instance.get_clicks_below_ti3(), 1);
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+
+slint_testing::send_keyboard_string_sequence(&instance, "\t");
+assert(instance.get_ti1_has_focus());
+slint_testing::send_keyboard_string_sequence(&instance, "\t");
+assert(instance.get_ti3_has_focus());
+slint_testing::send_keyboard_string_sequence(&instance, "\t");
+assert(instance.get_ti1_has_focus());
+
+slint_testing::send_mouse_click(&instance, 50., 150.);
+assert(instance.get_ti2_has_focus());
+slint_testing::send_mouse_click(&instance, 50., 250.);
+assert(instance.get_ti2_has_focus());
+assert(!instance.get_ti3_has_focus());
+assert_eq(instance.get_clicks_below_ti3(), 1);
+```
+*/

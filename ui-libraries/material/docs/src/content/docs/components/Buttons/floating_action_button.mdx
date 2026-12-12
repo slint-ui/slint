@@ -26,6 +26,19 @@ A `FloatingActionButton` (FAB) is a circular button that floats above the UI and
 
 ## Properties
 
+### color-style
+<SlintProperty propName="color-style" typeName="enum" enumName="FABColorStyle">
+The colors of the FAB, from the roles of the `MaterialPalette`.
+
+```slint "color-style: FABColorStyle.primary-container;"
+FloatingActionButton {
+    icon: @image-url("../icons/add.svg");
+    tooltip: "Add";
+    color-style: FABColorStyle.primary-container;
+}
+```
+</SlintProperty>
+
 ### icon
 <SlintProperty propName="icon" typeName="image">
 The icon image displayed on the button.

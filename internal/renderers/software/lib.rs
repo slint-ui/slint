@@ -744,6 +744,10 @@ impl SoftwareRenderer {
 
 #[doc(hidden)]
 impl RendererSealed for SoftwareRenderer {
+    fn name(&self) -> &'static str {
+        "software"
+    }
+
     #[cfg(feature = "systemfonts")]
     fn text_layout_cache(&self) -> Option<&sharedparley::TextLayoutCache> {
         Some(&self.text_layout_cache)
@@ -1593,6 +1597,7 @@ enum RasterCommand {
         commands: Vec<path::Command>,
         paint: Paint,
         fill_rule: FillRule,
+        anti_alias: bool,
     },
     #[cfg(feature = "path")]
     StrokedPath {
@@ -1601,6 +1606,7 @@ enum RasterCommand {
         commands: Vec<path::Command>,
         paint: Paint,
         style: path::StrokeStyle,
+        anti_alias: bool,
     },
 }
 
@@ -2083,7 +2089,7 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
                 self.draw_clipped(*geometry, rounded_clips, *clip, shadow)
             }
             #[cfg(feature = "path")]
-            FilledPath { path_geometry, clip_geometry, commands, paint, fill_rule } => {
+            FilledPath { path_geometry, clip_geometry, commands, paint, fill_rule, anti_alias } => {
                 path::render_filled_path(
                     commands,
                     path_geometry,
@@ -2092,11 +2098,12 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
                     &mut self.clips,
                     paint,
                     *fill_rule,
+                    *anti_alias,
                     self.buffer,
                 );
             }
             #[cfg(feature = "path")]
-            StrokedPath { path_geometry, clip_geometry, commands, paint, style } => {
+            StrokedPath { path_geometry, clip_geometry, commands, paint, style, anti_alias } => {
                 path::render_stroked_path(
                     commands,
                     path_geometry,
@@ -2105,6 +2112,7 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
                     &mut self.clips,
                     paint,
                     style,
+                    *anti_alias,
                     self.buffer,
                 );
             }
@@ -2903,13 +2911,14 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                         let off_x = delta32 * off_x as i32 + fract_x;
                         let fract_y = normalize(glyph.y - Fixed::from_integer(gl_y.get()));
                         let off_y = delta32 * off_y as i32 + fract_y;
+                        let delta = Fixed::from_fixed(scale_delta);
                         let extra = TextureExtra {
                             colorize: color,
                             // color already is mixed with global alpha
                             alpha: color.alpha(),
                             rotation: self.rotation.orientation,
-                            dx: scale_delta,
-                            dy: scale_delta,
+                            dx: delta,
+                            dy: delta,
                             off_x: Fixed::try_from_fixed(off_x).unwrap(),
                             off_y: Fixed::try_from_fixed(off_y).unwrap(),
                         };
@@ -3487,6 +3496,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
                     commands: zeno_commands.clone(),
                     paint,
                     fill_rule: path.fill_rule(),
+                    anti_alias: path.anti_alias(),
                 },
                 &self.rounded_clips,
             );
@@ -3524,6 +3534,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
                     commands: zeno_commands,
                     paint,
                     style,
+                    anti_alias: path.anti_alias(),
                 },
                 &self.rounded_clips,
             );
@@ -4113,6 +4124,7 @@ fn path_partial_render_stays_in_dirty_region() {
                     commands: commands.clone(),
                     paint: paint(),
                     fill_rule: FillRule::default(),
+                    anti_alias: true,
                 },
                 &[],
             )
@@ -4125,6 +4137,7 @@ fn path_partial_render_stays_in_dirty_region() {
                     commands: commands.clone(),
                     paint: paint(),
                     style: stroke.clone(),
+                    anti_alias: true,
                 },
                 &[],
             )

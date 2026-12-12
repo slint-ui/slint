@@ -1,0 +1,25 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+export component TestCase inherits Window { }
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+let requests = || slint_testing::access_testing_window(instance.window(), |window| window.bring_to_front_request_count());
+
+// Showing a hidden window doesn't need to raise it.
+instance.show().unwrap();
+assert_eq!(requests(), 0);
+
+// Showing a window that is already shown brings it to the front.
+instance.show().unwrap();
+assert_eq!(requests(), 1);
+instance.window().show().unwrap();
+assert_eq!(requests(), 2);
+
+instance.hide().unwrap();
+instance.show().unwrap();
+assert_eq!(requests(), 2);
+```
+*/

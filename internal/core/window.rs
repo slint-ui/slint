@@ -32,6 +32,7 @@ use alloc::rc::{Rc, Weak};
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::num::NonZeroU32;
+use core::ops::ControlFlow;
 use core::pin::Pin;
 use euclid::num::Zero;
 use vtable::{VRc, VRcMapped};
@@ -233,6 +234,11 @@ pub(crate) struct NativePendingDrag {
 // TODO: add events for window receiving and loosing focus
 #[doc(hidden)]
 pub trait WindowAdapterInternal: core::any::Any {
+    /// See [`Window::backend_name()`](crate::api::Window::backend_name)
+    fn backend_name(&self) -> &'static str {
+        ""
+    }
+
     /// This function is called by the generated code when a component and therefore its tree of items are created.
     fn register_item_tree(&self, _: ItemTreeRefPin) {}
 
@@ -494,6 +500,22 @@ impl crate::properties::PropertyDirtyHandler for WindowPropertiesTracker {
     }
 }
 
+/// Refreshes the hover state when an item under the mouse pointer changes.
+struct HoverTracker {
+    window_adapter_weak: Weak<dyn WindowAdapter>,
+}
+
+impl crate::properties::PropertyDirtyHandler for HoverTracker {
+    fn notify(self: Pin<&Self>) {
+        if let Some(adapter) = self.window_adapter_weak.upgrade() {
+            let window = WindowInner::from_pub(adapter.window());
+            if !window.hover_tracking.get() {
+                window.schedule_hover_refresh();
+            }
+        }
+    }
+}
+
 pub(crate) struct PopupWindowPropertiesTracker {
     /// Weak reference to the parent window that owns the active_popups list
     parent_window_adapter_weak: Weak<dyn WindowAdapter>,
@@ -578,6 +600,13 @@ impl PopupWindow {
     }
 }
 
+/// The `FocusScope` of the menu bar that `item` opens the menus of.
+fn menu_bar_focus_scope(item: &ItemRc) -> Option<ItemRc> {
+    item.downcast::<crate::items::ContextMenu>()
+        .filter(|menu| menu.as_pin_ref().is_menu_bar())
+        .and_then(|_| item.parent_item(ParentItemTraversalMode::StopAtPopups))
+}
+
 impl Drop for PopupWindow {
     fn drop(&mut self) {
         // Dropping the `PopupWindow` is the single choke point that every close path funnels through
@@ -595,12 +624,19 @@ struct WindowPinnedFields {
     /// Gets dirty when the layout restrictions, or some other property of the windows change
     #[pin]
     window_properties_tracker: PropertyTracker<true, WindowPropertiesTracker>,
+    /// Tracks what the last pointer move hit-tested: the geometry, the children, and the filters.
+    #[pin]
+    hover_tracker: PropertyTracker<false, HoverTracker>,
     #[pin]
     scale_factor: Property<f32>,
     #[pin]
     active: Property<bool>,
     #[pin]
     text_input_focused: Property<bool>,
+    #[pin]
+    text_input_type: Property<InputType>,
+    #[pin]
+    text_input_method_hints: Property<InputMethodHints>,
     #[pin]
     menubar_shortcuts: Property<SharedVector<MenuEntry>>,
     #[pin]
@@ -695,19 +731,24 @@ pub struct WindowInner {
     component: RefCell<ItemTreeWeak>,
     /// When the window is visible, keep a strong reference, and keep the event loop running
     strong_component_ref: RefCell<Option<(ItemTreeRc, crate::context::KeepAlive)>>,
+    hidden_by_system: Cell<bool>,
     mouse_input_state: Cell<MouseInputState>,
     touch_state: RefCell<TouchState>,
     /// How the window adapter shows the current mouse cursor, `None` before the window asked.
     mouse_cursor_handling: RefCell<Option<MouseCursorHandling>>,
-    /// The pointer position for the mouse cursor the renderer draws, `None` before the pointer
-    /// moves or after it exits. See [`MouseCursorHandling::Render`].
-    /// Set when dispatching `PointerMoved` and `PointerExited`, whose processing then schedules
+    /// The pointer position for the mouse cursor the renderer draws and for [`Self::refresh_hover`],
+    /// `None` before the pointer moves or after it exits. See [`MouseCursorHandling::Render`].
+    /// Set when dispatching the pointer events, whose processing then schedules
     /// the frame that shows the cursor there.
     pub(crate) software_cursor_position: Cell<Option<LogicalPoint>>,
     /// The image overlays as the frames scheduled so far draw them.
     cursor_image_overlay: RefCell<Option<ImageOverlay>>,
     drag_image_overlay: RefCell<Option<ImageOverlay>>,
     has_active_animations: Cell<bool>,
+    hover_refresh_pending: Cell<bool>,
+    hover_refresh_deferred: Cell<bool>,
+    hover_tracking: Cell<bool>,
+    hover_refreshing: Cell<bool>,
 
     /// ItemRC that currently have the focus (possibly an instance of TextInput)
     pub focus_item: RefCell<crate::item_tree::ItemWeak>,
@@ -722,10 +763,16 @@ pub struct WindowInner {
     pub(crate) prevent_focus_change: Cell<bool>,
     cursor_blinker: RefCell<pin_weak::rc::PinWeak<crate::input::TextCursorBlinker>>,
     cursor_blink_suspended: Cell<bool>,
+    /// Only the `TextInput` that has the mouse grab uses it.
+    pub(crate) text_input_pointer_selection: Cell<crate::items::PointerSelection>,
 
     pinned_fields: Pin<Box<WindowPinnedFields>>,
 
     menubar: RefCell<Option<vtable::VWeak<MenuVTable>>>,
+    /// The `FocusScope` of the menu bar the keyboard entered, and the item that had the focus before
+    menu_bar_focus: RefCell<Option<(ItemWeak, ItemWeak)>>,
+    /// Alt is pressed, and no other input came since
+    alt_tap_pending: Cell<bool>,
 
     /// Stack of currently active popups
     active_popups: RefCell<Vec<PopupWindow>>,
@@ -738,6 +785,8 @@ pub struct WindowInner {
     buttons_blocked_by_menu: Cell<u8>,
     close_requested: Callback<(), CloseRequestResponse>,
     click_state: ClickState,
+    /// When the last tooltip was hidden, unless a press hid it.
+    pub(crate) tooltip_hidden_at: Cell<Option<crate::animations::Instant>>,
     ctx: core::cell::OnceCell<crate::SlintContext>,
     /// The native drag we started, if one is in flight.
     /// It holds the source and seed position to report completion and to arm the in-window
@@ -794,6 +843,9 @@ impl WindowInner {
         let mut redraw_tracker = PropertyTracker::new_with_dirty_handler(WindowRedrawTracker {
             window_adapter_weak: window_adapter_weak.clone(),
         });
+        let hover_tracker = PropertyTracker::new_with_dirty_handler(HoverTracker {
+            window_adapter_weak: window_adapter_weak.clone(),
+        });
 
         #[cfg(slint_debug_property)]
         {
@@ -806,6 +858,7 @@ impl WindowInner {
             window_adapter_weak,
             component: Default::default(),
             strong_component_ref: Default::default(),
+            hidden_by_system: Default::default(),
             mouse_input_state: Default::default(),
             touch_state: Default::default(),
             mouse_cursor_handling: Default::default(),
@@ -813,14 +866,27 @@ impl WindowInner {
             cursor_image_overlay: Default::default(),
             drag_image_overlay: Default::default(),
             has_active_animations: Default::default(),
+            hover_refresh_pending: Default::default(),
+            hover_refresh_deferred: Default::default(),
+            hover_tracking: Default::default(),
+            hover_refreshing: Default::default(),
             pinned_fields: Box::pin(WindowPinnedFields {
                 redraw_tracker,
                 window_properties_tracker,
+                hover_tracker,
                 scale_factor: Property::new_named(1., "i_slint_core::Window::scale_factor"),
                 active: Property::new_named(false, "i_slint_core::Window::active"),
                 text_input_focused: Property::new_named(
                     false,
                     "i_slint_core::Window::text_input_focused",
+                ),
+                text_input_type: Property::new_named(
+                    Default::default(),
+                    "i_slint_core::Window::text_input_type",
+                ),
+                text_input_method_hints: Property::new_named(
+                    Default::default(),
+                    "i_slint_core::Window::text_input_method_hints",
                 ),
                 menubar_shortcuts: Property::new_named(
                     SharedVector::default(),
@@ -837,6 +903,7 @@ impl WindowInner {
             last_ime_text: Default::default(),
             cursor_blinker: Default::default(),
             cursor_blink_suspended: Default::default(),
+            text_input_pointer_selection: Default::default(),
             active_popups: Default::default(),
             next_popup_id: Cell::new(NonZeroU32::MIN),
             overlays: Default::default(),
@@ -846,9 +913,12 @@ impl WindowInner {
             buttons_blocked_by_menu: Default::default(),
             close_requested: Default::default(),
             click_state: ClickState::default(),
+            tooltip_hidden_at: Default::default(),
             prevent_focus_change: Default::default(),
             ctx: Default::default(),
             menubar: Default::default(),
+            menu_bar_focus: Default::default(),
+            alt_tap_pending: Default::default(),
             native_drag: Default::default(),
             parent: Default::default(),
             children: Default::default(),
@@ -890,6 +960,7 @@ impl WindowInner {
             .map(|internal| internal.safe_area_inset())
             .unwrap_or_default();
         self.set_window_item_safe_area(inset.to_logical(scale_factor));
+        self.set_window_item_active(self.active());
         window_adapter.request_redraw();
         let weak = Rc::downgrade(&window_adapter);
         self.context().single_shot(Default::default(), move || {
@@ -983,6 +1054,19 @@ impl WindowInner {
     fn bump_popups_generation(&self) {
         let generation = self.pinned_fields.as_ref().project_ref().popups_generation;
         generation.set(generation.get_untracked().wrapping_add(1));
+    }
+
+    /// The window adapter of the top-most popup, not counting tooltips, if it's a native window.
+    /// That window holds the focus item.
+    fn top_level_popup_adapter(&self) -> Option<Rc<dyn WindowAdapter>> {
+        self.active_popups
+            .borrow()
+            .iter()
+            .rfind(|p| !matches!(p.window_kind, WindowKind::ToolTip))
+            .and_then(|p| match &p.location {
+                PopupWindowLocation::TopLevel(wa) => Some(wa.clone()),
+                PopupWindowLocation::ChildWindow(..) => None,
+            })
     }
 
     /// Receive a mouse event and pass it to the items of the component to
@@ -1118,6 +1202,9 @@ impl WindowInner {
         }
 
         let pressed_event = matches!(event, MouseEvent::Pressed { .. });
+        if pressed_event || matches!(event, MouseEvent::Wheel { .. }) {
+            self.alt_tap_pending.set(false);
+        }
         let released_event = matches!(event, MouseEvent::Released { .. });
         let had_delay = mouse_input_state.has_delayed_event();
 
@@ -1266,10 +1353,8 @@ impl WindowInner {
                     popup_to_close = Some(popup.popup_id);
                 }
 
-                menubar_item = popup.parent_item.upgrade().filter(|item| {
-                    item.downcast::<crate::items::ContextMenu>()
-                        .is_some_and(|menu| menu.as_pin_ref().is_menu_bar())
-                });
+                menubar_item =
+                    popup.parent_item.upgrade().and_then(|item| menu_bar_focus_scope(&item));
                 blocked_by_menu = menubar_item.is_none();
             }
 
@@ -1292,12 +1377,12 @@ impl WindowInner {
                     (item_tree.map(|item_tree| ItemRc::new_root(item_tree.clone())), Vec::new())
                 }
                 Some(menubar_item) => {
-                    let mut menu_owner_path: Vec<ItemWeak> = core::iter::successors(
-                        menubar_item.parent_item(ParentItemTraversalMode::StopAtPopups),
-                        |item| item.parent_item(ParentItemTraversalMode::StopAtPopups),
-                    )
-                    .map(|item| item.downgrade())
-                    .collect();
+                    let mut menu_owner_path: Vec<ItemWeak> =
+                        core::iter::successors(Some(menubar_item), |item| {
+                            item.parent_item(ParentItemTraversalMode::StopAtPopups)
+                        })
+                        .map(|item| item.downgrade())
+                        .collect();
                     let root = menu_owner_path.pop().and_then(|root| root.upgrade());
                     menu_owner_path.reverse();
                     (root, menu_owner_path)
@@ -1308,7 +1393,7 @@ impl WindowInner {
                 event.translate(-offset.to_vector());
                 let last_top_item =
                     if pressed_event { click_target.clone() } else { mouse_input_state.top_item() };
-                let crate::input::MouseInputResult { mut state, accepted } =
+                let dispatch = || {
                     crate::input::process_mouse_input(
                         root,
                         &menu_owner_path,
@@ -1316,7 +1401,14 @@ impl WindowInner {
                         &window_adapter,
                         mouse_input_state,
                         last_top_item.as_ref(),
-                    );
+                    )
+                };
+                let crate::input::MouseInputResult { mut state, accepted } =
+                    if matches!(event, MouseEvent::Moved { .. }) {
+                        self.track_hover(dispatch)
+                    } else {
+                        dispatch()
+                    };
                 state.offset = offset;
                 dispatch_accepted = accepted;
                 state
@@ -1359,7 +1451,11 @@ impl WindowInner {
         }
 
         let drag_action = mouse_input_state.drop_target_action();
+        let busy = mouse_input_state.is_busy();
         self.mouse_input_state.set(mouse_input_state);
+        if !busy && self.hover_refresh_deferred.take() {
+            self.schedule_hover_refresh();
+        }
         self.set_image_overlay(&self.drag_image_overlay, self.drag_image_at_pointer());
         self.set_image_overlay(&self.cursor_image_overlay, self.software_cursor_at_pointer());
 
@@ -1394,6 +1490,14 @@ impl WindowInner {
         }
         for (window_adapter, popup_id) in popups_to_close {
             WindowInner::from_pub(window_adapter.window()).close_popup(popup_id);
+        }
+        if pressed_event {
+            let menu_bar = self.menu_bar_focus.borrow().as_ref().and_then(|(m, _)| m.upgrade());
+            if let Some(menu_bar) = menu_bar
+                && self.active_popups.borrow().is_empty()
+            {
+                self.set_focus_item(&menu_bar, false, FocusReason::PointerClick);
+            }
         }
 
         self.ensure_tree_instantiated();
@@ -1521,7 +1625,14 @@ impl WindowInner {
         &self,
         mut internal_key_event: InternalKeyEvent,
     ) -> crate::input::KeyEventResult {
+        if let Some(popup_wa) = self.top_level_popup_adapter() {
+            let result = popup_wa.window().0.process_key_input(internal_key_event);
+            self.ensure_tree_instantiated();
+            return result;
+        }
+
         self.ensure_tree_instantiated();
+        let alt_tap_pending = self.alt_tap_pending.take();
         // NFC-normalize the event text so that shortcut matching works consistently
         // regardless of the composed/decomposed form the backend provides
         // (e.g. é as U+00E9 vs e + U+0301).
@@ -1622,6 +1733,13 @@ impl WindowInner {
             item = focus_item.parent_item(ParentItemTraversalMode::StopAtPopups);
         }
 
+        if self.process_menu_navigation(&internal_key_event, alt_tap_pending)
+            == KeyEventResult::EventAccepted
+        {
+            self.ensure_tree_instantiated();
+            return KeyEventResult::EventAccepted;
+        }
+
         // Make Tab/Backtab handle keyboard focus
         let extra_mod = internal_key_event.key_event.modifiers.control
             || internal_key_event.key_event.modifiers.meta
@@ -1644,9 +1762,10 @@ impl WindowInner {
             self.ensure_tree_instantiated();
             return crate::input::KeyEventResult::EventAccepted;
         } else if internal_key_event.event_type == KeyEventType::KeyPressed
-            && internal_key_event.key_event.text.starts_with(key_codes::Escape)
+            && (internal_key_event.key_event.text.starts_with(key_codes::Escape)
+                || internal_key_event.key_event.text.starts_with(key_codes::Back))
         {
-            // Closes top most popup on ESC key pressed when policy is not no-auto-close
+            // Closes top most popup on Escape or Back when policy is not no-auto-close
             let adapter = self.parent_window_adapter().unwrap_or_else(|| self.window_adapter());
             let window = WindowInner::from_pub(adapter.window());
 
@@ -1660,12 +1779,132 @@ impl WindowInner {
             if close_on_escape {
                 window.close_top_popup();
             }
-            self.ensure_tree_instantiated();
-            return crate::input::KeyEventResult::EventAccepted;
+            // An ignored Back key closes the application on Android.
+            if close_on_escape || internal_key_event.key_event.text.starts_with(key_codes::Escape) {
+                self.ensure_tree_instantiated();
+                return crate::input::KeyEventResult::EventAccepted;
+            }
         }
 
         self.ensure_tree_instantiated();
         crate::input::KeyEventResult::EventIgnored
+    }
+
+    /// Handles the keys that no item accepted and that navigate between the menus drawn by Slint.
+    fn process_menu_navigation(
+        &self,
+        event: &InternalKeyEvent,
+        alt_tap_pending: bool,
+    ) -> KeyEventResult {
+        let text = &event.key_event.text;
+        let modifiers = &event.key_event.modifiers;
+        let pressed = event.event_type == KeyEventType::KeyPressed;
+        let other_modifiers = modifiers.control || modifiers.shift || modifiers.meta;
+
+        let mut toggle_menu_bar =
+            pressed && text.starts_with(key_codes::F10) && !other_modifiers && !modifiers.alt;
+        if text.starts_with(key_codes::Alt) && !other_modifiers && !crate::is_apple_platform() {
+            if pressed {
+                self.alt_tap_pending.set(true);
+            } else if event.event_type == KeyEventType::KeyReleased {
+                toggle_menu_bar |= alt_tap_pending;
+            }
+        }
+        let left = pressed && text.starts_with(key_codes::LeftArrow);
+        let right = pressed && text.starts_with(key_codes::RightArrow);
+        if !toggle_menu_bar && !left && !right {
+            return KeyEventResult::EventIgnored;
+        }
+
+        // The open menus, from the innermost sub-menu to the root menu.
+        // A menu shown in its own window is a popup of its parent menu's window.
+        let mut menus = Vec::new();
+        let mut window_adapter = self.window_adapter();
+        loop {
+            let window = WindowInner::from_pub(window_adapter.window());
+            for popup in window.active_popups.borrow().iter().rev() {
+                match popup.window_kind {
+                    WindowKind::ToolTip => {}
+                    WindowKind::Menu => menus.push((
+                        window_adapter.clone(),
+                        popup.popup_id,
+                        popup.parent_item.clone(),
+                    )),
+                    _ => return KeyEventResult::EventIgnored,
+                }
+            }
+            if !window.kind.get().is_some_and(WindowKind::is_popup) {
+                break;
+            }
+            let Some(parent) = window.parent_window_adapter() else { break };
+            window_adapter = parent;
+        }
+        let close = |(adapter, id, _): &(WindowAdapterRc, NonZeroU32, ItemWeak)| {
+            WindowInner::from_pub(adapter.window()).close_popup(*id);
+        };
+
+        let Some(root_menu) = menus.last() else {
+            return if toggle_menu_bar {
+                self.toggle_menu_bar_focus()
+            } else {
+                KeyEventResult::EventIgnored
+            };
+        };
+        if left && menus.len() > 1 {
+            close(&menus[0]);
+            return KeyEventResult::EventAccepted;
+        }
+        let Some(menu_bar) = root_menu.2.upgrade().and_then(|item| menu_bar_focus_scope(&item))
+        else {
+            return KeyEventResult::EventIgnored;
+        };
+        if toggle_menu_bar {
+            close(root_menu);
+            WindowInner::from_pub(window_adapter.window()).set_focus_item(
+                &menu_bar,
+                false,
+                FocusReason::Programmatic,
+            );
+            return KeyEventResult::EventAccepted;
+        }
+        menu_bar.borrow().as_ref().key_event(event, &window_adapter, &menu_bar)
+    }
+
+    /// Gives the keyboard focus to the menu bar drawn by Slint, or takes it back.
+    fn toggle_menu_bar_focus(&self) -> KeyEventResult {
+        if self.supports_native_menu_bar()
+            || self.menubar.borrow().as_ref().and_then(vtable::VWeak::upgrade).is_none()
+        {
+            return KeyEventResult::EventIgnored;
+        }
+        let Some(menu_bar) = self
+            .try_component()
+            .and_then(|component| {
+                ItemRc::new_root(component).visit_descendants(|item| {
+                    match menu_bar_focus_scope(item) {
+                        Some(menu_bar) => ControlFlow::Break(menu_bar),
+                        None => ControlFlow::Continue(()),
+                    }
+                })
+            })
+            .filter(|menu_bar| {
+                menu_bar.is_visible()
+                    && menu_bar
+                        .downcast::<crate::items::FocusScope>()
+                        .is_some_and(|scope| scope.as_pin_ref().enabled())
+            })
+        else {
+            return KeyEventResult::EventIgnored;
+        };
+
+        let focus_item = self.focus_item.borrow().clone();
+        if focus_item.upgrade().as_ref() == Some(&menu_bar) {
+            self.set_focus_item(&menu_bar, false, FocusReason::Programmatic);
+        } else {
+            *self.menu_bar_focus.borrow_mut() = Some((menu_bar.downgrade(), focus_item));
+            self.set_focus_item(&menu_bar, true, FocusReason::Programmatic);
+        }
+        KeyEventResult::EventAccepted
     }
 
     fn process_menubar_shortcuts(
@@ -1736,11 +1975,7 @@ impl WindowInner {
             return;
         }
 
-        let popup_wa = self.active_popups.borrow().last().and_then(|p| match &p.location {
-            PopupWindowLocation::TopLevel(wa) => Some(wa.clone()),
-            PopupWindowLocation::ChildWindow(..) => None,
-        });
-        if let Some(popup_wa) = popup_wa {
+        if let Some(popup_wa) = self.top_level_popup_adapter() {
             // Set the focus item on the popup's Window instead
             popup_wa.window().0.set_focus_item(new_focus_item, set_focus, reason);
             return;
@@ -1760,11 +1995,21 @@ impl WindowInner {
         }
 
         let old = self.take_focus_item(&FocusEvent::FocusOut(reason));
-        let new = if set_focus {
-            self.move_focus(new_focus_item.clone(), next_focus_item, reason)
+        let new_focus_item = if set_focus {
+            if reason != FocusReason::PopupActivation && self.active_popups.borrow().is_empty() {
+                self.menu_bar_focus
+                    .borrow_mut()
+                    .take_if(|(menu_bar, _)| *menu_bar != new_focus_item.downgrade());
+            }
+            Some(new_focus_item.clone())
         } else {
-            None
+            // Leaving the menu bar gives the focus back.
+            self.menu_bar_focus
+                .borrow_mut()
+                .take_if(|(menu_bar, _)| *menu_bar == new_focus_item.downgrade())
+                .and_then(|(_, previous)| previous.upgrade())
         };
+        let new = new_focus_item.and_then(|item| self.move_focus(item, next_focus_item, reason));
         let window_adapter = self.window_adapter();
         if let Some(window_adapter) = window_adapter.internal(crate::InternalToken) {
             window_adapter.handle_focus_change(old, new);
@@ -1974,6 +2219,7 @@ impl WindowInner {
     /// This results in WindowFocusReceived and WindowFocusLost events.
     pub fn set_active(&self, have_focus: bool) {
         self.pinned_fields.as_ref().project_ref().active.set(have_focus);
+        self.set_window_item_active(have_focus);
 
         let event = if have_focus {
             FocusEvent::FocusIn(FocusReason::WindowActivation)
@@ -1988,7 +2234,8 @@ impl WindowInner {
         // If we lost focus due to for example a global shortcut, then when we regain focus
         // should not assume that the modifiers are in the same state.
         if !have_focus {
-            self.context().modifiers().take();
+            self.alt_tap_pending.set(false);
+            self.context().modifiers().set(Default::default());
         }
     }
 
@@ -2024,20 +2271,16 @@ impl WindowInner {
     /// Re-evaluates the position tracker for the popup with the given ID, re-subscribing to its
     /// property dependencies so subsequent changes continue to trigger notifications.
     fn update_popup_properties(&self, popup_id: NonZeroU32) {
-        let offset = {
-            let active_popups = self.active_popups.borrow();
-            let Some(popup) = active_popups.iter().find(|p| p.popup_id == popup_id) else { return };
-            if let Some(parent) = popup.parent_item.clone().upgrade() {
+        let active_popups = self.active_popups.borrow();
+        let Some(popup) = active_popups.iter().find(|p| p.popup_id == popup_id) else { return };
+        let offset = || {
+            popup.parent_item.clone().upgrade().map(|parent| {
                 parent.map_to_native_window(
                     parent.geometry().origin + (popup.position_access)().to_euclid().to_vector(),
                 )
-            } else {
-                LogicalPoint::zero()
-            }
+            })
         };
-        let mut active_popups = self.active_popups.borrow_mut();
-        let Some(popup) = active_popups.iter_mut().find(|p| p.popup_id == popup_id) else { return };
-        match &mut popup.location {
+        match &popup.location {
             PopupWindowLocation::ChildWindow(old_location) => {
                 let (old_popup_region, new_popup_region) =
                     popup.properties_tracker.as_ref().evaluate_as_dependency_root(|| {
@@ -2079,6 +2322,11 @@ impl WindowInner {
                             h
                         };
 
+                        // Re-place the popup when the window is resized.
+                        if let Some(parent_window_item) = self.window_item() {
+                            parent_window_item.as_pin_ref().width();
+                            parent_window_item.as_pin_ref().height();
+                        }
                         let clip_region = Some(LogicalRect::new(
                             LogicalPoint::new(0.0 as crate::Coord, 0.0 as crate::Coord),
                             self.window_adapter()
@@ -2089,7 +2337,7 @@ impl WindowInner {
 
                         let new_region_clipped = popup::place_popup(
                             popup::Placement::Fixed(LogicalRect::new(
-                                offset,
+                                offset().unwrap_or(*old_location),
                                 crate::lengths::LogicalSize::new(width, height),
                             )),
                             &clip_region,
@@ -2097,11 +2345,23 @@ impl WindowInner {
 
                         (old_popup_region, new_region_clipped)
                     });
+                drop(active_popups);
 
                 self.window_adapter().request_redraw();
 
                 // Set new location
-                *old_location = new_popup_region.origin;
+                let mut nested_popups = Vec::new();
+                {
+                    let mut active_popups = self.active_popups.borrow_mut();
+                    if let Some(index) = active_popups.iter().position(|p| p.popup_id == popup_id)
+                        && let PopupWindowLocation::ChildWindow(location) =
+                            &mut active_popups[index].location
+                        && *location != new_popup_region.origin
+                    {
+                        *location = new_popup_region.origin;
+                        nested_popups.extend(active_popups[index + 1..].iter().map(|p| p.popup_id));
+                    }
+                }
 
                 if let Some(adapter) = self.window_adapter_weak.upgrade() {
                     if !old_popup_region.is_empty() {
@@ -2113,16 +2373,19 @@ impl WindowInner {
                     }
                     adapter.request_redraw();
                 }
+
+                for nested_popup_id in nested_popups {
+                    self.update_popup_properties(nested_popup_id);
+                }
             }
             PopupWindowLocation::TopLevel(adapter) => {
                 // The size is already tracked in the windowadapter
-                let mut new_position: Option<LogicalPosition> = None;
-                popup.properties_tracker.as_ref().evaluate_as_dependency_root(|| {
-                    (popup.position_access)(); // Dummy access to track position changes
-                    new_position = Some(LogicalPosition::from_euclid(offset));
-                });
-                if let Some(pos) = new_position {
-                    adapter.window().set_position(pos);
+                let adapter = adapter.clone();
+                let position =
+                    popup.properties_tracker.as_ref().evaluate_as_dependency_root(offset);
+                drop(active_popups);
+                if let Some(position) = position {
+                    adapter.window().set_position(LogicalPosition::from_euclid(position));
                 }
             }
         }
@@ -2307,6 +2570,7 @@ impl WindowInner {
     /// Registers the window with the windowing system, in order to render the component's items and react
     /// to input events once the event loop spins.
     pub fn show(&self) -> Result<(), PlatformError> {
+        let already_shown = self.is_visible();
         if let Some(component) = self.try_component() {
             let previous = self.strong_component_ref.take();
             let keepalive = match previous {
@@ -2335,6 +2599,11 @@ impl WindowInner {
             self.context().platform_context().window_shown_hook.borrow_mut().as_mut()
         {
             hook(&self.window_adapter());
+        }
+        if already_shown
+            && let Some(internal) = self.window_adapter().internal(crate::InternalToken)
+        {
+            internal.bring_to_front()?;
         }
         Ok(())
     }
@@ -2646,10 +2915,66 @@ impl WindowInner {
         }
     }
 
+    /// Runs the dispatch of a pointer move, recording what it hit-tests in the hover tracker.
+    fn track_hover<R>(&self, dispatch: impl FnOnce() -> R) -> R {
+        // Items change what they read while handling the move, like a `has-hover` they compare
+        // first. That's no change under the pointer, so don't schedule a refresh for it.
+        let tracking = self.hover_tracking.replace(true);
+        let result = self
+            .pinned_fields
+            .as_ref()
+            .project_ref()
+            .hover_tracker
+            .evaluate_as_dependency_root(dispatch);
+        self.hover_tracking.set(tracking);
+        result
+    }
+
+    fn schedule_hover_refresh(&self) {
+        let Some(context) = self.try_context() else { return };
+        if self.hover_refresh_pending.replace(true) {
+            return;
+        }
+        let window_adapter_weak = self.window_adapter_weak.clone();
+        context.single_shot(Default::default(), move || {
+            if let Some(adapter) = window_adapter_weak.upgrade() {
+                WindowInner::from_pub(adapter.window()).refresh_hover();
+            }
+        });
+    }
+
+    /// Dispatches a pointer move at the pointer's position, so that `has-hover` and the mouse cursor
+    /// follow items that moved, appeared, or changed under a pointer that didn't move.
+    fn refresh_hover(&self) {
+        self.hover_refresh_pending.set(false);
+        let mouse_input_state = self.mouse_input_state.take();
+        let busy = mouse_input_state.is_busy();
+        self.mouse_input_state.set(mouse_input_state);
+        let Some(position) = self.software_cursor_position.get() else { return };
+        if busy {
+            self.hover_refresh_deferred.set(true);
+        } else {
+            self.hover_refreshing.set(true);
+            self.process_mouse_input(MouseEvent::Moved {
+                position,
+                touch_finger_id: 0,
+                event_time: None,
+                history: Default::default(),
+            });
+            self.hover_refreshing.set(false);
+        }
+    }
+
+    /// Whether the pointer move being dispatched is a [hover refresh](Self::refresh_hover).
+    pub(crate) fn is_refreshing_hover(&self) -> bool {
+        self.hover_refreshing.get()
+    }
+
     // Close the popup associated with the given popup window.
     // The parent's `is-open` property is reset to false when `current_popup` is dropped (see the
     // `Drop` impl for `PopupWindow`), which every close path eventually does.
     fn close_popup_impl(&self, current_popup: &PopupWindow) {
+        self.schedule_hover_refresh();
         match &current_popup.location {
             PopupWindowLocation::ChildWindow(offset) => {
                 // Refresh the area that was previously covered by the popup.
@@ -2858,9 +3183,43 @@ impl WindowInner {
         self.pinned_fields.text_input_focused.set(value)
     }
 
+    /// Reads the global property `TextInputInterface.input-type`
+    pub fn text_input_type(&self) -> InputType {
+        self.pinned_fields.as_ref().project_ref().text_input_type.get()
+    }
+
+    /// Reads the global property `TextInputInterface.input-method-hints`
+    pub fn text_input_method_hints(&self) -> InputMethodHints {
+        self.pinned_fields.as_ref().project_ref().text_input_method_hints.get()
+    }
+
+    /// Binds the global properties `TextInputInterface.input-type` and `TextInputInterface.input-method-hints`
+    /// to the values that `input_type` and `hints` read from `item`.
+    pub(crate) fn bind_text_input_type_and_hints(
+        &self,
+        item: &ItemRc,
+        input_type: fn(&ItemRc) -> InputType,
+        hints: fn(&ItemRc) -> InputMethodHints,
+    ) {
+        let weak = item.downgrade();
+        self.pinned_fields.text_input_type.set_binding(move || {
+            weak.upgrade().map_or_else(InputType::default, |item| input_type(&item))
+        });
+        let weak = item.downgrade();
+        self.pinned_fields.text_input_method_hints.set_binding(move || {
+            weak.upgrade().map_or_else(InputMethodHints::default, |item| hints(&item))
+        });
+    }
+
     /// Returns true if the window is visible
     pub fn is_visible(&self) -> bool {
-        self.strong_component_ref.borrow().is_some()
+        self.strong_component_ref.borrow().is_some() && !self.hidden_by_system.get()
+    }
+
+    /// Backends call this when the system hides a shown window, or shows it again,
+    /// for example when the application goes to the background.
+    pub fn set_hidden_by_system(&self, hidden: bool) {
+        self.hidden_by_system.set(hidden);
     }
 
     /// Returns the window item that is the first item in the component. When Some()
@@ -2912,6 +3271,12 @@ impl WindowInner {
             {
                 window_item.safe_area_insets.set(inset.into());
             }
+        }
+    }
+
+    fn set_window_item_active(&self, active: bool) {
+        if let Some(window_item) = self.window_item() {
+            window_item.as_pin_ref().active.set(active);
         }
     }
 
@@ -3005,6 +3370,19 @@ impl WindowInner {
     pub fn set_minimized(&self, minimized: bool) {
         if let Some(window_item) = self.window_item() {
             window_item.as_pin_ref().minimized.set(minimized);
+            self.update_window_properties()
+        }
+    }
+
+    /// Returns if the window is placed above all other windows
+    pub fn is_always_on_top(&self) -> bool {
+        self.window_item().is_some_and(|window_item| window_item.as_pin_ref().always_on_top())
+    }
+
+    /// Set whether the window is placed above all other windows
+    pub fn set_always_on_top(&self, always_on_top: bool) {
+        if let Some(window_item) = self.window_item() {
+            window_item.as_pin_ref().always_on_top.set(always_on_top);
             self.update_window_properties()
         }
     }
@@ -3208,7 +3586,7 @@ pub mod ffi {
     }
 
     /// Returns the visibility state of the window. This function can return false even if you previously called show()
-    /// on it, for example if the user minimized the window.
+    /// on it, for example when an Android app is in the background.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_windowrc_is_visible(
         handle: *const WindowAdapterRcOpaque,
@@ -3217,6 +3595,26 @@ pub mod ffi {
             let window = &*(handle as *const Rc<dyn WindowAdapter>);
             window.window().is_visible()
         }
+    }
+
+    /// See [`Window::backend_name()`](crate::api::Window::backend_name)
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_backend_name(
+        handle: *const WindowAdapterRcOpaque,
+        out: &mut SharedString,
+    ) {
+        let window = unsafe { &*(handle as *const Rc<dyn WindowAdapter>) };
+        *out = window.window().backend_name().into();
+    }
+
+    /// See [`Window::renderer_name()`](crate::api::Window::renderer_name)
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_renderer_name(
+        handle: *const WindowAdapterRcOpaque,
+        out: &mut SharedString,
+    ) {
+        let window = unsafe { &*(handle as *const Rc<dyn WindowAdapter>) };
+        *out = window.window().renderer_name().into();
     }
 
     /// Returns the window scale factor.
@@ -3258,6 +3656,29 @@ pub mod ffi {
             );
             let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
             WindowInner::from_pub(window_adapter.window()).text_input_focused()
+        }
+    }
+
+    /// Returns the `TextInputInterface.input-type` property value.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_get_text_input_type(
+        handle: *const WindowAdapterRcOpaque,
+    ) -> InputType {
+        unsafe {
+            let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
+            WindowInner::from_pub(window_adapter.window()).text_input_type()
+        }
+    }
+
+    /// Returns the `TextInputInterface.input-method-hints` property value.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_get_text_input_method_hints(
+        handle: *const WindowAdapterRcOpaque,
+        hints: &mut InputMethodHints,
+    ) {
+        unsafe {
+            let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
+            *hints = WindowInner::from_pub(window_adapter.window()).text_input_method_hints();
         }
     }
 
@@ -3703,6 +4124,27 @@ pub mod ffi {
         unsafe {
             let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
             window_adapter.window().set_maximized(value)
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_is_always_on_top(
+        handle: *const WindowAdapterRcOpaque,
+    ) -> bool {
+        unsafe {
+            let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
+            window_adapter.window().is_always_on_top()
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_set_always_on_top(
+        handle: *const WindowAdapterRcOpaque,
+        value: bool,
+    ) {
+        unsafe {
+            let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
+            window_adapter.window().set_always_on_top(value)
         }
     }
 

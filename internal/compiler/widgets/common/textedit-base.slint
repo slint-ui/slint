@@ -20,6 +20,7 @@ export component TextEditBase inherits Rectangle {
     in property <bool> enabled <=> text-input.enabled;
     out property <bool> has-focus: text-input.has-focus;
     @shadowable out property <bool> has-selection: text-input.has-selection;
+    @shadowable out property <string> selected-text: text-input.selected-text;
     out property <length> visible-width <=> scroll-view.visible-width;
     out property <length> visible-height <=> scroll-view.visible-height;
     in-out property <string> text <=> text-input.text;
@@ -29,7 +30,9 @@ export component TextEditBase inherits Rectangle {
     in-out property <length> content-height <=> scroll-view.content-height;
 
     in property <brush> foreground <=> text-input.color;
-    in property <int> font-weight <=> text-input.font-weight;
+    @shadowable in property <int> font-weight <=> text-input.font-weight;
+    @shadowable in property <ScrollBarPolicy> horizontal-scrollbar-policy <=> scroll-view.horizontal-scrollbar-policy;
+    @shadowable in property <ScrollBarPolicy> vertical-scrollbar-policy <=> scroll-view.vertical-scrollbar-policy;
     in property <brush> selection-background-color;
     in property <brush> selection-foreground-color;
 

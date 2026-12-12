@@ -1123,6 +1123,7 @@ fn build(l: &mut Loader) {
 
     item! { ComplexText: SimpleText {
         /// The name of the font family selected for rendering the text.
+        /// A generic family name, such as `serif`, `sans-serif`, or `monospace`, selects the font the system provides for it.
         ///
         /// ```slint 'font-family: "Comic Sans MS";' imageAlt="text font-family" width="200" height="200" needsBackground
         /// Text {
@@ -1312,6 +1313,12 @@ fn build(l: &mut Loader) {
         function clear-selection() { BuiltinFunction.StyledTextClearSelection }
         /// Copies the selected text to the clipboard.
         function copy() { BuiltinFunction.StyledTextCopy }
+        /// Returns the UTF-8 byte offset of the character closest to `position`, relative to this element.
+        /// Pass it to `set-selection-offsets()`,
+        /// for example to let a selection span several elements.
+        ///
+        /// Returns 0 when the renderer draws the text with a bitmap font.
+        @pure function offset-at(position: Point) -> int { BuiltinFunction.StyledTextOffsetAt }
     } }
 
     element! {
@@ -1397,6 +1404,7 @@ fn build(l: &mut Loader) {
         /// :::
         in property <bool> enabled: true;
         /// Set to true when the mouse is over the `TouchArea` area.
+        /// Stays `false` for touch input; use `pressed` to react to a finger.
         out property <bool> has-hover;
         /// The mouse cursor when the mouse is hovering the `TouchArea`.
         in property <MouseCursor> mouse-cursor;
@@ -1438,6 +1446,23 @@ fn build(l: &mut Loader) {
         /// using the mouse. \{#sls.meta.toucharea.purpose}
         ///
         /// When not part of a layout, its width or height default to 100% of the parent element. \{#sls.ref.toucharea.size}
+        ///
+        /// <NotInSC>
+        /// In a layout, a `TouchArea` gets a cell of its own, next to its siblings, and doesn't cover them.
+        /// To make a whole component react to touch, declare the `TouchArea` next to the layout:
+        ///
+        /// ```slint
+        /// component Button inherits Rectangle {
+        ///     callback clicked <=> touch.clicked;
+        ///     HorizontalLayout {
+        ///         Text { text: "Press me"; }
+        ///     }
+        ///     touch := TouchArea { }
+        /// }
+        /// ```
+        ///
+        /// To make only a part of a layout react to touch, put that part inside of the `TouchArea`.
+        /// </NotInSC>
         ///
         /// <OnlyInSC>
         /// Of the members of `TouchArea`, only `clicked` and the geometry properties are part of Slint SC. \{#sls.ref.toucharea.members}
@@ -2013,6 +2038,8 @@ fn build(l: &mut Loader) {
     element! {
         /// Place the `Menu` element in a <Link type="MenuBar" />, a `ContextMenuArea`, or within another `Menu`.
         /// Use `MenuItem` children of individual menu items, `Menu` children to create sub-menus, and `MenuSeparator` to create separators.
+        /// To split a large menu into reusable parts, declare components that inherit `Menu` or `MenuItem`,
+        /// and place them where a `Menu` or `MenuItem` element can be.
         ///
         /// Depending on the platform, the menu might be native or rendered by Slint.
         @is_non_item_type @disallow_global_types_as_child_elements
@@ -2300,6 +2327,9 @@ fn build(l: &mut Loader) {
         in property <string> title { BuiltinFunction.DefaultWindowTitle }
         /// Some devices, such as mobile phones, allow programs to overlap the system UI. A few examples for this are the notch on iPhones, the window buttons on macOS on windows that extend their content over the titlebar and the system bar on Android. This property exposes the amount of space at the edges of the window that can be drawn to but where no interactive elements should be placed. On most devices, this is 0 for all sides.
         out property <Edges> safe-area-insets;
+        /// Whether the window is the active window, the one that gets the keyboard input.
+        /// Use it with a `changed active` callback to react when the window gains or loses focus.
+        @shadowable out property <bool> active;
         /// On mobile devices, virtual keyboards (aka software keyboards or onscreen keyboards) are displayed on top of the application. When such a keyboard is shown, this property denotes the position of the top left boundary of the rectangle covered by it in window coordinates.
         out property <Point> virtual-keyboard-position;
         /// On mobile devices, virtual keyboards (aka software keyboards or onscreen keyboards) are displayed on top of the application. When such a keyboard is shown, this property denotes the width and height of the rectangle covered by it in window coordinates.
@@ -2420,6 +2450,7 @@ fn build(l: &mut Loader) {
 
     item! { TextInput {
         /// The text rendered and editable by the user.
+        /// When you append to the text while the cursor is at its end, the cursor moves to the new end.
         /// \default ""
         in-out property <string> text;
         /// The name of the font family selected for rendering the text.
@@ -2476,22 +2507,39 @@ fn build(l: &mut Loader) {
         /// When set to `false`, the `TextInput` doesn't take focus, ignores pointer and key events (including `key-pressed` and `key-released`), and hides the text cursor.
         /// Unlike `read-only`, it also prevents the user from selecting text.
         in property <bool> enabled: true;
-        /// When set to `true`, the text is always rendered as a single line, regardless of new line separators in the text.
+        /// When set to `true`, a new line character in the text renders as a space, and only `wrap` breaks lines.
+        /// Pressing Enter invokes `accepted`, and new lines in pasted text become spaces.
         in property <bool> single-line: true;
         /// When set to `true`, text editing via keyboard and mouse is disabled but selecting text is still enabled as well as editing text programmatically.
         in property <bool> read-only: false;
+        /// When true, the `TextInput` will make itself the focused element when clicked.
+        /// When false, clicks pass through an unfocused `TextInput` to the elements below it.
+        ///
+        /// This property has no effect if the `enabled` property is set to false.
+        in property <bool> focus-on-click: true;
+        /// When true, the `TextInput` will accept focus as part of the tab focus traversal.
+        /// Set it to `false` to keep a read-only `TextInput` that only serves to select text out of the tab focus chain.
+        ///
+        /// This property has no effect if the `enabled` property is set to false.
+        in property <bool> focus-on-tab-navigation: true;
         // Internal, undocumented property, only exposed for IME.
         out property <string> preedit-text;
         /// The design metrics of the font scaled to the font pixel size used by the element.
         out property <FontMetrics> font-metrics { BuiltinFunction.ItemFontMetrics }
         /// `true` when text is selected.
         @shadowable out property <bool> has-selection { BuiltinFunction.HasSelection }
+        /// The selected text, or an empty string when nothing is selected or `input-type` is `password`.
+        @shadowable out property <string> selected-text { BuiltinFunction.SelectedText }
         /// Invoked when the enter key is pressed.
         callback accepted;
         /// Invoked when the text has changed because the user modified it.
         callback edited;
         /// The cursor was moved to the new (x, y) position described by the `Point` argument.
         callback cursor-position-changed(position: Point);
+        /// Invoked when the selected range of text changed, including when the selection was cleared.
+        /// While the user drags with the mouse to select, it's invoked once, when the mouse button is released.
+        /// Read the new selection from `anchor-position-byte-offset` and `cursor-position-byte-offset`.
+        callback selection-changed;
         /// Invoked when a key is pressed, the argument is a <Link type="KeyEvent" /> struct. Use this callback to
         /// handle keys before `TextInput` does. Return `accept` to indicate that you've handled the event, or return
         /// `reject` to let `TextInput` handle it.
@@ -2706,6 +2754,7 @@ fn build(l: &mut Loader) {
         /// </SlintProperty>
         ///
         /// To implicitly sequentially assign row indices&mdash;just like with `col`&mdash;wrap cell elements in `Row` elements.
+        /// To reuse a row in several grids, declare a component that inherits `Row`.
         ///
         /// The following example creates a 2-by-2 grid with `Row` elements, omitting one cell:
         ///
@@ -3451,6 +3500,7 @@ fn build(l: &mut Loader) {
     element! {
         Tab {
             in property <string> title;
+            in property <bool> enabled: true;
         }
     }
 
@@ -3536,7 +3586,8 @@ fn build(l: &mut Loader) {
             /// when dismissed by a click, by a selection, or by a programmatic `close()`.
             ///
             /// The popup only exists while it's open, so a `changed is-open` handler inside it never runs.
-            /// To react when the popup opens or closes, bind `is-open` to a property outside the popup,
+            /// Handle `closed` to react when the popup closes.
+            /// To also react when it opens, bind `is-open` to a property outside the popup,
             /// and handle changes of that property:
             ///
             /// ```slint
@@ -3556,6 +3607,9 @@ fn build(l: &mut Loader) {
             /// }
             /// ```
             out property <bool> is-open;
+            /// Invoked after the popup closes, however it was closed.
+            /// The popup is destroyed by then, so the handler can only access elements outside of it.
+            callback closed();
             /// Show the popup on the screen.
             function show() { BuiltinFunction.ShowPopupWindow }
             /// Closes the popup. Use this if you set the `close-policy` property to `no-auto-close`.
@@ -3620,6 +3674,7 @@ fn build(l: &mut Loader) {
         /// ## Custom Content
         ///
         /// For richer tooltips, omit `text` and provide your own layout inside a single child element.
+        /// Set `no-frame: true` to replace the style's background and border with your own.
         ///
         ///
         /// ```slint playground
@@ -3685,6 +3740,10 @@ fn build(l: &mut Loader) {
             /// The text to display in the tooltip.
             /// Don't set this property when using custom content.
             in property <styled-text> text;
+            /// Whether to hide the background and border that the style draws around the tooltip,
+            /// so that custom content can draw its own.
+            /// \default false
+            in property <bool> no-frame;
         }
     }
 
@@ -3811,6 +3870,8 @@ fn build(l: &mut Loader) {
         /// The dialog can have any number of `StandardButton` widgets or other buttons
         /// with the `dialog-button-role` property.
         /// The buttons will be placed in an order that depends on the target platform at run-time.
+        /// Use `if` to show a button only under a condition.
+        /// Buttons with a `dialog-button-role` can also be repeated with `for`.
         ///
         /// The `kind` property of the `StandardButton`s and the `dialog-button-role` properties need to be set to a constant value, it can't be an arbitrary variable expression.
         /// There can't be several `StandardButton`s of the same kind.
@@ -3818,7 +3879,7 @@ fn build(l: &mut Loader) {
         /// A callback `<kind>_clicked` is automatically added for each `StandardButton` which doesn't have an explicit
         /// callback handler, so it can be handled from the native code: For example if there is a button of kind `cancel`,
         /// a `cancel_clicked` callback will be added.
-        /// Each of these automatically-generated callbacks is an alias for the `clicked` callback of the associated `StandardButton`.
+        /// Each of these automatically-generated callbacks is invoked when the associated `StandardButton` is clicked.
         ///
         /// ## Properties
         ///
@@ -3869,10 +3930,21 @@ fn build(l: &mut Loader) {
         TextInputInterface {
             //! ## Properties
             //!
-            //! The `TextInputInterface.text-input-focused` property can be used to find out if a `TextInput` element has the focus.
+            //! Use `TextInputInterface.text-input-focused` to find out if a `TextInput` element has the focus.
             //! If you're implementing your own virtual keyboard, this property is an indicator whether the virtual keyboard should be shown or hidden.
+            //! Use `TextInputInterface.input-type` and `TextInputInterface.input-method-hints` to pick the keyboard layout,
+            //! such as a numeric keypad for `InputType.number`.
+            //! Use `TextInputInterface.keyboard-modifiers` to read the modifier keys that are currently pressed.
             /// True if an `TextInput` element has the focus; false otherwise.
             in property <bool> text-input-focused;
+            /// The `input-type` of the `TextInput` element that has the focus, or that had it last.
+            out property <InputType> input-type;
+            /// The `input-method-hints` of the `TextInput` element that has the focus, or that had it last.
+            out property <InputMethodHints> input-method-hints;
+            /// The modifier keys that are currently pressed, such as Shift or Control.
+            /// Use it where no event carries them, such as in `TouchArea`'s `moved` callback,
+            /// or to change a label while a modifier is held.
+            out property <KeyboardModifiers> keyboard-modifiers;
         }
     }
 
@@ -4008,29 +4080,32 @@ fn build(l: &mut Loader) {
 
     item! { NativeSpinBox {
         in property <bool> enabled: true;
-        out property <bool> has-focus;
-        in-out property <int> value;
-        in property <int> minimum;
-        in property <int> maximum: 100;
-        in property <int> step-size: 1;
-        in property <TextHorizontalAlignment> horizontal-alignment;
         in property <bool> read-only;
-        callback edited(value: int);
+        in property <bool> has-focus;
+        out property <length> native-padding-left;
+        out property <length> native-padding-right;
+        out property <length> native-padding-top;
+        out property <length> native-padding-bottom;
+        callback pressed;
+        callback increment;
+        callback decrement;
     } }
 
     element! {
-        @is_internal @accepts_focus
+        @is_internal
         NativeSpinBox: NativeSpinBox
     }
 
     item! { NativeSlider {
         in property <bool> enabled: true;
         out property <bool> has-focus;
+        @shadowable out property <bool> pressed;
         in-out property <float> value;
         in property <float> minimum;
         in property <float> maximum: 100;
         in property <float> step: 1;
         in property <Orientation> orientation: Orientation.horizontal;
+        in property <bool> inverted;
         callback changed(value: float);
         callback released(value: float);
     } }
@@ -4053,6 +4128,10 @@ fn build(l: &mut Loader) {
     item! { NativeGroupBox {
         in property <bool> enabled: true;
         in property <string> title;
+        in property <bool> checkable;
+        in property <bool> checked;
+        in property <bool> has-focus;
+        callback clicked;
         out property <length> native-padding-left;
         out property <length> native-padding-right;
         out property <length> native-padding-top;
@@ -4193,6 +4272,7 @@ fn build(l: &mut Loader) {
     item! { NativeStyleMetrics {
         out property <length> layout-spacing;
         out property <length> layout-padding;
+        out property <length> scrollbar-overlap;
         out property <length> text-cursor-width;
         out property <color> window-background;
         out property <color> default-text-color;
@@ -4209,6 +4289,13 @@ fn build(l: &mut Loader) {
 
         // Tab Bar metrics:
         out property <LayoutAlignment> tab-bar-alignment;
+
+        // Menu metrics:
+        out property <color> menu-background;
+        out property <length> menu-item-min-width;
+        out property <length> menu-item-height;
+        out property <length> menu-separator-height;
+        out property <length> menu-padding;
     } }
 
     element! {

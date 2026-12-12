@@ -359,6 +359,7 @@ path = [
   "tools/lsp/ui/assets/beaker.svg",
   "tools/lsp/ui/assets/library.svg",
   "tools/lsp/ui/assets/list-tree.svg",
+  "tools/lsp/ui/assets/pinned.svg",
   "tools/lsp/ui/assets/settings.svg",
   "tools/viewer/remote/assets/**.svg",
 ]

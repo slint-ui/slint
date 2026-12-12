@@ -17,6 +17,7 @@ enum ElementAccessibilityAction {
     Increment = 1;
     Decrement = 2;
     Expand = 3;
+    Collapse = 4;
 }
 
 enum Orientation {
@@ -159,6 +160,9 @@ enum AccessibleRole {
     Region = 27;
     Search = 28;
     WindowTitleBar = 29;
+    MenuBar = 30;
+    Menu = 31;
+    MenuItem = 32;
 }
 
 enum RecordedEventResult {

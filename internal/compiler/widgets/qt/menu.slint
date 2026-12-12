@@ -5,6 +5,7 @@ import { MenuBarItemBase, MenuBarBase, MenuFrameBase, MenuItemBase } from "../co
 
 export component MenuBarItem {
     in property <MenuEntry> entry <=> base.entry;
+    in property <bool> is-current <=> base.is-current;
 
     callback clicked <=> base.clicked;
     callback hovered <=> base.hovered;
@@ -21,8 +22,6 @@ export component MenuBarItem {
         pressed-foreground: NativePalette.selection-foreground;
         hover-background: NativePalette.selection-background;
         pressed-background: NativePalette.selection-background;
-        font-weight: FontWeight.light;
-        border-radius: 3px;
     }
 }
 
@@ -32,12 +31,11 @@ export component MenuBar inherits MenuBarBase {
 }
 
 export component MenuFrame inherits MenuFrameBase {
-    background: NativePalette.background;
-    border-radius: 7px;
+    background: NativeStyleMetrics.menu-background;
     border-width: 1px;
     border-color: NativePalette.border;
     drop-shadow-color: transparent;
-    margin: 1px;
+    margin: NativeStyleMetrics.menu-padding;
 }
 
 export component MenuItem {
@@ -48,22 +46,19 @@ export component MenuItem {
     callback clear-current <=> base.clear-current;
     callback activate <=> base.activate;
 
-    min-height: entry.is-separator ? 1px : max(40px, base.min-height);
-    max-height: entry.is-separator ? 1px : base.max-height;
+    min-width: max(NativeStyleMetrics.menu-item-min-width, base.min-width);
+    min-height: entry.is-separator ? NativeStyleMetrics.menu-separator-height : max(NativeStyleMetrics.menu-item-height, base.min-height);
+    max-height: entry.is-separator ? NativeStyleMetrics.menu-separator-height : base.max-height;
 
     HorizontalLayout {
-        padding: 5px;
-
         base := MenuItemBase {
             default-foreground: NativePalette.foreground;
             alternate-foreground: NativePalette.alternate-foreground;
             current-foreground: NativePalette.selection-foreground;
             current-background: NativePalette.selection-background;
             separator-color: NativePalette.border;
-            font-weight: FontWeight.light;
-            border-radius: 4px;
-            horizontal-padding: 11px;
-            spacing: 8px;
+            horizontal-padding: 10px;
+            spacing: 7px;
             sub-menu-icon: @image-url("_arrow_forward.svg");
             icon-size: 12px;
         }

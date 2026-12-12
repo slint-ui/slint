@@ -3,9 +3,10 @@ title: Focus Handling
 description: Focus Handling
 ---
 
-Certain elements such as `TextInput` accept input from the mouse/finger and
-also key events originating from (virtual) keyboards. In order for an item to receive
-these events, it must have focus. This is visible through the `has-focus` (out) property.
+Certain elements such as `TextInput` accept key events originating from (virtual) keyboards.
+In order for an item to receive key events, it must have focus.
+This is visible through the `has-focus` (out) property.
+Mouse and touch events don't depend on focus: see [Pointer and Touch Input](/guide/development/pointer-input/).
 
 You can manually activate the focus on an element by calling `focus()`:
 

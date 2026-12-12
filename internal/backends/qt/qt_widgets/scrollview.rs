@@ -36,7 +36,7 @@ pub struct NativeScrollView {
 }
 
 impl Item for NativeScrollView {
-    fn init(self: Pin<&Self>, _self_rc: &ItemRc) {
+    fn init(self: Pin<&Self>, self_rc: &ItemRc) {
         let animation_tracker_property_ptr =
             Self::FIELD_OFFSETS.animation_tracker().apply_pin(self);
         self.widget_ptr.set(cpp! { unsafe [animation_tracker_property_ptr as "void*"] -> SlintTypeErasedWidgetPtr as "std::unique_ptr<SlintTypeErasedWidget>"  {
@@ -89,7 +89,20 @@ impl Item for NativeScrollView {
         });
         self.native_padding_bottom.set_binding({
             let paddings = paddings;
-            move || LogicalLength::new(paddings.as_ref().get().bottom as _)
+            let self_weak = self_rc.downgrade();
+            move || {
+                let paddings = paddings.as_ref().get();
+                let horizontal_bar_visible = self_weak
+                    .upgrade()
+                    .and_then(|self_rc| self_rc.downcast::<Self>())
+                    .is_none_or(|this| {
+                        let this = this.as_pin_ref();
+                        bar_visible(this.horizontal_scrollbar_policy(), || this.horizontal_max())
+                    });
+                // The frame has the same width on all sides, so the bottom frame is as wide as the top one.
+                let bottom = if horizontal_bar_visible { paddings.bottom } else { paddings.top };
+                LogicalLength::new(bottom as _)
+            }
         });
     }
 
@@ -284,7 +297,10 @@ impl Item for NativeScrollView {
                 self.vertical_page_size().get() as i32,
                 self.vertical_max().get() as i32,
             )
-        } else if pressed == 1 || pos.y > (size.height as f32 - bottom) {
+        } else if pressed == 1
+            || (pos.y > (size.height as f32 - bottom)
+                && bar_visible(self.horizontal_scrollbar_policy(), || self.horizontal_max()))
+        {
             handle_scrollbar(
                 true,
                 qttypes::QPoint {
@@ -342,8 +358,10 @@ impl Item for NativeScrollView {
         };
         let enabled: bool = this.enabled();
         let has_focus: bool = this.has_focus();
-        let vertical_bar_visible = (this.vertical_scrollbar_policy() == ScrollBarPolicy::AlwaysOn) || ((this.vertical_scrollbar_policy() == ScrollBarPolicy::AsNeeded) && (this.vertical_max().get() > 0.0));
-        let horizontal_bar_visible = (this.horizontal_scrollbar_policy() == ScrollBarPolicy::AlwaysOn) || ((this.horizontal_scrollbar_policy() == ScrollBarPolicy::AsNeeded) && (this.horizontal_max().get() > 0.0));
+        let vertical_bar_visible =
+            bar_visible(this.vertical_scrollbar_policy(), || this.vertical_max());
+        let horizontal_bar_visible =
+            bar_visible(this.horizontal_scrollbar_policy(), || this.horizontal_max());
         let scrollbar_bar_visible = vertical_bar_visible || horizontal_bar_visible;
         let frame_around_contents = cpp!(unsafe [
             painter as "QPainterPtr*",
@@ -504,6 +522,14 @@ impl Item for NativeScrollView {
 
     fn clips_children(self: core::pin::Pin<&Self>) -> bool {
         false
+    }
+}
+
+fn bar_visible(policy: ScrollBarPolicy, max: impl FnOnce() -> LogicalLength) -> bool {
+    match policy {
+        ScrollBarPolicy::AlwaysOn => true,
+        ScrollBarPolicy::AsNeeded => max().get() > 0.0,
+        _ => false,
     }
 }
 

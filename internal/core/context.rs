@@ -55,7 +55,8 @@ pub(crate) struct PlatformContext {
     /// Process-wide reduced-motion setting, as reported by the backend.
     #[pin]
     motion_preference: Property<MotionPreference>,
-    modifiers: Cell<InternalKeyboardModifierState>,
+    #[pin]
+    modifiers: Property<InternalKeyboardModifierState>,
     #[cfg(all(unix, not(target_os = "macos")))]
     xdg_app_id: RefCell<Option<crate::SharedString>>,
     pub(crate) window_shown_hook:
@@ -63,6 +64,9 @@ pub(crate) struct PlatformContext {
     pub(crate) window_event_hook: RefCell<Option<WindowEventHook>>,
 
     contexts: RefCell<Vec<SlintContextWeak>>,
+
+    #[cfg(all(target_has_atomic = "ptr", feature = "std"))]
+    pub(crate) spawned_futures: crate::future::SpawnedFutures,
 }
 
 impl PlatformContext {
@@ -83,12 +87,14 @@ impl PlatformContext {
                 MotionPreference::default(),
                 "PlatformContext::motion_preference",
             ),
-            modifiers: Cell::new(Default::default()),
+            modifiers: Property::new_named(Default::default(), "PlatformContext::modifiers"),
             #[cfg(all(unix, not(target_os = "macos")))]
             xdg_app_id: Default::default(),
             window_shown_hook: Default::default(),
             window_event_hook: Default::default(),
             contexts: Default::default(),
+            #[cfg(all(target_has_atomic = "ptr", feature = "std"))]
+            spawned_futures: Default::default(),
         })
     }
 
@@ -299,8 +305,8 @@ impl SlintContext {
         &*self.platform_context().get_ref().platform
     }
 
-    pub(crate) fn modifiers(&self) -> &Cell<InternalKeyboardModifierState> {
-        &self.platform_context().get_ref().modifiers
+    pub(crate) fn modifiers(&self) -> core::pin::Pin<&Property<InternalKeyboardModifierState>> {
+        self.platform_context().project_ref().modifiers
     }
 
     pub(crate) fn platform_context(&self) -> core::pin::Pin<&PlatformContext> {
@@ -354,6 +360,14 @@ impl SlintContext {
         fut: F,
     ) -> Result<crate::future::JoinHandle<F::Output>, crate::api::EventLoopError> {
         crate::future::spawn_local_with_ctx(self, fut)
+    }
+
+    /// Drops the futures started with [`Self::spawn_local`] that haven't finished.
+    /// Backends call this on the event loop thread when the event loop ended for good.
+    /// The `JoinHandle` of a dropped future never completes.
+    #[cfg(all(target_has_atomic = "ptr", feature = "std"))]
+    pub fn drop_spawned_futures(&self) {
+        self.0.platform_context.spawned_futures.drop_all();
     }
 
     pub fn run_event_loop(&self) -> Result<(), PlatformError> {
@@ -500,7 +514,7 @@ impl SlintContext {
         if let Some(handler) = self.0.log_message_handler.borrow().as_ref() {
             handler(message);
         } else {
-            self.platform().debug_log(message.message_arguments());
+            self.platform().debug_log(format_args!("{message}"));
         }
     }
 

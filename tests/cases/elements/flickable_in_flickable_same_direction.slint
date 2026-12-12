@@ -1,0 +1,98 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// A fast drag on a Flickable inside a Flickable that scrolls in the same direction
+// scrolls the inner one, not the outer one (#2718)
+
+export component TestCase inherits Window {
+    width: 200px;
+    height: 400px;
+    in property <bool> show-list: true;
+
+    outer := Flickable {
+        content-height: 1000px;
+
+        inner := Flickable {
+            y: 50px;
+            height: 100px;
+            content-height: 500px;
+        }
+
+        Rectangle {
+            y: 200px;
+            height: 100px;
+            visible: root.show-list;
+
+            inner2 := Flickable {
+                content-height: 500px;
+            }
+
+            // Drawn over inner2, which still gets the press
+            Rectangle {
+                height: 20px;
+            }
+        }
+
+        ta := TouchArea {
+            y: 360px;
+            height: 40px;
+        }
+    }
+
+    out property <length> outer-y: -outer.content-y;
+    out property <length> inner-y: -inner.content-y;
+    out property <length> inner2-y: -inner2.content-y;
+    out property <bool> ta-pressed: ta.pressed;
+}
+
+/*
+```rust
+use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
+let instance = TestCase::new().unwrap();
+
+let drag = |from: f32, to: f32| {
+    instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(100.0, from) });
+    instance.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(100.0, from), button: PointerEventButton::Left });
+    slint_testing::mock_elapsed_time(10);
+    instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(100.0, (from + to) / 2.) });
+    slint_testing::mock_elapsed_time(10);
+    instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(100.0, to) });
+    slint_testing::mock_elapsed_time(10);
+    instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(100.0, to) });
+    instance.window().dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(100.0, to), button: PointerEventButton::Left });
+    slint_testing::mock_elapsed_time(10000);
+};
+
+// On the inner Flickable
+drag(130., 90.);
+assert_eq!(instance.get_outer_y(), 0.);
+assert!(instance.get_inner_y() >= 40., "inner: {}", instance.get_inner_y());
+
+// On a Flickable inside an element with a 'visible' binding
+drag(290., 250.);
+assert_eq!(instance.get_outer_y(), 0.);
+let inner2_y = instance.get_inner2_y();
+assert!(inner2_y >= 30., "inner2: {inner2_y}");
+
+// On an element drawn over that Flickable
+drag(215., 175.);
+assert_eq!(instance.get_outer_y(), 0.);
+assert!(instance.get_inner2_y() >= inner2_y + 30., "inner2: {}", instance.get_inner2_y());
+
+// A release before the early forward runs doesn't forward the next press early
+instance.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(100.0, 130.0), button: PointerEventButton::Left });
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(100.0, 100.0) });
+instance.window().dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(100.0, 100.0), button: PointerEventButton::Left });
+instance.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(100.0, 380.0), button: PointerEventButton::Left });
+slint_testing::mock_elapsed_time(1);
+assert!(!instance.get_ta_pressed());
+slint_testing::mock_elapsed_time(200);
+assert!(instance.get_ta_pressed());
+instance.window().dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(100.0, 380.0), button: PointerEventButton::Left });
+slint_testing::mock_elapsed_time(10000);
+
+// Outside the inner Flickables
+drag(190., 160.);
+assert!(instance.get_outer_y() >= 30., "outer: {}", instance.get_outer_y());
+```
+*/

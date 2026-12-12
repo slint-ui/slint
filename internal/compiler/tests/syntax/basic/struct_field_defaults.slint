@@ -69,12 +69,13 @@ struct NumberToString {
 }
 
 struct ForwardReference {
-    e: LaterEnum = LaterEnum.x,
-//     >        <error{Unknown type 'LaterEnum'}
-//                 >         <^error{Cannot access id 'LaterEnum'}
+    e: LaterEnum = LaterEnum.y,
+    is-later: bool = LaterEnumOnlyInDefault.y == LaterEnumOnlyInDefault.y,
 }
 
 enum LaterEnum { x, y }
+
+enum LaterEnumOnlyInDefault { x, y }
 
 export component Foo {
     in property <{a: int = 1}> anonymous;

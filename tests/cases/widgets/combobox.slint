@@ -178,8 +178,8 @@ combobox.invoke_accessible_expand_action();
 assert_eq!(instance.get_output(), "");
 assert_eq!(instance.get_has_focus(), true);
 assert_eq!(combobox.accessible_expanded(), Some(true));
-// close the popup
-slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(Key::Escape));
+// The accessible collapse action should close it
+combobox.invoke_accessible_collapse_action();
 assert_eq!(instance.get_output(), "");
 assert_eq!(instance.get_has_focus(), true);
 assert_eq!(combobox.accessible_expanded(), Some(false));

@@ -1,0 +1,70 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// A press in the padding of a LineEdit focuses it, with the cursor at the nearest end,
+// instead of reaching what lies under it. (#15504)
+
+import { LineEdit } from "std-widgets.slint";
+
+export component TestCase inherits Window {
+    width: 200px;
+    height: 100px;
+
+    in-out property <int> under-presses;
+    in-out property <bool> enabled <=> edit.enabled;
+    out property <string> text <=> edit.text;
+    out property <bool> edit-focus <=> edit.has-focus;
+
+    TouchArea {
+        clicked => { root.under-presses += 1; }
+    }
+
+    edit := LineEdit {
+        x: 10px;
+        y: 10px;
+        width: 120px;
+        height: 40px;
+        text: "12";
+    }
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+
+slint_testing::send_mouse_click(&instance, 14., 30.);
+assert!(instance.get_edit_focus());
+assert_eq!(instance.get_under_presses(), 0);
+slint_testing::send_keyboard_string_sequence(&instance, "3");
+assert_eq!(instance.get_text(), "312");
+
+slint_testing::send_mouse_click(&instance, 126., 30.);
+slint_testing::send_keyboard_string_sequence(&instance, "4");
+assert_eq!(instance.get_text(), "3124");
+assert_eq!(instance.get_under_presses(), 0);
+
+instance.set_enabled(false);
+slint_testing::send_mouse_click(&instance, 14., 30.);
+assert_eq!(instance.get_under_presses(), 1);
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+
+slint_testing::send_mouse_click(&instance, 14., 30.);
+assert(instance.get_edit_focus());
+assert_eq(instance.get_under_presses(), 0);
+slint_testing::send_keyboard_string_sequence(&instance, "3");
+assert_eq(instance.get_text(), "312");
+
+slint_testing::send_mouse_click(&instance, 126., 30.);
+slint_testing::send_keyboard_string_sequence(&instance, "4");
+assert_eq(instance.get_text(), "3124");
+assert_eq(instance.get_under_presses(), 0);
+
+instance.set_enabled(false);
+slint_testing::send_mouse_click(&instance, 14., 30.);
+assert_eq(instance.get_under_presses(), 1);
+```
+*/

@@ -34,7 +34,7 @@ export component SliderBase {
 
     out property <bool> has-focus: root.enabled && keys.has-focus;
     out property <bool> hovered: surface.hovered;
-    out property <bool> pressed: root.enabled && root.interaction-active;
+    @shadowable out property <bool> pressed: root.enabled && root.interaction-active;
     out property <float> position: root.upper > root.lower
         ? clamp((root.value - root.lower) / (root.upper - root.lower), 0, 1) : 0;
     out property <float> visual-position: root.reversed ? 1 - root.position : root.position;

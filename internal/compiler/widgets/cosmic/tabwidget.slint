@@ -56,7 +56,7 @@ export component TabImpl inherits Rectangle {
     accessible-item-index: root.tab-index;
     accessible-item-selectable: true;
     accessible-item-selected: root.is-current;
-    accessible-action-default => { touch-area.clicked(); }
+    accessible-action-default => { if root.enabled { touch-area.clicked(); } }
 
     Rectangle {
         y: 0;
@@ -162,15 +162,15 @@ component CosmicTabBarBase inherits TabBarBase {
 
         key-pressed(event) => {
             if (event.text == Key.Return) {
-                root.current = root.current-focused;
+                root.select-tab(root.current-focused);
                 return accept;
             }
             if (event.text == Key.LeftArrow) {
-                 self.focused-tab = Math.max(self.focused-tab - 1,  0);
+                 self.focused-tab = root.previous-tab(self.focused-tab);
                  return accept;
             }
             if (event.text == Key.RightArrow) {
-                 self.focused-tab = Math.min(self.focused-tab + 1, root.num-tabs - 1);
+                 self.focused-tab = root.next-tab(self.focused-tab);
                  return accept;
             }
             return reject;
@@ -178,7 +178,7 @@ component CosmicTabBarBase inherits TabBarBase {
 
         key-released(event) => {
             if (event.text == Key.Space) {
-                root.current = root.current-focused;
+                root.select-tab(root.current-focused);
                 return accept;
             }
             return reject;

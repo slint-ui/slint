@@ -1231,6 +1231,17 @@ impl ElementHandle {
         }
     }
 
+    /// Invokes the element's `accessible-action-collapse` callback, if declared. On widgets such as combo boxes, this
+    /// typically closes the list of available choices.
+    pub fn invoke_accessible_collapse_action(&self) {
+        if self.element_index != 0 {
+            return;
+        }
+        if let Some(item) = self.item.upgrade() {
+            item.accessible_action(&AccessibilityAction::Collapse)
+        }
+    }
+
     pub(crate) fn window_adapter(&self) -> Option<Rc<dyn i_slint_core::window::WindowAdapter>> {
         self.item.upgrade().and_then(|item| item.window_adapter())
     }

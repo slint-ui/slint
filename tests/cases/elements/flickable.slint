@@ -46,7 +46,6 @@ export component TestCase inherits Window {
             y: 250phx;
             width: 100phx;
             height: 100phx;
-            content_width: 400phx;
             content_height: 400phx;
 
             ta2 := TouchArea {
@@ -360,7 +359,8 @@ assert_eq!(instance.get_inner_ta_events(), "");
 
 ```rust
 // Test 1e
-// A nested Flickable also leaves the dispatch path when the outer one claims the pan.
+// A nested Flickable also leaves the dispatch path when the outer one claims the pan,
+// here because the nested one can't pan horizontally.
 // The nested Flickable never received the press, so it holds no capture and must not scroll.
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 let instance = TestCase::new().unwrap();

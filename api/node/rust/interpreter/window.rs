@@ -67,6 +67,9 @@ impl JsWindow {
 
     /// Shows the window on the screen. An additional strong reference on the
     /// associated component is maintained while the window is visible.
+    ///
+    /// If the window is already shown, this brings it to the front and asks the windowing
+    /// system to focus it. Some windowing systems ignore this request.
     #[napi]
     pub fn show(&self) -> napi::Result<()> {
         self.inner
@@ -85,7 +88,7 @@ impl JsWindow {
     }
 
     /// Returns the visibility state of the window. This function can return false even if you previously called show()
-    /// on it, for example if the user minimized the window.
+    /// on it, for example when an Android app is in the background.
     #[napi(getter, js_name = "visible")]
     pub fn is_visible(&self) -> bool {
         self.inner.window().is_visible()
@@ -192,6 +195,18 @@ impl JsWindow {
         Ok(())
     }
 
+    /// Returns the name of the backend that created the window
+    #[napi(getter)]
+    pub fn get_backend_name(&self) -> String {
+        self.inner.window().backend_name().into()
+    }
+
+    /// Returns the name of the renderer that renders the window
+    #[napi(getter)]
+    pub fn get_renderer_name(&self) -> String {
+        self.inner.window().renderer_name().into()
+    }
+
     /// Returns if the window is currently fullscreen
     #[napi(getter)]
     pub fn get_fullscreen(&self) -> bool {
@@ -226,5 +241,17 @@ impl JsWindow {
     #[napi(setter)]
     pub fn set_minimized(&self, minimized: bool) {
         self.inner.window().set_minimized(minimized)
+    }
+
+    /// Returns true if the window is set to stay above all other windows.
+    #[napi(getter)]
+    pub fn get_always_on_top(&self) -> bool {
+        self.inner.window().is_always_on_top()
+    }
+
+    /// Place the window above all other windows, or not.
+    #[napi(setter)]
+    pub fn set_always_on_top(&self, always_on_top: bool) {
+        self.inner.window().set_always_on_top(always_on_top)
     }
 }

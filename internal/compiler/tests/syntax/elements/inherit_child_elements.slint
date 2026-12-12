@@ -1,0 +1,51 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+component MyMenu inherits Menu {
+    MenuItem { title: "A"; }
+}
+
+component MyItem inherits MenuItem { }
+
+component MyRow inherits Row {
+    Rectangle { }
+}
+
+component DerivedRow inherits MyRow { }
+
+component MyMoveTo inherits MoveTo { }
+//                          >     <error{MoveTo can only be within a Path element}
+//>                                    <^<<warning{Component is neither used nor exported}
+
+component MyMenuBar inherits MenuBar { }
+//                           >      <error{MenuBar can only be within a Window element}
+//>                                      <^<<warning{Component is neither used nor exported}
+
+export component Test inherits Window {
+    MenuBar {
+        MyMenu {
+            MyItem { }
+            MyMenu { }
+        }
+        MyItem { }
+//      >     <error{MyItem inherits MenuItem, which can only be within a Menu element}
+    }
+
+    GridLayout {
+        MyRow { }
+        DerivedRow { Text { } }
+        for i in 2 : MyRow { }
+    }
+
+    HorizontalLayout {
+        MyRow { }
+//      >    <error{MyRow inherits Row, which can only be within a GridLayout element}
+    }
+
+    MyMenu { }
+//  >     <error{MyMenu inherits Menu, which can only be within the following elements: ContextMenuArea, Menu, MenuBar, SystemTrayIcon}
+
+    ContextMenuArea {
+        MyMenu { }
+    }
+}

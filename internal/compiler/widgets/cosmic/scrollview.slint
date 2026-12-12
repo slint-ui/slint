@@ -5,6 +5,7 @@ import { CosmicPalette, Icons } from "styling.slint";
 import { StateLayerBase } from "components.slint";
 
 import { ScrollViewInterface } from "../common/std-widget-interfaces.slint";
+import { StyleMetrics } from "style-base.slint";
 
 export component ScrollBar {
     in property <bool> enabled;
@@ -137,7 +138,7 @@ export component ScrollView {
         enabled: root.enabled;
         x: parent.width  - self.width;
         y: 0;
-        width: 8px;
+        width: StyleMetrics.scrollbar-overlap;
         height: horizontal-bar.visible ? parent.height - horizontal-bar.height : parent.height;
         horizontal: false;
         maximum:  flickable.content-height - flickable.height;

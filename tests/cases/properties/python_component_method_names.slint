@@ -1,0 +1,62 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// In Python, members named like a `slint.Component` method or a Python keyword get a trailing underscore (#13967).
+
+// The C++ generator fails on a global named like a component method.
+//ignore: cpp
+
+export global hide {
+    in-out property <int> value: 5;
+}
+
+export component TestCase inherits Window {
+    in-out property <bool> show: true;
+    in-out property <int> class: 42;
+    callback run() -> int;
+    out property <bool> test: show && class == 42 && hide.value == 5;
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+instance.on_run(|| 7);
+assert_eq!(instance.invoke_run(), 7);
+assert!(instance.get_test());
+```
+
+```pyi
+class hide:
+    value: int
+
+
+class TestCase(slint.Component):
+    class_: int
+    run_: typing.Callable[[], int]
+    show_: bool
+    test: bool
+    hide_: hide
+```
+
+```python
+class App(TestCase):
+    @slint.callback
+    def run_(self) -> int:
+        return 7
+
+instance = App(**{"show_": False})
+assert instance.show_ is False
+assert instance.class_ == 42
+assert instance.run_() == 7
+assert instance.hide_.value == 5
+assert type(instance).show is slint.Component.show
+assert type(instance).hide is slint.Component.hide
+assert type(instance).run is slint.Component.run
+
+try:
+    TestCase(**{"show": False})
+    assert False, "should have raised"
+except TypeError:
+    pass
+```
+*/

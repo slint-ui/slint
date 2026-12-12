@@ -21,22 +21,12 @@ use std::collections::HashMap;
 use std::io::{BufReader, BufWriter};
 use std::path::{Path, PathBuf};
 
-#[cfg(not(any(
-    target_os = "openbsd",
-    target_os = "windows",
-    target_os = "ios",
-    all(target_arch = "aarch64", target_os = "linux")
-)))]
-use tikv_jemallocator::Jemalloc;
-
-#[cfg(not(any(
-    target_os = "openbsd",
-    target_os = "windows",
-    target_os = "ios",
-    all(target_arch = "aarch64", target_os = "linux")
-)))]
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"),
+    target_os = "macos"
+))]
 #[global_allocator]
-static GLOBAL: Jemalloc = Jemalloc;
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 struct Error(Box<dyn std::error::Error>);
 impl std::fmt::Debug for Error {

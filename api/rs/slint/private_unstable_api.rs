@@ -96,10 +96,15 @@ pub fn set_callback_handler<
     })
 }
 
-pub fn debug(ctx: &i_slint_core::SlintContext, s: SharedString) {
-    ctx.dispatch_log_message(i_slint_core::debug_log::LogMessage::new(
-        i_slint_core::debug_log::LogMessageSource::SlintCode,
-        None,
+pub fn debug(
+    ctx: &i_slint_core::SlintContext,
+    location: Option<(&str, usize, usize)>,
+    s: SharedString,
+) {
+    use i_slint_core::debug_log::*;
+    ctx.dispatch_log_message(LogMessage::new(
+        LogMessageSource::SlintCode,
+        location.map(|(path, line, column)| LogMessageLocation { path, line, column }),
         format_args!("{s}"),
     ));
 }

@@ -42,6 +42,7 @@ fn builtin_function_is_const(
         BuiltinFunction::ColorScheme => false,
         BuiltinFunction::AccentColor => false,
         BuiltinFunction::ReducedMotion => false,
+        BuiltinFunction::KeyboardModifiers => false,
         BuiltinFunction::SupportsNativeMenuBar => false,
         BuiltinFunction::SetupMenuBar => false,
         BuiltinFunction::SetupSystemTrayIcon => false,
@@ -103,6 +104,8 @@ fn builtin_function_is_const(
         | BuiltinFunction::WindowHide => false,
         BuiltinFunction::HasSelection
         | BuiltinFunction::StyledTextHasSelection
+        | BuiltinFunction::StyledTextOffsetAt
+        | BuiltinFunction::SelectedText
         | BuiltinFunction::ContextMenuIsOpen => false,
         BuiltinFunction::ItemFontMetrics => false, // depends also on Window's font properties
         BuiltinFunction::StringIsEmpty
@@ -134,6 +137,7 @@ fn builtin_function_is_const(
         BuiltinFunction::Oklch => true,
         BuiltinFunction::SetTextInputFocused => false,
         BuiltinFunction::TextInputFocused => false,
+        BuiltinFunction::TextInputType | BuiltinFunction::TextInputMethodHints => false,
         BuiltinFunction::ImplicitLayoutInfo(_) => false,
         BuiltinFunction::ItemAbsolutePosition => true,
         BuiltinFunction::RegisterCustomFontByPath

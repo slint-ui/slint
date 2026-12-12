@@ -145,7 +145,7 @@ namespace slint_testing = slint::private_api::testing;
 
     if compiler.is_like_clang() || compiler.is_like_gnu() {
         compiler_command.args(GNU_COMMON_ARGS);
-        compiler_command.arg("-Werror").arg("-Wall").arg("-Wextra");
+        compiler_command.args(WARNING_FLAGS);
         if let Some(prelude) = precompiled_header(&compiler) {
             compiler_command.arg("-include").arg(prelude);
             // vtable.h turns this warning off with a pragma, but the compilers
@@ -236,6 +236,7 @@ namespace slint_testing = slint::private_api::testing;
 const PCH_PRELUDE: &str = r"#include <array>
 #include <limits>
 #include <slint.h>
+#include <slint-platform.h>
 #ifdef SLINT_FEATURE_LIVE_PREVIEW
 #include <private/slint_live_preview.h>
 #endif
@@ -244,6 +245,8 @@ const PCH_PRELUDE: &str = r"#include <array>
 #include <iostream>
 #include <private/slint_tests_helpers.h>
 ";
+
+const WARNING_FLAGS: [&str; 5] = ["-Werror", "-Wall", "-Wextra", "-Wextra-semi", "-Wpedantic"];
 
 /// Build the precompiled header once per process, and return the path of the
 /// prelude header. Returns None for compilers without precompiled header
@@ -293,6 +296,7 @@ fn build_precompiled_header(compiler: &cc::Tool) -> Result<std::path::PathBuf, S
         let output = prelude.with_extension(if compiler.is_like_gnu() { "h.gch" } else { "h.pch" });
         command
             .args(GNU_COMMON_ARGS)
+            .args(WARNING_FLAGS)
             .args(["-x", "c++-header"])
             .arg(&prelude)
             .arg("-o")

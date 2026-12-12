@@ -70,6 +70,25 @@ TabWidget {
 
 ## Properties of the `Tab` element
 
+### enabled
+<SlintProperty typeName="bool" propName="enabled" defaultValue="true">
+When false, the user can't select the tab.
+Clicking it does nothing, and keyboard and scroll wheel navigation skip it.
+Disabling the current tab doesn't change `current-index`, and setting `current-index` can still select a disabled tab.
+
+```slint 'enabled: false;'
+TabWidget {
+    Tab {
+        title: "First";
+    }
+    Tab {
+        title: "Second";
+        enabled: false;
+    }
+}
+```
+</SlintProperty>
+
 ### title
 <SlintProperty typeName="string" propName="title">
 The text written on the tab.

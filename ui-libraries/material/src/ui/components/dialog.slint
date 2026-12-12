@@ -8,7 +8,8 @@ import { TextButton } from "./text_button.slint";
 import { FilledButton } from "./filled_button.slint";
 import { MaterialText } from "./material_text.slint";
 import { MaterialAnimations } from "../styling/material_animations.slint";
-import { Modal } from "./modal.slint";
+import { MaterialWindowAdapter } from "./material_window.slint";
+import { Modal, DismissFocusScope } from "./modal.slint";
 import { Icon } from "./icon.slint";
 import { IconButton } from "./icon_button.slint";
 import { Icons } from "../icons/icons.slint";
@@ -22,58 +23,54 @@ export component FullscreenDialog inherits PopupWindow {
     close_policy: no_auto_close;
     forward_focus: focus_scope;
 
-    focus_scope := FocusScope {
-        x: 0;
-        width: 0;
-
-        key_pressed(event) => {
-            if event.text == Key.Escape {
-                root.close();
-                return accept;
-            }
-
-            reject
+    focus_scope := DismissFocusScope {
+        dismissed => {
+            root.close();
         }
-    }
 
-    background_layer := Rectangle {
-        opacity: 0;
-        background: MaterialPalette.surface;
+        background_layer := Rectangle {
+            opacity: 0;
+            background: MaterialPalette.surface;
 
-        VerticalLayout {
-            spacing: MaterialStyleMetrics.spacing_16;
-
-            HorizontalLayout {
-                padding: MaterialStyleMetrics.padding_24;
+            VerticalLayout {
                 spacing: MaterialStyleMetrics.spacing_16;
-                vertical_stretch: 0;
+                padding_left: MaterialWindowAdapter.safe_area_insets.left;
+                padding_right: MaterialWindowAdapter.safe_area_insets.right;
+                padding_top: MaterialWindowAdapter.safe_area_insets.top;
+                padding_bottom: MaterialWindowAdapter.safe_area_insets.bottom;
 
-                IconButton {
-                    icon: Icons.close;
+                HorizontalLayout {
+                    padding: MaterialStyleMetrics.padding_24;
+                    spacing: MaterialStyleMetrics.spacing_16;
+                    vertical_stretch: 0;
 
-                    clicked => {
-                        root.close();
+                    IconButton {
+                        icon: Icons.close;
+
+                        clicked => {
+                            root.close();
+                        }
+                    }
+
+                    MaterialText {
+                        text: root.title;
+                        style: MaterialTypography.headline_small;
+                        color: MaterialPalette.on_surface;
+                        vertical_alignment: center;
+                    }
+
+                    for action[index] in root.actions : TextButton {
+                        text: action;
+
+                        clicked => {
+                            root.action_clicked(index);
+                        }
                     }
                 }
 
-                MaterialText {
-                    text: root.title;
-                    style: MaterialTypography.headline_small;
-                    color: MaterialPalette.on_surface;
-                    vertical_alignment: center;
-                }
+                @children
 
-                for action[index] in root.actions : TextButton {
-                    text: action;
-
-                    clicked => {
-                        root.action_clicked(index);
-                    }
-                }
             }
-
-            @children
-
         }
     }
 
@@ -87,7 +84,7 @@ export component FullscreenDialog inherits PopupWindow {
     }
 }
 
-export component BaseDialog {
+export component BaseDialog inherits FocusScope {
     in property <string> title;
     in property <image> icon;
     in property <[image]> action_button_icons;
@@ -95,31 +92,24 @@ export component BaseDialog {
     in property <[string]> actions;
 
     property <bool> has_icon: root.icon.width > 0 && root.icon.height > 0;
+    property <Edges> insets: MaterialWindowAdapter.safe_area_insets;
 
     callback default_action_clicked();
     callback action_button_clicked(index: int);
     callback action_clicked(index: int);
     callback close();
 
-    forward_focus: focus_scope;
+    focus_on_click: false;
+    focus_on_tab_navigation: false;
+    forward_focus: modal;
 
-    focus_scope := FocusScope {
-        x: 0;
-        width: 0;
-
-        key_pressed(event) => {
-            if event.text == Key.Return && root.default_action_text != ""  {
-                root.default_action_clicked();
-                return accept;
-            }
-
-            if event.text == Key.Escape {
-                root.close();
-                return accept;
-            }
-
-            reject
+    key_pressed(event) => {
+        if event.text == Key.Return && root.default_action_text != ""  {
+            root.default_action_clicked();
+            return accept;
         }
+
+        reject
     }
 
     modal := Modal {
@@ -127,8 +117,8 @@ export component BaseDialog {
         height: 100%;
 
         background_layer := Rectangle {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
+            x: (parent.width + root.insets.left - root.insets.right - self.width) / 2;
+            y: (parent.height + root.insets.top - root.insets.bottom - self.height) / 2;
             width: layout.min_width;
             height: layout.min_height;
             opacity: 0;
