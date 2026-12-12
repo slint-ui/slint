@@ -390,7 +390,9 @@ void EspPlatform<PixelType>::run_event_loop()
                 if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
                     if (ppa) {
                         ppa->set_target(buffer, stride);
-                        return recorded->rasterize_into_buffer(&*ppa);
+                        auto region = recorded->rasterize_into_buffer(&*ppa);
+                        ppa->wait_idle();
+                        return region;
                     }
                 }
 #    endif
@@ -498,7 +500,9 @@ void EspPlatform<PixelType>::run_event_loop()
                         if constexpr (std::is_same_v<PixelType, slint::platform::Rgb565Pixel>) {
                             if (ppa) {
                                 ppa->set_target(buffer, stride);
-                                return m_window->m_renderer.render(&*ppa);
+                                auto region = m_window->m_renderer.render(&*ppa);
+                                ppa->wait_idle();
+                                return region;
                             }
                         }
 #endif

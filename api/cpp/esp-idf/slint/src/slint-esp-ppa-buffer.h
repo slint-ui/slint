@@ -17,12 +17,19 @@
 #include "esp_cache.h"
 #include "esp_log.h"
 #include "esp_memory_utils.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 namespace {
 
 // A frame buffer that hands opaque solid fills, and blends of unscaled, unrotated embedded RGB
 // images, to the Pixel-Processing Accelerator.
 // The software renderer draws everything it declines.
+//
+// The PPA draws in the background: the jobs run in the order they were queued, because fills and
+// blends share one engine. The CPU must not touch the frame buffer while a job is in flight,
+// so `line_slice()`, which the renderer calls before it draws on the CPU, waits for them,
+// and so must the caller of the renderer, with `wait_idle()`, before it uses the frame buffer.
 class PpaFrameBuffer
     : public slint::platform::SoftwareRenderer::TargetPixelBuffer<slint::platform::Rgb565Pixel>
 {
@@ -39,10 +46,17 @@ public:
     static std::optional<PpaFrameBuffer> create(std::span<const std::span<Pixel>> frame_buffers,
                                                 std::size_t stride)
     {
+        PpaFrameBuffer buffer;
+        buffer.free_slots = xSemaphoreCreateCounting(max_in_flight, max_in_flight);
+        if (!buffer.free_slots) {
+            ESP_LOGW(log_tag, "The PPA can't allocate its semaphore");
+            return std::nullopt;
+        }
         ppa_client_config_t fill_config = {}, blend_config = {};
         fill_config.oper_type = PPA_OPERATION_FILL;
+        fill_config.max_pending_trans_num = max_in_flight;
         blend_config.oper_type = PPA_OPERATION_BLEND;
-        PpaFrameBuffer buffer;
+        blend_config.max_pending_trans_num = max_in_flight;
         if (ppa_register_client(&fill_config, &buffer.fill_client) != ESP_OK
             || ppa_register_client(&blend_config, &buffer.blend_client) != ESP_OK) {
             ESP_LOGW(log_tag, "The PPA can't register its clients");
@@ -67,6 +81,13 @@ public:
                 return std::nullopt;
             }
         }
+        // After the probe, which waits for its own job.
+        const ppa_event_callbacks_t callbacks = { .on_trans_done = on_done };
+        if (ppa_client_register_event_callbacks(buffer.fill_client, &callbacks) != ESP_OK
+            || ppa_client_register_event_callbacks(buffer.blend_client, &callbacks) != ESP_OK) {
+            ESP_LOGW(log_tag, "The PPA can't register its callbacks");
+            return std::nullopt;
+        }
         return buffer;
     }
 
@@ -77,20 +98,40 @@ public:
         std::swap(stride, other.stride);
         std::swap(fill_client, other.fill_client);
         std::swap(blend_client, other.blend_client);
+        std::swap(free_slots, other.free_slots);
         return *this;
     }
     ~PpaFrameBuffer() override
     {
+        wait_idle();
         if (fill_client) {
             ppa_unregister_client(fill_client);
         }
         if (blend_client) {
             ppa_unregister_client(blend_client);
         }
+        if (free_slots) {
+            vSemaphoreDelete(free_slots);
+        }
+    }
+
+    // Waits until the PPA has finished every job it was given, by taking every slot.
+    void wait_idle()
+    {
+        if (!free_slots) {
+            return;
+        }
+        for (UBaseType_t i = 0; i < max_in_flight; ++i) {
+            xSemaphoreTake(free_slots, portMAX_DELAY);
+        }
+        for (UBaseType_t i = 0; i < max_in_flight; ++i) {
+            xSemaphoreGive(free_slots);
+        }
     }
 
     void set_target(std::span<Pixel> target, std::size_t target_stride)
     {
+        wait_idle();
         pixels = target;
         stride = target_stride;
     }
@@ -98,6 +139,7 @@ public:
     // A whole line, padding included: the renderer takes the stride from the length of line 0.
     std::span<Pixel> line_slice(std::size_t line) override
     {
+        wait_idle();
         return pixels.subspan(line * stride, stride);
     }
 
@@ -164,7 +206,6 @@ public:
             .fg_alpha_update_mode = alpha != 255 ? PPA_ALPHA_SCALE : PPA_ALPHA_NO_CHANGE,
             .fg_alpha_scale_ratio = alpha / 256.f,
             .fg_fix_rgb_val = { .val = rgb888(texture.colorize) },
-            .mode = PPA_TRANS_MODE_BLOCKING,
         };
 #pragma GCC diagnostic pop
         const int x0 = texture.dst_x, y0 = texture.dst_y;
@@ -179,7 +220,7 @@ public:
                                     config.in_fg.block_offset_x = left - x0;
                                     config.in_fg.block_offset_y = top - y0;
                                     set_output(config.out, left, top, bottom);
-                                    return ppa_do_blend(blend_client, &config) == ESP_OK;
+                                    return submit(ppa_do_blend, blend_client, config);
                                 });
     }
 
@@ -258,20 +299,49 @@ private:
                                     config.fill_block_w = right - left;
                                     config.fill_block_h = bottom - top;
                                     config.fill_argb_color.val = 0xff000000 | rgb888(color);
-                                    config.mode = PPA_TRANS_MODE_BLOCKING;
-                                    return ppa_do_fill(fill_client, &config) == ESP_OK;
+                                    return submit(ppa_do_fill, fill_client, config);
                                 });
+    }
+
+    // Queues the job and returns without waiting for it. Returns whether the driver took it.
+    template<typename Config>
+    bool submit(esp_err_t (*operation)(ppa_client_handle_t, const Config *),
+                ppa_client_handle_t client, Config &config)
+    {
+        xSemaphoreTake(free_slots, portMAX_DELAY);
+        config.mode = PPA_TRANS_MODE_NON_BLOCKING;
+        config.user_data = free_slots;
+        // In non-blocking mode the driver returns as soon as it has queued the job,
+        // so there is nothing to wait for. `on_done` gives the slot back.
+        if (operation(client, &config) == ESP_OK) {
+            return true;
+        }
+        xSemaphoreGive(free_slots);
+        return false;
+    }
+
+    // Runs in the interrupt of the PPA, when a job has finished.
+    static bool on_done(ppa_client_handle_t, ppa_event_data_t *, void *user_data)
+    {
+        BaseType_t woken = pdFALSE;
+        xSemaphoreGiveFromISR(static_cast<SemaphoreHandle_t>(user_data), &woken);
+        return woken == pdTRUE;
     }
 
     PpaFrameBuffer() = default;
 
     static constexpr const char *log_tag = "slint_platform";
+    // The jobs that each client can have queued. Each client has this many slots in the driver,
+    // and `free_slots` counts them down for both clients together, so a client never runs out.
+    static constexpr UBaseType_t max_in_flight = 8;
 
     std::span<Pixel> pixels;
     // More than the screen's width when each line has padding after its pixels.
     std::size_t stride = 0;
     ppa_client_handle_t fill_client = nullptr;
     ppa_client_handle_t blend_client = nullptr;
+    // The slots that no job holds. `submit()` takes one and `on_done` gives it back.
+    SemaphoreHandle_t free_slots = nullptr;
 };
 
 } // namespace
