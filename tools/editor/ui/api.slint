@@ -51,7 +51,7 @@ export enum ElementKind {
     widget,
 }
 
-export enum ElementLibrarySection { primitives, libraries, project }
+export enum ElementLibrarySection { primitives, libraries }
 
 /// A palette item whose kind selects its icon and drag payload.
 export struct ElementLibraryEntry {
@@ -310,20 +310,26 @@ export enum FileTreeNodeKind {
     folder,
     file,
     image,
+    font,
+}
+
+export enum FileTreeFolderRole {
+    plain,
+    components,
+    views,
 }
 
 export struct FileTreeNode {
     label: string,
     rename-selection-end: int,
     path: string,
-    parent-path: string,
     indent-level: int,
-    has-children: bool,
     is-expanded: bool,
     is-selected: bool,
-    is-slint-file: bool,
     show-selected-guide: bool,
     kind: FileTreeNodeKind,
+    folder-role: FileTreeFolderRole,
+    thumbnail: image,
 }
 
 export struct ImageAssetPreview {
@@ -363,7 +369,6 @@ export global Api {
 
     // ## Element library
     in property <[ElementLibraryGroup]> element-library;
-    in property <[ElementLibraryGroup]> project-element-library;
     pure callback element-library-has-matches(groups: [ElementLibraryGroup], query: string, section: ElementLibrarySection) -> bool;
     pure callback element-library-normalize-query(query: string) -> string;
     pure callback element-library-filter-entries(entries: [ElementLibraryEntry], query: string) -> [ElementLibraryEntry];

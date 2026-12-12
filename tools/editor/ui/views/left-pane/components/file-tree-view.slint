@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 import { ListView } from "std-widgets.slint";
-import { Style, Colors, Metrics, TreeStyle } from "../../../style.slint";
+import { Style, Colors, Metrics, Typography, TreeStyle } from "../../../style.slint";
 import { FileTreeIcons, Icons, DiagnosticBadge } from "../../../icons/index.slint";
-import { Api, FileTreeNode, FileTreeNodeKind } from "../../../api.slint";
+import { Api, FileTreeFolderRole, FileTreeNode, FileTreeNodeKind } from "../../../api.slint";
 import { Project } from "../../../project.slint";
 import { Diagnostics, FileDiagnosticSummary } from "../../../diagnostics.slint";
-import { EditorInput, EditorTooltip, ErrorNotice, EditorScrollIndicators } from "../../../components/index.slint";
+import { EditorInput, EditorTooltip, ErrorNotice, EditorScrollIndicators, MutedLabel } from "../../../components/index.slint";
 
 component FileTreeRow inherits Rectangle {
     in property <TreeStyle> style: Style.tree;
@@ -21,6 +21,32 @@ component FileTreeRow inherits Rectangle {
     in property <string> rename-error;
 
     property <bool> folder: node.kind == FileTreeNodeKind.folder;
+    property <bool> asset: node.kind == FileTreeNodeKind.image || node.kind == FileTreeNodeKind.font;
+    property <length> row-height: root.asset ? root.style.asset-row-height : root.style.row.height;
+    property <length> icon-size: root.asset ? root.style.thumbnail-size : root.style.row.icon-size;
+    pure function icon() -> image {
+        if root.node.folder-role == FileTreeFolderRole.components {
+            return root.node.is-expanded ? FileTreeIcons.components-directory-open : FileTreeIcons.components-directory;
+        }
+        if root.node.folder-role == FileTreeFolderRole.views {
+            return root.node.is-expanded ? FileTreeIcons.views-directory-open : FileTreeIcons.views-directory;
+        }
+        if root.folder {
+            return root.node.is-expanded ? FileTreeIcons.directory-open : FileTreeIcons.directory;
+        }
+        return FileTreeIcons.file-code;
+    }
+
+    pure function icon-color() -> color {
+        if root.node.folder-role == FileTreeFolderRole.components {
+            return root.style.row.components-directory-icon;
+        }
+        if root.node.folder-role == FileTreeFolderRole.views {
+            return root.style.row.views-directory-icon;
+        }
+        return root.folder ? root.style.row.directory-icon : root.style.row.muted;
+    }
+
     property <int> level-safe: max(1, node.indent-level + 1);
     property <int> gutter-segments: max(0, level-safe - 1);
     property <bool> row-has-hover: touch.has-hover;
@@ -30,7 +56,7 @@ component FileTreeRow inherits Rectangle {
     private property <length> rename-inset: root.style.row.padding-inline
         + root.gutter-segments * root.style.row.toggle-width
         + root.style.row.hit-size
-        + root.style.row.icon-size
+        + root.icon-size
         + root.style.row.gap;
     private property <FileDiagnosticSummary> diagnostic-summary: Diagnostics.file-diagnostics(node.path);
     private property <string> diagnostic-description: diagnostic-summary.error-count == 0 && diagnostic-summary.warning-count == 0 ? "" : "\{diagnostic-summary.error-count} errors, \{diagnostic-summary.warning-count} warnings in the active preview";
@@ -55,7 +81,7 @@ component FileTreeRow inherits Rectangle {
         focus-if-current();
     }
 
-    height: root.style.row.height + (rename-error == "" ? 0px : rename-notice.height + 2 * Metrics.space-compact);
+    height: root.row-height + (rename-error == "" ? 0px : rename-notice.height + 2 * Metrics.space-compact);
     horizontal-stretch: 1;
     border-radius: root.style.row.radius;
     background: node.is-selected || row-focus.has-focus || root.keyboard-current ? root.style.row.selected-background : touch.has-hover ? root.style.row.hover-background : transparent;
@@ -111,7 +137,7 @@ component FileTreeRow inherits Rectangle {
 
     row-focus := FocusScope {
         y: 0px;
-        height: root.style.row.height;
+        height: root.row-height;
         focus-on-click: false;
 
         key-pressed(event) => {
@@ -138,13 +164,13 @@ component FileTreeRow inherits Rectangle {
 
                 for slot[index] in root.max-gutter-columns: Rectangle {
                     width: index < root.gutter-segments ? root.style.row.toggle-width : 0px;
-                    height: root.style.row.height;
+                    height: root.row-height;
 
                     if index < root.gutter-segments && (root.tree-has-hover || index == root.selected-guide-index): Rectangle {
                         property <bool> active-folder-guide: index == root.selected-guide-index;
                         x: (parent.width - root.style.guide-width) / 2;
                         width: root.style.guide-width;
-                        height: root.style.row.height;
+                        height: root.row-height;
                         background: active-folder-guide ? root.selected-guide-color : root.guide-color;
                     }
                 }
@@ -153,10 +179,10 @@ component FileTreeRow inherits Rectangle {
             Rectangle {
                 horizontal-stretch: 0;
                 width: root.style.row.hit-size;
-                height: root.style.row.height;
+                height: root.row-height;
 
                 Image {
-                    visible: root.folder && root.node.has-children;
+                    visible: root.folder;
                     width: Metrics.icon-small;
                     height: Metrics.icon-small;
                     x: 0px;
@@ -171,20 +197,42 @@ component FileTreeRow inherits Rectangle {
                 spacing: root.style.row.gap;
                 cross-axis-alignment: center;
                 padding-right: root.style.row.padding-inline;
-                min-height: root.style.row.height;
+                min-height: root.row-height;
 
                 Rectangle {
                     horizontal-stretch: 0;
-                    width: root.style.row.icon-size;
-                    height: root.style.row.icon-size;
-                    Image {
+                    width: root.icon-size;
+                    height: root.icon-size;
+                    if !root.asset: Image {
                         width: parent.width;
                         height: parent.height;
-                        source: root.folder
-                            ? root.node.is-expanded ? FileTreeIcons.directory-open : FileTreeIcons.directory
-                            : root.node.kind == FileTreeNodeKind.image ? Icons.image
-                            : FileTreeIcons.file-code;
-                        colorize: root.folder ? root.style.row.directory-icon : root.style.row.muted;
+                        source: root.icon();
+                        colorize: root.icon-color();
+                    }
+                    if root.asset: Rectangle {
+                        border-radius: Metrics.radius-small;
+                        border-width: Metrics.border-width;
+                        border-color: root.style.thumbnail-border;
+                        background: root.style.thumbnail-background;
+                        clip: true;
+
+                        if root.node.kind == FileTreeNodeKind.image: Image {
+                            x: Metrics.space-tight;
+                            y: Metrics.space-tight;
+                            width: parent.width - 2 * self.x;
+                            height: parent.height - 2 * self.y;
+                            source: root.node.thumbnail.width > 0 ? root.node.thumbnail : Icons.image;
+                            colorize: root.node.thumbnail.width > 0 ? transparent : root.style.row.muted;
+                            image-fit: contain;
+                        }
+                        if root.node.kind == FileTreeNodeKind.font: Text {
+                            text: "Aa";
+                            color: root.style.row.foreground;
+                            font-size: Typography.action.size;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
                     }
                     if root.diagnostic-summary.error-count > 0 || root.diagnostic-summary.warning-count > 0: DiagnosticBadge {
                         x: parent.width - self.width + 2px;
@@ -198,7 +246,7 @@ component FileTreeRow inherits Rectangle {
 
                 Rectangle {
                     horizontal-stretch: 1;
-                    height: root.style.row.height;
+                    height: root.row-height;
 
                     Text {
                         visible: !root.editing;
@@ -216,7 +264,7 @@ component FileTreeRow inherits Rectangle {
 
         if root.editing: input := EditorInput {
             x: root.rename-inset;
-            y: (root.style.row.height - Style.field.height) / 2;
+            y: (root.row-height - Style.field.height) / 2;
             width: root.width + root.rename-right-extension - self.x;
             value: root.rename-name;
             select-all-on-focus: false;
@@ -246,7 +294,7 @@ component FileTreeRow inherits Rectangle {
     rename-notice := ErrorNotice {
         visible: root.rename-error != "";
         x: root.rename-inset;
-        y: root.style.row.height + Metrics.space-compact;
+        y: root.row-height + Metrics.space-compact;
         width: max(0px, root.width + root.rename-right-extension - self.x);
         text: root.rename-error;
     }
@@ -274,7 +322,7 @@ component FileTreeRow inherits Rectangle {
             MenuSeparator {}
             MenuItem {
                 title: @tr("Open Slint File");
-                enabled: root.node.is-slint-file;
+                enabled: root.node.kind == FileTreeNodeKind.file;
                 activated => { Api.open-file(root.node.path); }
             }
             MenuSeparator {}
@@ -307,6 +355,8 @@ component FileTreeRow inherits Rectangle {
 export component FileTreeView inherits Rectangle {
     in property <TreeStyle> style: Style.tree;
     in property <length> rename-right-extension;
+    in property <[FileTreeNode]> rows;
+    in property <string> empty-text;
     private property <string> hovered-row-key: "";
     private property <string> focused-row-key: "";
     private property <string> editing-row-key: "";
@@ -321,7 +371,6 @@ export component FileTreeView inherits Rectangle {
 
     horizontal-stretch: 1;
     accessible-role: AccessibleRole.tree;
-    accessible-label: @tr("Files");
 
     tree := ListView {
         width: parent.width;
@@ -330,7 +379,7 @@ export component FileTreeView inherits Rectangle {
         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
         vertical-scrollbar-policy: ScrollBarPolicy.always-off;
 
-        for row in Project.file-tree: FileTreeRow {
+        for row in root.rows: FileTreeRow {
             style: root.style;
             width: tree.visible-width - root.rename-right-extension;
             node: row;
@@ -357,6 +406,14 @@ export component FileTreeView inherits Rectangle {
             }
             rename-submitted => { root.submit-rename(); }
         }
+    }
+
+    if root.rows.length == 0: MutedLabel {
+        x: root.style.row.padding-inline;
+        y: Metrics.space-medium;
+        width: parent.width - 2 * self.x;
+        text: root.empty-text;
+        wrap: word-wrap;
     }
 
     scroll-indicators := EditorScrollIndicators {

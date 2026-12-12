@@ -54,7 +54,13 @@ def test_diagnostics_gallery_uses_preview_only_mock_data(
         pane = element(
             window, "Diagnostics mock gallery", role=slint_testing.AccessibleRole.Region
         )
-        row = element(pane, "/mock/project", role=slint_testing.AccessibleRole.ListItem)
+        row = element(
+            pane,
+            "/mock/project/components"
+            if scenario == "Imports"
+            else "/mock/project/Main.slint",
+            role=slint_testing.AccessibleRole.ListItem,
+        )
         expect.poll(
             lambda: (
                 description in row.accessible_description

@@ -1,11 +1,12 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-import { Icons } from "../../icons/index.slint";
+import { DiagnosticBadge, Icons } from "../../icons/index.slint";
 import { Style, Metrics, Colors, Typography } from "../../style.slint";
 import { Api, EditorSurfaceMode } from "../../api.slint";
 import { Project } from "../../project.slint";
-import { Button, BodyLabel, EditorTooltip, EdgeDivider, HorizontalResizeDivider, MutedLabel, SectionTitle, SidebarNotice, SidebarToggleButton } from "../../components/index.slint";
+import { Diagnostics, FileDiagnosticSummary } from "../../diagnostics.slint";
+import { Button, BodyLabel, EditorTooltip, EdgeDivider, HorizontalResizeDivider, MutedLabel, SidebarNotice, SidebarToggleButton, UnderlineTabs } from "../../components/index.slint";
 import { FileTreeView } from "components/file-tree-view.slint";
 import { ElementPalette } from "components/element-palette.slint";
 
@@ -92,46 +93,75 @@ export component LeftPane inherits Rectangle {
         VerticalLayout {
             padding: Style.sidebar-spacing.padding;
             padding-bottom: 0px;
-            SectionTitle {
-                label: @tr("FILES");
+            spacing: Metrics.space-regular;
 
-                Button {
+            property <FileDiagnosticSummary> project-diagnostics: Diagnostics.file-diagnostics(Project.root-path);
+
+            file-tabs := UnderlineTabs {
+                labels: [@tr("Files"), @tr("Assets")];
+                tab-list-label: @tr("Project file views");
+                if project-diagnostics.error-count > 0 || project-diagnostics.warning-count > 0: project-badge := DiagnosticBadge {
+                    property <string> description: @tr("{} errors, {} warnings in the project", project-diagnostics.error-count, project-diagnostics.warning-count);
+                    width: Metrics.icon-medium;
+                    height: Metrics.icon-medium;
+                    foreground: project-diagnostics.error-count > 0 ? Colors.danger : Colors.warning;
+                    accessible-role: text;
+                    accessible-label: self.description;
+                    badge-hover := TouchArea { }
+                    EditorTooltip { hovered: badge-hover.has-hover; text: project-badge.description; }
+                }
+
+                if file-tabs.selected == 0: Button {
                     width: self.height;
+                    height: Metrics.control-small;
+                    ghost: true;
                     icon: Icons.file-plus;
                     icon-size: Metrics.icon-medium;
                     colorize-icon: true;
                     accessible-label: @tr("New Slint file");
                     EditorTooltip { hovered: parent.hovered; text: parent.accessible-label; }
-                    x: parent.width - self.width;
-                    y: -Metrics.space-medium;
-                    enabled: Project.file-tree.length > 0;
+                    enabled: Project.root-path != "";
                     clicked => { root.create-new-slint-file(); }
                 }
             }
 
-            if Project.file-tree.length == 0: notice := SidebarNotice {
-                title: @tr("No files available");
-                description: @tr("Open a project file to browse siblings.");
-
-                Rectangle {
-                    x: 8px;
-                    y: 10px;
-                    width: 18px;
-                    height: 14px;
-                    border-radius: Metrics.radius-small;
-                    border-width: Metrics.focus-width;
-                    border-color: notice.style.muted-icon;
-                }
-            }
-
-            if Project.file-tree.length > 0: Rectangle {
+            Rectangle {
                 vertical-stretch: 1;
 
-                FileTreeView {
+                if Project.root-path == "": notice := SidebarNotice {
+                    y: 0px;
+                    title: @tr("No files available");
+                    description: @tr("Open a project to browse its files.");
+
+                    Rectangle {
+                        x: 8px;
+                        y: 10px;
+                        width: 18px;
+                        height: 14px;
+                        border-radius: Metrics.radius-small;
+                        border-width: Metrics.focus-width;
+                        border-color: notice.style.muted-icon;
+                    }
+                }
+
+                if Project.root-path != "" && file-tabs.selected == 0: FileTreeView {
                     x: Style.sidebar-spacing.list-inset - Style.sidebar-spacing.padding;
                     width: parent.width - 2 * self.x + Style.sidebar-spacing.list-inset;
                     height: parent.height;
                     rename-right-extension: Style.sidebar-spacing.list-inset;
+                    rows: Project.file-tree;
+                    accessible-label: @tr("Files");
+                    empty-text: @tr("No Slint files in this project.");
+                }
+
+                if Project.root-path != "" && file-tabs.selected == 1: FileTreeView {
+                    x: Style.sidebar-spacing.list-inset - Style.sidebar-spacing.padding;
+                    width: parent.width - 2 * self.x + Style.sidebar-spacing.list-inset;
+                    height: parent.height;
+                    rename-right-extension: Style.sidebar-spacing.list-inset;
+                    rows: Project.asset-tree;
+                    accessible-label: @tr("Assets");
+                    empty-text: @tr("No images or fonts in this project.");
                 }
             }
         }

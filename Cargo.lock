@@ -7187,6 +7187,7 @@ dependencies = [
  "i-slint-core",
  "i-slint-editor-preview",
  "i-slint-live-preview",
+ "image",
  "itertools 0.15.0",
  "jsonc-parser",
  "lsp-types",

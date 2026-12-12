@@ -191,7 +191,9 @@ fn show_startup_wizard(editor_ui: &EditorUi, settings: &VisualEditorSettings) {
 
     let project = editor_ui.global::<ProjectGlobal>();
     project.set_creation_error(Default::default());
+    project.set_root_path(Default::default());
     project.set_file_tree(Default::default());
+    project.set_asset_tree(Default::default());
     project.set_selected_project_file(Default::default());
     preview::apply_visible_recent_projects(editor_ui, settings);
 }

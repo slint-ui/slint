@@ -6,9 +6,8 @@ import { Style, Metrics, Colors } from "../../../style.slint";
 import { Api, ElementLibraryGroup, ElementLibraryEntry, ElementLibrarySection } from "../../../api.slint";
 import { Diagnostics } from "../../../diagnostics.slint";
 import { Icons } from "../../../icons/index.slint";
-import { MutedLabel, PrimerTextInput, EditorScrollView, SidebarNotice } from "../../../components/index.slint";
+import { MutedLabel, PrimerTextInput, EditorScrollView, SidebarNotice, UnderlineTabs } from "../../../components/index.slint";
 import { ComponentPaletteRow } from "component-palette-row.slint";
-import { ElementPaletteTabs } from "element-palette-tabs.slint";
 
 component ElementPaletteGroup inherits VerticalLayout {
     vertical-stretch: 0;
@@ -97,21 +96,13 @@ component ElementPaletteRows inherits VerticalLayout {
                 drag-started => { root.drag-started(); }
             }
 
-            for group in Api.project-element-library: ElementPaletteGroup {
-                group: group;
-                active: root.section == ElementLibrarySection.project;
-                query: root.query;
-                enabled: root.enabled;
-                drag-started => { root.drag-started(); }
-            }
-
             Rectangle {
                 min-height: Metrics.control-compact;
                 vertical-stretch: 1;
-                if !Api.element-library-has-matches(root.section == ElementLibrarySection.project ? Api.project-element-library : Api.element-library, root.query, root.section): MutedLabel {
+                if !Api.element-library-has-matches(Api.element-library, root.query, root.section): MutedLabel {
                     width: parent.width;
                     height: parent.height;
-                    text: root.query == "" && root.section == ElementLibrarySection.project ? @tr("No project components") : @tr("No Results");
+                    text: @tr("No Results");
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -128,10 +119,13 @@ export component ElementPalette inherits Rectangle {
         padding: Style.sidebar-spacing.padding;
         padding-bottom: 0px;
 
-        tabs := ElementPaletteTabs { }
+        tabs := UnderlineTabs {
+            labels: [@tr("Primitives"), @tr("Libraries")];
+            tab-list-label: @tr("Element sources");
+        }
 
         search := PrimerTextInput {
-            placeholder: tabs.selected == 0 ? @tr("Search primitives…") : tabs.selected == 1 ? @tr("Search libraries…") : @tr("Search project…");
+            placeholder: tabs.selected == 0 ? @tr("Search primitives…") : @tr("Search libraries…");
             accessible-name: @tr("Search elements");
         }
 
@@ -160,7 +154,7 @@ export component ElementPalette inherits Rectangle {
         }
 
         ElementPaletteRows {
-            section: [ElementLibrarySection.primitives, ElementLibrarySection.libraries, ElementLibrarySection.project][tabs.selected];
+            section: tabs.selected == 0 ? ElementLibrarySection.primitives : ElementLibrarySection.libraries;
             query: Api.element-library-normalize-query(search.text);
             enabled: !root.image-mode && Diagnostics.preview-editable;
             drag-started => { root.drag-started(); }
