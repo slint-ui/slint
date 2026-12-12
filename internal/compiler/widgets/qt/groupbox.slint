@@ -30,8 +30,6 @@ export component GroupBox {
         root.toggle();
     }
 
-    forward-focus: focus-scope;
-
     function toggle() {
         if root.checkable && root.enabled {
             root.checked = !root.checked;
