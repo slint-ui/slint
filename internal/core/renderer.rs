@@ -203,7 +203,7 @@ pub trait RendererSealed {
     /// Returns the (UTF-8) byte offset in the text property that refers to the character that contributed to
     /// the glyph cluster that's visually nearest to the given coordinate. This is used for hit-testing,
     /// for example when receiving a mouse click into a text field. Then this function returns the "cursor"
-    /// position. The affinity says which visual position was hit (differs only at a soft break).
+    /// position. The affinity says which side of it was hit.
     #[cfg(not(feature = "shared-parley"))]
     fn text_input_byte_offset_for_position(
         &self,
@@ -215,7 +215,7 @@ pub trait RendererSealed {
     /// Returns the (UTF-8) byte offset in the text property that refers to the character that contributed to
     /// the glyph cluster that's visually nearest to the given coordinate. This is used for hit-testing,
     /// for example when receiving a mouse click into a text field. Then this function returns the "cursor"
-    /// position. The affinity says which visual position was hit (differs only at a soft break).
+    /// position. The affinity says which side of it was hit.
     ///
     /// The default implementation uses the shared parley text layout with [`Self::text_layout_cache`].
     #[cfg(feature = "shared-parley")]
