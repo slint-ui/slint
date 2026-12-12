@@ -3,7 +3,7 @@
 
 //! This module contains the GraphicsWindow that used to be within corelib.
 
-// cspell:ignore accesskit borderless capslock corelib nesw webgl winit winsys xlib
+// cspell:ignore accesskit borderless capslock corelib metaclass nesw webgl winit winsys xlib
 
 use core::cell::{Cell, RefCell};
 #[cfg(target_os = "macos")]
