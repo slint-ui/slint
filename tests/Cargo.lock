@@ -2119,6 +2119,7 @@ dependencies = [
  "accesskit",
  "async-channel",
  "bitflags",
+ "by_address",
  "bytemuck",
  "chrono",
  "const-field-offset",

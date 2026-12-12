@@ -1,12 +1,12 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use i_slint_core::graphics::BorrowedOpenGLTexture;
 #[cfg(feature = "image-pixel-format-rgb565")]
 use i_slint_core::graphics::Rgb8Pixel;
+use i_slint_core::graphics::cache::SvgCache;
 use i_slint_core::graphics::euclid;
 use i_slint_core::graphics::{ImageCacheKey, IntSize, SharedImageBuffer, SharedPixelBuffer};
 use i_slint_core::items::ImageTiling;
@@ -142,7 +142,8 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
         target_size_for_scalable_source: Option<euclid::Size2D<u32, PhysicalPx>>,
         scaling: ImageRendering,
         tiling: (ImageTiling, ImageTiling),
-    ) -> Option<Rc<Self>> {
+        svg_cache: &SvgCache,
+    ) -> Option<Self> {
         let image_flags = base_image_flags(scaling, tiling);
 
         let image_id = match image {
@@ -223,7 +224,8 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
                     .unwrap()
             }
             _ => {
-                let buffer = image.render_to_buffer(target_size_for_scalable_source)?;
+                let buffer = svg_cache
+                    .render_to_premultiplied_buffer(image, target_size_for_scalable_source)?;
                 // femtovg has no 16-bit texture format; expand to RGB8 for the upload.
                 #[cfg(feature = "image-pixel-format-rgb565")]
                 let buffer = if let SharedImageBuffer::RGB565(b) = &buffer {
@@ -240,7 +242,7 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
             }
         };
 
-        Some(Self::adopt(canvas, image_id))
+        Some(Self { id: image_id, canvas: canvas.clone() })
     }
 }
 
@@ -274,54 +276,40 @@ impl TextureCacheKey {
     }
 }
 
-// Cache used to avoid repeatedly decoding images from disk. Entries with a count
-// of 1 are drained after flushing the renderer commands to the screen.
-pub struct TextureCache<R: femtovg::Renderer + TextureImporter>(
-    HashMap<TextureCacheKey, Rc<Texture<R>>>,
-);
-
-impl<R: femtovg::Renderer + TextureImporter> Default for TextureCache<R> {
-    fn default() -> Self {
-        Self(Default::default())
+impl i_slint_core::graphics::cache::CacheKey for TextureCacheKey {
+    fn data_size(&self) -> usize {
+        self.source_key.data_size()
     }
 }
 
-impl<R: femtovg::Renderer + TextureImporter> TextureCache<R> {
-    // Look up the given image cache key in the image cache and upgrade the weak reference to a strong one if found,
-    // otherwise a new image is created/loaded from the given callback.
-    pub(crate) fn lookup_image_in_cache_or_create(
-        &mut self,
-        cache_key: TextureCacheKey,
-        image_create_fn: impl Fn() -> Option<Rc<Texture<R>>>,
-    ) -> Option<Rc<Texture<R>>> {
-        Some(match self.0.entry(cache_key) {
-            std::collections::hash_map::Entry::Occupied(existing_entry) => {
-                existing_entry.get().clone()
-            }
-            std::collections::hash_map::Entry::Vacant(vacant_entry) => {
-                let new_image = image_create_fn()?;
-                vacant_entry.insert(new_image.clone());
-                new_image
-            }
-        })
-    }
+/// The textures made from images, so that an image isn't decoded and uploaded on every frame.
+/// Only the window of their canvas may drop them.
+pub type TextureCache<R> = i_slint_core::graphics::cache::ImageCache<TextureCacheKey, Texture<R>>;
 
-    pub(crate) fn drain(&mut self) {
-        self.0.retain(|_, cached_image| {
-            // * Retain images that are used by elements, so that they can be effectively
-            // shared (one image element refers to foo.png, another element is created
-            // and refers to the same -> share).
-            // * Also retain images that are still loading (async HTML), where the size
-            // is not known yet. Otherwise we end up in a loop where an image is not loaded
-            // yet, we report (0, 0) to the layout, the image gets removed here, the closure
-            // still triggers a load and marks the layout as dirt, which loads the
-            // image again, etc.
-            Rc::strong_count(cached_image) > 1 || cached_image.size().is_none()
-        });
-    }
-
-    pub(crate) fn clear(&mut self) {
-        self.0.clear();
+/// Returns the texture of `cache_key` in `cache`, or makes it with `create`.
+/// A texture without a key isn't cached.
+pub(crate) fn cached_texture<R: femtovg::Renderer + TextureImporter>(
+    cache: &TextureCache<R>,
+    cache_key: Option<TextureCacheKey>,
+    create: impl FnOnce() -> Option<Texture<R>>,
+) -> Option<Rc<Texture<R>>> {
+    let Some(cache_key) = cache_key else { return create().map(Rc::new) };
+    // A web image has no texture until it's loaded.
+    let may_succeed_later = cfg_select! {
+        all(target_arch = "wasm32", not(target_os = "emscripten")) => {
+            matches!(cache_key.source_key, ImageCacheKey::URL(_))
+        }
+        _ => false,
+    };
+    let create = || {
+        let texture = create()?;
+        let size = texture.size().unwrap_or_default();
+        Some((texture, size.width as usize * size.height as usize * 4))
+    };
+    if may_succeed_later {
+        cache.get_or_try_create(cache_key, create)
+    } else {
+        cache.get_or_create(cache_key, create)
     }
 }
 

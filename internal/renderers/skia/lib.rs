@@ -428,7 +428,8 @@ pub struct SkiaRenderer {
     maybe_window_adapter: RefCell<Option<Weak<dyn WindowAdapter>>>,
     rendering_notifier: RefCell<Option<Box<dyn RenderingNotifier>>>,
     has_rendering_notifier: Cell<bool>,
-    image_cache: ItemCache<Option<skia_safe::Image>>,
+    image_cache: ItemCache<Option<cached_image::ItemImage>>,
+    image_cache_last_drawing: i_slint_core::graphics::cache::LastDrawing,
     layer_cache: ItemCache<Option<(PhysicalPoint, skia_safe::Image)>>,
     path_cache: ItemCache<Option<(Vector2D<f32, PhysicalPx>, skia_safe::Path)>>,
     box_shadow_cache: itemrenderer::SkiaBoxShadowCache,
@@ -480,6 +481,7 @@ impl SkiaRenderer {
             rendering_notifier: Default::default(),
             has_rendering_notifier: Default::default(),
             image_cache: Default::default(),
+            image_cache_last_drawing: Default::default(),
             layer_cache: Default::default(),
             path_cache: Default::default(),
             box_shadow_cache: Default::default(),
@@ -780,6 +782,9 @@ impl SkiaRenderer {
         skia_canvas.translate(translation);
 
         let window_inner = WindowInner::from_pub(window);
+        let shared_image_cache = cached_image::ImageCache::new(
+            i_slint_core::graphics::cache::ImageCaches::of_window(window_inner),
+        );
 
         let dirty_region = window_inner
             .draw_contents(|components, post_render| {
@@ -789,12 +794,14 @@ impl SkiaRenderer {
                     back_buffer_age,
                     surface,
                     window,
+                    &shared_image_cache,
                     for_display,
                     components,
                     post_render,
                 )
             })
             .unwrap_or(Ok(None));
+        shared_image_cache.trim_after_drawing(window.size(), &self.image_cache_last_drawing);
 
         if for_display && let Some(surface) = surface {
             self.with_rendering_notifier(|callback| {
@@ -814,6 +821,7 @@ impl SkiaRenderer {
         back_buffer_age: u8,
         surface: Option<&dyn Surface>,
         window: &i_slint_core::api::Window,
+        shared_image_cache: &cached_image::ImageCache,
         for_display: bool,
         components: &[(ItemTreeWeak, LogicalPoint)],
         post_render: &dyn Fn(&mut dyn ItemRenderer),
@@ -830,6 +838,7 @@ impl SkiaRenderer {
             window,
             surface,
             &self.image_cache,
+            shared_image_cache,
             &self.layer_cache,
             &self.path_cache,
             &self.text_layout_cache,

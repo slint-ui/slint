@@ -1,28 +1,14 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-use super::{ImageCacheKey, SharedImageBuffer, SharedPixelBuffer};
-#[cfg(all(
-    feature = "image-decoders",
-    any(not(target_arch = "wasm32"), target_os = "emscripten")
-))]
-use crate::SharedString;
+use super::{SharedImageBuffer, SharedPixelBuffer};
 use crate::lengths::PhysicalPx;
 use resvg::{tiny_skia, usvg};
 
+/// A parsed SVG document.
 pub struct ParsedSVG {
     svg_tree: usvg::Tree,
-    cache_key: ImageCacheKey,
     weight_in_bytes: usize,
-}
-
-impl super::OpaqueImage for ParsedSVG {
-    fn size(&self) -> crate::graphics::IntSize {
-        self.size()
-    }
-    fn cache_key(&self) -> ImageCacheKey {
-        self.cache_key.clone()
-    }
 }
 
 impl core::fmt::Debug for ParsedSVG {
@@ -32,27 +18,40 @@ impl core::fmt::Debug for ParsedSVG {
 }
 
 impl ParsedSVG {
-    fn new(svg_tree: usvg::Tree, cache_key: ImageCacheKey, source_size: usize) -> Self {
+    fn new(svg_tree: usvg::Tree, source_size: usize) -> Self {
         // The parsed tree typically costs a few times the source size, and outlining
         // a short `<text>` element expands it far more; charge a generous multiple of
         // the source size, plus a constant for the fixed cost of even a tiny tree,
         // so that the cache stays bounded without measuring the tree.
         let weight_in_bytes = source_size.saturating_mul(16).saturating_add(8192);
-        Self { svg_tree, cache_key, weight_in_bytes }
+        Self { svg_tree, weight_in_bytes }
     }
 
+    /// Returns the size of the document in pixels.
     pub fn size(&self) -> crate::graphics::IntSize {
         let size = self.svg_tree.size().to_int_size();
         [size.width(), size.height()].into()
     }
 
-    pub fn cache_key(&self) -> &ImageCacheKey {
-        &self.cache_key
-    }
-
     /// Approximate number of bytes the parsed tree keeps alive, for cache accounting.
     pub fn weight_in_bytes(&self) -> usize {
         self.weight_in_bytes
+    }
+
+    /// Like [`Self::render`], with no buffer for an empty image, and the other errors logged.
+    pub fn render_to_buffer(
+        &self,
+        size: Option<euclid::Size2D<u32, PhysicalPx>>,
+    ) -> Option<SharedImageBuffer> {
+        match self.render(size) {
+            Ok(buffer) => Some(buffer),
+            // A 0x0 image is just empty.
+            Err(usvg::Error::InvalidSize) => None,
+            Err(err) => {
+                crate::debug_log!("Error rendering SVG: {err}");
+                None
+            }
+        }
     }
 
     /// Renders the SVG with the specified size, if no size is specified, get the size from the image
@@ -105,10 +104,7 @@ impl ParsedSVG {
 ///
 /// Gated on `shared-parley`: without Slint's text engine there is no text layout, so
 /// SVG text resolution would be moot.
-#[cfg(all(
-    feature = "shared-parley",
-    any(not(target_arch = "wasm32"), target_os = "emscripten", feature = "image-decoders")
-))]
+#[cfg(feature = "shared-parley")]
 fn parse_svg(data: &[u8]) -> Result<usvg::Tree, usvg::Error> {
     use i_slint_common::sharedfontique::{self, fontique};
 
@@ -136,27 +132,11 @@ fn parse_svg(data: &[u8]) -> Result<usvg::Tree, usvg::Error> {
     usvg::Tree::from_data(data, &usvg::Options::default(), &resolvers)
 }
 
-#[cfg(all(
-    not(feature = "shared-parley"),
-    any(not(target_arch = "wasm32"), target_os = "emscripten", feature = "image-decoders")
-))]
+#[cfg(not(feature = "shared-parley"))]
 fn parse_svg(data: &[u8]) -> Result<usvg::Tree, usvg::Error> {
     usvg::Tree::from_data(data, &usvg::Options::default(), &usvg::Resolvers::default())
 }
 
-#[cfg(all(feature = "image-decoders", any(not(target_arch = "wasm32"), target_os = "emscripten")))]
-pub fn load_from_path(
-    path: &SharedString,
-    cache_key: ImageCacheKey,
-) -> Result<ParsedSVG, std::io::Error> {
-    let svg_data = std::fs::read(std::path::Path::new(&path.as_str()))?;
-
-    parse_svg(&svg_data)
-        .map(|svg| ParsedSVG::new(svg, cache_key, svg_data.len()))
-        .map_err(std::io::Error::other)
-}
-
-#[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten", feature = "image-decoders"))]
-pub fn load_from_data(slice: &[u8], cache_key: ImageCacheKey) -> Result<ParsedSVG, usvg::Error> {
-    parse_svg(slice).map(|svg| ParsedSVG::new(svg, cache_key, slice.len()))
+pub fn load_from_data(slice: &[u8]) -> Result<ParsedSVG, usvg::Error> {
+    parse_svg(slice).map(|svg| ParsedSVG::new(svg, slice.len()))
 }

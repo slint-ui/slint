@@ -76,7 +76,7 @@ pub enum BeginRendering<S> {
 }
 
 pub trait GraphicsBackend {
-    type Renderer: femtovg::Renderer + TextureImporter;
+    type Renderer: femtovg::Renderer + TextureImporter + 'static;
     type WindowSurface: WindowSurface<Self::Renderer>;
     const NAME: &'static str;
     fn new_suspended() -> Self;
@@ -126,7 +126,9 @@ pub struct FemtoVGRenderer<B: GraphicsBackend> {
     canvas: RefCell<Option<CanvasRc<B::Renderer>>>,
     graphics_cache: itemrenderer::ItemGraphicsCache<B::Renderer>,
     layer_cache: itemrenderer::LayerCache<B::Renderer>,
-    texture_cache: RefCell<images::TextureCache<B::Renderer>>,
+    /// Made from the image caches of the window's context when the window is first drawn.
+    texture_cache: RefCell<Option<Rc<images::TextureCache<B::Renderer>>>>,
+    image_cache_last_drawing: i_slint_core::graphics::cache::LastDrawing,
     box_shadow_cache: itemrenderer::FemtovgBoxShadowCache<B::Renderer>,
     text_layout_cache: sharedparley::TextLayoutCache,
     rendering_metrics_collector: RefCell<Option<Rc<RenderingMetricsCollector>>>,
@@ -145,6 +147,7 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
             graphics_cache: Default::default(),
             layer_cache: Default::default(),
             texture_cache: Default::default(),
+            image_cache_last_drawing: Default::default(),
             box_shadow_cache: Default::default(),
             text_layout_cache: Default::default(),
             rendering_metrics_collector: Default::default(),
@@ -197,6 +200,12 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
 
         let window_inner = WindowInner::from_pub(window);
         let scale = window_inner.scale_factor().ceil();
+        let image_caches = i_slint_core::graphics::cache::ImageCaches::of_window(window_inner);
+        let texture_cache = self
+            .texture_cache
+            .borrow_mut()
+            .get_or_insert_with(|| image_caches.new_window_cache())
+            .clone();
 
         window_inner
             .draw_contents(|components, post_render| -> Result<(), PlatformError> {
@@ -268,12 +277,12 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
                     &canvas,
                     &self.graphics_cache,
                     &self.layer_cache,
-                    &self.texture_cache,
+                    &texture_cache,
+                    image_caches.svg_cache(),
                     &self.box_shadow_cache,
                     &self.text_layout_cache,
                     window,
-                    window_size.width,
-                    window_size.height,
+                    window_size,
                     render_target,
                 );
 
@@ -318,7 +327,11 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
 
                 // Delete any images and layer images (and their FBOs) before making the context not current anymore, to
                 // avoid GPU memory leaks.
-                self.texture_cache.borrow_mut().drain();
+                image_caches.trim_window_cache_after_drawing(
+                    &texture_cache,
+                    window_size,
+                    &self.image_cache_last_drawing,
+                );
                 drop(item_renderer);
                 Ok(())
             })
@@ -392,7 +405,7 @@ impl<B: GraphicsBackend> RendererSealed for FemtoVGRenderer<B> {
             .with_graphics_api(|_| {
                 self.graphics_cache.clear_all();
                 self.layer_cache.clear_all();
-                self.texture_cache.borrow_mut().clear();
+                self.texture_cache.take();
                 self.box_shadow_cache.clear();
             })
             .ok();
@@ -480,6 +493,7 @@ impl<B: GraphicsBackend> FemtoVGRendererExt for FemtoVGRenderer<B> {
             graphics_cache: Default::default(),
             layer_cache: Default::default(),
             texture_cache: Default::default(),
+            image_cache_last_drawing: Default::default(),
             box_shadow_cache: Default::default(),
             text_layout_cache: Default::default(),
             rendering_metrics_collector: Default::default(),
@@ -504,7 +518,7 @@ impl<B: GraphicsBackend> FemtoVGRendererExt for FemtoVGRenderer<B> {
 
             self.graphics_cache.clear_all();
             self.layer_cache.clear_all();
-            self.texture_cache.borrow_mut().clear();
+            self.texture_cache.take();
             self.box_shadow_cache.clear();
         })?;
 

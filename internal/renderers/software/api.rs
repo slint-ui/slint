@@ -205,6 +205,10 @@ pub struct SoftwareRenderer {
     pub(crate) rendering_metrics_collector: Option<Rc<RenderingMetricsCollector>>,
     #[cfg(feature = "systemfonts")]
     pub(crate) text_layout_cache: sharedparley::TextLayoutCache,
+    #[cfg(feature = "std")]
+    pub(crate) item_image_cache: crate::ItemImageCache,
+    #[cfg(feature = "std")]
+    pub(crate) image_cache_last_drawing: i_slint_core::graphics::cache::LastDrawing,
 }
 
 impl Default for SoftwareRenderer {
@@ -219,6 +223,10 @@ impl Default for SoftwareRenderer {
             repaint_buffer_type: Default::default(),
             #[cfg(feature = "systemfonts")]
             text_layout_cache: Default::default(),
+            #[cfg(feature = "std")]
+            item_image_cache: Default::default(),
+            #[cfg(feature = "std")]
+            image_cache_last_drawing: Default::default(),
         }
     }
 }
