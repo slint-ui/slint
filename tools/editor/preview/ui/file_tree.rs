@@ -30,6 +30,7 @@ pub fn setup(
 ) -> SharedFileTreeController {
     project.set_file_tree(Default::default());
     project.set_selected_project_file(Default::default());
+    project.set_selected_file_tree_index(-1);
 
     let controller: SharedFileTreeController = Rc::new(RefCell::new(None));
 
@@ -65,6 +66,16 @@ pub fn setup(
         {
             controller.open_from_file_tree(Path::new(path.as_str()), &api, &project);
         }
+    });
+
+    let project_weak_for_row_index = project_weak.clone();
+    api.on_file_tree_row_index(move |path| {
+        let Some(project) = project_weak_for_row_index.upgrade() else { return -1 };
+        let rows = project.get_file_tree();
+        rows.iter()
+            .position(|row| row.path == path)
+            .and_then(|index| i32::try_from(index).ok())
+            .unwrap_or(-1)
     });
 
     let controller_for_toggle = controller.clone();
@@ -367,6 +378,11 @@ impl FileTreeController {
             self.selected_path.as_deref(),
             &self.active_folder_path,
         );
+        let selected_index = rows
+            .iter()
+            .position(|row| row.is_selected)
+            .and_then(|index| i32::try_from(index).ok())
+            .unwrap_or(-1);
         let current = project.get_file_tree();
         if let Some(model) = current.as_any().downcast_ref::<VecModel<FileTreeNode>>()
             && model.row_count() == rows.len()
@@ -380,6 +396,7 @@ impl FileTreeController {
         } else {
             project.set_file_tree(ModelRc::new(VecModel::from(rows)));
         }
+        project.set_selected_file_tree_index(selected_index);
         project.set_selected_project_file(
             selected_project_file(&self.root, self.selected_path.as_deref()).into(),
         );
@@ -893,6 +910,30 @@ mod tests {
             labels(&renamed.iter().collect::<Vec<_>>())[1..],
             ["components", "z.slint", "zz.slint"]
         );
+    }
+
+    #[test]
+    fn publish_updates_selected_index_without_replacing_rows() {
+        i_slint_backend_testing::init_no_event_loop();
+        let editor = super::super::EditorUi::new().unwrap();
+        let project = editor.global::<Project>();
+        let tree = TempTree::new();
+        let first = tree.file("a.slint");
+        let second = tree.file("b.slint");
+        let mut controller = FileTreeController::new(tree.root.clone(), Some(first));
+        controller.publish(&project);
+        let rows = project.get_file_tree();
+        assert_eq!(project.get_selected_file_tree_index(), 1);
+        assert!(rows.row_data(1).unwrap().is_selected);
+
+        assert!(controller.open_preview(&second));
+        controller.publish(&project);
+
+        assert_eq!(project.get_file_tree(), rows);
+        assert_eq!(project.get_selected_project_file(), "b.slint");
+        assert_eq!(project.get_selected_file_tree_index(), 2);
+        assert!(rows.row_data(2).unwrap().is_selected);
+        assert!(!rows.row_data(1).unwrap().is_selected);
     }
 
     #[test]

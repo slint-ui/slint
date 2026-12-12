@@ -793,6 +793,7 @@ fn clear_project_file_tree() {
             let project = editor_ui.global::<ui::Project>();
             project.set_file_tree(Default::default());
             project.set_selected_project_file(Default::default());
+            project.set_selected_file_tree_index(-1);
         }
     });
 }
@@ -1528,22 +1529,23 @@ fn placeholder_node_text(selected: &i_slint_editor_preview::ElementRcNode) -> St
 }
 
 fn delete_selected_element() {
-    let Some(selected) = selected_element() else {
-        return;
-    };
+    if let Some(selected) = selected_element() {
+        delete_element(&selected.location);
+    }
+}
 
-    let Some(url) = selected.location.path.to_url() else {
+fn delete_element(location: &ElementLocation) {
+    let Some(url) = location.path.to_url() else {
         return;
     };
 
     let version = PREVIEW_STATE
         .with_borrow(|preview_state| preview_state.source_code.get(&url).and_then(|e| e.version));
 
-    let Some(selected_node) = selected.as_element_node() else {
+    let Some(document_cache) = document_cache() else { return };
+    let Some(selected_node) = document_cache.element_node_at(location) else {
         return;
     };
-
-    let Some(document_cache) = document_cache() else { return };
 
     let range =
         selected_node.with_decorated_node(|n| util::node_to_lsp_range(&n, document_cache.format));

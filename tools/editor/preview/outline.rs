@@ -281,6 +281,22 @@ pub fn setup(api: &ui::Api<'_>, api_weak: slint::Weak<ui::Api<'static>>) {
             },
         );
     });
+    let parent_api = api_weak.clone();
+    api.on_outline_parent_row(move |row| {
+        let Some(api) = parent_api.upgrade() else { return -1 };
+        let Ok(row) = usize::try_from(row) else { return -1 };
+        let model = api.get_outline();
+        let Some(node) = model.row_data(row) else { return -1 };
+        if node.indent_level == 0 {
+            return -1;
+        }
+        (0..row)
+            .rev()
+            .find(|&index| {
+                model.row_data(index).is_some_and(|parent| parent.indent_level < node.indent_level)
+            })
+            .map_or(-1, |index| index as i32)
+    });
     api.on_outline_set_expanded(move |row, expanded| {
         let Some(api) = api_weak.upgrade() else {
             return;
@@ -314,6 +330,15 @@ pub fn setup(api: &ui::Api<'_>, api_weak: slint::Weak<ui::Api<'static>>) {
     });
     api.on_outline_can_drop(|data, target_uri, target_offset, location| {
         can_drop(data, target_uri, target_offset, location)
+    });
+    api.on_outline_remove_child(|uri, offset| {
+        let (Ok(uri), Ok(offset)) = (Url::parse(uri.as_str()), u32::try_from(offset)) else {
+            return;
+        };
+        super::delete_element(&object_tree::ElementLocation {
+            path: uri.into(),
+            offset: offset.into(),
+        });
     });
     api.on_outline_add_child(|target_uri, target_offset| {
         if let Some((edit, inserted)) = add_child_edit(target_uri, target_offset)

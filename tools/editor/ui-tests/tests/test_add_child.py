@@ -13,6 +13,8 @@ from ui_driver import (
     element,
     first_window,
     launch_editor,
+    outline_row,
+    press_key,
     press_shortcut,
     query,
     select_outline_row,
@@ -128,6 +130,44 @@ def test_add_child_is_hidden_for_other_elements(
         expect(
             query(window, button, role=slint_testing.AccessibleRole.Button)
         ).to_be_hidden()
+
+
+def test_outline_child_menu_acts_on_the_focused_row(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source = fixture_project / TAB_SOURCE
+    baseline = source.read_bytes()
+    snapshot = SourceSnapshot.capture(fixture_project)
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, baseline)
+        window = first_window(editor)
+        select_outline_row(window, "empty-tabs")
+        press_key(window, keys.DownArrow)
+        press_shortcut(window, keys.Shift, keys.F10)
+        press_key(window, keys.DownArrow)
+        press_key(window, keys.Return)
+        added = replace_once(
+            baseline,
+            b'            title: "Tab 1";\n        }\n',
+            b'            title: "Tab 1";\n        }\n'
+            b'        Tab {\n            title: "Tab 2";\n        }\n',
+        )
+        snapshot.wait_for_applied(added, relative_path=TAB_SOURCE)
+
+        tabs = select_outline_row(window, "tabs")
+        press_key(window, keys.RightArrow)
+        assert tabs.accessible_item_selected
+        assert not outline_row(window, "first-tab").accessible_item_selected
+        press_shortcut(window, keys.Shift, keys.F10)
+        press_key(window, keys.DownArrow)
+        press_key(window, keys.Return)
+        removed = replace_once(
+            added, b'first-tab := Tab {\n            title: "Tab 1";\n        }', b""
+        )
+        snapshot.wait_for_applied(removed, relative_path=TAB_SOURCE)
+        expect(tabs).to_be_selected()
 
 
 @pytest.mark.parametrize(
