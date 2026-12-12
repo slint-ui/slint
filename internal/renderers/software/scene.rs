@@ -453,7 +453,7 @@ impl<'a> Texture<'a> {
 }
 
 /// The fractional bits of [`TextureExtra::dx`] and [`TextureExtra::dy`].
-pub const DELTA_SHIFT: usize = 15;
+pub(crate) const DELTA_SHIFT: usize = 15;
 
 #[derive(Clone, Copy, Debug)]
 pub struct TextureExtra {
