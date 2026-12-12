@@ -105,6 +105,59 @@ def test_create_new_project_reports_conflicts_then_writes_manifest(
         assert manifest["main"] == "main.slint"
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Uses the Linux file dialog")
+@pytest.mark.parametrize(
+    ("sources", "default_main"),
+    [
+        (["main.slint", "other.slint"], "main.slint"),
+        (["only.slint"], "only.slint"),
+        (["first.slint", "second.slint"], ""),
+    ],
+)
+def test_open_folder_without_project_file_sets_up_a_project(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    tmp_path: Path,
+    sources: list[str],
+    default_main: str,
+) -> None:
+    folder = tmp_path / "Weather App"
+    folder.mkdir()
+    for source in sources:
+        (folder / source).write_text("export component Main inherits Window { }\n")
+    editor_environment["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={tmp_path}/no-bus"
+    chooser = tmp_path / "zenity"
+    chooser.write_text(f"#!/bin/sh\necho {shlex.quote(str(folder))}\n")
+    chooser.chmod(0o755)
+    editor_environment["PATH"] = f"{tmp_path}:{editor_environment['PATH']}"
+
+    with launch_editor(editor_binary, editor_environment) as editor:
+        window = first_window(editor)
+        element(
+            window, "Open Existing Project...", role=slint_testing.AccessibleRole.Button
+        ).invoke_accessible_default_action()
+        main_file = element(
+            window, "Main file", role=slint_testing.AccessibleRole.TextInput
+        )
+        expect(main_file).to_have_value(default_main)
+        create = element(window, "Continue", role=slint_testing.AccessibleRole.Button)
+        expect(create).to_be_enabled(default_main != "")
+
+        main_file.accessible_value = "missing.slint"
+        expect(create).to_be_enabled(False)
+        main_file.accessible_value = sources[-1]
+        expect(create).to_be_enabled()
+        element(
+            window, "Project name", role=slint_testing.AccessibleRole.TextInput
+        ).accessible_value = "Weather"
+        create.invoke_accessible_default_action()
+
+        file_row(window, folder / sources[-1])
+        manifest = json.loads((folder / "slint-project.json").read_text())
+        assert manifest["main"] == sources[-1]
+        assert manifest["metadata"] == {"visual-editor": {"name": "Weather"}}
+
+
 def cancel_startup_action(
     window: slint_testing.Window, chooser: Path, action: str
 ) -> None:

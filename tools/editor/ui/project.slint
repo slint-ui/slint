@@ -27,4 +27,13 @@ export global Project {
     callback open-recent-project(RecentProject) -> bool;
     callback close-project();
     callback clear-recent-projects();
+
+    in-out property <bool> setup-visible;
+    in-out property <string> setup-folder-name;
+    in-out property <string> setup-main-file;
+    in-out property <string> setup-error;
+    pure callback is-valid-main-file(main-file: string) -> bool;
+    callback choose-main-file() -> string;
+    callback create-project-file(name: string, main-file: string) -> bool;
+    callback cancel-project-setup();
 }

@@ -14,6 +14,8 @@ use slint::ComponentHandle;
 #[derive(Default, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 struct VisualEditorSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
     #[serde(default, rename = "canvas-presets")]
     displays: Vec<Display>,
 }
@@ -74,11 +76,33 @@ fn validate_displays(displays: &[Display]) -> Result<(), String> {
     Ok(())
 }
 
+fn visual_editor_property<'tree, 'source>(
+    root: &'tree ast::Object<'source>,
+    name: &str,
+) -> Result<Option<&'tree ast::Value<'source>>, String> {
+    property(root, "metadata")
+        .and_then(|metadata| child_property(metadata, "metadata", "visual-editor"))
+        .and_then(|settings| child_property(settings, "visual-editor", name))
+}
+
+fn read_name_from(root: &ast::Object) -> Result<Option<String>, String> {
+    visual_editor_property(root, "name")?
+        .map(|value| {
+            value
+                .as_string_lit()
+                .map(|name| name.value.to_string())
+                .ok_or_else(|| "Project name must be a string".to_string())
+        })
+        .transpose()
+}
+
+pub(super) fn read_name(source: &str) -> Result<Option<String>, String> {
+    read_name_from(object(&parse(source)?, "Project file")?)
+}
+
 pub(super) fn read_displays(source: &str) -> Result<Vec<Display>, String> {
     let root = parse(source)?;
-    let displays = property(object(&root, "Project file")?, "metadata")
-        .and_then(|metadata| child_property(metadata, "metadata", "visual-editor"))
-        .and_then(|settings| child_property(settings, "visual-editor", "canvas-presets"))?;
+    let displays = visual_editor_property(object(&root, "Project file")?, "canvas-presets")?;
     let Some(displays) = displays else { return Ok(Vec::new()) };
     let displays = displays.as_array().ok_or("'canvas-presets' must be an array")?;
     let displays = displays
@@ -124,10 +148,13 @@ pub(super) fn update_displays_edit(
 ) -> Result<lsp_types::WorkspaceEdit, String> {
     validate_displays(displays)?;
     let source = source_file.source().ok_or("Project file has no contents")?;
-    let settings = serde_json::to_string(&VisualEditorSettings { displays: displays.to_vec() })
-        .map_err(|error| error.to_string())?;
     let root = parse(source)?;
     let root = object(&root, "Project file")?;
+    let settings = serde_json::to_string(&VisualEditorSettings {
+        name: read_name_from(root).ok().flatten(),
+        displays: displays.to_vec(),
+    })
+    .map_err(|error| error.to_string())?;
     let newline = if source.contains("\r\n") { "\r\n" } else { "\n" };
     let (root_indent, property_indent) = object_indentation(source, root, "", "    ");
     let indent = property_indent
@@ -526,7 +553,8 @@ mod tests {
         project_editor(directory.path());
         let displays = vec![display(390, 1080)];
         let json =
-            serde_json::to_string(&VisualEditorSettings { displays: displays.clone() }).unwrap();
+            serde_json::to_string(&VisualEditorSettings { name: None, displays: displays.clone() })
+                .unwrap();
         publish_file(
             directory.path(),
             format!(r#"{{"edition":"1.20","metadata":{{"visual-editor":{json}}}}}"#),
@@ -600,7 +628,8 @@ mod tests {
         // cspell:ignore metad deditor
 
         let settings =
-            serde_json::to_string(&VisualEditorSettings { displays: displays() }).unwrap();
+            serde_json::to_string(&VisualEditorSettings { name: None, displays: displays() })
+                .unwrap();
         let fixtures = [
             (
                 r#"{
@@ -752,6 +781,39 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn display_edits_keep_the_project_name() {
+        let source = r#"{"metadata":{"visual-editor":{"name":"Weather","canvas-presets":[]}}}"#;
+        let source_file = std::sync::Arc::new(SourceFileInner::new(
+            i_slint_editor_preview::test::test_file_name("slint-project.json"),
+            source.into(),
+        ));
+        let edit = update_displays_edit(&source_file, None, &displays(), ByteFormat::Utf8).unwrap();
+        let Some(lsp_types::DocumentChanges::Edits(documents)) = edit.document_changes else {
+            panic!("Expected document edits");
+        };
+        let mut editor =
+            i_slint_editor_preview::editing::text_edit::TextEditor::new(source_file).unwrap();
+        for edit in &documents[0].edits {
+            let lsp_types::OneOf::Left(edit) = edit else { panic!("Expected text edit") };
+            editor.apply(edit, ByteFormat::Utf8).unwrap();
+        }
+        let result = editor.finalize().unwrap().0;
+        assert_eq!(read_name(&result).unwrap().as_deref(), Some("Weather"));
+        assert_eq!(read_displays(&result).unwrap(), displays());
+    }
+
+    #[test]
+    fn project_name_is_optional_and_must_be_a_string() {
+        assert_eq!(read_name("{}").unwrap(), None);
+        assert_eq!(read_name(r#"{"metadata":{"visual-editor":{}}}"#).unwrap(), None);
+        assert_eq!(
+            read_name(r#"{"metadata":{"visual-editor":{"name":"Weather"}}}"#).unwrap().as_deref(),
+            Some("Weather")
+        );
+        assert!(read_name(r#"{"metadata":{"visual-editor":{"name":42}}}"#).is_err());
     }
 
     #[test]

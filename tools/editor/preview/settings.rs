@@ -128,13 +128,11 @@ impl VisualEditorSettings {
                 let root_path = project.root.as_path();
                 let path = project.preview.url.to_file_path().ok()?;
                 let component = project.preview.component.as_deref()?;
-                // TODO: This should use the name configured in the project file.
-                let project_name = root_path.file_name()?;
                 if !root_path.is_dir() || !path.is_file() {
                     return None;
                 }
                 Some(ui::RecentProject {
-                    name: slint::format!("{}", project_name.display()),
+                    name: project_name(root_path)?.into(),
                     root_path: dunce::simplified(&project.root).to_string_lossy().as_ref().into(),
                     component: component.into(),
                     path: path.to_string_lossy().as_ref().into(),
@@ -276,6 +274,15 @@ impl From<VisualEditorSettings> for VisualEditorSettingsSerde {
 
 fn positive_size(size: Option<i32>) -> Option<i32> {
     size.filter(|size| *size > 0)
+}
+
+fn project_name(root: &Path) -> Option<String> {
+    let manifest = root.join(i_slint_compiler::project_file::FILE_NAME);
+    let configured = std::fs::read_to_string(manifest)
+        .ok()
+        .and_then(|source| super::project_file::read_name(&source).ok().flatten())
+        .filter(|name| !name.is_empty());
+    configured.or_else(|| Some(root.file_name()?.to_string_lossy().into_owned()))
 }
 
 #[cfg(test)]
