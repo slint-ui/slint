@@ -139,7 +139,7 @@ This feature is experimental.
 2. Add `CONFIG_SPIRAM_XIP_FROM_PSRAM=y` to your `sdkconfig.defaults`.
    The PPA's DMA can't read the flash, so this setting copies the embedded images to PSRAM at boot.
 
-The PPA draws opaque solid rectangles and RGB images that aren't rotated or tiled and are drawn at their own size.
+The PPA draws opaque solid rectangles, and RGB images and alpha maps, such as text, that aren't rotated or tiled and are drawn at their own size.
 The software renderer draws everything else.
 The PPA draws into the two frame buffers that the `esp_lcd` driver allocates, so set both `buffer1` and `buffer2`.
 Without them, or if the PPA fails to initialize, Slint renders without it.
