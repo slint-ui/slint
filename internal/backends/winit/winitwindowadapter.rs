@@ -2718,7 +2718,7 @@ impl WindowAdapterInternal for WinitWindowAdapter {
         match &request {
             corelib::window::InputMethodRequest::Enable(_) => self.ime_allowed.set(true),
             corelib::window::InputMethodRequest::Disable => self.ime_allowed.set(false),
-            _ => {}
+            corelib::window::InputMethodRequest::Update(_) | _ => {}
         }
 
         #[cfg(not(target_arch = "wasm32"))]
