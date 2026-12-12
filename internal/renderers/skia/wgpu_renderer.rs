@@ -360,6 +360,43 @@ impl<Surface> RendererSealed for SkiaWGPURendererGeneric<Surface> {
     }
 }
 
+/// Renders into wgpu 31 textures with Skia Graphite. Experimental.
+#[cfg(skia_graphite)]
+pub type SkiaGraphiteWGPU31Renderer =
+    SkiaWGPURendererGeneric<crate::graphite_wgpu_31_surface::GraphiteWGPUSurface>;
+
+#[cfg(skia_graphite)]
+impl SkiaGraphiteWGPU31Renderer {
+    /// Creates a renderer that draws with Skia Graphite on the given wgpu device.
+    pub fn new(
+        instance: wgpu_31::Instance,
+        device: wgpu_31::Device,
+        queue: wgpu_31::Queue,
+    ) -> Result<Self, PlatformError> {
+        Ok(Self::new_with_surface(
+            crate::graphite_wgpu_31_surface::GraphiteWGPUSurface::new_offscreen(
+                instance, device, queue,
+            )?,
+        ))
+    }
+
+    /// Renders the scene to `texture`, which needs `RENDER_ATTACHMENT` usage.
+    ///
+    /// For backdrop blur, the texture also needs `COPY_SRC` or `TEXTURE_BINDING` usage.
+    /// Without either, the blur has no backdrop.
+    pub fn render_to_texture(&self, texture: &wgpu_31::Texture) -> Result<(), PlatformError> {
+        let surface = self.surface();
+        self.renderer.invoke_rendering_notifier_setup(&*surface)?;
+        let window_adapter = self.renderer.window_adapter()?;
+        let window = window_adapter.window();
+        surface.render_to_texture(texture, &mut |canvas| {
+            self.renderer
+                .render_to_canvas(canvas, 0., (0., 0.), None, 0, Some(&*surface), window, true)
+                .map(|_| ())
+        })
+    }
+}
+
 // Assert the consumer-visible signatures of every renderer name. Building the crate only
 // compiles the definitions; these coercions prove the intended calls resolve, in particular
 // that the deprecated `SkiaWGPURenderer::new` stays unambiguous with both wgpu features enabled.

@@ -131,6 +131,8 @@ rustybuzz = { version = "0.20.0" }
 send_wrapper = { version = "0.6.0" }
 serde = { version = "1.0.163", default-features = false, features = ["derive"] }
 serde_json = { version = "1.0.96" }
+# Graphite on wgpu 31 needs `skia-safe`'s `wgpu-31` feature, which 0.159 introduced.
+skia-safe = { version = "0.159.0" }
 softbuffer = { version = "0.4.4", default-features = false }
 strum = { version = "0.28", default-features = false, features = ["derive"] }
 toml_edit = { version = "0.25.0" }

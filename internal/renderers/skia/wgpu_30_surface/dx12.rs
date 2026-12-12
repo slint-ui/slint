@@ -21,10 +21,10 @@ unsafe fn wrap_dx12_texture(
     color_space: skia_safe::ColorSpace,
 ) -> Option<skia_safe::Surface> {
     let texture_info = skia_safe::gpu::d3d::TextureResourceInfo {
-        resource,
+        resource: unsafe { crate::skia_d3d::interface(resource) },
         alloc: None,
-        resource_state: D3D12_RESOURCE_STATE_PRESENT,
-        format: dxgi_format,
+        resource_state: crate::skia_d3d::resource_states(D3D12_RESOURCE_STATE_PRESENT),
+        format: crate::skia_d3d::dxgi_format(dxgi_format),
         sample_count: 1,
         level_count: 1,
         sample_quality_pattern: DXGI_STANDARD_MULTISAMPLE_QUALITY_PATTERN,
@@ -105,10 +105,10 @@ pub unsafe fn import_dx12_texture(
         };
 
         let texture_info = skia_safe::gpu::d3d::TextureResourceInfo {
-            resource,
+            resource: crate::skia_d3d::interface(resource),
             alloc: None,
-            resource_state: D3D12_RESOURCE_STATE_PRESENT,
-            format: dxgi_texture_format,
+            resource_state: crate::skia_d3d::resource_states(D3D12_RESOURCE_STATE_PRESENT),
+            format: crate::skia_d3d::dxgi_format(dxgi_texture_format),
             sample_count: 1,
             level_count: 1,
             sample_quality_pattern: DXGI_STANDARD_MULTISAMPLE_QUALITY_PATTERN,
@@ -150,22 +150,15 @@ pub unsafe fn make_dx12_context(
             let mut dx12_device_old: Option<windows::Win32::Graphics::Direct3D12::ID3D12Device> =
                 None;
             dx12_queue_raw.GetDevice(&mut dx12_device_old as _).unwrap();
-            let dx12_device_old = dx12_device_old.unwrap();
-            let dx12_device = windows_core::Interface::from_raw(windows_core::Interface::into_raw(
-                dx12_device_old,
-            ));
+            let dx12_device = dx12_device_old.unwrap();
 
             let idxgiadapter_3: windows::Win32::Graphics::Dxgi::IDXGIAdapter3 =
                 dx12_adapter.as_raw().clone().into();
 
             skia_safe::gpu::d3d::BackendContext {
-                adapter: windows_core::Interface::from_raw(windows_core::Interface::into_raw(
-                    idxgiadapter_3,
-                )),
-                device: dx12_device,
-                queue: windows_core::Interface::from_raw(windows_core::Interface::into_raw(
-                    dx12_queue_raw.clone(),
-                )),
+                adapter: crate::skia_d3d::interface(idxgiadapter_3),
+                device: crate::skia_d3d::interface(dx12_device),
+                queue: crate::skia_d3d::interface(dx12_queue_raw.clone()),
                 memory_allocator: None,
                 protected_context: skia_safe::gpu::Protected::No,
             }

@@ -45,6 +45,10 @@ pub mod software_surface;
 #[cfg(any(not(target_vendor = "apple"), target_os = "macos"))]
 pub mod opengl_surface;
 
+#[cfg(skia_graphite)]
+pub mod graphite_wgpu_31_surface;
+#[cfg(all(target_family = "windows", skia_backend_wgpu))]
+mod skia_d3d;
 #[cfg(skia_wgpu_vulkan)]
 mod vulkan_handle;
 #[cfg(feature = "wgpu-30")]
@@ -53,6 +57,8 @@ pub mod wgpu_30_surface;
 pub mod wgpu_31_surface;
 #[cfg(any(feature = "wgpu-30", feature = "wgpu-31"))]
 mod wgpu_renderer;
+#[cfg(skia_graphite)]
+pub use wgpu_renderer::SkiaGraphiteWGPU31Renderer;
 #[cfg(feature = "wgpu-30")]
 pub use wgpu_renderer::SkiaWGPU30Renderer;
 #[cfg(feature = "wgpu-30")]
@@ -220,6 +226,17 @@ fn default_wgpu_surface_factory(
     requested_graphics_api: Option<RequestedGraphicsAPI>,
     transparent: bool,
 ) -> Result<Box<dyn Surface>, PlatformError> {
+    #[cfg(skia_graphite)]
+    if std::env::var_os("SLINT_SKIA_GRAPHITE").is_some() {
+        return surface_factory::<graphite_wgpu_31_surface::GraphiteWGPUSurface>(
+            context,
+            window_handle,
+            display_handle,
+            size,
+            requested_graphics_api,
+            transparent,
+        );
+    }
     core::cfg_select! {
         feature = "wgpu-31" => surface_factory::<wgpu_31_surface::WGPUSurface>(
             context,
