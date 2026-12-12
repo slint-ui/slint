@@ -7,12 +7,18 @@
 //! and release it to the display controller, opened to an application's configuration
 //! where one was given.
 //! See [`crate::display::gbmdmabufdisplay`] for the buffers that device renders into.
+//! [`DmabufScanout`] runs the frame loop of the Skia renderers on top.
 
 // cSpell: ignore dmabuf dmabufs lavapipe
 
 use i_slint_core::graphics::RequestedGraphicsAPI;
 use i_slint_core::platform::PlatformError;
 use wgpu_31 as wgpu;
+
+#[cfg(skia_wgpu_31)]
+use crate::display::{gbmdmabufdisplay::GbmDmabufDisplay, scanout_barriers::ScanoutBarriers};
+#[cfg(skia_wgpu_31)]
+use i_slint_core::{api::PhysicalSize as PhysicalWindowSize, renderer::DrawOutcome};
 
 /// Whether to take the dma-buf path without trying the wgpu DRM surface target first:
 /// where `SLINT_KMS_WGPU_DMABUF` asks for it, or the surface target can't work.
@@ -282,6 +288,130 @@ pub fn scanout_queue_family_index(hal_device: &wgpu::hal::vulkan::Device) -> u32
         ash::vk::QUEUE_FAMILY_FOREIGN_EXT
     } else {
         ash::vk::QUEUE_FAMILY_EXTERNAL
+    }
+}
+
+/// The scanout buffers [`GbmDmabufDisplay::present_after`] needs.
+#[cfg(skia_wgpu_31)]
+const SCANOUT_BUFFER_COUNT: usize = 4;
+
+/// The frame loop of the renderers that draw with wgpu into the buffers of a
+/// [`GbmDmabufDisplay`] and post them with [`GbmDmabufDisplay::present_after`].
+#[cfg(skia_wgpu_31)]
+pub struct DmabufScanout {
+    /// Dropped first, waiting for the frames still on the GPU,
+    /// which use the renderer's resources and draw into the display's buffers.
+    barriers: ScanoutBarriers,
+    /// The number of the frame each buffer holds, for the age that partial rendering needs.
+    /// `None` until a frame got through its release, which keeping the contents requires.
+    held_frames: [std::cell::Cell<Option<u64>>; SCANOUT_BUFFER_COUNT],
+    /// The number of the next frame.
+    next_frame: std::cell::Cell<u64>,
+    display: GbmDmabufDisplay,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    size: PhysicalWindowSize,
+}
+
+#[cfg(skia_wgpu_31)]
+impl DmabufScanout {
+    pub fn new(
+        drm_output: crate::drmoutput::DrmOutput,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<Self, PlatformError> {
+        let (width, height) = drm_output.size();
+        let display = GbmDmabufDisplay::new(drm_output, device, SCANOUT_BUFFER_COUNT)?;
+        let barriers = ScanoutBarriers::new(device, SCANOUT_BUFFER_COUNT)?;
+        Ok(Self {
+            barriers,
+            held_frames: Default::default(),
+            next_frame: std::cell::Cell::new(0),
+            display,
+            device: device.clone(),
+            queue: queue.clone(),
+            size: PhysicalWindowSize::new(width, height),
+        })
+    }
+
+    /// The textures of the display's buffers, in the order of the index `draw` gets.
+    pub fn textures(&self) -> impl Iterator<Item = &wgpu::Texture> {
+        self.display.textures()
+    }
+
+    /// Draws a frame into the back buffer with `draw` and posts it.
+    ///
+    /// `draw` gets the buffer's index, its texture, and the age of its contents in frames.
+    /// With `keep_contents`, the contents are those of the frame drawn `age` frames ago,
+    /// where `age` isn't 0.
+    /// Without, or with an age of 0, they're undefined and `draw` must redraw everything.
+    pub fn render_and_present(
+        &self,
+        keep_contents: bool,
+        draw: impl FnOnce(usize, &wgpu::Texture, u8) -> Result<(), PlatformError>,
+    ) -> Result<DrawOutcome, PlatformError> {
+        let (index, texture) = self.display.back_buffer();
+        let frame = self.next_frame.get();
+        self.next_frame.set(frame + 1);
+        let held_frame = self.held_frames[index].take().filter(|_| keep_contents);
+        let drawn = self
+            .barriers
+            .acquire(index, texture, held_frame.is_some())
+            .and_then(|()| {
+                let age = held_frame.map_or(0, |held| u8::try_from(frame - held).unwrap_or(0));
+                draw(index, texture, age)
+            })
+            .and_then(|()| {
+                let export_sync_file = self.barriers.exports_sync_files()
+                    && self.display.drm_output.takes_sync_files();
+                self.barriers.release(index, texture, export_sync_file)
+            });
+        if drawn.is_ok() {
+            self.held_frames[index].set(Some(frame));
+        }
+
+        let sync_file = match drawn {
+            Ok(sync_file) => sync_file,
+            Err(err) => {
+                // A stopped renderer posts nothing more, see `ScanoutBarriers::wait_after_failure`.
+                if self.barriers.has_stopped() {
+                    return Err(err);
+                }
+                if let Err(wait_err) = self.barriers.wait_after_failure() {
+                    return Err(format!("{err}. {wait_err}").into());
+                }
+                if let Err(e) = self.display.flush(&self.device) {
+                    eprintln!("Error presenting the frame before a failed one: {e}");
+                }
+                return Err(err);
+            }
+        };
+
+        // The renderer and the release submit to the queue directly, so an empty submission
+        // is the first one known to wgpu that completes after the frame.
+        let submit = || self.queue.submit([]);
+        self.display
+            .present_after(&self.device, submit, sync_file)
+            .map_err(|e| format!("Error presenting dma-buf: {e}"))?;
+        Ok(DrawOutcome::Success)
+    }
+
+    pub fn flush_pending_frame(&self) -> Result<(), PlatformError> {
+        // See `ScanoutBarriers::wait_after_failure`.
+        if self.barriers.has_stopped() {
+            return Ok(());
+        }
+        self.display
+            .flush(&self.device)
+            .map_err(|e| format!("Error presenting dma-buf: {e}").into())
+    }
+
+    pub fn size(&self) -> PhysicalWindowSize {
+        self.size
+    }
+
+    pub fn cursor_plane(&self) -> Option<&dyn crate::fullscreenwindowadapter::CursorPlane> {
+        self.display.drm_output.cursor_size().map(|_| &self.display as _)
     }
 }
 
