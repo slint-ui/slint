@@ -23,7 +23,7 @@
     "@slint/common-files": "workspace:*",
     "@types/node": "catalog:",
     "astro": "catalog:",
-    "astro-mermaid": "2.2.1",
+    "astro-mermaid": "2.2.2",
     "esbuild": "0.28.2",
     "mermaid": "12.4.1",
     "sharp": "catalog:",
