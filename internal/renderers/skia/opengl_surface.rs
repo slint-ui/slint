@@ -174,6 +174,19 @@ impl super::Surface for OpenGLSurface {
         Ok(())
     }
 
+    fn use_partial_rendering(&self) -> bool {
+        core::cfg_select! {
+            // glutin has no EGL on Apple platforms.
+            target_vendor = "apple" => { false }
+            _ => {
+                // glutin reports no buffer age on WGL.
+                matches!(&self.glutin_surface, glutin::surface::Surface::Egl(surface)
+                    if glutin::display::GetDisplayExtensions::extensions(&surface.display())
+                        .contains("EGL_EXT_buffer_age"))
+            }
+        }
+    }
+
     fn bits_per_pixel(&self) -> Result<u8, PlatformError> {
         let config = self.glutin_context.config();
         let rgb_bits = match config.color_buffer_type() {
