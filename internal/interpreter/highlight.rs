@@ -216,15 +216,9 @@ impl RuntimeItem {
     }
 
     fn geometry(&self, root: &VRc<ItemTreeVTable, Instance>) -> Option<HighlightedRect> {
-        *self
-            .geometry
-            .get_or_init(|| {
-                item_geometry(
-                    &self.as_item_rc(),
-                    &VRc::into_dyn(root.clone()),
-                    self.popup_offset,
-                )
-            })
+        *self.geometry.get_or_init(|| {
+            item_geometry(&self.as_item_rc(), &VRc::into_dyn(root.clone()), self.popup_offset)
+        })
     }
 }
 

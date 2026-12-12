@@ -220,8 +220,8 @@ public:
     [[nodiscard]] static std::optional<Color> from_string(std::string_view str)
     {
         Color col;
-        if (!cbindgen_private::types::slint_color_from_string(
-                    private_api::string_to_slice(str), &col.inner)) {
+        if (!cbindgen_private::types::slint_color_from_string(private_api::string_to_slice(str),
+                                                              &col.inner)) {
             return std::nullopt;
         }
         return col;
