@@ -22,7 +22,7 @@ export component TestCase inherits Window {
         }
         SmallAppBar {
             trailing-buttons: [{ icon: root.button-icon, tooltip: "button 2", enabled: true }];
-            Text { text: "Wordmark"; }
+            Text { text: "Logo"; }
         }
         SmallAppBar {
             trailing-buttons: [{ icon: root.button-icon, tooltip: "button 3", enabled: true }];
@@ -50,7 +50,7 @@ for index in 0..4 {
     let end = button.absolute_position().x + button.size().width;
     assert!((end - 400.).abs() < 1., "button {index} ends at {end}");
 }
-assert!(find("Wordmark").absolute_position().x < 20.);
+assert!(find("Logo").absolute_position().x < 20.);
 assert!(instance.get_filling_title_width() > 300.);
 ```
 */
