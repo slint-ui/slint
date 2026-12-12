@@ -147,17 +147,14 @@ jobs:
                   python-version: '3.11'
             - uses: astral-sh/setup-uv@v7
               if: matrix.run_ui_tests
-            - name: Get a testing-staging.slint.dev token
+            - name: Get a testing.slint.dev token
               if: matrix.run_ui_tests
               uses: slint-ui/ui-testing-auth@v1
-              with:
-                  account-url: https://account-staging.slint.dev
-                  audience: https://testing-staging.slint.dev
             - name: Install UI test dependencies
               if: matrix.run_ui_tests
               working-directory: tools/editor/ui-tests
               env:
-                  UV_INDEX: slint-private=https://testing-staging.slint.dev/simple/
+                  UV_INDEX: slint-private=https://testing.slint.dev/simple/
               run: uv sync --locked
             # ty needs slint-testing installed, so this also needs the private package.
             - name: Check visual editor UI tests
