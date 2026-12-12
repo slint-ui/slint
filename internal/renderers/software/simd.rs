@@ -9,7 +9,7 @@
 //! `Rgb565Pixel` blends 16 pixels at a time where the CPU has SIMD instructions.
 
 use crate::target_pixel::{PremultipliedRgbaColor, TargetPixel, blend_opaque_per_pixel};
-use fearless_simd::{Level, Simd, SimdBase, u8x32, u16x16};
+use fearless_simd::{Level, Simd, SimdBase, SimdInt, u8x32, u16x16};
 use i_slint_core::graphics::{Rgb565Pixel, Rgba8Pixel};
 
 const GROUP: usize = 32;
@@ -42,7 +42,7 @@ fn div255<S: Simd>(t: u16x16<S>) -> u16x16<S> {
     (t + (t >> 8) + 1) >> 8
 }
 
-/// `bytes * factor / 255 + add` for each byte, rounded down and wrapping like `u8`.
+/// `bytes * factor / 255 + add` for each byte, rounded down and saturating at 255.
 #[inline(always)]
 fn scale_add<S: Simd>(simd: S, bytes: &mut [u8; 32], factor: u8, add: &[u8; 32]) {
     if simd.level().is_fallback() {
@@ -57,24 +57,15 @@ fn scale_add_simd<S: Simd>(simd: S, bytes: &mut [u8; 32], factor: u8, add: &[u8;
     let x = u8x32::from_slice(simd, bytes);
     let (low, high) = simd.widening_mul_u8x32(x, simd.splat_u8x32(factor));
     let scaled = simd.narrow_u16x16(div255(low), div255(high));
-    (scaled + u8x32::from_slice(simd, add)).store_slice(bytes);
+    scaled.saturating_add(u8x32::from_slice(simd, add)).store_slice(bytes);
 }
 
 /// Every other byte, in the low half of 16-bit lanes where the products fit: one multiply for
 /// several bytes.
 #[inline(always)]
 fn scale_add_words(bytes: &mut [u8; 32], factor: u8, add: &[u8; 32]) {
-    const LOW: usize = usize::MAX / 0xffff * 0xff;
-    const ONES: usize = usize::MAX / 0xffff;
-    const N: usize = core::mem::size_of::<usize>();
-    let factor = factor as usize;
-    let scale_add = |x: usize, add: usize| {
-        let t = (x & LOW) * factor;
-        (((t + ((t >> 8) & LOW) + ONES) >> 8) + (add & LOW)) & LOW
-    };
-    for (word, add) in bytes.as_chunks_mut::<N>().0.iter_mut().zip(add.as_chunks::<N>().0) {
-        let (x, add) = (usize::from_ne_bytes(*word), usize::from_ne_bytes(*add));
-        *word = (scale_add(x, add) | (scale_add(x >> 8, add >> 8) << 8)).to_ne_bytes();
+    for (b, a) in bytes.iter_mut().zip(add) {
+        *b = ((*b as u16 * factor as u16 / 255) as u8).saturating_add(*a);
     }
 }
 
@@ -333,7 +324,7 @@ mod tests {
     fn scale_add_is_exact() {
         for x in 0..=255u8 {
             for f in 0..=255u8 {
-                let expected = [((x as u16 * f as u16 / 255) as u8).wrapping_add(3); 32];
+                let expected = [((x as u16 * f as u16 / 255) as u8).saturating_add(3); 32];
                 let mut bytes = [x; 32];
                 scale_add_words(&mut bytes, f, &[3; 32]);
                 assert_eq!(bytes, expected, "{x} * {f}");
