@@ -72,6 +72,30 @@ def test_arrow_key_moves_selected_element(
         snapshot.wait_for_applied(moved_source(baseline, kind, dx, dy))
 
 
+def test_arrow_key_leaves_a_bound_position_alone(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / "Main.slint"
+    baseline = replace_once(
+        source_file.read_bytes(),
+        b"        x: 40px;\n        y: 40px;",
+        b"        x: true ? 40px : 0px;\n        y: 40px;",
+    )
+    source_file.write_bytes(baseline)
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        wait_for_source(source_file, baseline)
+        snapshot = SourceSnapshot.capture(fixture_project)
+        select_fixture_element(window, "Rectangle")
+        initial = selection_frame(window, "Rectangle")
+        press_key(window, keys.RightArrow)
+        press_key(window, keys.DownArrow)
+        assert selection_frame(window, "Rectangle") == initial
+        snapshot.assert_unchanged()
+
+
 def test_shift_arrow_key_moves_selected_element_by_ten(
     editor_binary: Path,
     editor_environment: dict[str, str],

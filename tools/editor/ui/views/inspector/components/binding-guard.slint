@@ -1,0 +1,22 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { InspectorExpressionField } from "../../../components/inspector/index.slint";
+
+export component InspectorBindingGuard inherits Rectangle {
+    in property <bool> bound;
+    in property <string> property-name;
+    in property <string> accessible-name;
+
+    VerticalLayout {
+        visible: !root.bound;
+        @children
+    }
+
+    if root.bound: InspectorExpressionField {
+        y: (parent.height - self.height) / 2;
+        width: parent.width;
+        accessible-name: root.accessible-name;
+        property-name: root.property-name;
+    }
+}

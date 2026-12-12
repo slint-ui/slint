@@ -4,15 +4,17 @@
 import { Diagnostics } from "../../../diagnostics.slint";
 import { Properties, PropertyEditKind } from "../../../properties.slint";
 import { Style, Metrics, InspectorStyle } from "../../../style.slint";
-import { InspectorEffectSlider, InspectorSection } from "../../../components/inspector/index.slint";
+import { InspectorEffectSlider, InspectorExpressionField, InspectorSection } from "../../../components/inspector/index.slint";
 import { Switch } from "../../../components/index.slint";
 import { InspectorShadowControl, ShadowSession } from "../../shadow-picker/index.slint";
 import { InspectorContext } from "../context.slint";
+import { InspectorBindingGuard } from "../components/binding-guard.slint";
 
 export component InspectorEffectsSection inherits InspectorSection {
     in property <InspectorStyle> style: Style.inspector-layout;
     in property <length> field-width;
     private property <bool> blur-enabled: Properties.source-property-value-data("backdrop-blur", {}).code != "";
+    private property <bool> blur-bound: Properties.is-expression("backdrop-blur");
 
     title: @tr("Effects");
 
@@ -21,17 +23,22 @@ export component InspectorEffectsSection inherits InspectorSection {
         padding-right: root.style.padding;
         spacing: Metrics.space-compact;
 
-        InspectorEffectSlider {
-            width: root.field-width;
+        InspectorBindingGuard {
+            bound: Properties.is-expression("opacity");
+            property-name: "opacity";
             accessible-name: @tr("Opacity");
-            label: @tr("Opacity");
-            value: (Properties.editor-number-property("opacity", 1) * 100).round();
-            commit-key: InspectorContext.field-key("opacity");
-            preview(value) => { return InspectorContext.preview-number("opacity", value / 100, ""); }
-            accepted(value) => {
-                return InspectorContext.commit-value("opacity", { kind: PropertyEditKind.number, number: value / 100 });
+            InspectorEffectSlider {
+                width: root.field-width;
+                accessible-name: @tr("Opacity");
+                label: @tr("Opacity");
+                value: (Properties.editor-number-property("opacity", 1) * 100).round();
+                commit-key: InspectorContext.field-key("opacity");
+                preview(value) => { return InspectorContext.preview-number("opacity", value / 100, ""); }
+                accepted(value) => {
+                    return InspectorContext.commit-value("opacity", { kind: PropertyEditKind.number, number: value / 100 });
+                }
+                canceled => { Properties.inspector-cancel(); }
             }
-            canceled => { Properties.inspector-cancel(); }
         }
         if InspectorContext.is-rectangle-selection(): InspectorShadowControl {
             width: root.field-width;
@@ -40,7 +47,12 @@ export component InspectorEffectsSection inherits InspectorSection {
             inner: true;
             width: root.field-width;
         }
-        if InspectorContext.is-rectangle-selection(): HorizontalLayout {
+        if InspectorContext.is-rectangle-selection() && root.blur-bound: InspectorExpressionField {
+            width: root.field-width;
+            accessible-name: @tr("Backdrop blur");
+            property-name: "backdrop-blur";
+        }
+        if InspectorContext.is-rectangle-selection() && !root.blur-bound: HorizontalLayout {
             private property <bool> blur-enabled: root.blur-enabled;
             changed blur-enabled => { blur-toggle.checked = self.blur-enabled; }
 
@@ -69,7 +81,7 @@ export component InspectorEffectsSection inherits InspectorSection {
                 }
             }
         }
-        if InspectorContext.is-rectangle-selection() && root.blur-enabled: InspectorEffectSlider {
+        if InspectorContext.is-rectangle-selection() && root.blur-enabled && !root.blur-bound: InspectorEffectSlider {
             width: root.field-width;
             accessible-name: @tr("Backdrop blur amount");
             label: @tr("Blur");

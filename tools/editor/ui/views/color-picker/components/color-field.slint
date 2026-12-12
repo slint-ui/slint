@@ -5,6 +5,7 @@ import { Properties, PropertyValue, PropertyEditKind, BrushKind, ColorFieldData,
 import { Style, Metrics, ColorFieldStyle } from "../../../style.slint";
 import { Api } from "../../../api.slint";
 import { InputSurface, EditorInput } from "../../../components/index.slint";
+import { InspectorExpressionField } from "../../../components/inspector/index.slint";
 import { ColorIndicator } from "color-indicator.slint";
 import { InspectorColorValueField } from "color-value-field.slint";
 import { FillSession } from "../fill-session.slint";
@@ -29,8 +30,9 @@ export component InspectorColorField inherits Rectangle {
     private property <brush> swatch: root.value.value-resolved ? root.value.value-brush
         : Properties.runtime-property-value-data(root.property-name, {}).value-brush;
     private property <FillData> swatch-fill: Properties.brush-fill(root.swatch);
-    private property <bool> is-literal-color: root.data.mode == ColorFieldMode.solid;
-    private property <bool> is-gradient: root.data.mode == ColorFieldMode.gradient;
+    private property <bool> is-expression: Properties.is-expression(root.property-name);
+    private property <bool> is-literal-color: !root.is-expression && root.data.mode == ColorFieldMode.solid;
+    private property <bool> is-gradient: !root.is-expression && root.data.mode == ColorFieldMode.gradient;
 
     width: wide ? Style.inspector-layout.content-width : Style.inspector-layout.column-width;
     height: root.style.field.height;
@@ -86,7 +88,15 @@ export component InspectorColorField inherits Rectangle {
         }
     }
 
-    if !root.is-literal-color && !root.is-gradient: EditorInput {
+    if root.is-expression: InspectorExpressionField {
+        style: root.style.field;
+        width: parent.width;
+        accessible-name: root.accessible-name;
+        property-name: root.property-name;
+        swatch-slot: root.style.swatch-slot-width;
+    }
+
+    if !root.is-literal-color && !root.is-gradient && !root.is-expression: EditorInput {
         style: root.style.field;
         accessible-name: root.accessible-name;
         width: parent.width;
@@ -99,7 +109,7 @@ export component InspectorColorField inherits Rectangle {
     }
 
     swatch-focus := FocusScope {
-        enabled: !root.is-literal-color;
+        enabled: !root.is-literal-color && !root.is-expression;
         x: root.style.field.padding-inline;
         width: root.style.swatch-size;
         height: parent.height;
@@ -145,13 +155,15 @@ export component InspectorColorField inherits Rectangle {
         TouchArea {
             visible: !root.is-literal-color;
             accessible-role: AccessibleRole.button;
-            accessible-label: @tr("{} color picker", root.accessible-name);
+            accessible-label: root.is-expression
+                ? @tr("Open {} in VS Code", root.accessible-name)
+                : @tr("{} color picker", root.accessible-name);
             clicked => {
-                root.show-picker();
+                root.activate-swatch();
                 swatch-focus.focus();
             }
             accessible-action-default => {
-                root.show-picker();
+                root.activate-swatch();
                 swatch-focus.focus();
             }
         }
@@ -166,6 +178,14 @@ export component InspectorColorField inherits Rectangle {
 
     function preview-color(color: color) -> bool {
         return Properties.inspector-preview(root.property-name, { kind: PropertyEditKind.fill, fill: Properties.fill-with-color(root.data.fill, color) });
+    }
+
+    function activate-swatch() {
+        if root.is-expression {
+            Properties.open-in-code-editor(root.property-name);
+        } else {
+            root.show-picker();
+        }
     }
 
     function show-picker() {

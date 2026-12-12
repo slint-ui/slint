@@ -612,6 +612,21 @@ export struct SegmentStyle {
     text: TextStyle,
 }
 
+export struct ExpressionChipState {
+    top: float,
+    bottom: float,
+    border: float,
+    shadow: float,
+    highlight: float,
+}
+
+export struct ExpressionChipStyle {
+    marker: string,
+    normal: ExpressionChipState,
+    hover: ExpressionChipState,
+    pressed: ExpressionChipState,
+}
+
 export struct SidebarToggleStyle {
     width: length = 34px,
     height: length,
@@ -1854,6 +1869,12 @@ export global Style {
     };
 
     out property <FieldStyle> inspector-field: root.field;
+    out property <ExpressionChipStyle> expression-chip: {
+        marker: "</>",
+        normal: { top: 0.035, bottom: 0.105, border: 0.22, shadow: 0.14, highlight: Theme.current == ThemeKind.dark ? 0.07 : 0.55 },
+        hover: { top: 0.065, bottom: 0.135, border: 0.32, shadow: 0.14, highlight: Theme.current == ThemeKind.dark ? 0.07 : 0.55 },
+        pressed: { top: 0.16, bottom: 0.11, border: 0.38, shadow: 0, highlight: 0 },
+    };
 
     pure function field-variant(base: FieldStyle, gap: length, text: TextStyle) -> FieldStyle {
         return {

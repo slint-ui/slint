@@ -1,0 +1,75 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+import { Button } from "std-widgets.slint";
+
+export component ExpressionCases inherits Window {
+    in-out property <bool> toggle: true;
+
+    width: 640px;
+    height: 480px;
+
+    plain-button := Button {
+        x: 32px;
+        y: 32px;
+        text: "Plain";
+    }
+
+    bound-button := Button {
+        x: 32px;
+        y: 96px;
+        text: "Bound";
+        checkable: root.toggle == true ? true : false;
+    }
+
+    bound-card := Rectangle {
+        x: 32px;
+        y: 160px;
+        width: 120px;
+        height: 80px;
+        background: root.toggle ? #3b82f6 : #9ca3af;
+        border-top-left-radius: root.toggle ? 8px : 0px;
+    }
+
+    gradient-card := Rectangle {
+        x: 176px;
+        y: 160px;
+        width: 120px;
+        height: 80px;
+        background: @linear-gradient(90deg, #ff0000 0% - 10%, blue 110%);
+    }
+
+    bound-text := Text {
+        x: 32px;
+        y: 272px;
+        text: "Hello, " + "world";
+        font-size: root.toggle ? 20px : 14px;
+        font-weight: root.toggle ? 700 : 400;
+    }
+
+    bound-box := Rectangle {
+        x: root.toggle ? 320px : 340px;
+        y: 160px;
+        width: root.toggle ? 120px : 80px;
+        height: 80px;
+        z: root.toggle ? 1 : 0;
+        transform-rotation: root.toggle ? 10deg : 0deg;
+        background: #22c55e;
+    }
+
+    pointer-area := TouchArea {
+        x: 176px;
+        y: 272px;
+        width: 120px;
+        height: 80px;
+        mouse-cursor: pointer;
+    }
+
+    bound-area := TouchArea {
+        x: 320px;
+        y: 272px;
+        width: 120px;
+        height: 80px;
+        mouse-cursor: root.toggle ? MouseCursor.pointer : MouseCursor.default;
+    }
+}

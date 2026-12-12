@@ -283,6 +283,16 @@ pub fn initialize_editor(
     api.on_set_element_id(super::set_element_id);
     properties_api.on_string_is_single_line(|value| !value.contains('\n') && !value.contains('\r'));
     properties_api.on_property_declaration_ranges(super::property_declaration_ranges);
+    let open_api_weak = api_weak.clone();
+    properties_api.on_open_in_code_editor(move |property_name| {
+        let Some(api) = open_api_weak.upgrade() else {
+            return;
+        };
+        super::open_in_code_editor(
+            api.get_current_element().source_uri,
+            super::property_declaration_ranges(property_name).defined_at.expression_range.start,
+        );
+    });
     property_view::setup(editor_ui, &api);
     super::inline_text_edit::setup(editor_ui);
     let property_value_api_weak = properties_api_weak.clone();
@@ -294,6 +304,7 @@ pub fn initialize_editor(
         source_property_value(&properties_api, property_name, fallback)
     });
     properties_api.on_combo_option_index(combo_option_index);
+    properties_api.on_is_editable_literal(is_editable_literal);
     properties_api.on_combo_option_values(|options| {
         Rc::new(slint::MapModel::new(options, |option| option.value)).into()
     });
@@ -1147,6 +1158,42 @@ fn source_property_value_data(
     None
 }
 
+fn is_editable_literal(code: SharedString) -> bool {
+    let code = code.trim();
+    let Some(open) = ["@image-url(", "@linear-gradient(", "@radial-gradient(", "@conic-gradient("]
+        .iter()
+        .find_map(|prefix| code.starts_with(prefix).then(|| prefix.len() - 1))
+    else {
+        return false;
+    };
+    let mut depth = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    for (index, c) in code.char_indices().skip_while(|(index, _)| *index < open) {
+        if in_string {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => in_string = true,
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return index + 1 == code.len();
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 fn combo_option_index(value: SharedString, options: ModelRc<InspectorComboOption>) -> i32 {
     let value = match value.split_once('.') {
         Some((enum_name, member)) if enum_name.starts_with(|c: char| c.is_ascii_uppercase()) => {
@@ -1595,6 +1642,54 @@ mod tests {
         );
         assert_eq!(super::combo_option_index("root.left".into(), options.clone()), -1);
         assert_eq!(super::combo_option_index("justify".into(), options), -1);
+    }
+
+    #[test]
+    fn image_and_gradient_literals_are_editable() {
+        for (code, expected) in [
+            (r#"@image-url("icon.png")"#, true),
+            (r#" @image-url("a (1).png", nine-slice(1 2 3 4)) "#, true),
+            (r#"@image-url("a\").png")"#, true),
+            ("@linear-gradient(90deg, red 0% - 10%, blue 110%)", true),
+            ("@conic-gradient(white 36deg, red 306deg)", true),
+            (
+                "root.dark ? @linear-gradient(90deg, red, blue) : @linear-gradient(0deg, red, blue)",
+                false,
+            ),
+            ("@linear-gradient(90deg, red, blue).darker(20%)", false),
+            ("root.icon", false),
+            ("", false),
+        ] {
+            assert_eq!(super::is_editable_literal(code.into()), expected, "{code}");
+        }
+    }
+
+    #[test]
+    fn only_set_complex_bindings_are_expressions() {
+        i_slint_backend_testing::init_no_event_loop();
+        let editor = super::create_ui().unwrap();
+        let properties_api = editor.global::<super::Properties>();
+        properties_api.on_is_editable_literal(super::is_editable_literal);
+        for (code, kind, expected) in [
+            ("", PropertyValueKind::Code, false),
+            ("true", PropertyValueKind::Boolean, false),
+            ("root.foo == true ? true : false", PropertyValueKind::Code, true),
+            (r#"@image-url("icon.png")"#, PropertyValueKind::Code, false),
+            ("root.icon", PropertyValueKind::Code, true),
+            ("@linear-gradient(90deg, red 0% - 10%, blue 110%)", PropertyValueKind::Code, false),
+            (
+                "root.dark ? @linear-gradient(90deg, red, blue) : blue",
+                PropertyValueKind::Code,
+                true,
+            ),
+        ] {
+            properties_api.on_source_property_value_data(move |_, _| PropertyValue {
+                code: code.into(),
+                kind,
+                ..Default::default()
+            });
+            assert_eq!(properties_api.invoke_is_expression("enabled".into()), expected, "{code}");
+        }
     }
 
     #[test]
@@ -2624,7 +2719,14 @@ mod tests {
                     ..api.get_current_element()
                 });
                 slint::platform::update_timers_and_animations();
-                let field = find_element(&editor, &format!("{label} color picker"));
+                let field = find_element(
+                    &editor,
+                    &if code.starts_with("root.") {
+                        format!("Open {label} in VS Code")
+                    } else {
+                        format!("{label} color picker")
+                    },
+                );
                 let field_center = field.absolute_position().y + field.size().height / 2.;
                 let swatch = i_slint_backend_testing::ElementHandle::find_by_element_id(
                     &editor,

@@ -6,7 +6,7 @@ import { Properties } from "../../properties.slint";
 import { Api } from "../../api.slint";
 import { Style, Colors, Metrics, Typography } from "../../style.slint";
 import { Diagnostics } from "../../diagnostics.slint";
-import { InspectorEffectSlider } from "../../components/inspector/index.slint";
+import { InspectorEffectSlider, InspectorExpressionField } from "../../components/inspector/index.slint";
 import { InputSurface, Switch } from "../../components/index.slint";
 import { ColorIndicator, InspectorPickerPanel, InspectorColorField } from "../color-picker/index.slint";
 import { ShadowSession, ShadowGesture } from "shadow-session.slint";
@@ -16,6 +16,7 @@ export component InspectorShadowControl inherits Rectangle {
     private property <string> title: ShadowSession.label(root.inner);
     private property <string> prefix: Properties.shadow-prefix(root.inner);
     private property <bool> effect-enabled: Properties.has-shadow(root.prefix);
+    private property <string> bound-name: Properties.shadow-binding(root.prefix);
     height: Style.inspector-field.height;
     changed effect-enabled => { toggle.checked = root.effect-enabled; }
     private property <int> anchor-focus-generation: ShadowSession.anchor-focus-generation;
@@ -24,6 +25,7 @@ export component InspectorShadowControl inherits Rectangle {
     }
 
     HorizontalLayout {
+        visible: root.bound-name == "";
         spacing: Metrics.space-small;
         cross-axis-alignment: center;
         control := ButtonBase {
@@ -77,8 +79,13 @@ export component InspectorShadowControl inherits Rectangle {
             }
         }
     }
+    if root.bound-name != "": InspectorExpressionField {
+        width: parent.width;
+        accessible-name: root.title;
+        property-name: root.bound-name;
+    }
     function activate() {
-        if !control.enabled { return; }
+        if !control.enabled || root.bound-name != "" { return; }
         control.focus();
         ShadowSession.canvas-focus = false;
         if !ShadowSession.open || ShadowSession.inner != root.inner {

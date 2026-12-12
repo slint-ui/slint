@@ -1,0 +1,60 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+export component BoundSectionCases inherits Window {
+    in-out property <bool> toggle;
+    width: 640px;
+    height: 200px;
+
+    bound-panel := Rectangle {
+        x: 32px;
+        y: 24px;
+        width: 120px;
+        height: 60px;
+        background: root.toggle ? @linear-gradient(90deg, #e5e7eb 0%, #9ca3af 100%) : @linear-gradient(90deg, #9ca3af 0%, #e5e7eb 100%);
+        opacity: root.toggle ? 1 : 0.5;
+        border-width: root.toggle ? 2px : 0px;
+        border-color: black;
+        border-radius: root.toggle ? 8px : 0px;
+        drop-shadow-blur: root.toggle ? 8px : 0px;
+        drop-shadow-color: #00000040;
+    }
+
+    bound-image := Image {
+        x: 176px;
+        y: 24px;
+        width: 60px;
+        height: 60px;
+        source: root.toggle ? @image-url("assets/checker.svg") : @image-url("assets/alternate.svg");
+        image-fit: root.toggle ? ImageFit.cover : ImageFit.contain;
+    }
+
+    literal-image := Image {
+        x: 256px;
+        y: 24px;
+        width: 60px;
+        height: 60px;
+        source: @image-url("assets/checker.svg");
+    }
+
+    wrapped-text := Text {
+        x: 340px;
+        y: 24px;
+        width: 120px;
+        text: "Wrapped";
+        wrap: root.toggle ? TextWrap.word-wrap : TextWrap.no-wrap;
+        horizontal-alignment: root.toggle ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+    }
+
+    bound-layout := VerticalLayout {
+        x: 480px;
+        y: 24px;
+        width: 120px;
+        height: 80px;
+        padding: root.toggle ? 4px : 8px;
+
+        Rectangle {
+            background: #93c5fd;
+        }
+    }
+}

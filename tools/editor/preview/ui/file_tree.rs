@@ -123,7 +123,7 @@ pub fn setup(
 
     api.on_copy_nine_slice_expression(|value| copy_to_clipboard(&value, "nine-slice expression"));
     api.on_copy_file_path(|path| copy_to_clipboard(&path, "file path"));
-    api.on_open_file(|path| open_with_default_application(Path::new(path.as_str())));
+    api.on_open_file(|path| open_with_default_application(std::ffi::OsStr::new(path.as_str())));
 
     controller
 }
@@ -137,11 +137,12 @@ fn copy_to_clipboard(text: &str, what: &str) {
     }
 }
 
-fn open_with_default_application(path: &Path) {
+pub(in crate::preview) fn open_with_default_application(target: &std::ffi::OsStr) {
     #[cfg(target_os = "windows")]
     let mut command = {
-        let mut command = std::process::Command::new("cmd");
-        command.args(["/C", "start", ""]);
+        use std::os::windows::process::CommandExt as _;
+        let mut command = std::process::Command::new("explorer");
+        command.raw_arg(format!("\"{}\"", target.to_string_lossy()));
         command
     };
     #[cfg(target_os = "macos")]
@@ -149,8 +150,24 @@ fn open_with_default_application(path: &Path) {
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let mut command = std::process::Command::new("xdg-open");
 
-    if let Err(err) = command.arg(path).spawn() {
-        tracing::warn!("Failed to open {}: {err}", path.display());
+    #[cfg(not(target_os = "windows"))]
+    command.arg(target);
+
+    let target = target.to_string_lossy().into_owned();
+    match command.spawn() {
+        #[cfg(not(target_os = "windows"))]
+        Ok(mut child) => {
+            std::thread::spawn(move || match child.wait() {
+                Ok(status) if !status.success() => {
+                    tracing::warn!("Failed to open {target}: {status}");
+                }
+                Err(err) => tracing::warn!("Failed to open {target}: {err}"),
+                Ok(_) => {}
+            });
+        }
+        #[cfg(target_os = "windows")]
+        Ok(_) => {}
+        Err(err) => tracing::warn!("Failed to open {target}: {err}"),
     }
 }
 
