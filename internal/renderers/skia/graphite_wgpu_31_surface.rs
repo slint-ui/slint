@@ -184,10 +184,16 @@ impl GraphiteWGPUSurface {
     }
 
     /// Draws with `callback` into `texture`, and submits the work to the queue.
+    ///
+    /// `back_buffer_age` is how many frames ago the frame that `texture` holds was rendered,
+    /// or 0 when that's unknown.
+    /// `callback` gets the age of what its canvas holds, which differs where Skia draws
+    /// into an offscreen surface, or where `texture` can't be sampled.
     pub(crate) fn render_to_texture(
         &self,
         texture: &wgpu::Texture,
-        callback: &mut dyn FnMut(&skia_safe::Canvas) -> Result<(), PlatformError>,
+        back_buffer_age: u8,
+        callback: &mut dyn FnMut(&skia_safe::Canvas, u8) -> Result<(), PlatformError>,
     ) -> Result<(), PlatformError> {
         // In the browser, nothing waits for the GPU, so the context learns only here which of
         // its work finished.
@@ -211,8 +217,16 @@ impl GraphiteWGPUSurface {
             .intersects(wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::TEXTURE_BINDING)
         {
             *self.skia.offscreen.borrow_mut() = None;
+            // Drawing with MSAA over the texture's contents loads them by sampling the texture,
+            // because skia-wgpu offers no load op that expands them into the MSAA attachment
+            // (rust-skia/rust-skia#1410).
+            let age = if texture.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING) {
+                back_buffer_age
+            } else {
+                0
+            };
             // `import_wgpu_texture` borrows the recorder while the callback draws.
-            callback(skia_surface.canvas())?;
+            callback(skia_surface.canvas(), age)?;
         } else {
             let mut offscreen = self.skia.offscreen.take().filter(|offscreen| {
                 (offscreen.width(), offscreen.height())
@@ -233,12 +247,14 @@ impl GraphiteWGPUSurface {
                     Some("Slint offscreen frame"),
                 );
             }
+            // The offscreen surface holds the last frame.
+            let age = u8::from(offscreen.is_some());
             let mut offscreen_slot = self.skia.offscreen.borrow_mut();
             let offscreen = offscreen_slot.insert(
                 offscreen
                     .ok_or_else(|| PlatformError::from("Failed to create an offscreen surface"))?,
             );
-            callback(offscreen.canvas())?;
+            callback(offscreen.canvas(), age)?;
             let frame = offscreen.image_snapshot();
             skia_surface.canvas().draw_image(&frame, (0, 0), None);
         }
@@ -332,8 +348,8 @@ impl crate::Surface for GraphiteWGPUSurface {
             }
         };
 
-        self.render_to_texture(&frame.texture, &mut |canvas| {
-            callback(canvas, None, 0).map(|_| ())
+        self.render_to_texture(&frame.texture, 0, &mut |canvas, age| {
+            callback(canvas, None, age).map(|_| ())
         })?;
 
         if let Some(pre_present_callback) = pre_present_callback.borrow_mut().as_mut() {

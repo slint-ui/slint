@@ -81,6 +81,33 @@ slint::slint! {
             source: root.source;
         }
     }
+
+    export component PartialCase inherits Window {
+        width: 256px;
+        height: 256px;
+        background: white;
+        in property <color> rect-color: green;
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 64px;
+            height: 64px;
+            background: root.rect-color;
+        }
+        Rectangle {
+            x: 64px;
+            y: 64px;
+            width: 64px;
+            height: 64px;
+            background: root.rect-color;
+        }
+        Path {
+            x: 0px; y: 0px; width: 64px; height: 64px;
+            commands: "M 0 64 C 20 0 40 0 64 64";
+            stroke: root.rect-color;
+            stroke-width: 4px;
+        }
+    }
 }
 
 const SIZE: u32 = 256;
@@ -109,7 +136,8 @@ struct OffscreenPlatform(Wgpu);
 impl Platform for OffscreenPlatform {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
         let Wgpu { instance, device, queue } = self.0.clone();
-        let renderer = SkiaGraphiteWGPU31Renderer::new(instance, device, queue)?;
+        let mut renderer = SkiaGraphiteWGPU31Renderer::new(instance, device, queue)?;
+        renderer.enable_partial_rendering();
         let window = Rc::new_cyclic(|self_weak: &std::rc::Weak<OffscreenWindow>| OffscreenWindow {
             window: i_slint_core::api::Window::new(self_weak.clone() as _),
             renderer,
@@ -182,7 +210,15 @@ fn render(wgpu: &Wgpu) -> (Vec<u8>, Vec<u8>) {
 
 /// Renders the window that was created last into a new texture, and returns its pixels.
 fn render_last_window(wgpu: &Wgpu) -> Vec<u8> {
-    let texture = wgpu.device.create_texture(&wgpu::TextureDescriptor {
+    let texture = scene_texture(wgpu, wgpu::TextureUsages::TEXTURE_BINDING);
+    let window = LAST_WINDOW.take().unwrap();
+    window.renderer.render_to_texture(&texture).unwrap();
+    read_texture(wgpu, &texture)
+}
+
+/// A texture for the whole scene, which the test reads back, with `usage` too.
+fn scene_texture(wgpu: &Wgpu, usage: wgpu::TextureUsages) -> wgpu::Texture {
+    wgpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("scene"),
         size: wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
         mip_level_count: 1,
@@ -190,15 +226,12 @@ fn render_last_window(wgpu: &Wgpu) -> Vec<u8> {
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_SRC
-            | wgpu::TextureUsages::COPY_DST,
+            | wgpu::TextureUsages::COPY_DST
+            | usage,
         view_formats: &[],
         texture_binding_view_dimension: None,
-    });
-    let window = LAST_WINDOW.take().unwrap();
-    window.renderer.render_to_texture(&texture).unwrap();
-    read_texture(wgpu, &texture)
+    })
 }
 
 fn solid_texture(wgpu: &Wgpu, pixel: [u8; 4]) -> wgpu::Texture {
@@ -223,6 +256,18 @@ fn solid_texture(wgpu: &Wgpu, pixel: [u8; 4]) -> wgpu::Texture {
         size,
     );
     texture
+}
+
+/// Fills the 4x4 pixels at `x`, `y` of `texture`, which holds the whole scene.
+fn write_marker(wgpu: &Wgpu, texture: &wgpu::Texture, x: u32, y: u32, pixel: [u8; 4]) {
+    let mut destination = texture.as_image_copy();
+    destination.origin = wgpu::Origin3d { x, y, z: 0 };
+    wgpu.queue.write_texture(
+        destination,
+        &pixel.repeat(16),
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(16), rows_per_image: None },
+        wgpu::Extent3d { width: 4, height: 4, depth_or_array_layers: 1 },
+    );
 }
 
 fn pixel(pixels: &[u8], x: u32, y: u32) -> [u8; 4] {
@@ -306,4 +351,31 @@ fn graphite_matches_cpu() {
     let pixels = render_last_window(&wgpu);
     assert_eq!(pixel(&pixels, SIZE / 4, SIZE / 4), [0, 0, 255, 255], "the texture is not drawn");
     assert_eq!(pixel(&pixels, SIZE * 3 / 4, SIZE * 3 / 4), [255, 255, 255, 255]);
+
+    // Only the rectangles and the path change, so a frame of age 1 keeps the marker outside
+    // of them. Graphite draws the path with MSAA, and loads the frame into the MSAA attachment
+    // by sampling the texture. Where it can't, every frame is repainted in full
+    // (rust-skia/rust-skia#1410).
+    let partial_case = PartialCase::new().unwrap();
+    partial_case.show().unwrap();
+    let window = LAST_WINDOW.take().unwrap();
+    let marker = (SIZE * 3 / 4, SIZE * 3 / 4);
+    for (usage, kept) in [
+        (wgpu::TextureUsages::TEXTURE_BINDING, [255, 0, 0, 255]),
+        (wgpu::TextureUsages::empty(), [255, 255, 255, 255]),
+    ] {
+        let texture = scene_texture(&wgpu, usage);
+        partial_case.set_rect_color(slint::Color::from_rgb_u8(0, 128, 0));
+        window.renderer.render_to_texture(&texture).unwrap();
+        write_marker(&wgpu, &texture, marker.0, marker.1, [255, 0, 0, 255]);
+        partial_case.set_rect_color(slint::Color::from_rgb_u8(0, 0, 255));
+        window.renderer.render_to_texture_transformed(&texture, 1, 0., (0., 0.)).unwrap();
+        let pixels = read_texture(&wgpu, &texture);
+        assert_eq!(pixel(&pixels, 32, 32), [0, 0, 255, 255], "{usage:?}: the change is not drawn");
+        assert_eq!(pixel(&pixels, 96, 96), [0, 0, 255, 255], "{usage:?}: the change is not drawn");
+        assert_eq!(pixel(&pixels, marker.0, marker.1), kept, "{usage:?}: age 1");
+        window.renderer.render_to_texture_transformed(&texture, 0, 0., (0., 0.)).unwrap();
+        let pixels = read_texture(&wgpu, &texture);
+        assert_eq!(pixel(&pixels, marker.0, marker.1), [255, 255, 255, 255], "{usage:?}: age 0");
+    }
 }

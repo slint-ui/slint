@@ -386,15 +386,21 @@ impl SkiaGraphiteWGPU31Renderer {
     /// Without either, it draws into an offscreen surface and copies the frame into the texture,
     /// which costs memory and a copy per frame.
     pub fn render_to_texture(&self, texture: &wgpu_31::Texture) -> Result<(), PlatformError> {
-        self.render_to_texture_transformed(texture, 0., (0., 0.))
+        self.render_to_texture_transformed(texture, 0, 0., (0., 0.))
     }
 
     /// Like [`Self::render_to_texture`], with the scene rotated by `rotation_angle_degrees`
     /// around the origin and then moved by `translation`,
     /// for a screen that is mounted in another orientation than the window's.
+    ///
+    /// `back_buffer_age` is how many frames ago the frame that `texture` holds was rendered,
+    /// or 0 when that's unknown, as in `EGL_EXT_buffer_age`.
+    /// With partial rendering enabled, only what changed since then is repainted.
+    /// That needs `TEXTURE_BINDING` usage too: without it, every frame is repainted in full.
     pub fn render_to_texture_transformed(
         &self,
         texture: &wgpu_31::Texture,
+        back_buffer_age: u8,
         rotation_angle_degrees: f32,
         translation: (f32, f32),
     ) -> Result<(), PlatformError> {
@@ -402,20 +408,26 @@ impl SkiaGraphiteWGPU31Renderer {
         self.renderer.invoke_rendering_notifier_setup(&*surface)?;
         let window_adapter = self.renderer.window_adapter()?;
         let window = window_adapter.window();
-        surface.render_to_texture(texture, &mut |canvas| {
+        surface.render_to_texture(texture, back_buffer_age, &mut |canvas, age| {
             self.renderer
                 .render_to_canvas(
                     canvas,
                     rotation_angle_degrees,
                     translation,
                     None,
-                    0,
+                    age,
                     Some(&*surface),
                     window,
                     true,
                 )
                 .map(|_| ())
         })
+    }
+
+    /// Repaints only what changed in each frame,
+    /// for textures whose age [`Self::render_to_texture_transformed`] gets.
+    pub fn enable_partial_rendering(&mut self) {
+        crate::SkiaRendererExt::enable_partial_rendering(&mut self.renderer);
     }
 }
 

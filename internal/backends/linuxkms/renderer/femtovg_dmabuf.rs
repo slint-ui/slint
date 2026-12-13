@@ -45,7 +45,7 @@ impl FemtoVGDmabufRendererAdapter {
         let (width, height) = drm_output.size();
         let size = PhysicalWindowSize::new(width, height);
 
-        let display = GbmDmabufDisplay::new(drm_output, &device, BUFFER_COUNT)?;
+        let display = GbmDmabufDisplay::new(drm_output, &device, BUFFER_COUNT, false)?;
         let barriers = ScanoutBarriers::new(&device, BUFFER_COUNT)?;
 
         let renderer = FemtoVGWGPURenderer::new(instance, device.clone(), queue)?;

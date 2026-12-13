@@ -905,9 +905,13 @@ impl SkiaRenderer {
                     partial_renderer.dirty_region.add_rect(overlay_rect);
                 }
 
-                // Skia's GPU backend clips to more than one rectangle with a stencil mask,
-                // which costs more than painting the gaps between them.
-                if gr_context.is_some() {
+                // Ganesh clips to more than one rectangle with a stencil mask, and Graphite with
+                // an MSAA depth mask, which costs more than painting the gaps between them.
+                #[cfg(skia_graphite)]
+                let on_gpu = gr_context.is_some() || skia_canvas.recorder().is_some();
+                #[cfg(not(skia_graphite))]
+                let on_gpu = gr_context.is_some();
+                if on_gpu {
                     partial_renderer.dirty_region =
                         partial_renderer.dirty_region.bounding_rect().into();
                 }

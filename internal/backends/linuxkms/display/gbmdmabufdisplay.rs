@@ -55,10 +55,14 @@ pub struct GbmDmabufDisplay {
 impl GbmDmabufDisplay {
     /// A display with a ring of `buffer_count` scanout buffers.
     /// [`Self::present`] and [`Self::present_after`] each say how many they need.
+    ///
+    /// With `try_sampled`, the buffers' textures also get `TEXTURE_BINDING`,
+    /// where that leaves Vulkan the same buffer layouts to import.
     pub fn new(
         drm_output: DrmOutput,
         device: &wgpu::Device,
         buffer_count: usize,
+        try_sampled: bool,
     ) -> Result<Self, PlatformError> {
         let gbm_device = drm_output.create_gbm_device()?;
 
@@ -68,10 +72,11 @@ impl GbmDmabufDisplay {
 
         // Safety: the Vulkan handles are only used for queries and for loading functions,
         // neither of which has side effects, and `properties2` comes from `hal_device`'s instance.
-        let (importable_modifiers, linear_import) = unsafe {
-            let hal_device = crate::renderer::dmabuf::vulkan_device(device)?;
-            let properties2 =
-                Properties2::new(hal_device.shared_instance(), hal_device.raw_physical_device())?;
+        let hal_device = unsafe { crate::renderer::dmabuf::vulkan_device(device)? };
+        let properties2 = unsafe {
+            Properties2::new(hal_device.shared_instance(), hal_device.raw_physical_device())?
+        };
+        let probe = |usage: ScanoutUsage| unsafe {
             // wgpu enables the extensions `texture_from_dmabuf_fd` needs where the driver has them.
             let enabled = hal_device.enabled_device_extensions();
             let modifier_import_available = enabled
@@ -79,7 +84,7 @@ impl GbmDmabufDisplay {
                 && enabled.contains(&ash::ext::image_drm_format_modifier::NAME);
             let (importable_modifiers, modifier_import) = if modifier_import_available {
                 let importable_modifiers =
-                    importable_modifiers(&hal_device, &properties2, width, height);
+                    importable_modifiers(&hal_device, &properties2, width, height, usage);
                 let modifier_import = if importable_modifiers
                     .as_ref()
                     .is_ok_and(|m| m.contains(&gbm::Modifier::Linear))
@@ -100,9 +105,27 @@ impl GbmDmabufDisplay {
                 )
             };
             let linear_import =
-                LinearImport::new(&hal_device, &properties2, width, height, modifier_import);
+                LinearImport::new(&hal_device, &properties2, width, height, modifier_import, usage);
             (importable_modifiers, linear_import)
         };
+        let (mut importable_modifiers, mut linear_import) = probe(ScanoutUsage::Plain);
+        let mut sampled_note = None;
+        if try_sampled {
+            let (sampled_modifiers, sampled_linear_import) = probe(ScanoutUsage::Sampled);
+            let keeps_modifiers =
+                sampled_modifiers.as_ref().ok() == importable_modifiers.as_ref().ok();
+            if keeps_modifiers
+                && sampled_linear_import.tiling.is_ok() == linear_import.tiling.is_ok()
+            {
+                (importable_modifiers, linear_import) = (sampled_modifiers, sampled_linear_import);
+            } else {
+                sampled_note = Some(
+                    "Vulkan can't sample the scanout buffers in every layout it imports, \
+                     so Skia Graphite draws each frame in full"
+                        .to_string(),
+                );
+            }
+        }
 
         // The modifiers to allocate from: those Vulkan can render into that the display takes.
         let mut modifiers = match &importable_modifiers {
@@ -142,7 +165,7 @@ impl GbmDmabufDisplay {
         }
 
         // Notes on slower or riskier paths taken, each printed once.
-        let mut notes: Vec<String> = Vec::new();
+        let mut notes: Vec<String> = sampled_note.into_iter().collect();
 
         let mut buffers = Vec::with_capacity(buffer_count);
         for _ in 0..buffer_count {
@@ -410,6 +433,7 @@ unsafe fn importable_modifiers(
     properties2: &Properties2,
     width: u32,
     height: u32,
+    usage: ScanoutUsage,
 ) -> Result<Vec<gbm::Modifier>, PlatformError> {
     use ash::vk;
 
@@ -441,7 +465,7 @@ unsafe fn importable_modifiers(
                 .format(VK_FORMAT)
                 .ty(vk::ImageType::TYPE_2D)
                 .tiling(vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT)
-                .usage(VK_USAGE)
+                .usage(usage.vk())
                 .push_next(&mut modifier_info)
                 .push_next(&mut external_info);
             let mut external_properties = vk::ExternalImageFormatProperties::default();
@@ -464,7 +488,7 @@ unsafe fn importable_modifiers(
             // compressed ones with a metadata plane, are out.
             .filter(|entry| {
                 entry.drm_format_modifier_plane_count == 1
-                    && entry.drm_format_modifier_tiling_features.contains(NEEDED_TILING_FEATURES)
+                    && entry.drm_format_modifier_tiling_features.contains(usage.tiling_features())
                     && importable(entry.drm_format_modifier)
             })
             .map(|entry| gbm::Modifier::from(entry.drm_format_modifier))
@@ -492,12 +516,52 @@ const NEEDED_TILING_FEATURES: ash::vk::FormatFeatureFlags = ash::vk::FormatFeatu
         | ash::vk::FormatFeatureFlags::TRANSFER_DST.as_raw(),
 );
 
-/// The Vulkan image usages of a scanout buffer, see [`import_dmabuf_texture`].
-const VK_USAGE: ash::vk::ImageUsageFlags = ash::vk::ImageUsageFlags::from_raw(
-    ash::vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw()
-        | ash::vk::ImageUsageFlags::TRANSFER_SRC.as_raw()
-        | ash::vk::ImageUsageFlags::TRANSFER_DST.as_raw(),
-);
+/// The usages of a scanout buffer's image.
+///
+/// Skia only wraps render targets that allow copying from and into them.
+/// `Sampled` adds sampling, which Graphite needs to draw with MSAA over a kept frame:
+/// it loads the frame into the MSAA attachment by drawing from it (rust-skia/rust-skia#1410).
+#[derive(Clone, Copy, PartialEq)]
+enum ScanoutUsage {
+    Plain,
+    Sampled,
+}
+
+impl ScanoutUsage {
+    fn vk(self) -> ash::vk::ImageUsageFlags {
+        use ash::vk::ImageUsageFlags as U;
+        let plain = U::COLOR_ATTACHMENT | U::TRANSFER_SRC | U::TRANSFER_DST;
+        match self {
+            Self::Plain => plain,
+            Self::Sampled => plain | U::SAMPLED,
+        }
+    }
+
+    fn tiling_features(self) -> ash::vk::FormatFeatureFlags {
+        match self {
+            Self::Plain => NEEDED_TILING_FEATURES,
+            Self::Sampled => NEEDED_TILING_FEATURES | ash::vk::FormatFeatureFlags::SAMPLED_IMAGE,
+        }
+    }
+
+    fn hal(self) -> wgpu::TextureUses {
+        use wgpu::TextureUses as U;
+        let plain = U::COLOR_TARGET | U::COPY_SRC | U::COPY_DST;
+        match self {
+            Self::Plain => plain,
+            Self::Sampled => plain | U::RESOURCE,
+        }
+    }
+
+    fn wgpu(self) -> wgpu::TextureUsages {
+        use wgpu::TextureUsages as U;
+        let plain = U::RENDER_ATTACHMENT | U::COPY_SRC | U::COPY_DST;
+        match self {
+            Self::Plain => plain,
+            Self::Sampled => plain | U::TEXTURE_BINDING,
+        }
+    }
+}
 
 /// The `vkGetPhysicalDevice*Properties2` queries, from `VK_KHR_get_physical_device_properties2`
 /// where wgpu enabled it, as wgpu's own queries do, and otherwise from Vulkan 1.1.
@@ -597,11 +661,7 @@ fn import_dmabuf_texture(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: WGPU_FORMAT,
-        // Skia only wraps render targets that allow copying from and into them.
-        // Matches `VK_USAGE`.
-        usage: wgpu::TextureUses::COLOR_TARGET
-            | wgpu::TextureUses::COPY_SRC
-            | wgpu::TextureUses::COPY_DST,
+        usage: linear_import.usage.hal(),
         memory_flags: wgpu::hal::MemoryFlags::empty(),
         view_formats: vec![],
         texture_binding_view_dimension: None,
@@ -639,9 +699,7 @@ fn import_dmabuf_texture(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: WGPU_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::COPY_SRC
-            | wgpu::TextureUsages::COPY_DST,
+        usage: linear_import.usage.wgpu(),
         view_formats: &[],
         texture_binding_view_dimension: None,
     };
@@ -680,6 +738,8 @@ struct LinearImport {
     /// size, or can't import one from a dma-buf.
     tiling: Result<ash::khr::external_memory_fd::Device, String>,
     modifier_import: ModifierImport,
+    /// The usages of the images of both imports.
+    usage: ScanoutUsage,
 }
 
 impl LinearImport {
@@ -691,10 +751,12 @@ impl LinearImport {
         width: u32,
         height: u32,
         modifier_import: ModifierImport,
+        usage: ScanoutUsage,
     ) -> Self {
         Self {
-            tiling: unsafe { Self::probe(hal_device, properties2, width, height) },
+            tiling: unsafe { Self::probe(hal_device, properties2, width, height, usage) },
             modifier_import,
+            usage,
         }
     }
 
@@ -715,6 +777,7 @@ impl LinearImport {
         properties2: &Properties2,
         width: u32,
         height: u32,
+        usage: ScanoutUsage,
     ) -> Result<ash::khr::external_memory_fd::Device, String> {
         use ash::vk;
 
@@ -747,7 +810,7 @@ impl LinearImport {
             let features = properties.format_properties;
             // Skia takes the image for an optimally tiled one, so linear tiling also has to
             // have `BLIT_SRC` and `BLIT_DST` where optimal tiling has them.
-            let needed = NEEDED_TILING_FEATURES
+            let needed = usage.tiling_features()
                 | (features.optimal_tiling_features
                     & (vk::FormatFeatureFlags::BLIT_SRC | vk::FormatFeatureFlags::BLIT_DST));
             if !features.linear_tiling_features.contains(needed) {
@@ -763,7 +826,7 @@ impl LinearImport {
                 .format(VK_FORMAT)
                 .ty(vk::ImageType::TYPE_2D)
                 .tiling(vk::ImageTiling::LINEAR)
-                .usage(VK_USAGE)
+                .usage(usage.vk())
                 .push_next(&mut external_info);
             let mut external_properties = vk::ExternalImageFormatProperties::default();
             let mut properties =
@@ -820,7 +883,7 @@ impl LinearImport {
         }
         let imported = match &self.tiling {
             Ok(external_memory_fd) => unsafe {
-                Self::import_linear(external_memory_fd, hal_device, bo, hal_descriptor)
+                Self::import_linear(external_memory_fd, hal_device, bo, hal_descriptor, self.usage)
             },
             Err(reason) => Err(reason.clone()),
         };
@@ -847,6 +910,7 @@ impl LinearImport {
         hal_device: &wgpu::hal::vulkan::Device,
         bo: &gbm::BufferObject<()>,
         hal_descriptor: &wgpu::hal::TextureDescriptor,
+        usage: ScanoutUsage,
     ) -> Result<wgpu::hal::vulkan::Texture, String> {
         use ash::vk;
         use std::os::fd::{AsRawFd, IntoRawFd};
@@ -866,7 +930,7 @@ impl LinearImport {
             .array_layers(1)
             .samples(vk::SampleCountFlags::TYPE_1)
             .tiling(vk::ImageTiling::LINEAR)
-            .usage(VK_USAGE)
+            .usage(usage.vk())
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .initial_layout(vk::ImageLayout::UNDEFINED)
             .push_next(&mut external_memory);

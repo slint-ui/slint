@@ -315,13 +315,15 @@ pub struct DmabufScanout {
 
 #[cfg(skia_wgpu_31)]
 impl DmabufScanout {
+    /// With `try_sampled`, see [`GbmDmabufDisplay::new`].
     pub fn new(
         drm_output: crate::drmoutput::DrmOutput,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        try_sampled: bool,
     ) -> Result<Self, PlatformError> {
         let (width, height) = drm_output.size();
-        let display = GbmDmabufDisplay::new(drm_output, device, SCANOUT_BUFFER_COUNT)?;
+        let display = GbmDmabufDisplay::new(drm_output, device, SCANOUT_BUFFER_COUNT, try_sampled)?;
         let barriers = ScanoutBarriers::new(device, SCANOUT_BUFFER_COUNT)?;
         Ok(Self {
             barriers,

@@ -32,7 +32,7 @@ impl SkiaDmabufRendererAdapter {
         requested_graphics_api: Option<&RequestedGraphicsAPI>,
     ) -> Result<Box<dyn crate::fullscreenwindowadapter::FullscreenRenderer>, PlatformError> {
         let (instance, adapter, device, queue) = init_wgpu(requested_graphics_api)?;
-        let scanout = DmabufScanout::new(drm_output, &device, &queue)?;
+        let scanout = DmabufScanout::new(drm_output, &device, &queue, false)?;
 
         let mut renderer = SkiaWGPU31Renderer::new(instance, adapter, device, queue)?;
         renderer.enable_partial_rendering();

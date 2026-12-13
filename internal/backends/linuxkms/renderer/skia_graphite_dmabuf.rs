@@ -30,9 +30,10 @@ impl SkiaGraphiteDmabufRendererAdapter {
         requested_graphics_api: Option<&RequestedGraphicsAPI>,
     ) -> Result<Box<dyn crate::fullscreenwindowadapter::FullscreenRenderer>, PlatformError> {
         let (instance, _adapter, device, queue) = init_wgpu(requested_graphics_api)?;
-        let scanout = DmabufScanout::new(drm_output, &device, &queue)?;
+        let scanout = DmabufScanout::new(drm_output, &device, &queue, true)?;
 
-        let renderer = SkiaGraphiteWGPU31Renderer::new(instance, device, queue)?;
+        let mut renderer = SkiaGraphiteWGPU31Renderer::new(instance, device, queue)?;
+        renderer.enable_partial_rendering();
 
         eprintln!("Using Skia Graphite renderer with wgpu, presenting dma-bufs on a DRM plane");
 
@@ -49,9 +50,10 @@ impl crate::fullscreenwindowadapter::FullscreenRenderer for SkiaGraphiteDmabufRe
         &self,
         rotation: RenderingRotation,
     ) -> Result<DrawOutcome, PlatformError> {
-        self.scanout.render_and_present(false, |_index, texture, _age| {
+        self.scanout.render_and_present(true, |_index, texture, age| {
             self.renderer.render_to_texture_transformed(
                 texture,
+                age,
                 rotation.degrees(),
                 rotation.translation_after_rotation(self.scanout.size()),
             )
