@@ -51,6 +51,16 @@ export component LineEdit {
         border-color: CupertinoPalette.border;
         border-width: 1px;
         opacity: root.enabled ? 1 : 0.5;
+        // A press in the padding focuses the field instead of reaching what lies under it.
+        TouchArea {
+            enabled: root.enabled;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    base.focus();
+                }
+            }
+        }
+
         layout := HorizontalLayout {
             padding-left: 7px;
             padding-right: 7px;

@@ -1,0 +1,48 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+import { LineEdit } from "std-widgets.slint";
+
+export component TestCase inherits Window {
+    width: 300px;
+    height: 100px;
+
+    out property <bool> edit-focused: edit.has-focus;
+    out property <string> reached: "nothing";
+
+    // Stands for a list row under the field.
+    TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.reached = "under";
+            }
+        }
+    }
+
+    edit := LineEdit {
+        x: 20px;
+        y: 20px;
+        width: 200px;
+        text: "12";
+    }
+}
+
+/*
+
+```rust
+let instance = TestCase::new().unwrap();
+assert!(!instance.get_edit_focused());
+
+// 3px inside the left border is in the padding, not on the text.
+slint_testing::send_mouse_click(&instance, 23., 36.);
+assert!(instance.get_edit_focused());
+assert_eq!(instance.get_reached(), "nothing");
+
+// The same on the right side.
+let instance = TestCase::new().unwrap();
+slint_testing::send_mouse_click(&instance, 217., 36.);
+assert!(instance.get_edit_focused());
+assert_eq!(instance.get_reached(), "nothing");
+```
+
+*/

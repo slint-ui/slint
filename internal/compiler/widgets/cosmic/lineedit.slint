@@ -35,6 +35,16 @@ export component LineEdit {
         border-width: 1px;
         border-color: CosmicPalette.control-divider;
 
+        // A press in the padding focuses the field instead of reaching what lies under it.
+        TouchArea {
+            enabled: root.enabled;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    base.focus();
+                }
+            }
+        }
+
         layout := HorizontalLayout {
             padding-left: 16px;
             padding-right: 16px;

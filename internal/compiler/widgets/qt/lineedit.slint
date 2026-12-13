@@ -29,6 +29,16 @@ export component LineEdit {
         height: 100%;
     }
 
+    // A press in the padding focuses the field instead of reaching what lies under it.
+    TouchArea {
+        enabled: root.enabled;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                inner.focus();
+            }
+        }
+    }
+
     layout := HorizontalLayout {
         padding-left: native.native-padding-left;
         padding-right: native.native-padding-right;
