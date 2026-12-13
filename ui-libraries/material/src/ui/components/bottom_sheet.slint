@@ -64,6 +64,21 @@ component BottomSheet {
 
 export component ModalBottomSheet inherits PopupWindow {
     close_policy: no_auto_close;
+    forward_focus: focus_scope;
+
+    focus_scope := FocusScope {
+        x: 0;
+        width: 0;
+
+        key_pressed(event) => {
+            if event.text == Key.Escape || event.text == Key.Back {
+                root.close();
+                return accept;
+            }
+
+            reject
+        }
+    }
 
     property <length> drag_margin: MaterialStyleMetrics.padding_56;
 

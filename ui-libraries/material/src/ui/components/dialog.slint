@@ -27,7 +27,7 @@ export component FullscreenDialog inherits PopupWindow {
         width: 0;
 
         key_pressed(event) => {
-            if event.text == Key.Escape {
+            if event.text == Key.Escape || event.text == Key.Back {
                 root.close();
                 return accept;
             }
@@ -113,7 +113,7 @@ export component BaseDialog {
                 return accept;
             }
 
-            if event.text == Key.Escape {
+            if event.text == Key.Escape || event.text == Key.Back {
                 root.close();
                 return accept;
             }
