@@ -4,7 +4,7 @@ description: Custom Controls
 ---
 {/* cSpell: ignore toupper */}
 
-import { Tabs, TabItem } from '@astrojs/starlight/components';
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 import LangRefLink from '@slint/common-files/src/components/LangRefLink.astro';
 
 # Custom Control Introduction
@@ -556,6 +556,12 @@ export component Recipe inherits Window {
     }
 }
 ```
+
+<Aside type="caution">
+Place the `TouchArea` next to the layout, not inside it, when it should cover the whole element.
+A `TouchArea` directly inside a `HorizontalLayout` or `VerticalLayout` is a layout item like any other.
+It gets its own space beside the other items instead of covering them, so only that part reacts to the pointer.
+</Aside>
 
 ## ToggleSwitch
 
