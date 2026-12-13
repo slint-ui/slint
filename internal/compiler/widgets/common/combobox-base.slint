@@ -68,12 +68,16 @@ export component ComboBoxBase {
         root.update-current-value();
     }
 
+    // The last value written by the base itself; its `changed current-value` isn't a request to select that row.
+    property <string> base-written-value;
+
     function update-current-value() {
         if root.current-index < 0 || root.current-index >= root.model.length {
-            root.current-value = "";
-            return;
+            root.base-written-value = "";
+        } else {
+            root.base-written-value = root.model[root.current-index];
         }
-        root.current-value = root.model[root.current-index];
+        root.current-value = root.base-written-value;
     }
 
     changed model => {
@@ -95,7 +99,9 @@ export component ComboBoxBase {
     // holds is a no-op even when the "select the first match" contract says it shouldn't be.
     // See https://github.com/slint-ui/slint/issues/11970.
     changed current-value => {
-        root.reverse-lookup-current-value();
+        if root.current-value != root.base-written-value {
+            root.reverse-lookup-current-value();
+        }
     }
 
     // `ComboBox { current-value: "..."; }` replaces the default binding above, so a
