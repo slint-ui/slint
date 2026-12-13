@@ -3,15 +3,20 @@
 
 // cSpell: ignore mousecursor
 export component TestCase  {
+    in-out property <length> first-x: 100phx;
+    in-out property <bool> busy;
+    out property <int> pointer-events;
+
     TouchArea {
         property <MouseCursor> current-cursor: MouseCursor.default;
 
-        x: 100phx;
+        x: root.first-x;
         y: 100phx;
         width: 10phx;
         height: 10phx;
         clicked => { self.current-cursor = MouseCursor.move; }
-        mouse-cursor: current-cursor;
+        mouse-cursor: root.busy ? MouseCursor.wait : current-cursor;
+        pointer-event => { root.pointer-events += 1; }
     }
 
     TouchArea {
@@ -51,6 +56,28 @@ slint_testing::mock_elapsed_time(1000);
 let cursor = slint_testing::access_testing_window(instance.window(), |window| window.mouse_cursor());
 assert!(matches!(cursor, MouseCursorInner::CustomMouseCursor { hotspot_x: -1, hotspot_y: -1, .. }),
     "Custom cursor was not delivered to the backend: {cursor:?}");
+
+// The cursor follows the scene while the pointer stays still.
+let cursor = || slint_testing::access_testing_window(instance.window(), |window| window.mouse_cursor());
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(105., 105.) });
+assert_eq!(cursor(), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Move));
+
+instance.set_busy(true);
+slint_testing::mock_elapsed_time(0);
+assert_eq!(cursor(), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Wait), "mouse-cursor changed in place");
+
+instance.set_first_x(300.);
+slint_testing::mock_elapsed_time(0);
+assert_eq!(cursor(), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Default), "TouchArea moved away");
+
+let events = instance.get_pointer_events();
+instance.set_first_x(310.);
+slint_testing::mock_elapsed_time(0);
+assert_eq!(instance.get_pointer_events(), events, "a change away from the pointer sends no event");
+
+instance.set_first_x(100.);
+slint_testing::mock_elapsed_time(0);
+assert_eq!(cursor(), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Wait), "TouchArea moved back");
 ```
 
 */

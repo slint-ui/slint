@@ -699,11 +699,15 @@ pub struct WindowInner {
     touch_state: RefCell<TouchState>,
     /// How the window adapter shows the current mouse cursor, `None` before the window asked.
     mouse_cursor_handling: RefCell<Option<MouseCursorHandling>>,
-    /// The pointer position for the mouse cursor the renderer draws, `None` before the pointer
-    /// moves or after it exits. See [`MouseCursorHandling::Render`].
+    /// The pointer position, `None` before the pointer moves or after it exits.
     /// Set when dispatching `PointerMoved` and `PointerExited`, whose processing then schedules
-    /// the frame that shows the cursor there.
-    pub(crate) software_cursor_position: Cell<Option<LogicalPoint>>,
+    /// the frame that shows a mouse cursor drawn by the renderer there.
+    pub(crate) pointer_position: Cell<Option<LogicalPoint>>,
+    /// Watches the items under the pointer, so that the mouse cursor follows when they move,
+    /// appear, or change `mouse-cursor` while the pointer stays still.
+    pointer_scene_tracker: ChangeTracker,
+    /// Set while the tracker dispatches the synthetic move, so that dispatch cannot re-enter it.
+    refreshing_pointer_scene: Cell<bool>,
     /// The image overlays as the frames scheduled so far draw them.
     cursor_image_overlay: RefCell<Option<ImageOverlay>>,
     drag_image_overlay: RefCell<Option<ImageOverlay>>,
@@ -713,11 +717,6 @@ pub struct WindowInner {
     pub focus_item: RefCell<crate::item_tree::ItemWeak>,
     focus_item_visibility_tracker: ChangeTracker,
     focus_item_position_tracker: ChangeTracker,
-    /// Scene under [`Self::software_cursor_position`]. Re-hit-tests when it changes so a
-    /// stationary pointer picks up a `TouchArea` that moved, appeared, or changed `mouse-cursor`.
-    pointer_scene_tracker: ChangeTracker,
-    /// Set while the tracker dispatches the synthetic move, so that dispatch cannot re-enter it.
-    refreshing_pointer_scene: Cell<bool>,
     /// The last text that was sent to the input method
     pub(crate) last_ime_text: RefCell<SharedString>,
     /// Don't let ComponentContainers's instantiation change the focus.
@@ -787,8 +786,11 @@ fn collect_pointer_scene(
                 return crate::item_tree::ItemVisitorResult::SkipChildren;
             }
             let mut local = *position - geometry.origin.to_vector();
-            if transformations && let Some(transform) = item.inverse_children_transform() {
-                local = transform.transform_point(local.cast()).cast();
+            if transformations && let Some(transform) = item.children_transform() {
+                let Some(inverse) = transform.inverse() else {
+                    return crate::item_tree::ItemVisitorResult::SkipChildren;
+                };
+                local = inverse.transform_point(local.cast()).cast();
             }
             crate::item_tree::ItemVisitorResult::Continue(local)
         },
@@ -848,7 +850,7 @@ impl WindowInner {
             mouse_input_state: Default::default(),
             touch_state: Default::default(),
             mouse_cursor_handling: Default::default(),
-            software_cursor_position: Default::default(),
+            pointer_position: Default::default(),
             cursor_image_overlay: Default::default(),
             drag_image_overlay: Default::default(),
             has_active_animations: Default::default(),
@@ -1867,8 +1869,9 @@ impl WindowInner {
         }
     }
 
-    /// The items under `position`, in the window and in its popups.
-    fn pointer_scene_snapshot(&self, position: LogicalPoint) -> alloc::vec::Vec<PointerSceneItem> {
+    /// The items under the pointer, in the window and in its popups.
+    fn pointer_scene_snapshot(&self) -> alloc::vec::Vec<PointerSceneItem> {
+        let Some(position) = self.pointer_position.get() else { return Default::default() };
         let _popups = self.popups_generation();
         let transformations = self.window_adapter().renderer().supports_transformations();
         let mut scene = alloc::vec::Vec::new();
@@ -1896,27 +1899,22 @@ impl WindowInner {
         if self.refreshing_pointer_scene.get() {
             return;
         }
-        let Some(position) = self.software_cursor_position.get() else {
+        if self.pointer_position.get().is_none() {
             self.pointer_scene_tracker.clear();
             return;
-        };
+        }
         let weak = self.window_adapter_weak.clone();
         self.pointer_scene_tracker.init(
             self.context().change_handler_queue(),
             weak,
-            move |weak| {
-                let Some(adapter) = weak.upgrade() else { return alloc::vec::Vec::new() };
-                WindowInner::from_pub(adapter.window()).pointer_scene_snapshot(position)
+            |weak| {
+                let Some(adapter) = weak.upgrade() else { return Default::default() };
+                WindowInner::from_pub(adapter.window()).pointer_scene_snapshot()
             },
-            move |weak, _scene| {
+            |weak, _| {
                 let Some(adapter) = weak.upgrade() else { return };
                 let window = WindowInner::from_pub(adapter.window());
-                if window.refreshing_pointer_scene.get() {
-                    return;
-                }
-                if window.software_cursor_position.get() != Some(position) {
-                    return;
-                }
+                let Some(position) = window.pointer_position.get() else { return };
                 let state = window.mouse_input_state.take();
                 let blocked =
                     state.is_grabbed() || state.drag_data.is_some() || state.has_delayed_event();
@@ -2388,7 +2386,7 @@ impl WindowInner {
     /// The cursor the renderer draws at the pointer position, if the window adapter asked for
     /// it and the pointer is in the window.
     fn software_cursor_at_pointer(&self) -> Option<ImageOverlay> {
-        let position = self.software_cursor_position.get()?;
+        let position = self.pointer_position.get()?;
         let Some(MouseCursorHandling::Render { image, hotspot_x, hotspot_y }) =
             self.mouse_cursor_handling.borrow().clone()
         else {
@@ -2404,7 +2402,7 @@ impl WindowInner {
 
     /// Records where the pointer is, for the mouse cursor that follows it.
     pub(crate) fn set_pointer_position(&self, position: Option<LogicalPoint>) {
-        self.software_cursor_position.set(position);
+        self.pointer_position.set(position);
         if let Some(window_adapter) = self.window_adapter().internal(crate::InternalToken) {
             window_adapter.pointer_position_changed(position.map(LogicalPosition::from_euclid));
         }
