@@ -635,6 +635,61 @@ impl StyledTextItem {
             .set(crate::styled_text::clamp_byte_offset(&styled, focus) as i32);
     }
 
+    /// Selects from one point to another, in the item's coordinates. A point above the
+    /// text is its start, one below it its end, so that a selection over several texts
+    /// takes each of them from where it begins to where it ends.
+    pub fn select_between(
+        self: Pin<&Self>,
+        from: LogicalPoint,
+        to: LogicalPoint,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        self_rc: &ItemRc,
+    ) {
+        #[cfg(feature = "shared-parley")]
+        {
+            let renderer = window_adapter.renderer();
+            if renderer.text_has_parley_layout(self, self_rc) {
+                let len = crate::styled_text::raw_text_len(&self.text());
+                let scale_factor = crate::lengths::ScaleFactor::new(
+                    WindowInner::from_pub(window_adapter.window()).scale_factor(),
+                );
+                let offset_at = |point: LogicalPoint| {
+                    if point.y_length() < LogicalLength::default() {
+                        return 0;
+                    }
+                    if point.y_length() >= self.height() {
+                        return len;
+                    }
+                    crate::textlayout::sharedparley::byte_offset_under_cursor(
+                        scale_factor,
+                        self,
+                        self_rc,
+                        LogicalSize::from_lengths(self.width(), self.height()),
+                        point * scale_factor,
+                        window_adapter.window(),
+                        renderer.text_layout_cache(),
+                    )
+                    .map_or(len, |(offset, _)| offset)
+                };
+                let (anchor, focus) = (offset_at(from), offset_at(to));
+                self.set_selection_offsets(anchor as i32, focus as i32);
+                return;
+            }
+        }
+        // No layout to measure against: the whole text.
+        let _ = (from, to, window_adapter, self_rc);
+        self.select_all();
+    }
+
+    /// The selected text, without markup; empty when nothing is selected.
+    pub fn selected_text(self: Pin<&Self>) -> SharedString {
+        let Some(range) = self.selection_range() else {
+            return SharedString::default();
+        };
+        let styled = self.text();
+        crate::styled_text::get_raw_text(&styled)[range].into()
+    }
+
     /// Selects all the text.
     pub fn select_all(self: Pin<&Self>) {
         self.anchor_position_byte_offset.set(0);
