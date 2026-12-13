@@ -680,7 +680,7 @@ fn build(l: &mut Loader) {
         //!
         //! Inner shadows are rendered inside the element's geometry (inverted from drop shadows), giving
         //! the appearance of an inwards-cast shadow. They follow the same parameters as drop shadows.
-        //! Currently only supported by the Skia renderer.
+        //! Supported by the Skia, FemtoVG, Vello, and software renderers.
         //!
         //! The CSS equivalent is `box-shadow` with the `inset` keyword: `box-shadow: inset 2px 2px 4px 1px black`
         //! translates to `inner-shadow-offset-x: 2px; inner-shadow-offset-y: 2px; inner-shadow-blur: 4px;
@@ -717,7 +717,7 @@ fn build(l: &mut Loader) {
         //! Like in CSS, inside an element with an `opacity` below 1 or with `cache-rendering-hint`,
         //! only that element's content is blurred.
         //! The rectangle's own `opacity` doesn't limit what's blurred; it fades the blurred backdrop with the rectangle.
-        //! Currently only supported by the Skia renderer; other renderers draw the rectangle without the blur.
+        //! Supported by the Skia and FemtoVG renderers; other renderers draw the rectangle without the blur.
         //!
         //! Blurring is expensive: it re-reads and filters every pixel beneath the rectangle each time the area is redrawn.
         //!
