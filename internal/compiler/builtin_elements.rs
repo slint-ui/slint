@@ -1309,7 +1309,7 @@ fn build(l: &mut Loader) {
         /// Selects from one point to another, in the element's coordinates. A point above the text is its start, one below it its end.
         function select-between(x1: length, y1: length, x2: length, y2: length) { BuiltinFunction.StyledTextSelectBetween }
         /// Returns the selected text, without markup.
-        function selected-text() -> string { BuiltinFunction.StyledTextSelectedText }
+        @pure function selected-text() -> string { BuiltinFunction.StyledTextSelectedText }
         /// Selects all text.
         function select-all() { BuiltinFunction.StyledTextSelectAll }
         /// Clears the selection.
