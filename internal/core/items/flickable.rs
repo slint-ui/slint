@@ -1246,7 +1246,7 @@ pub struct FlickableData {
 }
 
 impl FlickableData {
-    fn scroll_delta(
+    pub(crate) fn scroll_delta(
         window_adapter: &Rc<dyn WindowAdapter>,
         delta_x: Coord,
         delta_y: Coord,

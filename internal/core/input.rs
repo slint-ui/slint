@@ -1621,6 +1621,9 @@ struct EdgeScroll {
 /// between two steps.
 const EDGE_SCROLL_ZONE: Coord = 8 as Coord;
 const EDGE_SCROLL_INTERVAL: Duration = Duration::from_millis(16);
+/// One step is the distance past the edge zone divided by this, up to the maximum.
+const EDGE_SCROLL_SPEED_DIVISOR: Coord = 3 as Coord;
+const EDGE_SCROLL_MAX_STEP: Coord = 24 as Coord;
 
 /// An item whose mouse grab is a text selection.
 fn selects_text(item: &ItemRc) -> bool {
@@ -1631,17 +1634,23 @@ fn selects_text(item: &ItemRc) -> bool {
 /// The grabber gets every mouse event, so a wheel event during a selection never reaches
 /// the `Flickable` around it through normal dispatch. Scroll it here, and return a move
 /// event that extends the selection. `None`: not a wheel event during a selection.
-fn scroll_while_selecting(event: &MouseEvent, state: &MouseInputState) -> Option<MouseEvent> {
+fn scroll_while_selecting(
+    event: &MouseEvent,
+    state: &MouseInputState,
+    window_adapter: &Rc<dyn WindowAdapter>,
+) -> Option<MouseEvent> {
     let MouseEvent::Wheel { position, delta_x, delta_y, .. } = event else { return None };
     let grabber = state.top_item()?;
     if !selects_text(&grabber) {
         return None;
     }
+    // Same axes as a wheel event on the `Flickable` itself (Shift swaps them).
+    let delta = crate::items::FlickableData::scroll_delta(window_adapter, *delta_x, *delta_y);
     // One axis at a time: a table must not keep a vertical scroll because it slants.
-    let delta = if delta_y.abs() >= delta_x.abs() {
-        LogicalVector::new(0 as Coord, *delta_y)
+    let delta = if delta.y.abs() >= delta.x.abs() {
+        LogicalVector::new(0 as Coord, delta.y)
     } else {
-        LogicalVector::new(*delta_x, 0 as Coord)
+        LogicalVector::new(delta.x, 0 as Coord)
     };
     let around = state.item_stack.iter().rev().filter_map(|(item, _)| item.upgrade());
     for item in around {
@@ -1681,11 +1690,13 @@ impl MouseInputState {
             move || {
                 let Some(window) = window.upgrade() else { return };
                 let (position, step) = at.get();
+                // The step is vertical even with Shift held: undo the swap in advance.
+                let delta = crate::items::FlickableData::scroll_delta(&window, 0 as Coord, step);
                 let _ =
                     WindowInner::from_pub(window.window()).process_mouse_input(MouseEvent::Wheel {
                         position,
-                        delta_x: 0 as Coord,
-                        delta_y: step,
+                        delta_x: delta.x,
+                        delta_y: delta.y,
                         phase: TouchPhase::Moved,
                     });
             }
@@ -1701,8 +1712,9 @@ impl MouseInputState {
         }
         for item in self.item_stack.iter().rev().filter_map(|(item, _)| item.upgrade()) {
             let Some(flickable) = item.downcast::<crate::items::Flickable>() else { continue };
-            let geometry = item.geometry();
-            if flickable.as_pin_ref().content_height().get() <= geometry.height() {
+            let geometry = crate::items::Flickable::geometry_without_virtual_keyboard(&item);
+            let content_height = flickable.as_pin_ref().content_height().get();
+            if content_height <= geometry.height() {
                 continue;
             }
             let top = item.map_to_window(geometry.origin).y + EDGE_SCROLL_ZONE;
@@ -1714,7 +1726,18 @@ impl MouseInputState {
             } else {
                 return 0 as Coord;
             };
-            let step = (past.abs() / 3 as Coord).max(1 as Coord).min(24 as Coord);
+            // Nothing left in that direction: leave it to an outer view, at its own edges.
+            let content_y = flickable.as_pin_ref().content_y().get();
+            let can_move = if past > 0 as Coord {
+                content_y < 0 as Coord
+            } else {
+                content_y > geometry.height() - content_height
+            };
+            if !can_move {
+                continue;
+            }
+            let step =
+                (past.abs() / EDGE_SCROLL_SPEED_DIVISOR).max(1 as Coord).min(EDGE_SCROLL_MAX_STEP);
             return if past > 0 as Coord { step } else { -step };
         }
         0 as Coord
@@ -1829,7 +1852,7 @@ pub(crate) fn handle_mouse_grab(
         return MouseGrabResult { event: Some(mouse_event.clone()), accepted: false };
     };
 
-    let scrolled = scroll_while_selecting(mouse_event, mouse_input_state);
+    let scrolled = scroll_while_selecting(mouse_event, mouse_input_state, window_adapter);
     let mouse_event = scrolled.as_ref().unwrap_or(mouse_event);
 
     let mut event = mouse_event.clone();

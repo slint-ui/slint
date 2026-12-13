@@ -54,7 +54,7 @@ use vtable::*;
 mod component_container;
 pub use self::component_container::*;
 mod flickable;
-pub(crate) use flickable::Dimension;
+pub(crate) use flickable::{Dimension, FlickableData};
 pub use flickable::{AutoBool, Flickable};
 mod text;
 pub use text::*;

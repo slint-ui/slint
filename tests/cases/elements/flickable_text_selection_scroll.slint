@@ -76,5 +76,15 @@ for _ in 0..10 {
     slint_testing::mock_elapsed_time(16);
 }
 assert_eq!(instance.get_content_y(), released_at);
+
+// Shift extends a selection: the edge scroll stays vertical.
+instance.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Shift.into() });
+pressed(5.0, 5.0);
+moved(50.0, 198.0);
+for _ in 0..10 {
+    slint_testing::mock_elapsed_time(16);
+}
+assert!(instance.get_content_y() < released_at);
+released(50.0, 198.0);
 ```
 */
