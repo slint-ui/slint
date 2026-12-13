@@ -638,6 +638,7 @@ impl StyledTextItem {
     /// Selects from one point to another, in the item's coordinates. A point above the
     /// text is its start, one below it its end, so that a selection over several texts
     /// takes each of them from where it begins to where it ends.
+    #[cfg_attr(not(feature = "shared-parley"), allow(unused))]
     pub fn select_between(
         self: Pin<&Self>,
         from: LogicalPoint,
@@ -678,7 +679,6 @@ impl StyledTextItem {
             }
         }
         // No layout to measure against: the whole text.
-        let _ = (from, to, window_adapter, self_rc);
         self.select_all();
     }
 

@@ -28,6 +28,13 @@ export component TestCase inherits Window {
         second.select-between(x1 - second.x, y1 - second.y, x2 - second.x, y2 - second.y);
     }
 
+    public function select-offsets(anchor: int, focus: int) {
+        first.set-selection-offsets(anchor, focus);
+    }
+    public function select-everything() {
+        first.select-all();
+    }
+
     out property <string> first_selected: first.selected-text();
     out property <string> second_selected: second.selected-text();
     out property <bool> test: first_selected == "" && second_selected == "";
@@ -52,6 +59,23 @@ assert_eq!(instance.get_second_selected(), "second");
 instance.invoke_select(0.0, 5.0, 399.0, 90.0);
 assert_eq!(instance.get_first_selected(), "first paragraph");
 assert_eq!(instance.get_second_selected(), "");
+
+// A point above a text is its start, one below it its end.
+instance.invoke_select(200.0, -50.0, 200.0, 190.0);
+assert_eq!(instance.get_first_selected(), "first paragraph");
+assert_eq!(instance.get_second_selected(), "second");
+
+// A point inside the text selects part of it.
+instance.invoke_select(0.0, 5.0, 30.0, 5.0);
+let part = instance.get_first_selected();
+assert!(!part.is_empty() && part.len() < "first paragraph".len(), "{part}");
+assert!("first paragraph".starts_with(part.as_str()), "{part}");
+
+// `selected-text()` also follows the other ways to select, without markup.
+instance.invoke_select_offsets(6, 15);
+assert_eq!(instance.get_first_selected(), "paragraph");
+instance.invoke_select_everything();
+assert_eq!(instance.get_first_selected(), "first paragraph");
 
 // The same point twice selects nothing.
 instance.invoke_select(0.0, 5.0, 0.0, 5.0);
