@@ -703,11 +703,11 @@ pub struct WindowInner {
     /// Set when dispatching `PointerMoved` and `PointerExited`, whose processing then schedules
     /// the frame that shows a mouse cursor drawn by the renderer there.
     pub(crate) pointer_position: Cell<Option<LogicalPoint>>,
-    /// Watches the items under the pointer, so that the mouse cursor follows when they move,
+    /// Watches the cursor under the pointer, so that the mouse cursor follows when items move,
     /// appear, or change `mouse-cursor` while the pointer stays still.
-    pointer_scene_tracker: ChangeTracker,
+    pointer_cursor_tracker: ChangeTracker,
     /// Set while the tracker dispatches the synthetic move, so that dispatch cannot re-enter it.
-    refreshing_pointer_scene: Cell<bool>,
+    refreshing_pointer_cursor: Cell<bool>,
     /// The image overlays as the frames scheduled so far draw them.
     cursor_image_overlay: RefCell<Option<ImageOverlay>>,
     drag_image_overlay: RefCell<Option<ImageOverlay>>,
@@ -761,15 +761,13 @@ impl Drop for WindowInner {
     }
 }
 
-/// An item under the pointer, with its `mouse-cursor` if it is a `TouchArea`.
-type PointerSceneItem = (crate::item_tree::ItemWeak, Option<MouseCursorInner>);
-
-/// Appends the items of `component` that contain `position`, skipping clipped subtrees that don't.
-fn collect_pointer_scene(
+/// Sets `cursor` to the `mouse-cursor` of the topmost enabled `TouchArea` of `component` that
+/// contains `position`, skipping clipped subtrees that don't.
+fn find_cursor_at(
     component: &ItemTreeRc,
     position: LogicalPoint,
     transformations: bool,
-    scene: &mut alloc::vec::Vec<PointerSceneItem>,
+    cursor: &mut MouseCursorInner,
 ) {
     crate::item_tree::visit_items(
         component,
@@ -778,10 +776,11 @@ fn collect_pointer_scene(
             let item = ItemRc::new(tree.clone(), index);
             let geometry = item.geometry();
             if geometry.contains(*position) {
-                let cursor = item
-                    .downcast::<crate::items::TouchArea>()
-                    .map(|area| area.as_pin_ref().mouse_cursor());
-                scene.push((item.downgrade(), cursor));
+                if let Some(area) = item.downcast::<crate::items::TouchArea>()
+                    && area.as_pin_ref().enabled()
+                {
+                    *cursor = area.as_pin_ref().mouse_cursor();
+                }
             } else if item_ref.as_ref().clips_children() {
                 return crate::item_tree::ItemVisitorResult::SkipChildren;
             }
@@ -875,8 +874,8 @@ impl WindowInner {
             focus_item: Default::default(),
             focus_item_visibility_tracker: Default::default(),
             focus_item_position_tracker: Default::default(),
-            pointer_scene_tracker: Default::default(),
-            refreshing_pointer_scene: Default::default(),
+            pointer_cursor_tracker: Default::default(),
+            refreshing_pointer_cursor: Default::default(),
             last_ime_text: Default::default(),
             cursor_blinker: Default::default(),
             cursor_blink_suspended: Default::default(),
@@ -997,9 +996,13 @@ impl WindowInner {
                     break;
                 }
             }
-            changed |= self
-                .try_context()
-                .is_some_and(|ctx| ctx.platform_context().run_change_handlers_once());
+            // `track_pointer_cursor` sends its mouse move from a change handler, which must not
+            // be re-entered. The caller of that handler runs the queue afterwards.
+            if !self.refreshing_pointer_cursor.get() {
+                changed |= self
+                    .try_context()
+                    .is_some_and(|ctx| ctx.platform_context().run_change_handlers_once());
+            }
             if !changed {
                 return;
             }
@@ -1439,7 +1442,7 @@ impl WindowInner {
             WindowInner::from_pub(window_adapter.window()).close_popup(popup_id);
         }
 
-        self.track_pointer_scene();
+        self.track_pointer_cursor();
         self.ensure_tree_instantiated();
         if let Some(position) = hover_position_after_drop {
             self.process_mouse_input(MouseEvent::Moved {
@@ -1869,14 +1872,16 @@ impl WindowInner {
         }
     }
 
-    /// The items under the pointer, in the window and in its popups.
-    fn pointer_scene_snapshot(&self) -> alloc::vec::Vec<PointerSceneItem> {
+    /// The cursor that the `TouchArea`s under the pointer ask for, in the window and in its popups.
+    /// Only its changes send an event, so that items which merely scroll or appear under a
+    /// still pointer don't take the hover from the keyboard.
+    fn cursor_under_pointer(&self) -> MouseCursorInner {
         let Some(position) = self.pointer_position.get() else { return Default::default() };
         let _popups = self.popups_generation();
         let transformations = self.window_adapter().renderer().supports_transformations();
-        let mut scene = alloc::vec::Vec::new();
+        let mut cursor = MouseCursorInner::default();
         if let Some(component) = self.try_component() {
-            collect_pointer_scene(&component, position, transformations, &mut scene);
+            find_cursor_at(&component, position, transformations, &mut cursor);
         }
         let popups = self
             .active_popups
@@ -1890,26 +1895,26 @@ impl WindowInner {
             })
             .collect::<alloc::vec::Vec<_>>();
         for (component, position) in popups {
-            collect_pointer_scene(&component, position, transformations, &mut scene);
+            find_cursor_at(&component, position, transformations, &mut cursor);
         }
-        scene
+        cursor
     }
 
-    fn track_pointer_scene(&self) {
-        if self.refreshing_pointer_scene.get() {
+    fn track_pointer_cursor(&self) {
+        if self.refreshing_pointer_cursor.get() {
             return;
         }
         if self.pointer_position.get().is_none() {
-            self.pointer_scene_tracker.clear();
+            self.pointer_cursor_tracker.clear();
             return;
         }
         let weak = self.window_adapter_weak.clone();
-        self.pointer_scene_tracker.init(
+        self.pointer_cursor_tracker.init(
             self.context().change_handler_queue(),
             weak,
             |weak| {
                 let Some(adapter) = weak.upgrade() else { return Default::default() };
-                WindowInner::from_pub(adapter.window()).pointer_scene_snapshot()
+                WindowInner::from_pub(adapter.window()).cursor_under_pointer()
             },
             |weak, _| {
                 let Some(adapter) = weak.upgrade() else { return };
@@ -1922,14 +1927,14 @@ impl WindowInner {
                 if blocked {
                     return;
                 }
-                window.refreshing_pointer_scene.set(true);
+                window.refreshing_pointer_cursor.set(true);
                 let _ = window.process_mouse_input(MouseEvent::Moved {
                     position,
                     touch_finger_id: 0,
                     event_time: None,
                     history: Default::default(),
                 });
-                window.refreshing_pointer_scene.set(false);
+                window.refreshing_pointer_cursor.set(false);
             },
         );
     }

@@ -27,6 +27,15 @@ export component TestCase  {
 
         mouse-cursor: MouseCursor.custom(@image-url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"), -1, -1);
     }
+
+    // Delivering the move changes the cursor again.
+    TouchArea {
+        x: root.busy ? 400phx : 500phx;
+        y: 400phx;
+        width: 10phx;
+        height: 10phx;
+        mouse-cursor: self.has-hover ? MouseCursor.help : MouseCursor.pointer;
+    }
 }
 
 /*
@@ -78,6 +87,13 @@ assert_eq!(instance.get_pointer_events(), events, "a change away from the pointe
 instance.set_first_x(100.);
 slint_testing::mock_elapsed_time(0);
 assert_eq!(cursor(), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Wait), "TouchArea moved back");
+
+instance.set_busy(false);
+slint_testing::mock_elapsed_time(0);
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(405., 405.) });
+instance.set_busy(true);
+slint_testing::mock_elapsed_time(0);
+assert_eq!(cursor(), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Help), "TouchArea moved under the pointer");
 ```
 
 */
