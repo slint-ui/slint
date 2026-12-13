@@ -117,6 +117,8 @@ mod renderer {
     pub(crate) mod femtovg;
     #[cfg(enable_skia_renderer)]
     pub(crate) mod skia;
+    #[cfg(wgpu_setup)]
+    pub(crate) mod wgpu_setup;
 
     #[cfg(feature = "renderer-software")]
     pub(crate) mod sw;

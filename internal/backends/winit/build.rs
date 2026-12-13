@@ -14,6 +14,7 @@ fn main() {
        enable_skia_wgpu: { all(enable_skia_renderer, any(enable_skia_gpu, feature = "unstable-wgpu-30", feature = "unstable-wgpu-31")) },
        skia_wgpu_30: { all(enable_skia_renderer, feature = "unstable-wgpu-30") },
        skia_wgpu_31: { all(enable_skia_renderer, any(enable_skia_gpu, feature = "unstable-wgpu-31")) },
+       wgpu_setup: { feature = "renderer-femtovg-wgpu" },
        skia_software_only: { all(feature = "renderer-skia-software", not(any(enable_skia_gpu, target_os = "android"))) },
        enable_femtovg_renderer: { any(feature = "renderer-femtovg", feature = "renderer-femtovg-wgpu") },
        enable_accesskit: { false /* all(feature = "accessibility", not(target_arch = "wasm32")) */ },
