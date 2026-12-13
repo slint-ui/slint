@@ -161,8 +161,8 @@ impl GraphiteWGPUSurface {
                 matches!(f, wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm)
             })
             .unwrap_or(capabilities.formats[0]);
-        // Skia copies or samples the backdrop of a backdrop blur, and without either usage
-        // draws the blur over nothing. A WebGPU canvas accepts both, although wgpu reports only
+        // Either usage spares the offscreen surface that `render_to_texture` draws through
+        // otherwise. A WebGPU canvas accepts both, although wgpu reports only
         // `RENDER_ATTACHMENT` for it.
         let copyable = wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::TEXTURE_BINDING;
         surface_config.usage |= match adapter.get_info().backend {

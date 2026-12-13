@@ -382,8 +382,9 @@ impl SkiaGraphiteWGPU31Renderer {
 
     /// Renders the scene to `texture`, which needs `RENDER_ATTACHMENT` usage.
     ///
-    /// For backdrop blur, the texture also needs `COPY_SRC` or `TEXTURE_BINDING` usage.
-    /// Without either, the blur has no backdrop.
+    /// With `COPY_SRC` or `TEXTURE_BINDING` usage too, Skia draws into the texture directly.
+    /// Without either, it draws into an offscreen surface and copies the frame into the texture,
+    /// which costs memory and a copy per frame.
     pub fn render_to_texture(&self, texture: &wgpu_31::Texture) -> Result<(), PlatformError> {
         self.render_to_texture_transformed(texture, 0., (0., 0.))
     }
