@@ -13,7 +13,7 @@ use crate::scene::{
 };
 #[cfg(any(test, feature = "image-pixel-format-rgb565"))]
 use crate::target_pixel::Rgb565Pixel;
-use crate::target_pixel::{PremultipliedRgbaColor, RGBA_CHUNK, RgbaTexel, TargetPixel};
+use crate::target_pixel::{PremultipliedRgbaColor, TargetPixel};
 #[cfg(test)]
 use crate::target_pixel::{Rgb565BigEndianPixel, dither_rgb565};
 use derive_more::{Add, Mul, Sub};
@@ -215,21 +215,6 @@ pub(super) fn draw_texture_line(
         }
     };
 
-    /// Blends the texture pixels that `texel` returns one after the other.
-    fn fetch_blend_rgba<S: RgbaTexel>(
-        line_buffer: &mut [impl TargetPixel],
-        alpha: u8,
-        mut texel: impl FnMut() -> S,
-    ) {
-        let mut src = [S::zeroed(); RGBA_CHUNK];
-        for pixels in line_buffer.chunks_mut(RGBA_CHUNK) {
-            for p in &mut src[..pixels.len()] {
-                *p = texel();
-            }
-            TargetPixel::blend_rgba_slice(pixels, &src[..pixels.len()], alpha, InternalToken);
-        }
-    }
-
     fn has_contiguous_path(format: TexturePixelFormat) -> bool {
         match format {
             TexturePixelFormat::Rgb => true,
@@ -288,11 +273,12 @@ pub(super) fn draw_texture_line(
     ) {
         match format {
             TexturePixelFormat::Rgb => {
-                let texels = data.as_chunks::<3>().0;
-                fetch_blend_rgba(line_buffer, alpha, || {
-                    let [r, g, b] = texels[pos(3).0 / 3];
-                    Rgba8Pixel::new(r, g, b, 0xff)
-                })
+                let texel = || {
+                    let pos = pos(3).0;
+                    let p = &data[pos..pos + 3];
+                    Rgba8Pixel::new(p[0], p[1], p[2], 0xff)
+                };
+                TargetPixel::blend_rgba_texels(line_buffer, texel, alpha, InternalToken)
             }
             #[cfg(feature = "image-pixel-format-rgb565")]
             TexturePixelFormat::Rgb565 => {
@@ -316,13 +302,18 @@ pub(super) fn draw_texture_line(
                 }
             }
             TexturePixelFormat::Rgba if color.alpha() == 0 => {
-                let texels: &[Rgba8Pixel] = bytemuck::cast_slice(data.as_chunks::<4>().0);
-                fetch_blend_rgba(line_buffer, alpha, || texels[pos(4).0 / 4])
+                let texel = || {
+                    let pos = pos(4).0;
+                    let p = &data[pos..pos + 4];
+                    Rgba8Pixel::new(p[0], p[1], p[2], p[3])
+                };
+                TargetPixel::blend_rgba_texels(line_buffer, texel, alpha, InternalToken)
             }
             TexturePixelFormat::RgbaPremultiplied if color.alpha() == 0 => {
                 let texels: &[PremultipliedRgbaColor] =
                     bytemuck::cast_slice(data.as_chunks::<4>().0);
-                fetch_blend_rgba(line_buffer, alpha, || texels[pos(4).0 / 4])
+                let texel = || texels[pos(4).0 / 4];
+                TargetPixel::blend_rgba_texels(line_buffer, texel, alpha, InternalToken)
             }
             TexturePixelFormat::Rgba | TexturePixelFormat::RgbaPremultiplied => {
                 let opaque = TargetPixel::from_rgb(color.red(), color.green(), color.blue());
