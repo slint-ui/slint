@@ -24,7 +24,7 @@ use crate::item_rendering::{
     TextForWidth, resolve_line_height_factor,
 };
 use crate::layout::{LayoutInfo, Orientation};
-use crate::lengths::{LogicalLength, LogicalPoint, LogicalRect, LogicalSize, PointLengths};
+use crate::lengths::{LogicalLength, LogicalPoint, LogicalRect, LogicalSize};
 use crate::platform::Clipboard;
 #[cfg(feature = "rtti")]
 use crate::rtti::*;
@@ -647,6 +647,7 @@ impl StyledTextItem {
     ) {
         #[cfg(feature = "shared-parley")]
         {
+            use crate::lengths::PointLengths;
             let renderer = window_adapter.renderer();
             if renderer.text_has_parley_layout(self, self_rc) {
                 let len = crate::styled_text::raw_text_len(&self.text());
