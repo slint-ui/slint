@@ -1114,13 +1114,13 @@ impl Compiler {
         checkpoint: i_slint_compiler::typeloader::AnalysisCheckpoint,
         _: i_slint_core::InternalToken,
     ) -> Option<i_slint_compiler::typeloader::TypeLoader> {
-        let mut diag = i_slint_compiler::diagnostics::BuildDiagnostics::default();
+        let mut diagnostics = i_slint_compiler::diagnostics::BuildDiagnostics::default();
         let (input, _) = i_slint_compiler::project_file::load_input(
             &path,
             source_code,
             self.project_root.clone(),
             self.project_file_loader.clone(),
-            &mut diag,
+            &mut diagnostics,
         )
         .await;
         let input = input?;
@@ -1128,24 +1128,13 @@ impl Compiler {
         self.overrides.apply(input.project_file.as_ref(), &mut config);
         config.debug_info = true;
         crate::component::configure_interpreter(&mut config);
-        let mut loader = i_slint_compiler::prepare_for_compile(&mut diag, config, &input.source);
-        loader.analyze_root_file(&input.source, input.source_code, &mut diag, checkpoint).await;
+        let mut loader =
+            i_slint_compiler::prepare_for_compile(&mut diagnostics, config, &input.source);
+        loader
+            .analyze_root_file(&input.source, input.source_code, &mut diagnostics, checkpoint)
+            .await;
         loader.compiler_config.parsed_sources = None;
-        (!diag.has_errors()).then_some(loader)
-    }
-
-    /// Compile the editor's static preview without retaining the editing model.
-    #[doc(hidden)]
-    #[cfg(feature = "internal")]
-    pub async fn build_preview(
-        &self,
-        source_code: Option<String>,
-        path: SourcePath,
-        _: i_slint_core::InternalToken,
-    ) -> CompilationResult {
-        self.build(source_code, path, AnimationMode::Static, self.project_root.clone(), false)
-            .await
-            .0
+        (!diagnostics.has_errors()).then_some(loader)
     }
 
     pub(crate) async fn build(

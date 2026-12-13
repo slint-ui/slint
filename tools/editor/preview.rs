@@ -11,6 +11,7 @@
 //! the case of `native` runs in a separate thread at this time.
 
 use crate::preview::element_selection::ElementSelection;
+#[cfg(test)]
 use i_slint_compiler::diagnostics;
 use i_slint_compiler::object_tree::{ElementLocation, ElementProperty};
 use i_slint_compiler::parser::{TextSize, syntax_nodes};
@@ -23,7 +24,7 @@ use i_slint_core::lengths::{
 use i_slint_core::platform::Clipboard;
 use i_slint_editor_preview::{
     ElementRcNode,
-    component_catalog::{self, ComponentInformation},
+    component_catalog::ComponentInformation,
     editing::{rename_component, text_edit},
     util,
 };
@@ -40,9 +41,10 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
+mod catalog;
 mod compile;
 #[cfg(test)]
-use compile::parse_source;
+use compile::{PreviewCompilation, parse_source};
 mod debug_hooks;
 use debug_hooks::{DebugHookOverride, DebugHookOverrides};
 mod displays;
@@ -1002,7 +1004,7 @@ fn rename_component(
         return;
     };
     // A rename also updates references in files outside the preview's import graph.
-    let document_cache = project_model(&document_cache);
+    let document_cache = catalog::project_model(&document_cache);
     let Some(document) = document_cache.get_document(&old_url) else {
         return;
     };
@@ -2225,108 +2227,14 @@ fn finish_parsing() {
     ui::diagnostics::set_compiling(false);
 }
 
-fn load_catalog_sources(
-    document_cache: &mut i_slint_editor_preview::DocumentCache,
-    source_code: &SourceCodeCache,
-) {
-    for (url, cache_entry) in source_code {
-        if SourcePath::from_url(url).file_name() == Some(i_slint_compiler::project_file::FILE_NAME)
-        {
-            continue;
-        }
-        let mut diag = diagnostics::BuildDiagnostics::default();
-        if document_cache.get_document(url).is_none() {
-            i_slint_editor_preview::util::poll_once(document_cache.load_url(
-                url,
-                cache_entry.version,
-                cache_entry.code.to_string(),
-                &mut diag,
-            ));
-        }
-    }
-}
-
-fn project_model(
-    cache: &i_slint_editor_preview::DocumentCache,
-) -> Rc<i_slint_editor_preview::DocumentCache> {
-    let mut snapshot = cache.snapshot().unwrap();
-    let sources = PREVIEW_STATE.with_borrow(|state| state.source_code.clone());
-    load_catalog_sources(&mut snapshot, &sources);
-    Rc::new(snapshot)
-}
-
-fn collect_catalog(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-) -> Vec<ComponentInformation> {
-    let mut components = Vec::new();
-    component_catalog::builtin_components(document_cache, &mut components);
-    component_catalog::all_exported_components(
-        document_cache,
-        &mut |ci| !ci.is_global && !ci.is_interface,
-        &mut components,
-    );
-    for widget in element_catalog::WIDGETS {
-        if !components.iter().any(|ci| ci.is_std_widget && ci.name == widget.type_name) {
-            components.push(component_catalog::std_widgets_info(widget.type_name, false));
-        }
-    }
-
-    for url in document_cache.all_urls().filter(|u| u.scheme() != "builtin") {
-        component_catalog::file_local_components(document_cache, &url, &mut components);
-    }
-
-    components
-}
-
-fn publish_catalog(components: Vec<ComponentInformation>) {
-    PREVIEW_STATE.with_borrow_mut(|state| {
-        state.known_components = components;
-        if let Some(api) = state.api.upgrade() {
-            ui::ui_set_project_components(&api, &state.known_components);
-            api.set_catalog_loading(false);
-        }
-    });
-}
-
 fn previewed_component_changed() {
     let Some(component) = PREVIEW_STATE.with_borrow(|state| state.current_component()) else {
         return;
     };
     let previewed_url = component.url;
     let preview_component = component.component;
-    if let Some(mut document_cache) = document_cache() {
-        let worker = PREVIEW_STATE.with_borrow(|state| state.model_worker.clone());
-        if let Some(worker) = worker {
-            let current = Rc::downgrade(&document_cache);
-            let result = worker.request(collect_catalog);
-            PREVIEW_STATE.with_borrow(|state| {
-                if let Some(api) = state.api.upgrade() {
-                    api.set_catalog_loading(state.known_components.is_empty());
-                }
-            });
-            slint::spawn_local(async move {
-                let catalog = result.await;
-                let Some(model) = PREVIEW_STATE
-                    .with_borrow(document_cache_from)
-                    .filter(|model| current.ptr_eq(&Rc::downgrade(model)))
-                else {
-                    return;
-                };
-                if !PREVIEW_STATE.with_borrow(|state| state.input_revision == worker.revision) {
-                    reload_preview();
-                    return;
-                }
-                publish_catalog(
-                    catalog.unwrap_or_else(|_| collect_catalog(&project_model(&model))),
-                );
-            })
-            .unwrap();
-        } else {
-            document_cache = project_model(&document_cache);
-            publish_catalog(collect_catalog(&document_cache));
-            PREVIEW_STATE
-                .with_borrow(|state| state.document_cache.replace(Some(document_cache.clone())));
-        }
+    if let Some(document_cache) = document_cache() {
+        let document_cache = catalog::refresh(document_cache);
         let uses_widgets = document_cache.uses_widgets(&previewed_url);
         apply_live_preview_data();
 
@@ -2671,44 +2579,15 @@ async fn reload_preview_impl(
         set_current_live_data(live_preview_data);
     }
 
-    let path = SourcePath::from_url(&component.url);
     let inputs = Rc::new(RefCell::new(SourceCodeCache::new()));
-    let (version, source) = match load_compile_source(&path, Some(&inputs)) {
-        Ok((version, source)) => (version, Some(source)),
-        Err(err) => {
-            tracing::debug!(
-                "Preview: Failed to load source for url={}, error={}",
-                component.url,
-                err
-            );
-            (None, None)
-        }
-    };
-
-    let format = if config.format_utf8 {
-        i_slint_editor_preview::ByteFormat::Utf8
-    } else {
-        i_slint_editor_preview::ByteFormat::Utf16
-    };
-
     let Some(compile::PreviewCompilation {
         mut diagnostics,
         compiled,
         open_import_callback,
         source_file_versions,
         no_component,
-    }) = compile::compile(
-        &component,
-        behavior,
-        project_generation,
-        config,
-        style,
-        path,
-        version,
-        source,
-        &inputs,
-    )
-    .await
+        format,
+    }) = compile::compile(&component, behavior, project_generation, config, style, &inputs).await
     else {
         return Ok(());
     };
@@ -3266,6 +3145,7 @@ fn update_preview_area(
 
 #[cfg(test)]
 pub mod test {
+    use super::PreviewCompilation;
     use i_slint_compiler::source_path::SourcePath;
     use std::{collections::HashMap, rc::Rc};
 
@@ -3302,15 +3182,14 @@ pub mod test {
 
         let path = main_test_file_name();
         let source_code = code.get(&path).unwrap().clone();
-        let (diagnostics, compiled, _, versions, _) =
+        let PreviewCompilation { diagnostics, compiled, source_file_versions: versions, .. } =
             i_slint_compiler::poll_ready(super::parse_source(
-                Default::default(),
                 path.clone(),
                 Some(24),
-                Some(source_code.to_string()),
+                Some(source_code),
                 style.to_string(),
                 None,
-                move |path| {
+                Rc::new(move |path| {
                     let code = code.clone();
 
                     Box::pin(async move {
@@ -3322,7 +3201,7 @@ pub mod test {
                         };
                         Some(Ok((Some(24), source.clone())))
                     })
-                },
+                }),
             ));
         let diagnostics = without_info(diagnostics);
 
@@ -3424,17 +3303,22 @@ mod tests {
                 state.set_current_component(original.clone());
             });
             let switched_target = replacement.clone();
-            let (diagnostics, _, _, _, _) = i_slint_compiler::poll_ready(parse_source(
-                Default::default(), SourcePath::from_url(&original.url), None,
+            let PreviewCompilation { diagnostics, .. } = i_slint_compiler::poll_ready(parse_source(
+                SourcePath::from_url(&original.url),
+                None,
                 Some(r#"import { Dependency } from "dependency.slint"; export component Main inherits Dependency {}"#.into()),
                 String::new(), None,
-                move |path| {
+                Rc::new(move |path| {
                     let replacement = switched_target.clone();
                     Box::pin(async move {
                         PREVIEW_STATE.with_borrow_mut(|state| state.set_current_component(replacement));
-                        Some(if path.file_name() == Some("dependency.slint") { Ok((None, "export component Dependency inherits Window {}".into())) } else { Err(std::io::ErrorKind::NotFound.into()) })
+                        Some(if path.file_name() == Some("dependency.slint") {
+                            Ok((None, "export component Dependency inherits Window {}".into()))
+                        } else {
+                            Err(std::io::ErrorKind::NotFound.into())
+                        })
                     })
-                },
+                }),
             ));
             let diagnostics = test::without_info(diagnostics);
             assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -3452,16 +3336,16 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         for file_name in ["main.slint", "main.rs"] {
             let path = SourcePath::new(directory.path().join(file_name));
-            let (diagnostics, compiled, _, versions, _) =
-                i_slint_compiler::poll_ready(parse_source(
-                    Default::default(),
-                    path.clone(),
-                    None,
-                    None,
-                    String::new(),
-                    None,
-                    |path| Box::pin(async move { Some(load_compile_source(&path, None)) }),
-                ));
+            let PreviewCompilation {
+                diagnostics, compiled, source_file_versions: versions, ..
+            } = i_slint_compiler::poll_ready(parse_source(
+                path.clone(),
+                None,
+                None,
+                String::new(),
+                None,
+                Rc::new(|path| Box::pin(async move { Some(load_compile_source(&path, None)) })),
+            ));
             assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
             assert!(diagnostics[0].message().contains("File not found"), "{diagnostics:?}");
             assert!(compiled.is_none());
@@ -3529,15 +3413,15 @@ mod tests {
                     state.source_code.remove(&manifest);
                 }
             });
-            let (diagnostics, compiled, _, _, _) = i_slint_compiler::poll_ready(parse_source(
-                Default::default(),
-                source.clone(),
-                Some(3),
-                Some(code.into()),
-                String::new(),
-                None,
-                |path| Box::pin(async move { Some(load_compile_source(&path, None)) }),
-            ));
+            let PreviewCompilation { diagnostics, compiled, .. } =
+                i_slint_compiler::poll_ready(parse_source(
+                    source.clone(),
+                    Some(3),
+                    Some(code.into()),
+                    String::new(),
+                    None,
+                    Rc::new(|path| Box::pin(async move { Some(load_compile_source(&path, None)) })),
+                ));
             let diagnostics = test::without_info(diagnostics);
             assert_eq!(!diagnostics.is_empty(), has_errors, "{diagnostics:?}");
             assert_eq!(compiled.is_some(), !has_errors);
@@ -3706,16 +3590,21 @@ mod tests {
                 );
             });
         }
-        let (diagnostics, compiled, open_import_callback, source_file_versions, no_component) =
-            i_slint_compiler::poll_ready(parse_source(
-                Default::default(),
-                path,
-                Some(24),
-                source_available.then(|| source.into()),
-                "fluent".into(),
-                requested.component.clone(),
-                |_| Box::pin(async { Some(Err(std::io::ErrorKind::NotFound.into())) }),
-            ));
+        let PreviewCompilation {
+            diagnostics,
+            compiled,
+            open_import_callback,
+            source_file_versions,
+            no_component,
+            ..
+        } = i_slint_compiler::poll_ready(parse_source(
+            path,
+            Some(24),
+            source_available.then(|| source.into()),
+            "fluent".into(),
+            requested.component.clone(),
+            Rc::new(|_| Box::pin(async { Some(Err(std::io::ErrorKind::NotFound.into())) })),
+        ));
         let inputs = PREVIEW_STATE.with_borrow(|state| state.source_code.clone());
         record_compilation(&requested, compiled.as_ref(), &inputs, &source_file_versions.borrow());
         let mut diagnostics = test::without_info(diagnostics);

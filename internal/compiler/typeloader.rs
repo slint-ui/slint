@@ -1123,6 +1123,11 @@ impl ParsedSources {
 /// Called between documents while building an interactive editing model.
 pub type AnalysisCheckpoint = Rc<dyn Fn(&mut core::task::Context<'_>) -> core::task::Poll<()>>;
 
+enum RootPasses {
+    Analyze,
+    Compile { keep_raw: bool },
+}
+
 pub struct TypeLoader {
     analysis_checkpoint: Option<AnalysisCheckpoint>,
     pub global_type_registry: Rc<RefCell<TypeRegister>>,
@@ -1959,15 +1964,10 @@ impl TypeLoader {
     }
 
     async fn checkpoint(state: &RefCell<BorrowedTypeLoader<'_>>) {
-        core::future::poll_fn(|cx| {
-            state
-                .borrow()
-                .tl
-                .analysis_checkpoint
-                .as_ref()
-                .map_or(core::task::Poll::Ready(()), |checkpoint| checkpoint(cx))
-        })
-        .await;
+        let checkpoint = state.borrow().tl.analysis_checkpoint.clone();
+        if let Some(checkpoint) = checkpoint {
+            core::future::poll_fn(|context| checkpoint(context)).await;
+        }
     }
 
     async fn read_import<'a>(
@@ -2053,7 +2053,6 @@ impl TypeLoader {
     /// Load a file, and its dependency, running the full set of passes.
     ///
     /// the path must be the canonical path
-    #[allow(clippy::await_holding_refcell_ref)] // requires mutable typeloader+diag through async pass pipeline
     pub async fn load_root_file(
         &mut self,
         path: &SourcePath,
@@ -2061,7 +2060,7 @@ impl TypeLoader {
         keep_raw: bool,
         diag: &mut BuildDiagnostics,
     ) -> Option<TypeLoader> {
-        self.load_root(path, source_code, Some(keep_raw), diag).await
+        self.load_root(path, source_code, RootPasses::Compile { keep_raw }, diag).await
     }
 
     /// Build the editing model up to the same point as a raw snapshot, without lowering it.
@@ -2073,16 +2072,15 @@ impl TypeLoader {
         checkpoint: AnalysisCheckpoint,
     ) {
         self.analysis_checkpoint = Some(checkpoint);
-        self.load_root(path, source_code, None, diag).await;
+        self.load_root(path, source_code, RootPasses::Analyze, diag).await;
         self.analysis_checkpoint = None;
     }
 
-    #[allow(clippy::await_holding_refcell_ref)]
     async fn load_root(
         &mut self,
         path: &SourcePath,
         source_code: String,
-        keep_raw: Option<bool>,
+        passes: RootPasses,
         diag: &mut BuildDiagnostics,
     ) -> Option<TypeLoader> {
         let (path, mut doc, parse_errors) = {
@@ -2094,18 +2092,22 @@ impl TypeLoader {
                 Self::load_doc_no_pass(&state, path, doc_node, false, &Default::default()).await;
             (path, doc, parse_errors)
         };
-        let state = &mut BorrowedTypeLoader { tl: self, diag };
-        let raw_type_loader = if !state.diag.has_errors() {
-            if let Some(keep_raw) = keep_raw {
-                crate::passes::run_passes(&mut doc, state.tl, keep_raw, state.diag).await
-            } else {
-                crate::passes::analyze_root(&mut doc, state.tl, state.diag).await;
+        let raw_type_loader = match passes {
+            _ if diag.has_errors() => None,
+            RootPasses::Analyze => {
+                crate::passes::analyze_root(&mut doc, self, diag).await;
                 None
             }
-        } else {
-            None
+            RootPasses::Compile { keep_raw } => {
+                crate::passes::run_passes(&mut doc, self, keep_raw, diag).await
+            }
         };
-        Self::register_document(state, doc, path, parse_errors);
+        Self::register_document(
+            &mut BorrowedTypeLoader { tl: self, diag },
+            doc,
+            path,
+            parse_errors,
+        );
         raw_type_loader
     }
 
