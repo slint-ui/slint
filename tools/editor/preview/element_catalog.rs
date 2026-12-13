@@ -343,7 +343,7 @@ mod tests {
             .unwrap();
             let edited = text_edit::apply_workspace_edit(&document_cache, &edit).unwrap();
             assert_eq!(
-                drop_location::workspace_edit_compiles(&document_cache, &edit),
+                crate::preview::workspace_edit::check(&document_cache, &edit),
                 crate::preview::CompilationResult::ChangeCompiles,
                 "{}: {}",
                 entry.type_name,

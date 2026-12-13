@@ -31,7 +31,7 @@ fn response(request: &Request) -> serde_json::Value {
                 let matches = cache
                     .as_ref()
                     .and_then(|cache| {
-                        super::workspace_edit_source_file(cache, &state.source_code, url)
+                        super::workspace_edit::source_file(cache, &state.source_code, url)
                     })
                     .is_some_and(|source| source.source() == Some(expected.as_str()));
                 (!matches).then_some(url)

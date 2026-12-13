@@ -16,7 +16,6 @@ pub(super) struct Edit {
     properties: Vec<PropertyEdit>,
 }
 
-#[derive(Clone)]
 struct PropertyEdit {
     name: String,
     override_id: ElementProperty,
@@ -36,6 +35,12 @@ pub(super) fn invalidate_fill() {
 fn target(key: &str) -> Option<(ElementRcNode, Url, SourceFileVersion)> {
     let (node, url, version, expected) = current_target()?;
     (key == expected).then_some((node, url, version))
+}
+
+pub(super) fn generation() -> Option<i32> {
+    PREVIEW_STATE.with_borrow(|state| {
+        state.properties.upgrade().map(|properties| properties.get_inspector_generation())
+    })
 }
 
 fn current_target() -> Option<(ElementRcNode, Url, SourceFileVersion, String)> {
@@ -67,9 +72,7 @@ fn current_target() -> Option<(ElementRcNode, Url, SourceFileVersion, String)> {
     let ElementLocation { path, offset } = node.location();
     let url = path.to_url()?;
     let version = document_cache()?.document_version(&url);
-    let generation = PREVIEW_STATE.with_borrow(|state| {
-        state.properties.upgrade().map(|properties_api| properties_api.get_inspector_generation())
-    })?;
+    let generation = generation()?;
     let expected = format!(
         "{url}:{}:{}:{}:{generation}",
         version.unwrap_or(i32::MIN),
@@ -320,51 +323,43 @@ pub(super) fn commit_properties() -> bool {
 }
 
 pub(super) fn commit_with(accepted: impl FnOnce() + 'static) -> bool {
-    let staged = PREVIEW_STATE.with_borrow(|state| {
-        state.inspector_edit.as_ref().map(|edit| (edit.key.clone(), edit.properties.clone()))
-    });
-    let Some((key, changes)) = staged else { return false };
-    let Some((node, url, version)) = target(&key) else {
-        cancel();
+    // A click can commit a picker and select another element before the worker replies.
+    // The submitted edit owns its overrides until the source is accepted or rejected.
+    let staged = PREVIEW_STATE.with_borrow_mut(|state| state.inspector_edit.take());
+    let Some(staged) = staged else { return false };
+    let Some((node, url, version)) = target(&staged.key) else {
+        restore_hooks(staged);
         return false;
     };
-    if file_edit_pending() || changes.is_empty() {
-        cancel();
+    if file_edit_pending() || staged.properties.is_empty() {
+        restore_hooks(staged);
         return false;
     }
-    let changes = changed_properties(&node, &changes);
+    let changes = changed_properties(&node, &staged.properties);
     if changes.is_empty() {
-        cancel();
+        restore_hooks(staged);
         accepted();
         return true;
     }
     let Some(edit) = property_edit(node, url, version, changes) else {
-        cancel();
+        restore_hooks(staged);
         return false;
     };
-    // A click can commit a picker and select another element before the worker replies.
-    // The submitted edit owns its overrides until the source is accepted or rejected.
-    let (staged, model) = PREVIEW_STATE.with_borrow_mut(|state| {
-        (
-            state.inspector_edit.take().unwrap(),
-            document_cache_from(state).map(|c| Rc::downgrade(&c)),
-        )
-    });
-    super::validate_edit(edit, move |valid, edit| {
-        let sent = valid && send_workspace_edit("Editing properties".into(), edit, false);
+    let model = document_cache().map(|model| Rc::downgrade(&model));
+    workspace_edit::submit("Editing properties".into(), edit, move |sent| {
         if sent {
             notify_property_changed();
             accepted();
         } else if model
             .zip(document_cache())
-            .is_some_and(|(old, current)| old.ptr_eq(&Rc::downgrade(&current)))
+            .is_some_and(|(previous, current)| previous.ptr_eq(&Rc::downgrade(&current)))
         {
+            let still_selected = target(&staged.key).is_some();
             restore_hooks(staged);
-            if target(&key).is_some() {
+            if still_selected {
                 refresh();
             }
         }
-        sent
     })
 }
 

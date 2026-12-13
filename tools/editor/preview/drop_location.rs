@@ -8,7 +8,6 @@ use i_slint_compiler::object_tree::ElementLocation;
 use i_slint_compiler::parser::{
     SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize, syntax_nodes,
 };
-use i_slint_compiler::source_path::SourcePath;
 use i_slint_core::lengths::{LogicalPoint, LogicalRect, LogicalSize};
 use slint_interpreter::ComponentInstance;
 
@@ -777,7 +776,6 @@ pub(super) fn request_drop_hint(edit: lsp_types::WorkspaceEdit, mark: Option<Dro
     }
     let ticket = Arc::new(());
     let pending = Arc::downgrade(&ticket);
-    let current = pending.clone();
     preview::PREVIEW_STATE.with_borrow_mut(|state| {
         state.drop_hint = Some(DropHint {
             edit: edit.clone(),
@@ -788,74 +786,28 @@ pub(super) fn request_drop_hint(edit: lsp_types::WorkspaceEdit, mark: Option<Dro
         });
     });
     show_drop_hint(false, &None);
-    preview::validate_edit_while(
+    preview::workspace_edit::validate(
         edit,
-        false,
-        move || pending.strong_count() > 0,
+        preview::workspace_edit::Trial::DropHint(pending.clone()),
         move |allowed, _| {
             let mark = preview::PREVIEW_STATE.with_borrow_mut(|state| {
                 let hint = state.drop_hint.as_mut()?;
-                if !current.ptr_eq(&Arc::downgrade(&hint.ticket)) {
+                if !pending.ptr_eq(&Arc::downgrade(&hint.ticket)) {
                     return None;
                 }
+                let Some(allowed) = allowed else {
+                    state.drop_hint = None;
+                    return None;
+                };
                 hint.allowed = Some(allowed);
                 Some(hint.mark.clone())
             });
             if let Some(mark) = mark {
-                show_drop_hint(allowed, &mark);
+                show_drop_hint(allowed == Some(true), &mark);
             }
-            allowed
+            allowed == Some(true)
         },
     )
-}
-
-pub fn workspace_edit_compiles(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    workspace_edit: &lsp_types::WorkspaceEdit,
-) -> preview::CompilationResult {
-    let Ok(result) = text_edit::apply_workspace_edit(document_cache, workspace_edit) else {
-        return preview::CompilationResult::ChangeFails;
-    };
-    edited_text_compiles(document_cache, result)
-}
-
-pub fn edited_text_compiles(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    mut result: Vec<text_edit::EditedText>,
-) -> preview::CompilationResult {
-    if result.is_empty() {
-        return preview::CompilationResult::NoChange;
-    }
-
-    // TODO: Apply project-file changes during trial compilation once DocumentCache supports them;
-    // they can affect the compilation outcome.
-    result.retain(|edited| {
-        !SourcePath::from_url(&edited.url)
-            .as_native_path()
-            .is_some_and(i_slint_compiler::project_file::is_project_file)
-    });
-
-    let mut diag = BuildDiagnostics::default();
-
-    let mut document_cache = document_cache.snapshot().expect("This is not loading anything!");
-
-    // Fill in changed sources:
-    for (u, c) in result.drain(..).map(|mut r| {
-        let contents = std::mem::take(&mut r.contents);
-        (r.url.clone(), contents)
-    }) {
-        diag = BuildDiagnostics::default(); // reset errors that might be due to missing changes elsewhere
-
-        let _ = i_slint_editor_preview::util::poll_once(
-            document_cache.load_url(&u, None, c, &mut diag),
-        );
-    }
-
-    if diag.has_errors() {
-        preview::CompilationResult::ChangeFails
-    } else {
-        preview::CompilationResult::ChangeCompiles
-    }
 }
 
 fn pretty_node_removal_range(node: &SyntaxNode) -> Option<TextRange> {
@@ -1754,6 +1706,7 @@ pub fn create_wrap_in_layout_workspace_edit(
 
 #[cfg(test)]
 mod tests {
+    use crate::preview::workspace_edit;
     use i_slint_compiler::parser::{TextRange, TextSize};
     use i_slint_compiler::source_path::SourcePath;
 
@@ -1846,7 +1799,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
                     contents: r#"{"include-paths":["changed"]}"#.into(),
                 });
             }
-            assert_eq!(super::edited_text_compiles(&document_cache, edits), expected);
+            assert_eq!(workspace_edit::check_changes(&document_cache, edits), expected);
         }
     }
 
@@ -1855,7 +1808,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         let (document_cache, workspace_edit) = workspace_edit_setup(vec![(194, 194, "foo := ")]);
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeCompiles
         );
     }
@@ -1865,7 +1818,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         let (document_cache, workspace_edit) = workspace_edit_setup(vec![(194, 194, "FOOBAR ")]);
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeFails
         );
     }
@@ -1879,7 +1832,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         )]);
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeFails
         );
     }
@@ -1896,7 +1849,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         ]);
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeFails
         );
     }
@@ -1913,7 +1866,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         ]);
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeCompiles
         );
     }
@@ -1927,7 +1880,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         )]);
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeCompiles
         );
     }
@@ -1983,7 +1936,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         ]);
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeCompiles
         );
     }
@@ -1993,7 +1946,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         let (document_cache, workspace_edit) = workspace_edit_setup(vec![(409, 417, "xxx")]);
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeCompiles
         );
     }
@@ -2020,7 +1973,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         assert_eq!(inserted.offset, selection_offset.into());
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeCompiles
         );
     }
@@ -2197,7 +2150,7 @@ export component Main inherits Window {
         )?;
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeCompiles
         );
         let result = text_edit::apply_workspace_edit(&document_cache, &workspace_edit).unwrap();
@@ -2279,7 +2232,7 @@ export component Main inherits Window {
         assert_eq!(&result[0].contents, output);
         assert!(result[0].contents[usize::from(inserted.offset)..].starts_with("Text {"));
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeCompiles
         );
     }

@@ -3,12 +3,9 @@
 
 // cspell:ignore nonsync
 
-//! This is the live-preview part of the program.
-//!
-//! All functions defined in this file must be called in the UI thread! Different rules
-//! may apply to the functions re-exported from the  `wasm` and `native` modules!
-//! These functions integrate the preview with the surrounding environment which in
-//! the case of `native` runs in a separate thread at this time.
+//! The UI thread owns the live preview, its source model, and the selection.
+//! Native builds use a compiler worker with a separate model because the object trees contain `Rc`.
+//! The host owns the files. Send changes through the live-preview protocol.
 
 use crate::preview::element_selection::ElementSelection;
 #[cfg(test)]
@@ -23,10 +20,7 @@ use i_slint_core::lengths::{
 };
 use i_slint_core::platform::Clipboard;
 use i_slint_editor_preview::{
-    ElementRcNode,
-    component_catalog::ComponentInformation,
-    editing::{rename_component, text_edit},
-    util,
+    ElementRcNode, component_catalog::ComponentInformation, editing::rename_component, util,
 };
 use i_slint_live_preview::protocol::{
     LspToPreviewMessage, PreviewComponent, PreviewConfig, PreviewToLspMessage, SourceFileVersion,
@@ -70,6 +64,8 @@ mod snapping;
 pub(super) mod test_sync;
 pub mod ui;
 mod undo_redo;
+mod workspace_edit;
+use workspace_edit::{send_workspace_edit, send_workspace_edit_with_cache};
 
 use settings::{Project, SETTINGS_FILE, VisualEditorSettings};
 
@@ -325,6 +321,11 @@ impl PreviewState {
         self.current_previewed_component.clone()
     }
 
+    fn is_catalog_source(&self, url: &Url) -> bool {
+        // The worker also indexes components that the preview doesn't import.
+        self.model_worker.is_some() && url.path().ends_with(".slint")
+    }
+
     pub fn set_current_component(&mut self, component: PreviewComponent) {
         if self.current_previewed_component.as_ref().is_none_or(|current| {
             current.url != component.url
@@ -509,8 +510,7 @@ fn delete_document(url: &lsp_types::Url) {
         preview_state.source_code.remove(url);
         (
             preview_state.current_previewed_component.clone(),
-            preview_state.dependencies.contains(url)
-                || (preview_state.model_worker.is_some() && url.path().ends_with(".slint")),
+            preview_state.dependencies.contains(url) || preview_state.is_catalog_source(url),
         )
     });
 
@@ -765,27 +765,25 @@ fn apply_live_preview_data() {
 }
 
 fn set_contents(url: &VersionedUrl, content: String) {
-    let (reload, invalidate, received_pending) = PREVIEW_STATE.with_borrow_mut(|preview_state| {
-        let changed = preview_state.source_code.get(url.url()).is_none_or(|old| old.code.as_ref() != content);
-        tracing::debug!(url = %url.url(), changed, edit_pending = !preview_state.pending_documents.is_empty(), "Preview: source notification");
-        let old = preview_state.source_code.insert(
-            url.url().clone(),
-            SourceCodeCacheEntry { version: *url.version(), code: content.into() },
-        );
-        let version_changed = old.as_ref().is_none_or(|old| old.version != *url.version());
-        if changed || version_changed { preview_state.input_revision += 1; }
-        let selected_url =
-            preview_state.selected.as_ref().and_then(|selected| selected.location.path.to_url());
-        let selected_document = selected_url.as_ref() == Some(url.url());
-        let dependency = preview_state.dependencies.contains(url.url());
-        let invalidate =
-            (selected_document && (changed || version_changed)) || (dependency && changed);
-        let catalog_source = preview_state.model_worker.is_some() && url.url().path().ends_with(".slint");
-        let reload = ((dependency || catalog_source) && changed).then(|| preview_state.current_component()).flatten();
-        let received_pending = changed && preview_state.received_document(url.url());
+    let version = *url.version();
+    let url = url.url();
+    let (reload, invalidate, received_pending) = PREVIEW_STATE.with_borrow_mut(|state| {
+        let previous = state.source_code.get(url);
+        let changed = previous.is_none_or(|entry| entry.code.as_ref() != content);
+        let new_revision = changed || previous.is_none_or(|entry| entry.version != version);
+        tracing::debug!(%url, changed, edit_pending = !state.pending_documents.is_empty(), "Preview: source notification");
+        if new_revision {
+            state.input_revision += 1;
+            state.source_code.insert(url.clone(), SourceCodeCacheEntry { version, code: content.into() });
+        }
+        let selected = state.selected.as_ref().and_then(|selection| selection.location.path.to_url());
+        let dependency = state.dependencies.contains(url);
+        let invalidate = (new_revision && selected.as_ref() == Some(url)) || (changed && dependency);
+        let reload = state.current_component().filter(|_| changed && (dependency || state.is_catalog_source(url)));
+        let received_pending = changed && state.received_document(url);
         (reload, invalidate, received_pending)
     });
-    project_file::refresh(url.url());
+    project_file::refresh(url);
     if invalidate {
         inspector::invalidate();
     }
@@ -1113,24 +1111,16 @@ fn set_code_bindings(
     else {
         return false;
     };
-    let properties = PREVIEW_STATE
-        .with_borrow(|state| state.properties.upgrade().map(|p| p.get_inspector_generation()));
-    validate_edit(edit, move |valid, edit| {
-        let sent = valid && send_workspace_edit("Edit properties".into(), edit, false);
+    let generation = inspector::generation();
+    workspace_edit::submit("Edit properties".into(), edit, move |sent| {
         if sent {
             notify_property_changed();
-        } else if PREVIEW_STATE.with_borrow(|state| {
-            state.inspector_edit.is_none()
-                && properties.is_some_and(|generation| {
-                    state
-                        .properties
-                        .upgrade()
-                        .is_some_and(|p| p.get_inspector_generation() == generation)
-                })
-        }) {
+        } else if generation.is_some()
+            && generation == inspector::generation()
+            && PREVIEW_STATE.with_borrow(|state| state.inspector_edit.is_none())
+        {
             inspector::refresh();
         }
-        sent
     })
 }
 
@@ -1426,9 +1416,7 @@ fn submit_component_drop(
     component_name: String,
     kind: ui::ElementKind,
 ) {
-    validate_edit(edit, move |valid, edit| {
-        let sent =
-            valid && send_workspace_edit(format!("Add element {component_name}"), edit, false);
+    workspace_edit::submit(format!("Add element {component_name}"), edit, move |sent| {
         if sent {
             set_selected_element(
                 Some(ElementSelection {
@@ -1439,7 +1427,6 @@ fn submit_component_drop(
                 SelectionNotification::AfterUpdate,
             );
         }
-        sent
     });
 }
 
@@ -1565,9 +1552,7 @@ fn paste_element(at_pointer: bool, x: f32, y: f32) {
     let Some((edit, inserted)) = paste_edit else {
         return;
     };
-    if drop_location::workspace_edit_compiles(&document_cache, &edit)
-        != CompilationResult::ChangeCompiles
-    {
+    if workspace_edit::check(&document_cache, &edit) != CompilationResult::ChangeCompiles {
         return;
     }
 
@@ -2042,167 +2027,6 @@ enum CompilationResult {
     ChangeCompiles,
     ChangeFails,
     NoChange,
-}
-
-fn workspace_edit_source_file(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    source_code: &SourceCodeCache,
-    url: &lsp_types::Url,
-) -> Option<i_slint_compiler::diagnostics::SourceFile> {
-    let path = SourcePath::from_url(url);
-    if path.as_native_path().is_some_and(i_slint_compiler::project_file::is_project_file) {
-        let source = source_code.get(url)?;
-        Some(std::sync::Arc::new(i_slint_compiler::diagnostics::SourceFileInner::new(
-            path,
-            source.code.to_string(),
-        )))
-    } else {
-        Some(document_cache.get_document(url)?.node.as_ref()?.source_file.clone())
-    }
-}
-
-/// The callback runs on the UI thread after validating the edit against this preview.
-fn validate_edit(
-    edit: lsp_types::WorkspaceEdit,
-    complete: impl FnOnce(bool, lsp_types::WorkspaceEdit) -> bool + 'static,
-) -> bool {
-    validate_edit_while(edit, true, || true, complete)
-}
-
-fn validate_edit_while(
-    edit: lsp_types::WorkspaceEdit,
-    commit: bool,
-    needed: impl FnOnce() -> bool + Send + 'static,
-    complete: impl FnOnce(bool, lsp_types::WorkspaceEdit) -> bool + 'static,
-) -> bool {
-    if !PREVIEW_STATE.with_borrow(undo_redo::text_edit_ready) {
-        return complete(false, edit);
-    }
-    let Some(cache) = document_cache() else { return complete(false, edit) };
-    let (worker, revision, project) = PREVIEW_STATE.with_borrow(|state| {
-        (state.model_worker.clone(), state.input_revision, state.project_generation)
-    });
-    let Some(worker) = worker else {
-        return complete(
-            drop_location::workspace_edit_compiles(&cache, &edit) != CompilationResult::ChangeFails,
-            edit,
-        );
-    };
-    let Ok(changes) = text_edit::apply_workspace_edit(&cache, &edit) else {
-        return complete(false, edit);
-    };
-    if commit {
-        PREVIEW_STATE.with_borrow_mut(|state| {
-            state.validating_edit = true;
-            undo_redo::update_controls(state);
-        });
-    }
-    let result = worker.request(move |model| {
-        if needed() {
-            drop_location::edited_text_compiles(model, changes)
-        } else {
-            CompilationResult::ChangeFails
-        }
-    });
-    let cache = Rc::downgrade(&cache);
-    slint::spawn_local(async move {
-        let verdict = result.await;
-        let current = PREVIEW_STATE.with_borrow_mut(|state| {
-            if commit && state.project_generation == project {
-                state.validating_edit = false;
-            }
-            (state.project_generation == project
-                && state.input_revision == revision
-                && undo_redo::text_edit_ready(state))
-            .then(|| document_cache_from(state))
-            .flatten()
-            .filter(|model| cache.ptr_eq(&Rc::downgrade(model)))
-        });
-        let valid = current.is_some_and(|model| {
-            verdict.unwrap_or_else(|_| drop_location::workspace_edit_compiles(&model, &edit))
-                != CompilationResult::ChangeFails
-        });
-        complete(valid, edit);
-        if commit {
-            PREVIEW_STATE.with_borrow(undo_redo::update_controls);
-        }
-    })
-    .unwrap();
-    true
-}
-
-fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit: bool) -> bool {
-    let Some(document_cache) = document_cache() else {
-        return false;
-    };
-    send_workspace_edit_with_cache(&document_cache, label, edit, test_edit)
-}
-
-fn send_workspace_edit_with_cache(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    label: String,
-    edit: lsp_types::WorkspaceEdit,
-    test_edit: bool,
-) -> bool {
-    let mut fingerprints = std::collections::BTreeMap::new();
-    let result = PREVIEW_STATE.with_borrow(|state| {
-        let sources = text_edit::EditIterator::new(&edit)
-            .map(|(document, _)| document.uri)
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .map(|url| {
-                let source = workspace_edit_source_file(document_cache, &state.source_code, &url)?;
-                fingerprints.insert(url.clone(), crate::fingerprint(source.source()?.as_bytes()));
-                Some((url, source))
-            })
-            .collect::<Option<HashMap<_, _>>>()?;
-        text_edit::apply_workspace_edit_with_source(&edit, document_cache.format, |url| {
-            sources.get(url).cloned()
-        })
-        .ok()
-    });
-    let Some(result) = result else { return false };
-    if result.is_empty() {
-        return false;
-    }
-    let proposed = PREVIEW_STATE.with_borrow(|state| {
-        let url = state.current_component()?.url;
-        let edited = result.iter().find(|edited| edited.url == url)?;
-        Some((url, Arc::<str>::from(edited.contents.as_str())))
-    });
-    let documents: Vec<_> = result.iter().map(|edited| edited.url.clone()).collect();
-
-    if test_edit {
-        let test_result = drop_location::edited_text_compiles(document_cache, result);
-        match test_result {
-            CompilationResult::ChangeCompiles => {}
-            CompilationResult::ChangeFails => return false,
-            CompilationResult::NoChange => return true,
-        }
-    }
-
-    PREVIEW_STATE.with_borrow_mut(|preview_state| {
-        if !undo_redo::text_edit_ready(preview_state) {
-            tracing::debug!(%label, "Preview: waiting for current source before editing");
-            return false;
-        }
-        if let Some((url, contents)) = proposed {
-            preview_state.history.stage(&url, contents);
-        }
-        preview_state.wait_for_documents(documents.iter());
-        preview_state
-            .to_lsp
-            .borrow()
-            .as_ref()
-            .unwrap()
-            .send(&PreviewToLspMessage::SendWorkspaceEdit {
-                label: Some(label),
-                edit,
-                fingerprints,
-            })
-            .unwrap();
-        true
-    })
 }
 
 fn change_style() {
@@ -3016,12 +2840,10 @@ fn document_cache() -> Option<Rc<i_slint_editor_preview::DocumentCache>> {
     PREVIEW_STATE.with_borrow(document_cache_from)
 }
 
-/// This is a *read-only* snapshot of the raw type loader, use this when you
-/// need to know the exact state the compiled resources were in.
 fn document_cache_from(
     preview_state: &PreviewState,
 ) -> Option<Rc<i_slint_editor_preview::DocumentCache>> {
-    preview_state.document_cache.borrow().as_ref().map(|dc| dc.clone())
+    preview_state.document_cache.borrow().clone()
 }
 
 fn set_show_preview_ui(show_preview_ui: bool) {
@@ -3235,7 +3057,7 @@ pub mod test {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use i_slint_editor_preview::PreviewToLsp;
+    use i_slint_editor_preview::{PreviewToLsp, editing::text_edit};
     use i_slint_live_preview::protocol::PreviewToLspMessage;
     use slint::Model;
     use std::fs;
@@ -3945,7 +3767,7 @@ mod tests {
         });
         let document_cache = document_cache().unwrap();
         let source_file = PREVIEW_STATE.with_borrow(|state| {
-            workspace_edit_source_file(&document_cache, &state.source_code, &url).unwrap()
+            workspace_edit::source_file(&document_cache, &state.source_code, &url).unwrap()
         });
         let edit = project_file::update_displays_edit(
             &source_file,
@@ -4602,7 +4424,7 @@ export component Main {
         let cache = document_cache().unwrap();
         PREVIEW_STATE.with_borrow(|state| {
             text_edit::apply_workspace_edit_with_source(edit, cache.format, |url| {
-                workspace_edit_source_file(&cache, &state.source_code, url)
+                workspace_edit::source_file(&cache, &state.source_code, url)
             })
             .unwrap()
         })

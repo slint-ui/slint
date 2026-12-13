@@ -301,9 +301,7 @@ pub fn setup(api: &ui::Api<'_>, api_weak: slint::Weak<ui::Api<'static>>) {
         let Ok(drag_item) = DragItem::try_from(data) else { return };
         let is_new = matches!(drag_item, DragItem::NewComponent { .. });
         if let Some((edit, inserted)) = drop_edit(drag_item, target_uri, target_offset, location) {
-            preview::validate_edit(edit, move |valid, edit| {
-                let sent =
-                    valid && preview::send_workspace_edit("Drop element".to_string(), edit, false);
+            preview::workspace_edit::submit("Drop element".into(), edit, move |sent| {
                 if sent && is_new {
                     super::element_selection::select_element_at_source_code_position(
                         inserted,
@@ -311,7 +309,6 @@ pub fn setup(api: &ui::Api<'_>, api_weak: slint::Weak<ui::Api<'static>>) {
                         preview::SelectionNotification::AfterUpdate,
                     );
                 }
-                sent
             });
         }
     });
