@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use i_slint_compiler::source_path::SourcePath;
 use std::{
@@ -46,6 +46,7 @@ enum CacheEntry {
     Ready(VersionedFileContent),
 }
 
+#[derive(Debug)]
 pub enum PreviewSessionEvent {
     SetUserSettings { name: String, contents: String },
     ShowPreview { component: PreviewComponent },

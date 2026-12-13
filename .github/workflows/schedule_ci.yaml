@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # Run full CI on active branches 3x/day, only if they have recent changes,
 # and delete the master Rust caches that newer ones replace
@@ -19,6 +19,16 @@ on:
         default: ''
 
 jobs:
+  warm-mise-cache:
+    if: github.repository == 'slint-ui/slint' && github.ref == 'refs/heads/master'
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: useblacksmith/checkout@v1
+      - uses: ./.github/actions/setup-autofix-tools
+
   discover-and-trigger:
     if: github.repository == 'slint-ui/slint'
     runs-on: ubuntu-latest

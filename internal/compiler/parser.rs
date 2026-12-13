@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore nodekind
 /*! The Slint Language Parser
@@ -402,7 +402,8 @@ declare_syntax! {
         /// Wraps single identifier (to disambiguate when there are other identifier in the production)
         DeclaredIdentifier -> [],
         ChildrenPlaceholder -> [],
-        SlotAssignment -> [ DeclaredIdentifier, ?SubElement ],
+        SlotAssignment -> [ DeclaredIdentifier, ?SubElement, ?SlotElementList ],
+        SlotElementList -> [ *SubElement ],
         SlotForwarding -> [ DeclaredIdentifier, ?Expression ],
         Binding-> [ BindingExpression ],
         /// `xxx <=> something`
@@ -425,12 +426,14 @@ declare_syntax! {
         /// `@image-url("foo.png")`
         AtImageUrl -> [],
         /// `@linear-gradient(...)` or `@radial-gradient(...)`
-        AtGradient -> [*Expression],
+        AtGradient -> [*Expression, *ColorInterpolation],
+        /// `in oklch` inside an `AtGradient`; the second Identifier is the color space
+        ColorInterpolation -> [],
         /// `@tr("foo", ...)`  // the string is a StringLiteral
         AtTr -> [?TrContext, ?TrPlural, *Expression],
         AtMarkdown -> [*Expression],
         /// `slot header;` or `slot header << Default {}`
-        SlotDeclaration -> [ ?QualifiedName, DeclaredIdentifier, ?SubElement ],
+        SlotDeclaration -> [ ?QualifiedName, DeclaredIdentifier, ?SubElement, ?SlotElementList ],
         /// `"foo" =>`  in a `AtTr` node
         TrContext -> [],
         /// `| "foo" % n`  in a `AtTr` node

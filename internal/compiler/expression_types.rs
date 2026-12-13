@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! The types that both the expression tree and the LLR use:
 //! units, operators, layout orientations, easing curves, cursors and image references
@@ -210,6 +210,8 @@ impl<E: Default> Default for MouseCursorInner<E> {
         Self::BuiltIn(Box::default())
     }
 }
+
+pub use i_slint_common::gradient_color_space::GradientColorSpace;
 
 /// The ending shape of a `@radial-gradient`, with its explicit size in the element's local
 /// coordinate space. `None` means the shape's default size.

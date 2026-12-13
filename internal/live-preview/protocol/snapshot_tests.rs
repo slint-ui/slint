@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Snapshots of what the connection to a remote viewer carries, kept in `snapshots.txt`.
 //!
@@ -17,7 +17,7 @@ use super::pairing::{Confirmation, Element, Handshake, Role, Secrets, Token, Tok
 use super::{
     DebuggerToPreviewMessage, DebuggerToPreviewNotification, LspToPreviewMessage, PairingRejection,
     PreviewComponent, PreviewToDebuggerMessage, PreviewToDebuggerNotification, PreviewToLspMessage,
-    SystemTestMessage, VersionedUrl, session,
+    SystemTestHandle, SystemTestMessage, VersionedUrl, session,
 };
 
 const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/protocol/snapshots.txt");
@@ -107,6 +107,11 @@ fn wire_format_matches_snapshots() {
             DebuggerToPreviewNotification::SetInspectMode { enabled },
         ));
     }
+    for handle in [Some(SystemTestHandle { index: 300, generation: 7 }), None] {
+        snapshots.assert_roundtrip(L::DebuggerNotification(
+            DebuggerToPreviewNotification::HighlightItem { handle },
+        ));
+    }
     for response in [Ok(SystemTestMessage(vec![1, 2, 3])), Err("disabled".into())] {
         snapshots.assert_roundtrip(P::Debugger {
             id: 7,
@@ -121,9 +126,14 @@ fn wire_format_matches_snapshots() {
     }));
     for source in [Some((url(), 1000)), None] {
         snapshots.assert_roundtrip(P::DebuggerNotification(
-            PreviewToDebuggerNotification::InspectSelected { handle: (300, 7), source },
+            PreviewToDebuggerNotification::InspectSelected {
+                handle: SystemTestHandle { index: 300, generation: 7 },
+                source,
+            },
         ));
     }
+    snapshots
+        .assert_roundtrip(P::DebuggerNotification(PreviewToDebuggerNotification::InspectModeLeft));
 
     let mut sealer = session::Sealer::new([7; 32]);
     let frames = [sealer.seal(b"a".to_vec()).unwrap(), sealer.seal(b"b".to_vec()).unwrap()];

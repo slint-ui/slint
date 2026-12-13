@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 from pathlib import Path
 
@@ -9,6 +9,8 @@ from editor_sync import wait_for_source
 from source_snapshot import SourceSnapshot
 from ui_assertions import expect
 from ui_driver import element, elements, first_window, launch_editor, query, screenshot
+
+pytestmark = pytest.mark.usefixtures("canvas_scene_directory")
 
 
 @pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])

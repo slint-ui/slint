@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore menulayout
 //! This pass lowers the `MenuBar` and `ContextMenuArea` as well as all their contents
@@ -729,7 +729,7 @@ fn lower_menu_items(
     });
     let enclosing = parent.borrow().enclosing_component.upgrade().unwrap();
 
-    super::lower_popups::check_no_reference_to_popup(
+    super::lower_sub_windows::check_no_reference_to_sub_window(
         parent,
         &enclosing,
         &Rc::downgrade(&component),

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Pins the AccessKit node tree that `i_slint_core::accessibility::accesskit_tree` builds for an
 //! item tree: roles, properties, actions, NodeId stability, focus and action requests. The
@@ -48,6 +48,22 @@ export component TestCase inherits Window {
             accessible-checkable: true;
             accessible-checked: root.checked;
             accessible-action-default => { root.checked = !root.checked; }
+        }
+
+        shuffle := Rectangle {
+            height: 40px;
+            accessible-role: switch;
+            accessible-label: "Shuffle";
+            accessible-checkable: true;
+            accessible-checked: true;
+        }
+
+        repeat := Rectangle {
+            height: 40px;
+            accessible-role: radio-button;
+            accessible-label: "Repeat";
+            accessible-checkable: true;
+            accessible-checked: false;
         }
 
         volume-slider := Rectangle {
@@ -162,6 +178,15 @@ fn new_tree_describes_the_item_tree() {
     let (_, mute) = node_by_label(&update, "Mute");
     assert_eq!(mute.role(), Role::CheckBox);
     assert_eq!(mute.toggled(), Some(Toggled::False));
+
+    // A Switch and a RadioButton are keyboard-focusable, like the CheckBox.
+    let (_, shuffle) = node_by_label(&update, "Shuffle");
+    assert_eq!(shuffle.role(), Role::Switch);
+    assert!(shuffle.supports_action(Action::Focus));
+
+    let (_, repeat) = node_by_label(&update, "Repeat");
+    assert_eq!(repeat.role(), Role::RadioButton);
+    assert!(repeat.supports_action(Action::Focus));
 
     let (_, volume) = node_by_label(&update, "Volume");
     assert_eq!(volume.role(), Role::Slider);

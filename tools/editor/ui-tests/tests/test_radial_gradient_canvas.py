@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import math
 import re
@@ -585,9 +585,13 @@ def test_ellipse_center_and_stop_save_with_history(
 
 @pytest.mark.parametrize("initial_rotation,parent_rotation", [(45, 0), (405, 25)])
 def test_radial_rotation_uses_rendered_local_angle_for_unresolved_binding(
-    editor_binary, editor_environment, tmp_path, initial_rotation, parent_rotation
+    editor_binary,
+    editor_environment,
+    canvas_scene_directory,
+    initial_rotation,
+    parent_rotation,
 ):
-    source = tmp_path / "BoundRotation.slint"
+    source = canvas_scene_directory / "BoundRotation.slint"
     source.write_text(f"""export component BoundRotation inherits Window {{
     width: 400px;
     height: 400px;
@@ -607,7 +611,7 @@ def test_radial_rotation_uses_rendered_local_angle_for_unresolved_binding(
 }}
 """)
     baseline = source.read_bytes()
-    snapshot = SourceSnapshot.capture(tmp_path)
+    snapshot = SourceSnapshot.capture(canvas_scene_directory)
     with launch_editor(editor_binary, editor_environment, source) as editor:
         wait_for_source(source, baseline)
         window = first_window(editor)

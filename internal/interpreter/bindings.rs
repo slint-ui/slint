@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Install property bindings, callback handlers, two-way bindings, change
 //! callbacks and `init_code` on an already-allocated [`Instance`].
@@ -479,9 +479,8 @@ fn install_two_way_binding(
     twb: &i_slint_compiler::llr::TwoWayBinding,
     sub: &Pin<Rc<SubComponentInstance>>,
 ) {
-    let a: MemberReference = twb.prop1.clone().into();
     let field_path: &[SmolStr] = &twb.field_access;
-    let Some(pa) = prepare_two_way(&a, sub) else { return };
+    let Some(pa) = prepare_two_way(&twb.prop1, sub) else { return };
 
     if let Some(index_prop) = twb.is_model {
         // `prop2` names the `model_data` property of the enclosing `for`'s

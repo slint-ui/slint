@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use super::accessor_names::{self, AccessorKind};
 use super::rust::{ident, rust_primitive_type};
@@ -157,6 +157,10 @@ fn generate_public_component(
     let no_default_translation_context = (compiler_config.default_translation_context == crate::DefaultTranslationContext::None)
         .then(|| quote!(compiler.set_default_translation_context(sp::live_preview::DefaultTranslationContext::None);));
     let style = compiler_config.style.iter();
+    let project_root = compiler_config.input_project_directory.as_ref().map(|directory| {
+        let directory = directory.to_string();
+        quote!(compiler.set_project_root(Some(sp::live_preview::SourcePath::new(#directory)), sp::live_preview::InternalToken);)
+    });
     let edition = compiler_config.edition.map(|edition| {
         let (major, minor) = (edition.major, edition.minor);
         quote!(compiler.set_edition((#major, #minor));)
@@ -175,6 +179,7 @@ fn generate_public_component(
             compiler.set_include_paths([#(#include_paths.into()),*].into_iter().collect());
             compiler.set_library_paths([#(#library_paths.into()),*].into_iter().collect());
             #(compiler.set_style(#style.to_string());)*
+            #project_root
             #edition
             #(compiler.set_translation_domain(#translation_domain.to_string());)*
             #bundled_translations

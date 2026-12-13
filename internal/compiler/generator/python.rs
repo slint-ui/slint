@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 /*! module for the C++ code generator
  */
@@ -594,7 +594,11 @@ pub fn generate(
     }
 
     let input_path = match &compiler_config.input_project_directory {
-        Some(project_directory) => std::fs::canonicalize(project_directory)?,
+        Some(project_directory) => {
+            std::fs::canonicalize(project_directory.as_native_path().ok_or_else(|| {
+                std::io::Error::other("Cannot determine path of the project directory")
+            })?)?
+        }
         None => std::path::absolute(
             doc.node
                 .as_ref()

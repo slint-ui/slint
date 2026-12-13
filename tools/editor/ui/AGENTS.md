@@ -1,5 +1,17 @@
 # Visual Editor Agent Notes
 
+## Layout
+
+- `main.slint` is the app shell; `views/shell/` holds the overlays it places over every view.
+- Put each feature in `views/<feature>/`, with its root file beside a `components/` folder for the feature's parts.
+  Another view may import those parts when it hosts or extends the feature, as the shadow picker does with the color picker.
+- Keep editor-wide globals, such as `api.slint`, `app-state.slint`, and `canvas-view.slint`, at the `ui/` root.
+- Keep `components/` for primitives that read no editor state.
+- Keep `components/inspector/` for simple inspector fields; some read `Properties` or `Api` to commit their own edits.
+- Put any other part that reads `Api`, `Properties`, a session, or `InspectorContext` in a view.
+- Give each view, `components/`, and `components/inspector/` an `index.slint` that exports what other folders use.
+  Import from another folder through its `index.slint`; import from your own folder by file.
+
 ## Runtime
 
 For automated tests, follow [Test Best Practices](../TESTING.md); local runs default to headless Skia.

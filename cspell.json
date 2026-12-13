@@ -18,7 +18,6 @@
         "desugars",
         "evenodd",
         "FBOs", // plural of FBO (frame buffer object)
-        "fontdb",
         "fullscreen",
         "glutin",
         "glutin's",
@@ -139,14 +138,13 @@
     "cbindgen",
     "cdylib",
     "cipd", // Chrome Infrastructure Package Deployment, used by Skia's DEPS
+    "clicolor", // CLICOLOR_FORCE, https://bixense.com/clicolors
     "cmake",
     "colspan",
     "combobox",
-    "cramer",
     "overscroll",
     "radiobutton",
     "contexte",
-    "cramer",
     "cupertino",
     "cramer",
     "datastructures",
@@ -204,6 +202,7 @@
     "napi",
     "nostartfiles",
     "ogoffart",
+    "oklab",
     "oneshot",
     "Oooops",
     "opengl",
@@ -389,7 +388,8 @@
     "yellowgreen",
     "hotspot",
     "builtinmousecursor",
-    "mousecursor"
+    "mousecursor",
+    "worktrees"
   ],
   "ignorePaths": [
     "**/.gitignore",
@@ -462,8 +462,10 @@
       "words": [
         "backslashreplace",
         "lineterm",
+        "pytestmark",
         "testpaths",
         "tofile",
+        "usefixtures",
         "worksteal",
         "xdist"
       ]

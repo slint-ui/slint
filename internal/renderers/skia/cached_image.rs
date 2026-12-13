@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use i_slint_core::graphics::{Image, ImageInner, SharedImageBuffer, SharedPixelBuffer, cache};
 use i_slint_core::items::ImageFit;
@@ -91,7 +91,7 @@ pub(crate) fn as_skia_image(
             canvas,
             surface,
         ),
-        #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+        #[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
         ImageInner::WGPUTexture(any_wgpu_texture) => {
             surface.and_then(|surface| surface.import_wgpu_texture(canvas, any_wgpu_texture))
         }

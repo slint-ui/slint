@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import math
 from pathlib import Path
@@ -31,6 +31,8 @@ from ui_driver import (
     select_outline_row,
     wait_until,
 )
+
+pytestmark = pytest.mark.usefixtures("canvas_scene_directory")
 
 
 @pytest.mark.parametrize("kind", ["radial", "conic"])

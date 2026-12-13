@@ -1,5 +1,5 @@
 <!-- Copyright © SixtyFPS GmbH <info@slint.dev> -->
-<!-- SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 -->
+<!-- SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0 -->
 
 # Lucide icons
 
@@ -30,7 +30,7 @@ The element palette also uses these icons from the same revision:
 
 The property inspector also uses [languages.svg](https://github.com/lucide-icons/lucide/blob/22e6094bb533ac2b0ae3b592d2184da461ec1f4b/icons/languages.svg) from that revision.
 
-The viewer controls also use `check`, `chevron-down`, `monitor`, `plus`, `smartphone`, `trash`, and `x` from that revision.
+The viewer controls also use `check`, `chevron-down`, `monitor`, `pencil`, `plus`, `smartphone`, `trash`, and `x` from that revision.
 `play-filled.svg` and `square-filled.svg` come from its `play.svg` and `square.svg`.
 
 Each SVG changes `stroke-width` from `2` to `1.6` to match the editor's icon weight.

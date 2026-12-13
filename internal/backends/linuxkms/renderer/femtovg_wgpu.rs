@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore dmabuf
 
@@ -71,7 +71,7 @@ impl FemtoVGWgpuRendererAdapter {
         ),
         PlatformError,
     > {
-        let (surface_target, size) = drm_output.wgpu_30_surface_target()?;
+        let (surface_target, size) = drm_output.wgpu_31_surface_target()?;
 
         let renderer = i_slint_renderer_femtovg::FemtoVGRenderer::new_suspended();
         renderer

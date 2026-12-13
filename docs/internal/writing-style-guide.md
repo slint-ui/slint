@@ -15,6 +15,7 @@ Every piece of text follows the Universal Principles, plus the section that matc
 - Markdown in the repository, documentation pages, blog posts, and social media:
   [Documentation, Blog, and Social](#documentation-blog-and-social).
 - Commit messages: [Commit Messages](#commit-messages).
+- PR Descriptions: [PR Descriptions](#pull-request-descriptions)
 
 Apply the guide to text you add or change.
 Don't reformat existing text just to match it.
@@ -116,7 +117,12 @@ For diagnostics emitted by the Slint compiler:
 
 Use [the commit template](../../scripts/commit-template.txt) for commit messages,
 also with `git commit -m`, which skips it.
-Structure a pull request description the same way, since a squash merge turns it into the commit message.
+
+## Pull Request Descriptions
+
+When an agent creates a pull request or drafts or updates its description,
+use the [PR description skill](../../.agents/skills/pr-description/SKILL.md)
+to summarize decisions and alternatives from the development session.
 
 ## ChangeLog
 

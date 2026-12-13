@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import math
 import re
@@ -29,8 +29,8 @@ from ui_driver import (
 
 
 @pytest.fixture
-def scene(tmp_path):
-    path = tmp_path / "LinearGradientScene.slint"
+def scene(canvas_scene_directory):
+    path = canvas_scene_directory / "LinearGradientScene.slint"
     path.write_text("""export component LinearGradientScene inherits Window {
     width: 400px;
     height: 400px;

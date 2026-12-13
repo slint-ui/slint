@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore theproperty underscoresanddashespreserved xreadonly
 #[cfg(feature = "std")]
@@ -1985,6 +1985,18 @@ impl ComponentInstance {
         location: &i_slint_compiler::object_tree::ElementLocation,
     ) -> Vec<crate::highlight::HighlightedRect> {
         crate::highlight::component_positions(self.inner.vrc(), location)
+    }
+
+    /// Returns the geometry of `item`, an item of this instance or of a component it contains,
+    /// or `None` if `item` is empty.
+    #[doc(hidden)]
+    #[cfg(all(feature = "internal", feature = "internal-highlight"))]
+    pub fn item_position(
+        &self,
+        item: &i_slint_core::items::ItemRc,
+        _: i_slint_core::InternalToken,
+    ) -> Option<crate::highlight::HighlightedRect> {
+        crate::highlight::item_geometry(item, &vtable::VRc::into_dyn(self.inner.vrc().clone()))
     }
 
     #[doc(hidden)]
