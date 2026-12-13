@@ -59,7 +59,7 @@ raw-window-handle = { version = "0.6", features = ["std"] }
 clru = { workspace = true }
 bytemuck = { workspace = true }
 
-skia-safe = { workspace = true, features = ["gl"] }
+skia-safe = { workspace = true }
 glow = { workspace = true }
 unicode-segmentation = { workspace = true }
 
@@ -72,7 +72,15 @@ wgpu-31 = { workspace = true, optional = true }
 [target.'cfg(slint_unstable_skia_graphite)'.dependencies]
 skia-safe = { workspace = true, features = ["wgpu-31"] }
 
-[target.'cfg(any(not(target_vendor = "apple"), target_os = "macos"))'.dependencies]
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+skia-safe = { workspace = true, features = ["gl"] }
+
+# In the browser, Skia draws only with Graphite, on WebGPU or on wgpu's WebGL2 backend.
+[target.'cfg(target_family = "wasm")'.dependencies]
+skia-safe = { workspace = true, features = ["wgpu-31"] }
+wgpu-31 = { workspace = true, optional = true, features = ["webgpu", "webgl"] }
+
+[target.'cfg(all(any(not(target_vendor = "apple"), target_os = "macos"), not(target_family = "wasm")))'.dependencies]
 glutin = { workspace = true, default-features = false, features = ["egl", "wgl"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
@@ -104,7 +112,7 @@ read-fonts = { workspace = true }
 # Pinned to the version that uses the same read-fonts as parley
 write-fonts = { version = "0.56" }
 
-[target.'cfg(not(any(target_vendor = "apple", target_family = "windows")))'.dependencies]
+[target.'cfg(not(any(target_vendor = "apple", target_family = "windows", target_family = "wasm")))'.dependencies]
 skia-safe = { workspace = true, features = ["gl", "vulkan"] }
 wgpu-30 = { workspace = true, optional = true, features = ["vulkan"] }
 wgpu-31 = { workspace = true, optional = true, features = ["vulkan"] }

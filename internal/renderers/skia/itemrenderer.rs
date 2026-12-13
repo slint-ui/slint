@@ -566,27 +566,33 @@ impl<'a> SkiaItemRenderer<'a> {
                 let tile = if src == skia_image.bounds() {
                     Some(skia_image.clone())
                 } else {
-                    skia_image
-                        .make_subset(
+                    #[cfg(skia_ganesh)]
+                    let (gpu_subset, mut direct_context) = (
+                        skia_image.make_subset(
                             self.canvas
                                 .recording_context()
                                 .as_mut()
                                 .map(|c| c.as_recorder() as &mut dyn skia_safe::Recorder),
                             src,
                             skia_safe::image::RequiredProperties::default(),
-                        )
-                        .or_else(|| {
-                            skia_image
-                                .make_raster_image(
-                                    self.canvas.direct_context().as_mut(),
-                                    skia_safe::image::CachingHint::Allow,
-                                )?
-                                .make_subset(
-                                    None::<&mut dyn skia_safe::Recorder>,
-                                    src,
-                                    skia_safe::image::RequiredProperties::default(),
-                                )
-                        })
+                        ),
+                        self.canvas.direct_context(),
+                    );
+                    #[cfg(not(skia_ganesh))]
+                    let (gpu_subset, mut direct_context) =
+                        (None, None::<skia_safe::gpu::DirectContext>);
+                    gpu_subset.or_else(|| {
+                        skia_image
+                            .make_raster_image(
+                                direct_context.as_mut(),
+                                skia_safe::image::CachingHint::Allow,
+                            )?
+                            .make_subset(
+                                None::<&mut dyn skia_safe::Recorder>,
+                                src,
+                                skia_safe::image::RequiredProperties::default(),
+                            )
+                    })
                 };
                 if let Some(shader) = tile.and_then(|i| {
                     i.to_shader((TileMode::Repeat, TileMode::Repeat), filter_mode, &matrix)

@@ -13,6 +13,9 @@ use i_slint_renderer_skia::SkiaRenderer;
 pub struct WinitSkiaRenderer {
     renderer: SkiaRenderer,
     requested_graphics_api: Option<RequestedGraphicsAPI>,
+    /// In the browser, sets up wgpu for Skia Graphite. The software renderer has none.
+    #[cfg(target_family = "wasm")]
+    wgpu: Option<super::wgpu_setup::WgpuSetup>,
 }
 
 impl WinitSkiaRenderer {
@@ -27,6 +30,13 @@ impl WinitSkiaRenderer {
                 Ok(Box::new(Self {
                     renderer: SkiaRenderer::default(&shared_backend_data.skia_context),
                     requested_graphics_api: shared_backend_data.requested_graphics_api.clone(),
+                    #[cfg(target_family = "wasm")]
+                    wgpu: Some(super::wgpu_setup::WgpuSetup::new(
+                        shared_backend_data.requested_graphics_api.clone(),
+                        // Keep WebGL2 for browsers without WebGPU.
+                        i_slint_core::graphics::wgpu_31::wgpu::Backends::empty(),
+                        install_graphite_surface,
+                    )),
                 }))
             }
         }
@@ -44,10 +54,12 @@ impl WinitSkiaRenderer {
         Ok(Box::new(Self {
             renderer: SkiaRenderer::default_software(&shared_backend_data.skia_context),
             requested_graphics_api: None,
+            #[cfg(target_family = "wasm")]
+            wgpu: None,
         }))
     }
 
-    #[cfg(not(ios_and_friends))]
+    #[cfg(skia_opengl)]
     pub fn new_opengl_suspended(
         shared_backend_data: &Rc<crate::SharedBackendData>,
     ) -> Result<Box<dyn super::WinitCompatibleRenderer>, PlatformError> {
@@ -122,11 +134,11 @@ impl WinitSkiaRenderer {
             Some(api) => {
                 match api {
                     RequestedGraphicsAPI::OpenGL(_) => {
-                        #[cfg(not(ios_and_friends))]
+                        #[cfg(skia_opengl)]
                         return Ok(Self::new_opengl_suspended);
-                        #[cfg(ios_and_friends)]
+                        #[cfg(not(skia_opengl))]
                         return Err(format!(
-                            "OpenGL rendering requested but this is not supported on iOS"
+                            "OpenGL rendering requested but Skia doesn't support it on iOS and in the browser"
                         )
                         .into());
                     }
@@ -166,9 +178,9 @@ impl WinitSkiaRenderer {
                                 .into(),
                         );
                     }
-                    #[cfg(feature = "unstable-wgpu-30")]
+                    #[cfg(skia_wgpu_30)]
                     RequestedGraphicsAPI::WGPU30(..) => Ok(Self::new_wgpu_30_suspended),
-                    #[cfg(feature = "unstable-wgpu-31")]
+                    #[cfg(all(feature = "unstable-wgpu-31", skia_wgpu_31))]
                     RequestedGraphicsAPI::WGPU31(..) => Ok(Self::new_wgpu_31_suspended),
                     // The enum's variants follow i-slint-core's `unstable-wgpu-*` features, which
                     // another crate can enable without this one's.
@@ -185,6 +197,14 @@ impl WinitSkiaRenderer {
 
 impl super::WinitCompatibleRenderer for WinitSkiaRenderer {
     fn render(&self, _window: &i_slint_core::api::Window) -> Result<DrawOutcome, PlatformError> {
+        #[cfg(target_family = "wasm")]
+        if let Some(wgpu) = &self.wgpu
+            && wgpu.is_device_lost()
+        {
+            // Releases the Graphite surface, whose resources belong to the lost device.
+            self.renderer.suspend()?;
+            return wgpu.recover();
+        }
         self.renderer.render()
     }
 
@@ -194,6 +214,10 @@ impl super::WinitCompatibleRenderer for WinitSkiaRenderer {
 
     fn suspend(&self) -> Result<(), PlatformError> {
         self.renderer.set_pre_present_callback(None);
+        #[cfg(target_family = "wasm")]
+        if let Some(wgpu) = &self.wgpu {
+            wgpu.suspend();
+        }
         self.renderer.suspend()
     }
 
@@ -219,10 +243,24 @@ impl super::WinitCompatibleRenderer for WinitSkiaRenderer {
         &self,
         active_event_loop: &dyn winit::event_loop::ActiveEventLoop,
         window_attributes: winit::window::WindowAttributes,
-        _window_adapter_weak: std::rc::Weak<crate::winitwindowadapter::WinitWindowAdapter>,
+        window_adapter_weak: std::rc::Weak<crate::winitwindowadapter::WinitWindowAdapter>,
     ) -> Result<Arc<dyn winit::window::Window>, PlatformError> {
         let transparent = window_attributes.transparent;
         let winit_window = super::create_window(active_event_loop, window_attributes, "Skia")?;
+
+        self.renderer.set_pre_present_callback(Some(Box::new({
+            let winit_window = winit_window.clone();
+            move || {
+                winit_window.pre_present_notify();
+            }
+        })));
+
+        #[cfg(target_family = "wasm")]
+        if let Some(wgpu) = &self.wgpu {
+            wgpu.resume(winit_window.clone(), window_adapter_weak)?;
+            return Ok(winit_window);
+        }
+        let _ = window_adapter_weak;
 
         let size = winit_window.surface_size();
 
@@ -237,13 +275,32 @@ impl super::WinitCompatibleRenderer for WinitSkiaRenderer {
             transparent,
         )?;
 
-        self.renderer.set_pre_present_callback(Some(Box::new({
-            let winit_window = winit_window.clone();
-            move || {
-                winit_window.pre_present_notify();
-            }
-        })));
-
         Ok(winit_window)
     }
+}
+
+/// Hands Skia a Graphite surface for the wgpu objects of the browser window.
+#[cfg(target_family = "wasm")]
+fn install_graphite_surface(
+    window_adapter: &crate::winitwindowadapter::WinitWindowAdapter,
+    parts: super::wgpu_setup::WgpuParts,
+) -> Result<(), PlatformError> {
+    i_slint_core::debug_log!(
+        "Slint: Using Skia Graphite renderer on {:?}",
+        parts.adapter.get_info().backend
+    );
+    let surface =
+        i_slint_renderer_skia::graphite_wgpu_31_surface::GraphiteWGPUSurface::from_wgpu_surface(
+            parts.instance,
+            &parts.adapter,
+            parts.device,
+            parts.queue,
+            parts.surface,
+            parts.size,
+        )?;
+    let this = (window_adapter.renderer() as &dyn std::any::Any)
+        .downcast_ref::<WinitSkiaRenderer>()
+        .unwrap();
+    this.renderer.set_surface(Box::new(surface));
+    Ok(())
 }

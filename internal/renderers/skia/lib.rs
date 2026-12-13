@@ -42,7 +42,7 @@ mod itemrenderer;
 #[cfg(skia_backend_software)]
 pub mod software_surface;
 
-#[cfg(any(not(target_vendor = "apple"), target_os = "macos"))]
+#[cfg(skia_opengl_surface)]
 pub mod opengl_surface;
 
 #[cfg(skia_graphite)]
@@ -51,22 +51,24 @@ pub mod graphite_wgpu_31_surface;
 mod skia_d3d;
 #[cfg(skia_wgpu_vulkan)]
 mod vulkan_handle;
-#[cfg(feature = "wgpu-30")]
+#[cfg(skia_ganesh_wgpu_30)]
 pub mod wgpu_30_surface;
 #[cfg(feature = "wgpu-31")]
+mod wgpu_31_shared;
+#[cfg(skia_ganesh_wgpu_31)]
 pub mod wgpu_31_surface;
-#[cfg(any(feature = "wgpu-30", feature = "wgpu-31"))]
+#[cfg(any(skia_backend_wgpu, skia_graphite))]
 mod wgpu_renderer;
 #[cfg(skia_graphite)]
 pub use wgpu_renderer::SkiaGraphiteWGPU31Renderer;
-#[cfg(feature = "wgpu-30")]
+#[cfg(skia_ganesh_wgpu_30)]
 pub use wgpu_renderer::SkiaWGPU30Renderer;
-#[cfg(feature = "wgpu-30")]
+#[cfg(skia_ganesh_wgpu_30)]
 #[allow(deprecated)]
 pub use wgpu_renderer::SkiaWGPURenderer;
-#[cfg(any(feature = "wgpu-30", feature = "wgpu-31"))]
+#[cfg(any(skia_backend_wgpu, skia_graphite))]
 pub use wgpu_renderer::SkiaWGPURendererGeneric;
-#[cfg(feature = "wgpu-31")]
+#[cfg(skia_ganesh_wgpu_31)]
 pub use wgpu_renderer::{SkiaWGPU31RenderTarget, SkiaWGPU31Renderer, SkiaWGPU31RendererExt};
 
 use itemrenderer::to_skia_rect;
@@ -351,7 +353,7 @@ fn create_default_surface(
         #[cfg(all(feature = "vulkan", skia_wgpu_vulkan))]
         ("wgpu", vulkan_wgpu_surface_factory),
         // opengl feature enables but also prioritizes opengl
-        #[cfg(all(feature = "opengl", any(not(target_vendor = "apple"), target_os = "macos")))]
+        #[cfg(all(feature = "opengl", skia_opengl_surface))]
         ("opengl", surface_factory::<opengl_surface::OpenGLSurface>),
         #[cfg(skia_backend_wgpu)]
         ("wgpu", default_wgpu_surface_factory),
@@ -425,9 +427,9 @@ fn create_partial_renderer_state(
 #[derive(Default)]
 struct SkiaSharedContextInner {
     // Weak: the surfaces own these, see `SharedWgpuState`.
-    #[cfg(feature = "wgpu-30")]
+    #[cfg(skia_ganesh_wgpu_30)]
     wgpu_30_state: RefCell<Weak<wgpu_30_surface::SharedWgpuState>>,
-    #[cfg(feature = "wgpu-31")]
+    #[cfg(skia_ganesh_wgpu_31)]
     wgpu_31_state: RefCell<Weak<wgpu_31_surface::SharedWgpuState>>,
 }
 
@@ -532,7 +534,7 @@ impl SkiaRenderer {
         )
     }
 
-    #[cfg(any(not(target_vendor = "apple"), target_os = "macos"))]
+    #[cfg(skia_opengl_surface)]
     /// Creates a new SkiaRenderer that will always use Skia's OpenGL renderer.
     pub fn default_opengl(context: &SkiaSharedContext) -> Self {
         Self::new_with_surface_factory(
@@ -572,7 +574,7 @@ impl SkiaRenderer {
         )
     }
 
-    #[cfg(feature = "wgpu-30")]
+    #[cfg(skia_ganesh_wgpu_30)]
     /// Creates a new SkiaRenderer that will always use Skia's WGPU 30.x renderer.
     pub fn default_wgpu_30(context: &SkiaSharedContext) -> Self {
         Self::new_with_surface_factory(
@@ -582,7 +584,7 @@ impl SkiaRenderer {
         )
     }
 
-    #[cfg(feature = "wgpu-31")]
+    #[cfg(skia_ganesh_wgpu_31)]
     /// Creates a new SkiaRenderer that will always use Skia's WGPU 31.x renderer.
     pub fn default_wgpu_31(context: &SkiaSharedContext) -> Self {
         Self::new_with_surface_factory(
@@ -824,6 +826,7 @@ impl SkiaRenderer {
         dirty_region
     }
 
+    #[cfg_attr(not(skia_ganesh), allow(unused_mut))]
     fn render_components_to_canvas(
         &self,
         skia_canvas: &skia_safe::Canvas,
@@ -972,6 +975,7 @@ impl SkiaRenderer {
                 // For the BeforeRendering rendering notifier callback it's important that this happens *after* clearing
                 // the back buffer, in order to allow the callback to provide its own rendering of the background.
                 // Skia's clear() will merely schedule a clear call, so flush right away to make it immediate.
+                #[cfg(skia_ganesh)]
                 if let Some(ctx) = gr_context.as_mut() {
                     ctx.flush(None).map_err(|err| format!("Skia renderer: {err}"))?;
                 }
@@ -1018,6 +1022,7 @@ impl SkiaRenderer {
             }
         }
 
+        #[cfg(skia_ganesh)]
         if let Some(ctx) = gr_context.as_mut() {
             ctx.flush(None).map_err(|err| format!("Skia renderer: {err}"))?;
         }

@@ -33,12 +33,12 @@ pub struct SkiaWGPURendererGeneric<Surface> {
 
 /// Renders into wgpu 30 textures. Available with the `unstable-wgpu-30` feature;
 /// the matching wgpu API types are re-exported in the `slint::wgpu_30` module.
-#[cfg(feature = "wgpu-30")]
+#[cfg(skia_ganesh_wgpu_30)]
 pub type SkiaWGPU30Renderer = SkiaWGPURendererGeneric<crate::wgpu_30_surface::WGPUSurface>;
 
 /// Renders into wgpu 31 textures. Available with the `unstable-wgpu-31` feature;
 /// the matching wgpu API types are re-exported in the `slint::wgpu_31` module.
-#[cfg(feature = "wgpu-31")]
+#[cfg(skia_ganesh_wgpu_31)]
 pub type SkiaWGPU31Renderer = SkiaWGPURendererGeneric<crate::wgpu_31_surface::WGPUSurface>;
 
 /// Deprecated alias for [`SkiaWGPU30Renderer`].
@@ -47,7 +47,7 @@ pub type SkiaWGPU31Renderer = SkiaWGPURendererGeneric<crate::wgpu_31_surface::WG
 /// It doesn't change meaning when another `unstable-wgpu-*` feature gets enabled elsewhere
 /// in the dependency graph.
 #[deprecated(since = "1.18.0", note = "Use `SkiaWGPU30Renderer` instead")]
-#[cfg(feature = "wgpu-30")]
+#[cfg(skia_ganesh_wgpu_30)]
 pub type SkiaWGPURenderer = SkiaWGPU30Renderer;
 
 impl<Surface: crate::Surface + 'static> SkiaWGPURendererGeneric<Surface> {
@@ -69,7 +69,7 @@ impl<Surface: crate::Surface + 'static> SkiaWGPURendererGeneric<Surface> {
 // The version-specific constructors and render entry points below are kept in sync manually,
 // like the wgpu_*_surface modules they build on.
 
-#[cfg(feature = "wgpu-30")]
+#[cfg(skia_ganesh_wgpu_30)]
 impl SkiaWGPU30Renderer {
     /// Creates a new SkiaWGPU30Renderer.
     ///
@@ -142,7 +142,7 @@ impl SkiaWGPU30Renderer {
     }
 }
 
-#[cfg(feature = "wgpu-31")]
+#[cfg(skia_ganesh_wgpu_31)]
 impl SkiaWGPU31Renderer {
     /// Creates a new SkiaWGPU31Renderer.
     ///
@@ -194,7 +194,7 @@ impl SkiaWGPU31Renderer {
 /// Drop it before the renderer that made it, so that the Skia surface is freed
 /// while the renderer's Skia context and the wgpu device still exist.
 #[doc(hidden)]
-#[cfg(feature = "wgpu-31")]
+#[cfg(skia_ganesh_wgpu_31)]
 pub struct SkiaWGPU31RenderTarget {
     /// Declared before `texture`, whose image it wraps, to be dropped first.
     surface: skia_safe::Surface,
@@ -204,7 +204,7 @@ pub struct SkiaWGPU31RenderTarget {
 /// Rendering for Slint's own backends.
 /// `slint` doesn't re-export this trait, so it isn't part of the public API.
 #[doc(hidden)]
-#[cfg(feature = "wgpu-31")]
+#[cfg(skia_ganesh_wgpu_31)]
 pub trait SkiaWGPU31RendererExt {
     /// Wraps `texture` to render into it frame after frame,
     /// under the same requirements as [`SkiaWGPU31Renderer::render_to_texture`].
@@ -238,7 +238,7 @@ pub trait SkiaWGPU31RendererExt {
 }
 
 #[doc(hidden)]
-#[cfg(feature = "wgpu-31")]
+#[cfg(skia_ganesh_wgpu_31)]
 impl SkiaWGPU31RendererExt for SkiaWGPU31Renderer {
     fn render_target(
         &self,
@@ -425,29 +425,29 @@ impl SkiaGraphiteWGPU31Renderer {
 mod signature_tests {
     use super::*;
 
-    #[cfg(feature = "wgpu-30")]
+    #[cfg(skia_ganesh_wgpu_30)]
     const _: fn(
         wgpu_30::Instance,
         wgpu_30::Adapter,
         wgpu_30::Device,
         wgpu_30::Queue,
     ) -> Result<SkiaWGPU30Renderer, PlatformError> = SkiaWGPU30Renderer::new;
-    #[cfg(feature = "wgpu-30")]
+    #[cfg(skia_ganesh_wgpu_30)]
     const _: fn(&SkiaWGPU30Renderer, &wgpu_30::Texture) -> Result<(), PlatformError> =
         SkiaWGPU30Renderer::render_to_texture;
 
-    #[cfg(feature = "wgpu-31")]
+    #[cfg(skia_ganesh_wgpu_31)]
     const _: fn(
         wgpu_31::Instance,
         wgpu_31::Adapter,
         wgpu_31::Device,
         wgpu_31::Queue,
     ) -> Result<SkiaWGPU31Renderer, PlatformError> = SkiaWGPU31Renderer::new;
-    #[cfg(feature = "wgpu-31")]
+    #[cfg(skia_ganesh_wgpu_31)]
     const _: fn(&SkiaWGPU31Renderer, &wgpu_31::Texture) -> Result<(), PlatformError> =
         SkiaWGPU31Renderer::render_to_texture;
 
-    #[cfg(feature = "wgpu-30")]
+    #[cfg(skia_ganesh_wgpu_30)]
     #[allow(deprecated)]
     const _: fn(
         wgpu_30::Instance,
