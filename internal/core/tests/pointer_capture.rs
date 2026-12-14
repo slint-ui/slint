@@ -289,6 +289,19 @@ mod frozen {
                 }
             }
 
+            out property <bool> pinch-active: pinch.active;
+            out property <bool> pinch-cancelled;
+            out property <Point> pinch-cancelled-center;
+            out property <bool> pinch-hover: pinched.has-hover;
+            pinch := ScaleRotateGestureHandler {
+                x: 200px; y: 0; width: 100px; height: 100px;
+                cancelled => {
+                    root.pinch-cancelled = true;
+                    root.pinch-cancelled-center = self.center;
+                }
+                pinched := TouchArea { }
+            }
+
             swipe := SwipeGestureHandler {
                 x: 0; y: 100px; width: 300px; height: 100px;
                 handle-swipe-right: true;
@@ -479,4 +492,52 @@ fn a_delayed_press_is_not_delivered_while_captured() {
     release(app.window(), 50., 250.);
     assert!(!app.get_flicked_pressed());
     assert_eq!(app.get_flicked_clicks(), 0);
+}
+
+fn pinch(window: &slint::Window, phase: TouchPhase) {
+    window.dispatch_event(WindowEvent::internal(
+        i_slint_core::input::BackendMouseEvent::PinchGesture {
+            position: LogicalPoint::new(230., 20.),
+            delta: 0.,
+            phase,
+        },
+    ));
+}
+
+#[test]
+fn ending_the_capture_cancels_an_active_pinch() {
+    testing::init_no_event_loop();
+    let app = frozen_app();
+    pinch(app.window(), TouchPhase::Started);
+    assert!(app.get_pinch_active());
+
+    let _recorder = capture();
+    pinch(app.window(), TouchPhase::Ended);
+    assert!(app.get_pinch_active());
+
+    set_pointer_capture(None).unwrap();
+    assert!(!app.get_pinch_active());
+    assert!(app.get_pinch_cancelled());
+    let center = app.get_pinch_cancelled_center();
+    assert_eq!((center.x, center.y), (50., 50.), "the middle of the handler");
+    testing::send_mouse_click(&app, 50., 50.);
+    assert_eq!(app.get_clicks(), 1);
+}
+
+#[test]
+fn a_cancelled_pinch_leaves_no_hover() {
+    testing::init_no_event_loop();
+    let app = frozen_app();
+    pinch(app.window(), TouchPhase::Started);
+    assert!(app.get_pinch_active());
+
+    let _recorder = capture();
+    move_to(app.window(), 50., 50.);
+    set_pointer_capture(None).unwrap();
+    assert!(!app.get_pinch_active());
+    assert!(!app.get_hover(), "under the pointer, before its next move");
+    assert!(!app.get_pinch_hover(), "in the middle of the handler");
+
+    move_to(app.window(), 50., 50.);
+    assert!(app.get_hover());
 }

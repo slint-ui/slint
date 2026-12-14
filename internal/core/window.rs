@@ -1319,8 +1319,22 @@ impl WindowInner {
 
     /// Resets the pointer state the app kept while a pointer capture was set,
     /// as if the pointer left the window.
+    /// Cancels an active pinch or rotation.
     pub(crate) fn end_pointer_capture(&self) {
         self.dispatch_mouse_input(MouseEvent::Exit);
+
+        let mouse_input_state = self.mouse_input_state.take();
+        let grabber =
+            mouse_input_state.is_grabbed().then(|| mouse_input_state.top_item()).flatten();
+        self.mouse_input_state.set(mouse_input_state);
+        if let Some(grabber) = grabber {
+            self.dispatch_mouse_input(MouseEvent::PinchGesture {
+                position: grabber.map_to_native_window(grabber.geometry().center()),
+                delta: 0.,
+                phase: TouchPhase::Cancelled,
+            });
+            self.dispatch_mouse_input(MouseEvent::Exit);
+        }
     }
 
     fn dispatch_mouse_input(&self, mut event: MouseEvent) -> Option<MouseDispatchResult> {

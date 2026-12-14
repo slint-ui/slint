@@ -696,7 +696,7 @@ pub fn set_window_event_hook(
 /// Returns the previous capture, if any.
 ///
 /// The app's pointer state stays as it was until `None` ends the capture.
-/// A press or drag held since before the capture is then cancelled.
+/// A press, drag or gesture held since before the capture is then cancelled.
 ///
 /// With winit, the operating system can still complete a native drag already in flight.
 pub fn set_pointer_capture(
