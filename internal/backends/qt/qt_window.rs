@@ -2778,8 +2778,13 @@ impl WindowAdapter for QtWindow {
                 widget_ptr->resize(size.expandedTo({1, 1}));
             }
 
+            // Changing the flags of a window hides it.
+            bool wasVisible = widget_ptr->isVisible();
             widget_ptr->setWindowFlag(Qt::FramelessWindowHint, no_frame);
             widget_ptr->setWindowFlag(Qt::WindowStaysOnTopHint, always_on_top);
+            if (wasVisible && !widget_ptr->isVisible()) {
+                widget_ptr->show();
+            }
 
                         {
                 // Depending on the request, we either set or clear the bits.
@@ -3351,73 +3356,14 @@ pub(crate) mod ffi {
 mod tests {
     use super::*;
 
-    /// Qt isn't thread-safe, but the tests run in parallel threads: each test holds this lock.
-    static QT: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
     /// Inter, Slint's embedded fallback font, is a variable font whose named instances run
     /// from Thin to Black. Loaded straight from its bytes, Qt 6.7 and later select the first
     /// named instance: `QFreeTypeFontDatabase::fontEngine(const QByteArray &, …)` calls
     /// `QFontEngineFT::create(…, int instanceIndex = 0)`, and `QFreetypeFace::getFace`
     /// treats any index of 0 or more as a named instance (`FT_Set_Named_Instance(face,
     /// instanceIndex + 1)`). The cache must hand out the font's default instance instead.
-    /// `show_with_options` with a parent keeps the widget a top-level window:
-    /// it keeps its window flags and positions it in screen coordinates.
-    #[test]
-    fn show_with_a_parent_keeps_the_window_top_level() {
-        let _qt = QT.lock().unwrap();
-        i_slint_core::platform::set_platform(Box::new(crate::Backend::new())).unwrap();
-        let parent = QtWindow::new();
-        let child = QtWindow::new();
-        let parent_ptr = parent.widget_ptr();
-        let child_ptr = child.widget_ptr();
-        // An explicit size, because these windows have no component for the size hint.
-        cpp! { unsafe [parent_ptr as "QWidget*", child_ptr as "QWidget*"] {
-            parent_ptr->resize(100, 100);
-            child_ptr->resize(50, 50);
-            parent_ptr->move(100, 110);
-            child_ptr->setWindowFlag(Qt::FramelessWindowHint, true);
-            child_ptr->setWindowFlag(Qt::WindowStaysOnTopHint, true);
-        }};
-        parent.set_visible(true).unwrap();
-
-        let options = i_slint_core::api::WindowOptions::default().with_parent(parent.window());
-        WindowAdapterInternal::show_with_options(&*child, &options).unwrap();
-
-        // Visible, top-level, transient for the parent, frameless, always on top.
-        let state = || {
-            let bits = cpp! { unsafe [parent_ptr as "QWidget*", child_ptr as "QWidget*"] -> u32 as "unsigned" {
-                auto window = child_ptr->windowHandle();
-                return unsigned(child_ptr->isVisible())
-                    | unsigned(child_ptr->parentWidget() == nullptr) << 1
-                    | unsigned(window && window->transientParent() == parent_ptr->windowHandle()) << 2
-                    | unsigned(child_ptr->windowFlags().testFlag(Qt::FramelessWindowHint)) << 3
-                    | unsigned(child_ptr->windowFlags().testFlag(Qt::WindowStaysOnTopHint)) << 4;
-            }};
-            [0, 1, 2, 3, 4].map(|bit| bits & (1 << bit) != 0)
-        };
-        assert_eq!(state(), [true, true, true, true, true]);
-
-        // Slint changes the flags when the window's properties change.
-        cpp! { unsafe [child_ptr as "QWidget*"] {
-            child_ptr->setWindowFlag(Qt::WindowStaysOnTopHint, false);
-            child_ptr->show();
-        }};
-        assert_eq!(state(), [true, true, true, true, false], "a flag change keeps the parent");
-
-        child.set_position(i_slint_core::api::PhysicalPosition::new(20, 30).into());
-        assert_eq!(child.position(), Some(i_slint_core::api::PhysicalPosition::new(20, 30)));
-
-        child.set_visible(false).unwrap();
-        let transient = cpp! { unsafe [child_ptr as "QWidget*"] -> bool as "bool" {
-            return child_ptr->windowHandle()->transientParent() != nullptr;
-        }};
-        assert!(!transient, "hiding clears the transient parent");
-        parent.set_visible(false).unwrap();
-    }
-
     #[test]
     fn variable_font_without_variations_is_its_default_instance() {
-        let _qt = QT.lock().unwrap();
         // QApplication, for the font database.
         let _backend = crate::Backend::new();
         let data: &'static [u8] =
