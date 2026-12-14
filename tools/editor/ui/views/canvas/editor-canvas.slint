@@ -6,7 +6,7 @@ import { EditorCursors } from "../../cursors/index.slint";
 import { CanvasView, PreviewMetrics } from "../../canvas-view.slint";
 import { Style, ArtboardStyle, CanvasSurfaceStyle } from "../../style.slint";
 import { Api, DropMark, ElementKind, Hover } from "../../api.slint";
-import { Diagnostics, PreviewAvailability } from "../../diagnostics.slint";
+import { Diagnostics } from "../../diagnostics.slint";
 import { EditorGrid } from "../../components/index.slint";
 import { CanvasInteractionLayer } from "components/canvas-interaction-layer.slint";
 import { PreviewDiagnostics } from "components/preview-diagnostics.slint";
@@ -61,7 +61,7 @@ export component EditorCanvas inherits TouchArea {
     }
 
     canvas-chrome := Rectangle {
-        visible: Diagnostics.preview-editable || Diagnostics.preview-availability == PreviewAvailability.Stale;
+        visible: Diagnostics.preview-visible;
         transform-origin: { x: 0px, y: 0px };
         transform-scale: CanvasView.zoom;
         x: root.canvas-origin.x;

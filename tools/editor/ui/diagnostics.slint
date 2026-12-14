@@ -29,6 +29,7 @@ export global Diagnostics {
     in property <bool> can-open-in-editor;
     in property <PreviewAvailability> preview-availability: Platform.uses-mock-data ? DiagnosticsMock.availability : PreviewAvailability.Unavailable;
     out property <bool> preview-editable: self.preview-availability == PreviewAvailability.Current;
+    out property <bool> preview-visible: self.preview-editable || self.preview-availability == PreviewAvailability.Stale;
     out property <bool> preview-status-visible: !self.preview-editable
         && (self.errors.length > 0 || self.preview-availability == PreviewAvailability.NoComponent);
 

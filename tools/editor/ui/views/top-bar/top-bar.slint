@@ -10,21 +10,12 @@ import { ViewerControls } from "components/viewer-controls.slint";
 import { PreviewDisplayControls } from "components/preview-display-controls.slint";
 
 export component EditorTopBar inherits Rectangle {
-    private property <bool> preview-editable: Diagnostics.preview-editable;
-    private property <bool> preview-busy;
-    changed preview-editable => { if root.preview-editable { root.preview-busy = false; } }
-    busy-delay := Timer {
-        interval: 300ms;
-        running: !root.preview-editable && !root.preview-busy;
-        triggered => { root.preview-busy = true; }
-    }
-
     displays := PreviewDisplayControls {
         x: Style.titlebar-safe-left;
         y: (parent.height - self.height) / 2;
         width: self.preferred-width;
         height: self.preferred-height;
-        enabled: !root.preview-busy;
+        enabled: Diagnostics.preview-visible;
     }
 
     HorizontalLayout {
@@ -45,7 +36,7 @@ export component EditorTopBar inherits Rectangle {
     viewer := ViewerControls {
         x: parent.width - self.width - Metrics.space-large;
         y: (parent.height - self.height) / 2;
-        busy: root.preview-busy;
+        busy: !Diagnostics.preview-visible;
         can-start: Preview.can-run && !Diagnostics.preview-status-visible
             && Api.editor-surface-mode == EditorSurfaceMode.component;
     }
