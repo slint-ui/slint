@@ -581,9 +581,10 @@ def test_text_dropped_into_layout_root_opens_editor(
     snapshot = SourceSnapshot.capture(fixture_project)
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
         window = first_window(editor)
-        target = center(
-            element(window, "Artboard", role=slint_testing.AccessibleRole.Region)
-        )
+        artboard = element(
+            window, "Artboard", role=slint_testing.AccessibleRole.Region
+        ).absolute_position
+        target = slint_testing.LogicalPosition(x=artboard.x + 120, y=artboard.y + 48)
         begin_palette_drag(window, "Text", target)
         release_palette_drag(window, target)
         snapshot.wait_for_applied(dropped, source_file.name)
