@@ -568,10 +568,6 @@ def test_text_dropped_into_layout_root_opens_editor(
     baseline = """export component LayoutRoot inherits HorizontalLayout {
     width: 240px;
     height: 96px;
-
-    Rectangle {
-        background: #f97316;
-    }
 }
 """
     source_file.write_text(baseline)
