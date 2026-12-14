@@ -430,13 +430,28 @@ mod current_binding_storage {
         pool: Nodes,
         f: impl FnOnce() -> T,
     ) -> T {
+        /// Restores the previous binding and pool, also when `f` panics.
+        struct Restore<'a> {
+            current: &'a Cell<*const BindingHolder>,
+            current_pool: &'a Pool,
+            old: *const BindingHolder,
+            old_pool: Option<ManuallyDrop<Nodes>>,
+        }
+
+        impl Drop for Restore<'_> {
+            fn drop(&mut self) {
+                self.current.set(self.old);
+                if let Some(old_pool) = self.old_pool.take() {
+                    // The nodes that were not reused are dropped, which unlinks them.
+                    drop(ManuallyDrop::into_inner(self.current_pool.replace(old_pool)));
+                }
+            }
+        }
+
         let old = current.replace(binding.unwrap_or(core::ptr::null()));
         let old_pool = current_pool.replace(ManuallyDrop::new(pool));
-        let res = f();
-        current.set(old);
-        // The nodes that were not reused are dropped, which unlinks them.
-        drop(ManuallyDrop::into_inner(current_pool.replace(old_pool)));
-        res
+        let _restore = Restore { current, current_pool, old, old_pool: Some(old_pool) };
+        f()
     }
 
     #[cfg(feature = "std")]
@@ -1632,6 +1647,17 @@ fn test_property_listener_scope() {
     let mut ok = false;
     scope.as_ref().evaluate_if_dirty(|| ok = true);
     assert!(ok);
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn panic_in_an_evaluation_restores_the_current_binding() {
+    let tracker = Box::pin(<PropertyTracker>::default());
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        tracker.as_ref().evaluate(|| panic!("boom"));
+    }));
+    assert!(result.is_err());
+    assert!(!is_currently_tracking());
 }
 
 #[test]
