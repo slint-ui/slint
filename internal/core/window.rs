@@ -1296,10 +1296,21 @@ impl WindowInner {
     /// `Drop` (if a `DropArea` had previously accepted the matching `DragMove`) or an
     /// `Exit` (if not). The reported `accepted` reflects the rewritten event, so a
     /// `Released` that completes a drop on a non-accepting target reports `accepted = false`.
+    ///
+    /// While a [pointer capture](crate::context::set_pointer_capture) is set, the event goes to
+    /// the capture instead, and the result is accepted with no drag action.
     pub(crate) fn process_mouse_input(&self, mut event: MouseEvent) -> Option<MouseDispatchResult> {
         crate::animations::update_animations(crate::animations::Instant::now(self.context()));
 
         let item_tree = self.try_component()?;
+
+        let capture = self.context().platform_context().pointer_capture.borrow().clone();
+        if let Some(capture) = capture {
+            capture.pointer_event(&self.window_adapter(), &event);
+            self.set_image_overlay(&self.cursor_image_overlay, self.software_cursor_at_pointer());
+            return Some(MouseDispatchResult { drag_action: None, accepted: true });
+        }
+
         self.ensure_tree_instantiated();
 
         // If the focused item became invisible (e.g. a TabWidget switched away from

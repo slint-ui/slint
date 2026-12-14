@@ -119,11 +119,11 @@ That entry point takes a `BackendDragEvent`, so drag and drop is the only input 
          │
          ▼
 ┌─────────────────┐
-│  WindowInner::  │  Click counting, modifier tracking
-│  process_mouse_ │
+│  WindowInner::  │  Hands the event to the pointer capture, if set
+│  process_mouse_ │  Click counting, modifier tracking
 │  input()        │
 └────────┬────────┘
-         │
+         │ (if no capture)
          ▼
 ┌─────────────────┐
 │  handle_mouse_  │  Check if item has grab
