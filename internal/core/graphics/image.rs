@@ -150,6 +150,29 @@ impl<Pixel: Clone + Default> SharedPixelBuffer<Pixel> {
     }
 }
 
+impl<Pixel: Clone + Default> SharedPixelBuffer<Pixel> {
+    /// Like [`Self::new`], in memory from `alloc`.
+    /// The global allocator's `dealloc` must be able to free that memory.
+    ///
+    /// Writing to the buffer while it is shared moves it to the global allocator.
+    #[doc(hidden)]
+    pub fn new_using(
+        width: u32,
+        height: u32,
+        alloc: impl FnOnce(core::alloc::Layout) -> *mut u8,
+    ) -> Self {
+        Self {
+            width,
+            height,
+            data: SharedVector::from_elem_using(
+                Pixel::default(),
+                width as usize * height as usize,
+                alloc,
+            ),
+        }
+    }
+}
+
 impl<Pixel: Clone> SharedPixelBuffer<Pixel> {
     /// Creates a new SharedPixelBuffer by cloning and converting pixels from an existing
     /// slice. This function is useful when another crate was used to allocate an image
@@ -357,6 +380,12 @@ impl SharedImageBuffer {
             #[cfg(feature = "image-pixel-format-gray8")]
             Self::Gray8(buffer) => buffer.size(),
         }
+    }
+}
+
+impl From<SharedPixelBuffer<Rgb8Pixel>> for SharedImageBuffer {
+    fn from(buffer: SharedPixelBuffer<Rgb8Pixel>) -> Self {
+        Self::RGB8(buffer)
     }
 }
 

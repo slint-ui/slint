@@ -251,7 +251,10 @@ pub trait TargetPixelBuffer {
     /// Draw a texture into the buffer.
     /// The texture must be clipped to the given region.
     /// Returns true if the operation was successful; false if it could not be
-    /// implemented and instead the software renderer needs to draw the texture
+    /// implemented and instead the software renderer needs to draw the texture.
+    /// When the caller gave the renderer a budget for prepared textures, the renderer offers
+    /// embedded images as a copy at their destination size, unrotated, in RAM,
+    /// and keeps that copy for later frames.
     fn draw_texture(&mut self, _: &DrawTextureArgs, _clip: &PhysicalRegion) -> bool {
         false
     }

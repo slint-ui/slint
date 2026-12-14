@@ -546,6 +546,12 @@ pub enum SharedBufferData {
     },
 }
 
+impl From<SharedImageBuffer> for SharedBufferData {
+    fn from(image: SharedImageBuffer) -> Self {
+        Self::SharedImage(image)
+    }
+}
+
 impl SharedBufferData {
     pub fn width(&self) -> usize {
         match self {
