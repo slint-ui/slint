@@ -54,7 +54,7 @@ use i_slint_core::item_rendering::{
 use i_slint_core::item_tree::ItemTreeWeak;
 #[cfg(feature = "path")]
 use i_slint_core::items::FillRule;
-use i_slint_core::items::{ItemRc, RenderingResult, TextOverflow, TextWrap};
+use i_slint_core::items::{ImageRendering, ItemRc, RenderingResult, TextOverflow, TextWrap};
 use i_slint_core::lengths::{
     LogicalBorderRadius, LogicalLength, LogicalPoint, LogicalRect, LogicalSize, LogicalVector,
     PhysicalPx, PointLengths, RectLengths, ScaleFactor, SizeLengths,
@@ -78,6 +78,10 @@ type TextLength = euclid::Length<i32, PhysicalPx>;
 type TextRect = euclid::Rect<i32, PhysicalPx>;
 type TextSize = euclid::Size2D<i32, PhysicalPx>;
 type TextPoint = euclid::Point2D<i32, PhysicalPx>;
+
+/// `DrawTextureArgs::smooth` for glyphs and cached layers, which are drawn at their rasterized
+/// size, where filtering has no effect.
+const DRAWN_UNSCALED: bool = false;
 
 use fonts::with_font;
 
@@ -2602,7 +2606,9 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
             tiled,
         }: i_slint_core::graphics::FitResult,
         colorize: Color,
+        rendering: ImageRendering,
     ) {
+        let smooth = rendering == ImageRendering::Smooth;
         let global_alpha_u16 = (self.current_state.alpha * 255.) as u16;
         let offset =
             self.current_state.offset.cast() * self.scale_factor + image_fit_offset.to_vector();
@@ -2723,6 +2729,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                     dst_height: target_rect.size.height as _,
                     rotation: self.rotation.orientation,
                     tiling,
+                    smooth,
                 };
 
                 self.raster_commands.push(
@@ -2798,6 +2805,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                         dst_height: target_rect.size.height as _,
                         rotation: self.rotation.orientation,
                         tiling,
+                        smooth,
                     };
 
                     self.raster_commands.push(
@@ -2908,6 +2916,8 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                             // color already is mixed with global alpha
                             alpha: color.alpha(),
                             rotation: self.rotation.orientation,
+                            smooth: false,
+                            tiled: false,
                             dx: scale_delta,
                             dy: scale_delta,
                             off_x: Fixed::try_from_fixed(off_x).unwrap(),
@@ -2988,6 +2998,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                         dst_height: target_rect.size.height as _,
                         rotation: self.rotation.orientation,
                         tiling: None,
+                        smooth: DRAWN_UNSCALED,
                     };
 
                     self.raster_commands.push(
@@ -3173,7 +3184,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
                     image.alignment(),
                     image.tiling(),
                 ) {
-                    self.draw_image_impl(&nine.0, fit, colorize);
+                    self.draw_image_impl(&nine.0, fit, colorize, image.rendering());
                 }
                 return;
             }
@@ -3195,7 +3206,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
                 image.alignment(),
                 image.tiling(),
             ) {
-                self.draw_image_impl(image_inner, fit, image.colorize().color());
+                self.draw_image_impl(image_inner, fit, image.colorize().color(), image.rendering());
             }
         }
     }
@@ -3688,6 +3699,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
                     dst_height: height as _,
                     rotation: self.rotation.orientation,
                     tiling: None,
+                    smooth: DRAWN_UNSCALED,
                 };
                 if let Some(clip) =
                     self.clip_to_rounded_clips(geometry.cast().transformed(self.rotation))
@@ -3767,7 +3779,12 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         ) else {
             return;
         };
-        self.draw_image_impl(image_inner, fit, i_slint_core::Color::default());
+        self.draw_image_impl(
+            image_inner,
+            fit,
+            i_slint_core::Color::default(),
+            ImageRendering::Smooth,
+        );
     }
 
     fn window(&self) -> &i_slint_core::window::WindowInner {
@@ -3984,6 +4001,7 @@ impl<T: RasterCommandSink> sharedparley::GlyphRenderer for SoftwareItemRenderer<
                 dst_height: target_rect.size.height as _,
                 rotation: self.rotation.orientation,
                 tiling: None,
+                smooth: DRAWN_UNSCALED,
             };
 
             self.raster_commands.push(
