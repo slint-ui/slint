@@ -6,7 +6,6 @@ export struct Display {
     name: string,
     width: int,
     height: int,
-    rotatable: bool,
 }
 
 @rust-attr(derive(Copy, Eq, serde::Serialize, serde::Deserialize))
@@ -26,7 +25,7 @@ export global Displays {
     changed selected-display => { self.landscape = self.selected-display.width > self.selected-display.height; }
     changed selected-display-id => { self.landscape = self.selected-display.width > self.selected-display.height; }
     public function set-landscape(value: bool) {
-        if self.selected-display.rotatable { self.landscape = value; }
+        self.landscape = value;
     }
     public pure function displays(personal: bool) -> [Display] {
         return personal ? self.personal-displays : self.project-displays;
