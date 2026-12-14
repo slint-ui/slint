@@ -59,8 +59,8 @@ struct PpaClients
 // Images with transparency only reach it as Bgra, which the compiler embeds with
 // SLINT_BGRA_TEXTURES=1, since the PPA's channel swap moves alpha too.
 // The software renderer draws everything it declines.
-// Into a buffer of Bgra8Pixel, which holds a layer, the PPA only fills: nothing here has
-// checked the alpha that its blend leaves in such a buffer.
+// A buffer of Bgra8Pixel holds a layer in straight alpha, which is what the PPA's blend
+// reads and writes in ARGB8888.
 template<typename PixelType>
 class PpaBuffer : public slint::platform::SoftwareRenderer::TargetPixelBuffer<PixelType>
 {
@@ -154,9 +154,6 @@ public:
 
     bool draw_texture(const DrawTextureArgs &texture, const PhysicalRegion &clip) override
     {
-        if (is_layer) {
-            return false;
-        }
         using Format = slint::cbindgen_private::TexturePixelFormat;
         ppa_blend_color_mode_t color_mode;
         std::size_t bytes_per_pixel;
