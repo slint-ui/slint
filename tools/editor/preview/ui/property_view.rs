@@ -475,6 +475,7 @@ pub fn map_properties_to_ui(
             id: element.id.as_str().into(),
             component_name: element.component_name.as_str().into(),
             type_name: element.type_name.as_str().into(),
+            builtin_type_name: element.builtin_type_name.as_str().into(),
             source_uri,
             source_version,
             offset: u32::from(element.offset) as i32,

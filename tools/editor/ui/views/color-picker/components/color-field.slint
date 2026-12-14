@@ -179,7 +179,7 @@ export component InspectorColorField inherits Rectangle {
                 session-key: root.session-key,
                 property-name: root.property-name,
                 size: root.target-size,
-                canvas: root.property-name == "background" && Api.current-element.type-name == "Rectangle",
+                canvas: root.property-name == "background" && Api.current-element.builtin-type-name == "Rectangle",
                 element-rotation: root.element-rotation,
             },
             anchor-position: root.absolute-position,

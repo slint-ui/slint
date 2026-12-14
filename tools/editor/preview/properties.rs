@@ -86,6 +86,7 @@ pub struct ElementInformation {
     pub id: SmolStr,
     pub component_name: SmolStr,
     pub type_name: SmolStr,
+    pub builtin_type_name: SmolStr,
     pub offset: TextSize,
 }
 
@@ -633,7 +634,9 @@ fn get_element_information(element: &i_slint_editor_preview::ElementRcNode) -> E
     } else {
         e.base_type.to_smolstr()
     };
-    ElementInformation { id: e.id.clone(), component_name, type_name, offset }
+    let builtin_type_name =
+        e.builtin_type().map(|builtin| builtin.name.clone()).unwrap_or_default();
+    ElementInformation { id: e.id.clone(), component_name, type_name, builtin_type_name, offset }
 }
 
 pub(crate) fn query_properties(

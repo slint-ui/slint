@@ -114,7 +114,7 @@ component SelectedCanvasFrame inherits Rectangle {
         show-resize-handles: root.primary;
         show-rotation-handles: root.primary && Api.current-element.id != "root";
         show-outline-while-moving: root.show-outline-while-moving;
-        enable-border-radius-edits: root.primary && Api.current-element.type-name == "Rectangle";
+        enable-border-radius-edits: root.primary && Api.current-element.builtin-type-name == "Rectangle";
         independent-corner-radii: root.has-independent-corner-radii();
         top-left-radius: root.current-corner-radius("border-top-left-radius");
         top-right-radius: root.current-corner-radius("border-top-right-radius");

@@ -53,7 +53,7 @@ export global InspectorContext {
     }
 
     public pure function is-rectangle-selection() -> bool {
-        return InspectorContext.has-backend-rect() && InspectorContext.element-information.type-name == "Rectangle";
+        return InspectorContext.has-backend-rect() && InspectorContext.element-information.builtin-type-name == "Rectangle";
     }
 
     public pure function has-opacity-selection() -> bool {
