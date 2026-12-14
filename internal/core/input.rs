@@ -1598,7 +1598,7 @@ pub struct MouseInputState {
     /// The `DragArea` that initiated the in-flight drag.
     /// `None` for drags coming from outside (native cross-window/cross-process DnD).
     pub(crate) drag_source: Option<ItemWeak>,
-    /// The DropArea that accepted the most recent DragMove, if any. On release we use
+    /// The drop target that accepted the most recent DragMove, if any. On release we use
     /// this to decide whether to deliver a Drop — matching OS DnD pipelines, where a
     /// target that didn't previously accept never receives a drop.
     pub(crate) drop_target: Option<ItemWeak>,
@@ -1651,15 +1651,10 @@ impl MouseInputState {
         self.grabbed
     }
 
-    /// The action negotiated with the `DropArea` that accepted the most recent
+    /// The action negotiated with the drop target that accepted the most recent
     /// `DragMove`/`Drop`, or `None` if none accepted.
     pub fn drop_target_action(&self) -> Option<crate::items::DragAction> {
-        let action = self
-            .drop_target
-            .as_ref()
-            .and_then(|t| t.upgrade())
-            .and_then(|i| i.downcast::<crate::items::DropArea>())
-            .map(|d| d.as_pin_ref().current_action())?;
+        let action = crate::items::drop_target_action(&self.drop_target.as_ref()?.upgrade()?);
         (action != crate::items::DragAction::None).then_some(action)
     }
 }
@@ -1919,7 +1914,7 @@ pub fn process_mouse_input(
     );
     let accepted = r.has_aborted();
     if matches!(mouse_event, MouseEvent::DragMove { .. }) {
-        // Remember the accepting DropArea (or forget if none did) so the subsequent
+        // Remember the accepting drop target (or forget if none did) so the subsequent
         // Release knows whether to deliver a Drop.
         result.drop_target =
             accepted.then(|| result.item_stack.last().map(|(w, _)| w.clone())).flatten();
