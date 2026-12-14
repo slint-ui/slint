@@ -382,6 +382,21 @@ void EspPlatform<PixelType>::run_event_loop()
                      "The PPA needs the two frame buffers of the driver, rasterizing without it");
         }
     }
+    if (ppa) {
+        // Layers are drawn while the frame is recorded, so they get their own PPA clients.
+        if (auto layer_clients = PpaClients::create()) {
+            m_window->m_renderer.set_layer_buffer_factory(
+                    [layer_clients](std::span<slint::Bgra8Pixel> pixels, uint32_t width, uint32_t)
+                            -> std::unique_ptr<SoftwareRenderer::TargetPixelBuffer<slint::Bgra8Pixel>> {
+                        if (!(esp_ptr_dma_capable(pixels.data())
+                              || esp_ptr_dma_ext_capable(pixels.data()))) {
+                            return nullptr;
+                        }
+                        return std::make_unique<PpaLayerBuffer>(layer_clients, pixels, width);
+                    },
+                    alloc_in_psram);
+        }
+    }
 #endif
 
 #ifdef SLINT_ESP_RASTERIZE_IN_SEPARATE_TASK

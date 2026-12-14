@@ -8,6 +8,9 @@
 
 #include <cassert>
 #include <cstdint>
+#include <functional>
+#include <memory>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <ranges>
@@ -759,6 +762,17 @@ public:
             };
         }
     };
+
+#        ifdef SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8
+    /// Returns the buffer that a layer is drawn into, from the layer's \a pixels, which are
+    /// \a width × \a height pixels. Returns null for no buffer, and the layer isn't cached.
+    using LayerBufferFactory = std::function<std::unique_ptr<TargetPixelBuffer<Bgra8Pixel>>(
+            std::span<Bgra8Pixel> pixels, uint32_t width, uint32_t height)>;
+#        endif
+#    endif
+
+#    if defined(SLINT_FEATURE_EXPERIMENTAL) && defined(SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8)
+    LayerBufferFactory layer_buffer_factory;
 #    endif
 
     virtual ~SoftwareRenderer() { cbindgen_private::slint_software_renderer_drop(inner); }
@@ -877,6 +891,42 @@ public:
                 inner, &wrapper, prepared_textures ? prepared_textures->inner : nullptr);
         return PhysicalRegion { r };
     }
+
+#        ifdef SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8
+    /// Sets the function that creates the buffer a layer is drawn into.
+    ///
+    /// An element with `cache-rendering-hint` is a layer.
+    /// The renderer takes the memory for a layer's pixels from \a alloc, which returns
+    /// \a size bytes that `free` releases, and calls \a factory with those pixels.
+    /// The buffer that \a factory returns draws the layer's contents through its hooks.
+    /// The renderer then draws the layer on every frame, until a property of its contents
+    /// changes.
+    ///
+    /// Without a factory, when \a factory returns null, or when the rendering rotation isn't
+    /// NoRotation, the renderer draws the layer's contents on every frame.
+    ///
+    /// **Note**: This class is still experimental - its API is subject to changes and not
+    /// stabilized yet. To use the class, you must enable the `SLINT_FEATURE_EXPERIMENTAL=ON` CMake
+    /// option, and `SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8=ON`.
+    void set_layer_buffer_factory(LayerBufferFactory factory, uint8_t *(*alloc)(uintptr_t size))
+    {
+        layer_buffer_factory = std::move(factory);
+        cbindgen_private::slint_software_renderer_set_layer_buffer_factory(
+                inner, &layer_buffer_factory, alloc,
+                [](void *factory, Bgra8Pixel *pixels, uint32_t width, uint32_t height,
+                   cbindgen_private::CppTargetPixelBuffer<Bgra8Pixel> *wrapper) -> void * {
+                    auto buffer = (*static_cast<LayerBufferFactory *>(factory))(
+                            std::span(pixels, size_t(width) * height), width, height);
+                    if (!buffer) {
+                        return nullptr;
+                    }
+                    auto *raw = buffer.release();
+                    *wrapper = raw->wrap();
+                    return raw;
+                },
+                [](void *buffer) { delete static_cast<TargetPixelBuffer<Bgra8Pixel> *>(buffer); });
+    }
+#        endif
 
 #        ifdef SLINT_TARGET_HAS_ATOMIC_PTR
     /// The raster commands of a frame that record_frame() recorded.
