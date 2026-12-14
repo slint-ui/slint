@@ -1551,21 +1551,20 @@ enum RasterCommand {
         clip: PhysicalRect,
         region: PhysicalRegion,
     },
-    /// Glyphs that live as long as the program.
-    /// Line-by-line rendering also gets embedded images as this command.
-    GlyphTexture {
+    /// Pixels that live as long as the program, such as embedded images and glyphs.
+    Texture {
         geometry: PhysicalRect,
         texture: Texture<'static>,
-    },
-    /// An image, which a [`target_pixel_buffer::TargetPixelBuffer`] may draw itself.
-    TargetTexture {
-        texture: target_pixel_buffer::DrawTextureArgs,
-        clip: PhysicalRect,
     },
     /// Pixels shared with the window, such as images and glyphs loaded at run time.
     SharedBuffer {
         geometry: PhysicalRect,
         buffer: SharedBufferCommand,
+    },
+    /// An image, which a [`target_pixel_buffer::TargetPixelBuffer`] may draw itself.
+    TargetTexture {
+        texture: target_pixel_buffer::DrawTextureArgs,
+        clip: PhysicalRect,
     },
     /// A rectangle, which a [`target_pixel_buffer::TargetPixelBuffer`] may draw itself.
     Rectangle {
@@ -2056,7 +2055,7 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
         use RasterCommand::*;
         match command {
             Background { args, clip, region } => self.rasterize_background(args, *clip, region),
-            GlyphTexture { geometry, texture } => {
+            Texture { geometry, texture } => {
                 self.draw_clipped(*geometry, rounded_clips, None, texture)
             }
             SharedBuffer { geometry, buffer } => {
@@ -2325,7 +2324,7 @@ impl RasterCommandSink for ScanlineRasterCommands {
     fn push(&mut self, command: RasterCommand, rounded_clips: &[RoundedClip]) {
         use RasterCommand::*;
         let (geometry, scanline_command, own_clip) = match command {
-            GlyphTexture { geometry, texture } => {
+            Texture { geometry, texture } => {
                 let texture_index = self.vectors.textures.len() as u16;
                 self.vectors.textures.push(texture);
                 self.push_item(
@@ -2347,7 +2346,7 @@ impl RasterCommandSink for ScanlineRasterCommands {
                 );
                 return;
             }
-            TargetTexture { texture, clip, .. } => {
+            TargetTexture { texture, clip } => {
                 let Some((extra, geometry)) = TextureExtra::from_target_texture(&texture, &clip)
                 else {
                     return;
@@ -2356,7 +2355,7 @@ impl RasterCommandSink for ScanlineRasterCommands {
                     target_pixel_buffer::TextureDataContainer::Static(texture_data) => {
                         let pixel_stride =
                             (texture_data.byte_stride / texture_data.pixel_format.bpp()) as u16;
-                        GlyphTexture {
+                        Texture {
                             geometry,
                             texture: scene::Texture {
                                 data: texture_data.data,
@@ -2932,7 +2931,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                         let geometry = geometry.transformed(self.rotation);
                         match &glyph.alpha_map {
                             fonts::GlyphAlphaMap::Static(data) => self.raster_commands.push(
-                                RasterCommand::GlyphTexture {
+                                RasterCommand::Texture {
                                     geometry,
                                     texture: Texture {
                                         data,

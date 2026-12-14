@@ -41,7 +41,6 @@ pub fn generate(experimental: bool) -> Result<(), Box<dyn std::error::Error>> {
         gettext: true,
         image_pixel_format_rgb565: true,
         image_pixel_format_gray8: true,
-        image_pixel_format_bgra8: true,
         accessibility: true,
         system_testing: true,
         mcp: false,
