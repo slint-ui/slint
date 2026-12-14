@@ -7,7 +7,7 @@
 use super::draw_functions::draw_texture_line;
 use super::scene::SharedBufferData;
 use super::target_pixel::TargetPixel;
-use super::target_pixel_buffer::{DrawTextureArgs, TextureDataContainer, TexturePixelFormat};
+use super::target_pixel_buffer::{DrawTextureArgs, TextureDataContainer};
 use super::{PhysicalLength, PhysicalRect, PhysicalSize, RenderingRotation, Texture};
 use alloc::collections::BTreeMap;
 use i_slint_core::graphics::{SharedImageBuffer, SharedPixelBuffer};
@@ -83,18 +83,9 @@ impl PreparedTextures {
     ///
     /// Returns `None` when there's nothing to prepare, and the caller draws `texture` as it is:
     /// it's unrotated and at its destination size already, whatever its pixel format is,
-    /// or it has alpha, which a copy in RGB can't keep,
     /// or it can't be prepared, or the cache is full.
     pub(crate) fn get(&mut self, texture: &DrawTextureArgs) -> Option<DrawTextureArgs> {
         let source = texture.source();
-        if matches!(
-            source.pixel_format,
-            TexturePixelFormat::Rgba
-                | TexturePixelFormat::RgbaPremultiplied
-                | TexturePixelFormat::Bgra
-        ) {
-            return None;
-        }
         if texture.rotation == RenderingRotation::NoRotation
             && (texture.dst_width, texture.dst_height)
                 == (source.width as usize, source.height as usize)
@@ -197,25 +188,28 @@ impl PreparedTextures {
     }
 }
 
-#[cfg(all(test, feature = "experimental"))]
+#[cfg(all(test, feature = "experimental", feature = "image-pixel-format-bgra8"))]
 mod tests {
     use super::*;
+    use crate::target_pixel::PremultipliedRgbaColor;
     use crate::target_pixel_buffer::{TextureData, TexturePixelFormat};
-    use i_slint_core::graphics::{IntSize, Rgb8Pixel};
+    use i_slint_core::Color;
+    use i_slint_core::graphics::{Bgra8Pixel, IntSize};
 
-    /// A 5×3 RGB image whose texels all differ.
-    static SOURCE: [u8; 45] = {
-        let mut data = [0; 45];
+    /// A 5×3 BGRA image whose texels all differ, with every kind of alpha.
+    static SOURCE: [u8; 60] = {
+        const ALPHAS: [u8; 5] = [0, 1, 128, 254, 255];
+        let mut data = [0; 60];
         let mut i = 0;
-        while i < 45 {
-            data[i] = (i * 7 + 3) as u8;
+        while i < 60 {
+            data[i] = if i % 4 == 3 { ALPHAS[(i / 4) % 5] } else { (i * 7 + 3) as u8 };
             i += 1;
         }
         data
     };
 
     fn texture(rotation: RenderingRotation, width: usize, height: usize) -> DrawTextureArgs {
-        let source = TextureData::new(&SOURCE, TexturePixelFormat::Rgb, 15, IntSize::new(5, 3));
+        let source = TextureData::new(&SOURCE, TexturePixelFormat::Bgra, 20, IntSize::new(5, 3));
         DrawTextureArgs {
             data: TextureDataContainer::Static(source),
             colorize: None,
@@ -232,7 +226,7 @@ mod tests {
     /// An unrotated image at its own size is drawn as it is, any other one gets a copy.
     #[test]
     fn prepares_only_what_the_buffer_cant_draw_as_it_is() {
-        let mut textures = PreparedTextures::new::<Rgb8Pixel>(1 << 20);
+        let mut textures = PreparedTextures::new::<Bgra8Pixel>(1 << 20);
         assert!(textures.get(&texture(RenderingRotation::NoRotation, 5, 3)).is_none());
         for (rotation, width, height) in [
             (RenderingRotation::NoRotation, 7, 4),
@@ -243,27 +237,24 @@ mod tests {
         }
     }
 
-    /// A copy in RGB has no alpha, so images that have it are left to the CPU.
+    /// At the size of the image, the prepared copy has the texels of the image, in straight alpha.
     #[test]
-    fn leaves_images_with_alpha_alone() {
-        let mut textures = PreparedTextures::new::<Rgb8Pixel>(1 << 20);
-        for format in [
-            TexturePixelFormat::Rgba,
-            TexturePixelFormat::RgbaPremultiplied,
-            TexturePixelFormat::Bgra,
-        ] {
-            let mut args = texture(RenderingRotation::Rotate90, 3, 5);
-            args.data = TextureDataContainer::Static(TextureData::new(
-                &SOURCE,
-                format,
-                20,
-                IntSize::new(5, 2),
-            ));
-            assert!(textures.get(&args).is_none(), "{format:?}");
+    fn keeps_straight_alpha() {
+        let Some(SharedImageBuffer::BGRA8(buffer)) = PreparedTextures::prepare::<Bgra8Pixel>(
+            &texture(RenderingRotation::NoRotation, 5, 3),
+            None,
+        ) else {
+            panic!("no prepared copy");
+        };
+        for (pixel, texel) in buffer.as_slice().iter().zip(SOURCE.as_chunks::<4>().0) {
+            let &[b, g, r, a] = texel;
+            // Fully transparent pixels are left unset.
+            let expected = if a == 0 { [0; 4] } else { [b, g, r, a] };
+            assert_eq!([pixel.b, pixel.g, pixel.r, pixel.a], expected);
         }
     }
 
-    /// The prepared copy has the pixels that `draw_texture_line` draws from the source.
+    /// The prepared copy draws the same pixels as `draw_texture_line` does from the source.
     #[test]
     fn matches_draw_texture_line() {
         for rotation in [
@@ -274,8 +265,8 @@ mod tests {
         ] {
             for (width, height) in [(5, 3), (3, 5), (7, 4), (2, 2), (11, 9), (1, 1)] {
                 let texture = texture(rotation, width, height);
-                let Some(SharedImageBuffer::RGB8(buffer)) =
-                    PreparedTextures::prepare::<Rgb8Pixel>(&texture, None)
+                let Some(SharedImageBuffer::BGRA8(buffer)) =
+                    PreparedTextures::prepare::<Bgra8Pixel>(&texture, None)
                 else {
                     panic!("no prepared copy");
                 };
@@ -283,7 +274,7 @@ mod tests {
                     PhysicalRect::from_size(PhysicalSize::new(width as i16, height as i16));
                 let (sampler, _) = Texture::from_target_texture(&texture, &geometry).unwrap();
                 for y in 0..height {
-                    let mut expected = alloc::vec![Rgb8Pixel::default(); width];
+                    let mut expected = alloc::vec![PremultipliedRgbaColor::default(); width];
                     draw_texture_line(
                         &geometry,
                         PhysicalLength::new(y as i16),
@@ -292,11 +283,32 @@ mod tests {
                         0,
                         0,
                     );
-                    assert_eq!(
-                        &buffer.as_slice()[y * width..][..width],
-                        &expected[..],
-                        "{rotation:?} {width}×{height}, line {y}"
-                    );
+                    for (x, (pixel, expected)) in
+                        buffer.as_slice()[y * width..][..width].iter().zip(&expected).enumerate()
+                    {
+                        let premultiplied = match pixel.a {
+                            0 => PremultipliedRgbaColor::default(),
+                            255 => PremultipliedRgbaColor {
+                                red: pixel.r,
+                                green: pixel.g,
+                                blue: pixel.b,
+                                alpha: 255,
+                            },
+                            a => PremultipliedRgbaColor::premultiply(Color::from_argb_u8(
+                                a, pixel.r, pixel.g, pixel.b,
+                            )),
+                        };
+                        assert_eq!(
+                            [
+                                premultiplied.red,
+                                premultiplied.green,
+                                premultiplied.blue,
+                                premultiplied.alpha
+                            ],
+                            [expected.red, expected.green, expected.blue, expected.alpha],
+                            "{rotation:?} {width}×{height}, pixel {x},{y}"
+                        );
+                    }
                 }
             }
         }

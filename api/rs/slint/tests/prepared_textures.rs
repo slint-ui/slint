@@ -6,6 +6,7 @@
 
 mod common;
 
+use i_slint_core::graphics::Bgra8Pixel;
 use i_slint_renderer_software::{
     DrawTextureArgs, PhysicalRegion, PreparedTextures, TargetPixelBuffer,
 };
@@ -85,7 +86,7 @@ fn scaled_image_is_offered_at_its_destination_size() {
     assert_eq!(offered.len(), 1);
     assert_eq!(offered[0].0, slint::PhysicalSize::new(4, 3), "without the cache: the source");
 
-    let mut textures = PreparedTextures::new::<Rgb8Pixel>(1 << 20);
+    let mut textures = PreparedTextures::new::<Bgra8Pixel>(1 << 20);
     let (prepared, offered) = render(&window, Some(&mut textures));
     assert_eq!(offered.len(), 1);
     assert_eq!(offered[0].0, slint::PhysicalSize::new(12, 8), "with the cache: the copy");
@@ -95,7 +96,7 @@ fn scaled_image_is_offered_at_its_destination_size() {
     let (_, offered) = render(&window, Some(&mut textures));
     assert_eq!(offered[0].0, slint::PhysicalSize::new(12, 8), "the next frame reuses the copy");
 
-    let mut none = PreparedTextures::new::<Rgb8Pixel>(0);
+    let mut none = PreparedTextures::new::<Bgra8Pixel>(0);
     let (_, offered) = render(&window, Some(&mut none));
     assert_eq!(offered[0].0, slint::PhysicalSize::new(4, 3), "a budget of 0 prepares nothing");
     scene.hide().unwrap();

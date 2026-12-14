@@ -626,6 +626,7 @@ public:
     using DrawRectangleArgs = cbindgen_private::DrawRectangleArgs;
 
     /// Images that the renderer prepared for a TargetPixelBuffer, kept from frame to frame.
+    /// Pass the same one to every RecordedRasterCommands::rasterize_into_buffer() call of a thread.
     ///
     /// **Note**: This class is still experimental - its API is subject to changes and not
     /// stabilized yet. To use the class, you must enable the `SLINT_FEATURE_EXPERIMENTAL=ON` CMake
@@ -633,15 +634,24 @@ public:
     class PreparedTextures
     {
     public:
-        /// Creates a cache that prepares images as \a Pixel pixels, which is Rgb8Pixel.
+        /// Creates a cache that prepares images as \a Pixel pixels.
         /// The prepared images take at most \a max_bytes. When the next image doesn't fit, the
         /// images used longest ago are dropped, and images larger than \a max_bytes aren't
         /// prepared. With 0, no images are prepared.
+        ///
+        /// \a Pixel is Bgra8Pixel, which 2D accelerators such as the ESP32-P4's PPA read, and
+        /// needs `SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8=ON`.
         template<typename Pixel>
         PreparedTextures(std::in_place_type_t<Pixel>, std::size_t max_bytes)
         {
-            static_assert(std::is_same_v<Pixel, Rgb8Pixel>, "Unsupported pixel type");
-            inner = cbindgen_private::slint_prepared_textures_new_rgb8(max_bytes);
+#        if defined(SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8)
+            if constexpr (std::is_same_v<Pixel, Bgra8Pixel>) {
+                inner = cbindgen_private::slint_prepared_textures_new_bgra8(max_bytes);
+                return;
+            }
+#        endif
+            static_assert(std::is_same_v<Pixel, Bgra8Pixel> && is_bgra8_enabled,
+                          "Unsupported pixel type");
         }
         /// Like the constructor above, with the prepared images in memory from \a alloc, such as
         /// memory that a 2D accelerator can read. \a alloc returns \a size bytes that `free`
@@ -650,8 +660,15 @@ public:
         PreparedTextures(std::in_place_type_t<Pixel>, std::size_t max_bytes,
                          uint8_t *(*alloc)(uintptr_t size))
         {
-            static_assert(std::is_same_v<Pixel, Rgb8Pixel>, "Unsupported pixel type");
-            inner = cbindgen_private::slint_prepared_textures_new_from_alloc_rgb8(max_bytes, alloc);
+#        if defined(SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8)
+            if constexpr (std::is_same_v<Pixel, Bgra8Pixel>) {
+                inner = cbindgen_private::slint_prepared_textures_new_from_alloc_bgra8(max_bytes,
+                                                                                       alloc);
+                return;
+            }
+#        endif
+            static_assert(std::is_same_v<Pixel, Bgra8Pixel> && is_bgra8_enabled,
+                          "Unsupported pixel type");
         }
         PreparedTextures(const PreparedTextures &) = delete;
         PreparedTextures &operator=(const PreparedTextures &) = delete;
@@ -659,6 +676,12 @@ public:
 
     private:
         friend class SoftwareRenderer;
+
+#        if defined(SLINT_FEATURE_IMAGE_PIXEL_FORMAT_BGRA8)
+        static constexpr bool is_bgra8_enabled = true;
+#        else
+        static constexpr bool is_bgra8_enabled = false;
+#        endif
 
         void *inner = nullptr;
     };
@@ -826,12 +849,11 @@ public:
 
 #    ifdef SLINT_FEATURE_EXPERIMENTAL
     /// Renders into the given TargetPixelBuffer.
+    /// Images prepared for the buffer go into \a prepared_textures, if it isn't null.
     ///
     /// **Note**: This class is still experimental - its API is subject to changes and not
     /// stabilized yet. To use the class, you must enable the `SLINT_FEATURE_EXPERIMENTAL=ON` CMake
     /// option.
-    ///
-    /// Images prepared for the buffer go into \a prepared_textures, if it isn't null.
     PhysicalRegion render(TargetPixelBuffer<Rgb8Pixel> *buffer,
                           PreparedTextures *prepared_textures = nullptr) const
     {
@@ -842,12 +864,11 @@ public:
     }
 
     /// Renders into the given TargetPixelBuffer.
+    /// Images prepared for the buffer go into \a prepared_textures, if it isn't null.
     ///
     /// **Note**: This class is still experimental - its API is subject to changes and not
     /// stabilized yet. To use the class, you must enable the `SLINT_FEATURE_EXPERIMENTAL=ON` CMake
     /// option.
-    ///
-    /// Images prepared for the buffer go into \a prepared_textures, if it isn't null.
     PhysicalRegion render(TargetPixelBuffer<Rgb565Pixel> *buffer,
                           PreparedTextures *prepared_textures = nullptr) const
     {

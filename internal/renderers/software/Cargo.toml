@@ -20,6 +20,7 @@ path = "lib.rs"
 [features]
 image-pixel-format-gray8 = ["i-slint-core/image-pixel-format-gray8"]
 image-pixel-format-rgb565 = ["i-slint-core/image-pixel-format-rgb565"]
+image-pixel-format-bgra8 = ["i-slint-core/image-pixel-format-bgra8"]
 # Pre-rendered images and bitmap fonts built at run time, as the interpreter does.
 # Without it, only the ones that generated code keeps in statics are drawn.
 owned-pre-rendered-resources = ["i-slint-core/owned-pre-rendered-resources"]
