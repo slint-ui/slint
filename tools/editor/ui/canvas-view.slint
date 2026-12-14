@@ -18,8 +18,7 @@ export global EditorAngles {
 
 export global PreviewMetrics {
     in-out property <Size> display-form-size;
-    private property <bool> rotated: Displays.selected-display.rotatable
-        && Displays.landscape != (Displays.selected-display.width > Displays.selected-display.height);
+    private property <bool> rotated: Displays.landscape != (Displays.selected-display.width > Displays.selected-display.height);
     private property <Size> display-size: self.display-form-size.width > 0px ? self.display-form-size : {
         width: (self.rotated ? Displays.selected-display.height : Displays.selected-display.width) * 1px,
         height: (self.rotated ? Displays.selected-display.width : Displays.selected-display.height) * 1px,

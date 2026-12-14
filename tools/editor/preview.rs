@@ -4109,7 +4109,7 @@ mod tests {
         let edit = project_file::update_displays_edit(
             &source_file,
             Some(1),
-            &[ui::Display { width: 720, height: 1280, name: "Tablet".into(), rotatable: true }],
+            &[ui::Display { width: 720, height: 1280, name: "Tablet".into() }],
             document_cache.format,
         )
         .unwrap();

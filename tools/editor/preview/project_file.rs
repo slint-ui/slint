@@ -103,13 +103,7 @@ pub(super) fn read_displays(source: &str) -> Result<Vec<Display>, String> {
                     .into(),
                 None => slint::format!("{width} × {height}"),
             };
-            let rotatable = match property(display, "rotatable")? {
-                Some(value) => {
-                    value.as_boolean_lit().ok_or("Display rotatable must be a boolean")?.value
-                }
-                None => false,
-            };
-            Ok(Display { width, height, name, rotatable })
+            Ok(Display { width, height, name })
         })
         .collect::<Result<Vec<_>, String>>()?;
     validate_displays(&displays)?;
@@ -348,7 +342,7 @@ mod tests {
     }
 
     fn display(width: i32, height: i32) -> Display {
-        Display { name: slint::format!("{width} × {height}"), width, height, rotatable: false }
+        Display { name: slint::format!("{width} × {height}"), width, height }
     }
 
     fn project_id(index: i32) -> DisplayId {
