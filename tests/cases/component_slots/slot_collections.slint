@@ -185,10 +185,14 @@ export component TestCase inherits Window {
         && rectangles.count == 2 && literal-name.count == 1
         && overridden-entry.position == 42 && overridden-entry.factor == 3
         && !first-focus-group.focused && first-focus-group.cursor == 2
-        && second-focus-group.focused && second-focus-group.cursor == 1;
-    out property <int> static-count: static-group.count;
-    out property <int> repeated-count: repeated.count;
-    out property <int> nominal-repeated-count: nominal-repeated.count;
+        && second-focus-group.focused && second-focus-group.cursor == 1
+        && root.model-updates-ok;
+    property <string> repeated-entries;
+    property <int> expected-count: 3;
+    property <string> expected-entries: "A:7:0,B:7:1,C:7:2,";
+    out property <bool> model-updates-ok: repeated.count == root.expected-count
+        && nominal-repeated.count == root.expected-count
+        && root.repeated-entries == root.expected-entries && static-group.count == 2;
     out property <int> second-factor: second.factor;
     out property <int> observed-factor: static-group.observed-factor;
     out property <int> child-observed-factor: second.observed-factor;
@@ -199,7 +203,22 @@ export component TestCase inherits Window {
     out property <int> last-index: static-group.last-index;
     public function trigger-second() { second.trigger(); }
     public function set-shared(value: int) { second.shared = value; }
-    public function clear-model() { root.model = []; }
+    public function append-model-row() {
+        repeated.factor = 11;
+        root.model.push("D");
+        root.expected-count = 4;
+        root.expected-entries += "D:11:3,";
+    }
+    public function clear-model() {
+        root.model = [];
+        root.expected-count = 0;
+    }
+    public function repopulate-model() {
+        root.repeated-entries = "";
+        root.model = ["E", "F"];
+        root.expected-count = 2;
+        root.expected-entries = "E:11:0,F:11:1,";
+    }
     init => {
         first-focus-button.clicked();
         second-focus-button.clicked();
@@ -211,7 +230,11 @@ export component TestCase inherits Window {
         }
         repeated := EntryGroup {
             factor: 7;
-            for _ in root.model: EntryView { }
+            for label in root.model: EntryView {
+                init => {
+                    root.repeated-entries += label + ":" + self.factor + ":" + self.position + ",";
+                }
+            }
         }
         inherited := FixedGroup { factor: 9; }
         empty := EntryGroup { }
@@ -278,11 +301,18 @@ assert_eq!(instance.get_inherited_shared(), 0);
 instance.invoke_trigger_second();
 assert_eq!(instance.get_last_value(), 5);
 assert_eq!(slint_testing::ElementHandle::find_by_accessible_label(&instance, "Preserved decoration").count(), 2);
+assert!(instance.get_model_updates_ok(), "initial model");
+instance.invoke_append_model_row();
+// Showing the window instantiates pending rows before we check their init values.
+instance.show().unwrap();
+assert!(instance.get_model_updates_ok(), "appended row");
 instance.invoke_clear_model();
-slint_testing::mock_elapsed_time(0);
-assert_eq!(instance.get_repeated_count(), 0);
-assert_eq!(instance.get_nominal_repeated_count(), 0);
-assert_eq!(instance.get_static_count(), 2);
+instance.show().unwrap();
+assert!(instance.get_model_updates_ok(), "empty model");
+instance.invoke_repopulate_model();
+instance.show().unwrap();
+assert!(instance.get_model_updates_ok(), "repopulated model");
+instance.hide().unwrap();
 ```
 
 ```cpp
@@ -302,6 +332,17 @@ assert(instance->get_second_shared() == 13);
 assert(instance->get_inherited_shared() == 0);
 instance->invoke_trigger_second();
 assert(instance->get_last_value() == 5);
+assert(instance->get_model_updates_ok());
+instance->invoke_append_model_row();
+instance->show();
+assert(instance->get_model_updates_ok());
+instance->invoke_clear_model();
+instance->show();
+assert(instance->get_model_updates_ok());
+instance->invoke_repopulate_model();
+instance->show();
+assert(instance->get_model_updates_ok());
+instance->hide();
 ```
 ```js
 const instance = new slint.TestCase({});
@@ -317,6 +358,17 @@ assert.equal(instance.second_shared, 13);
 assert.equal(instance.inherited_shared, 0);
 instance.trigger_second();
 assert.equal(instance.last_value, 5);
+assert(instance.model_updates_ok, "initial model");
+instance.append_model_row();
+instance.show();
+assert(instance.model_updates_ok, "appended row");
+instance.clear_model();
+instance.show();
+assert(instance.model_updates_ok, "empty model");
+instance.repopulate_model();
+instance.show();
+assert(instance.model_updates_ok, "repopulated model");
+instance.hide();
 ```
 
 ```python
@@ -333,5 +385,16 @@ assert instance.second_shared == 13
 assert instance.inherited_shared == 0
 instance.trigger_second()
 assert instance.last_value == 5
+assert instance.model_updates_ok, "initial model"
+instance.append_model_row()
+instance.show()
+assert instance.model_updates_ok, "appended row"
+instance.clear_model()
+instance.show()
+assert instance.model_updates_ok, "empty model"
+instance.repopulate_model()
+instance.show()
+assert instance.model_updates_ok, "repopulated model"
+instance.hide()
 ```
 */
