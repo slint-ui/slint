@@ -1811,8 +1811,14 @@ impl WindowInner {
         aggregate
     }
 
-    /// Called by the input code's internal timer to send an event that was delayed
+    /// Called by the input code's internal timer to send an event that was delayed,
+    /// unless a pointer capture is set.
     pub(crate) fn process_delayed_event(&self) {
+        let platform_context = self.context().platform_context();
+        if platform_context.pointer_capture.borrow().is_some() {
+            platform_context.record_captured_window(&self.window_adapter());
+            return;
+        }
         let state = crate::input::process_delayed_event(
             &self.window_adapter(),
             self.mouse_input_state.take(),

@@ -279,6 +279,16 @@ mod frozen {
                 drag-finished(action) => { root.drag-finished = true; }
             }
 
+            in-out property <int> flicked-clicks;
+            out property <bool> flicked-pressed: flicked.pressed;
+            Flickable {
+                x: 0; y: 200px; width: 200px; height: 100px;
+                content-height: 400px;
+                flicked := TouchArea {
+                    clicked => { root.flicked-clicks += 1; }
+                }
+            }
+
             swipe := SwipeGestureHandler {
                 x: 0; y: 100px; width: 300px; height: 100px;
                 handle-swipe-right: true;
@@ -449,4 +459,24 @@ fn a_capture_set_again_while_ending_starts_with_no_window() {
 
     first.on_pressed_changed(|_| ());
     set_pointer_capture(None).unwrap();
+}
+
+#[test]
+fn a_delayed_press_is_not_delivered_while_captured() {
+    testing::init_no_event_loop();
+    let app = frozen_app();
+    move_to(app.window(), 50., 250.);
+    press(app.window(), 50., 250.);
+    assert!(!app.get_flicked_pressed(), "the Flickable delays the press");
+
+    let _recorder = capture();
+    testing::mock_elapsed_time(1000);
+    assert!(!app.get_flicked_pressed());
+
+    set_pointer_capture(None).unwrap();
+    testing::mock_elapsed_time(1000);
+    assert!(!app.get_flicked_pressed());
+    release(app.window(), 50., 250.);
+    assert!(!app.get_flicked_pressed());
+    assert_eq!(app.get_flicked_clicks(), 0);
 }

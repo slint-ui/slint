@@ -62,7 +62,8 @@ pub(crate) struct PlatformContext {
         RefCell<Option<Box<dyn FnMut(&Rc<dyn crate::platform::WindowAdapter>)>>>,
     pub(crate) window_event_hook: RefCell<Option<WindowEventHook>>,
     pub(crate) pointer_capture: RefCell<Option<Rc<dyn PointerCapture>>>,
-    /// The windows that handed a pointer capture an event since capturing began, each once.
+    /// The windows that handed a pointer capture an event or held back a delayed press for it
+    /// since capturing began, each once.
     /// Empty while there is no capture.
     captured_windows: RefCell<Vec<Weak<dyn WindowAdapter>>>,
 
