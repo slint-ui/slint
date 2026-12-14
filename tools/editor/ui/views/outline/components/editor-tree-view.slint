@@ -182,7 +182,7 @@ component EditorTreeRow {
                     height: Metrics.outline-row-height;
                     border-radius: root.style.row.radius;
                     border-width: row-drop.has-drag
-                        && root.drop-allowed
+                        && root.drop-allowed && Api.drop-hint-allowed
                         && root.active-drop-location == DropLocation.onto
                         && !root.pointer-in-gap
                         ? root.style.drop-border-width
@@ -191,7 +191,7 @@ component EditorTreeRow {
                     background: root.current
                         ? root.style.row.selected-background
                         : row-drop.has-drag
-                        && root.drop-allowed
+                        && root.drop-allowed && Api.drop-hint-allowed
                         && root.active-drop-location == DropLocation.onto
                         && !root.pointer-in-gap
                         ? root.style.drop-background
@@ -626,9 +626,9 @@ export component EditorTreeView inherits FocusScope {
             hovered-source-uri: root.hovered-source-uri;
             hovered-offset: root.hovered-offset;
             editing-id: row.uri == root.editing-uri && row.offset == root.editing-offset;
-            hide-drag-source: root.show-gap;
-            gap-before: root.show-gap && root.drop-location == DropLocation.before && i == root.drop-row;
-            gap-after: root.show-gap
+            hide-drag-source: root.show-gap && Api.drop-hint-allowed;
+            gap-before: root.show-gap && Api.drop-hint-allowed && root.drop-location == DropLocation.before && i == root.drop-row;
+            gap-after: root.show-gap && Api.drop-hint-allowed
                 && root.drop-location != DropLocation.before
                 && i >= root.drop-row
                 && (i == root.drop-row || row.indent-level > root.rows[root.drop-row].indent-level)

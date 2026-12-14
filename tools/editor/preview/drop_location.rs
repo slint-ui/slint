@@ -1,15 +1,13 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
-use std::cell::RefCell;
-use std::num::NonZeroUsize;
+use std::sync::Arc;
 
 use i_slint_compiler::diagnostics::{BuildDiagnostics, SourceFile};
-use i_slint_compiler::object_tree::{self, ElementLocation};
+use i_slint_compiler::object_tree::ElementLocation;
 use i_slint_compiler::parser::{
     SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize, syntax_nodes,
 };
-use i_slint_compiler::source_path::SourcePath;
 use i_slint_core::lengths::{LogicalPoint, LogicalRect, LogicalSize};
 use slint_interpreter::ComponentInstance;
 
@@ -32,8 +30,6 @@ pub struct DropInformation {
     pub target_element_node: i_slint_editor_preview::ElementRcNode,
     pub insert_info: InsertInformation,
     pub drop_mark: Option<DropMark>,
-    /// Child to insert *before* (or usize::MAX)
-    pub child_index: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -709,19 +705,13 @@ fn find_filtered_location(
             }
         }?;
 
-        Some(DropInformation {
-            target_element_node: drop_target_node,
-            insert_info,
-            drop_mark,
-            child_index,
-        })
+        Some(DropInformation { target_element_node: drop_target_node, insert_info, drop_mark })
     } else {
         let insert_info = insert_position_at_end(&drop_target_node)?;
         Some(DropInformation {
             target_element_node: drop_target_node,
             insert_info,
             drop_mark: None,
-            child_index: usize::MAX,
         })
     }
 }
@@ -732,135 +722,92 @@ pub fn can_drop_at(
     position: LogicalPoint,
     component: &i_slint_editor_preview::component_catalog::ComponentInformation,
 ) -> bool {
-    // let dm = &preview::component_instance()
-    //     .and_then(|ci| find_drop_location(&ci, position, component_type));
-
-    // preview::set_drop_mark(&dm.as_ref().and_then(|dm| dm.drop_mark.clone()));
-    // dm.is_some()
-
-    let Some(component_instance) = preview::component_instance() else {
+    let candidate = preview::component_instance()
+        .and_then(|instance| find_drop_location(&instance, position, &component.name))
+        .and_then(|dm| {
+            let (edit, _) = create_drop_element_workspace_edit(document_cache, component, &dm)?;
+            Some((edit, dm.drop_mark))
+        });
+    let Some((edit, mark)) = candidate else {
+        clear_drop_hint();
         return false;
     };
-
-    let dm = find_drop_location(&component_instance, position, &component.name);
-
-    let can_drop =
-        if let Some(dm) = &dm { check_can_drop(document_cache, component, dm) } else { false };
-
-    if can_drop {
-        preview::set_drop_mark(&dm.unwrap().drop_mark);
-    } else {
-        preview::set_drop_mark(&None);
-    }
-
-    can_drop
+    request_drop_hint(edit, mark)
 }
 
-/// Do a compilation to figure out if the drop is allowed
-fn check_can_drop(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    component: &i_slint_editor_preview::component_catalog::ComponentInformation,
-    dm: &DropInformation,
-) -> bool {
-    // Cache compilation results:
-    #[derive(Clone, Debug, Hash, Eq, PartialEq)]
-    struct CacheEntry {
-        component_type: String,
-        target_element: by_address::ByAddress<object_tree::ElementRc>,
-        target_node_index: usize,
-        child_index: usize,
-    }
-    let cache_entry = CacheEntry {
-        component_type: component.name.to_string(),
-        target_element: by_address::ByAddress(dm.target_element_node.element.clone()),
-        target_node_index: dm.target_element_node.debug_index,
-        child_index: dm.child_index,
-    };
+pub(super) struct DropHint {
+    edit: lsp_types::WorkspaceEdit,
+    revision: u64,
+    ticket: Arc<()>,
+    mark: Option<DropMark>,
+    allowed: Option<bool>,
+}
 
-    thread_local!(static CACHE: RefCell<clru::CLruCache<CacheEntry, bool>> = RefCell::new(clru::CLruCache::new(NonZeroUsize::new(10).unwrap())));
-    CACHE.with_borrow_mut(|cache| {
-        if let Some(does_compile) = cache.get(&cache_entry) {
-            *does_compile
-        } else {
-            let does_compile = if let Some((edit, _)) =
-                create_drop_element_workspace_edit(document_cache, component, dm)
-            {
-                workspace_edit_compiles(document_cache, &edit)
-                    == preview::CompilationResult::ChangeCompiles
-            } else {
-                false
-            };
-            cache.put(cache_entry, does_compile);
-            does_compile
+pub(super) fn clear_drop_hint() {
+    preview::PREVIEW_STATE.with_borrow_mut(|state| state.drop_hint = None);
+    show_drop_hint(false, &None);
+}
+
+fn show_drop_hint(allowed: bool, mark: &Option<DropMark>) {
+    preview::set_drop_mark(if allowed { mark } else { &None });
+    if let Some(api) = preview::PREVIEW_STATE.with_borrow(|state| state.api.upgrade()) {
+        api.set_drop_hint_allowed(allowed);
+    }
+}
+
+/// Negotiate a structurally possible drag immediately so a quick release is delivered.
+/// Only a validated candidate gets a visual indicator. The release validates its final edit.
+pub(super) fn request_drop_hint(edit: lsp_types::WorkspaceEdit, mark: Option<DropMark>) -> bool {
+    if !preview::PREVIEW_STATE.with_borrow(preview::undo_redo::text_edit_ready) {
+        clear_drop_hint();
+        return false;
+    }
+    let cached = preview::PREVIEW_STATE.with_borrow_mut(|state| {
+        let hint = state.drop_hint.as_mut()?;
+        if hint.revision != state.input_revision || hint.edit != edit {
+            return None;
         }
-    })
-}
-
-fn check_can_drop_with_properties(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    component: &i_slint_editor_preview::component_catalog::ComponentInformation,
-    drop_information: &DropInformation,
-    extra_properties: &[i_slint_editor_preview::editing::PropertyChange],
-) -> bool {
-    if let Some((edit, _)) = create_drop_element_workspace_edit_with_properties(
-        document_cache,
-        component,
-        drop_information,
-        extra_properties,
-    ) {
-        workspace_edit_compiles(document_cache, &edit) == preview::CompilationResult::ChangeCompiles
-    } else {
-        false
-    }
-}
-
-pub fn workspace_edit_compiles(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    workspace_edit: &lsp_types::WorkspaceEdit,
-) -> preview::CompilationResult {
-    let Ok(result) = text_edit::apply_workspace_edit(document_cache, workspace_edit) else {
-        return preview::CompilationResult::ChangeFails;
-    };
-    edited_text_compiles(document_cache, result)
-}
-
-pub fn edited_text_compiles(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    mut result: Vec<text_edit::EditedText>,
-) -> preview::CompilationResult {
-    if result.is_empty() {
-        return preview::CompilationResult::NoChange;
-    }
-
-    // TODO: Apply project-file changes during trial compilation once DocumentCache supports them;
-    // they can affect the compilation outcome.
-    result.retain(|edited| {
-        !SourcePath::from_url(&edited.url)
-            .as_native_path()
-            .is_some_and(i_slint_compiler::project_file::is_project_file)
+        hint.mark = mark.clone();
+        Some(hint.allowed)
     });
-
-    let mut diag = BuildDiagnostics::default();
-
-    let mut document_cache = document_cache.snapshot().expect("This is not loading anything!");
-
-    // Fill in changed sources:
-    for (u, c) in result.drain(..).map(|mut r| {
-        let contents = std::mem::take(&mut r.contents);
-        (r.url.clone(), contents)
-    }) {
-        diag = BuildDiagnostics::default(); // reset errors that might be due to missing changes elsewhere
-
-        let _ = i_slint_editor_preview::util::poll_once(
-            document_cache.load_url(&u, None, c, &mut diag),
-        );
+    if let Some(allowed) = cached {
+        show_drop_hint(allowed == Some(true), &mark);
+        return allowed.unwrap_or(true);
     }
-
-    if diag.has_errors() {
-        preview::CompilationResult::ChangeFails
-    } else {
-        preview::CompilationResult::ChangeCompiles
-    }
+    let ticket = Arc::new(());
+    let pending = Arc::downgrade(&ticket);
+    preview::PREVIEW_STATE.with_borrow_mut(|state| {
+        state.drop_hint = Some(DropHint {
+            edit: edit.clone(),
+            revision: state.input_revision,
+            ticket,
+            mark,
+            allowed: None,
+        });
+    });
+    show_drop_hint(false, &None);
+    preview::workspace_edit::validate(
+        edit,
+        preview::workspace_edit::Trial::DropHint(pending.clone()),
+        move |allowed, _| {
+            let mark = preview::PREVIEW_STATE.with_borrow_mut(|state| {
+                let hint = state.drop_hint.as_mut()?;
+                if !pending.ptr_eq(&Arc::downgrade(&hint.ticket)) {
+                    return None;
+                }
+                let Some(allowed) = allowed else {
+                    state.drop_hint = None;
+                    return None;
+                };
+                hint.allowed = Some(allowed);
+                Some(hint.mark.clone())
+            });
+            if let Some(mark) = mark {
+                show_drop_hint(allowed == Some(true), &mark);
+            }
+            allowed == Some(true)
+        },
+    )
 }
 
 fn pretty_node_removal_range(node: &SyntaxNode) -> Option<TextRange> {
@@ -927,10 +874,6 @@ pub fn drop_at(
 
     let drop_info = find_drop_location(&component_instance, position, &component.name)?;
 
-    if !check_can_drop(document_cache, component, &drop_info) {
-        return None;
-    }
-
     create_drop_element_workspace_edit(document_cache, component, &drop_info)
 }
 
@@ -953,10 +896,6 @@ pub fn drop_at_with_geometry(
         &component.default_properties,
         visual_properties_for_drop(component),
     );
-
-    if !check_can_drop_with_properties(document_cache, component, &drop_info, &extra_properties) {
-        return None;
-    }
 
     create_drop_element_workspace_edit_with_properties(
         document_cache,
@@ -1767,6 +1706,7 @@ pub fn create_wrap_in_layout_workspace_edit(
 
 #[cfg(test)]
 mod tests {
+    use crate::preview::workspace_edit;
     use i_slint_compiler::parser::{TextRange, TextSize};
     use i_slint_compiler::source_path::SourcePath;
 
@@ -1859,7 +1799,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
                     contents: r#"{"include-paths":["changed"]}"#.into(),
                 });
             }
-            assert_eq!(super::edited_text_compiles(&document_cache, edits), expected);
+            assert_eq!(workspace_edit::check_changes(&document_cache, edits), expected);
         }
     }
 
@@ -1868,7 +1808,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         let (document_cache, workspace_edit) = workspace_edit_setup(vec![(194, 194, "foo := ")]);
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeCompiles
         );
     }
@@ -1878,7 +1818,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         let (document_cache, workspace_edit) = workspace_edit_setup(vec![(194, 194, "FOOBAR ")]);
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeFails
         );
     }
@@ -1892,7 +1832,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         )]);
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeFails
         );
     }
@@ -1909,7 +1849,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         ]);
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeFails
         );
     }
@@ -1926,7 +1866,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         ]);
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeCompiles
         );
     }
@@ -1940,7 +1880,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         )]);
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeCompiles
         );
     }
@@ -1996,7 +1936,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         ]);
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeCompiles
         );
     }
@@ -2006,7 +1946,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         let (document_cache, workspace_edit) = workspace_edit_setup(vec![(409, 417, "xxx")]);
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeCompiles
         );
     }
@@ -2033,7 +1973,7 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         assert_eq!(inserted.offset, selection_offset.into());
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeCompiles
         );
     }
@@ -2210,7 +2150,7 @@ export component Main inherits Window {
         )?;
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeCompiles
         );
         let result = text_edit::apply_workspace_edit(&document_cache, &workspace_edit).unwrap();
@@ -2292,7 +2232,7 @@ export component Main inherits Window {
         assert_eq!(&result[0].contents, output);
         assert!(result[0].contents[usize::from(inserted.offset)..].starts_with("Text {"));
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
+            workspace_edit::check(&document_cache, &workspace_edit),
             super::preview::CompilationResult::ChangeCompiles
         );
     }

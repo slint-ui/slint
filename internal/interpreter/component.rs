@@ -545,15 +545,7 @@ pub struct BuildResult {
 }
 
 #[cfg(feature = "std")]
-/// Compile a `.slint` source string.
-pub async fn build_from_source(
-    source_code: String,
-    path: SourcePath,
-    mut config: i_slint_compiler::CompilerConfiguration,
-    animation_mode: AnimationMode,
-    resource_loader: Option<ResourceLoader>,
-    keep_raw_type_loader: bool,
-) -> BuildResult {
+pub(crate) fn configure_interpreter(config: &mut i_slint_compiler::CompilerConfiguration) {
     // If the native style should be used, resolve it here as we know the backend.
     if config.style.as_deref() == Some("native") {
         // On wasm, look at the browser user agent
@@ -590,6 +582,19 @@ pub async fn build_from_source(
     if std::env::var_os("SLINT_INLINING").is_none() {
         config.inline_all_elements = false;
     }
+}
+
+#[cfg(feature = "std")]
+/// Compile a `.slint` source string.
+pub async fn build_from_source(
+    source_code: String,
+    path: SourcePath,
+    mut config: i_slint_compiler::CompilerConfiguration,
+    animation_mode: AnimationMode,
+    resource_loader: Option<ResourceLoader>,
+    keep_raw_type_loader: bool,
+) -> BuildResult {
+    configure_interpreter(&mut config);
     let diag = i_slint_compiler::diagnostics::BuildDiagnostics::default();
     let (mut diag, loader, raw_loader) = i_slint_compiler::load_root_file(
         &path,

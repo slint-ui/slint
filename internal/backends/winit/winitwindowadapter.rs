@@ -503,6 +503,7 @@ pub struct WinitWindowAdapter {
     window: corelib::api::Window,
     pub(crate) self_weak: Weak<Self>,
     pending_redraw: Cell<bool>,
+    frame_requested_at: Cell<Option<std::time::Duration>>,
     constraints: Cell<corelib::window::LayoutConstraints>,
     /// Indicates if the window is shown, from the perspective of the API user.
     shown: Cell<WindowVisibility>,
@@ -598,6 +599,7 @@ impl WinitWindowAdapter {
             window: corelib::api::Window::new(self_weak.clone() as _),
             self_weak: self_weak.clone(),
             pending_redraw: Default::default(),
+            frame_requested_at: Default::default(),
             constraints: Default::default(),
             shown: Default::default(),
             window_level: Default::default(),
@@ -989,6 +991,8 @@ impl WinitWindowAdapter {
             return Ok(()); // caller bug, doesn't make sense to call draw() when not shown
         }
 
+        let _event = self.shared_backend_data.frame_timings.as_ref().map(|timings| timings.event());
+        let frame_start = self.frame_requested_at.take();
         self.pending_redraw.set(false);
 
         // `Occluded(false)` requests the skipped frame.
@@ -1020,6 +1024,9 @@ impl WinitWindowAdapter {
         }
         if matches!(outcome?, DrawOutcome::Success) {
             self.has_presentable_frame.set(true);
+            if let Some(timings) = &self.shared_backend_data.frame_timings {
+                timings.frame_rendered(frame_start)?;
+            }
         } else {
             // Frame was skipped (e.g. surface occluded). pending_redraw was already
             // cleared above, so re-arm it so we try again.
@@ -1871,7 +1878,7 @@ impl WinitWindowAdapter {
 
         self.shown.set(visibility);
         self.pending_resize_event_after_show.set(!matches!(visibility, WindowVisibility::Hidden));
-        self.pending_redraw.set(false);
+        self.cancel_pending_redraw();
         if matches!(visibility, WindowVisibility::ShownFirstTime | WindowVisibility::Shown) {
             let recreating_window = matches!(visibility, WindowVisibility::Shown);
 
@@ -2029,6 +2036,7 @@ impl WinitWindowAdapter {
     }
 
     pub(crate) fn cancel_pending_redraw(&self) {
+        self.frame_requested_at.set(None);
         self.pending_redraw.set(false);
     }
 
@@ -2129,6 +2137,9 @@ impl WindowAdapter for WinitWindowAdapter {
             && let WinitWindowOrNone::HasWindow { window, frame_throttle, .. } =
                 &*self.winit_window_or_none.borrow()
         {
+            if let Some(timings) = &self.shared_backend_data.frame_timings {
+                self.frame_requested_at.set(Some(timings.turn_start()));
+            }
             frame_throttle.request_throttled_redraw(window);
         }
     }
@@ -2306,6 +2317,12 @@ impl WindowAdapter for WinitWindowAdapter {
 }
 
 impl WindowAdapterInternal for WinitWindowAdapter {
+    fn exclude_test_capture_time(&self, elapsed: core::time::Duration) {
+        if let Some(timings) = &self.shared_backend_data.frame_timings {
+            timings.exclude_test_capture_time(elapsed);
+        }
+    }
+
     fn start_window_move(&self) {
         if let Some(winit_window) = self.winit_window_or_none.borrow().as_window() {
             let _ = winit_window.drag_window();

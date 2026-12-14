@@ -237,6 +237,7 @@ impl Snapshotter {
         self.finalize();
 
         Some(TypeLoader {
+            analysis_checkpoint: None,
             all_documents,
             global_type_registry: self.snapshot_type_register(&type_loader.global_type_registry),
             compiler_config: type_loader.compiler_config.clone(),
@@ -1081,7 +1082,54 @@ fn is_within(root: &SourcePath, file: &SourcePath) -> bool {
     }
 }
 
+/// The latest successfully parsed syntax per path, reusable for identical source and edition.
+#[derive(Clone, Default)]
+pub struct ParsedSources(
+    std::sync::Arc<
+        std::sync::Mutex<HashMap<SourcePath, (rowan::GreenNode, crate::diagnostics::SourceFile)>>,
+    >,
+);
+
+impl ParsedSources {
+    fn parse(
+        &self,
+        path: &SourcePath,
+        source: String,
+        edition: Option<crate::project_file::SlintEdition>,
+        diagnostics: &mut BuildDiagnostics,
+    ) -> syntax_nodes::Document {
+        if let Some((tree, file)) = self.0.lock().unwrap().get(path).cloned()
+            && file.edition() == edition
+            && file.source() == Some(source.as_str())
+        {
+            return parser::SyntaxNode {
+                node: rowan::SyntaxNode::new_root(tree),
+                source_file: file,
+            }
+            .into();
+        }
+        let count = diagnostics.iter().count();
+        let node = parser::parse(source, Some(path.clone()), edition, diagnostics);
+        if diagnostics.iter().count() == count {
+            self.0
+                .lock()
+                .unwrap()
+                .insert(path.clone(), (node.green().to_owned(), node.source_file.clone()));
+        }
+        node.into()
+    }
+}
+
+/// Called between documents while building an interactive editing model.
+pub type AnalysisCheckpoint = Rc<dyn Fn(&mut core::task::Context<'_>) -> core::task::Poll<()>>;
+
+enum RootPasses {
+    Analyze,
+    Compile { keep_raw: bool },
+}
+
 pub struct TypeLoader {
+    analysis_checkpoint: Option<AnalysisCheckpoint>,
     pub global_type_registry: Rc<RefCell<TypeRegister>>,
     pub compiler_config: CompilerConfiguration,
     /// The style that was specified in the compiler configuration, but resolved. So "native" for example is resolved to the concrete
@@ -1123,6 +1171,7 @@ impl TypeLoader {
             global_type_registry,
             compiler_config,
             resolved_style: style.clone(),
+            analysis_checkpoint: None,
             revision: 0,
             all_documents: Default::default(),
             symbol_counters,
@@ -1914,10 +1963,18 @@ impl TypeLoader {
         }
     }
 
+    async fn checkpoint(state: &RefCell<BorrowedTypeLoader<'_>>) {
+        let checkpoint = state.borrow().tl.analysis_checkpoint.clone();
+        if let Some(checkpoint) = checkpoint {
+            core::future::poll_fn(|context| checkpoint(context)).await;
+        }
+    }
+
     async fn read_import<'a>(
         state: &'a RefCell<BorrowedTypeLoader<'a>>,
         path: &SourcePath,
     ) -> std::io::Result<String> {
+        Self::checkpoint(state).await;
         let callback = state
             .borrow()
             .tl
@@ -1969,6 +2026,9 @@ impl TypeLoader {
     ) -> syntax_nodes::Document {
         let mut state = state.borrow_mut();
         let edition = state.tl.project_edition(path);
+        if let Some(parsed) = state.tl.compiler_config.parsed_sources.clone() {
+            return parsed.parse(path, source_code, edition, state.diag);
+        }
         crate::parser::parse(source_code, Some(path.clone()), edition, state.diag).into()
     }
 
@@ -1993,7 +2053,6 @@ impl TypeLoader {
     /// Load a file, and its dependency, running the full set of passes.
     ///
     /// the path must be the canonical path
-    #[allow(clippy::await_holding_refcell_ref)] // requires mutable typeloader+diag through async pass pipeline
     pub async fn load_root_file(
         &mut self,
         path: &SourcePath,
@@ -2001,21 +2060,54 @@ impl TypeLoader {
         keep_raw: bool,
         diag: &mut BuildDiagnostics,
     ) -> Option<TypeLoader> {
-        let state = RefCell::new(BorrowedTypeLoader { tl: self, diag });
-        Self::load_library_projects(&state).await;
-        let doc_node = Self::parse_with_project_edition(&state, path, source_code);
-        let parse_errors = state.borrow().diag.iter().cloned().collect();
-        let (path, mut doc) =
-            Self::load_doc_no_pass(&state, path, doc_node, false, &Default::default()).await;
+        self.load_root(path, source_code, RootPasses::Compile { keep_raw }, diag).await
+    }
 
-        let mut state = state.borrow_mut();
-        let state = &mut *state;
-        let raw_type_loader = if !state.diag.has_errors() {
-            crate::passes::run_passes(&mut doc, state.tl, keep_raw, state.diag).await
-        } else {
-            None
+    /// Build the editing model up to the same point as a raw snapshot, without lowering it.
+    pub async fn analyze_root_file(
+        &mut self,
+        path: &SourcePath,
+        source_code: String,
+        diag: &mut BuildDiagnostics,
+        checkpoint: AnalysisCheckpoint,
+    ) {
+        self.analysis_checkpoint = Some(checkpoint);
+        self.load_root(path, source_code, RootPasses::Analyze, diag).await;
+        self.analysis_checkpoint = None;
+    }
+
+    async fn load_root(
+        &mut self,
+        path: &SourcePath,
+        source_code: String,
+        passes: RootPasses,
+        diag: &mut BuildDiagnostics,
+    ) -> Option<TypeLoader> {
+        let (path, mut doc, parse_errors) = {
+            let state = RefCell::new(BorrowedTypeLoader { tl: self, diag });
+            Self::load_library_projects(&state).await;
+            let doc_node = Self::parse_with_project_edition(&state, path, source_code);
+            let parse_errors = state.borrow().diag.iter().cloned().collect();
+            let (path, doc) =
+                Self::load_doc_no_pass(&state, path, doc_node, false, &Default::default()).await;
+            (path, doc, parse_errors)
         };
-        Self::register_document(state, doc, path, parse_errors);
+        let raw_type_loader = match passes {
+            _ if diag.has_errors() => None,
+            RootPasses::Analyze => {
+                crate::passes::analyze_root(&mut doc, self, diag).await;
+                None
+            }
+            RootPasses::Compile { keep_raw } => {
+                crate::passes::run_passes(&mut doc, self, keep_raw, diag).await
+            }
+        };
+        Self::register_document(
+            &mut BorrowedTypeLoader { tl: self, diag },
+            doc,
+            path,
+            parse_errors,
+        );
         raw_type_loader
     }
 
@@ -2087,6 +2179,8 @@ impl TypeLoader {
             import_stack,
         )
         .await;
+
+        Self::checkpoint(state).await;
 
         let ignore_missing_font_files =
             state.borrow().tl.compiler_config.resource_url_mapper.is_some();

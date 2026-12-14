@@ -1104,6 +1104,39 @@ impl Compiler {
         self.build(source_code, path, animation_mode, self.project_root.clone(), true).await
     }
 
+    /// Analyze the source model used by the editor without generating a runtime component.
+    #[doc(hidden)]
+    #[cfg(feature = "internal")]
+    pub async fn analyze_for_preview(
+        &self,
+        source_code: Option<String>,
+        path: SourcePath,
+        checkpoint: i_slint_compiler::typeloader::AnalysisCheckpoint,
+        _: i_slint_core::InternalToken,
+    ) -> Option<i_slint_compiler::typeloader::TypeLoader> {
+        let mut diagnostics = i_slint_compiler::diagnostics::BuildDiagnostics::default();
+        let (input, _) = i_slint_compiler::project_file::load_input(
+            &path,
+            source_code,
+            self.project_root.clone(),
+            self.project_file_loader.clone(),
+            &mut diagnostics,
+        )
+        .await;
+        let input = input?;
+        let mut config = self.config.clone();
+        self.overrides.apply(input.project_file.as_ref(), &mut config);
+        config.debug_info = true;
+        crate::component::configure_interpreter(&mut config);
+        let mut loader =
+            i_slint_compiler::prepare_for_compile(&mut diagnostics, config, &input.source);
+        loader
+            .analyze_root_file(&input.source, input.source_code, &mut diagnostics, checkpoint)
+            .await;
+        loader.compiler_config.parsed_sources = None;
+        (!diagnostics.has_errors()).then_some(loader)
+    }
+
     pub(crate) async fn build(
         &self,
         source_code: Option<String>,

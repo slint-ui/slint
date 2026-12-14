@@ -44,6 +44,24 @@ Set `SLINT_EDITOR_BINARY` when using a different build profile or output directo
 Use the Visual Editor CI job for current Rust test and lint commands.
 Pass a test name filter to `cargo test` for a focused run.
 
+## Frame timings
+
+Run `./run-tests.sh --frame-times` with the release editor to check the 1/30 s frame budget.
+The runner measures tests serially. On Linux without a display, use
+`xvfb-run -a ./run-tests.sh --frame-times`.
+The measurement uses Winit with Skia because the headless test backend renders only on snapshot requests.
+The timer includes event processing from the turn requesting the redraw through the completed render.
+It pauses while the event loop waits, including when Winit defers the redraw to a later turn.
+It also excludes the active time spent capturing, encoding, and sending a screenshot to the system-test client.
+Pytest excludes the first rendered frame of each test. A frame is slow if it takes strictly more than 1/30 s.
+With `--frame-times`, the run passes the frame-time budget when fewer than 1% of all measured frames are slow
+in the initial run and at most 100 distinct tests contain a slow frame in both attempts.
+After the initial run, pytest repeats each affected test once with fresh fixtures.
+Rerun frames do not enter the percentage. Functional failures from either attempt fail the run.
+Filtered runs apply the same limits to the selected tests.
+The session summary lists the count and maximum for each affected test.
+The editor and any preview child append raw durations in nanoseconds to the test's temporary `frame-times.ns`, one per rendered frame.
+
 ## Retrying Assertions
 
 Use element assertions for asynchronous element state:

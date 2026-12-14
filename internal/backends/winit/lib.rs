@@ -36,6 +36,7 @@ mod winitwindowadapter;
 use winitwindowadapter::*;
 pub(crate) mod event_loop;
 mod frame_throttle;
+mod frame_timings;
 #[cfg(target_os = "ios")]
 mod ios;
 #[cfg(target_os = "macos")]
@@ -450,6 +451,7 @@ fn dispatch_mouse_move(window: &Weak<WinitWindowAdapter>, position: LogicalPoint
 }
 
 pub(crate) struct SharedBackendData {
+    frame_timings: Option<frame_timings::FrameTimings>,
     context: OnceCell<i_slint_core::SlintContextWeak>,
     /// Allow fallback if the desired renderer is not found
     allow_fallback: bool,
@@ -567,6 +569,7 @@ impl SharedBackendData {
                 .map_err(|display_err| PlatformError::OtherError(display_err.into()))?,
         );
         Ok(Self {
+            frame_timings: frame_timings::FrameTimings::from_env()?,
             context: Default::default(),
             allow_fallback,
             renderer_name,

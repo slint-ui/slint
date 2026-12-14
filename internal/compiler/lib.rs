@@ -194,6 +194,8 @@ pub struct CompilerConfiguration {
     /// The callback should open the file specified by the given file name and
     /// return a future that provides the text content of the file as output.
     pub open_import_callback: Option<OpenImportCallback>,
+    /// A shared syntax cache for the lifetime of a preview build.
+    pub parsed_sources: Option<typeloader::ParsedSources>,
     /// Callback to map URLs for resources
     ///
     /// The function takes the url and returns the mapped URL (or None if not mapped)
@@ -389,6 +391,7 @@ impl CompilerConfiguration {
             library_paths: Default::default(),
             style,
             open_import_callback: None,
+            parsed_sources: None,
             resource_url_mapper: None,
             inline_all_elements,
             const_scale_factor,
@@ -429,7 +432,8 @@ impl CompilerConfiguration {
 /// - setting up the parser
 /// - making the directory of `root_file` the application's without a project file
 #[cfg(feature = "std")]
-fn prepare_for_compile(
+#[doc(hidden)]
+pub fn prepare_for_compile(
     diagnostics: &mut diagnostics::BuildDiagnostics,
     #[allow(unused_mut)] mut compiler_config: CompilerConfiguration,
     root_file: &SourcePath,

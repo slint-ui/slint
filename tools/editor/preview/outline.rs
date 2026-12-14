@@ -3,7 +3,6 @@
 
 use crate::preview::{self, DragItem, ui};
 use core::cell::RefCell;
-use core::num::NonZeroUsize;
 use i_slint_compiler::object_tree;
 use i_slint_compiler::parser::{self, TextSize, syntax_nodes};
 use i_slint_core::DataTransfer;
@@ -301,15 +300,16 @@ pub fn setup(api: &ui::Api<'_>, api_weak: slint::Weak<ui::Api<'static>>) {
     api.on_outline_drop(|data, target_uri, target_offset, location| {
         let Ok(drag_item) = DragItem::try_from(data) else { return };
         let is_new = matches!(drag_item, DragItem::NewComponent { .. });
-        if let Some((edit, inserted)) = drop_edit(drag_item, target_uri, target_offset, location)
-            && preview::send_workspace_edit("Drop element".to_string(), edit, true)
-            && is_new
-        {
-            super::element_selection::select_element_at_source_code_position(
-                inserted,
-                None,
-                preview::SelectionNotification::AfterUpdate,
-            );
+        if let Some((edit, inserted)) = drop_edit(drag_item, target_uri, target_offset, location) {
+            preview::workspace_edit::submit("Drop element".into(), edit, move |sent| {
+                if sent && is_new {
+                    super::element_selection::select_element_at_source_code_position(
+                        inserted,
+                        None,
+                        preview::SelectionNotification::AfterUpdate,
+                    );
+                }
+            });
         }
     });
     api.on_outline_can_drop(|data, target_uri, target_offset, location| {
@@ -371,7 +371,6 @@ fn add_child_edit(
         insert_info: preview::drop_location::insert_position_at_end(&container)?,
         target_element_node: container,
         drop_mark: None,
-        child_index: child_count,
     };
     // `Tab` and `RadioButton` only exist inside their container, so they aren't in the component catalog.
     let child = i_slint_editor_preview::component_catalog::ComponentInformation {
@@ -411,7 +410,6 @@ fn drop_edit(
             insert_info: preview::drop_location::insert_position_at_end(&target_elem)?,
             target_element_node: target_elem,
             drop_mark: None,
-            child_index: 0,
         }
     } else {
         let parent = target_elem.parent()?;
@@ -422,14 +420,12 @@ fn drop_edit(
                 insert_info: preview::drop_location::insert_position_before_child(&parent, index)?,
                 target_element_node: parent,
                 drop_mark: None,
-                child_index: index,
             }
         } else if index == children.len() - 1 {
             preview::drop_location::DropInformation {
                 insert_info: preview::drop_location::insert_position_at_end(&parent)?,
                 target_element_node: parent,
                 drop_mark: None,
-                child_index: index,
             }
         } else {
             preview::drop_location::DropInformation {
@@ -439,7 +435,6 @@ fn drop_edit(
                 )?,
                 target_element_node: parent,
                 drop_mark: None,
-                child_index: index + 1,
             }
         }
     };
@@ -518,44 +513,12 @@ fn can_drop(
     target_offset: i32,
     location: ui::DropLocation,
 ) -> bool {
-    let Ok(data) = data.try_into() else {
-        return false;
-    };
-
-    #[derive(Clone, Debug, Hash, Eq, PartialEq)]
-    struct CacheEntry {
-        data: DragItem,
-        target_uri: SharedString,
-        target_offset: i32,
-        location: core::mem::Discriminant<ui::DropLocation>,
-        revision: u64,
+    let edit =
+        data.try_into().ok().and_then(|data| drop_edit(data, target_uri, target_offset, location));
+    if let Some((edit, _)) = edit {
+        preview::drop_location::request_drop_hint(edit, None)
+    } else {
+        preview::drop_location::clear_drop_hint();
+        false
     }
-    thread_local!(static CACHE: RefCell<clru::CLruCache<CacheEntry, bool>> = RefCell::new(clru::CLruCache::new(NonZeroUsize::new(10).unwrap())));
-    let Some(document_cache) = super::document_cache() else { return false };
-    let cache_entry = CacheEntry {
-        data,
-        target_uri,
-        target_offset,
-        location: core::mem::discriminant(&location),
-        revision: document_cache.revision(),
-    };
-    CACHE.with_borrow_mut(|cache| {
-        if let Some(does_compile) = cache.get(&cache_entry) {
-            *does_compile
-        } else {
-            let does_compile = if let Some((edit, _)) = drop_edit(
-                cache_entry.data.clone(),
-                cache_entry.target_uri.clone(),
-                target_offset,
-                location,
-            ) {
-                preview::drop_location::workspace_edit_compiles(&document_cache, &edit)
-                    == preview::CompilationResult::ChangeCompiles
-            } else {
-                false
-            };
-            cache.put(cache_entry, does_compile);
-            does_compile
-        }
-    })
 }
