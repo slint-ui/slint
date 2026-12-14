@@ -62,13 +62,13 @@ catalog:
   '@biomejs/biome': 2.6.10
   '@expressive-code/plugin-line-numbers': 0.44.4
   '@pagefind/default-ui': 1.6.0
-  '@playwright/test': 1.65.2
+  '@playwright/test': 1.66.0
   '@vitest/browser-playwright': 5.1.2
   '@types/node': 24.12.0
-  astro: 7.4.14
+  astro: 7.5.0
   astro-embed: 0.14.0
   cspell: 10.7.0
-  playwright: 1.65.2
+  playwright: 1.66.0
   playwright-ctrf-json-reporter: 0.4.0
   rehype-external-links: 3.0.0
   sharp: 0.35.6
