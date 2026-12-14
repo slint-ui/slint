@@ -14,7 +14,8 @@ component Group {
 export component Test inherits Window {
     Group {
         Item { title: "Static"; }
+//      >   <note{The first conflicting collection entry is here}
         for title in ["Repeated"]: Item { title: title; }
-//                                 >   <error{A 'for' loop must be the only child in a collection slot}
+//      > <error{A 'for' loop must be the only child in a collection slot. Move the static entries into the loop's model}
     }
 }
