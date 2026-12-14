@@ -10,7 +10,7 @@ use crate::items::ColorScheme;
 use crate::lengths::LogicalLength;
 use crate::platform::{EventLoopProxy, Platform, WindowAdapter, WindowEvent};
 use alloc::boxed::Box;
-use alloc::rc::Rc;
+use alloc::rc::{Rc, Weak};
 use alloc::vec::Vec;
 use core::cell::Cell;
 use core::cell::RefCell;
@@ -62,6 +62,9 @@ pub(crate) struct PlatformContext {
         RefCell<Option<Box<dyn FnMut(&Rc<dyn crate::platform::WindowAdapter>)>>>,
     pub(crate) window_event_hook: RefCell<Option<WindowEventHook>>,
     pub(crate) pointer_capture: RefCell<Option<Rc<dyn PointerCapture>>>,
+    /// The windows that handed a pointer capture an event since capturing began, each once.
+    /// Empty while there is no capture.
+    captured_windows: RefCell<Vec<Weak<dyn WindowAdapter>>>,
 
     contexts: RefCell<Vec<SlintContextWeak>>,
 }
@@ -90,8 +93,16 @@ impl PlatformContext {
             window_shown_hook: Default::default(),
             window_event_hook: Default::default(),
             pointer_capture: Default::default(),
+            captured_windows: Default::default(),
             contexts: Default::default(),
         })
+    }
+
+    pub(crate) fn record_captured_window(&self, window: &Rc<dyn WindowAdapter>) {
+        let mut windows = self.captured_windows.borrow_mut();
+        if !windows.iter().any(|w| core::ptr::addr_eq(w.as_ptr(), Rc::as_ptr(window))) {
+            windows.push(Rc::downgrade(window));
+        }
     }
 
     fn acquire_keepalive(&self) {
@@ -684,12 +695,25 @@ pub fn set_window_event_hook(
 /// Returns the previous capture, if any.
 ///
 /// The app's pointer state stays as it was until `None` ends the capture.
+/// A press or drag held since before the capture is then cancelled.
 ///
 /// With winit, the operating system can still complete a native drag already in flight.
 pub fn set_pointer_capture(
     capture: Option<Rc<dyn PointerCapture>>,
 ) -> Result<Option<Rc<dyn PointerCapture>>, PlatformError> {
-    replace_hook(capture, |platform_context| &platform_context.pointer_capture, "pointer capture")
+    let ends = capture.is_none();
+    let previous = replace_hook(
+        capture,
+        |platform_context| &platform_context.pointer_capture,
+        "pointer capture",
+    )?;
+    if ends {
+        let windows = with_existing_context(|ctx| ctx.platform_context().captured_windows.take())?;
+        for window in windows.iter().filter_map(Weak::upgrade) {
+            crate::window::WindowInner::from_pub(window.window()).end_pointer_capture();
+        }
+    }
+    Ok(previous)
 }
 
 fn replace_hook<T>(

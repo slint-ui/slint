@@ -243,3 +243,210 @@ fn a_capture_can_clear_itself() {
     testing::send_mouse_click(&app, 50., 50.);
     assert_eq!(app.get_clicks(), 1);
 }
+
+mod frozen {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Frozen inherits Window {
+            width: 300px;
+            height: 300px;
+            in-out property <int> clicks;
+            out property <bool> pressed: area.pressed;
+            out property <bool> hover: area.has-hover;
+            out property <bool> dragging: drag.dragging;
+            out property <bool> drag-finished;
+            out property <bool> swiping: swipe.swiping;
+            out property <length> swipe-x: swipe.current-position.x;
+            out property <bool> popup-hover;
+            out property <bool> popup-pressed;
+            pure callback to-transfer(string) -> data-transfer;
+            out property <int> popup-clicks;
+            callback show-popup();
+            show-popup => { popup.show(); }
+            callback pressed-changed(bool);
+
+            area := TouchArea {
+                x: 0; y: 0; width: 100px; height: 100px;
+                mouse-cursor: pointer;
+                changed pressed => { root.pressed-changed(self.pressed); }
+                clicked => { root.clicks += 1; }
+            }
+
+            drag := DragArea {
+                x: 100px; y: 0; width: 100px; height: 100px;
+                allow-copy: true;
+                data: root.to-transfer("payload");
+                drag-finished(action) => { root.drag-finished = true; }
+            }
+
+            swipe := SwipeGestureHandler {
+                x: 0; y: 100px; width: 300px; height: 100px;
+                handle-swipe-right: true;
+            }
+
+            popup := PopupWindow {
+                x: 200px; y: 200px; width: 50px; height: 50px;
+                close-policy: no-auto-close;
+                TouchArea {
+                    clicked => { root.popup-clicks += 1; }
+                    changed has-hover => { root.popup-hover = self.has-hover; }
+                    changed pressed => { root.popup-pressed = self.pressed; }
+                }
+            }
+        }
+    }
+}
+
+fn frozen_app() -> frozen::Frozen {
+    let app = frozen::Frozen::new().unwrap();
+    app.on_to_transfer(slint::DataTransfer::from);
+    app
+}
+
+fn move_to(window: &slint::Window, x: f32, y: f32) {
+    window.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(x, y) });
+}
+
+fn cursor(window: &slint::Window) -> i_slint_core::cursor::MouseCursorInner {
+    testing::access_testing_window(window, |w| w.mouse_cursor())
+}
+
+#[test]
+fn the_app_keeps_its_hover_press_and_cursor_while_captured() {
+    testing::init_no_event_loop();
+    let app = frozen_app();
+    move_to(app.window(), 50., 50.);
+    press(app.window(), 50., 50.);
+    assert!(app.get_hover() && app.get_pressed());
+    let app_cursor = cursor(app.window());
+
+    let _recorder = capture();
+    move_to(app.window(), 250., 50.);
+    release(app.window(), 250., 50.);
+    move_to(app.window(), 150., 150.);
+    assert!(app.get_hover() && app.get_pressed());
+    assert_eq!(cursor(app.window()), app_cursor);
+
+    set_pointer_capture(None).unwrap();
+    assert!(!app.get_pressed(), "ending the capture cancels the held press");
+    assert!(!app.get_hover());
+    assert_eq!(app.get_clicks(), 0);
+    move_to(app.window(), 50., 50.);
+    assert!(app.get_hover(), "hover follows the next move");
+}
+
+#[test]
+fn a_gesture_held_at_the_capture_keeps_its_state() {
+    testing::init_no_event_loop();
+    let app = frozen_app();
+    move_to(app.window(), 50., 150.);
+    press(app.window(), 50., 150.);
+    for x in [60., 80., 120.] {
+        testing::mock_elapsed_time(20);
+        move_to(app.window(), x, 150.);
+    }
+    assert!(app.get_swiping());
+    let swipe_x = app.get_swipe_x();
+
+    let _recorder = capture();
+    testing::mock_elapsed_time(20);
+    move_to(app.window(), 200., 150.);
+    release(app.window(), 200., 150.);
+    assert!(app.get_swiping());
+    assert_eq!(app.get_swipe_x(), swipe_x);
+
+    set_pointer_capture(None).unwrap();
+    assert!(!app.get_swiping(), "ending the capture cancels the swipe");
+}
+
+#[test]
+fn ending_the_capture_ends_an_in_window_drag() {
+    testing::init_no_event_loop();
+    let app = frozen_app();
+    move_to(app.window(), 150., 50.);
+    press(app.window(), 150., 50.);
+    move_to(app.window(), 150., 80.);
+    assert!(app.get_dragging());
+
+    let _recorder = capture();
+    release(app.window(), 150., 80.);
+    assert!(app.get_dragging() && !app.get_drag_finished());
+
+    set_pointer_capture(None).unwrap();
+    assert!(app.get_drag_finished());
+    assert!(!app.get_dragging());
+}
+
+#[test]
+fn ending_the_capture_reaches_a_native_popup_window() {
+    testing::init_no_event_loop();
+    let app = frozen_app();
+    testing::access_testing_window(app.window(), |w| w.use_native_popup(true));
+    app.invoke_show_popup();
+    let [popup] = &testing::native_popup_windows(app.window()).unwrap()[..] else {
+        panic!("one native popup")
+    };
+    move_to(popup.window(), 10., 10.);
+    press(popup.window(), 10., 10.);
+    assert!(app.get_popup_hover() && app.get_popup_pressed());
+
+    let _recorder = capture();
+    release(popup.window(), 10., 10.);
+    assert!(app.get_popup_pressed());
+
+    set_pointer_capture(None).unwrap();
+    assert!(!app.get_popup_pressed() && !app.get_popup_hover());
+    assert_eq!(app.get_popup_clicks(), 0);
+    move_to(popup.window(), 10., 10.);
+    assert!(app.get_popup_hover());
+}
+
+#[test]
+fn a_native_drag_dropped_while_captured_finishes_with_no_action() {
+    use slint::private_unstable_api::re_exports::DragAction;
+    testing::init_no_event_loop();
+    let app = frozen_app();
+    testing::access_testing_window(app.window(), |w| w.set_simulate_native_drag(true));
+    move_to(app.window(), 150., 50.);
+    press(app.window(), 150., 50.);
+    move_to(app.window(), 150., 80.);
+
+    let _recorder = capture();
+    let action = testing::access_testing_window(app.window(), |w| {
+        w.simulate_native_drop(app.window(), LogicalPosition::new(150., 50.))
+    });
+    assert_eq!(action, DragAction::None);
+    assert!(app.get_drag_finished());
+    set_pointer_capture(None).unwrap();
+}
+
+#[test]
+fn a_capture_set_again_while_ending_starts_with_no_window() {
+    testing::init_no_event_loop();
+    let first = frozen_app();
+    let second = frozen_app();
+    for app in [&first, &second] {
+        move_to(app.window(), 50., 50.);
+        press(app.window(), 50., 50.);
+    }
+
+    let _recorder = capture();
+    move_to(first.window(), 60., 60.);
+    move_to(second.window(), 60., 60.);
+    let again = Rc::new(Recorder::default());
+    first.on_pressed_changed({
+        let again = again.clone();
+        move |pressed| {
+            if !pressed {
+                set_pointer_capture(Some(again.clone())).unwrap();
+            }
+        }
+    });
+
+    set_pointer_capture(None).unwrap();
+    assert!(!first.get_pressed() && !second.get_pressed());
+    assert_eq!(again.len(), 0, "the new capture takes no exit");
+
+    first.on_pressed_changed(|_| ());
+    set_pointer_capture(None).unwrap();
+}

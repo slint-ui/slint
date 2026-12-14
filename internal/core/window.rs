@@ -1299,18 +1299,32 @@ impl WindowInner {
     ///
     /// While a [pointer capture](crate::context::set_pointer_capture) is set, the event goes to
     /// the capture instead, and the result is accepted with no drag action.
-    pub(crate) fn process_mouse_input(&self, mut event: MouseEvent) -> Option<MouseDispatchResult> {
+    pub(crate) fn process_mouse_input(&self, event: MouseEvent) -> Option<MouseDispatchResult> {
         crate::animations::update_animations(crate::animations::Instant::now(self.context()));
 
-        let item_tree = self.try_component()?;
+        self.try_component()?;
 
-        let capture = self.context().platform_context().pointer_capture.borrow().clone();
+        let platform_context = self.context().platform_context();
+        let capture = platform_context.pointer_capture.borrow().clone();
         if let Some(capture) = capture {
-            capture.pointer_event(&self.window_adapter(), &event);
+            let window_adapter = self.window_adapter();
+            platform_context.record_captured_window(&window_adapter);
+            capture.pointer_event(&window_adapter, &event);
             self.set_image_overlay(&self.cursor_image_overlay, self.software_cursor_at_pointer());
             return Some(MouseDispatchResult { drag_action: None, accepted: true });
         }
 
+        self.dispatch_mouse_input(event)
+    }
+
+    /// Resets the pointer state the app kept while a pointer capture was set,
+    /// as if the pointer left the window.
+    pub(crate) fn end_pointer_capture(&self) {
+        self.dispatch_mouse_input(MouseEvent::Exit);
+    }
+
+    fn dispatch_mouse_input(&self, mut event: MouseEvent) -> Option<MouseDispatchResult> {
+        let item_tree = self.try_component()?;
         self.ensure_tree_instantiated();
 
         // If the focused item became invisible (e.g. a TabWidget switched away from
