@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore theproperty underscoresanddashespreserved xreadonly
 #[cfg(feature = "std")]
@@ -3208,6 +3208,29 @@ mod project_file_tests {
         for dependency in [&manifest, &entry] {
             assert!(result.watch_paths.contains(&super::SourcePath::new(dependency)));
         }
+    }
+
+    #[cfg(feature = "internal")]
+    #[test]
+    fn from_json_files_are_watched() {
+        let directory = tempfile::TempDir::new().unwrap();
+        let entry = directory.path().join("main.slint");
+        let json = directory.path().join("data.json");
+        std::fs::write(
+            &entry,
+            r#"export component Main inherits Window {
+                in property <string> greeting: @from-json("data.json").greeting;
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(&json, r#"{ "greeting": "hello" }"#).unwrap();
+        let result = i_slint_compiler::poll_ready(Compiler::default().build_from_path(&entry));
+        assert!(!result.has_errors(), "{result:?}");
+        assert!(
+            result.watch_paths.contains(&super::SourcePath::new(&json)),
+            "{:?}",
+            result.watch_paths
+        );
     }
 
     #[cfg(feature = "internal")]

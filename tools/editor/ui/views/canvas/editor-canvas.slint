@@ -1,10 +1,10 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { AppState } from "../../app-state.slint";
 import { EditorCursors } from "../../cursors/index.slint";
 import { CanvasView, PreviewMetrics } from "../../canvas-view.slint";
-import { Style, Metrics, ArtboardStyle, CanvasSurfaceStyle } from "../../style.slint";
+import { Style, ArtboardStyle, CanvasSurfaceStyle } from "../../style.slint";
 import { Api, DropMark, ElementKind, Hover } from "../../api.slint";
 import { Diagnostics, PreviewAvailability } from "../../diagnostics.slint";
 import { EditorGrid } from "../../components/index.slint";
@@ -16,10 +16,6 @@ component CanvasChrome inherits Rectangle {
     background: root.style.background;
 
     Rectangle {
-        x: root.style.padding;
-        y: root.style.padding;
-        width: parent.width - (2 * root.style.padding);
-        height: parent.height - (2 * root.style.padding);
         accessible-role: AccessibleRole.region;
         accessible-label: @tr("Artboard");
 
@@ -28,18 +24,13 @@ component CanvasChrome inherits Rectangle {
 }
 
 export component EditorCanvas inherits TouchArea {
-    in property <ArtboardStyle> artboard-style: Style.artboard;
     in property <CanvasSurfaceStyle> style: Style.canvas-surface;
     in property <bool> shift-pressed;
     private property <Size> viewport-size: { width: root.width, height: root.height };
     private property <Point> canvas-origin: CanvasView.canvas-origin(root.viewport-size);
-    private property <Point> preview-origin: {
-        x: root.canvas-origin.x + root.artboard-style.padding * CanvasView.zoom,
-        y: root.canvas-origin.y + root.artboard-style.padding * CanvasView.zoom,
-    };
     private property <Size> preview-size: {
-        width: (PreviewMetrics.canvas-width - 2 * root.artboard-style.padding) * CanvasView.zoom,
-        height: (PreviewMetrics.canvas-height - 2 * root.artboard-style.padding) * CanvasView.zoom,
+        width: PreviewMetrics.canvas-width * CanvasView.zoom,
+        height: PreviewMetrics.canvas-height * CanvasView.zoom,
     };
     init => { CanvasView.viewport-size = root.viewport-size; }
     changed viewport-size => { CanvasView.viewport-size = root.viewport-size; }
@@ -77,9 +68,6 @@ export component EditorCanvas inherits TouchArea {
         y: root.canvas-origin.y;
         width: PreviewMetrics.canvas-width;
         height: PreviewMetrics.canvas-height;
-        border-radius: root.artboard-style.radius;
-        border-width: Metrics.border-width;
-        border-color: root.artboard-style.border;
 
         TouchArea {
             mouse-cursor: EditorCursors.canvas-default;
@@ -89,7 +77,6 @@ export component EditorCanvas inherits TouchArea {
         }
 
         CanvasChrome {
-            style: root.artboard-style;
             ComponentContainer {
                 width: 100%;
                 height: 100%;
@@ -100,8 +87,8 @@ export component EditorCanvas inherits TouchArea {
     }
 
     Rectangle {
-        x: root.preview-origin.x;
-        y: root.preview-origin.y;
+        x: root.canvas-origin.x;
+        y: root.canvas-origin.y;
         width: root.preview-size.width;
         height: root.preview-size.height;
         DropArea {
@@ -177,7 +164,7 @@ export component EditorCanvas inherits TouchArea {
     if !Diagnostics.preview-status-visible: CanvasInteractionLayer {
         enabled: Diagnostics.preview-editable;
         shift-pressed: root.shift-pressed;
-        content-origin: root.preview-origin;
+        content-origin: root.canvas-origin;
         content-size: root.preview-size;
         real-element-selected => { root.real-element-selected(); }
     }

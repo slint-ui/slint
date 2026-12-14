@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Palette } from "std-widgets.slint";
 
@@ -305,11 +305,8 @@ export struct CanvasSurfaceStyle {
 }
 
 export struct ArtboardStyle {
-    radius: length = 34px,
-    padding: length = 1px,
     top-minimum: length = 40px,
     background: color,
-    border: brush,
 }
 
 export struct PreviewDiagnosticsStyle {
@@ -947,7 +944,6 @@ export global LightTheme {
 
     out property <ArtboardStyle> artboard: {
         background: #ffffff,
-        border: LightTheme.colors.border,
     };
 
     out property <color> selection-accent: #0b99fe;
@@ -1192,7 +1188,6 @@ export global DarkTheme {
 
     out property <ArtboardStyle> artboard: {
         background: #f7f8fb,
-        border: DarkTheme.colors.border,
     };
 
     out property <color> selection-accent: root.accent;
@@ -1624,7 +1619,6 @@ export global Style {
 
     out property <ArtboardStyle> artboard: {
         background: Theme.canvas.artboard.background,
-        border: Theme.canvas.artboard.border,
     };
 
     out property <SelectionFrameStyle> selection-frame: {
