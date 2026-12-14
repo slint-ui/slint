@@ -23,7 +23,7 @@ export component SnackBar inherits PopupWindow {
     snack_bar := Elevation {
         x: (parent.width - self.width) / 2;
         y: parent.height - self.height;
-        width: MaterialStyleMetrics.size_344;
+        width: parent.width < MaterialStyleMetrics.size_600 ? parent.width - 2 * MaterialStyleMetrics.padding_16 : MaterialStyleMetrics.size_344;
         level: 3;
         background: MaterialPalette.inverse_surface;
         border_radius: MaterialStyleMetrics.border_radius_4;
