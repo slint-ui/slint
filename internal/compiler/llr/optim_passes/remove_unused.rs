@@ -57,7 +57,7 @@ pub fn remove_unused(root: &mut CompilationUnit) {
             MemberReference::Repeated { sub_component, local_reference, .. } => {
                 let idx = state
                     .follow_sub_components(*sub_component, &local_reference.sub_component_path);
-                mappings.sc_mappings[idx].keep(&local_reference.reference)
+                sc_mappings[idx].keep(&local_reference.reference)
             }
             MemberReference::Relative { parent_level, local_reference } => {
                 assert_eq!(*parent_level, 0);
