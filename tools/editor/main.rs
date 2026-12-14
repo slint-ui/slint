@@ -634,6 +634,38 @@ async fn handle_preview_message(
             );
         }
 
+        RestoreFiles { files } if preview_index == PRIMARY_PREVIEW_INDEX => {
+            if let Err(error) = restore_files(files) {
+                tracing::error!(%error, "Could not restore files");
+            } else {
+                for url in files.keys() {
+                    let Ok(contents) = SourcePath::from_url(url).read() else { continue };
+                    session.send_to_preview(
+                        preview_index,
+                        &LspToPreviewMessage::SetContents {
+                            url: i_slint_live_preview::protocol::VersionedUrl::new(
+                                url.clone(),
+                                None,
+                            ),
+                            contents: contents.into_owned(),
+                        },
+                    );
+                }
+            }
+        }
+        SendWorkspaceEdit { label, edit, fingerprints }
+            if preview_index == PRIMARY_PREVIEW_INDEX =>
+        {
+            #[cfg(feature = "system-testing")]
+            if preview::test_sync::drop_requested_workspace_edit() {
+                return;
+            }
+            handle_workspace_edit(session, preview_index, label.as_deref(), edit, fingerprints)
+                .await;
+        }
+        SendWorkspaceEdit { .. } | RestoreFiles { .. } => {
+            tracing::warn!("Ignoring a file write outside the Visual Editor");
+        }
         Diagnostics { .. }
         | ShowDocument { .. }
         | ClearHighlight
@@ -657,9 +689,6 @@ async fn handle_preview_message(
         | Debugger { .. }
         | DebuggerNotification(_) => {
             tracing::debug!("Ignoring message from preview: {message:?}");
-        }
-        SendWorkspaceEdit { label, edit } => {
-            handle_workspace_edit(session, preview_index, label.as_deref(), edit).await;
         }
     }
 }
@@ -758,18 +787,49 @@ fn canonical_preview_component(
     Some((PreviewComponent { url, component: component.component.clone() }, path))
 }
 
+fn fingerprint(contents: &[u8]) -> u64 {
+    use std::hash::Hasher;
+    let mut hasher = std::hash::DefaultHasher::new();
+    hasher.write(contents);
+    hasher.finish()
+}
+
+fn restore_files(
+    files: &std::collections::BTreeMap<Url, i_slint_live_preview::protocol::RestoreFile>,
+) -> std::io::Result<()> {
+    for (url, file) in files {
+        let path = url.to_file_path().map_err(|_| std::io::Error::other("Expected a file path"))?;
+        if let Some(expected) = file.expected
+            && fingerprint(&std::fs::read(path)?) != expected
+        {
+            return Err(std::io::Error::other(format!("{url} changed before Restore")));
+        }
+    }
+    for (url, file) in files {
+        let path = url.to_file_path().unwrap();
+        if file.expected.is_none() {
+            std::fs::create_dir_all(
+                path.parent().ok_or_else(|| std::io::Error::other("Missing parent directory"))?,
+            )?;
+        }
+        std::fs::write(path, &file.contents)?;
+    }
+    Ok(())
+}
+
 async fn handle_workspace_edit(
     session: &mut editor_preview::EditorSession,
     preview_index: usize,
     label: Option<&str>,
     edit: &lsp_types::WorkspaceEdit,
+    fingerprints: &std::collections::BTreeMap<Url, u64>,
 ) {
     if let Some(lsp_types::DocumentChanges::Operations(operations)) = &edit.document_changes {
         if let Err(error) = apply_file_operations(session, preview_index, operations).await {
             tracing::error!("Failed to apply workspace edit: {error}");
         }
     } else {
-        apply_text_edits(session, label, edit).await;
+        apply_text_edits(session, label, edit, fingerprints).await;
     }
 }
 
@@ -852,47 +912,25 @@ async fn apply_text_edits(
     session: &mut editor_preview::EditorSession,
     label: Option<&str>,
     edit: &lsp_types::WorkspaceEdit,
+    fingerprints: &std::collections::BTreeMap<Url, u64>,
 ) -> bool {
-    let urls = editor_preview::editing::text_edit::EditIterator::new(edit)
+    let mut sources = std::collections::HashMap::new();
+    let documents = editor_preview::editing::text_edit::EditIterator::new(edit)
         .map(|(document, _)| document.uri)
         .collect::<std::collections::HashSet<_>>();
-    let mut sources = std::collections::HashMap::new();
-    for url in &urls {
-        let path = SourcePath::from_url(url);
-        let source_file =
-            if path.as_native_path().is_some_and(i_slint_compiler::project_file::is_project_file) {
-                match path.read_to_string() {
-                    Ok(contents) => std::sync::Arc::new(
-                        i_slint_compiler::diagnostics::SourceFileInner::new(path, contents),
-                    ),
-                    Err(error) => {
-                        tracing::error!(%url, %error, "Failed to load a workspace edit document");
-                        return false;
-                    }
-                }
-            } else {
-                if session
-                    .document_cache
-                    .get_document(url)
-                    .and_then(|document| document.node.as_ref())
-                    .is_none()
-                    && let Err(error) = session.reload_document(url.clone()).await
-                {
-                    tracing::error!(%url, %error, "Failed to load a workspace edit document");
-                    return false;
-                }
-                let Some(source_file) = session
-                    .document_cache
-                    .get_document(url)
-                    .and_then(|document| document.node.as_ref())
-                    .map(|node| node.source_file.clone())
-                else {
-                    tracing::warn!(%url, "Cannot apply a workspace edit with an unloaded document");
-                    return false;
-                };
-                source_file
-            };
-        sources.insert(url.clone(), source_file);
+    for url in documents {
+        let path = SourcePath::from_url(&url);
+        let Ok(contents) = path.read_to_string() else { return false };
+        if fingerprints.get(&url) != Some(&fingerprint(contents.as_bytes())) {
+            tracing::warn!(%url, "Workspace edit source changed");
+            return false;
+        }
+        sources.insert(
+            url,
+            std::sync::Arc::new(i_slint_compiler::diagnostics::SourceFileInner::new(
+                path, contents,
+            )),
+        );
     }
     match editor_preview::editing::text_edit::apply_workspace_edit_with_source(
         edit,
@@ -1233,7 +1271,11 @@ mod tests {
                     .is_none()
             );
             poll_ready(handle_preview_message(
-                PreviewToLspMessage::SendWorkspaceEdit { label: Some("Resize".into()), edit },
+                PreviewToLspMessage::SendWorkspaceEdit {
+                    label: Some("Resize".into()),
+                    edit,
+                    fingerprints: [(url.clone(), fingerprint(original.as_bytes()))].into(),
+                },
                 PRIMARY_PREVIEW_INDEX,
                 &mut session,
             ));
@@ -1359,7 +1401,12 @@ mod tests {
                     new_text: width.to_string(),
                 }],
             );
-            assert!(poll_ready(apply_text_edits(&mut session, None, &edit)));
+            assert!(poll_ready(apply_text_edits(
+                &mut session,
+                None,
+                &edit,
+                &[(url.clone(), fingerprint(source.as_bytes()))].into()
+            )));
             assert!(session.document_cache.get_document(&url).is_none());
             assert_eq!(
                 std::fs::read_to_string(&path).unwrap(),
@@ -1372,34 +1419,81 @@ mod tests {
             None,
             vec![lsp_types::TextEdit { range: lsp_types::Range::default(), new_text: "{}".into() }],
         );
-        assert!(!poll_ready(apply_text_edits(&mut session, None, &edit)));
+        assert!(!poll_ready(apply_text_edits(&mut session, None, &edit, &Default::default())));
         assert!(!path.exists());
     }
 
-    #[test]
-    fn missing_workspace_edit_document_prevents_partial_writes() {
-        let directory = tempfile::tempdir().unwrap();
-        let root = directory.path().canonicalize().unwrap();
-        let path = root.join("Main.slint");
-        let original = "export component Main inherits Window { width: 100px; }";
-        std::fs::write(&path, original).unwrap();
-        let url = Url::from_file_path(&path).unwrap();
-        let missing = Url::from_file_path(root.join("Missing.slint")).unwrap();
-        let (mut session, _) = session_with_recording_previews();
-        poll_ready(session.load_document_impl(original.into(), url.clone(), None));
-        let edit = lsp_types::TextEdit {
+    fn replace_sources(paths: &[&Path], original: &str, changed: &str) -> lsp_types::WorkspaceEdit {
+        let replacement = lsp_types::TextEdit {
             range: lsp_types::Range::new(
                 lsp_types::Position::new(0, 0),
                 lsp_types::Position::new(0, original.len() as u32),
             ),
-            new_text: original.replace("100px", "120px"),
+            new_text: changed.into(),
         };
-        let edit = editor_preview::editing::create_workspace_edit_from_text_document_edits(vec![
-            editor_preview::editing::create_text_document_edit(url, None, vec![edit.clone()]),
-            editor_preview::editing::create_text_document_edit(missing, None, vec![edit]),
-        ]);
-        assert!(!poll_ready(apply_text_edits(&mut session, Some("Resize"), &edit)));
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        let edits = paths
+            .iter()
+            .map(|path| {
+                editor_preview::editing::create_text_document_edit(
+                    Url::from_file_path(path).unwrap(),
+                    None,
+                    vec![replacement.clone()],
+                )
+            })
+            .collect();
+        editor_preview::editing::create_workspace_edit_from_text_document_edits(edits)
+    }
+
+    fn load_editable_source(
+        session: &mut editor_preview::EditorSession,
+        path: &Path,
+        contents: &str,
+    ) {
+        std::fs::write(path, contents).unwrap();
+        poll_ready(session.load_document_impl(
+            contents.into(),
+            Url::from_file_path(path).unwrap(),
+            None,
+        ));
+    }
+
+    fn check_conflict_before_writing(second_on_disk: Option<&str>) {
+        let directory = tempfile::tempdir().unwrap();
+        let first = directory.path().join("Main.slint");
+        let second = directory.path().join("Other.slint");
+        let (mut session, _) = session_with_recording_previews();
+        let original = "export component Main inherits Window {}";
+        load_editable_source(&mut session, &first, original);
+        if second_on_disk.is_some() {
+            load_editable_source(&mut session, &second, original);
+        }
+        let changed = "export component Main inherits Window { width: 120px; }";
+        let edit = replace_sources(&[&first, &second], original, changed);
+        let fingerprints = [&first, &second]
+            .map(|path| (Url::from_file_path(path).unwrap(), fingerprint(original.as_bytes())))
+            .into();
+        if let Some(external) = second_on_disk {
+            std::fs::write(&second, external).unwrap();
+        }
+        assert!(!poll_ready(apply_text_edits(&mut session, Some("Resize"), &edit, &fingerprints)));
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), original);
+        assert_eq!(std::fs::read_to_string(&second).ok().as_deref(), second_on_disk);
+
+        load_editable_source(&mut session, &second, original);
+        assert!(poll_ready(apply_text_edits(&mut session, Some("Resize"), &edit, &fingerprints)));
+        for path in [&first, &second] {
+            assert_eq!(std::fs::read_to_string(path).unwrap(), changed);
+        }
+    }
+
+    #[test]
+    fn missing_workspace_edit_document_prevents_partial_writes() {
+        check_conflict_before_writing(None);
+    }
+
+    #[test]
+    fn changed_workspace_edit_document_prevents_partial_writes() {
+        check_conflict_before_writing(Some("export component Other inherits Window {}"));
     }
 
     #[test]
@@ -1742,6 +1836,25 @@ mod tests {
                 if current_url == &url && *offset == expected_offset)
         });
         assert!(highlight_position.is_none());
+    }
+
+    #[test]
+    fn run_preview_cannot_restore_project_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("Image.png");
+        let (mut session, _) = session_with_recording_previews();
+        let files = [(
+            Url::from_file_path(&path).unwrap(),
+            i_slint_live_preview::protocol::RestoreFile { expected: None, contents: vec![1] },
+        )]
+        .into();
+
+        poll_ready(handle_preview_message(
+            PreviewToLspMessage::RestoreFiles { files },
+            RUN_PREVIEW_INDEX,
+            &mut session,
+        ));
+        assert!(!path.exists());
     }
 
     #[test]
