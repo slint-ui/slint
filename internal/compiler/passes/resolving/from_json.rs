@@ -13,6 +13,25 @@ use crate::parser::{SyntaxKind, SyntaxNode, SyntaxToken, syntax_nodes};
 use crate::source_path::SourcePath;
 use smol_str::SmolStr;
 
+/// Resolves a `@from-json(...)` call, a member access, or an index expression.
+/// A member access or index expression that doesn't apply to a `@from-json(...)` call
+/// resolves as usual.
+pub fn resolve(node: SyntaxNode, ctx: &mut LookupCtx) -> Expression {
+    if let Some((at_from_json, steps)) = as_chain(&node)
+        && let Some(expr) = lower(&at_from_json, &steps, &node, ctx)
+    {
+        #[cfg(feature = "slint-sc")]
+        ctx.diag.slint_sc_error("@from-json() expressions are", &node);
+        return expr;
+    }
+    if node.kind() == SyntaxKind::MemberAccess {
+        return Expression::from_member_access_node(node.into(), ctx);
+    }
+    #[cfg(feature = "slint-sc")]
+    ctx.diag.slint_sc_error("Index expressions are", &node);
+    Expression::from_index_expression_node(node.into(), ctx)
+}
+
 /// One `.member` or `[index]` applied to the value of a `@from-json(...)` call.
 pub enum Step {
     Member(SyntaxToken),
@@ -21,7 +40,7 @@ pub enum Step {
 
 /// If `node` is a chain of `.member` and `[index]` on a `@from-json(...)` call,
 /// returns the call and the steps in source order.
-pub fn as_chain(node: &SyntaxNode) -> Option<(syntax_nodes::AtFromJson, Vec<Step>)> {
+fn as_chain(node: &SyntaxNode) -> Option<(syntax_nodes::AtFromJson, Vec<Step>)> {
     let mut steps = Vec::new();
     let mut current = node.clone();
     loop {
@@ -51,7 +70,7 @@ pub fn as_chain(node: &SyntaxNode) -> Option<(syntax_nodes::AtFromJson, Vec<Step
 /// Returns `None` if a `.member` step applies to a JSON value that isn't an object,
 /// such as `.length` on an array.
 /// The caller then resolves `whole` as a regular member access or index expression.
-pub fn lower(
+fn lower(
     node: &syntax_nodes::AtFromJson,
     steps: &[Step],
     whole: &SyntaxNode,

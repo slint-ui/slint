@@ -733,20 +733,8 @@ impl Expression {
                     }
                     SyntaxKind::AtFromJson
                     | SyntaxKind::MemberAccess
-                    | SyntaxKind::IndexExpression
-                        if let Some((at_from_json, steps)) = from_json::as_chain(&node) =>
-                    {
-                        if let Some(expr) = from_json::lower(&at_from_json, &steps, &node, ctx) {
-                            #[cfg(feature = "slint-sc")]
-                            ctx.diag.slint_sc_error("@from-json() expressions are", &node);
-                            return expr;
-                        }
-                        return match node.kind() {
-                            SyntaxKind::MemberAccess => {
-                                Self::from_member_access_node(node.into(), ctx)
-                            }
-                            _ => Self::from_index_expression_node(node.into(), ctx),
-                        };
+                    | SyntaxKind::IndexExpression => {
+                        return from_json::resolve(node, ctx);
                     }
                     SyntaxKind::QualifiedName => {
                         return Self::from_qualified_name_node(node.into(), ctx);
@@ -770,14 +758,6 @@ impl Expression {
                             ctx.diag.slint_sc_error("Function calls are", &node);
                         }
                         return expr;
-                    }
-                    SyntaxKind::MemberAccess => {
-                        return Self::from_member_access_node(node.into(), ctx);
-                    }
-                    SyntaxKind::IndexExpression => {
-                        #[cfg(feature = "slint-sc")]
-                        ctx.diag.slint_sc_error("Index expressions are", &node);
-                        return Self::from_index_expression_node(node.into(), ctx);
                     }
                     SyntaxKind::SelfAssignment => {
                         #[cfg(feature = "slint-sc")]
