@@ -162,7 +162,7 @@ export component ElementPalette inherits Rectangle {
         ElementPaletteRows {
             section: [ElementLibrarySection.primitives, ElementLibrarySection.libraries, ElementLibrarySection.project][tabs.selected];
             query: Api.element-library-normalize-query(search.text);
-            enabled: !root.image-mode && (Diagnostics.preview-editable || Diagnostics.preview-reloading);
+            enabled: !root.image-mode && Diagnostics.preview-usable;
             drag-started => { root.drag-started(); }
         }
     }

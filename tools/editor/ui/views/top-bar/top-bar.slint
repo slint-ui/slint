@@ -15,7 +15,7 @@ export component EditorTopBar inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: self.preferred-width;
         height: self.preferred-height;
-        enabled: Diagnostics.preview-editable || Diagnostics.preview-reloading;
+        enabled: Diagnostics.preview-usable;
     }
 
     HorizontalLayout {
@@ -36,7 +36,7 @@ export component EditorTopBar inherits Rectangle {
     viewer := ViewerControls {
         x: parent.width - self.width - Metrics.space-large;
         y: (parent.height - self.height) / 2;
-        busy: !Diagnostics.preview-editable && !Diagnostics.preview-reloading;
+        busy: !Diagnostics.preview-usable;
         can-start: Preview.can-run && !Diagnostics.preview-status-visible
             && Api.editor-surface-mode == EditorSurfaceMode.component;
     }
