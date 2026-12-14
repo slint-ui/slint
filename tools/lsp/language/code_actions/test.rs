@@ -12,7 +12,7 @@ use crate::language::test::{
 pub struct CodeActionRequest {
     source: String,
     cursor: usize,
-    selection_end: Option<usize>,
+    selection_end: usize,
     snippets: bool,
     experimental: bool,
     extra_files: Vec<(&'static str, String)>,
@@ -30,7 +30,7 @@ impl CodeActionRequest {
         Self {
             source: source.into(),
             cursor,
-            selection_end: None,
+            selection_end: cursor,
             snippets: false,
             experimental: false,
             extra_files: Vec::new(),
@@ -40,7 +40,7 @@ impl CodeActionRequest {
 
     /// Select from the cursor through `end` (byte offset), as a code-action range.
     pub fn selection_end(mut self, end: usize) -> Self {
-        self.selection_end = Some(end);
+        self.selection_end = end;
         self
     }
 
@@ -125,9 +125,8 @@ impl CodeActionRequest {
             (self.cursor as u32).into(),
         )
         .unwrap();
-        let selection = self
-            .selection_end
-            .map(|end| TextRange::new((self.cursor as u32).into(), (end as u32).into()));
+        let selection =
+            TextRange::new((self.cursor as u32).into(), (self.selection_end as u32).into());
         let actions =
             super::get_code_actions(&document_cache, token, &capabilities, selection, &diagnostics)
                 .unwrap_or_default();

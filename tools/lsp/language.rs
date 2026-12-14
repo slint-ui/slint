@@ -501,7 +501,7 @@ pub fn register_request_handlers(rh: &mut RequestHandler) {
                 &ctx.session.document_cache,
                 token,
                 &capabilities,
-                Some(selection),
+                selection,
                 &params.context.diagnostics,
             )
         });

@@ -23,8 +23,8 @@ struct Context<'a> {
     node: SyntaxNode,
     uri: Url,
     snippets: bool,
-    /// The non-empty selection range of the request.
-    selection: Option<TextRange>,
+    /// The selected range, empty for a cursor.
+    selection: TextRange,
 }
 
 impl<'a> Context<'a> {
@@ -32,12 +32,11 @@ impl<'a> Context<'a> {
         document_cache: &'a DocumentCache,
         token: SyntaxToken,
         client_capabilities: &ClientCapabilities,
-        selection: Option<TextRange>,
+        selection: TextRange,
     ) -> Option<Self> {
         let node = token.parent();
         let uri = token.source_file.path().to_url()?;
         let snippets = has_experimental_client_capability(client_capabilities, "snippetTextEdit");
-        let selection = selection.filter(|range| !range.is_empty());
         Some(Self { document_cache, token, node, uri, snippets, selection })
     }
 
@@ -86,7 +85,7 @@ pub fn get_code_actions(
     document_cache: &DocumentCache,
     token: SyntaxToken,
     client_capabilities: &ClientCapabilities,
-    selection: Option<TextRange>,
+    selection: TextRange,
     diagnostics: &[lsp_types::Diagnostic],
 ) -> Option<Vec<CodeActionOrCommand>> {
     let ctx = Context::new(document_cache, token, client_capabilities, selection)?;

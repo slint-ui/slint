@@ -6,20 +6,25 @@
 use super::Context;
 use crate::util;
 
-use i_slint_compiler::parser::{NodeOrToken, SyntaxKind, SyntaxNode, TextRange, syntax_nodes};
+use i_slint_compiler::parser::{NodeOrToken, SyntaxKind, SyntaxNode, syntax_nodes};
 use lsp_types::{CodeActionKind, CodeActionOrCommand, Range, TextEdit};
 
 pub(super) fn add(ctx: &Context, result: &mut Vec<CodeActionOrCommand>) {
-    if !ctx.snippets {
+    if !ctx.snippets
+        || ctx
+            .token
+            .parent_ancestors()
+            .find_map(syntax_nodes::Component::new)
+            .is_some_and(|c| super::is_global(&c))
+    {
         return;
     }
-    let source = ctx.token.source_file.source();
-    let selection = ctx.selection.and_then(|selection| trim_selection(source?, selection));
-    if let Some(elements) =
-        selection.and_then(|selection| selected_sibling_sub_elements(ctx, source?, selection))
-    {
-        add_wrap_elements(ctx, &elements, result);
-        return;
+    let selected = selected_elements(ctx);
+    if let (Some(first), Some(last)) = (selected.first(), selected.last()) {
+        add_wrap(ctx, first, last, result);
+        if selected.len() > 1 {
+            return;
+        }
     }
     if ctx.token.kind() != SyntaxKind::Identifier || ctx.node.kind() != SyntaxKind::QualifiedName {
         return;
@@ -27,136 +32,70 @@ pub(super) fn add(ctx: &Context, result: &mut Vec<CodeActionOrCommand>) {
     let Some(element) = ctx.node.parent().filter(|n| n.kind() == SyntaxKind::Element) else {
         return;
     };
-    if std::iter::successors(element.parent(), |n| n.parent())
-        .find_map(syntax_nodes::Component::new)
-        .is_some_and(|c| super::is_global(&c))
-    {
-        return;
+    if selected.is_empty() && element.text_range().contains_range(ctx.selection) {
+        add_wrap(ctx, &element, &element, result);
     }
     let range = util::text_range_to_lsp_range(
         &ctx.token.source_file,
         element.text_range(),
         ctx.document_cache.format,
     );
-    if ctx.selection.is_none()
-        || selection.is_some_and(|selection| element.text_range().contains_range(selection))
-    {
-        add_wrap(ctx, &element, range, result);
-    }
     add_remove(ctx, &element, range, result);
     add_repeat_and_conditional(ctx, &element, range, result);
 }
 
-fn trim_selection(source: &str, selection: TextRange) -> Option<TextRange> {
-    let start = usize::from(selection.start());
-    let selected = source.get(start..usize::from(selection.end()))?;
-    let trimmed = selected.trim_start();
-    let start = start + (selected.len() - trimmed.len());
-    let trimmed = trimmed.trim_end();
-    if trimmed.is_empty() {
-        return None;
-    }
-    Some(TextRange::new(
-        u32::try_from(start).ok()?.into(),
-        u32::try_from(start + trimmed.len()).ok()?.into(),
-    ))
-}
-
-/// Match a trimmed selection of consecutive sibling sub-elements exactly.
-fn selected_sibling_sub_elements(
-    ctx: &Context,
-    source: &str,
-    selection: TextRange,
-) -> Option<Vec<SyntaxNode>> {
-    let parent = ctx.token.parent_ancestors().find(|node| {
+/// The sibling sub-elements the selection covers, if it covers nothing else but whitespace.
+fn selected_elements(ctx: &Context) -> Vec<SyntaxNode> {
+    let selection = ctx.selection;
+    let Some(parent) = ctx.token.parent_ancestors().find(|node| {
         node.kind() == SyntaxKind::Element && node.text_range().contains_range(selection)
-    })?;
-    if std::iter::successors(parent.parent(), |node| node.parent())
-        .find_map(syntax_nodes::Component::new)
-        .is_some_and(|component| super::is_global(&component))
-    {
-        return None;
-    }
-
-    let elements: Vec<_> = parent
-        .children()
-        .filter(|node| {
-            node.kind() == SyntaxKind::SubElement && selection.contains_range(node.text_range())
-        })
-        .collect();
-    if elements.len() < 2
-        || elements.first()?.text_range().start() != selection.start()
-        || elements.last()?.text_range().end() != selection.end()
-    {
-        return None;
-    }
-    for pair in elements.windows(2) {
-        let start = usize::from(pair[0].text_range().end());
-        let end = usize::from(pair[1].text_range().start());
-        if !source.get(start..end)?.trim().is_empty() {
-            return None;
+    }) else {
+        return Vec::new();
+    };
+    let mut elements = Vec::new();
+    for child in parent.children_with_tokens() {
+        let range = child.text_range();
+        if range.end() <= selection.start() || range.start() >= selection.end() {
+            continue;
+        }
+        match child {
+            NodeOrToken::Token(token) if token.kind() == SyntaxKind::Whitespace => {}
+            NodeOrToken::Node(node)
+                if node.kind() == SyntaxKind::SubElement && selection.contains_range(range) =>
+            {
+                elements.push(node)
+            }
+            _ => return Vec::new(),
         }
     }
-    Some(elements)
-}
-
-fn add_wrap_elements(
-    ctx: &Context,
-    elements: &[SyntaxNode],
-    result: &mut Vec<CodeActionOrCommand>,
-) {
-    let Some(source) = ctx.token.source_file.source() else {
-        return;
-    };
-    let Some(last) = elements.last() else {
-        return;
-    };
-    let span = TextRange::new(elements[0].text_range().start(), last.text_range().end());
-    let Ok(start) = usize::try_from(u32::from(span.start())) else {
-        return;
-    };
-    let Ok(end) = usize::try_from(u32::from(span.end())) else {
-        return;
-    };
-    let Some(body) = source.get(start..end) else {
-        return;
-    };
-    let range =
-        util::text_range_to_lsp_range(&ctx.token.source_file, span, ctx.document_cache.format);
-    let element_indent = ctx
-        .document_cache
-        .element_at_position(&ctx.uri, &range.start)
-        .as_ref()
-        .and_then(util::find_element_indent);
-    let edits = vec![TextEdit::new(range, wrap_snippet(element_indent, body))];
-    ctx.push_edit(result, "Wrap in element", Some(CodeActionKind::REFACTOR), edits);
-}
-
-fn wrap_snippet(element_indent: Option<String>, body: &str) -> String {
-    let indented_lines = body
-        .lines()
-        .map(|line| if line.is_empty() { line.to_string() } else { format!("    {line}") })
-        .collect::<Vec<_>>();
-    format!(
-        "${{0:element}} {{\n{}{}\n}}",
-        element_indent.unwrap_or_default(),
-        indented_lines.join("\n")
-    )
+    elements
 }
 
 fn add_wrap(
     ctx: &Context,
-    element: &SyntaxNode,
-    range: Range,
+    first: &SyntaxNode,
+    last: &SyntaxNode,
     result: &mut Vec<CodeActionOrCommand>,
 ) {
-    let element_indent = ctx
-        .document_cache
-        .element_at_position(&ctx.uri, &range.start)
-        .as_ref()
-        .and_then(util::find_element_indent);
-    let edits =
-        vec![TextEdit::new(range, wrap_snippet(element_indent, &element.text().to_string()))];
+    let wrapped = first.text_range().cover(last.text_range());
+    let Some(text) = ctx.token.source_file.source().map(|s| &s[wrapped]) else {
+        return;
+    };
+    let range =
+        util::text_range_to_lsp_range(&ctx.token.source_file, wrapped, ctx.document_cache.format);
+    let element_indent = util::find_indent(first);
+    let indented_lines = text
+        .lines()
+        .map(|line| if line.is_empty() { line.to_string() } else { format!("    {line}") })
+        .collect::<Vec<String>>();
+    let edits = vec![TextEdit::new(
+        range,
+        format!(
+            "${{0:element}} {{\n{}{}\n}}",
+            element_indent.unwrap_or("".into()),
+            indented_lines.join("\n")
+        ),
+    )];
     ctx.push_edit(result, "Wrap in element", Some(CodeActionKind::REFACTOR), edits);
 }
 
@@ -424,7 +363,9 @@ mod tests {
         let source = "export component Test {\n    Image {}\n}\n";
         let start = source.find("Image").unwrap();
         let end = start + "Image {}".len();
-        for (start, end) in [(start, start + "Image".len()), (start, end), (start, end + 1)] {
+        for (start, end) in
+            [(start, start + "Image".len()), (start, end), (start, end + 1), (start - 4, end + 1)]
+        {
             CodeActionRequest::at_offset(source, start)
                 .selection_end(end)
                 .snippets()
