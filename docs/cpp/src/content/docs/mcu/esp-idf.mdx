@@ -144,7 +144,7 @@ With `SLINT_ESP_PPA`, the Slint compiler embeds images with transparency in the 
 Slint also prebakes the images that are scaled or rotated, and keeps the copies in PSRAM for the PPA.
 Set `prepared_textures_max_bytes` in `SlintPlatformConfiguration` to limit their memory, which defaults to 30% of the free PSRAM.
 An element with `cache-rendering-hint` is drawn once into a buffer in PSRAM, and that buffer is drawn on later frames until the element changes.
-The PPA fills the opaque rectangles of such an element, and the software renderer draws the rest of it.
+The PPA draws into that buffer the same way as into the frame buffers, and the software renderer draws the rest.
 The software renderer draws everything else.
 The PPA draws into the two frame buffers that the `esp_lcd` driver allocates, so set both `buffer1` and `buffer2`.
 Without them, or if the PPA fails to initialize, Slint renders without it.
