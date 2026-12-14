@@ -151,7 +151,7 @@ export component LeftPane inherits Rectangle {
                     rename-right-extension: Style.sidebar-spacing.list-inset;
                     rows: Project.file-tree;
                     accessible-label: @tr("Files");
-                    empty-text: @tr("No Slint files in this project.");
+                    empty-text: Project.files-scanned ? @tr("No Slint files in this project.") : "";
                 }
 
                 if Project.root-path != "" && file-tabs.selected == 1: FileTreeView {
@@ -161,7 +161,7 @@ export component LeftPane inherits Rectangle {
                     rename-right-extension: Style.sidebar-spacing.list-inset;
                     rows: Project.asset-tree;
                     accessible-label: @tr("Assets");
-                    empty-text: @tr("No images or fonts in this project.");
+                    empty-text: Project.files-scanned ? @tr("No images or fonts in this project.") : "";
                 }
             }
         }

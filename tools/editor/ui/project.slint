@@ -16,6 +16,7 @@ export global Project {
     in-out property <string> root-path;
     in-out property <[FileTreeNode]> file-tree;
     in-out property <[FileTreeNode]> asset-tree;
+    in-out property <bool> files-scanned;
     in-out property <string> selected-project-file;
     in-out property <FileTreeNode> delete-target;
     callback delete-file(path: string);

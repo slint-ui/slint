@@ -266,6 +266,7 @@ fn open_parent_directory(path: &Path) {
 pub(in crate::preview) struct FileTreeController {
     root: PathBuf,
     files: ProjectFiles,
+    files_scanned: bool,
     thumbnails: HashMap<PathBuf, (SystemTime, Image)>,
     scan_generation: u64,
     expanded: HashSet<PathBuf>,
@@ -279,6 +280,7 @@ impl FileTreeController {
         let root = std::fs::canonicalize(&root).unwrap_or(root);
         let mut controller = Self {
             files: ProjectFiles::default(),
+            files_scanned: false,
             thumbnails: HashMap::new(),
             scan_generation: 0,
             expanded: HashSet::new(),
@@ -436,6 +438,7 @@ impl FileTreeController {
         scan.files.assets.collect_files(&mut image_paths);
         self.thumbnails.retain(|path, _| image_paths.contains(path));
         self.files = scan.files;
+        self.files_scanned = true;
     }
 
     fn publish(&self, project: &Project<'_>) {
@@ -448,6 +451,7 @@ impl FileTreeController {
         {
             project.set_asset_tree(model);
         }
+        project.set_files_scanned(self.files_scanned);
         project.set_root_path(path_to_shared_string(&self.root));
         project.set_selected_project_file(
             selected_project_file(&self.root, self.selected_path.as_deref()).into(),
@@ -482,6 +486,7 @@ pub(in crate::preview) fn clear(project: &Project<'_>) {
     project.set_root_path(Default::default());
     project.set_file_tree(Default::default());
     project.set_asset_tree(Default::default());
+    project.set_files_scanned(false);
     project.set_selected_project_file(Default::default());
 }
 
