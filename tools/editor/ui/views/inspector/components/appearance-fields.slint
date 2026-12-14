@@ -80,7 +80,7 @@ export component InspectorAppearanceFields inherits VerticalLayout {
             }
         }
     }
-    if InspectorContext.is-rectangle-selection(): HorizontalLayout {
+    if InspectorContext.is-rectangle-selection() && InspectorContext.has-backend-rect(): HorizontalLayout {
         padding-left: root.style.padding;
         padding-right: root.style.padding;
         InspectorCornerEditor {
