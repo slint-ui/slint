@@ -8,10 +8,12 @@ component Group {
 
 component StaticGroup inherits Group {
     Rectangle { }
+//  >        <note{The first conflicting collection entry is here}
 }
 
 component ModelGroup inherits Group {
     for value in [1, 2]: Rectangle { }
+//  > <note{The first 'for' loop is here}
 }
 
 export component Test inherits Window {
@@ -21,20 +23,28 @@ export component Test inherits Window {
     }
     Group {
         Text { text: "Static"; }
+//      >   <note{The first conflicting collection entry is here}
         for value in [1, 2]: Rectangle { }
-//                           >        <error{A 'for' loop must be the only child in a collection slot}
+//      > <error{A 'for' loop must be the only child in a collection slot. Move the static entries into the loop's model}
     }
     Group {
         for value in [1, 2]: Rectangle { }
-//                           >        <error{A 'for' loop must be the only child in a collection slot}
+//      > <note{The first 'for' loop is here}
         for value in [3, 4]: Rectangle { }
+//      > <error{A 'for' loop must be the only child in a collection slot. Combine both loops' entries into a single model}
+    }
+    Group {
+        for value in [1, 2]: Rectangle { }
+//      > <note{The first 'for' loop is here}
+        Rectangle { }
+//      >        <error{A 'for' loop must be the only child in a collection slot. Move the static entries into the loop's model}
     }
     StaticGroup {
         for value in [3, 4]: Rectangle { }
-//                           >        <error{A 'for' loop must be the only child in a collection slot}
+//      > <error{A 'for' loop must be the only child in a collection slot. Move the static entries into the loop's model}
     }
     ModelGroup {
         Rectangle { }
-//      >        <error{A 'for' loop must be the only child in a collection slot}
+//      >        <error{A 'for' loop must be the only child in a collection slot. Move the static entries into the loop's model}
     }
 }

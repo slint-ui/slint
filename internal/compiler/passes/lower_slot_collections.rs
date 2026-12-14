@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-use crate::diagnostics::BuildDiagnostics;
+use crate::diagnostics::{BuildDiagnostics, SourceLocation, Spanned};
 use crate::element_type::{ElementType, PropertyLookupMode};
 use crate::expression_tree::{BindingExpression, Callable, Expression, NamedReference};
 use crate::expression_types::Unit;
@@ -10,6 +10,7 @@ use crate::object_tree::forward_inherited_expression::{
     ForwardedReferenceCache, rebase_expression_to_instance,
 };
 use crate::object_tree::*;
+use crate::parser::SyntaxKind;
 use crate::symbol_counters::SymbolCounters;
 use smol_str::SmolStr;
 use std::collections::{BTreeSet, HashSet};
@@ -186,21 +187,10 @@ pub(super) fn lower_slot_collections(
                 continue;
             }
             let inherited = inherited_entries(contract, &group);
-            let inherited_count = inherited.len();
-            if inherited_count + children.len() > 1
-                && let Some(child) =
-                    children.iter().find(|child| child.borrow().repeated.is_some()).or_else(|| {
-                        let inherited_repeater =
-                            inherited.iter().any(|child| child.borrow().repeated.is_some());
-                        inherited_repeater.then(|| children.first()).flatten()
-                    })
-            {
-                diag.push_error(
-                    "A 'for' loop must be the only child in a collection slot".into(),
-                    &*child.borrow(),
-                );
+            if !check_repeater_conflicts(&inherited, &children, diag) {
                 continue;
             }
+            let inherited_count = inherited.len();
             let length = match children.first().and_then(|e| e.borrow().repeated.clone()) {
                 Some(repeated) => Expression::FunctionCall {
                     function: Callable::Builtin(
@@ -286,6 +276,52 @@ fn inherited_entries(contract: &Contract, group: &ElementRc) -> Vec<ElementRc> {
         }
     }
     entries
+}
+
+fn check_repeater_conflicts(
+    inherited: &[ElementRc],
+    children: &[ElementRc],
+    diag: &mut BuildDiagnostics,
+) -> bool {
+    let mut first = inherited
+        .iter()
+        .find(|child| child.borrow().repeated.is_some())
+        .or_else(|| inherited.first());
+    for child in children {
+        let Some(sibling) = first else {
+            first = Some(child);
+            continue;
+        };
+        let child = child.borrow();
+        let sibling = sibling.borrow();
+        let help = match (child.repeated.is_some(), sibling.repeated.is_some()) {
+            (false, false) => continue,
+            (true, true) => "Combine both loops' entries into a single model",
+            _ => "Move the static entries into the loop's model",
+        };
+        diag.push_error_with_span(
+            format!("A 'for' loop must be the only child in a collection slot. {help}"),
+            collection_entry_location(&child),
+        );
+        let note = if sibling.repeated.is_some() {
+            "The first 'for' loop is here"
+        } else {
+            "The first conflicting collection entry is here"
+        };
+        diag.push_note_with_span(note.into(), collection_entry_location(&sibling));
+        return false;
+    }
+    true
+}
+
+fn collection_entry_location(element: &Element) -> SourceLocation {
+    element
+        .debug
+        .first()
+        .and_then(|debug| debug.node.parent()?.parent())
+        .filter(|node| node.kind() == SyntaxKind::RepeatedElement)
+        .and_then(|node| node.first_token())
+        .map_or_else(|| element.to_source_location(), |token| token.to_source_location())
 }
 
 fn set_length(group: &ElementRc, name: &SmolStr, length: Expression) {
