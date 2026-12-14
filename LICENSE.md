@@ -18,7 +18,7 @@ You can use the Slint framework under ***any*** of the following licenses, at yo
 
 1. [Royalty-free License](LICENSES/LicenseRef-Slint-Royalty-free-2.0.md) - Permits use in **proprietary** desktop, mobile, and web applications **at no cost**. Use in embedded systems is excluded.
 2. [GNU GPLv3](LICENSES/GPL-3.0-only.txt) - Permits use in **open source software** under GPL-compatible terms, **at no cost**, for desktop, mobile, and web applications, as well as for embedded systems.
-3. [Commercial license](LICENSES/LicenseRef-Slint-Software-3.0.md) - Permits use in **proprietary** applications, including desktop, mobile, web, and embedded systems.
+3. [Commercial license](LICENSES/LicenseRef-Slint-Software-4.0.md) - Permits use in **proprietary** applications, including desktop, mobile, web, and embedded systems.
    See the [pricing page](https://slint.dev/pricing) for the available plans.
 
 ### What This Means in Practice

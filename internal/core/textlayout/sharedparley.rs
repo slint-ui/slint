@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore unshareable
 pub use parley;
@@ -416,8 +416,8 @@ pub fn link_under_cursor(
     .flatten()
 }
 
-/// The byte offset into the raw text of the character under `cursor`,
-/// or of the nearest one on that line.
+/// The byte offset into the raw text of the character boundary nearest to `cursor` on that line,
+/// with the affinity towards the character under it.
 /// `None` when nothing is laid out there.
 #[cfg(feature = "std")]
 pub fn byte_offset_under_cursor(
@@ -428,9 +428,9 @@ pub fn byte_offset_under_cursor(
     cursor: PhysicalPoint,
     window: &crate::api::Window,
     cache: Option<&TextLayoutCache>,
-) -> Option<usize> {
+) -> Option<(usize, crate::items::TextCursorAffinity)> {
     with_render_text_layout(scale_factor, text, Some(item_rc), size, window, cache, |layout| {
-        layout.byte_offset_from_point(cursor).0
+        layout.byte_offset_from_point(cursor)
     })
 }
 

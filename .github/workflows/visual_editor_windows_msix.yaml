@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 name: Visual Editor Windows MSIX
 
@@ -13,6 +13,7 @@ on:
         type: choice
         options:
           - release
+          - beta
           - preview
       publish:
         description: "Submit the package to the Store once it is built"
@@ -125,17 +126,26 @@ jobs:
           $channel = "${{ inputs.channel }}"
           if (-not $channel) { $channel = "release" }
 
-          if ($channel -eq "preview") {
-            # The preview listing is a product of its own, so it has a version
-            # space of its own and nothing to gain from the crate version. Date
-            # the builds instead, down to the minute: a version can only ever be
-            # submitted once, and re-running a workflow keeps its run number,
-            # which would otherwise offer the Store a version it has seen.
+          if ($channel -eq "preview" -or $channel -eq "beta") {
+            # The preview and beta listings are products of their own, so each
+            # has a version space of its own and nothing to gain from the crate
+            # version. Date the builds instead, down to the minute: a version
+            # can only ever be submitted once, and re-running a workflow keeps
+            # its run number, which would otherwise offer the Store a version it
+            # has seen.
             $now = (Get-Date).ToUniversalTime()
             $version = "{0}.{1}.{2}.0" -f $now.ToString("yyyy"), [int]$now.ToString("MMdd"), [int]$now.ToString("HHmm")
-            $identity = "Slint.SlintVisualEditorPreview"
-            $display = "Slint Visual Editor (Preview)"
-            $product = "${{ vars.STORE_PRODUCT_ID_PREVIEW }}"
+            if ($channel -eq "preview") {
+              $identity = "Slint.SlintVisualEditorPreview"
+              $display = "Slint Visual Editor (Preview)"
+              $product = "${{ vars.STORE_PRODUCT_ID_PREVIEW }}"
+            } else {
+              $identity = "Slint.SlintVisualEditorBeta"
+              $display = "Slint Visual Editor (Beta)"
+              $product = "${{ vars.STORE_PRODUCT_ID_BETA }}"
+            }
+          } elseif ($channel -ne "release") {
+            throw "unknown channel '$channel'"
           } else {
             $crateversion = "${{ inputs.version }}"
             if (-not $crateversion) {
