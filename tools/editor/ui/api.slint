@@ -194,14 +194,6 @@ export struct DropImage {
     height: length,
 }
 
-/// A mark showing where an element will show up when dropped into the current location
-export struct DropMark {
-    x1: length,
-    y1: length,
-    x2: length,
-    y2: length,
-}
-
 export struct SelectionStackFrame {
     width: percent,
     height: percent,
@@ -372,7 +364,6 @@ export global Api {
     // Borders around things
     pure callback highlight-positions(source-uri: string, offset: int) -> [SelectionRectangle];
     in-out property <Selection> selection;
-    in-out property <DropMark> drop-mark;
     in-out property <DropImage> drop-image;
     // The actual preview
     in-out property <component-factory> preview-area;
