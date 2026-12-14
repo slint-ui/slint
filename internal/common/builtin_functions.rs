@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! The builtin functions of the .slint language.
 
@@ -95,7 +95,7 @@ macro_rules! for_each_builtin_function {
                 with_window_adapter(&text_input.rc, |w| text_input.item.select_all(w, &text_input.rc))
             }
             TextInputClearSelection: impure fn text_input_clear_selection(text_input: ItemArg<TextInput> => ElementReference) -> () {
-                text_input.item.clear_selection()
+                with_window_adapter(&text_input.rc, |w| text_input.item.clear_selection(w, &text_input.rc))
             }
             TextInputCut: impure fn text_input_cut(text_input: ItemArg<TextInput> => ElementReference) -> () {
                 with_window_adapter(&text_input.rc, |w| text_input.item.cut(TextEditAccess::programmatic(), w, &text_input.rc))
