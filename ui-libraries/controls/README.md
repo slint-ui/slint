@@ -1,4 +1,6 @@
-# Headless Controls
+# Reusable Controls
+
+**The controls API is experimental and may change without notice.**
 
 Import behavior components and slot surfaces from [`headless.slint`](headless.slint) when supplying your own visuals.
 These controls require experimental Slint features for interfaces and typed slots.
@@ -41,7 +43,7 @@ The [API reference](API.md) lists each base's slots and required geometry inputs
 Run the [reusable controls gallery](examples/controls.slint) from the repository root to compare styled controls and custom slot visuals.
 
 ```sh
-cargo run -p slint-viewer -- --auto-reload tools/headless/examples
+cargo run -p slint-viewer -- --auto-reload ui-libraries/controls/examples
 ```
 
 Styled control pages provide size and disabled settings for previews, and the gallery supports light and dark palettes.
