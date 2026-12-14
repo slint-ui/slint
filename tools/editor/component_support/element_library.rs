@@ -182,7 +182,8 @@ mod tests {
         assert!(has_matches(groups.clone(), "button".into(), ElementLibrarySection::Libraries));
         assert!(!has_matches(groups.clone(), "button".into(), ElementLibrarySection::Primitives));
         assert!(has_matches(groups.clone(), "image".into(), ElementLibrarySection::Primitives));
-        assert!(!has_matches(groups, "image".into(), ElementLibrarySection::Libraries));
+        assert!(!has_matches(groups.clone(), "image".into(), ElementLibrarySection::Libraries));
+        assert!(!has_matches(groups, "".into(), ElementLibrarySection::Project));
     }
 
     #[test]
