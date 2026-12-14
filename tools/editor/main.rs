@@ -28,8 +28,6 @@ mod debugger;
 mod file_dialog;
 #[cfg(target_os = "linux")]
 mod flatpak;
-#[cfg(target_os = "macos")]
-mod open_documents;
 mod preview;
 mod preview_window;
 #[cfg(target_os = "macos")]
@@ -126,7 +124,7 @@ fn main() -> Result<()> {
     #[cfg(target_os = "macos")]
     if !headless {
         let start_project = start_project.clone();
-        open_documents::install(move |file| {
+        let result = slint::set_open_file_handler(move |file| {
             if preview::preview_in_open_project(&file) {
                 return;
             }
@@ -137,6 +135,9 @@ fn main() -> Result<()> {
                 Err(err) => tracing::warn!("Failed to open {}: {err}", file.display()),
             }
         });
+        if let Err(err) = result {
+            tracing::warn!("Can't receive the files macOS opens: {err}");
+        }
     }
     if let Some(file) = cli.file {
         let project = Project::from_input(file, cli.component, cli.project_root.as_deref())?;

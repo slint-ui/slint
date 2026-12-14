@@ -61,6 +61,8 @@ pub mod lengths;
 pub mod menus;
 pub mod model;
 pub mod once_box;
+#[cfg(all(feature = "std", target_os = "macos"))]
+pub mod open_files;
 pub mod partial_renderer;
 pub mod platform;
 pub mod properties;
