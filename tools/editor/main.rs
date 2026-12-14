@@ -15,7 +15,7 @@ use std::{
 use i_slint_compiler::source_path::SourcePath;
 use i_slint_editor_preview as editor_preview;
 use i_slint_editor_preview::{LspToPreviews, Result};
-use i_slint_live_preview::file_watcher::{FileWatcher, WatchEvent};
+use i_slint_live_preview::file_watcher::{FileChangeKind, FileWatcher, WatchEvent};
 use i_slint_live_preview::protocol::{
     LspToPreviewMessage, PreviewComponent, PreviewTarget, PreviewToLspMessage,
 };
@@ -386,7 +386,11 @@ async fn lsp_main(
         tokio::select! {
             watcher_event = file_watcher_rx.recv() => {
                 match watcher_event {
-                    Some(event) => trigger_editor_file_watcher(&mut session, event).await,
+                    Some(event) => {
+                        if !source_change_is_cached(&session.document_cache, &event) {
+                            trigger_editor_file_watcher(&mut session, event).await;
+                        }
+                    }
                     None => break Err("File watcher channel closed".into()),
                 }
             }
@@ -477,6 +481,22 @@ fn new_editor_session() -> editor_preview::EditorSession {
         CompilerConfiguration { format: editor_preview::ByteFormat::Utf8, ..Default::default() };
 
     editor_preview::EditorSession::new(compiler_config)
+}
+
+fn source_change_is_cached(cache: &editor_preview::DocumentCache, event: &WatchEvent) -> bool {
+    if event.kind != FileChangeKind::Changed
+        || event.path.extension().is_none_or(|extension| extension != "slint")
+    {
+        return false;
+    }
+    let path = SourcePath::new(&event.path);
+    let Some(cached_source) = cache
+        .get_document_by_path(&path)
+        .and_then(|document| document.node.as_ref()?.source_file.source())
+    else {
+        return false;
+    };
+    path.read_to_string().is_ok_and(|contents| contents == cached_source)
 }
 
 async fn trigger_editor_file_watcher(
@@ -901,6 +921,7 @@ async fn apply_text_edits(
     ) {
         Ok(edited_texts) => {
             let mut applied = true;
+            let mut written_sources = Vec::new();
             for editor_preview::editing::text_edit::EditedText { url, contents } in edited_texts {
                 match SourcePath::from_url(&url).into_native_path() {
                     Some(path) => {
@@ -911,12 +932,20 @@ async fn apply_text_edits(
                                 label.unwrap_or("(unnamed)"),
                                 path.display()
                             );
+                        } else if path.extension().is_some_and(|extension| extension == "slint") {
+                            written_sources.push((url, contents));
                         }
                     }
                     None => {
                         applied = false;
                         tracing::warn!("Cannot apply workspace edit to non-file URL: {url}");
                     }
+                }
+            }
+            // Loading one edited file can read another through an import.
+            for (url, contents) in written_sources {
+                if let Err(error) = session.load_document(contents, url.clone(), None).await {
+                    tracing::warn!(%url, %error, "Failed to load a written workspace edit document");
                 }
             }
             applied
