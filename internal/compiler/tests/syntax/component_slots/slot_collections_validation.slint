@@ -68,8 +68,9 @@ export component Test inherits Window {
 //                   >   <error{Conditional children are not supported in collection slots yet. Use a 'for' loop over a model with zero or one row}
     Group {
         Item { }
+//      >   <note{The first conflicting collection entry is here}
         for i in 2: Item { }
-//                  >   <error{A 'for' loop must be the only child in a collection slot}
+//      > <error{A 'for' loop must be the only child in a collection slot. Move the static entries into the loop's model}
     }
     FixedGroup { Item { } }
     FixedNamedGroup {
