@@ -158,7 +158,7 @@ instance.invoke_do_paste();
 assert_eq(instance.get_test_text(), "Hello World");
 
 // A single-line input inserts each pasted line break as one space, whatever its UTF-8 length.
-instance.set_test_text("A\u2028B\u0085C\rD");
+instance.set_test_text(u8"A\u2028B\u0085C\rD");
 instance.invoke_do_select();
 instance.invoke_do_cut();
 instance.invoke_do_paste();
