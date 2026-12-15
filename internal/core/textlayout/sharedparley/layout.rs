@@ -125,7 +125,19 @@ pub(super) fn layout(
     let max_physical_width = options.max_width.map(|max_width| max_width * scale_factor);
     let max_physical_height = options.max_height.map(|max_height| max_height * scale_factor);
 
-    let inputs = LineBreakingInputs::new(&options, max_physical_width);
+    let mut inputs = LineBreakingInputs::new(&options, max_physical_width);
+    // Without wrapping, parley only uses the width to align the lines,
+    // and left-aligned left-to-right lines don't move.
+    let width_aligns_only = layout_builder.text_wrap == TextWrap::NoWrap
+        && matches!(inputs.alignment, None | Some(parley::Alignment::Left));
+    // Then only an ellipsis needs the width, so measuring (no width) and drawing (the item's
+    // width) share one breaking.
+    if width_aligns_only
+        && options.text_overflow == TextOverflow::Clip
+        && !paragraphs.iter().any(|para| para.layout.is_rtl())
+    {
+        inputs.max_physical_width = None;
+    }
     if let Some(line_breaking) =
         line_breaking.filter(|line_breaking| line_breaking.inputs == inputs)
     {
@@ -170,10 +182,6 @@ pub(super) fn layout(
         None
     };
 
-    // Without wrapping, parley only uses the width to align the lines,
-    // and left-aligned left-to-right lines don't move.
-    let width_aligns_only = layout_builder.text_wrap == TextWrap::NoWrap
-        && matches!(inputs.alignment, None | Some(parley::Alignment::Left));
     let mut para_y = 0.0;
     for para in paragraphs.iter_mut() {
         let max_width =
