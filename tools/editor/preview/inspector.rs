@@ -4,7 +4,7 @@
 use super::*;
 use slint::Model as _;
 
-const CORNERS: [&str; 4] = [
+pub(super) const CORNERS: [&str; 4] = [
     "border-top-left-radius",
     "border-top-right-radius",
     "border-bottom-left-radius",

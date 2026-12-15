@@ -1965,42 +1965,32 @@ fn override_selected_element_geometry_impl(
     element_node.geometries(&component_instance).get(instance_index).map(|geometry| geometry.rect)
 }
 
+fn corner_radius_property(corner: ui::CanvasCorner) -> &'static str {
+    match corner {
+        ui::CanvasCorner::TopLeft => "border-top-left-radius",
+        ui::CanvasCorner::TopRight => "border-top-right-radius",
+        ui::CanvasCorner::BottomLeft => "border-bottom-left-radius",
+        ui::CanvasCorner::BottomRight => "border-bottom-right-radius",
+    }
+}
+
 fn override_selected_element_border_radius(
     corner: ui::CanvasCorner,
     length: f32,
     single_corner: bool,
 ) {
-    if !single_corner {
-        override_selected_element_border_radius(ui::CanvasCorner::TopLeft, length, true);
-        override_selected_element_border_radius(ui::CanvasCorner::BottomRight, length, true);
-        override_selected_element_border_radius(ui::CanvasCorner::TopRight, length, true);
-        override_selected_element_border_radius(ui::CanvasCorner::BottomLeft, length, true);
-    }
+    let Some(selection) = selected_element() else { return };
+    let Some(node) = selection.as_element_node() else { return };
+    let Some(instance) = component_instance() else { return };
 
-    let Some(element_selection) = &selected_element() else { return };
-    let Some(element_node) = element_selection.as_element_node() else { return };
-    let Some(component_instance) = component_instance() else { return };
-
-    let property_name = match corner {
-        ui::CanvasCorner::TopLeft => "border-top-left-radius",
-        ui::CanvasCorner::TopRight => "border-top-right-radius",
-        ui::CanvasCorner::BottomLeft => "border-bottom-left-radius",
-        ui::CanvasCorner::BottomRight => "border-bottom-right-radius",
-    };
-
-    PREVIEW_STATE.with_borrow(|preview_state| {
-        let id = element_node.property(property_name);
-        let Some(property_override) = preview_state.debug_hook_overrides.lookup(&id) else {
-            tracing::debug!(
-                "Property debug hook {property_name} does not exist, cannot override geometry",
-            );
-            return;
-        };
-        property_override
-            .set(Some(DebugHookOverride::from(slint_interpreter::Value::Number(length as f64))));
+    PREVIEW_STATE.with_borrow(|state| {
+        for name in inspector::CORNERS {
+            let value = (!single_corner || name == corner_radius_property(corner))
+                .then_some(slint_interpreter::Value::Number(length.into()));
+            state.debug_hook_overrides.set_override(&node.property(name), value);
+        }
     });
-
-    component_instance.window().request_redraw();
+    instance.window().request_redraw();
 }
 
 fn persist_selected_element_border_radius() {
@@ -2015,12 +2005,6 @@ fn persist_selected_element_border_radius() {
     let location = element_node.location();
 
     // Apply the overrides permanently
-    let properties = [
-        "border-top-left-radius",
-        "border-top-right-radius",
-        "border-bottom-left-radius",
-        "border-bottom-right-radius",
-    ];
     let source_properties = properties::get_properties(&element_node, properties::LayoutKind::None);
     let source_expression = |name: &str| {
         source_properties.iter().find(|property| property.name == name).and_then(|property| {
@@ -2033,7 +2017,7 @@ fn persist_selected_element_border_radius() {
     let geometry_changes = PREVIEW_STATE.with_borrow(|preview_state| {
         let overrides = &preview_state.debug_hook_overrides;
 
-        properties
+        inspector::CORNERS
             .into_iter()
             .filter_map(|property| {
                 let value = format!("{}px", overrides.finite_number(&location.property(property))?);
@@ -5126,9 +5110,15 @@ export component Main {
             let source = ROTATED_SOURCE.replace("height: 60px;", &format!("height: 60px; {radii}"));
             inspector_test_target(&editor, &source);
             let messages = inspector_test_messages();
-            for &(corner, radius) in overrides {
-                override_selected_element_border_radius(corner, radius, true);
-            }
+            let node = element_node_of("inner");
+            PREVIEW_STATE.with_borrow(|state| {
+                for &(corner, radius) in overrides {
+                    state.debug_hook_overrides.set_override(
+                        &node.property(corner_radius_property(corner)),
+                        Some(slint_interpreter::Value::Number(radius.into())),
+                    );
+                }
+            });
             persist_selected_element_border_radius();
             let edit = inspector_test_workspace_edit(&messages.as_ref().borrow());
             let contents = &apply_inspector_test_edit(&edit)[0].contents;
@@ -5147,7 +5137,6 @@ export component Main {
             for unexpected in absent {
                 assert!(!inner.contains(unexpected), "{radii}: kept {unexpected} in {inner}");
             }
-            PREVIEW_STATE.with_borrow_mut(|state| state.pending_documents.clear());
         }
         reset_preview_state(Default::default());
     }

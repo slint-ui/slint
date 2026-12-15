@@ -32,8 +32,22 @@ export component BorderRadiusFrame inherits MoveResizeFrame {
     out property <CanvasCorner> radius-edit-corner;
     private property <bool> radius-single-corner;
     private property <bool> radius-dragging;
-    private property <length> drag-radius;
     private property <float> drag-fit-factor: 1;
+    private property <length> requested-radius;
+    private property <length> drag-radius: root.requested-radius.clamp(0px, root.max-corner-radius());
+
+    private property <bool> radius-shift-pressed: root.shift-pressed;
+    changed radius-shift-pressed => {
+        if root.radius-handle-pressed {
+            root.radius-single-corner = root.independent-corner-radii != root.radius-shift-pressed;
+            if root.radius-dragging { root.preview-radius(); }
+        }
+    }
+
+    function preview-radius() {
+        root.radius-tooltip-value = root.drag-radius;
+        root.radius-changed(root.radius-edit-corner, root.drag-radius, root.radius-single-corner);
+    }
 
     corner-highlighted: root.radius-handle-active;
     highlighted-corner: root.radius-handle-pressed ? root.radius-edit-corner : root.radius-hovered-corner;
@@ -42,8 +56,7 @@ export component BorderRadiusFrame inherits MoveResizeFrame {
         let from-left = root.corner-on-left(corner) ? pointer-x : root.width - pointer-x;
         let from-top = root.corner-on-top(corner) ? pointer-y : root.height - pointer-y;
         // Figma keeps zero-radius handles inset but measures their drags from the actual corner.
-        return (((from-left + from-top) / (2px * root.geometry-scale)).round() * 1px)
-            .clamp(0px, root.max-corner-radius());
+        return ((from-left + from-top) / (2px * root.geometry-scale)).round() * 1px;
     }
 
     function max-corner-radius() -> length {
@@ -166,17 +179,14 @@ export component BorderRadiusFrame inherits MoveResizeFrame {
                 }
                 let moved-far-enough = (self.mouse-x - self.press-position.x).abs() >= 2px
                     || (self.mouse-y - self.press-position.y).abs() >= 2px;
-                if !moved-far-enough {
+                if !root.radius-dragging && !moved-far-enough {
                     return;
                 }
                 let pointer-x = parent.x + self.mouse-x;
                 let pointer-y = parent.y + self.mouse-y;
-                let radius = root.radius-from-handle(corner, pointer-x, pointer-y);
-                root.radius-edit-corner = corner;
+                root.requested-radius = root.radius-from-handle(corner, pointer-x, pointer-y);
                 root.radius-dragging = true;
-                root.radius-tooltip-value = radius;
-                root.drag-radius = radius;
-                root.radius-changed(corner, radius, root.radius-single-corner);
+                root.preview-radius();
             }
         }
     }
