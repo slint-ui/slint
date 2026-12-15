@@ -501,6 +501,7 @@ pub enum ChildInsertionPointNode {
     SlotPlaceholder(syntax_nodes::SubElement),
     SlotForwarding(syntax_nodes::Expression),
     CollectionExpansion { slot_name: SmolStr, node: syntax_nodes::SubElement },
+    CollectionProjection { slot_name: SmolStr, node: syntax_nodes::SubElement },
 }
 
 impl ChildInsertionPointNode {
@@ -510,13 +511,18 @@ impl ChildInsertionPointNode {
             Self::ChildrenPlaceHolder(node) => node,
             Self::SlotPlaceholder(node) => node,
             Self::SlotForwarding(node) => node,
-            Self::CollectionExpansion { node, .. } => node,
+            Self::CollectionExpansion { node, .. } | Self::CollectionProjection { node, .. } => {
+                node
+            }
         }
     }
 
     pub fn error_subject(&self, name: &str) -> String {
         match self {
-            Self::CollectionExpansion { slot_name, .. } => format!("Collection slot '{slot_name}'"),
+            Self::CollectionExpansion { slot_name, .. }
+            | Self::CollectionProjection { slot_name, .. } => {
+                format!("Collection slot '{slot_name}'")
+            }
             _ => slot_error_subject(name),
         }
     }
@@ -897,7 +903,7 @@ impl Component {
             if !expanded && !slot.has_rejected_placeholder {
                 diagnostics.push_error(
                     format!(
-                        "Collection slot '{0}' is declared but not used. Expand it with a 'for' loop, such as 'for item in {0}: item {{ }}'",
+                        "Collection slot '{0}' is declared but not expanded. Expand it with a 'for' loop, such as 'for item in {0}: item {{ }}'",
                         slot.name
                     ),
                     &slot.name_node,

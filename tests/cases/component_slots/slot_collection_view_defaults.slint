@@ -1,0 +1,71 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+component Page { in property <length> size; }
+
+component ViewRow {
+    slot marker;
+    marker { }
+    out property <length> views-width: row.preferred-width;
+    row := HorizontalLayout {
+        alignment: start;
+        @children
+    }
+}
+
+component Pages {
+    slot <[Page]> pages << [Page { size: 10px; } Page { size: 20px; }]
+    out property <int> count: pages.length;
+    out property <length> views-width: row.views-width;
+    out property <length> middle-x: middle.x;
+    out property <length> end-x: end.x;
+    row := ViewRow {
+        marker << Rectangle { }
+        for page in pages: Rectangle { width: page.size; }
+        middle := Rectangle { width: 1px; }
+        for page[index] in pages: Rectangle { width: page.size * (index + 1); }
+        end := Rectangle { width: 1px; }
+    }
+    Rectangle { for page in pages: page { } }
+}
+
+export component TestCase inherits Window {
+    width: 600px;
+    height: 100px;
+    VerticalLayout {
+        defaults := Pages { }
+        replaced := Pages {
+            pages << [Page { size: 5px; } Page { size: 6px; } Page { size: 7px; }]
+        }
+        cleared := Pages { pages << [] }
+    }
+    property <bool> defaults-ok: defaults.count == 2
+        && defaults.middle-x == 30px && defaults.end-x == 81px && defaults.views-width == 82px;
+    property <bool> replaced-ok: replaced.count == 3
+        && replaced.middle-x == 18px && replaced.end-x == 57px && replaced.views-width == 58px;
+    property <bool> cleared-ok: cleared.count == 0
+        && cleared.middle-x == 0px && cleared.end-x == 1px && cleared.views-width == 2px;
+    out property <bool> test: defaults-ok && replaced-ok && cleared-ok;
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert!(instance.get_test());
+```
+
+```cpp
+auto instance = TestCase::create();
+assert(instance->get_test());
+```
+
+```js
+const instance = new slint.TestCase({});
+assert(instance.test);
+```
+
+```python
+instance = TestCase()
+assert instance.test
+```
+*/

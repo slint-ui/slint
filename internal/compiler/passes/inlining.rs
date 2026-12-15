@@ -217,6 +217,19 @@ fn inline_element(
         );
     }
 
+    if inlined_insertion_points.contains_key(DEFAULT_SLOT_NAME) {
+        for point in root_component.child_insertion_points.borrow_mut().values_mut() {
+            if Rc::ptr_eq(&point.parent, elem)
+                && matches!(point.node, ChildInsertionPointNode::CollectionProjection { .. })
+            {
+                point.insertion_index = elem_mut.children[..point.insertion_index]
+                    .iter()
+                    .filter(|child| child.borrow().slot_target.is_none())
+                    .count();
+            }
+        }
+    }
+
     // Group instance children by slot target (named slot or the default slot).
     // This preserves relative order within each slot and allows named slot validation.
     let mut children_by_slot: HashMap<SmolStr, Vec<ElementRc>> = HashMap::new();
@@ -313,6 +326,11 @@ fn inline_element(
         let supplied_children = children_by_slot.remove(slot_name.as_str());
         let supplied = supplied_children.is_some();
         let children = supplied_children.unwrap_or_default();
+        if matches!(inlined_cip.node, ChildInsertionPointNode::CollectionProjection { .. }) {
+            for child in &children {
+                child.borrow_mut().slot_target = None;
+            }
+        }
         if let Some(insertion_element) = mapping.get(&element_key(inlined_cip.parent.clone())) {
             insertions_by_parent
                 .entry(element_key(insertion_element.clone()))
@@ -397,6 +415,14 @@ fn inline_element(
                 };
             }
             for (name, cip) in root_points.iter_mut() {
+                if Rc::ptr_eq(&cip.parent, elem)
+                    && insertion.slot_name == DEFAULT_SLOT_NAME
+                    && matches!(cip.node, ChildInsertionPointNode::CollectionProjection { .. })
+                {
+                    cip.parent = insertion_element.clone();
+                    cip.insertion_index += adjusted_index;
+                    continue;
+                }
                 if Rc::ptr_eq(&cip.parent, elem)
                     && !is_reexported
                     && (name.as_str() == insertion.slot_name.as_str()

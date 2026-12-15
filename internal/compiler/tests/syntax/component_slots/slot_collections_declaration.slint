@@ -65,7 +65,7 @@ export component InvalidBody {
 //                            >           <error{Slot expansions only accept property bindings and callback connections}
 }
 export component MissingExpansion { default slot <[Entry]> items; }
-//                                                         >   <error{Collection slot 'items' is declared but not used. Expand it with a 'for' loop, such as 'for item in items: item { }'}
+//                                                         >   <error{Collection slot 'items' is declared but not expanded. Expand it with a 'for' loop, such as 'for item in items: item { }'}
 export component DuplicateExpansion {
     default slot <[Entry]> items;
     for item in items: item { }
@@ -77,6 +77,15 @@ export component WrongExpansion {
     default slot <[Entry]> items;
 //                         >   <error{Collection slot 'items' is declared but not expanded. Expand it with a 'for' loop, such as 'for item in items: item { }'}
     for item in items: Rectangle { }
+}
+export component PlaceholderInProjection {
+    slot foo;
+    default slot <[Entry]> items;
+    HorizontalLayout {
+        for item in items: Rectangle { foo { } }
+//                                     >     <error{The slot 'foo' cannot appear in a collection projection}
+    }
+    for item in items: item { }
 }
 export component ScalarDefault {
     default slot <Entry> item;

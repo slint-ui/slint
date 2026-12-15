@@ -58,11 +58,18 @@ component Group {
 
 component DerivedGroup inherits Group { }
 
+component ViewRow {
+    out property <length> preferred: row.preferred-width;
+    row := HorizontalLayout { @children }
+}
+
 component NominalGroup {
     default slot <[Page]> entries;
-    HorizontalLayout {
+    out property <length> view-width: views.preferred;
+    views := ViewRow {
         for entry in entries: Text {
             text: entry.title;
+            width: entry.title == "Page" ? 100px : 200px;
             accessible-label: "Nominal " + entry.title;
         }
     }
@@ -79,6 +86,7 @@ export component TestCase inherits Window {
     out property <int> last-index: primary.last-index;
     out property <int> primary-cursor: primary.cursor;
     out property <int> secondary-cursor: secondary.cursor;
+    out property <length> nominal-width: nominal.view-width;
     out property <bool> test: primary.length == 2 && secondary.length == 1;
     public function rename() {
         first.title = "Renamed";
@@ -95,7 +103,7 @@ export component TestCase inherits Window {
             other := Page { title: "First"; constructed => { root.constructions += 1; } }
         }
         Group { }
-        NominalGroup {
+        nominal := NominalGroup {
             nominal-page := DecoratedPage {
                 title: "Page";
                 constructed => { root.constructions += 1; }
@@ -111,6 +119,7 @@ use slint_testing::ElementHandle;
 let instance = TestCase::new().unwrap();
 assert!(instance.get_test());
 assert_eq!(instance.get_constructions(), 4);
+assert_eq!(instance.get_nominal_width(), 100.);
 let first = ElementHandle::find_by_accessible_label(&instance, "First A").next().unwrap();
 first.mock_single_click(PointerEventButton::Left);
 assert_eq!(instance.get_first_value(), 3);
@@ -119,6 +128,7 @@ assert_eq!(instance.get_other_value(), 0);
 assert_eq!(instance.get_last_index(), 0);
 assert_eq!(ElementHandle::find_by_accessible_label(&instance, "First: 3").count(), 1);
 instance.invoke_rename();
+assert_eq!(instance.get_nominal_width(), 200.);
 assert_eq!(ElementHandle::find_by_accessible_label(&instance, "Renamed A").count(), 1);
 assert_eq!(ElementHandle::find_by_accessible_label(&instance, "First B").count(), 1);
 assert_eq!(ElementHandle::find_by_accessible_label(&instance, "Nominal Updated").count(), 1);
@@ -129,5 +139,57 @@ assert_eq!(instance.get_last_index(), 1);
 assert_eq!(instance.get_primary_cursor(), 2);
 assert_eq!(instance.get_secondary_cursor(), 0);
 assert_eq!(instance.get_constructions(), 4);
+```
+
+```cpp
+auto instance = TestCase::create();
+assert(instance->get_test());
+assert_eq(instance->get_constructions(), 4);
+assert_eq(instance->get_nominal_width(), 100.f);
+
+auto click = [&](std::string_view label) {
+    auto views = slint::testing::ElementHandle::find_by_accessible_label(instance, label);
+    assert_eq(views.size(), 1);
+    auto pos = views[0].absolute_position();
+    auto size = views[0].size();
+    slint_testing::send_mouse_click(&*instance, pos.x + size.width / 2, pos.y + size.height / 2);
+};
+click("First A");
+assert_eq(instance->get_first_value(), 3);
+assert_eq(instance->get_second_value(), 0);
+assert_eq(instance->get_other_value(), 0);
+assert_eq(instance->get_last_index(), 0);
+assert_eq(slint::testing::ElementHandle::find_by_accessible_label(instance, "First: 3").size(), 1);
+instance->invoke_rename();
+assert_eq(instance->get_nominal_width(), 200.f);
+assert_eq(slint::testing::ElementHandle::find_by_accessible_label(instance, "Renamed A").size(), 1);
+assert_eq(slint::testing::ElementHandle::find_by_accessible_label(instance, "First B").size(), 1);
+assert_eq(slint::testing::ElementHandle::find_by_accessible_label(instance, "Nominal Updated").size(), 1);
+click("Second A");
+assert_eq(instance->get_second_value(), 3);
+assert_eq(instance->get_last_index(), 1);
+assert_eq(instance->get_primary_cursor(), 2);
+assert_eq(instance->get_secondary_cursor(), 0);
+assert_eq(instance->get_constructions(), 4);
+```
+
+```js
+const instance = new slint.TestCase({});
+assert(instance.test);
+assert.equal(instance.constructions, 4);
+assert.equal(instance.nominal_width, 100);
+instance.rename();
+assert.equal(instance.nominal_width, 200);
+assert.equal(instance.constructions, 4);
+```
+
+```python
+instance = TestCase()
+assert instance.test
+assert instance.constructions == 4
+assert instance.nominal_width == 100
+instance.rename()
+assert instance.nominal_width == 200
+assert instance.constructions == 4
 ```
 */

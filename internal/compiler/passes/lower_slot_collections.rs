@@ -566,11 +566,15 @@ fn project(
             }
         });
     });
-    view.borrow_mut().children.retain(|child| !Rc::ptr_eq(child, &entry));
+    let mut element = view.borrow_mut();
+    element.children.retain(|child| !Rc::ptr_eq(child, &entry));
     if child.borrow().slot_default.is_some() {
-        view.borrow_mut().slot_default = expansion.projection_slot.clone();
+        element.slot_default = expansion.projection_slot.clone();
     }
-    view.borrow_mut().slot_target = expansion.projection_slot;
+    if !Rc::ptr_eq(group, &contract.owner.root_element) {
+        element.slot_target = expansion.projection_slot;
+    }
+    drop(element);
     view
 }
 
