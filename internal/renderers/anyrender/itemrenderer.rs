@@ -823,7 +823,8 @@ impl<'a, S: PaintScene> GlyphRenderer for AnyrenderItemRenderer<'a, S> {
             .transform
             .then_translate(kurbo::Vec2::new(0., y_offset.get() as f64));
         // Faux italic (#10178). Not `glyph_transform`, which vello applies inconsistently:
-        // in Y-up space to outline and COLR glyphs, but in Y-down image space to bitmap glyphs.
+        // in glyph-local space to outline glyphs, with the translation in font units to COLR
+        // glyphs, and in bitmap pixel space to bitmap glyphs.
         if let Some(degrees) = synthesis.skew() {
             let baseline = baseline.get() as f64;
             transform = transform
@@ -836,7 +837,7 @@ impl<'a, S: PaintScene> GlyphRenderer for AnyrenderItemRenderer<'a, S> {
         self.scene.draw_glyphs(
             font,
             font_size.get(),
-            false,
+            anyrender::GlyphPixelSnap::Baseline,
             normalized_coords,
             kurbo::Vec2::ZERO,
             peniko::StyleRef::from(&brush.style),
