@@ -112,12 +112,12 @@ component SelectedCanvasFrame inherits Rectangle {
         shift-pressed: root.shift-pressed;
         snapping-disabled: Snapping.disabled;
         show-resize-handles: root.primary;
-        show-rotation-handles: root.primary && Api.current-element.id != "root" && !Properties.source-property-value-data("transform-rotation", {}).is-expression;
+        show-rotation-handles: root.primary && Api.current-element.id != "root" && !Properties.editor-property-value-data("transform-rotation").is-expression;
         show-outline-while-moving: root.show-outline-while-moving;
         enable-border-radius-edits: root.primary && Api.current-element.type-name == "Rectangle"
-            && !Properties.source-property-value-data("border-radius", {}).is-expression
-            && !Properties.source-property-value-data("border-top-left-radius", {}).is-expression && !Properties.source-property-value-data("border-top-right-radius", {}).is-expression
-            && !Properties.source-property-value-data("border-bottom-right-radius", {}).is-expression && !Properties.source-property-value-data("border-bottom-left-radius", {}).is-expression;
+            && !Properties.editor-property-value-data("border-radius").is-expression
+            && !Properties.editor-property-value-data("border-top-left-radius").is-expression && !Properties.editor-property-value-data("border-top-right-radius").is-expression
+            && !Properties.editor-property-value-data("border-bottom-right-radius").is-expression && !Properties.editor-property-value-data("border-bottom-left-radius").is-expression;
         independent-corner-radii: root.has-independent-corner-radii();
         top-left-radius: root.current-corner-radius("border-top-left-radius");
         top-right-radius: root.current-corner-radius("border-top-right-radius");
@@ -126,10 +126,10 @@ component SelectedCanvasFrame inherits Rectangle {
         // Only allow move/resize for elements that have geometry outside a layout, and whose
         // frame describes them.
         resizable: root.primary && Api.selection.is-resizable && root.selection.describes-element
-            && !Properties.source-property-value-data("x", {}).is-expression && !Properties.source-property-value-data("y", {}).is-expression
-            && !Properties.source-property-value-data("width", {}).is-expression && !Properties.source-property-value-data("height", {}).is-expression;
+            && !Properties.editor-property-value-data("x").is-expression && !Properties.editor-property-value-data("y").is-expression
+            && !Properties.editor-property-value-data("width").is-expression && !Properties.editor-property-value-data("height").is-expression;
         moveable: root.primary && Api.selection.is-moveable && root.selection.describes-element
-            && !Properties.source-property-value-data("x", {}).is-expression && !Properties.source-property-value-data("y", {}).is-expression;
+            && !Properties.editor-property-value-data("x").is-expression && !Properties.editor-property-value-data("y").is-expression;
         accessible-role: AccessibleRole.region;
         accessible-label: @tr("Selected {}", Api.current-element.type-name);
 

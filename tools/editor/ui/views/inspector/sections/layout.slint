@@ -15,21 +15,21 @@ export component InspectorLayoutSection inherits InspectorSection {
     for name in ["padding", "spacing"]: InspectorPropertyRow {
         label: name == "padding" ? @tr("Padding") : @tr("Spacing");
         InspectorBindingGuard {
-            bound: Properties.source-property-value-data(name, {}).is-expression;
+            property <PropertyValue> editor-value: Properties.editor-property-value-data(name);
+            bound: self.editor-value.is-expression;
             property-name: name;
             accessible-name: name == "padding" ? @tr("Layout padding") : @tr("Layout spacing");
             InspectorValueField {
                 property <PropertyValue> layout-value: Properties.source-property-value-data(name, {});
-                property <PropertyValue> editor-value: Properties.editor-property-value-data(name);
                 property <bool> numeric-value: self.layout-value.code == ""
-                    || (!self.layout-value.is-expression
+                    || (!editor-value.is-expression
                         && self.layout-value.value-resolved
                         && self.layout-value.visual-items[self.layout-value.value-int] == "px");
                 accessible-name: name == "padding" ? @tr("Layout padding") : @tr("Layout spacing");
-                value: self.numeric-value ? "\{self.editor-value.value-float}" : self.layout-value.code;
+                value: self.numeric-value ? "\{editor-value.value-float}" : editor-value.code;
                 commit-key: InspectorContext.inspector-key;
                 scrubbable: self.numeric-value;
-                scrub-value: self.editor-value.value-float;
+                scrub-value: editor-value.value-float;
                 scrub-has-minimum: true;
                 scrub-preview(value) => { return InspectorContext.preview-number(name, value, "px"); }
                 scrub-accepted(value) => { return InspectorContext.commit-number(name, value, "px"); }

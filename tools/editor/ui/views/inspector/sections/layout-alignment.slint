@@ -26,7 +26,7 @@ export component InspectorLayoutAlignmentSection inherits InspectorSection {
             }
 
             InspectorBindingGuard {
-                bound: Properties.source-property-value-data("flex-direction", {}).is-expression;
+                bound: Properties.editor-property-value-data("flex-direction").is-expression;
                 property-name: "flex-direction";
                 accessible-name: @tr("Flex Direction");
                 InspectorComboBox {
@@ -52,7 +52,7 @@ export component InspectorLayoutAlignmentSection inherits InspectorSection {
             }
 
             InspectorBindingGuard {
-                bound: Properties.source-property-value-data("alignment", {}).is-expression;
+                bound: Properties.editor-property-value-data("alignment").is-expression;
                 property-name: "alignment";
                 accessible-name: @tr("Layout Alignment");
                 InspectorComboBox {
@@ -78,7 +78,7 @@ export component InspectorLayoutAlignmentSection inherits InspectorSection {
             }
 
             InspectorBindingGuard {
-                bound: Properties.source-property-value-data("cross-axis-line-alignment", {}).is-expression;
+                bound: Properties.editor-property-value-data("cross-axis-line-alignment").is-expression;
                 property-name: "cross-axis-line-alignment";
                 accessible-name: @tr("Cross Axis Line Alignment");
                 InspectorComboBox {

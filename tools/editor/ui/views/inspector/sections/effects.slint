@@ -12,9 +12,9 @@ import { InspectorContext } from "../context.slint";
 export component InspectorEffectsSection inherits InspectorSection {
     in property <InspectorStyle> style: Style.inspector-layout;
     in property <length> field-width;
-    private property <bool> opacity-bound: Properties.source-property-value-data("opacity", {}).is-expression;
+    private property <bool> opacity-bound: Properties.editor-property-value-data("opacity").is-expression;
     private property <bool> blur-enabled: Properties.source-property-value-data("backdrop-blur", {}).code != "";
-    private property <bool> blur-bound: Properties.source-property-value-data("backdrop-blur", {}).is-expression;
+    private property <bool> blur-bound: Properties.editor-property-value-data("backdrop-blur").is-expression;
 
     title: @tr("Effects");
 

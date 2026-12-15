@@ -21,7 +21,7 @@ export component InspectorCodeField inherits Rectangle {
     horizontal-stretch: 1;
     height: root.style.height;
 
-    private property <bool> is-expression: root.property-name != "" && Properties.source-property-value-data(root.property-name, {}).is-expression;
+    private property <bool> is-expression: root.property-name != "" && root.editor-value.is-expression;
 
     if root.is-expression: InspectorExpressionField {
         style: root.style;

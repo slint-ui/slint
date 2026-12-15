@@ -45,7 +45,7 @@ export component InspectorTextAlignmentSection inherits InspectorSection {
                 font-size: Typography.control.size;
             }
             InspectorBindingGuard {
-                bound: Properties.source-property-value-data("horizontal-alignment", {}).is-expression;
+                bound: Properties.editor-property-value-data("horizontal-alignment").is-expression;
                 property-name: "horizontal-alignment";
                 accessible-name: @tr("Horizontal Alignment");
                 ContextMenuArea {
@@ -86,7 +86,7 @@ export component InspectorTextAlignmentSection inherits InspectorSection {
                 font-size: Typography.control.size;
             }
             InspectorBindingGuard {
-                bound: Properties.source-property-value-data("vertical-alignment", {}).is-expression;
+                bound: Properties.editor-property-value-data("vertical-alignment").is-expression;
                 property-name: "vertical-alignment";
                 accessible-name: @tr("Vertical Alignment");
                 InspectorAlignmentGroup {

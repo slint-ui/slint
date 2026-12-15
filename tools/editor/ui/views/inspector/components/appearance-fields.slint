@@ -14,11 +14,11 @@ export component InspectorAppearanceFields inherits VerticalLayout {
 
     spacing: Metrics.space-small;
 
-    private property <string> corner-binding: Properties.source-property-value-data("border-radius", {}).is-expression ? "border-radius"
-        : Properties.source-property-value-data(root.corner-property(0), {}).is-expression ? root.corner-property(0)
-        : Properties.source-property-value-data(root.corner-property(1), {}).is-expression ? root.corner-property(1)
-        : Properties.source-property-value-data(root.corner-property(2), {}).is-expression ? root.corner-property(2)
-        : Properties.source-property-value-data(root.corner-property(3), {}).is-expression ? root.corner-property(3) : "";
+    private property <string> corner-binding: Properties.editor-property-value-data("border-radius").is-expression ? "border-radius"
+        : Properties.editor-property-value-data(root.corner-property(0)).is-expression ? root.corner-property(0)
+        : Properties.editor-property-value-data(root.corner-property(1)).is-expression ? root.corner-property(1)
+        : Properties.editor-property-value-data(root.corner-property(2)).is-expression ? root.corner-property(2)
+        : Properties.editor-property-value-data(root.corner-property(3)).is-expression ? root.corner-property(3) : "";
 
     pure function corner-property(index: int) -> string {
         return ["border-top-left-radius", "border-top-right-radius", "border-bottom-left-radius", "border-bottom-right-radius"][index];

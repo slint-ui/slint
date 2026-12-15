@@ -15,15 +15,14 @@ export component InspectorStringField inherits Rectangle {
     in property <string> accessible-name;
     in property <string> property-name;
     in property <PropertyValue> source-value;
-    in property <string> default-value;
     in property <string> commit-key;
     in property <bool> expandable: false;
     in property <string> clear-label: @tr("Clear text");
     callback history-key(KeyEvent) -> EventResult;
     history-key(event) => { return reject; }
-    private property <bool> is-expression: root.source-value.is-expression;
+    private property <bool> is-expression: root.editor-value.is-expression;
     private property <PropertyValue> editor-value: Properties.editor-property-value-data(root.property-name);
-    private property <string> value: root.editor-value.code == "" ? root.default-value : root.editor-value.value-string;
+    private property <string> value: root.editor-value.value-string;
     private property <string> draft;
     private property <string> editing-key;
     private property <bool> previewing;

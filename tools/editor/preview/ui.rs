@@ -2629,7 +2629,7 @@ mod tests {
                 slint::platform::update_timers_and_animations();
                 let field = find_element(
                     &editor,
-                    &if code.starts_with("root.") {
+                    &if hooked.is_none() && code.starts_with("root.") {
                         format!("Open {label} in VS Code")
                     } else {
                         format!("{label} color picker")

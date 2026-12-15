@@ -75,8 +75,16 @@ pub fn setup(editor: &ui::EditorUi, api: &ui::Api<'_>) {
                 },
                 property: property_name.as_str().into(),
             };
-            let runtime = crate::preview::PREVIEW_STATE
-                .with_borrow(|state| state.debug_hook_overrides.observe(&id))?;
+            let runtime = crate::preview::PREVIEW_STATE.with_borrow(|state| {
+                let value = state.debug_hook_overrides.observe(&id)?;
+                // Inline editing hides the original text by masking its color and stroke.
+                if value.expression.is_none()
+                    && state.text_edit_session.as_ref().is_some_and(|session| session.masks(&id))
+                {
+                    return None;
+                }
+                Some(value)
+            })?;
             let mut result = runtime_property_value(Some(runtime.value), fallback.clone());
             if let Some(expression) = runtime.expression {
                 result.code = expression.into();
@@ -667,7 +675,8 @@ mod tests {
         let source = r#"export component Main inherits Window {
             width: 300px;
             height: 200px;
-            Rectangle { width: 40px; }
+            property <length> extent: 40px;
+            Rectangle { width: root.extent; }
             Rectangle { width: 60px; }
         }"#;
         preview::tests::apply_availability_test_source(&editor, source, true);
@@ -697,6 +706,7 @@ mod tests {
         select(offsets[0]);
         let source_width =
             properties_api.invoke_source_property_value_data("width".into(), Default::default());
+        assert!(source_width.is_expression);
         assert_eq!(source_width.value_float, 40.0);
         let width = hook_id("width");
         let overrides =
@@ -722,6 +732,7 @@ mod tests {
         assert_eq!(displayed.as_ref().get(), source_width);
         assert!(!missing.as_ref().get().value_resolved);
         assert!(overrides.lookup(&absent).is_some());
+        assert!(overrides.interpreter_hook(&absent).is_none());
         assert!(missing.as_ref().get().code.is_empty());
         for (value, expected) in
             [(Some(Value::Number(87.0)), 87.0), (Some(Value::Number(92.0)), 92.0), (None, 0.0)]
@@ -733,6 +744,7 @@ mod tests {
             assert_eq!(displayed.as_ref().get(), source_width);
         }
         overrides.set_override(&width, Some(Value::Number(75.0)));
+        assert!(!displayed.as_ref().get().is_expression);
         assert_eq!(displayed.as_ref().get().value_float, 75.0);
         assert_eq!(
             properties_api.invoke_source_property_value_data("width".into(), Default::default()),

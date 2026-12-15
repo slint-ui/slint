@@ -17,16 +17,16 @@ export component InspectorBorderSection inherits InspectorSection {
     InspectorPropertyRow {
         label: @tr("Width");
         InspectorBindingGuard {
-            bound: Properties.source-property-value-data("border-width", {}).is-expression;
+            property <PropertyValue> border-value: Properties.editor-property-value-data("border-width");
+            bound: self.border-value.is-expression;
             property-name: "border-width";
             accessible-name: @tr("Border width");
             InspectorValueField {
-                property <PropertyValue> border-value: Properties.editor-property-value-data("border-width");
                 accessible-name: @tr("Border width");
-                value: self.border-value.value-resolved ? "\{self.border-value.value-float}" : InspectorContext.property-length-label("border-width", "0");
+                value: border-value.value-resolved ? "\{border-value.value-float}" : InspectorContext.property-length-label("border-width", "0");
                 commit-key: InspectorContext.inspector-key;
                 scrubbable: true;
-                scrub-value: self.border-value.value-float;
+                scrub-value: border-value.value-float;
                 scrub-has-minimum: true;
                 scrub-preview(value) => { return InspectorContext.preview-number("border-width", value, "px"); }
                 scrub-accepted(value) => { return InspectorContext.commit-number("border-width", value, "px"); }

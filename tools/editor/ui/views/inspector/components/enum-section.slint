@@ -12,7 +12,7 @@ export component InspectorEnumSection inherits InspectorSection {
     in property <string> fallback;
     in property <[InspectorComboOption]> options;
     in property <string> accessible-name: root.title;
-    private property <bool> is-expression: Properties.source-property-value-data(root.property-name, {}).is-expression;
+    private property <bool> is-expression: Properties.editor-property-value-data(root.property-name).is-expression;
 
     VerticalLayout {
         padding-left: Style.inspector-layout.padding;

@@ -19,7 +19,7 @@ export component InspectorTextWrapSection inherits InspectorSection {
         spacing: Metrics.space-compact;
 
         InspectorBindingGuard {
-            bound: Properties.source-property-value-data("wrap", {}).is-expression;
+            bound: Properties.editor-property-value-data("wrap").is-expression;
             property-name: "wrap";
             accessible-name: @tr("Text Wrap");
             InspectorComboBox {

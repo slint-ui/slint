@@ -1950,7 +1950,7 @@ fn override_selected_element_geometry_impl(
         let property_overrides = values
             .into_iter()
             .map(|(name, value)| {
-                let property_override = overrides.lookup(&location.property(name))?;
+                let property_override = overrides.interpreter_hook(&location.property(name))?;
                 Some((property_override, value))
             })
             .collect::<Option<Vec<_>>>()?;

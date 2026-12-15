@@ -25,7 +25,7 @@ export component InspectorScrollBarPolicySection inherits InspectorSection {
             }
 
             InspectorBindingGuard {
-                bound: Properties.source-property-value-data("horizontal-scrollbar-policy", {}).is-expression;
+                bound: Properties.editor-property-value-data("horizontal-scrollbar-policy").is-expression;
                 property-name: "horizontal-scrollbar-policy";
                 accessible-name: @tr("Horizontal Scroll Bar Policy");
                 InspectorComboBox {
@@ -51,7 +51,7 @@ export component InspectorScrollBarPolicySection inherits InspectorSection {
             }
 
             InspectorBindingGuard {
-                bound: Properties.source-property-value-data("vertical-scrollbar-policy", {}).is-expression;
+                bound: Properties.editor-property-value-data("vertical-scrollbar-policy").is-expression;
                 property-name: "vertical-scrollbar-policy";
                 accessible-name: @tr("Vertical Scroll Bar Policy");
                 InspectorComboBox {

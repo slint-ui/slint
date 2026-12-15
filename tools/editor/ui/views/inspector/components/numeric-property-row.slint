@@ -10,13 +10,14 @@ export component InspectorNumericPropertyRow inherits InspectorPropertyRow {
     in property <string> fallback: "0";
     in property <string> accessible-name: root.label;
     in property <bool> force-integer;
+    private property <bool> is-expression: Properties.editor-property-value-data(root.property-name).is-expression;
 
-    if Properties.source-property-value-data(root.property-name, {}).is-expression: InspectorExpressionField {
+    if root.is-expression: InspectorExpressionField {
         accessible-name: root.accessible-name;
         property-name: root.property-name;
     }
 
-    if !Properties.source-property-value-data(root.property-name, {}).is-expression: InspectorEditableField {
+    if !root.is-expression: InspectorEditableField {
         accessible-name: root.accessible-name;
         value: InspectorContext.property-number-label(root.property-name, root.fallback);
         commit-key: InspectorContext.field-key(root.property-name);

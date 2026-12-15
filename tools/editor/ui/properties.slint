@@ -274,11 +274,11 @@ export global Properties {
         return inner ? "inner-shadow-" : "drop-shadow-";
     }
     public pure function shadow-binding(prefix: string) -> string {
-        return Properties.source-property-value-data(prefix + "color", {}).is-expression ? prefix + "color"
-            : Properties.source-property-value-data(prefix + "blur", {}).is-expression ? prefix + "blur"
-            : Properties.source-property-value-data(prefix + "spread", {}).is-expression ? prefix + "spread"
-            : Properties.source-property-value-data(prefix + "offset-x", {}).is-expression ? prefix + "offset-x"
-            : Properties.source-property-value-data(prefix + "offset-y", {}).is-expression ? prefix + "offset-y" : "";
+        return Properties.editor-property-value-data(prefix + "color").is-expression ? prefix + "color"
+            : Properties.editor-property-value-data(prefix + "blur").is-expression ? prefix + "blur"
+            : Properties.editor-property-value-data(prefix + "spread").is-expression ? prefix + "spread"
+            : Properties.editor-property-value-data(prefix + "offset-x").is-expression ? prefix + "offset-x"
+            : Properties.editor-property-value-data(prefix + "offset-y").is-expression ? prefix + "offset-y" : "";
     }
     public pure function has-shadow(prefix: string) -> bool {
         return Properties.source-property-value-data(prefix + "color", {}).code != ""
