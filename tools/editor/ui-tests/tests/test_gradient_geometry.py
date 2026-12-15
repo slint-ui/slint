@@ -19,6 +19,7 @@ from gradient_interactions import (
     shifted,
 )
 from gradient_interactions import click as click_picker_button
+from inspector_interactions import inspector_field
 from slint_testing import keys
 from source_snapshot import SourceSnapshot, replace_once, wait_for_source_change
 from ui_assertions import expect
@@ -128,7 +129,9 @@ def test_non_canvas_gradient_keeps_numeric_geometry(
             if target == "text"
             else "Root background color picker"
         )
-        click_picker_button(window, picker)
+        inspector_field(
+            window, picker, slint_testing.AccessibleRole.Button
+        ).invoke_accessible_default_action()
         assert not elements(window, "Gradient center handle")
         assert not elements(window, "Gradient start")
         assert not elements(window, "Gradient angle degrees")
@@ -197,7 +200,9 @@ def test_non_canvas_ellipse_radii_can_be_edited(
         wait_for_source(file, file.read_bytes())
         window = first_window(editor)
         select_outline_row(window, "label")
-        click_picker_button(window, "Text color color picker")
+        inspector_field(
+            window, "Text color color picker", slint_testing.AccessibleRole.Button
+        ).invoke_accessible_default_action()
         assert not elements(window, "Gradient shape")
         picker_field(window, "Gradient radius X").accessible_value = "120"
         picker_field(window, "Gradient radius Y").accessible_value = "55"
