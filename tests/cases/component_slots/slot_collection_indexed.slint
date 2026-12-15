@@ -137,4 +137,61 @@ for (int index : {-1, 3}) {
     assert(instance->get_repeated_title() == "");
 }
 ```
+
+```js
+const instance = new slint.TestCase({});
+assert(instance.test);
+instance.second_enabled = true;
+instance.second_visible = true;
+assert(instance.wildcard_static_visible);
+assert(instance.wildcard_repeated_visible);
+assert(instance.static_enabled);
+assert(instance.repeated_enabled);
+instance.index = 0;
+assert.equal(instance.static_title, "First");
+assert.equal(instance.inherited_title, "Inherited");
+assert.equal(instance.repeated_title, "A");
+const names = new slintlib.ArrayModel(["X", "Y"]);
+instance.names = names;
+assert.equal(instance.repeated_title, "X");
+names.removeRow(0);
+assert.equal(instance.repeated_title, "Y");
+for (const index of [-1, 3]) {
+    instance.index = index;
+    assert(!instance.wildcard_static_visible);
+    assert(!instance.wildcard_repeated_visible);
+    assert(!instance.static_enabled);
+    assert(!instance.repeated_enabled);
+    assert.equal(instance.static_title, "");
+    assert.equal(instance.repeated_title, "");
+}
+```
+
+```python
+instance = TestCase()
+assert instance.test
+instance.second_enabled = True
+instance.second_visible = True
+assert instance.wildcard_static_visible
+assert instance.wildcard_repeated_visible
+assert instance.static_enabled
+assert instance.repeated_enabled
+instance.index = 0
+assert instance.static_title == "First"
+assert instance.inherited_title == "Inherited"
+assert instance.repeated_title == "A"
+names = slint.ListModel(["X", "Y"])
+instance.names = names
+assert instance.repeated_title == "X"
+del names[0]
+assert instance.repeated_title == "Y"
+for index in [-1, 3]:
+    instance.index = index
+    assert not instance.wildcard_static_visible
+    assert not instance.wildcard_repeated_visible
+    assert not instance.static_enabled
+    assert not instance.repeated_enabled
+    assert instance.static_title == ""
+    assert instance.repeated_title == ""
+```
 */

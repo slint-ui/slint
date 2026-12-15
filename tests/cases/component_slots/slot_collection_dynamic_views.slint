@@ -459,6 +459,11 @@ instance.show();
 assert.equal(instance.view_constructions, 5);
 instance.hide();
 
+const initialized = new slint.InitTest({});
+assert(initialized.test);
+slintlib.private_api.mock_elapsed_time(1);
+assert.equal(initialized.changes, 2);
+
 const lifetime = new slint.LifetimeTest({});
 lifetime.show();
 assert(lifetime.test);
@@ -497,6 +502,9 @@ instance.remove_first()
 instance.show()
 assert instance.view_constructions == 5
 instance.hide()
+
+initialized = InitTest()
+assert initialized.test
 
 lifetime = LifetimeTest()
 lifetime.show()
