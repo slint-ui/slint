@@ -647,7 +647,7 @@ impl Inspector {
     }
 }
 
-fn property(property: proto::TestableProperty) -> DebuggerProperty {
+fn property(property: proto::ElementProperty) -> DebuggerProperty {
     DebuggerProperty {
         name: property.name.into(),
         type_name: property.type_name.into(),
@@ -766,8 +766,8 @@ mod tests {
         std::mem::take(&mut sent.properties.borrow_mut())
     }
 
-    fn title(value: &str) -> proto::TestableProperty {
-        proto::TestableProperty {
+    fn title(value: &str) -> proto::ElementProperty {
+        proto::ElementProperty {
             name: "title".into(),
             type_name: "string".into(),
             value: Some(value.into()),
@@ -776,7 +776,7 @@ mod tests {
 
     fn properties_response(
         subscription_id: u64,
-        properties: Vec<proto::TestableProperty>,
+        properties: Vec<proto::ElementProperty>,
     ) -> aut_response::Msg {
         aut_response::Msg::SubscribeElementPropertiesResponse(
             proto::SubscribeElementPropertiesResponse {
@@ -1076,7 +1076,7 @@ mod tests {
     #[test]
     fn properties_notifications_update_the_properties() {
         let (ui, mut inspector, _sent) = loaded_with_properties();
-        let other = proto::TestableProperty { name: "other".into(), ..title("New") };
+        let other = proto::ElementProperty { name: "other".into(), ..title("New") };
         notify(
             &mut inspector,
             150,

@@ -120,19 +120,19 @@ struct PropertiesSubscription {
     element: Rc<ElementPin>,
     state: Weak<IntrospectionState>,
     sink: NotificationSink,
-    last_pushed: RefCell<Vec<proto::TestableProperty>>,
+    last_pushed: RefCell<Vec<proto::ElementProperty>>,
 }
 
 impl PropertiesSubscription {
     /// Returns None once the element is destroyed, or if the application has no debug info.
-    fn properties(&self) -> Option<Vec<proto::TestableProperty>> {
+    fn properties(&self) -> Option<Vec<proto::ElementProperty>> {
         let state = self.state.upgrade()?;
         track_existence(&state, &self.element)
             .then(|| super::testable_properties(&self.element))
             .flatten()
     }
 
-    fn push_changes(&self, properties: Option<&[proto::TestableProperty]>) {
+    fn push_changes(&self, properties: Option<&[proto::ElementProperty]>) {
         let Some(properties) = properties else {
             return end(&self.state, &self.sink, self.id);
         };

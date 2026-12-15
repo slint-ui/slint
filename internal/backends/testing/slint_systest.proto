@@ -426,7 +426,7 @@ message ElementTypeNameAndId {
 // numbers in decimal (length in logical pixels, duration in milliseconds, angle in degrees),
 // colors and solid brushes as #rrggbbaa,
 // and enums as the .slint spelling of the value.
-message TestableProperty {
+message ElementProperty {
     string name = 1;
     string type_name = 2;
     // Absent when the value has no string encoding (e.g. a struct or model).
@@ -459,7 +459,7 @@ message ElementPropertiesResponse {
     AccessibleLiveness accessible_live_region = 23;
     // The @testable properties declared on the element, with their current
     // values. Meaningful only when testable_properties_available is true.
-    repeated TestableProperty testable_properties = 24;
+    repeated ElementProperty testable_properties = 24;
     // False when the application carries no testable-property debug info: built
     // without SLINT_EMIT_DEBUG_INFO, or from a code generator that does not
     // implement testable-property introspection yet.
@@ -514,7 +514,7 @@ message SubscribeElementPropertiesResponse {
     // Meaningful only when available is true.
     uint64 subscription_id = 1;
     // The initial values, which later changes are relative to.
-    repeated TestableProperty properties = 2;
+    repeated ElementProperty properties = 2;
     // Same meaning as testable_properties_available in ElementPropertiesResponse.
     // No subscription exists when this is false.
     bool available = 3;
@@ -535,7 +535,7 @@ message SubscriptionNotification {
 }
 
 message ElementPropertiesChanged {
-    repeated TestableProperty changed = 1;
+    repeated ElementProperty changed = 1;
 }
 
 // Apply removals first, then insertions in order, then updates.

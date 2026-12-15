@@ -848,12 +848,12 @@ pub(crate) fn element_properties(element: &ElementHandle) -> proto::ElementPrope
 }
 
 /// `None` when the application carries no testable-property debug info.
-fn testable_properties(element: &ElementHandle) -> Option<Vec<proto::TestableProperty>> {
+fn testable_properties(element: &ElementHandle) -> Option<Vec<proto::ElementProperty>> {
     Some(
         element
             .testable_properties()?
             .into_iter()
-            .map(|(name, type_name)| proto::TestableProperty {
+            .map(|(name, type_name)| proto::ElementProperty {
                 value: element.testable_property_value(&name).map(|v| v.to_string()),
                 name: name.to_string(),
                 type_name: type_name.to_string(),
