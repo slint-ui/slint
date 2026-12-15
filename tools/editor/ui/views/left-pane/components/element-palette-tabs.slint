@@ -73,14 +73,24 @@ export component ElementPaletteTabs inherits FocusScope {
         else if index == 1 { libraries.focus(); }
         else { project.focus(); }
     }
-    key-pressed(event) => {
-        if event.modifiers.control || event.modifiers.alt || event.modifiers.meta { return reject; }
-        if event.text == Key.LeftArrow { root.select(mod(root.selected + 2, 3)); return accept; }
-        if event.text == Key.RightArrow { root.select(mod(root.selected + 1, 3)); return accept; }
-        if event.text == Key.Home { root.select(0); return accept; }
-        if event.text == Key.End { root.select(2); return accept; }
-        return reject;
+    for binding in [
+        { shortcut: @keys(Shift? + LeftArrow), delta: 2 },
+        { shortcut: @keys(Shift? + RightArrow), delta: 1 },
+    ]: KeyBinding {
+        keys: binding.shortcut;
+        activated => root.select(mod(root.selected + binding.delta, 3));
     }
+
+    KeyBinding {
+        keys: @keys(Shift? + Home);
+        activated => root.select(0);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + End);
+        activated => root.select(2);
+    }
+
     Rectangle {
         border-radius: 5px;
         background: root.style.frame;

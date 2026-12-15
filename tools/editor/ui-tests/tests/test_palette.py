@@ -624,16 +624,63 @@ def test_toucharea_drag_preview(
         snapshot.assert_unchanged()
 
 
+@pytest.mark.parametrize("section", ["Primitives", "Libraries"])
+def test_palette_keyboard_inserts_and_undoes(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+    section: str,
+) -> None:
+    source = fixture_project / "Palette.slint"
+    baseline = source.read_bytes()
+    snapshot = SourceSnapshot.capture(fixture_project)
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, baseline)
+        window = first_window(editor)
+        element(window, section, role=slint_testing.AccessibleRole.Tab).single_click(
+            slint_testing.PointerEventButton.Left
+        )
+        search = element(window, "Search elements")
+        search.single_click(slint_testing.PointerEventButton.Left)
+        if section == "Libraries":
+            press_keys(window, "button")
+            expect_library(window, ["Button", "StandardButton"])
+            press_key(window, keys.Tab)
+            kind = "Button"
+        else:
+            press_key(window, keys.Tab)
+            press_key(window, keys.LeftArrow)
+            expect_library(window, list(PRIMITIVE_KINDS[4:]))
+            press_key(window, keys.RightArrow)
+            expect_library(window, list(PRIMITIVE_KINDS))
+            press_key(window, keys.RightArrow)
+            press_key(window, keys.DownArrow)
+            kind = "Rectangle"
+
+        snapshot.assert_unchanged_now()
+        press_key(window, keys.Return)
+        inserted = wait_for_source_change(source, baseline)
+        assert (
+            inserted.count(f"    {kind} {{".encode())
+            == baseline.count(f"    {kind} {{".encode()) + 1
+        )
+        snapshot.wait_for_applied(inserted, source.name)
+        element(window, f"Selected {kind}", role=slint_testing.AccessibleRole.Region)
+
+        press_shortcut(window, keys.Control, "z")
+        snapshot.wait_for_applied(baseline, source.name)
+
+
 @pytest.mark.parametrize(
     "activation_key", [keys.Return, keys.Space], ids=["enter", "space"]
 )
 @pytest.mark.parametrize(
-    ("group_label", "tab_count", "remaining"),
+    ("group_label", "down_count", "remaining"),
     [
-        ("Visual", 1, list(PRIMITIVE_KINDS[4:])),
+        ("Visual", 0, list(PRIMITIVE_KINDS[4:])),
         (
             "Input & interaction",
-            2,
+            len(PRIMITIVE_GROUPS["Visual"]) + 1,
             [
                 kind
                 for kind in PRIMITIVE_KINDS
@@ -648,7 +695,7 @@ def test_group_header_keyboard_activation(
     fixture_project: Path,
     activation_key: str,
     group_label: str,
-    tab_count: int,
+    down_count: int,
     remaining: list[str],
 ) -> None:
     snapshot = SourceSnapshot.capture(fixture_project)
@@ -658,8 +705,9 @@ def test_group_header_keyboard_activation(
         window = first_window(editor)
         search = element(window, "Search elements")
         search.single_click(slint_testing.PointerEventButton.Left)
-        for _ in range(tab_count):
-            press_key(window, keys.Tab)
+        press_key(window, keys.Tab)
+        for _ in range(down_count):
+            press_key(window, keys.DownArrow)
         press_key(window, activation_key)
         expect_library(window, remaining)
         element(window, group_label, role=slint_testing.AccessibleRole.Button)
