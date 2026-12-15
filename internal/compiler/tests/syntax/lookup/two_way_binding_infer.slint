@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 //edition: 1.18
 
 export X := Rectangle {
@@ -10,8 +10,10 @@ export X := Rectangle {
     property infer_loop2 <=> infer_loop3;
 //  >                                   <error{Could not infer type of property 'infer-loop2'}
     property infer_loop3 <=> infer_loop;
-//                           >        <error{Unknown unqualified identifier 'infer_loop'. Did you mean 'infer-loop2'?}
-//  >                                  <^error{Could not infer type of property 'infer-loop3'}
+//                           >        <error{Unknown unqualified identifier 'infer_loop'}
+//                           help{Did you mean 'infer-loop2'?}
+//                           >        <suggestion{infer-loop2}
+//  >                                  <^^^error{Could not infer type of property 'infer-loop3'}
 
     property infer_error <=> r.infer_error;
 //  >                                     <error{Could not infer type of property 'infer-error'}

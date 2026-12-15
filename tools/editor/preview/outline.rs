@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use crate::preview::{self, DragItem, ui};
 use core::cell::RefCell;
@@ -395,7 +395,6 @@ fn add_child_edit(
     let drop_info = preview::drop_location::DropInformation {
         insert_info: preview::drop_location::insert_position_at_end(&container)?,
         target_element_node: container,
-        drop_mark: None,
         child_index: child_count,
     };
     // `Tab` and `RadioButton` only exist inside their container, so they aren't in the component catalog.
@@ -435,7 +434,6 @@ fn drop_edit(
         preview::drop_location::DropInformation {
             insert_info: preview::drop_location::insert_position_at_end(&target_elem)?,
             target_element_node: target_elem,
-            drop_mark: None,
             child_index: 0,
         }
     } else {
@@ -446,14 +444,12 @@ fn drop_edit(
             preview::drop_location::DropInformation {
                 insert_info: preview::drop_location::insert_position_before_child(&parent, index)?,
                 target_element_node: parent,
-                drop_mark: None,
                 child_index: index,
             }
         } else if index == children.len() - 1 {
             preview::drop_location::DropInformation {
                 insert_info: preview::drop_location::insert_position_at_end(&parent)?,
                 target_element_node: parent,
-                drop_mark: None,
                 child_index: index,
             }
         } else {
@@ -463,7 +459,6 @@ fn drop_edit(
                     index + 1,
                 )?,
                 target_element_node: parent,
-                drop_mark: None,
                 child_index: index + 1,
             }
         }

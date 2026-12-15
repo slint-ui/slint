@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cspell:ignore tobytes
 
@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 import slint_testing
 from editor_sync import EditorSync, current_editor_sync
 from PIL import Image
-from slint_testing import wait_until
+from slint_testing import keys, wait_until
 from ui_assertions import expect
 from ui_reporting import capture_failure, current_report, replay_stage
 
@@ -75,6 +75,17 @@ def double_click_at(
 def press_key(window: slint_testing.Window, key: str) -> None:
     window.dispatch_event(slint_testing.KeyPressedEvent(text=key))
     window.dispatch_event(slint_testing.KeyReleasedEvent(text=key))
+
+
+def undo_shortcut(window: slint_testing.Window) -> None:
+    press_shortcut(window, keys.Control, "z")
+
+
+def redo_shortcut(window: slint_testing.Window) -> None:
+    if sys.platform == "win32":
+        press_shortcut(window, keys.Control, "y")
+    else:
+        press_shortcut(window, keys.Control, keys.Shift, "z")
 
 
 def press_keys(window: slint_testing.Window, text: str) -> None:

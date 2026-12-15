@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore BBBX Sometype structurize
 use std::collections::BTreeMap;
@@ -1566,6 +1566,7 @@ pub fn ui_set_properties(
 #[cfg(test)]
 mod tests {
     use crate::preview::preview_data;
+    use std::assert_matches;
 
     use slint::{
         ComponentHandle, LogicalPosition, Model, SharedString, ToSharedString, VecModel,
@@ -2148,10 +2149,10 @@ mod tests {
         let radius_cursor = cursor();
         assert_ne!(radius_cursor, canvas_cursor);
         assert_eq!(radius_cursor, editor.global::<super::EditorCursors>().get_corner_radius());
-        assert!(matches!(
+        assert_matches!(
             radius_cursor,
             i_slint_core::cursor::MouseCursorInner::CustomMouseCursor { .. }
-        ));
+        );
 
         editor.window().dispatch_event(WindowEvent::PointerPressed {
             position: start,
@@ -2970,7 +2971,7 @@ mod tests {
     }
 
     #[test]
-    fn clean_text_field_history_uses_editor_guards() {
+    fn clean_text_field_routes_undo_after_successful_and_failed_compilation() {
         use slint::platform::Key;
 
         i_slint_backend_testing::init_no_event_loop();
@@ -2990,7 +2991,7 @@ mod tests {
             api.set_selection(selection);
             connect_has_property(&properties_api);
             set_test_properties(&properties_api, &["title"]);
-            api.set_undo_enabled(true);
+            api.set_has_undo(true);
             let undo_count = std::rc::Rc::new(std::cell::Cell::new(0));
             let calls = undo_count.clone();
             api.on_undo(move || calls.set(calls.get() + 1));
@@ -3014,10 +3015,8 @@ mod tests {
             editor.window().dispatch_event(WindowEvent::KeyPressed { text: Key::Control.into() });
             test_press_key(&editor, "z".into());
             editor.window().dispatch_event(WindowEvent::KeyReleased { text: Key::Control.into() });
-            assert_eq!(undo_count.get(), i32::from(editable));
-            if editable {
-                assert!(!editor.global::<super::CanvasView>().get_nudging());
-            }
+            assert_eq!(undo_count.get(), 1);
+            assert!(!editor.global::<super::CanvasView>().get_nudging());
         }
     }
 
@@ -3904,7 +3903,7 @@ mod tests {
         let mut selection = api.get_selection();
         selection.highlight_index = 0;
         api.set_selection(selection);
-        api.set_undo_enabled(true);
+        api.set_has_undo(true);
         let undo_count = std::rc::Rc::new(std::cell::Cell::new(0));
         let count = undo_count.clone();
         api.on_undo(move || count.set(count.get() + 1));

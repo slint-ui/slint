@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 [package]
 name = "i-slint-renderer-software"
@@ -64,6 +64,10 @@ swash = { workspace = true, optional = true, features = ["scale", "render"] }
 zeno = { version = "0.3.3", optional = true, default-features = false, features = ["eval"] }
 lyon_path = { workspace = true, optional = true }
 fearless_simd = { version = "1.2", default-features = false, features = ["libm"] }
+
+[dev-dependencies]
+# `Level::fallback`, to test blending without SIMD instructions on any CPU.
+fearless_simd = { version = "1.2", default-features = false, features = ["libm", "force_support_fallback"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(cbindgen)", "cfg(slint_nightly_test)"] }

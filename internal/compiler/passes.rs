@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 mod apply_default_properties_from_style;
 mod binding_analysis;
@@ -42,6 +42,7 @@ mod lower_property_to_element;
 mod lower_radiogroup;
 mod lower_repeated_rows;
 mod lower_shadows;
+mod lower_slot_collections;
 mod lower_states;
 mod lower_sub_windows;
 mod lower_tabwidget;
@@ -137,6 +138,21 @@ pub async fn run_passes(
     lower_menus::lower_menus(doc, type_loader, diag).await;
     lower_component_container::lower_component_container(doc, type_loader, diag);
     collect_subcomponents::collect_subcomponents(doc);
+    let has_new_errors = |diag: &crate::diagnostics::BuildDiagnostics, before: usize| {
+        diag.iter()
+            .skip(before)
+            .any(|diagnostic| diagnostic.level() == crate::diagnostics::DiagnosticLevel::Error)
+    };
+    let diagnostics_before_slot_collections = diag.iter().count();
+    lower_slot_collections::lower_slot_collections(
+        doc,
+        &symbol_counters,
+        &mut forwarded_references,
+        diag,
+    );
+    if has_new_errors(diag, diagnostics_before_slot_collections) {
+        return raw_type_loader;
+    }
 
     doc.visit_all_used_components(|component| {
         apply_default_properties_from_style::apply_default_properties_from_style(
@@ -163,11 +179,6 @@ pub async fn run_passes(
         lower_menus::remove_root_menus(component);
     });
 
-    let has_new_errors = |diag: &crate::diagnostics::BuildDiagnostics, before: usize| {
-        diag.iter()
-            .skip(before)
-            .any(|diagnostic| diagnostic.level() == crate::diagnostics::DiagnosticLevel::Error)
-    };
     let diagnostics_before_typed_slots = diag.iter().count();
     doc.visit_all_used_components(|component| {
         let is_exported_root =
@@ -280,13 +291,16 @@ pub async fn run_passes(
     }
     default_geometry::adjust_image_clip_rects(doc);
 
+    doc.visit_all_used_components(|component| {
+        lower_platform::lower_platform(component, type_loader);
+    });
+
     let global_analysis =
         binding_analysis::binding_analysis(doc, &type_loader.compiler_config, diag);
     unique_id::assign_unique_id(doc);
 
     doc.visit_all_used_components(|component| {
         key_bindings::warn_duplicates(component, diag);
-        lower_platform::lower_platform(component, type_loader);
 
         // Don't perform the empty rectangle removal when debug info is requested, because the resulting
         // item tree ends up with a hierarchy where certain items have children that aren't child elements

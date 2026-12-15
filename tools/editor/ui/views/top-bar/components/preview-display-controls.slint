@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Palette } from "std-widgets.slint";
 import { ButtonBase } from "../../../../../headless/headless.slint";
@@ -8,7 +8,7 @@ import { Icons } from "../../../icons/index.slint";
 import { Displays } from "../../../display.slint";
 import { Metrics } from "../../../style.slint";
 import { Api } from "../../../api.slint";
-import { InputSurface, SegmentedControl } from "../../../components/index.slint";
+import { InputSurface, SegmentedControl, TooltipOverlay } from "../../../components/index.slint";
 import { DisplayManager } from "display-manager.slint";
 
 export component PreviewDisplayControls inherits HorizontalLayout {
@@ -82,18 +82,18 @@ export component PreviewDisplayControls inherits HorizontalLayout {
                 x: Metrics.space-medium; y: Metrics.space-regular;
                 closed => { popup.close(); }
             }
+            TooltipOverlay { in-popup: true; }
         }
     }
 
     SegmentedControl {
-        enabled: root.enabled && Displays.selected-display.rotatable;
+        enabled: root.enabled;
         accessible-label: @tr("Preview orientation");
         first-icon: Icons.smartphone;
         first-label: @tr("Portrait");
         second-icon: Icons.smartphone-landscape;
         second-label: @tr("Landscape");
-        tooltip: Displays.selected-display.rotatable ? "" : @tr("Not supported for {}", Displays.selected-display.name);
-        selected-index: !Displays.selected-display.rotatable ? -1 : Displays.landscape ? 1 : 0;
+        selected-index: Displays.landscape ? 1 : 0;
         chosen(index) => { Displays.set-landscape(index == 1); }
     }
 

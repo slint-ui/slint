@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { ButtonBase } from "../../../../../headless/headless.slint";
 import { Style, Metrics, Colors } from "../../../style.slint";
@@ -218,7 +218,7 @@ component ElementPaletteRows inherits FocusScope {
     }
 
     function insert(entry: ElementLibraryEntry) {
-        if !root.can-insert || Api.outline.length == 0 { return; }
+        if !root.can-insert || !Diagnostics.preview-editable || Api.outline.length == 0 { return; }
         let target = Api.outline[0];
         let data = Api.new-component-data(entry.label, entry.source-uri);
         root.insertion-rejected = !Api.outline-can-drop(data, target.uri, target.offset, DropLocation.onto);
@@ -340,7 +340,7 @@ export component ElementPalette inherits Rectangle {
         ElementPaletteRows {
             section: [ElementLibrarySection.primitives, ElementLibrarySection.libraries, ElementLibrarySection.project][tabs.selected];
             query: Api.element-library-normalize-query(search.text);
-            can-insert: !root.image-mode && Diagnostics.preview-editable;
+            can-insert: !root.image-mode && Diagnostics.preview-usable;
             drag-started => { root.drag-started(); }
         }
     }

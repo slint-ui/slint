@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Delegate the rendering to the [`i_slint_renderer_software::SoftwareRenderer`]
 
@@ -19,9 +19,9 @@ use super::WinitCompatibleRenderer;
 
 pub struct WinitSoftwareRenderer {
     renderer: SoftwareRenderer,
-    _context: RefCell<Option<softbuffer::Context<Arc<winit::window::Window>>>>,
+    _context: RefCell<Option<softbuffer::Context<Arc<dyn winit::window::Window>>>>,
     surface: RefCell<
-        Option<softbuffer::Surface<Arc<winit::window::Window>, Arc<winit::window::Window>>>,
+        Option<softbuffer::Surface<Arc<dyn winit::window::Window>, Arc<dyn winit::window::Window>>>,
     >,
 }
 
@@ -137,17 +137,11 @@ impl super::WinitCompatibleRenderer for WinitSoftwareRenderer {
 
     fn resume(
         &self,
-        active_event_loop: &ActiveEventLoop,
+        active_event_loop: &dyn ActiveEventLoop,
         window_attributes: winit::window::WindowAttributes,
         _window_adapter_weak: std::rc::Weak<crate::winitwindowadapter::WinitWindowAdapter>,
-    ) -> Result<Arc<winit::window::Window>, PlatformError> {
-        let winit_window =
-            active_event_loop.create_window(window_attributes).map_err(|winit_os_error| {
-                PlatformError::from(format!(
-                    "Error creating native window for software rendering: {winit_os_error}"
-                ))
-            })?;
-        let winit_window = Arc::new(winit_window);
+    ) -> Result<Arc<dyn winit::window::Window>, PlatformError> {
+        let winit_window = super::create_window(active_event_loop, window_attributes, "software")?;
 
         let context = softbuffer::Context::new(winit_window.clone())
             .map_err(|e| format!("Error creating softbuffer context: {e}"))?;

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Springboard } from "@springboard";
 import { AppState, EditorWindow } from "app-state.slint";
@@ -28,11 +28,11 @@ import {
     DebuggerPropertiesStatus,
     DebuggerTreeStatus,
 } from "debugger/debugger-window.slint";
-import { FloatingSurface, SidebarToggleButton, VerticalResizeDivider, ShellTitleBar } from "components/index.slint";
+import { FloatingSurface, SidebarToggleButton, TooltipOverlay, VerticalResizeDivider, ShellTitleBar } from "components/index.slint";
 import { ShadowSession, ShadowGesture, ShadowValues, InspectorShadowPicker, ShadowOverlay } from "views/shadow-picker/index.slint";
 import { FillSession, FillSessionRequest, FillSessionTarget, InspectorFillPicker, GradientOverlay } from "views/color-picker/index.slint";
 import { CanvasPanArea, EditorCanvas } from "views/canvas/index.slint";
-import { DragPreview, FileActionPopup, UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "views/shell/index.slint";
+import { DragPreview, FileActionPopup, RestoreWarningPopup, UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "views/shell/index.slint";
 import { ImageAssetEditor } from "views/image-editor/index.slint";
 import { InspectorPane } from "views/inspector/index.slint";
 import { LeftPane } from "views/left-pane/index.slint";
@@ -139,7 +139,6 @@ export component EditorUi inherits Window {
     }
 
     function apply-history(redo: bool) {
-        if !Diagnostics.preview-editable { return; }
         CanvasView.nudging = false;
         ShadowSession.cancel();
         FillSession.apply-history(redo);
@@ -218,6 +217,11 @@ export component EditorUi inherits Window {
                 activated => { root.apply-history(true); }
             }
             MenuSeparator { }
+            MenuItem {
+                title: @tr("Restore Last Successful Compilation");
+                enabled: Api.restore-enabled;
+                activated => { Api.request-restore(); }
+            }
             MenuItem {
                 title: @tr("Cut");
                 enabled: root.has-editable-selection;
@@ -781,6 +785,8 @@ export component EditorUi inherits Window {
         if UpdateStatus.shows-bar(): UpdateStatusBar { }
     }
 
+    if Api.restore-warning != "": RestoreWarningPopup {}
+
     new-file-error-popup := FileActionPopup {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
@@ -805,4 +811,6 @@ export component EditorUi inherits Window {
         x: Style.titlebar-safe-left;
         y: Metrics.space-large;
     }
+
+    TooltipOverlay { }
 }

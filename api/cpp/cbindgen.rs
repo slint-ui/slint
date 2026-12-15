@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use anyhow::Context;
 use std::io::{BufWriter, Write};
@@ -519,6 +519,7 @@ fn gen_corelib(
         "ItemTreeVTable",
         "Slice",
         "WindowAdapterRcOpaque",
+        "WindowOptions",
         "PropertyAnimation",
         "AnimationDirection",
         "EasingCurve",
@@ -840,6 +841,7 @@ fn gen_corelib(
             "slint_windowrc_clone",
             "slint_windowrc_ensure_tree_instantiated",
             "slint_windowrc_show",
+            "slint_windowrc_show_with_options",
             "slint_windowrc_hide",
             "slint_windowrc_is_visible",
             "slint_windowrc_get_scale_factor",

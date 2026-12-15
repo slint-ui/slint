@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore EPOC htmlimage
 /*!
@@ -451,7 +451,7 @@ fn textures_to_buffer(size: IntSize, data: &[u8], textures: &[StaticTexture]) ->
 #[cfg(any(feature = "std", feature = "ffi"))]
 pub struct CachedPath {
     path: SharedString,
-    /// SystemTime since UNIX_EPOC as secs
+    /// The low 32 bits of the milliseconds since the Unix epoch
     last_modified: u32,
 }
 
@@ -463,7 +463,7 @@ impl CachedPath {
             .and_then(|md| md.modified())
             .unwrap_or(std::time::UNIX_EPOCH)
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|t| t.as_secs() as u32)
+            .map(|t| t.as_millis() as u32)
             .unwrap_or_default();
         Self { path: path_str, last_modified: timestamp }
     }

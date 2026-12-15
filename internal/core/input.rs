@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore altgr rpos Unapply
 /*! Module handling mouse events
@@ -1172,34 +1172,59 @@ impl InternalKeyEvent {
     /// If a shortcut was pressed, this function returns `Some(StandardShortcut)`.
     /// Otherwise it returns None.
     pub fn shortcut(&self) -> Option<StandardShortcut> {
+        let os = crate::detect_operating_system();
+        let KeyboardModifiers { alt, control, shift, meta } = self.key_event.modifiers;
+
+        // For the shortcuts of each platform, see
+        // https://doc.qt.io/qt-6/qkeysequence.html#standard-shortcuts and
+        // https://en.wikipedia.org/wiki/Table_of_keyboard_shortcuts
+        if !crate::is_apple_platform() && !meta {
+            let keycode = self.key_event.text.chars().next()?;
+            let windows = os == OperatingSystemType::Windows;
+            match (keycode, control, shift, alt) {
+                #[cfg(not(target_arch = "wasm32"))]
+                (key_codes::Delete, false, true, false) => return Some(StandardShortcut::Cut),
+                #[cfg(not(target_arch = "wasm32"))]
+                (key_codes::Insert, true, false, false) => return Some(StandardShortcut::Copy),
+                #[cfg(not(target_arch = "wasm32"))]
+                (key_codes::Insert, false, true, false) => return Some(StandardShortcut::Paste),
+                (key_codes::Backspace, false, false, true) if windows => {
+                    return Some(StandardShortcut::Undo);
+                }
+                (key_codes::Backspace, false, true, true) if windows => {
+                    return Some(StandardShortcut::Redo);
+                }
+                _ => (),
+            }
+        }
+
+        if !control || alt || meta {
+            return None;
+        }
         // Compared in lower case, like `Keys::matches`, so that Caps Lock doesn't matter
         let text = self.key_event.text.to_lowercase();
-        if self.key_event.modifiers.control && !self.key_event.modifiers.shift {
-            match text.as_str() {
-                #[cfg(not(target_arch = "wasm32"))]
-                "c" => Some(StandardShortcut::Copy),
-                #[cfg(not(target_arch = "wasm32"))]
-                "x" => Some(StandardShortcut::Cut),
-                #[cfg(not(target_arch = "wasm32"))]
-                "v" => Some(StandardShortcut::Paste),
-                "a" => Some(StandardShortcut::SelectAll),
-                "f" => Some(StandardShortcut::Find),
-                "s" => Some(StandardShortcut::Save),
-                "p" => Some(StandardShortcut::Print),
-                "z" => Some(StandardShortcut::Undo),
-                #[cfg(target_os = "windows")]
-                "y" => Some(StandardShortcut::Redo),
-                "r" => Some(StandardShortcut::Refresh),
-                _ => None,
-            }
-        } else if self.key_event.modifiers.control && self.key_event.modifiers.shift {
-            match text.as_str() {
-                #[cfg(not(target_os = "windows"))]
+        if shift {
+            return match text.as_str() {
                 "z" => Some(StandardShortcut::Redo),
+                "a" if os == OperatingSystemType::Linux => Some(StandardShortcut::Deselect),
                 _ => None,
-            }
-        } else {
-            None
+            };
+        }
+        match text.as_str() {
+            #[cfg(not(target_arch = "wasm32"))]
+            "c" => Some(StandardShortcut::Copy),
+            #[cfg(not(target_arch = "wasm32"))]
+            "x" => Some(StandardShortcut::Cut),
+            #[cfg(not(target_arch = "wasm32"))]
+            "v" => Some(StandardShortcut::Paste),
+            "a" => Some(StandardShortcut::SelectAll),
+            "f" => Some(StandardShortcut::Find),
+            "s" => Some(StandardShortcut::Save),
+            "p" => Some(StandardShortcut::Print),
+            "z" => Some(StandardShortcut::Undo),
+            "y" if !crate::is_apple_platform() => Some(StandardShortcut::Redo),
+            "r" => Some(StandardShortcut::Refresh),
+            _ => None,
         }
     }
 
@@ -1211,6 +1236,15 @@ impl InternalKeyEvent {
 
         let is_apple = crate::is_apple_platform();
 
+        // The browser sends a cut event for Shift+Delete
+        #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+        if !is_apple
+            && keycode == key_codes::Delete
+            && ke.modifiers == (KeyboardModifiers { shift: true, ..Default::default() })
+        {
+            return None;
+        }
+
         let move_mod = if is_apple {
             ke.modifiers.alt && !ke.modifiers.control && !ke.modifiers.meta
         } else {
@@ -1218,6 +1252,8 @@ impl InternalKeyEvent {
         };
 
         if move_mod {
+            let linux_shift = ke.modifiers.shift
+                && crate::detect_operating_system() == OperatingSystemType::Linux;
             match keycode {
                 key_codes::LeftArrow => {
                     return Some(TextShortcut::Move(TextCursorDirection::BackwardByWord));
@@ -1229,7 +1265,13 @@ impl InternalKeyEvent {
                     return Some(TextShortcut::Move(TextCursorDirection::StartOfParagraph));
                 }
                 key_codes::DownArrow => {
-                    return Some(TextShortcut::Move(TextCursorDirection::EndOfParagraph));
+                    return Some(TextShortcut::Move(TextCursorDirection::ForwardByParagraph));
+                }
+                key_codes::Backspace if linux_shift => {
+                    return Some(TextShortcut::DeleteToStartOfLine);
+                }
+                key_codes::Delete if linux_shift => {
+                    return Some(TextShortcut::DeleteToEndOfParagraph);
                 }
                 key_codes::Backspace => {
                     return Some(TextShortcut::DeleteWordBackward);
@@ -1277,6 +1319,46 @@ impl InternalKeyEvent {
             };
         }
 
+        // The Control key, which is `meta` on Apple platforms: https://support.apple.com/102650
+        // AppKit's `StandardKeyBinding.dict` has the complete list.
+        if is_apple && ke.modifiers.meta && !ke.modifiers.control {
+            match (keycode.to_ascii_lowercase(), ke.modifiers.alt) {
+                ('a' | key_codes::LeftArrow, false) => {
+                    return Some(TextShortcut::Move(TextCursorDirection::StartOfLine));
+                }
+                ('e' | key_codes::RightArrow, false) => {
+                    return Some(TextShortcut::Move(TextCursorDirection::EndOfLine));
+                }
+                ('f', false) => return Some(TextShortcut::Move(TextCursorDirection::Forward)),
+                ('b', false) => return Some(TextShortcut::Move(TextCursorDirection::Backward)),
+                ('n', false) => return Some(TextShortcut::Move(TextCursorDirection::NextLine)),
+                ('p', false) => return Some(TextShortcut::Move(TextCursorDirection::PreviousLine)),
+                ('v', false) => return Some(TextShortcut::Move(TextCursorDirection::PageDown)),
+                ('d', false) => return Some(TextShortcut::DeleteForward),
+                ('h', false) => return Some(TextShortcut::DeleteBackward),
+                ('k', false) => return Some(TextShortcut::DeleteToEndOfParagraph),
+                ('o', false) => return Some(TextShortcut::OpenLine),
+                ('t', false) => return Some(TextShortcut::Transpose),
+                ('f', true) => return Some(TextShortcut::Move(TextCursorDirection::ForwardByWord)),
+                ('b', true) => {
+                    return Some(TextShortcut::Move(TextCursorDirection::BackwardByWord));
+                }
+                (key_codes::Backspace, true) => return Some(TextShortcut::DeleteWordBackward),
+                _ => (),
+            }
+        }
+
+        // Without Shift, these scroll
+        if is_apple && ke.modifiers.shift {
+            match keycode {
+                key_codes::Home => {
+                    return Some(TextShortcut::Move(TextCursorDirection::StartOfText));
+                }
+                key_codes::End => return Some(TextShortcut::Move(TextCursorDirection::EndOfText)),
+                _ => (),
+            }
+        }
+
         if let Ok(direction) = TextCursorDirection::try_from(keycode) {
             Some(TextShortcut::Move(direction))
         } else {
@@ -1299,6 +1381,8 @@ pub enum StandardShortcut {
     Paste,
     /// Select All
     SelectAll,
+    /// Clear the selection
+    Deselect,
     /// Find/Search Something
     Find,
     /// Save Something
@@ -1327,6 +1411,13 @@ pub enum TextShortcut {
     DeleteWordBackward,
     /// Delete to the left of the cursor until the start of the line
     DeleteToStartOfLine,
+    /// Delete to the right of the cursor until the end of the paragraph,
+    /// or the line break when the cursor is already there
+    DeleteToEndOfParagraph,
+    /// Insert a line break after the cursor
+    OpenLine,
+    /// Swap the characters around the cursor, or the two before it at the end of a line
+    Transpose,
 }
 
 /// Represents how an item's key_event handler dealt with a key event.
@@ -2743,6 +2834,7 @@ mod touch_tests {
     extern crate alloc;
     use alloc::vec;
     use alloc::vec::Vec;
+    use core::assert_matches;
 
     use super::*;
     use crate::lengths::LogicalPoint;
@@ -2973,12 +3065,12 @@ mod touch_tests {
         // Finger 2 down → synthesized release for finger 1.
         let evs = state.process(2, pt(200.0, 200.0), TouchPhase::Started, None, Default::default());
         assert_eq!(classify(&evs), vec![Ev::Released(100.0, 200.0)]);
-        assert!(matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. });
 
         // Move finger 2 far enough to trigger pinch (> 8px threshold).
         let evs = state.process(2, pt(220.0, 200.0), TouchPhase::Moved, None, Default::default());
         assert_eq!(classify(&evs), vec![Ev::PinchStarted, Ev::RotationStarted]);
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
     }
 
     #[test]
@@ -2991,7 +3083,7 @@ mod touch_tests {
         // Small movement within threshold.
         let evs = state.process(2, pt(202.0, 200.0), TouchPhase::Moved, None, Default::default());
         assert!(classify(&evs).is_empty());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. });
     }
 
     #[test]
@@ -3004,7 +3096,7 @@ mod touch_tests {
 
         // Move finger 2 to (120, 0) to exceed threshold and start pinching.
         state.process(2, pt(120.0, 0.0), TouchPhase::Moved, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
 
         // Now move finger 2 further to (180, 0).
         // New distance = 180, initial distance (re-snapshotted) = 120.
@@ -3057,7 +3149,7 @@ mod touch_tests {
 
         // Move finger 2 far enough to trigger gesture.
         state.process(2, pt(120.0, 0.0), TouchPhase::Moved, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
 
         // Rotate ~45° clockwise: move finger 2 from (120, 0) to roughly
         // (70.7, 70.7) which is at 45° from origin.
@@ -3084,7 +3176,7 @@ mod touch_tests {
 
         // Trigger gesture by moving far enough.
         state.process(2, pt(-120.0, -10.0), TouchPhase::Moved, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
 
         // Rotate across the ±180° boundary: move finger 2 to (-100, 10).
         // New angle = atan2(10, -100) ≈ 174.3°.
@@ -3120,7 +3212,7 @@ mod touch_tests {
         let evs = state.process(2, pt(120.0, 0.0), TouchPhase::Ended, None, Default::default());
         let classified = classify(&evs);
         assert_eq!(classified, vec![Ev::PinchEnded, Ev::RotationEnded, Ev::Pressed(0.0, 0.0)]);
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Idle));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Idle);
         assert_eq!(state.primary_touch_id, Some(1));
     }
 
@@ -3145,14 +3237,14 @@ mod touch_tests {
 
         state.process(1, pt(100.0, 200.0), TouchPhase::Started, None, Default::default());
         state.process(2, pt(200.0, 200.0), TouchPhase::Started, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. });
 
         // Lift finger 2 without exceeding movement threshold.
         let evs = state.process(2, pt(200.0, 200.0), TouchPhase::Ended, None, Default::default());
         let classified = classify(&evs);
         // Remaining finger 1 gets re-pressed.
         assert_eq!(classified, vec![Ev::Pressed(100.0, 200.0)]);
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Idle));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Idle);
         assert_eq!(state.primary_touch_id, Some(1));
     }
 
@@ -3213,11 +3305,11 @@ mod touch_tests {
         // Two fingers at the exact same position → distance = 0.
         state.process(1, pt(100.0, 100.0), TouchPhase::Started, None, Default::default());
         state.process(2, pt(100.0, 100.0), TouchPhase::Started, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. });
 
         // Move one finger far enough to trigger gesture.
         let evs = state.process(2, pt(120.0, 100.0), TouchPhase::Moved, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
         let classified = classify(&evs);
         assert_eq!(classified.len(), 2);
         assert_eq!(classified[0], Ev::PinchStarted);

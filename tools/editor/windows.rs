@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore HRESULT HSTRING
 
@@ -356,7 +356,7 @@ pub fn apply(editor: &ui::EditorUi, event: Event) {
 /// for it rather than reaching for a handle that is not there yet.
 fn capture_window(editor: slint::Weak<ui::EditorUi>, updater: Arc<Updater>) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_031::WinitWindowAccessor;
 
     slint::spawn_local(async move {
         let editor = editor.upgrade()?;

@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # This workspace only contains the library and tool crates that developers
 # actively work on. The examples, demos, integration tests and the material
@@ -79,7 +79,7 @@ documentation = "https://slint.dev/docs"
 edition = "2024"
 homepage = "https://slint.dev"
 keywords = ["gui", "ui", "hmi", "embedded", "framework"]
-license = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0"
+license = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0"
 repository = "https://github.com/slint-ui/slint"
 rust-version = "1.96"
 version = "1.20.0"
@@ -117,7 +117,8 @@ clru = { version = "0.6.0" }
 derive_more = { version = "2.0.0", default-features = false, features = ["deref", "deref_mut", "into", "from", "add", "add_assign", "mul", "not", "display"] }
 euclid = { version = "0.22.1", default-features = false }
 swash = { version = "0.2.7", default-features = false }
-glutin = { version = "0.32.0", default-features = false }
+glutin = { git = "https://github.com/slint-ui/glutin", rev = "8cccacc29e9cc0fcc209bc231dafd949572f8040", default-features = false }
+glutin-winit = { git = "https://github.com/slint-ui/glutin", rev = "8cccacc29e9cc0fcc209bc231dafd949572f8040", default-features = false }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 itertools = { version = "0.15" }
 log = { version = "0.4.17" }
@@ -125,7 +126,7 @@ notify = { version = "8.0.0", default-features = false, features = ["macos_kqueu
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-log = { version = "0.2" }
-resvg = { version = "0.50.0", default-features = false, features = ["text", "raster-images", "svgz"] }
+resvg = { version = "0.51.0", default-features = false, features = ["text", "raster-images", "svgz"] }
 rustybuzz = { version = "0.20.0" }
 send_wrapper = { version = "0.6.0" }
 serde = { version = "1.0.163", default-features = false, features = ["derive"] }

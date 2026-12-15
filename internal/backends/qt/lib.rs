@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore deinit fnbox qsize
 
@@ -208,11 +208,11 @@ impl i_slint_core::platform::Platform for Backend {
     fn run_event_loop(&self) -> Result<(), PlatformError> {
         #[cfg(not(no_qt))]
         {
+            // Note: fetch_add wraps on overflow, which is what we want here.
+            self.event_loop_generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             // Schedule any timers with Qt that were set up before this event loop start.
             crate::qt_window::timer_event();
             use cpp::cpp;
-            // Note: fetch_add wraps on overflow, which is what we want here.
-            self.event_loop_generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             cpp! {unsafe [] {
                 ensure_initialized(true);
                 qApp->exec();
@@ -500,4 +500,51 @@ impl QtWidgetAccessor for i_slint_core::api::Window {
             .and_then(|wa| (wa as &dyn core::any::Any).downcast_ref::<qt_window::QtWindow>())
             .map(qt_window::QtWindow::widget_ptr)
     }
+}
+
+/// The state of a window's widget, for the backend tests in `tests/backends`.
+#[doc(hidden)]
+#[cfg(not(no_qt))]
+#[derive(Debug, PartialEq)]
+pub struct NativeWindowState {
+    pub visible: bool,
+    pub top_level: bool,
+    /// The top-level widget whose window this widget's window is transient for.
+    pub transient_parent: Option<std::ptr::NonNull<()>>,
+    pub frameless: bool,
+    pub stays_on_top: bool,
+}
+
+/// Returns the state of the window's widget, or `None` if the Qt backend doesn't own it.
+#[doc(hidden)]
+#[cfg(not(no_qt))]
+pub fn native_window_state(window: &i_slint_core::api::Window) -> Option<NativeWindowState> {
+    use cpp::cpp;
+    let widget_ptr = window.qt_widget_ptr()?;
+    let bits = cpp! { unsafe [widget_ptr as "QWidget*"] -> u32 as "unsigned" {
+        return unsigned(widget_ptr->isVisible())
+            | unsigned(widget_ptr->isWindow()) << 1
+            | unsigned(widget_ptr->windowFlags().testFlag(Qt::FramelessWindowHint)) << 2
+            | unsigned(widget_ptr->windowFlags().testFlag(Qt::WindowStaysOnTopHint)) << 3;
+    }};
+    let transient_parent = cpp! { unsafe [widget_ptr as "QWidget*"] -> *mut () as "QWidget*" {
+        auto window = widget_ptr->windowHandle();
+        auto parent = window ? window->transientParent() : nullptr;
+        if (!parent) {
+            return nullptr;
+        }
+        for (auto widget : QApplication::topLevelWidgets()) {
+            if (widget->windowHandle() == parent) {
+                return widget;
+            }
+        }
+        return nullptr;
+    }};
+    Some(NativeWindowState {
+        visible: bits & 1 != 0,
+        top_level: bits & 2 != 0,
+        transient_parent: std::ptr::NonNull::new(transient_parent),
+        frameless: bits & 4 != 0,
+        stays_on_top: bits & 8 != 0,
+    })
 }
