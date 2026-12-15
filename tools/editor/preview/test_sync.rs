@@ -12,10 +12,16 @@ struct Request {
     sources: BTreeMap<lsp_types::Url, String>,
 }
 
+// A host can fail without reporting any new contents to the preview.
+pub(crate) fn drop_requested_workspace_edit() -> bool {
+    std::env::var_os("SLINT_EDITOR_TEST_SYNC").is_some_and(|directory| {
+        std::fs::remove_file(std::path::Path::new(&directory).join("drop-next-edit")).is_ok()
+    })
+}
+
 fn response(request: &Request) -> serde_json::Value {
     super::PREVIEW_STATE.with_borrow(|state| {
-        let busy = !state.pending_documents.is_empty()
-            || !state.pending_history.is_empty()
+        let busy = super::undo_redo::edit_pending(state)
             || !matches!(state.loading_state, super::PreviewFutureState::Pending);
         let cache = super::document_cache_from(state);
         let mismatches: Vec<_> = request
@@ -101,10 +107,7 @@ mod tests {
         assert_eq!(response(&request)["ready"], false);
         PREVIEW_STATE.with_borrow_mut(|state| {
             state.pending_documents.clear();
-            state.pending_history.push_back(false);
         });
-        assert_eq!(response(&request)["ready"], false);
-        PREVIEW_STATE.with_borrow_mut(|state| state.pending_history.clear());
         assert_eq!(response(&request)["ready"], true);
         assert_eq!(response(&request)["id"], 42);
         PREVIEW_STATE.with_borrow_mut(|state| *state = PreviewState::default());

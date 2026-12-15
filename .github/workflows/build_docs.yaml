@@ -33,7 +33,7 @@ on:
           description: The runner for the jobs
         container-image:
           type: string
-          default: ghcr.io/slint-ui/slint/docs-ci@sha256:9d241292bdb8f420840c8466630322419b308b3b5c5132a64c02425d5be6a572
+          default: ghcr.io/slint-ui/slint/docs-ci@sha256:bfcf9dbbd8c7e733af712d78da26eb61ece2ae05db78eeed7bf97e58193ea79c
           description: Prebuilt docs environment, or an empty string to install dependencies on the host
 
 defaults:

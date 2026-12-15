@@ -3229,6 +3229,29 @@ mod project_file_tests {
 
     #[cfg(feature = "internal")]
     #[test]
+    fn from_json_files_are_watched() {
+        let directory = tempfile::TempDir::new().unwrap();
+        let entry = directory.path().join("main.slint");
+        let json = directory.path().join("data.json");
+        std::fs::write(
+            &entry,
+            r#"export component Main inherits Window {
+                in property <string> greeting: @from-json("data.json").greeting;
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(&json, r#"{ "greeting": "hello" }"#).unwrap();
+        let result = i_slint_compiler::poll_ready(Compiler::default().build_from_path(&entry));
+        assert!(!result.has_errors(), "{result:?}");
+        assert!(
+            result.watch_paths.contains(&super::SourcePath::new(&json)),
+            "{:?}",
+            result.watch_paths
+        );
+    }
+
+    #[cfg(feature = "internal")]
+    #[test]
     fn a_project_file_url_compiles_its_main_file_through_the_loader() {
         let manifest = super::SourcePath::new("https://example.invalid/project/slint-project.json");
         let entry = super::SourcePath::new("https://example.invalid/project/ui/main.slint");

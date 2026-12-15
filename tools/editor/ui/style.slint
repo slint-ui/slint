@@ -299,17 +299,13 @@ export struct GridStyle {
 }
 
 export struct CanvasSurfaceStyle {
-    drop-indicator: PaintStyle = { background: #ffffff, foreground: #ffffff },
     background: color,
     grid: GridStyle,
 }
 
 export struct ArtboardStyle {
-    radius: length = 34px,
-    padding: length = 1px,
     top-minimum: length = 40px,
     background: color,
-    border: brush,
 }
 
 export struct PreviewDiagnosticsStyle {
@@ -671,7 +667,6 @@ export struct SegmentedControlStyle {
     background: brush,
     border: brush,
     border-width: length,
-    divider: brush,
     selected-background: brush,
     hover-background: brush,
     width: length,
@@ -953,7 +948,6 @@ export global LightTheme {
 
     out property <ArtboardStyle> artboard: {
         background: #ffffff,
-        border: LightTheme.colors.border,
     };
 
     out property <color> selection-accent: #0b99fe;
@@ -1196,7 +1190,6 @@ export global DarkTheme {
 
     out property <ArtboardStyle> artboard: {
         background: #f7f8fb,
-        border: DarkTheme.colors.border,
     };
 
     out property <color> selection-accent: root.accent;
@@ -1641,7 +1634,6 @@ export global Style {
 
     out property <ArtboardStyle> artboard: {
         background: Theme.canvas.artboard.background,
-        border: Theme.canvas.artboard.border,
     };
 
     out property <SelectionFrameStyle> selection-frame: {
@@ -1942,7 +1934,6 @@ export global Style {
         background: root.field.appearance.normal.background,
         border: root.field.appearance.normal.border,
         border-width: root.field.border-width,
-        divider: Theme.surfaces.input-divider,
         selected-background: Colors.selection,
         hover-background: Theme.surfaces.hover,
         width: root.field.height,
