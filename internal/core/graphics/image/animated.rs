@@ -18,7 +18,7 @@ pub(crate) use decoding::{Frame, FrameDecoder};
     feature = "image-decoders",
     any(not(target_arch = "wasm32"), target_os = "emscripten")
 ))]
-pub(super) use decoding::{first_frame, load};
+pub(super) use decoding::{first_frame, load, may_be_animated};
 
 /// An image with more than one frame.
 pub struct AnimatedImage {
@@ -237,6 +237,12 @@ mod decoding {
         })
     }
 
+    /// Returns whether `data` is in a format that may hold an animation.
+    /// It reads only the header, so a GIF always may.
+    pub(crate) fn may_be_animated(data: &[u8], format: ImageFormat) -> bool {
+        probe(data, format).ok().flatten().is_some()
+    }
+
     fn still_buffer(frame: SharedPixelBuffer<Rgba8Pixel>, has_alpha: bool) -> SharedImageBuffer {
         // Frames that don't cover the canvas leave transparent pixels even without an alpha channel.
         if has_alpha || frame.as_slice().iter().any(|pixel| pixel.a != 255) {
@@ -443,14 +449,15 @@ mod tests {
     }
 
     #[test]
-    fn single_frame_gif_is_a_still_image() {
+    fn single_frame_gif_shows_its_frame_without_animation() {
         let gif = include_bytes!("testdata/single.gif");
         assert!(matches!(super::load(EncodedData::Static(gif), image::ImageFormat::Gif), Ok(None)));
         let image = super::super::Image::load_from_data(gif, None).unwrap();
-        assert_matches!(
-            &image.0,
-            ImageInner::Encoded(e) if matches!(e.kind(), EncodedImageKind::Raster(_))
-        );
+        let ImageInner::Encoded(encoded) = &image.0 else { panic!("expected an encoded image") };
+        assert_matches!(encoded.kind(), EncodedImageKind::Animated(_));
+        assert!(encoded.animation().is_none());
+        let pixels = image.to_rgba8().unwrap();
+        assert_eq!(pixels.size(), image.size());
     }
 
     #[test]

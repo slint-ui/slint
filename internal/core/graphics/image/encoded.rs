@@ -246,12 +246,13 @@ fn is_svg(data: &[u8], extension: &[u8]) -> bool {
     is_svg_extension(extension) || (extension.is_empty() && looks_like_svg(data))
 }
 
-/// Reads the size of a still image from the header of `input`.
+/// Reads the size of an image of `kind` from the header of `input`.
 #[cfg(feature = "image-decoders")]
-fn load_raster(
+fn load_header(
     source: ImageCacheKey,
     input: impl std::io::BufRead + std::io::Seek,
     format: image::ImageFormat,
+    kind: EncodedImageKind,
 ) -> Option<EncodedImage> {
     let (width, height) = image::ImageReader::with_format(input, format)
         .into_dimensions()
@@ -260,7 +261,7 @@ fn load_raster(
     Some(EncodedImage {
         source,
         file_data: Default::default(),
-        kind: EncodedImageKind::Raster(format),
+        kind,
         size: IntSize::new(width, height),
     })
 }
@@ -305,20 +306,17 @@ fn load(source: ImageCacheKey, data: EncodedData, extension: &[u8]) -> Option<En
         crate::debug_log!("Error loading image: unknown format");
         return None;
     };
-    #[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
-    match super::animated::load(data.clone(), format) {
-        Ok(Some(animation)) => {
-            return Some(EncodedImage {
-                source,
-                file_data: Default::default(),
-                kind: EncodedImageKind::Animated(format),
-                size: animation.size(),
-            });
+    let kind = cfg_select! {
+        any(not(target_arch = "wasm32"), target_os = "emscripten") => {
+            if super::animated::may_be_animated(&data, format) {
+                EncodedImageKind::Animated(format)
+            } else {
+                EncodedImageKind::Raster(format)
+            }
         }
-        Ok(None) => {}
-        Err(err) => crate::debug_log!("Error decoding animation, showing a still image: {err}"),
-    }
-    load_raster(source, std::io::Cursor::new(&*data), format)
+        _ => EncodedImageKind::Raster(format),
+    };
+    load_header(source, std::io::Cursor::new(&*data), format, kind)
 }
 
 /// Loads the image at `path`. The image keeps the content of the file.
