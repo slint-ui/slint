@@ -43,13 +43,13 @@ export global InspectorContext {
     }
 
     public pure function has-orientation-selection() -> bool {
-        return InspectorContext.has-backend-rect() && (InspectorContext.element-information.type-name == "RadioGroup" || InspectorContext.element-information.type-name == "Slider" || InspectorContext.element-information.type-name == "TabWidget");
+        return InspectorContext.has-backend-rect() && (InspectorContext.element-information.builtin-type-name == "RadioGroup" || InspectorContext.element-information.type-name == "Slider" || InspectorContext.element-information.builtin-type-name == "TabWidget");
     }
 
     public pure function has-current-index-selection() -> bool {
         return InspectorContext.has-backend-rect()
             && (InspectorContext.element-information.type-name == "ComboBox"
-                || InspectorContext.element-information.type-name == "TabWidget");
+                || InspectorContext.element-information.builtin-type-name == "TabWidget");
     }
 
     public pure function is-rectangle-selection() -> bool {
@@ -73,7 +73,7 @@ export global InspectorContext {
     }
 
     public pure function has-styled-text-property() -> bool {
-        return InspectorContext.element-information.builtin-type-name == "StyledText" || InspectorContext.element-information.type-name == "Tooltip";
+        return InspectorContext.element-information.builtin-type-name == "StyledText" || InspectorContext.element-information.builtin-type-name == "Tooltip";
     }
 
     public pure function is-image-selection() -> bool {
@@ -92,7 +92,9 @@ export global InspectorContext {
     }
 
     public pure function is-menu-item-selection() -> bool {
-        return Api.selection.highlight-index >= 0 && InspectorContext.element-information.type-name == "MenuItem";
+        return Api.selection.highlight-index >= 0
+            && (InspectorContext.element-information.builtin-type-name == "MenuItem"
+                || InspectorContext.element-information.type-name == "MenuItem");
     }
 
     public pure function is-button-selection() -> bool {
@@ -108,7 +110,7 @@ export global InspectorContext {
     }
 
     public pure function is-radio-button-selection() -> bool {
-        return Api.selection.highlight-index >= 0 && InspectorContext.element-information.type-name == "RadioButton";
+        return Api.selection.highlight-index >= 0 && InspectorContext.element-information.builtin-type-name == "RadioButton";
     }
 
     public pure function is-checked-selection() -> bool {
@@ -140,7 +142,7 @@ export global InspectorContext {
     }
 
     public pure function has-text-property-selection() -> bool {
-        return (Api.selection.highlight-index >= 0 && InspectorContext.element-information.type-name == "Tooltip")
+        return (Api.selection.highlight-index >= 0 && InspectorContext.element-information.builtin-type-name == "Tooltip")
             || (InspectorContext.has-backend-rect() && Properties.has-property("text"));
     }
 
@@ -152,7 +154,9 @@ export global InspectorContext {
     }
 
     public pure function is-menubar-selection() -> bool {
-        return Api.selection.highlight-index >= 0 && InspectorContext.element-information.type-name == "MenuBar";
+        return Api.selection.highlight-index >= 0
+            && (InspectorContext.element-information.builtin-type-name == "MenuBar"
+                || InspectorContext.element-information.type-name == "MenuBar");
     }
 
     public pure function is-title-selection() -> bool {

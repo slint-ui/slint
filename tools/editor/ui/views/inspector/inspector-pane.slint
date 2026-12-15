@@ -182,7 +182,7 @@ export component InspectorPane inherits Rectangle {
                 if InspectorContext.has-orientation-selection(): InspectorEnumSection {
                     title: @tr("InspectorOrientationSection" => "Orientation");
                     property-name: "orientation";
-                    fallback: InspectorContext.element-information.type-name == "RadioGroup" ? "vertical" : "horizontal";
+                    fallback: InspectorContext.element-information.builtin-type-name == "RadioGroup" ? "vertical" : "horizontal";
                     options: InspectorEnumOptions.orientation-options;
                 }
 

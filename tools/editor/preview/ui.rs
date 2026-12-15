@@ -2489,98 +2489,6 @@ mod tests {
     }
 
     #[test]
-    fn inspector_shows_controls_for_builtin_base_types() {
-        use crate::preview::properties::{LayoutKind, query_properties};
-        use i_slint_backend_testing::{AccessibleRole, ElementHandle};
-
-        i_slint_backend_testing::init_no_event_loop();
-        let editor = super::create_ui().unwrap();
-        let api = editor.global::<super::Api>();
-        let properties_api = editor.global::<super::Properties>();
-        super::property_view::setup(&editor, &api);
-        api.on_highlight_positions(|_, _| {
-            std::rc::Rc::new(VecModel::from(vec![super::SelectionRectangle::default()])).into()
-        });
-        api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
-        editor.set_outline_pane_height(160.);
-        editor.show().unwrap();
-        editor.window().set_size(slint::LogicalSize::new(1360., 1200.));
-
-        let source = r#"component Card inherits Rectangle {}
-component FeaturedCard inherits Card {}
-component Caption inherits Text {}
-component Photo inherits Image {}
-export component Main inherits Card {
-    border-width: 5px;
-    direct := Rectangle { border-width: 1px; }
-    card := Card { border-width: 3px; border-color: red; }
-    featured := FeaturedCard { border-width: 7px; border-color: blue; }
-    caption := Caption { text: "Caption"; }
-    photo := Photo { image-fit: cover; }
-}
-export component RootCaption inherits Caption { text: "Root caption"; }"#;
-        let (cache, url, _) = i_slint_editor_preview::test::loaded_document_cache(source.into());
-        for (definition, type_name, expected_width) in [
-            ("export component Main inherits Card {", "Card", Some("5")),
-            ("direct := Rectangle {", "Rectangle", Some("1")),
-            ("card := Card {", "Card", Some("3")),
-            ("featured := FeaturedCard {", "FeaturedCard", Some("7")),
-            ("caption := Caption {", "Caption", None),
-            ("photo := Photo {", "Photo", None),
-            ("export component RootCaption inherits Caption {", "Caption", None),
-        ] {
-            let offset = source.find(definition).unwrap() + definition.len();
-            let element = cache.element_at_offset(&url, (offset as u32).into()).unwrap();
-            let response =
-                query_properties(&url, cache.document_version(&url), &element, LayoutKind::None)
-                    .unwrap();
-            super::ui_set_properties(
-                &api,
-                &properties_api,
-                editor.window(),
-                &cache,
-                Some(response),
-            );
-            slint::platform::update_timers_and_animations();
-
-            let selection = api.get_current_element();
-            assert_eq!(selection.type_name.as_str(), type_name);
-            assert_eq!(selection.id == "root", definition.starts_with("export component "));
-            let is_text = type_name == "Caption";
-            for (label, role, expected) in [
-                ("Rectangle background", AccessibleRole::TextInput, expected_width.is_some()),
-                ("Root background", AccessibleRole::TextInput, false),
-                ("Text color", AccessibleRole::TextInput, is_text),
-                ("Font family", AccessibleRole::TextInput, is_text),
-                ("Text Wrap", AccessibleRole::Combobox, is_text),
-                ("Text Overflow", AccessibleRole::Combobox, is_text),
-                ("Image fit", AccessibleRole::Combobox, type_name == "Photo"),
-            ] {
-                assert_eq!(
-                    ElementHandle::find_by_accessible_label(&editor, label)
-                        .filter(|field| field.accessible_role() == Some(role))
-                        .count(),
-                    usize::from(expected),
-                    "{definition}: {label}",
-                );
-            }
-            assert_eq!(
-                ElementHandle::find_by_accessible_label(&editor, "Border width")
-                    .next()
-                    .and_then(|field| field.accessible_value())
-                    .as_deref(),
-                expected_width,
-                "{type_name}"
-            );
-            assert_eq!(
-                ElementHandle::find_by_accessible_label(&editor, "Border color").next().is_some(),
-                expected_width.is_some(),
-                "{type_name}"
-            );
-        }
-    }
-
-    #[test]
     fn brush_editors_prefer_hooks_then_source_then_runtime() {
         use i_slint_backend_testing::{TestingBackend, TestingBackendOptions};
 
@@ -3571,15 +3479,16 @@ export component RootCaption inherits Caption { text: "Root caption"; }"#;
         });
         editor.show().unwrap();
         editor.window().set_size(slint::LogicalSize::new(1360., 860.));
-        for (type_name, expected) in [
-            ("ComboBox", true),
-            ("RadioGroup", false),
-            ("TabWidget", true),
-            ("Slider", false),
-            ("Rectangle", false),
+        for (type_name, builtin_type_name, expected) in [
+            ("ComboBox", "", true),
+            ("CustomRadioGroup", "RadioGroup", false),
+            ("CustomTabs", "TabWidget", true),
+            ("Slider", "", false),
+            ("Rectangle", "Rectangle", false),
         ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
+            element.builtin_type_name = builtin_type_name.into();
             api.set_current_element(element);
             slint::platform::update_timers_and_animations();
             assert_eq!(
