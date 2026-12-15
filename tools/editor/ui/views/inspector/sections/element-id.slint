@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Api } from "../../../api.slint";
-import { Style, Colors, Typography, InspectorStyle } from "../../../style.slint";
+import { Style, InspectorStyle } from "../../../style.slint";
 import { EditorInput } from "../../../components/index.slint";
 import { InspectorSection } from "../../../components/inspector/index.slint";
 
@@ -16,7 +16,6 @@ export component InspectorElementIdSection inherits InspectorSection {
     HorizontalLayout {
         padding-left: root.style.padding;
         padding-right: root.style.padding;
-        spacing: root.style.row-gap;
 
         EditorInput {
             horizontal-stretch: 1;
@@ -36,13 +35,6 @@ export component InspectorElementIdSection inherits InspectorSection {
                 self.take-draft();
                 return false;
             }
-        }
-
-        Text {
-            text: ":= \{Api.current-element.type-name}";
-            color: Colors.muted;
-            font-size: Typography.control.size;
-            vertical-alignment: center;
         }
     }
 }
