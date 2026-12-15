@@ -1745,7 +1745,7 @@ def test_shift_drag_relinks_independent_radii(
         snapshot.wait_for_applied(radius_source(baseline, dict.fromkeys(CORNERS, 24)))
 
 
-def test_radius_drag_passes_room_left_by_the_adjacent_corner(
+def test_radius_drag_passes_the_room_left_by_the_adjacent_corner(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
@@ -1761,12 +1761,19 @@ def test_radius_drag_passes_room_left_by_the_adjacent_corner(
         window = first_window(editor)
         select_fixture_element(window, "Rectangle")
         start = center(radius_handle(window, "top-left"))
+        positions = radius_handle_positions(window)
         end = offset_position(start, 60, 60, 0)
         button = slint_testing.PointerEventButton.Left
         window.dispatch_event(slint_testing.PointerPressEvent(start, button))
         window.dispatch_event(slint_testing.PointerMoveEvent(end))
         wait_for_radius_tooltip(window, 72)
-        assert position_distance(radius_handle_positions(window)["top-left"], end) < 1.5
+        assert_radius_handle_positions(window, positions, "top-left", 60, True)
+        window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.Shift))
+        wait_for_radius_tooltip(window, 60)
+        assert_shared_radius_inset(window, 60)
+        window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Shift))
+        wait_for_radius_tooltip(window, 72)
+        assert_radius_handle_positions(window, positions, "top-left", 60, True)
         snapshot.assert_unchanged_now()
         window.dispatch_event(slint_testing.PointerMoveEvent(start))
         wait_for_radius_tooltip(window, 12)
@@ -1774,53 +1781,45 @@ def test_radius_drag_passes_room_left_by_the_adjacent_corner(
         snapshot.assert_unchanged()
 
 
-@pytest.mark.parametrize(
-    ("shift_before_press", "shift_during_drag", "single_corner"),
-    [
-        pytest.param(False, True, False, id="press-shift-after-pointer-press"),
-        pytest.param(True, False, True, id="release-shift-after-pointer-press"),
-    ],
-)
-def test_radius_drag_mode_does_not_change_after_pointer_press(
+@pytest.mark.parametrize("shift_at_press", [False, True])
+def test_shift_changes_radius_mode_during_drag(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
-    shift_before_press: bool,
-    shift_during_drag: bool,
-    single_corner: bool,
+    shift_at_press: bool,
 ) -> None:
     source_file = fixture_project / "Main.slint"
+    baseline = source_file.read_bytes()
+    snapshot = SourceSnapshot.capture(fixture_project)
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
         window = first_window(editor)
         select_fixture_element(window, "Rectangle")
         corner = "top-left"
-        handle = radius_handle(window, corner)
-        initial_positions = radius_handle_positions(window)
-        start = center(handle)
-        end = slint_testing.LogicalPosition(
-            x=start.x + RADIUS_DELTAS[corner][0],
-            y=start.y + RADIUS_DELTAS[corner][1],
-        )
+        start = center(radius_handle(window, corner))
+        positions = radius_handle_positions(window)
+        end = offset_position(start, 88, 88, 0)
         button = slint_testing.PointerEventButton.Left
-        snapshot = SourceSnapshot.capture(fixture_project)
-        if shift_before_press:
+        if shift_at_press:
             window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.Shift))
         window.dispatch_event(slint_testing.PointerPressEvent(start, button))
-        if shift_during_drag:
-            window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.Shift))
-        else:
-            window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Shift))
         window.dispatch_event(slint_testing.PointerMoveEvent(end))
+        wait_for_radius_tooltip(window, 100 if shift_at_press else 60)
 
-        wait_for_radius_tooltip(window, 16)
-        assert_radius_handle_positions(
-            window, initial_positions, corner, 4, single_corner
-        )
-        snapshot.assert_unchanged_now()
-
-        window.dispatch_event(slint_testing.PointerReleaseEvent(end, button))
-        if shift_during_drag:
+        if shift_at_press:
             window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Shift))
+            wait_for_radius_tooltip(window, 60)
+            assert_shared_radius_inset(window, 60)
+            expected = dict.fromkeys(CORNERS, 60)
+        else:
+            window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.Shift))
+            wait_for_radius_tooltip(window, 100)
+            assert_radius_handle_positions(window, positions, corner, 88, True)
+            expected = {corner: 100}
+        snapshot.assert_unchanged_now()
+        window.dispatch_event(slint_testing.PointerReleaseEvent(end, button))
+        if not shift_at_press:
+            window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Shift))
+        snapshot.wait_for_applied(radius_source(baseline, expected))
 
 
 def test_repeated_rectangles_show_radius_handles_only_on_primary_instance(
