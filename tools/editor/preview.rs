@@ -5139,6 +5139,7 @@ export component Main {
             for unexpected in absent {
                 assert!(!inner.contains(unexpected), "{radii}: kept {unexpected} in {inner}");
             }
+            PREVIEW_STATE.with_borrow_mut(|state| state.pending_documents.clear());
         }
         reset_preview_state(Default::default());
     }

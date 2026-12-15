@@ -2299,19 +2299,31 @@ mod tests {
         steps
     }
 
-    #[test]
-    fn corner_radius_drag_moves_only_its_corner_up_to_the_shorter_side() {
-        use super::CanvasCorner::*;
+    fn assert_corner_radius_drag_moves_only_its_corner_up_to_the_shorter_side(
+        corner: super::CanvasCorner,
+    ) {
         let radii = &[
             ("border-top-left-radius", 40.),
             ("border-top-right-radius", 100.),
             ("border-bottom-right-radius", 40.),
             ("border-bottom-left-radius", 100.),
         ];
-        for corner in [TopLeft, BottomRight] {
-            let steps = drag_corner_radius(corner, radii, true, &[100., 50., 200.]);
-            assert_eq!(steps, [vec![(corner, 100.)], vec![(corner, 50.)], vec![(corner, 120.)]]);
-        }
+        let steps = drag_corner_radius(corner, radii, true, &[100., 50., 200.]);
+        assert_eq!(steps, [vec![(corner, 100.)], vec![(corner, 50.)], vec![(corner, 120.)]]);
+    }
+
+    #[test]
+    fn top_left_radius_drag_moves_only_its_corner_up_to_the_shorter_side() {
+        assert_corner_radius_drag_moves_only_its_corner_up_to_the_shorter_side(
+            super::CanvasCorner::TopLeft,
+        );
+    }
+
+    #[test]
+    fn bottom_right_radius_drag_moves_only_its_corner_up_to_the_shorter_side() {
+        assert_corner_radius_drag_moves_only_its_corner_up_to_the_shorter_side(
+            super::CanvasCorner::BottomRight,
+        );
     }
 
     #[test]
