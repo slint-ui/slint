@@ -501,6 +501,9 @@ assert.equal(lifetime.view_constructions, 2);
 lifetime.show_group = true;
 lifetime.show();
 assert.equal(lifetime.view_constructions, 3);
+lifetime.composed = true;
+lifetime.show();
+assert.equal(lifetime.view_constructions, 4);
 lifetime.hide();
 
 const focus = new slint.FocusTest({});
@@ -543,6 +546,9 @@ assert lifetime.view_constructions == 2
 lifetime.show_group = True
 lifetime.show()
 assert lifetime.view_constructions == 3
+lifetime.composed = True
+lifetime.show()
+assert lifetime.view_constructions == 4
 lifetime.hide()
 
 focus = FocusTest()

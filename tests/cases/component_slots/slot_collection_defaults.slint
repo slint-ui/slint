@@ -166,4 +166,24 @@ instance->set_model(model);
 assert(instance->get_repeated_length() == 1);
 assert(instance->get_repeated_default_length() == 1);
 ```
+
+```js
+const instance = new slint.TestCase({});
+assert(instance.test);
+assert.equal(instance.constructions, 19);
+assert.equal(instance.views, 19);
+instance.model = new slintlib.ArrayModel(["Updated"]);
+assert.equal(instance.repeated_length, 1);
+assert.equal(instance.repeated_default_length, 1);
+```
+
+```python
+instance = TestCase()
+assert instance.test
+assert instance.constructions == 19
+assert instance.views == 19
+instance.model = slint.ListModel(["Updated"])
+assert instance.repeated_length == 1
+assert instance.repeated_default_length == 1
+```
 */

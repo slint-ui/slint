@@ -191,6 +191,7 @@ ElementHandle::find_by_accessible_label(&instance, "Header: New: 0").next().unwr
     .mock_single_click(PointerEventButton::Left);
 assert_eq!(ElementHandle::find_by_accessible_label(&instance, "Header: New: 1").count(), 1);
 model.insert(0, "Before".into());
+assert_eq!(instance.get_repeated_length(), 2);
 ElementHandle::find_by_accessible_label(&instance, "Header: New: 1").next().unwrap()
     .mock_single_click(PointerEventButton::Left);
 assert_eq!(instance.get_repeated_last_index(), 1);
@@ -202,6 +203,7 @@ model.clear();
 assert_eq!(instance.get_repeated_length(), 0);
 assert_eq!(ElementHandle::find_by_accessible_label(&instance, "Header: Fallback: 0").count(), 2);
 instance.set_model(slint::ModelRc::new(slint::VecModel::from(vec!["New".into()])));
+assert_eq!(instance.get_repeated_length(), 1);
 assert_eq!(ElementHandle::find_by_accessible_label(&instance, "Outer: New").count(), 1);
 instance.set_default_model(slint::ModelRc::new(slint::VecModel::from(vec!["Default updated".into()])));
 assert_eq!(instance.get_default_length(), 1);
@@ -219,9 +221,55 @@ instance->set_model(model);
 assert(instance->get_repeated_length() == 1);
 model->push_back("After");
 assert(instance->get_repeated_length() == 2);
+model->erase(0);
+assert(instance->get_repeated_length() == 1);
+model->clear();
+assert(instance->get_repeated_length() == 0);
+model->push_back("Restored");
+assert(instance->get_repeated_length() == 1);
 auto defaults = std::make_shared<slint::VectorModel<slint::SharedString>>();
 defaults->push_back("Default updated");
 instance->set_default_model(defaults);
 assert(instance->get_default_length() == 1);
+```
+
+```js
+const instance = new slint.TestCase({});
+assert(instance.test);
+instance.activate_second();
+assert.equal(instance.last_index, 1);
+const model = new slintlib.ArrayModel(["New"]);
+instance.model = model;
+assert.equal(instance.repeated_length, 1);
+model.insertRow(0, "Before");
+assert.equal(instance.repeated_length, 2);
+model.removeRow(0);
+assert.equal(instance.repeated_length, 1);
+model.removeRow(0);
+assert.equal(instance.repeated_length, 0);
+model.push("Restored");
+assert.equal(instance.repeated_length, 1);
+instance.default_model = new slintlib.ArrayModel(["Default updated"]);
+assert.equal(instance.default_length, 1);
+```
+
+```python
+instance = TestCase()
+assert instance.test
+instance.activate_second()
+assert instance.last_index == 1
+model = slint.ListModel(["New"])
+instance.model = model
+assert instance.repeated_length == 1
+model.insert(0, "Before")
+assert instance.repeated_length == 2
+del model[0]
+assert instance.repeated_length == 1
+del model[0]
+assert instance.repeated_length == 0
+model.append("Restored")
+assert instance.repeated_length == 1
+instance.default_model = slint.ListModel(["Default updated"])
+assert instance.default_length == 1
 ```
 */
