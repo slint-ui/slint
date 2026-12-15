@@ -125,22 +125,7 @@ pub(super) fn lower_slot_collections(
                 .borrow()
                 .iter()
                 .any(|slot| slot.is_collection && slot.insertion_name() == name);
-            let is_projection = contracts.iter().any(|contract| {
-                Rc::ptr_eq(&contract.owner, component)
-                    && contract.projections.iter().any(|projection| {
-                        projection
-                            .template
-                            .borrow()
-                            .slot_expansion
-                            .as_ref()
-                            .unwrap()
-                            .projection_slot
-                            .as_deref()
-                            == Some(name.as_str())
-                    })
-            });
             if !is_collection
-                && !is_projection
                 && let Some(contract) = contracts
                     .iter()
                     .find(|c| inherits(&point.parent, &c.owner) && c.slot.insertion_name() == name)
