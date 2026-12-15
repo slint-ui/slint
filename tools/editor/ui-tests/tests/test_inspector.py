@@ -692,7 +692,7 @@ def test_opacity_suffix_scrubs_with_transient_preview(
         snapshot.assert_unchanged()
 
 
-def test_color_field_uses_resolved_and_symbolic_display_modes(
+def test_color_field_shows_gradients_and_property_references(
     editor_binary: Path,
     editor_environment: dict[str, str],
     tmp_path: Path,
@@ -744,11 +744,8 @@ def test_color_field_uses_resolved_and_symbolic_display_modes(
             )
 
         select_outline_row(window, "symbolic")
-        wait_for_field(
-            window,
-            "Rectangle background",
-            "root.accent",
-            slint_testing.AccessibleRole.TextInput,
+        inspector_field(
+            window, "Rectangle background", slint_testing.AccessibleRole.Button
         )
         assert not elements(
             window,
@@ -2401,18 +2398,14 @@ def test_effect_control_writes_exact_source(
         ("128px", "128", keys.RightArrow, "129"),
         ("200px", "200", keys.RightArrow, "201"),
         ("200px", "200", keys.LeftArrow, "199"),
-        ("root.glass-blur", "36", keys.RightArrow, "37"),
+        ("30px + 6px", "36", keys.RightArrow, "37"),
     ],
 )
 def test_backdrop_blur_keyboard_uses_resolved_value(
     editor_binary, editor_environment, fixture_project, binding, displayed, key, value
 ):
     source = fixture_project / INSPECTOR_SOURCE
-    baseline = replace_once(
-        effect_source(source.read_bytes(), "backdrop"),
-        b"    width: 640px;",
-        b"    property <length> glass-blur: 36px;\n    width: 640px;",
-    )
+    baseline = effect_source(source.read_bytes(), "backdrop")
     baseline = replace_once(
         baseline, b"backdrop-blur: 16px;", f"backdrop-blur: {binding};".encode()
     )

@@ -3,6 +3,7 @@
 
 export component BoundSectionCases inherits Window {
     in-out property <bool> toggle;
+    property <length> glass-blur: 36px;
     width: 640px;
     height: 200px;
 
@@ -15,6 +16,7 @@ export component BoundSectionCases inherits Window {
         opacity: root.toggle ? 1 : 0.5;
         border-width: root.toggle ? 2px : 0px;
         border-color: black;
+        backdrop-blur: root.glass-blur;
         border-radius: root.toggle ? 8px : 0px;
         drop-shadow-blur: root.toggle ? 8px : 0px;
         drop-shadow-color: #00000040;

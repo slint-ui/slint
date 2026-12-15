@@ -98,6 +98,8 @@ def test_bound_section_properties_show_an_expression_field(
         ).to_be_hidden()
         for label in ("Opacity", "Border width", "Corner radius", "Drop shadow"):
             inspector_field(window, label, Role.Button)
+        inspector_field(window, "Backdrop blur", Role.Button)
+        expect(query(window, "Backdrop blur amount", role=Role.Slider)).to_be_hidden()
         expect(query(window, "Border width", role=Role.TextInput)).to_be_hidden()
         expect(query(window, "Enable drop shadow", role=Role.Switch)).to_be_hidden()
         expect(query(window, "Rectangle rotate top-left")).to_be_visible()

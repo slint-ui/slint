@@ -913,6 +913,80 @@ export component Win inherits Window {
     }
 
     #[test]
+    fn inspector_property_values() {
+        use ui::PropertyValueType::*;
+
+        #[rustfmt::skip]
+        let cases = [
+            // Source                                                                 Value type   Expression   Resolved
+            ("<bool> test1: true",                                                    Boolean,     false,       true),
+            ("<int> test1: 42",                                                       Integer,     false,       true),
+            ("<float> test1: -42.5",                                                  Float,       false,       true),
+            ("<length> test1: 100px",                                                 Float,       false,       true),
+            ("<length> test1: 2cm",                                                   Float,       false,       true),
+            ("<length> test1: 50px + 50px",                                           Float,       false,       true),
+            ("<length> test1: root.width",                                            Float,       true,        true),
+            ("<float> test1: root.scale-factor",                                      Float,       true,        false),
+            (r#"<string> test1: "Hello""#,                                            String,      false,       true),
+            (r#"<string> test1: "Hello" + " World""#,                                 String,      true,        true),
+            ("<string> test1: root.title",                                            String,      true,        true),
+            (r#"<string> test1: @tr("Hello")"#,                                       String,      false,       true),
+            (r#"<string> test1: @tr("Hello {}", root.title)"#,                        String,      true,        true),
+            ("<string> test1 <=> root.title",                                         String,      true,        true),
+            ("<ImageFit> test1: ImageFit.cover",                                      Enum,        false,       true),
+            ("<ImageFit> test1: cover",                                               Enum,        false,       true),
+            ("<ImageFit> test1: root.preferred-fit",                                  Enum,        true,        true),
+            ("<brush> test1: #ff0000",                                                Brush,       false,       true),
+            ("<brush> test1: red",                                                    Brush,       false,       true),
+            ("<brush> test1: Colors.red",                                             Brush,       false,       true),
+            ("<brush> test1: bar.background",                                         Brush,       true,        true),
+            ("<brush> test1: Theme.primary",                                          Brush,       true,        true),
+            (r#"<image> test1: @image-url("icon.png")"#,                              Image,       false,       false),
+            (r#"<image> test1: @image-url("a (1).png", nine-slice(1 2 3 4))"#,        Image,       false,       false),
+            (r#"<image> test1: @image-url("a\").png")"#,                              Image,       false,       false),
+            ("<image> test1: root.icon",                                              Image,       true,        false),
+            ("<brush> test1: @linear-gradient(90deg, red, blue)",                     Brush,       false,       true),
+            ("<brush> test1: @radial-gradient(circle, red, blue)",                    Brush,       false,       true),
+            ("<brush> test1: @conic-gradient(red 0deg - 30deg, blue 330deg)",         Brush,       false,       true),
+            ("<brush> test1: @conic-gradient(white 36deg, red 306deg)",               Brush,       false,       true),
+            ("<brush> test1: @linear-gradient(90deg, root.accent, blue)",             Brush,       true,        true),
+            ("<brush> test1: @linear-gradient(90deg, red 50% - 10%, blue 100%)",      Brush,       true,        true),
+            ("<brush> test1: @linear-gradient(90deg, red 0% - 10%, blue 110%)",       Brush,       false,       true),
+            ("<brush> test1: @linear-gradient(90deg, red, blue).darker(20%)",         Brush,       true,        true),
+            ("<brush> test1: root.dark ? red : blue",                                 Brush,       true,        false),
+            ("<brush> test1: root.dark ? @linear-gradient(90deg, red, blue) : blue",  Brush,       true,        false),
+            ("<length> test1",                                                        Float,       false,       false),
+        ];
+        for (source, value_type, is_expression, value_resolved) in cases {
+            let document = format!(
+                r#"
+                global Theme {{ out property <color> primary: red; }}
+                export component Test inherits Rectangle {{
+                    width: 100px;
+                    in property <float> scale-factor;
+                    in-out property <string> title: "Title";
+                    in property <ImageFit> preferred-fit: cover;
+                    in property <image> icon;
+                    in property <color> accent: blue;
+                    in property <bool> dark;
+                    bar := Rectangle {{ background: red; }}
+                    in-out property {source};
+                }}
+            "#
+            );
+            let value = property_conversion_test(&document, 2);
+            if let Some((_, target)) = source.split_once(" <=> ") {
+                assert_eq!(value.code, target);
+            }
+            assert_eq!(
+                (value.value_type, value.is_expression, value.value_resolved),
+                (value_type, is_expression, value_resolved),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
     fn test_property_bool() {
         let result =
             property_conversion_test(r#"export component Test { in property <bool> test1; }"#, 0);
@@ -1040,7 +1114,6 @@ export component Win inherits Window {
         );
         assert_eq!(result.value_type, ui::PropertyValueType::String);
         assert!(!result.is_expression);
-        assert_eq!(result.value_type, ui::PropertyValueType::String);
         assert!(result.is_translatable);
         assert_eq!(result.tr_context, "");
         assert_eq!(result.tr_plural, "{n} strings");
@@ -1048,14 +1121,13 @@ export component Win inherits Window {
         assert_eq!(result.value_string, "{n} string");
         assert!(!result.code.is_empty());
 
-        // `15` is not a qualified name
+        // The text editor cannot preserve a numeric plural selector.
         let result = property_conversion_test(
             r#"export component Test { in property <string> test1: @tr("{n} string" | "{n} strings" % 15); }"#,
             0,
         );
         assert_eq!(result.value_type, ui::PropertyValueType::String);
-        assert!(!result.is_expression);
-        assert_eq!(result.value_type, ui::PropertyValueType::String);
+        assert!(result.is_expression);
         assert!(!result.is_translatable);
         assert_eq!(result.tr_context, "");
         assert_eq!(result.tr_plural, "");
@@ -1184,7 +1256,7 @@ export component Test { in property <Foobar> test1; }"#,
             r#"export component Test { in property <float> test1: 42.0 * 23.0; }"#,
             0,
         );
-        assert!(result.is_expression);
+        assert!(!result.is_expression);
         assert_eq!(result.value_float, 966.0);
     }
 
@@ -1225,7 +1297,7 @@ export component Test { in property <Foobar> test1; }"#,
             0,
         );
         assert_eq!(result.value_type, ui::PropertyValueType::Integer);
-        assert!(result.is_expression);
+        assert!(!result.is_expression);
         assert_eq!(result.value_int, 966);
     }
 
@@ -1301,7 +1373,7 @@ export component Test { in property <Foobar> test1; }"#,
             3,
         );
         assert_eq!(result.value_type, ui::PropertyValueType::Color);
-        assert!(!result.is_expression);
+        assert!(result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.red");
         assert_eq!(result.accessor_path, "Foo.red");
@@ -1321,7 +1393,7 @@ export component Test { in property <Foobar> test1; }"#,
             6,
         );
         assert_eq!(result.value_type, ui::PropertyValueType::Color);
-        assert!(!result.is_expression);
+        assert!(result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.s.foo");
         assert_eq!(result.value_brush.color().red(), 0x00);
@@ -1343,7 +1415,7 @@ export component Test { in property <Foobar> test1; }"#,
             9,
         );
         assert_eq!(result.value_type, ui::PropertyValueType::Color);
-        assert!(!result.is_expression);
+        assert!(result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.s.baz.bar");
         assert_eq!(result.value_brush.color().red(), 0x00);
@@ -1368,7 +1440,7 @@ export component Test { in property <Foobar> test1; }"#,
             12,
         );
         assert_eq!(result.value_type, ui::PropertyValueType::Color);
-        assert!(!result.is_expression);
+        assert!(result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.s.baz.bar");
         assert_eq!(result.value_brush.color().red(), 0x00);
@@ -1397,7 +1469,7 @@ export component Test { in property <Foobar> test1; }"#,
             16,
         );
         assert_eq!(result.value_type, ui::PropertyValueType::Color);
-        assert!(!result.is_expression);
+        assert!(result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.s.baz.bar");
         assert_eq!(result.value_brush.color().red(), 0x00);
@@ -1423,7 +1495,7 @@ export component Test { in property <Foobar> test1; }"#,
             4,
         );
         assert_eq!(result.value_type, ui::PropertyValueType::Color);
-        assert!(!result.is_expression);
+        assert!(result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.red");
         assert!(!result.value_resolved);
@@ -1441,7 +1513,7 @@ export component Test { in property <Foobar> test1; }"#,
             7,
         );
         assert_eq!(result.value_type, ui::PropertyValueType::Color);
-        assert!(!result.is_expression);
+        assert!(result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.s.foo");
         assert!(!result.value_resolved);
@@ -1462,7 +1534,7 @@ export component Test { in property <Foobar> test1; }"#,
             10,
         );
         assert_eq!(result.value_type, ui::PropertyValueType::Color);
-        assert!(!result.is_expression);
+        assert!(result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.s.baz.bar");
         assert!(!result.value_resolved);
@@ -1707,10 +1779,12 @@ export component Test { in property <Foobar> test1; }"#,
         assert!(result.visual_items.row_count() > 1); // More than just physical length
 
         let result = property_conversion_test(
-            r#"export component Test { in property <angle> test1: 1.5turns + 1.3deg; }"#,
+            r#"export component Test { in property <angle> test1: 1.5turn + 1.3deg; }"#,
             0,
         );
-        assert!(result.is_expression);
+        assert_eq!(result.value_float, 541.3);
+        assert_eq!(result.visual_items.row_data(result.value_int as usize), Some("deg".into()));
+        assert!(!result.is_expression);
     }
 
     #[test]
@@ -1873,21 +1947,18 @@ component Abc {
         let result = super::map_property_to_ui(&dc, &element.element, prop, None).0;
         assert_eq!(result.value_type, ui::PropertyValueType::Brush);
         assert!(!result.is_expression);
-        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
         assert_eq!(result.brush_kind, ui::BrushKind::Linear);
 
         let prop = pi.iter().find(|pi| pi.name == "test-brush1").unwrap();
         let result = super::map_property_to_ui(&dc, &element.element, prop, None).0;
         assert_eq!(result.value_type, ui::PropertyValueType::Brush);
-        assert!(!result.is_expression);
-        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
+        assert!(result.is_expression);
         assert_eq!(result.brush_kind, ui::BrushKind::Linear);
 
         let prop = pi.iter().find(|pi| pi.name == "test-brush2").unwrap();
         let result = super::map_property_to_ui(&dc, &element.element, prop, None).0;
         assert_eq!(result.value_type, ui::PropertyValueType::Brush);
-        assert!(!result.is_expression);
-        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
+        assert!(result.is_expression);
         assert_eq!(result.brush_kind, ui::BrushKind::Linear);
 
         let prop = pi.iter().find(|pi| pi.name == "test-brush3").unwrap();
@@ -1918,7 +1989,7 @@ component Abc {
         );
 
         assert_eq!(result.value_type, ui::PropertyValueType::Integer);
-        assert!(!result.is_expression);
+        assert!(result.is_expression);
         assert_eq!(result.value_int, 0);
         assert_eq!(result.code, "test2");
     }

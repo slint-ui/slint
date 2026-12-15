@@ -1639,64 +1639,21 @@ mod tests {
     }
 
     #[test]
-    fn image_and_gradient_literals_are_editable() {
-        for (code, expected) in [
-            (r#"@image-url("icon.png")"#, true),
-            (r#" @image-url("a (1).png", nine-slice(1 2 3 4)) "#, true),
-            (r#"@image-url("a\").png")"#, true),
-            ("@linear-gradient(90deg, red 0% - 10%, blue 110%)", true),
-            ("@conic-gradient(white 36deg, red 306deg)", true),
-            (
-                "root.dark ? @linear-gradient(90deg, red, blue) : @linear-gradient(0deg, red, blue)",
-                false,
-            ),
-            ("@linear-gradient(90deg, red, blue).darker(20%)", false),
-            ("root.icon", false),
-            ("", false),
-        ] {
-            assert_eq!(super::is_editable_literal(code.into()), expected, "{code}");
-        }
-    }
-
-    #[test]
-    fn only_set_complex_bindings_are_expressions() {
-        i_slint_backend_testing::init_no_event_loop();
-        let editor = super::create_ui().unwrap();
-        let properties_api = editor.global::<super::Properties>();
-        properties_api.on_is_editable_literal(super::is_editable_literal);
-        for (code, is_expression, expected) in [
-            ("", true, false),
-            ("true", false, false),
-            ("root.foo == true ? true : false", true, true),
-            (r#"@image-url("icon.png")"#, true, false),
-            ("root.icon", true, true),
-            ("@linear-gradient(90deg, red 0% - 10%, blue 110%)", true, false),
-            ("root.dark ? @linear-gradient(90deg, red, blue) : blue", true, true),
-        ] {
-            properties_api.on_source_property_value_data(move |_, _| PropertyValue {
-                code: code.into(),
-                is_expression,
-                ..Default::default()
-            });
-            assert_eq!(properties_api.invoke_is_expression("enabled".into()), expected, "{code}");
-        }
-    }
-
-    #[test]
     fn numeric_property_defaults_and_resolved_bindings() {
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::create_ui().unwrap();
         let properties_api = editor.global::<super::Properties>();
-        for (code, is_expression, value_type, expected) in [
-            ("", false, PropertyValueType::Float, 16.),
-            ("28px", false, PropertyValueType::Float, 28.),
-            ("root.drop-shadow-blur", true, PropertyValueType::Float, 28.),
-            ("root.drop-shadow-blur", true, PropertyValueType::Unknown, 16.),
+        for (code, is_expression, value_resolved, expected) in [
+            ("", false, true, 16.),
+            ("28px", false, true, 28.),
+            ("root.drop-shadow-blur", true, true, 28.),
+            ("root.drop-shadow-blur", true, false, 16.),
         ] {
             properties_api.on_source_property_value_data(move |_, _| PropertyValue {
                 code: code.into(),
                 is_expression,
-                value_type,
+                value_type: PropertyValueType::Float,
+                value_resolved,
                 value_float: 28.,
                 ..Default::default()
             });
@@ -1757,6 +1714,7 @@ mod tests {
             PropertyValue {
                 code: "24px".into(),
                 value_type: PropertyValueType::Float,
+                value_resolved: true,
                 value_float: 24.,
                 ..Default::default()
             }
