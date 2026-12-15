@@ -112,6 +112,9 @@ impl CustomApplicationHandler for OpenMenuThenHoverMenuBar {
 }
 
 fn main() {
+    // The menu bar must be a Slint popup, not a native one on Windows and macOS.
+    // SAFETY: no other thread runs yet.
+    unsafe { std::env::set_var("SLINT_NO_MUDA", "1") };
     let windows = Rc::new(RefCell::new(Vec::new()));
     let skipped = Rc::new(Cell::new(false));
     slint::BackendSelector::new()
