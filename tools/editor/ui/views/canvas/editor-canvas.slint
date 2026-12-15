@@ -34,6 +34,10 @@ export component EditorCanvas inherits TouchArea {
     };
     init => { CanvasView.viewport-size = root.viewport-size; }
     changed viewport-size => { CanvasView.viewport-size = root.viewport-size; }
+    // The interaction layer can lose hover during a reload while the pointer stays inside.
+    changed has-hover => {
+        if !self.has-hover { CanvasView.pointer-inside = false; }
+    }
     private property <bool> preview-usable: Diagnostics.preview-usable;
     changed preview-usable => {
         if !self.preview-usable { Hover.element = {}; }

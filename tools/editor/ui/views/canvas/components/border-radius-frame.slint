@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+import { CanvasView } from "../../../canvas-view.slint";
 import { Diagnostics } from "../../../diagnostics.slint";
 import { EditorCursors } from "../../../cursors/index.slint";
 import { Style, Metrics, Colors, RadiusHandleStyle } from "../../../style.slint";
@@ -22,10 +23,15 @@ export component BorderRadiusFrame inherits MoveResizeFrame {
     out property <length> radius-tooltip-value;
     private property <bool> editable: Diagnostics.preview-editable;
     private property <bool> hovered: root.frame-hover || root.radius-handle-active;
-    private property <bool> hovered-before-edit;
+    // Disabling input clears hover. Keep the handles until the pointer moves again.
+    private property <bool> keep-handles;
+    private property <Point> canvas-pointer: CanvasView.pointer;
+    private property <bool> pointer-inside: CanvasView.pointer-inside;
     changed editable => {
-        if !self.editable { self.hovered-before-edit = self.hovered; }
+        if !self.editable { self.keep-handles = self.hovered; }
     }
+    changed canvas-pointer => { self.keep-handles = false; }
+    changed pointer-inside => { if !self.pointer-inside { self.keep-handles = false; } }
     private property <bool> radius-handle-active;
     private property <bool> radius-handle-pressed;
     private property <CanvasCorner> radius-hovered-corner;
@@ -120,7 +126,7 @@ export component BorderRadiusFrame inherits MoveResizeFrame {
             && root.active
             && !root.move-pressed
             && !root.rotating
-            && (root.editable ? root.hovered : root.hovered-before-edit);
+            && (root.hovered || root.keep-handles);
         x: handle-center.x - root.radius-style.size / 2;
         y: handle-center.y - root.radius-style.size / 2;
         width: root.radius-style.size;

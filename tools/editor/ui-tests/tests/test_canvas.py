@@ -1743,6 +1743,11 @@ def test_shift_drag_relinks_independent_radii(
             window, handle, 4, 4, snapshot, shift=True, check_preview=check_preview
         )
         snapshot.wait_for_applied(radius_source(baseline, dict.fromkeys(CORNERS, 24)))
+        assert_shared_radius_inset(window, 24)
+        window.dispatch_event(
+            slint_testing.PointerMoveEvent(slint_testing.LogicalPosition(x=1, y=1))
+        )
+        expect(query(window, "Rectangle radius top-left")).to_be_hidden()
 
 
 def test_radius_drag_passes_the_room_left_by_the_adjacent_corner(
@@ -1777,8 +1782,10 @@ def test_radius_drag_passes_the_room_left_by_the_adjacent_corner(
         snapshot.assert_unchanged_now()
         window.dispatch_event(slint_testing.PointerMoveEvent(start))
         wait_for_radius_tooltip(window, 12)
+        assert_radius_handle_positions(window, positions, "top-left", 0, True)
         window.dispatch_event(slint_testing.PointerReleaseEvent(start, button))
         snapshot.assert_unchanged()
+        assert_radius_handle_positions(window, positions, "top-left", 0, True)
 
 
 @pytest.mark.parametrize("shift_at_press", [False, True])
