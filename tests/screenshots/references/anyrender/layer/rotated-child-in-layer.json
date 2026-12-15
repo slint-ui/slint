@@ -1,0 +1,174 @@
+[
+  {
+    "PushLayer": {
+      "alpha": 0.5,
+      "backdrop_filter": null,
+      "blend": {
+        "compose": "SrcOver",
+        "mix": "Normal"
+      },
+      "clip": "M0,0 L1000000000,0 L1000000000,1000000000 L0,1000000000 Z",
+      "fill": "NonZero",
+      "filter": null,
+      "transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ]
+    }
+  },
+  {
+    "Fill": {
+      "brush": {
+        "Solid": {
+          "components": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "brush_transform": null,
+      "fill": "NonZero",
+      "shape": "M0,4 C0,1.7909 1.7909,0 4,0 L12,0 C14.2091,0 16,1.7909 16,4 L16,12 C16,14.2091 14.2091,16 12,16 L4,16 C1.7909,16 0,14.2091 0,12 Z",
+      "transform": [
+        0.9397,
+        0.342,
+        -0.342,
+        0.9397,
+        11.2186,
+        5.7463
+      ]
+    }
+  },
+  {
+    "Fill": {
+      "brush": {
+        "Solid": {
+          "components": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "brush_transform": null,
+      "fill": "NonZero",
+      "shape": "M0,0 L3,0 L3,3 L0,3 Z",
+      "transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        26.0,
+        26.0
+      ]
+    }
+  },
+  "PopLayer",
+  {
+    "Fill": {
+      "brush": {
+        "Solid": {
+          "components": [
+            1.0,
+            1.0,
+            1.0,
+            0.502
+          ]
+        }
+      },
+      "brush_transform": null,
+      "fill": "NonZero",
+      "shape": "M0,4 C0,1.7909 1.7909,0 4,0 L12,0 C14.2091,0 16,1.7909 16,4 L16,12 C16,14.2091 14.2091,16 12,16 L4,16 C1.7909,16 0,14.2091 0,12 Z",
+      "transform": [
+        0.9397,
+        0.342,
+        -0.342,
+        0.9397,
+        43.2186,
+        5.7463
+      ]
+    }
+  },
+  {
+    "Fill": {
+      "brush": {
+        "Solid": {
+          "components": [
+            1.0,
+            1.0,
+            1.0,
+            0.502
+          ]
+        }
+      },
+      "brush_transform": null,
+      "fill": "NonZero",
+      "shape": "M0,0 L3,0 L3,3 L0,3 Z",
+      "transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        58.0,
+        26.0
+      ]
+    }
+  },
+  {
+    "Fill": {
+      "brush": {
+        "Solid": {
+          "components": [
+            1.0,
+            1.0,
+            1.0,
+            0.502
+          ]
+        }
+      },
+      "brush_transform": null,
+      "fill": "NonZero",
+      "shape": "M0,4 C0,1.7909 1.7909,0 4,0 L12,0 C14.2091,0 16,1.7909 16,4 L16,12 C16,14.2091 14.2091,16 12,16 L4,16 C1.7909,16 0,14.2091 0,12 Z",
+      "transform": [
+        0.9397,
+        0.342,
+        -0.342,
+        0.9397,
+        75.2186,
+        5.7463
+      ]
+    }
+  },
+  {
+    "Fill": {
+      "brush": {
+        "Solid": {
+          "components": [
+            1.0,
+            1.0,
+            1.0,
+            0.502
+          ]
+        }
+      },
+      "brush_transform": null,
+      "fill": "NonZero",
+      "shape": "M0,0 L3,0 L3,3 L0,3 Z",
+      "transform": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        90.0,
+        26.0
+      ]
+    }
+  }
+]

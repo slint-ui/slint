@@ -1,0 +1,49 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// A rotated child of a layer stays where it is without the layer.
+// From left to right: an opacity layer, a cached layer, and no layer.
+// FemtoVG and Skia drew it up to 0.4px off, depending on the angle (#15157).
+// SIZE=96x32
+//ignore: software
+
+component Content {
+    in property <color> color;
+    width: 32px;
+    height: 32px;
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+        background: color;
+        transform-rotation: 20deg;
+    }
+    Rectangle {
+        x: 26px;
+        y: 26px;
+        width: 3px;
+        height: 3px;
+        background: color;
+    }
+}
+
+export component TestCase inherits Window {
+    width: 96px;
+    height: 32px;
+    background: #333;
+
+    Content {
+        x: 0;
+        opacity: 0.5;
+        color: white;
+    }
+    Content {
+        x: 32px;
+        cache-rendering-hint: true;
+        color: #ffffff80;
+    }
+    Content {
+        x: 64px;
+        color: #ffffff80;
+    }
+}
