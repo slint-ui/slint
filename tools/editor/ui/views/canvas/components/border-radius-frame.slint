@@ -35,31 +35,12 @@ export component BorderRadiusFrame inherits MoveResizeFrame {
         let from-top = root.corner-on-top(corner) ? pointer-y : root.height - pointer-y;
         // Figma keeps zero-radius handles inset but measures their drags from the actual corner.
         return (((from-left + from-top) / (2px * root.geometry-scale)).round() * 1px)
-            .clamp(0px, root.max-corner-radius(corner));
+            .clamp(0px, root.max-corner-radius());
     }
 
-    function horizontal-neighbor(corner: CanvasCorner) -> CanvasCorner {
-        return root.corner-on-top(corner)
-            ? (root.corner-on-left(corner) ? CanvasCorner.top-right : CanvasCorner.top-left)
-            : (root.corner-on-left(corner) ? CanvasCorner.bottom-right : CanvasCorner.bottom-left);
-    }
-
-    function vertical-neighbor(corner: CanvasCorner) -> CanvasCorner {
-        return root.corner-on-left(corner)
-            ? (root.corner-on-top(corner) ? CanvasCorner.bottom-left : CanvasCorner.top-left)
-            : (root.corner-on-top(corner) ? CanvasCorner.bottom-right : CanvasCorner.top-right);
-    }
-
-    function max-corner-radius(corner: CanvasCorner) -> length {
-        let width = root.width / root.geometry-scale;
-        let height = root.height / root.geometry-scale;
-        if !root.radius-single-corner {
-            return min(width, height) / 2;
-        }
-        let room = min(
-            width - root.fitted-radius(root.horizontal-neighbor(corner)),
-            height - root.fitted-radius(root.vertical-neighbor(corner)));
-        return max(0px, (room / 1px).floor() * 1px);
+    function max-corner-radius() -> length {
+        let shorter-side = min(root.width, root.height) / root.geometry-scale;
+        return root.radius-single-corner ? shorter-side : shorter-side / 2;
     }
 
     function corner-radius(corner: CanvasCorner) -> length {

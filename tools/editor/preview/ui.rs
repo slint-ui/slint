@@ -2300,57 +2300,18 @@ mod tests {
     }
 
     #[test]
-    fn corner_radius_drag_stops_at_room_left_by_adjacent_corners() {
+    fn corner_radius_drag_moves_only_its_corner_up_to_the_shorter_side() {
         use super::CanvasCorner::*;
-        let steps = drag_corner_radius(
-            TopLeft,
-            &[
-                ("border-top-left-radius", 40.),
-                ("border-top-right-radius", 100.),
-                ("border-bottom-right-radius", 0.),
-                ("border-bottom-left-radius", 60.),
-            ],
-            true,
-            &[100., 50., 200.],
-        );
-        assert_eq!(steps, [vec![(TopLeft, 60.)], vec![(TopLeft, 50.)], vec![(TopLeft, 60.)]]);
-    }
-
-    #[test]
-    fn corner_radius_drag_of_bottom_right_stops_at_room_left_by_adjacent_corners() {
-        use super::CanvasCorner::*;
-        let steps = drag_corner_radius(
-            BottomRight,
-            &[
-                ("border-top-left-radius", 0.),
-                ("border-top-right-radius", 60.),
-                ("border-bottom-right-radius", 40.),
-                ("border-bottom-left-radius", 100.),
-            ],
-            true,
-            &[100., 50., 200.],
-        );
-        assert_eq!(
-            steps,
-            [vec![(BottomRight, 60.)], vec![(BottomRight, 50.)], vec![(BottomRight, 60.)]]
-        );
-    }
-
-    #[test]
-    fn corner_radius_drag_stops_at_room_left_by_an_oversized_adjacent_corner() {
-        use super::CanvasCorner::*;
-        let steps = drag_corner_radius(
-            TopLeft,
-            &[
-                ("border-top-left-radius", 10.),
-                ("border-top-right-radius", 300.),
-                ("border-bottom-right-radius", 0.),
-                ("border-bottom-left-radius", 0.),
-            ],
-            true,
-            &[100.],
-        );
-        assert_eq!(steps, [vec![(TopLeft, 60.)]]);
+        let radii = &[
+            ("border-top-left-radius", 40.),
+            ("border-top-right-radius", 100.),
+            ("border-bottom-right-radius", 40.),
+            ("border-bottom-left-radius", 100.),
+        ];
+        for corner in [TopLeft, BottomRight] {
+            let steps = drag_corner_radius(corner, radii, true, &[100., 50., 200.]);
+            assert_eq!(steps, [vec![(corner, 100.)], vec![(corner, 50.)], vec![(corner, 120.)]]);
+        }
     }
 
     #[test]
