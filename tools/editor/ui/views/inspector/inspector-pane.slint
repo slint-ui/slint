@@ -91,7 +91,7 @@ export component InspectorPane inherits Rectangle {
 
                 if InspectorContext.has-text-property-selection(): InspectorTextContentSection { history-key(event) => { return root.history-key(event); } }
 
-                if ((InspectorContext.is-root-selection() && !InspectorContext.is-title-selection()) || InspectorContext.is-rectangle-selection()): InspectorSection {
+                if ((InspectorContext.has-root-background-selection() && !InspectorContext.is-title-selection()) || InspectorContext.is-rectangle-selection()): InspectorSection {
                     title: @tr("InspectorAppearanceSection" => "APPEARANCE");
                     use-shared-title: true;
 

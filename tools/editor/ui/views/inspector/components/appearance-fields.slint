@@ -41,7 +41,7 @@ export component InspectorAppearanceFields inherits VerticalLayout {
             vertical-alignment: center;
         }
 
-        if InspectorContext.is-root-selection() && !InspectorContext.is-rectangle-selection(): InspectorColorField {
+        if InspectorContext.has-root-background-selection(): InspectorColorField {
             accessible-name: @tr("Root background");
             commit-key: InspectorContext.field-key("background");
             preview-key: InspectorContext.field-key("background");

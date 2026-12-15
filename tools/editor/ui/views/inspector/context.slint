@@ -61,27 +61,34 @@ export global InspectorContext {
     }
 
     public pure function is-touch-area-selection() -> bool {
-        return InspectorContext.has-backend-rect() && InspectorContext.element-information.type-name == "TouchArea";
+        return InspectorContext.has-backend-rect() && InspectorContext.element-information.builtin-type-name == "TouchArea";
     }
 
     public pure function is-text-selection() -> bool {
-        return InspectorContext.has-backend-rect() && InspectorContext.element-information.type-name == "Text";
+        return InspectorContext.has-backend-rect() && InspectorContext.element-information.builtin-type-name == "Text";
     }
 
     public pure function is-styled-text-selection() -> bool {
-        return InspectorContext.has-backend-rect() && InspectorContext.element-information.type-name == "StyledText";
+        return InspectorContext.has-backend-rect() && InspectorContext.element-information.builtin-type-name == "StyledText";
     }
 
     public pure function has-styled-text-property() -> bool {
-        return InspectorContext.element-information.type-name == "StyledText" || InspectorContext.element-information.type-name == "Tooltip";
+        return InspectorContext.element-information.builtin-type-name == "StyledText" || InspectorContext.element-information.type-name == "Tooltip";
     }
 
     public pure function is-image-selection() -> bool {
-        return InspectorContext.has-backend-rect() && InspectorContext.element-information.type-name == "Image";
+        return InspectorContext.has-backend-rect() && InspectorContext.element-information.builtin-type-name == "Image";
     }
 
     public pure function is-root-selection() -> bool {
         return Api.selection.highlight-index >= 0 && InspectorContext.element-information.id == "root";
+    }
+
+    public pure function has-root-background-selection() -> bool {
+        return InspectorContext.is-root-selection()
+            && !InspectorContext.is-rectangle-selection()
+            && !InspectorContext.is-text-selection()
+            && Properties.has-property("background");
     }
 
     public pure function is-menu-item-selection() -> bool {
@@ -139,7 +146,7 @@ export global InspectorContext {
 
     public pure function has-typography-selection() -> bool {
         return InspectorContext.has-backend-rect()
-            && (InspectorContext.element-information.type-name == "Text"
+            && (InspectorContext.element-information.builtin-type-name == "Text"
                 || InspectorContext.element-information.type-name == "LineEdit"
                 || InspectorContext.element-information.type-name == "TextEdit");
     }
@@ -155,9 +162,9 @@ export global InspectorContext {
 
     public pure function is-multiline-text-selection() -> bool {
         return InspectorContext.has-backend-rect()
-            && (InspectorContext.element-information.type-name == "Text"
+            && (InspectorContext.element-information.builtin-type-name == "Text"
                 || InspectorContext.element-information.type-name == "TextEdit"
-                || (InspectorContext.element-information.type-name == "TextInput"
+                || (InspectorContext.element-information.builtin-type-name == "TextInput"
                     && !Properties.editor-property-value-data("single-line").value-bool));
     }
 
@@ -217,21 +224,21 @@ export global InspectorContext {
 
     public pure function is-layout-selection() -> bool {
         return Api.selection.highlight-index >= 0
-            && (InspectorContext.element-information.type-name == "GridLayout"
-                || InspectorContext.element-information.type-name == "HorizontalLayout"
-                || InspectorContext.element-information.type-name == "VerticalLayout"
-                || InspectorContext.element-information.type-name == "FlexboxLayout");
+            && (InspectorContext.element-information.builtin-type-name == "GridLayout"
+                || InspectorContext.element-information.builtin-type-name == "HorizontalLayout"
+                || InspectorContext.element-information.builtin-type-name == "VerticalLayout"
+                || InspectorContext.element-information.builtin-type-name == "FlexboxLayout");
     }
 
     public pure function has-layout-alignment-selection() -> bool {
         return Api.selection.highlight-index >= 0
-            && (InspectorContext.element-information.type-name == "HorizontalLayout"
-                || InspectorContext.element-information.type-name == "VerticalLayout"
-                || InspectorContext.element-information.type-name == "FlexboxLayout");
+            && (InspectorContext.element-information.builtin-type-name == "HorizontalLayout"
+                || InspectorContext.element-information.builtin-type-name == "VerticalLayout"
+                || InspectorContext.element-information.builtin-type-name == "FlexboxLayout");
     }
 
     public pure function is-flexbox-layout-selection() -> bool {
-        return Api.selection.highlight-index >= 0 && InspectorContext.element-information.type-name == "FlexboxLayout";
+        return Api.selection.highlight-index >= 0 && InspectorContext.element-information.builtin-type-name == "FlexboxLayout";
     }
 
     public pure function selected-x() -> length {

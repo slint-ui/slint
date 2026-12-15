@@ -2489,9 +2489,9 @@ mod tests {
     }
 
     #[test]
-    fn inspector_shows_border_controls_for_rectangle_components() {
+    fn inspector_shows_controls_for_builtin_base_types() {
         use crate::preview::properties::{LayoutKind, query_properties};
-        use i_slint_backend_testing::ElementHandle;
+        use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::create_ui().unwrap();
@@ -2502,24 +2502,32 @@ mod tests {
             std::rc::Rc::new(VecModel::from(vec![super::SelectionRectangle::default()])).into()
         });
         api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
+        editor.set_outline_pane_height(160.);
         editor.show().unwrap();
         editor.window().set_size(slint::LogicalSize::new(1360., 1200.));
 
         let source = r#"component Card inherits Rectangle {}
 component FeaturedCard inherits Card {}
 component Caption inherits Text {}
-export component Main inherits Window {
+component Photo inherits Image {}
+export component Main inherits Card {
+    border-width: 5px;
     direct := Rectangle { border-width: 1px; }
     card := Card { border-width: 3px; border-color: red; }
     featured := FeaturedCard { border-width: 7px; border-color: blue; }
     caption := Caption { text: "Caption"; }
-}"#;
+    photo := Photo { image-fit: cover; }
+}
+export component RootCaption inherits Caption { text: "Root caption"; }"#;
         let (cache, url, _) = i_slint_editor_preview::test::loaded_document_cache(source.into());
         for (definition, type_name, expected_width) in [
+            ("export component Main inherits Card {", "Card", Some("5")),
             ("direct := Rectangle {", "Rectangle", Some("1")),
             ("card := Card {", "Card", Some("3")),
             ("featured := FeaturedCard {", "FeaturedCard", Some("7")),
             ("caption := Caption {", "Caption", None),
+            ("photo := Photo {", "Photo", None),
+            ("export component RootCaption inherits Caption {", "Caption", None),
         ] {
             let offset = source.find(definition).unwrap() + definition.len();
             let element = cache.element_at_offset(&url, (offset as u32).into()).unwrap();
@@ -2535,7 +2543,27 @@ export component Main inherits Window {
             );
             slint::platform::update_timers_and_animations();
 
-            assert_eq!(api.get_current_element().type_name.as_str(), type_name);
+            let selection = api.get_current_element();
+            assert_eq!(selection.type_name.as_str(), type_name);
+            assert_eq!(selection.id == "root", definition.starts_with("export component "));
+            let is_text = type_name == "Caption";
+            for (label, role, expected) in [
+                ("Rectangle background", AccessibleRole::TextInput, expected_width.is_some()),
+                ("Root background", AccessibleRole::TextInput, false),
+                ("Text color", AccessibleRole::TextInput, is_text),
+                ("Font family", AccessibleRole::TextInput, is_text),
+                ("Text Wrap", AccessibleRole::Combobox, is_text),
+                ("Text Overflow", AccessibleRole::Combobox, is_text),
+                ("Image fit", AccessibleRole::Combobox, type_name == "Photo"),
+            ] {
+                assert_eq!(
+                    ElementHandle::find_by_accessible_label(&editor, label)
+                        .filter(|field| field.accessible_role() == Some(role))
+                        .count(),
+                    usize::from(expected),
+                    "{definition}: {label}",
+                );
+            }
             assert_eq!(
                 ElementHandle::find_by_accessible_label(&editor, "Border width")
                     .next()
@@ -2571,9 +2599,11 @@ export component Main inherits Window {
             let editor = super::create_ui().unwrap();
             let api = editor.global::<super::Api>();
             let properties_api = editor.global::<super::Properties>();
-            if type_name == "Text" {
-                connect_has_property(&properties_api);
-                set_test_properties(&properties_api, &["text", "color"]);
+            connect_has_property(&properties_api);
+            match type_name {
+                "Window" => set_test_properties(&properties_api, &["background"]),
+                "Text" => set_test_properties(&properties_api, &["text", "color"]),
+                _ => {}
             }
             api.on_highlight_positions(|_, _| {
                 std::rc::Rc::new(VecModel::from(vec![super::SelectionRectangle::default()])).into()
@@ -2756,6 +2786,11 @@ export component Main inherits Window {
                 .set_preview_availability(super::PreviewAvailability::Current);
             api.set_current_element(super::ElementInformation {
                 type_name: type_name.into(),
+                builtin_type_name: if type_name == "Text" {
+                    type_name.into()
+                } else {
+                    Default::default()
+                },
                 ..Default::default()
             });
             api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
@@ -3682,6 +3717,7 @@ export component Main inherits Window {
         for (type_name, expected) in [("TouchArea", true), ("Rectangle", false), ("Text", false)] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
+            element.builtin_type_name = type_name.into();
             api.set_current_element(element);
             slint::platform::update_timers_and_animations();
             assert_eq!(
@@ -3768,6 +3804,7 @@ export component Main inherits Window {
         ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
+            element.builtin_type_name = type_name.into();
             api.set_current_element(element);
             slint::platform::update_timers_and_animations();
             for (label, expected) in
@@ -3838,6 +3875,7 @@ export component Main inherits Window {
         });
         api.set_current_element(super::ElementInformation {
             type_name: "Text".into(),
+            builtin_type_name: "Text".into(),
             ..Default::default()
         });
         editor.show().unwrap();
@@ -3890,6 +3928,7 @@ export component Main inherits Window {
         ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
+            element.builtin_type_name = type_name.into();
             api.set_current_element(element);
             slint::platform::update_timers_and_animations();
             for (label, expected) in [
