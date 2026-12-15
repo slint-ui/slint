@@ -382,8 +382,6 @@ class Window;
 /// ```cpp
 /// window.show({ .parent = &main_window });
 /// ```
-///
-/// Don't keep WindowOptions around: it points to other windows without keeping them alive.
 struct WindowOptions
 {
     /// The parent window, or nullptr for none.
