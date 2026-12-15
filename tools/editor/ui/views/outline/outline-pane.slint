@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+import { Diagnostics } from "../../diagnostics.slint";
 import { AppState } from "../../app-state.slint";
 import { Style, Metrics, Colors, Typography, TreeStyle } from "../../style.slint";
 import { Api, Hover, DropLocation, EditorSurfaceMode, ElementKind, OutlineTreeNode } from "../../api.slint";
@@ -205,6 +206,8 @@ export component OutlinePane inherits Rectangle {
                         }
                     }
                 }
+                // Block edits inside the hover area so the row under the pointer stays highlighted.
+                if !Diagnostics.preview-editable: TouchArea { }
             }
         }
     }
