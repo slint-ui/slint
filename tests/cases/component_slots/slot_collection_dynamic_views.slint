@@ -45,8 +45,10 @@ component Editor inherits Rectangle {
 
 component EntryGroup inherits Rectangle {
     default slot <[Entry]> entries;
+    callback view-created(string, int);
     VerticalLayout {
-        for entry in entries: HorizontalLayout {
+        for entry[index] in entries: HorizontalLayout {
+            init => { root.view-created(entry.title, index); }
             Button {
                 text: "Change \{entry.title}: \{entry.value}";
                 clicked => { entry.value += 1; entry.pinged(); }
@@ -79,11 +81,17 @@ export component TestCase inherits Window {
     height: 600px;
     in-out property <[[string]]> groups: [["A", "B"], ["C", "D"]];
     out property <int> pings;
-    out property <bool> test: root.pings == 0;
+    out property <int> view-constructions;
+    out property <string> last-view;
+    out property <bool> test: root.pings == 0 && root.view-constructions == 4;
     public function insert-first() { root.groups[0].insert(0, "Zero"); }
     public function remove-first() { root.groups[0].remove(0); }
     VerticalLayout {
         for names in root.groups: EntryGroup {
+            view-created(title, index) => {
+                root.view-constructions += 1;
+                root.last-view = "\{title}:\{index}";
+            }
             for name in names: Item {
                 title: name;
                 pinged => { root.pings += 1; }
@@ -99,7 +107,9 @@ export component LifetimeTest inherits Window {
     in-out property <bool> show-group: true;
     callback mutate();
     out property <bool> test: root.names.length == 2 && root.show-group;
+    out property <int> view-constructions;
     if root.show-group: EntryGroup {
+        view-created(title, index) => { root.view-constructions += 1; }
         for name in root.names: Item {
             title: name;
             value: name == "B" ? 100 : 0;
@@ -134,6 +144,9 @@ component FocusGroup {
     HorizontalLayout {
         for entry[index] in entries: Button {
             text: "Focus \{index}";
+            init => {
+                if index == 0 { self.clicked(); }
+            }
             clicked => { entry.focus(); }
         }
     }
@@ -144,7 +157,7 @@ export component FocusTest inherits Window {
     width: 300px;
     height: 120px;
     out property <int> focused-index: -1;
-    out property <bool> test: root.focused-index == -1;
+    out property <bool> test: root.focused-index == 0;
     FocusGroup {
         for index in 2: FocusScope {
             focus-gained => { root.focused-index = index; }
@@ -183,9 +196,12 @@ button("Proxy B: 0").mock_single_click(PointerEventButton::Left);
 button("Change B: 10");
 button("Change A: 0");
 button("Change Zero: 0");
+assert_eq!(instance.get_view_constructions(), 5);
+assert_eq!(instance.get_last_view(), "Zero:0");
 instance.invoke_remove_first();
 button("Proxy B: 10").mock_single_click(PointerEventButton::Left);
 button("Change B: 20");
+assert_eq!(instance.get_view_constructions(), 5);
 button("Reset B").mock_single_click(PointerEventButton::Left);
 button("Proxy B: 0");
 assert!(ElementHandle::find_by_accessible_label(&instance, "Page B: 0").next().is_some());
@@ -256,6 +272,7 @@ button("Change 0:B: 0");
 
 ```cpp
 auto handle = TestCase::create();
+assert(handle->get_test());
 #ifndef SLINT_FEATURE_LIVE_PREVIEW
 // The live-preview wrapper does not support ElementHandle queries.
 const auto &instance = *handle;
@@ -274,9 +291,12 @@ button("Change D: 0");
 instance.invoke_insert_first();
 button("Proxy B: 11").invoke_accessible_default_action();
 button("Change B: 21");
+assert(instance.get_view_constructions() == 5);
+assert(instance.get_last_view() == "Zero:0");
 instance.invoke_remove_first();
 button("Reset B").invoke_accessible_default_action();
 button("Proxy B: 0");
+assert(instance.get_view_constructions() == 5);
 button("Animate B").invoke_accessible_default_action();
 slint_testing::mock_elapsed_time(100);
 assert_eq(slint::testing::ElementHandle::find_by_accessible_label(handle, "Progress B: 50").size(), 1u);
@@ -378,5 +398,83 @@ for (int index : {1, 0}) {
     assert(handle->get_focused_index() == index);
 }
 #endif
+```
+
+```js
+const instance = new slint.TestCase({});
+assert(instance.test);
+instance.insert_first();
+instance.show();
+assert.equal(instance.view_constructions, 5);
+assert.equal(instance.last_view, "Zero:0");
+instance.remove_first();
+instance.show();
+assert.equal(instance.view_constructions, 5);
+instance.hide();
+
+const lifetime = new slint.LifetimeTest({});
+lifetime.show();
+assert(lifetime.test);
+assert.equal(lifetime.view_constructions, 2);
+lifetime.show_group = false;
+lifetime.show();
+lifetime.names = new slintlib.ArrayModel(["Replacement"]);
+lifetime.show();
+assert.equal(lifetime.view_constructions, 2);
+lifetime.show_group = true;
+lifetime.show();
+assert.equal(lifetime.view_constructions, 3);
+lifetime.hide();
+
+const focus = new slint.FocusTest({});
+assert(focus.test);
+
+const list = new slint.VirtualizedTest({});
+list.show();
+const initial = list.constructions;
+assert(initial > 0 && initial < 200);
+list.scroll_to(80);
+list.show();
+assert(list.constructions > initial && list.constructions < 200);
+list.hide();
+```
+
+```python
+instance = TestCase()
+assert instance.test
+instance.insert_first()
+instance.show()
+assert instance.view_constructions == 5
+assert instance.last_view == "Zero:0"
+instance.remove_first()
+instance.show()
+assert instance.view_constructions == 5
+instance.hide()
+
+lifetime = LifetimeTest()
+lifetime.show()
+assert lifetime.test
+assert lifetime.view_constructions == 2
+lifetime.show_group = False
+lifetime.show()
+lifetime.names = slint.ListModel(["Replacement"])
+lifetime.show()
+assert lifetime.view_constructions == 2
+lifetime.show_group = True
+lifetime.show()
+assert lifetime.view_constructions == 3
+lifetime.hide()
+
+focus = FocusTest()
+assert focus.test
+
+virtualized = VirtualizedTest()
+virtualized.show()
+initial = virtualized.constructions
+assert 0 < initial < 200
+virtualized.scroll_to(80)
+virtualized.show()
+assert initial < virtualized.constructions < 200
+virtualized.hide()
 ```
 */
