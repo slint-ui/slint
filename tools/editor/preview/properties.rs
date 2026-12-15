@@ -27,18 +27,15 @@ pub enum CodeBlockOrExpression {
 }
 
 impl CodeBlockOrExpression {
+    pub fn is_two_way(&self) -> bool {
+        self.parent().is_some_and(|parent| parent.kind() == SyntaxKind::TwoWayBinding)
+    }
+
     pub fn new(node: SyntaxNode) -> Option<Self> {
         match node.kind() {
             SyntaxKind::CodeBlock => Some(Self::CodeBlock(node.into())),
             SyntaxKind::Expression => Some(Self::Expression(node.into())),
             _ => None,
-        }
-    }
-
-    pub fn expression(&self) -> Option<syntax_nodes::Expression> {
-        match self {
-            CodeBlockOrExpression::CodeBlock(_) => None,
-            CodeBlockOrExpression::Expression(expr) => Some(expr.clone()),
         }
     }
 }
@@ -254,16 +251,22 @@ fn find_code_block_or_expression(
 
     if let Some(token) = element.token_at_offset(offset.into()).right_biased() {
         for ancestor in token.parent_ancestors() {
-            if ancestor.kind() == SyntaxKind::BindingExpression {
-                // The BindingExpression contains leading and trailing whitespace + `;`
-                if let Some(child) = ancestor.first_child() {
-                    code_block_or_expression = CodeBlockOrExpression::new(child);
-                }
-                continue;
-            }
-            if (ancestor.kind() == SyntaxKind::Binding)
-                || (ancestor.kind() == SyntaxKind::PropertyDeclaration)
+            if matches!(ancestor.kind(), SyntaxKind::BindingExpression | SyntaxKind::TwoWayBinding)
             {
+                code_block_or_expression =
+                    ancestor.first_child().and_then(CodeBlockOrExpression::new);
+                if ancestor.kind() == SyntaxKind::BindingExpression
+                    || ancestor
+                        .parent()
+                        .is_some_and(|parent| parent.kind() == SyntaxKind::PropertyDeclaration)
+                {
+                    continue;
+                }
+            }
+            if matches!(
+                ancestor.kind(),
+                SyntaxKind::Binding | SyntaxKind::PropertyDeclaration | SyntaxKind::TwoWayBinding
+            ) {
                 property_definition_range = Some(ancestor.text_range());
                 selection_range = Some(TextRange::new(
                     left_extend(ancestor.first_token()?).text_range().start(),

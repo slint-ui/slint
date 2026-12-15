@@ -8,7 +8,10 @@ use lsp_types::Url;
 use smol_str::SmolStr;
 
 use i_slint_compiler::{
-    expression_types, langtype, literals, object_tree,
+    element_type::ElementType,
+    expression_tree::Expression,
+    expression_types::MouseCursorInner,
+    langtype, literals, object_tree,
     parser::{SyntaxKind, TextRange, syntax_nodes},
 };
 
@@ -201,184 +204,27 @@ fn runtime_property_value(
     property
 }
 
-fn is_complex(expression: Option<syntax_nodes::Expression>, ty: &langtype::Type) -> bool {
-    fn handle_node(node: i_slint_compiler::parser::SyntaxNode, ty: &langtype::Type) -> bool {
-        match node.kind() {
-            SyntaxKind::Expression
-            | SyntaxKind::QualifiedName
-            | SyntaxKind::AtGradient
-            | SyntaxKind::ColorInterpolation
-            | SyntaxKind::AtTr
-            | SyntaxKind::TrContext
-            | SyntaxKind::TrPlural => {}
-            SyntaxKind::UnaryOpExpression if *ty != langtype::Type::Bool => {}
-            _ => return true,
-        }
-
-        for n in node.children() {
-            if handle_node(n, ty) {
-                return true;
-            }
-        }
-        false
-    }
-
-    let Some(expression) = expression else {
-        return false;
-    };
-
-    handle_node(expression.into(), ty)
-}
-
 fn map_property_to_ui(
     document_cache: &i_slint_editor_preview::DocumentCache,
     element: &object_tree::ElementRc,
     property_info: &properties::PropertyInformation,
     window_adapter: Option<&Rc<dyn slint::platform::WindowAdapter>>,
 ) -> (ui::PropertyValue, ui::PropertyDeclaration) {
-    let mut value = ui::palette::evaluate_property(
-        element,
-        property_info.name.as_str(),
-        &property_info.default_value,
-        &property_info.ty,
-        window_adapter,
-    );
-
-    let code_block_or_expression =
-        property_info.defined_at.as_ref().map(|da| da.code_block_or_expression.clone());
-    let expression = code_block_or_expression.as_ref().and_then(|cbe| cbe.expression());
-
-    if let Some(expression) = &expression {
-        value.is_number_literal = convert_number_literal(expression).is_some();
-        value.code = SharedString::from(expression.text().to_string());
-
-        if let Some(qualified_name) = expression.QualifiedName() {
-            let name = SharedString::from(&qualified_name.text().to_string());
-            value.display_string = name.clone();
-            value.accessor_path = name.clone();
-            if property_info.ty == langtype::Type::Color
-                || property_info.ty == langtype::Type::Brush
-            {
-                value.value_string = name;
-            }
-        }
-
-        fn extract_value_with_unit(
-            expression: &syntax_nodes::Expression,
-            units: &[expression_types::WrittenUnit],
-            value: &mut ui::PropertyValue,
-        ) {
-            fn extract_value_with_unit_impl(
-                expression: &syntax_nodes::Expression,
-                units: &[i_slint_compiler::expression_types::WrittenUnit],
-            ) -> Option<(ui::PropertyValueType, f32, i32, String)> {
-                let (value, unit) = convert_number_literal(expression)?;
-
-                let index = units.iter().position(|u| u == &unit).or_else(|| {
-                    (units.is_empty()
-                        && unit == i_slint_compiler::expression_types::WrittenUnit::None)
-                        .then_some(0_usize)
-                })?;
-
-                Some((ui::PropertyValueType::Float, value as f32, index as i32, unit.to_string()))
-            }
-
-            if let Some((kind, v, index, unit)) = extract_value_with_unit_impl(expression, units) {
-                value.display_string = slint::format!("{v}{unit}");
-                value.value_type = kind;
-                value.value_float = v;
-                value.visual_items = ui::unit_model(units);
-                value.value_int = index
-            }
-        }
-
-        fn extract_tr_data(tr_node: &syntax_nodes::AtTr, value: &mut ui::PropertyValue) {
-            let Some(text) = tr_node
-                .child_text(SyntaxKind::StringLiteral)
-                .and_then(|s| i_slint_compiler::literals::unescape_string(&s))
-            else {
-                return;
+    let mut value = evaluate_property(element, property_info, window_adapter);
+    if let Some(definition) = &property_info.defined_at {
+        let source = &definition.code_block_or_expression;
+        value.code = source.text().to_string().into();
+        value.is_expression = source.is_two_way()
+            || match source {
+                properties::CodeBlockOrExpression::CodeBlock(_) => true,
+                properties::CodeBlockOrExpression::Expression(expression) => !set_editable_value(
+                    expression,
+                    property_info.default_value.as_ref(),
+                    &mut value,
+                ),
             };
-
-            let context = tr_node
-                .TrContext()
-                .and_then(|n| n.child_text(SyntaxKind::StringLiteral))
-                .and_then(|s| literals::unescape_string(&s))
-                .unwrap_or_default();
-            let plural = tr_node
-                .TrPlural()
-                .and_then(|n| n.child_text(SyntaxKind::StringLiteral))
-                .and_then(|s| literals::unescape_string(&s))
-                .unwrap_or_default();
-            let plural_expression = tr_node
-                .TrPlural()
-                .and_then(|n| n.child_node(SyntaxKind::Expression))
-                .and_then(|e| e.child_node(SyntaxKind::QualifiedName))
-                .map(|n| object_tree::QualifiedTypeName::from_node(n.into()))
-                .map(|qtn| qtn.to_string());
-
-            // We have expressions -> Edit as code
-            if tr_node.Expression().next().is_none()
-                && (plural.is_empty() || plural_expression.is_some())
-            {
-                value.is_translatable = true;
-                value.tr_context = context.as_str().into();
-                value.tr_plural = plural.as_str().into();
-                value.tr_plural_expression = plural_expression.unwrap_or_default().into();
-                value.value_string = text.as_str().into();
-                value.code = SharedString::from(tr_node.text().to_string());
-            }
-        }
-        if value.value_type == ui::PropertyValueType::String
-            && let Some(tr) = &expression.AtTr()
-        {
-            extract_tr_data(tr, &mut value);
-        }
-
-        if value.value_type == ui::PropertyValueType::Float {
-            use expression_types::WrittenUnit;
-            use langtype::Type;
-
-            match &property_info.ty {
-                Type::Float32 => extract_value_with_unit(expression, &[], &mut value),
-                Type::Duration => extract_value_with_unit(
-                    expression,
-                    &[WrittenUnit::S, WrittenUnit::Ms],
-                    &mut value,
-                ),
-                Type::PhysicalLength | Type::LogicalLength | Type::Rem => extract_value_with_unit(
-                    expression,
-                    &[
-                        WrittenUnit::Px,
-                        WrittenUnit::Cm,
-                        WrittenUnit::Mm,
-                        WrittenUnit::In,
-                        WrittenUnit::Pt,
-                        WrittenUnit::Phx,
-                        WrittenUnit::Rem,
-                    ],
-                    &mut value,
-                ),
-                Type::Angle => extract_value_with_unit(
-                    expression,
-                    &[WrittenUnit::Deg, WrittenUnit::Grad, WrittenUnit::Turn, WrittenUnit::Rad],
-                    &mut value,
-                ),
-                Type::Percent => {
-                    extract_value_with_unit(expression, &[WrittenUnit::Percent], &mut value)
-                }
-                _ => {}
-            }
-        }
-    }
-
-    if let Some(code) = code_block_or_expression.as_ref().filter(|code| code.expression().is_none())
-    {
-        value.code = code.text().to_string().into();
-        value.is_expression = true;
-    }
-    if is_complex(expression, &property_info.ty) {
-        value.is_expression = true;
+    } else {
+        value.is_expression = false;
     }
 
     let defined_at =
@@ -398,6 +244,172 @@ fn map_property_to_ui(
             });
 
     (value, declared_at)
+}
+
+fn evaluate_property(
+    element: &object_tree::ElementRc,
+    property: &properties::PropertyInformation,
+    window_adapter: Option<&Rc<dyn slint::platform::WindowAdapter>>,
+) -> ui::PropertyValue {
+    let expression = property.default_value.as_ref();
+    // Built-in mouse cursors wrap the enum that the inspector edits.
+    let (value_type, expression) = match expression {
+        Some(Expression::MouseCursor(MouseCursorInner::BuiltIn(cursor))) => {
+            (&cursor.ty(), Some(cursor.as_ref()))
+        }
+        _ => (&property.ty, expression),
+    };
+    let evaluated = expression.and_then(|expression| {
+        crate::preview::eval::fully_eval_expression_tree_expression(expression, window_adapter)
+    });
+    let mut value = ui::map_value_and_type_to_property_value(value_type, &evaluated, "");
+    value.value_resolved = evaluated.is_some();
+
+    if matches!(property.ty, langtype::Type::Color | langtype::Type::Brush) {
+        // An unset rectangle fill starts transparent so the picker can edit it.
+        if expression.is_none()
+            && matches!(property.name.as_str(), "background" | "border-color")
+            && matches!(&element.borrow().base_type, ElementType::Builtin(builtin) if builtin.name == "Rectangle")
+        {
+            value.value_resolved = true;
+        }
+        if value.value_resolved {
+            let fill = ui::brushes::fill_from_brush(value.value_brush.clone()).and_then(|fill| {
+                match expression {
+                    Some(expression) => {
+                        ui::brushes::fill_from_expression(expression, fill, window_adapter)
+                    }
+                    None => Some(fill),
+                }
+            });
+            value.value_resolved = fill.is_some();
+            value.fill = fill.unwrap_or_default();
+        }
+    }
+    value
+}
+
+fn set_editable_value(
+    source: &syntax_nodes::Expression,
+    expression: Option<&Expression>,
+    value: &mut ui::PropertyValue,
+) -> bool {
+    if let Some(name) = source.QualifiedName() {
+        let name = SharedString::from(name.text().to_string());
+        value.display_string = name.clone();
+        value.accessor_path = name.clone();
+        if matches!(value.value_type, ui::PropertyValueType::Color | ui::PropertyValueType::Brush) {
+            value.value_string = name;
+        }
+    }
+    if let Some(translation) = source.AtTr() {
+        extract_tr_data(&translation, value);
+        return value.is_translatable;
+    }
+    if value.value_type == ui::PropertyValueType::Float
+        && let Some((number, unit)) = convert_number_literal(source)
+        && let Some(index) = value.visual_items.iter().position(|item| item == unit.to_string())
+    {
+        value.value_float = number as f32;
+        value.value_int = index as i32;
+        value.display_string = slint::format!("{number}{unit}");
+        return true;
+    }
+    let Some(expression) = expression else { return false };
+    if let Some(gradient) = source.AtGradient() {
+        return value.value_resolved && is_editable_gradient(&gradient, expression);
+    }
+    match value.value_type {
+        ui::PropertyValueType::Float | ui::PropertyValueType::Integer => {
+            value.value_resolved && is_numeric_constant(expression)
+        }
+        ui::PropertyValueType::Image => source.AtImageUrl().is_some(),
+        ui::PropertyValueType::Unknown => false,
+        _ => is_literal(expression),
+    }
+}
+
+fn is_literal(expression: &Expression) -> bool {
+    match expression {
+        Expression::Cast { from, .. }
+        | Expression::MouseCursor(MouseCursorInner::BuiltIn(from)) => is_literal(from),
+        Expression::StringLiteral(_)
+        | Expression::NumberLiteral(..)
+        | Expression::BoolLiteral(_)
+        | Expression::EnumerationValue(_) => true,
+        _ => false,
+    }
+}
+
+fn is_numeric_constant(expression: &Expression) -> bool {
+    match expression {
+        Expression::NumberLiteral(..) => true,
+        Expression::Cast { from, .. } | Expression::UnaryOp { sub: from, .. } => {
+            is_numeric_constant(from)
+        }
+        Expression::BinaryExpression { lhs, rhs, op: '+' | '-' | '*' | '/', .. } => {
+            is_numeric_constant(lhs) && is_numeric_constant(rhs)
+        }
+        _ => false,
+    }
+}
+
+fn is_editable_gradient(source: &syntax_nodes::AtGradient, expression: &Expression) -> bool {
+    let mut has_reference = false;
+    expression.visit_recursive(&mut |part| {
+        has_reference |= matches!(part, Expression::PropertyReference(_));
+    });
+    !has_reference
+        && source.descendants().all(|node| match node.kind() {
+            SyntaxKind::AtGradient
+            | SyntaxKind::Expression
+            | SyntaxKind::QualifiedName
+            | SyntaxKind::ColorInterpolation
+            | SyntaxKind::UnaryOpExpression => true,
+            // The fill editor writes negative stops as `0% - 25%` or `0deg - 90deg`.
+            SyntaxKind::BinaryExpression => {
+                node.child_token(SyntaxKind::Minus).is_some()
+                    && node
+                        .first_child()
+                        .and_then(|left| left.child_text(SyntaxKind::NumberLiteral))
+                        .is_some_and(|number| matches!(number.as_str(), "0%" | "0deg"))
+            }
+            _ => false,
+        })
+}
+
+fn extract_tr_data(tr_node: &syntax_nodes::AtTr, value: &mut ui::PropertyValue) {
+    let Some(text) = tr_node
+        .child_text(SyntaxKind::StringLiteral)
+        .and_then(|s| i_slint_compiler::literals::unescape_string(&s))
+    else {
+        return;
+    };
+
+    let context = tr_node
+        .TrContext()
+        .and_then(|n| n.child_text(SyntaxKind::StringLiteral))
+        .and_then(|s| literals::unescape_string(&s))
+        .unwrap_or_default();
+    let plural = tr_node
+        .TrPlural()
+        .and_then(|n| n.child_text(SyntaxKind::StringLiteral))
+        .and_then(|s| literals::unescape_string(&s))
+        .unwrap_or_default();
+    let plural_expression = tr_node
+        .TrPlural()
+        .and_then(|n| n.child_node(SyntaxKind::Expression))
+        .and_then(|e| e.child_node(SyntaxKind::QualifiedName))
+        .map(|n| object_tree::QualifiedTypeName::from_node(n.into()))
+        .map(|qtn| qtn.to_string());
+
+    if tr_node.Expression().next().is_none() && (plural.is_empty() || plural_expression.is_some()) {
+        value.is_translatable = true;
+        value.tr_context = context.as_str().into();
+        value.tr_plural = plural.as_str().into();
+        value.tr_plural_expression = plural_expression.unwrap_or_default().into();
+        value.value_string = text.as_str().into();
+    }
 }
 
 pub fn map_properties_to_ui(

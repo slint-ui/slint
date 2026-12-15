@@ -110,7 +110,6 @@ export struct ColorValueData {
 /// Data about the property value for use in "simple" mode
 // cSpell: ignore dataonly
 export struct PropertyValue {
-    is-number-literal: bool,
     display-string: string, // ALWAYS, its a string description of what is there
     fill: FillData,
     value-resolved: bool, // Whether value-brush/value-* came from a successful evaluation
@@ -189,15 +188,10 @@ export global Properties {
         return Properties.hooked-property-value-data(property-name, Properties.source-property-value-data(property-name, {}));
     }
     pure callback runtime-property-value-data(property-name: string, fallback: PropertyValue) -> PropertyValue;
-    public pure function is-expression(property-name: string) -> bool {
-        let property = Properties.source-property-value-data(property-name, {});
-        return property.is-expression && property.code != "" && !Properties.is-editable-literal(property.code);
-    }
-    pure callback is-editable-literal(code: string) -> bool;
     callback open-in-code-editor(property-name: string);
     public pure function number-property(name: string, fallback: float) -> float {
         let property = Properties.source-property-value-data(name, {});
-        return property.code != "" && property.value-type == PropertyValueType.float
+        return property.code != "" && property.value-resolved && property.value-type == PropertyValueType.float
             ? property.value-float : fallback;
     }
     public pure function editor-number-property(name: string, fallback: float) -> float {
@@ -280,11 +274,11 @@ export global Properties {
         return inner ? "inner-shadow-" : "drop-shadow-";
     }
     public pure function shadow-binding(prefix: string) -> string {
-        return Properties.is-expression(prefix + "color") ? prefix + "color"
-            : Properties.is-expression(prefix + "blur") ? prefix + "blur"
-            : Properties.is-expression(prefix + "spread") ? prefix + "spread"
-            : Properties.is-expression(prefix + "offset-x") ? prefix + "offset-x"
-            : Properties.is-expression(prefix + "offset-y") ? prefix + "offset-y" : "";
+        return Properties.source-property-value-data(prefix + "color", {}).is-expression ? prefix + "color"
+            : Properties.source-property-value-data(prefix + "blur", {}).is-expression ? prefix + "blur"
+            : Properties.source-property-value-data(prefix + "spread", {}).is-expression ? prefix + "spread"
+            : Properties.source-property-value-data(prefix + "offset-x", {}).is-expression ? prefix + "offset-x"
+            : Properties.source-property-value-data(prefix + "offset-y", {}).is-expression ? prefix + "offset-y" : "";
     }
     public pure function has-shadow(prefix: string) -> bool {
         return Properties.source-property-value-data(prefix + "color", {}).code != ""

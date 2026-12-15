@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+import { Properties } from "../../../properties.slint";
 import { Style, Metrics, InspectorStyle } from "../../../style.slint";
 import { InspectorComboBox, InspectorFieldLabel, InspectorSection } from "../../../components/inspector/index.slint";
 import { InspectorEnumOptions } from "../components/enum-options.slint";
@@ -24,7 +25,7 @@ export component InspectorScrollBarPolicySection inherits InspectorSection {
             }
 
             InspectorBindingGuard {
-                bound: InspectorEnumOptions.is-bound("horizontal-scrollbar-policy", InspectorEnumOptions.scrollbar-policy-options);
+                bound: Properties.source-property-value-data("horizontal-scrollbar-policy", {}).is-expression;
                 property-name: "horizontal-scrollbar-policy";
                 accessible-name: @tr("Horizontal Scroll Bar Policy");
                 InspectorComboBox {
@@ -50,7 +51,7 @@ export component InspectorScrollBarPolicySection inherits InspectorSection {
             }
 
             InspectorBindingGuard {
-                bound: InspectorEnumOptions.is-bound("vertical-scrollbar-policy", InspectorEnumOptions.scrollbar-policy-options);
+                bound: Properties.source-property-value-data("vertical-scrollbar-policy", {}).is-expression;
                 property-name: "vertical-scrollbar-policy";
                 accessible-name: @tr("Vertical Scroll Bar Policy");
                 InspectorComboBox {

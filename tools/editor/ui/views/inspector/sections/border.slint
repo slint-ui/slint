@@ -17,7 +17,7 @@ export component InspectorBorderSection inherits InspectorSection {
     InspectorPropertyRow {
         label: @tr("Width");
         InspectorBindingGuard {
-            bound: Properties.is-expression("border-width");
+            bound: Properties.source-property-value-data("border-width", {}).is-expression;
             property-name: "border-width";
             accessible-name: @tr("Border width");
             InspectorValueField {

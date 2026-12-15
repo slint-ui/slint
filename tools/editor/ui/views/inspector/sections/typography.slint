@@ -22,13 +22,13 @@ export component InspectorTypographySection inherits InspectorSection {
         padding-left: root.style.padding;
         spacing: Metrics.space-compact;
 
-        if Properties.has-property("font-family") && Properties.is-expression("font-family"): InspectorExpressionField {
+        if Properties.has-property("font-family") && Properties.source-property-value-data("font-family", {}).is-expression: InspectorExpressionField {
             width: root.field-width;
             accessible-name: @tr("Font family");
             property-name: "font-family";
         }
 
-        if Properties.has-property("font-family") && !Properties.is-expression("font-family"): EditorInput {
+        if Properties.has-property("font-family") && !Properties.source-property-value-data("font-family", {}).is-expression: EditorInput {
             accessible-name: @tr("Font family");
             value: root.font-family-value.code == "" ? @tr("Default font") : root.font-family-value.value-string;
             commit-key: InspectorContext.field-key("font-family");
@@ -53,12 +53,12 @@ export component InspectorTypographySection inherits InspectorSection {
                     text: @tr("Weight"); color: Colors.muted;
                     font-size: Typography.control.size;
                 }
-                if Properties.is-expression("font-weight"): InspectorExpressionField {
+                if Properties.source-property-value-data("font-weight", {}).is-expression: InspectorExpressionField {
                     width: Style.inspector-layout.column-width;
                     accessible-name: @tr("Font weight");
                     property-name: "font-weight";
                 }
-                if !Properties.is-expression("font-weight"): InspectorComboBox {
+                if !Properties.source-property-value-data("font-weight", {}).is-expression: InspectorComboBox {
                     commit-key: InspectorContext.inspector-key;
                     accessible-name: @tr("Font weight");
                     value: InspectorEnumOptions.text-font-weight-label();
@@ -76,12 +76,12 @@ export component InspectorTypographySection inherits InspectorSection {
                     text: @tr("Size"); color: Colors.muted;
                     font-size: Typography.control.size;
                 }
-                if Properties.is-expression("font-size"): InspectorExpressionField {
+                if Properties.source-property-value-data("font-size", {}).is-expression: InspectorExpressionField {
                     width: Style.inspector-layout.column-width;
                     accessible-name: @tr("Font size");
                     property-name: "font-size";
                 }
-                if !Properties.is-expression("font-size"): InspectorSpinField {
+                if !Properties.source-property-value-data("font-size", {}).is-expression: InspectorSpinField {
                     accessible-name: @tr("Font size");
                     value: InspectorContext.text-font-size-value();
                     number: root.font-size;

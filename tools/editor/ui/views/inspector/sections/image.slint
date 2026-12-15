@@ -19,9 +19,9 @@ export component InspectorImageSection inherits InspectorSection {
     private property <string> pending-fit;
     private property <string> displayed-fit: fit-combo.preview-value != "" ? fit-combo.preview-value : root.pending-fit != "" ? root.pending-fit : root.fit;
     private property <image> preview-picture: Images.image-fit-preview;
-    private property <bool> fit-bound: InspectorEnumOptions.is-bound("image-fit", InspectorEnumOptions.image-fit-options);
-    private property <string> alignment-binding: InspectorEnumOptions.is-bound("horizontal-alignment", InspectorEnumOptions.image-horizontal-alignment-options) ? "horizontal-alignment"
-        : InspectorEnumOptions.is-bound("vertical-alignment", InspectorEnumOptions.image-vertical-alignment-options) ? "vertical-alignment" : "";
+    private property <bool> fit-bound: Properties.source-property-value-data("image-fit", {}).is-expression;
+    private property <string> alignment-binding: Properties.source-property-value-data("horizontal-alignment", {}).is-expression ? "horizontal-alignment"
+        : Properties.source-property-value-data("vertical-alignment", {}).is-expression ? "vertical-alignment" : "";
 
     changed selection-key => {
         root.preview-visible = false;
@@ -44,7 +44,7 @@ export component InspectorImageSection inherits InspectorSection {
             }
 
             InspectorBindingGuard {
-                bound: Properties.is-expression("source");
+                bound: Properties.source-property-value-data("source", {}).is-expression;
                 property-name: "source";
                 accessible-name: @tr("Image source");
                 InspectorImageSourceField {
@@ -148,7 +148,7 @@ export component InspectorImageSection inherits InspectorSection {
             }
 
             InspectorBindingGuard {
-                bound: InspectorEnumOptions.is-bound("image-rendering", InspectorEnumOptions.image-rendering-options);
+                bound: Properties.source-property-value-data("image-rendering", {}).is-expression;
                 property-name: "image-rendering";
                 accessible-name: @tr("Image rendering");
                 InspectorComboBox {
@@ -218,7 +218,7 @@ export component InspectorImageSection inherits InspectorSection {
             }
 
             InspectorBindingGuard {
-                bound: InspectorEnumOptions.is-bound("horizontal-tiling", InspectorEnumOptions.image-tiling-options);
+                bound: Properties.source-property-value-data("horizontal-tiling", {}).is-expression;
                 property-name: "horizontal-tiling";
                 accessible-name: @tr("Horizontal tiling");
                 InspectorComboBox {
@@ -257,7 +257,7 @@ export component InspectorImageSection inherits InspectorSection {
             }
 
             InspectorBindingGuard {
-                bound: InspectorEnumOptions.is-bound("vertical-tiling", InspectorEnumOptions.image-tiling-options);
+                bound: Properties.source-property-value-data("vertical-tiling", {}).is-expression;
                 property-name: "vertical-tiling";
                 accessible-name: @tr("Vertical tiling");
                 InspectorComboBox {

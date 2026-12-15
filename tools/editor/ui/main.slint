@@ -454,7 +454,7 @@ export component EditorUi inherits Window {
                 }
                 if self.is-arrow-key(event.text) && Diagnostics.preview-editable
                     && Api.selection.highlight-index >= 0 && Api.selection.is-moveable
-                    && !Properties.is-expression("x") && !Properties.is-expression("y")
+                    && !Properties.source-property-value-data("x", {}).is-expression && !Properties.source-property-value-data("y", {}).is-expression
                     && CanvasView.selection.describes-element
                     && !event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt {
                     Hover.element = {};

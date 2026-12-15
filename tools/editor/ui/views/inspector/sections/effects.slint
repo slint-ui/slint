@@ -14,7 +14,7 @@ export component InspectorEffectsSection inherits InspectorSection {
     in property <InspectorStyle> style: Style.inspector-layout;
     in property <length> field-width;
     private property <bool> blur-enabled: Properties.source-property-value-data("backdrop-blur", {}).code != "";
-    private property <bool> blur-bound: Properties.is-expression("backdrop-blur");
+    private property <bool> blur-bound: Properties.source-property-value-data("backdrop-blur", {}).is-expression;
 
     title: @tr("Effects");
 
@@ -24,7 +24,7 @@ export component InspectorEffectsSection inherits InspectorSection {
         spacing: Metrics.space-compact;
 
         InspectorBindingGuard {
-            bound: Properties.is-expression("opacity");
+            bound: Properties.source-property-value-data("opacity", {}).is-expression;
             property-name: "opacity";
             accessible-name: @tr("Opacity");
             InspectorEffectSlider {

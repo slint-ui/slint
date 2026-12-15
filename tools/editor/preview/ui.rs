@@ -304,7 +304,6 @@ pub fn initialize_editor(
         source_property_value(&properties_api, property_name, fallback)
     });
     properties_api.on_combo_option_index(combo_option_index);
-    properties_api.on_is_editable_literal(is_editable_literal);
     properties_api.on_combo_option_values(|options| {
         Rc::new(slint::MapModel::new(options, |option| option.value)).into()
     });
@@ -470,7 +469,11 @@ fn unit_model(units: &[expression_types::WrittenUnit]) -> ModelRc<SharedString> 
 }
 
 fn is_equal_value(c: &PropertyValue, n: &PropertyValue) -> bool {
-    c.code == n.code && c.value_resolved == n.value_resolved && c.value_brush == n.value_brush
+    c.code == n.code
+        && c.is_expression == n.is_expression
+        && c.value_type == n.value_type
+        && c.value_resolved == n.value_resolved
+        && c.value_brush == n.value_brush
 }
 
 fn is_equal_property(c: &PropertyInformation, n: &PropertyInformation) -> bool {
@@ -1146,42 +1149,6 @@ fn source_property_value_data(
     }
 
     None
-}
-
-fn is_editable_literal(code: SharedString) -> bool {
-    let code = code.trim();
-    let Some(open) = ["@image-url(", "@linear-gradient(", "@radial-gradient(", "@conic-gradient("]
-        .iter()
-        .find_map(|prefix| code.starts_with(prefix).then(|| prefix.len() - 1))
-    else {
-        return false;
-    };
-    let mut depth = 0;
-    let mut in_string = false;
-    let mut escaped = false;
-    for (index, c) in code.char_indices().skip_while(|(index, _)| *index < open) {
-        if in_string {
-            match c {
-                _ if escaped => escaped = false,
-                '\\' => escaped = true,
-                '"' => in_string = false,
-                _ => {}
-            }
-            continue;
-        }
-        match c {
-            '"' => in_string = true,
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return index + 1 == code.len();
-                }
-            }
-            _ => {}
-        }
-    }
-    false
 }
 
 fn combo_option_index(value: SharedString, options: ModelRc<InspectorComboOption>) -> i32 {

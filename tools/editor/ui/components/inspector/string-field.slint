@@ -3,8 +3,7 @@
 
 import { Button, TextEdit } from "std-widgets.slint";
 import { Icons } from "../../icons/index.slint";
-import { Properties, PropertyEditKind, PropertyValue, PropertyValueType } from "../../properties.slint";
-import { Api } from "../../api.slint";
+import { Properties, PropertyEditKind, PropertyValue } from "../../properties.slint";
 import { Style, Metrics, Typography, Colors } from "../../style.slint";
 import { FloatingSurface } from "../floating-surface.slint";
 import { EditorInput } from "../editor-input.slint";
@@ -22,13 +21,9 @@ export component InspectorStringField inherits Rectangle {
     in property <string> clear-label: @tr("Clear text");
     callback history-key(KeyEvent) -> EventResult;
     history-key(event) => { return reject; }
-    private property <bool> plain-text: root.source-value.code == ""
-        || (!root.source-value.is-expression && root.source-value.value-type == PropertyValueType.string && root.source-value.accessor-path == "");
-    private property <bool> is-expression: !root.plain-text && Properties.is-expression(root.property-name);
+    private property <bool> is-expression: root.source-value.is-expression;
     private property <PropertyValue> editor-value: Properties.editor-property-value-data(root.property-name);
-    private property <string> value: root.plain-text
-        ? (root.editor-value.code == "" ? root.default-value : root.editor-value.value-string)
-        : root.editor-value.code;
+    private property <string> value: root.editor-value.code == "" ? root.default-value : root.editor-value.value-string;
     private property <string> draft;
     private property <string> editing-key;
     private property <bool> previewing;
@@ -51,9 +46,7 @@ export component InspectorStringField inherits Rectangle {
     }
 
     function preview-value(value: string) -> bool {
-        let previewed = root.plain-text
-            ? root.preview-string(value, root.source-value.is-translatable)
-            : Properties.inspector-preview-code(root.property-name, PropertyEditKind.string, value);
+        let previewed = root.preview-string(value, root.source-value.is-translatable);
         if !previewed { root.cancel-preview(); }
         root.previewing = previewed;
         return previewed;
@@ -71,7 +64,7 @@ export component InspectorStringField inherits Rectangle {
             root.previewing = false;
             return accepted;
         }
-        return !root.plain-text && Properties.commit-code-binding(Api.current-element, root.property-name, value);
+        return false;
     }
 
     function toggle-translatable() {
@@ -103,7 +96,7 @@ export component InspectorStringField inherits Rectangle {
             multiline: root.expandable;
             accessible-name: root.accessible-name;
             value: root.value;
-            clearable: root.plain-text;
+            clearable: !root.is-expression;
             clear-label: root.clear-label;
             commit-key: root.commit-key;
             accepted(text) => { return root.accept-value(text); }
@@ -120,7 +113,7 @@ export component InspectorStringField inherits Rectangle {
             }
         }
 
-        if root.plain-text: InspectorIconButton {
+        if !root.is-expression: InspectorIconButton {
             icon: Icons.languages;
             label: @tr("Translatable");
             selected: root.source-value.is-translatable;

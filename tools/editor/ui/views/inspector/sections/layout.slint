@@ -15,14 +15,14 @@ export component InspectorLayoutSection inherits InspectorSection {
     for name in ["padding", "spacing"]: InspectorPropertyRow {
         label: name == "padding" ? @tr("Padding") : @tr("Spacing");
         InspectorBindingGuard {
-            bound: Properties.is-expression(name);
+            bound: Properties.source-property-value-data(name, {}).is-expression;
             property-name: name;
             accessible-name: name == "padding" ? @tr("Layout padding") : @tr("Layout spacing");
             InspectorValueField {
                 property <PropertyValue> layout-value: Properties.source-property-value-data(name, {});
                 property <PropertyValue> editor-value: Properties.editor-property-value-data(name);
                 property <bool> numeric-value: self.layout-value.code == ""
-                    || (self.layout-value.is-number-literal
+                    || (!self.layout-value.is-expression
                         && self.layout-value.value-resolved
                         && self.layout-value.visual-items[self.layout-value.value-int] == "px");
                 accessible-name: name == "padding" ? @tr("Layout padding") : @tr("Layout spacing");

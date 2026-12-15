@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+import { Properties } from "../../../properties.slint";
 import { Style, Metrics, InspectorStyle } from "../../../style.slint";
 import { InspectorComboBox, InspectorSection } from "../../../components/inspector/index.slint";
 import { InspectorEnumOptions } from "../components/enum-options.slint";
@@ -18,7 +19,7 @@ export component InspectorTextWrapSection inherits InspectorSection {
         spacing: Metrics.space-compact;
 
         InspectorBindingGuard {
-            bound: InspectorEnumOptions.is-bound("wrap", InspectorEnumOptions.text-word-wrap-options);
+            bound: Properties.source-property-value-data("wrap", {}).is-expression;
             property-name: "wrap";
             accessible-name: @tr("Text Wrap");
             InspectorComboBox {

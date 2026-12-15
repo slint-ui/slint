@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+import { Properties } from "../../../properties.slint";
 import { Style, Metrics, InspectorStyle } from "../../../style.slint";
 import { InspectorComboBox, InspectorFieldLabel, InspectorSection } from "../../../components/inspector/index.slint";
 import { InspectorEnumOptions } from "../components/enum-options.slint";
@@ -25,7 +26,7 @@ export component InspectorLayoutAlignmentSection inherits InspectorSection {
             }
 
             InspectorBindingGuard {
-                bound: InspectorEnumOptions.is-bound("flex-direction", InspectorEnumOptions.flex-direction-options);
+                bound: Properties.source-property-value-data("flex-direction", {}).is-expression;
                 property-name: "flex-direction";
                 accessible-name: @tr("Flex Direction");
                 InspectorComboBox {
@@ -51,7 +52,7 @@ export component InspectorLayoutAlignmentSection inherits InspectorSection {
             }
 
             InspectorBindingGuard {
-                bound: InspectorEnumOptions.is-bound("alignment", InspectorEnumOptions.layout-alignment-options);
+                bound: Properties.source-property-value-data("alignment", {}).is-expression;
                 property-name: "alignment";
                 accessible-name: @tr("Layout Alignment");
                 InspectorComboBox {
@@ -77,7 +78,7 @@ export component InspectorLayoutAlignmentSection inherits InspectorSection {
             }
 
             InspectorBindingGuard {
-                bound: InspectorEnumOptions.is-bound("cross-axis-line-alignment", InspectorEnumOptions.layout-alignment-options);
+                bound: Properties.source-property-value-data("cross-axis-line-alignment", {}).is-expression;
                 property-name: "cross-axis-line-alignment";
                 accessible-name: @tr("Cross Axis Line Alignment");
                 InspectorComboBox {

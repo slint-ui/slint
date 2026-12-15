@@ -22,12 +22,12 @@ export component InspectorGeometrySection inherits InspectorSection {
     title: @tr("Geometry");
     if !InspectorContext.is-root-selection(): InspectorPropertyRow {
         label: @tr("Position");
-        if Properties.is-expression("x"): InspectorExpressionField {
+        if Properties.source-property-value-data("x", {}).is-expression: InspectorExpressionField {
             width: root.half-width(parent.width);
             accessible-name: @tr("Position X"); prefix: "X";
             property-name: "x";
         }
-        if !Properties.is-expression("x"): InspectorValueField {
+        if !Properties.source-property-value-data("x", {}).is-expression: InspectorValueField {
             width: root.half-width(parent.width);
             accessible-name: @tr("Position X"); prefix: "X";
             enabled: root.resizable; muted-value: !root.resizable;
@@ -38,12 +38,12 @@ export component InspectorGeometrySection inherits InspectorSection {
             scrub-canceled(value) => { InspectorContext.preview-geometry-property("x", value); }
             accepted(text) => { return InspectorContext.commit-geometry(text, InspectorContext.selected-y-label(), InspectorContext.selected-width-label(), InspectorContext.selected-height-label()); }
         }
-        if Properties.is-expression("y"): InspectorExpressionField {
+        if Properties.source-property-value-data("y", {}).is-expression: InspectorExpressionField {
             width: root.half-width(parent.width);
             accessible-name: @tr("Position Y"); prefix: "Y";
             property-name: "y";
         }
-        if !Properties.is-expression("y"): InspectorValueField {
+        if !Properties.source-property-value-data("y", {}).is-expression: InspectorValueField {
             width: root.half-width(parent.width);
             accessible-name: @tr("Position Y"); prefix: "Y";
             enabled: root.resizable; muted-value: !root.resizable;
@@ -57,12 +57,12 @@ export component InspectorGeometrySection inherits InspectorSection {
     }
     InspectorPropertyRow {
         label: @tr("Size");
-        if Properties.is-expression("width"): InspectorExpressionField {
+        if Properties.source-property-value-data("width", {}).is-expression: InspectorExpressionField {
             width: root.half-width(parent.width);
             accessible-name: @tr("Width"); prefix: "W";
             property-name: "width";
         }
-        if !Properties.is-expression("width"): InspectorValueField {
+        if !Properties.source-property-value-data("width", {}).is-expression: InspectorValueField {
             width: root.half-width(parent.width);
             accessible-name: @tr("Width"); prefix: "W";
             value: InspectorContext.selected-width-label(); commit-key: InspectorContext.field-key("width");
@@ -73,12 +73,12 @@ export component InspectorGeometrySection inherits InspectorSection {
             scrub-canceled(value) => { InspectorContext.preview-geometry-property("width", value); }
             accepted(text) => { return root.resizable ? InspectorContext.commit-geometry(InspectorContext.selected-x-label(), InspectorContext.selected-y-label(), text, InspectorContext.selected-height-label()) : InspectorContext.commit-size-code("width", text); }
         }
-        if Properties.is-expression("height"): InspectorExpressionField {
+        if Properties.source-property-value-data("height", {}).is-expression: InspectorExpressionField {
             width: root.half-width(parent.width);
             accessible-name: @tr("Height"); prefix: "H";
             property-name: "height";
         }
-        if !Properties.is-expression("height"): InspectorValueField {
+        if !Properties.source-property-value-data("height", {}).is-expression: InspectorValueField {
             width: root.half-width(parent.width);
             accessible-name: @tr("Height"); prefix: "H";
             value: InspectorContext.selected-height-label(); commit-key: InspectorContext.field-key("height");
@@ -93,12 +93,12 @@ export component InspectorGeometrySection inherits InspectorSection {
     if !InspectorContext.is-root-selection() && !InspectorContext.is-layout-selection(): InspectorPropertyRow {
         label: @tr("Rotation");
         height: Metrics.control-large;
-        if Properties.is-expression("transform-rotation"): InspectorExpressionField {
+        if Properties.source-property-value-data("transform-rotation", {}).is-expression: InspectorExpressionField {
             width: root.full-width(parent.width);
             accessible-name: @tr("Rotation");
             property-name: "transform-rotation";
         }
-        if !Properties.is-expression("transform-rotation"): HorizontalLayout {
+        if !Properties.source-property-value-data("transform-rotation", {}).is-expression: HorizontalLayout {
             width: root.full-width(parent.width);
             spacing: root.style.row-gap;
             cross-axis-alignment: center;
@@ -125,12 +125,12 @@ export component InspectorGeometrySection inherits InspectorSection {
     }
     if !InspectorContext.is-root-selection(): InspectorPropertyRow {
         label: @tr("Order");
-        if Properties.is-expression("z"): InspectorExpressionField {
+        if Properties.source-property-value-data("z", {}).is-expression: InspectorExpressionField {
             width: root.full-width(parent.width);
             accessible-name: @tr("Z order"); prefix: "Z";
             property-name: "z";
         }
-        if !Properties.is-expression("z"): InspectorValueField {
+        if !Properties.source-property-value-data("z", {}).is-expression: InspectorValueField {
             width: root.full-width(parent.width);
             accessible-name: @tr("Z order"); prefix: "Z";
             value: "\{Properties.editor-number-property("z", 0)}";

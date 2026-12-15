@@ -11,12 +11,12 @@ export component InspectorBooleanPropertyRow inherits InspectorPropertyRow {
     in property <string> property-name;
     private property <bool> value: Properties.editor-property-value-data(root.property-name).value-bool;
 
-    if Properties.is-expression(root.property-name): InspectorExpressionField {
+    if Properties.source-property-value-data(root.property-name, {}).is-expression: InspectorExpressionField {
         accessible-name: root.label;
         property-name: root.property-name;
     }
 
-    if !Properties.is-expression(root.property-name): Switch {
+    if !Properties.source-property-value-data(root.property-name, {}).is-expression: Switch {
         private property <bool> value: root.value;
         changed value => { self.checked = self.value; }
         enabled: Diagnostics.preview-editable;
