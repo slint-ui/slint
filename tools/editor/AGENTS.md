@@ -31,7 +31,7 @@ It reflects the active edit while one is in progress and the source binding othe
 
 For example, `root.width` can resolve to `100px` and still require an expression chip.
 Editing it as a number would replace the binding.
-Never infer editability in Slint from the source text, the type, or whether evaluation succeeded.
+In Slint, never use source text, type, or evaluation success to decide whether to show an expression chip.
 
 When the inspector shows the wrong editor, check the `PropertyValue` it receives first.
 
