@@ -14,6 +14,10 @@ For example, the preview requests a file rename, the host editor applies it to d
 
 Direct filesystem access in `preview/ui/file_tree.rs` violates this boundary and needs a future fix, so never follow its example.
 
+Keep controls visible and visually unchanged while a workspace edit is pending.
+Disable input until the preview is ready, even if that means ignoring a quick second edit.
+This avoids flicker during reloads.
+
 ## Property Inspector Architecture and Workflow
 
 ### Property Classification and Editor Selection

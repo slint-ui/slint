@@ -2327,6 +2327,46 @@ mod tests {
     }
 
     #[test]
+    fn corner_radius_handles_stay_visible_but_ignore_drags_during_workspace_edits() {
+        let editor = radius_editor(&[("border-radius", 20.)]);
+        let api = editor.global::<super::Api>();
+        api.on_override_selected_element_border_radius(|_, _, _| panic!("Unexpected radius edit"));
+        api.on_persist_selected_element_border_radius(|| panic!("Unexpected radius commit"));
+        let center = |label| {
+            let (origin, size) = element_bounds(&editor, label);
+            LogicalPosition::new(origin.x + size.width / 2., origin.y + size.height / 2.)
+        };
+        let window = editor.window();
+        window.dispatch_event(WindowEvent::PointerMoved { position: center("Selected Rectangle") });
+        let label = "Rectangle radius top-left";
+        let start = center(label);
+        window.dispatch_event(WindowEvent::PointerMoved { position: start });
+        let diagnostics = editor.global::<super::Diagnostics>();
+        diagnostics.set_workspace_edit_pending(true);
+        slint::platform::update_timers_and_animations();
+        let handle = || {
+            i_slint_backend_testing::ElementHandle::find_by_accessible_label(&editor, label)
+                .next()
+                .unwrap()
+        };
+        assert_eq!(handle().accessible_enabled(), Some(false));
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: start,
+            button: PointerEventButton::Left,
+        });
+        let end = LogicalPosition::new(start.x + 8., start.y + 8.);
+        window.dispatch_event(WindowEvent::PointerMoved { position: end });
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: end,
+            button: PointerEventButton::Left,
+        });
+        assert_eq!(center(label), start);
+        diagnostics.set_workspace_edit_pending(false);
+        window.dispatch_event(WindowEvent::PointerMoved { position: start });
+        assert_eq!(handle().accessible_enabled(), Some(true));
+    }
+
+    #[test]
     fn corner_radius_handle_follows_the_preview_override() {
         let editor = radius_editor(&[("border-top-left-radius", 20.)]);
         editor.global::<super::Properties>().on_hooked_property_value_data(|name, fallback| {

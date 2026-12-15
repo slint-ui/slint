@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+import { Diagnostics } from "../../../diagnostics.slint";
 import { EditorCursors } from "../../../cursors/index.slint";
 import { Style, Metrics, Colors, RadiusHandleStyle } from "../../../style.slint";
 import { CanvasCorner } from "../../../api.slint";
@@ -19,6 +20,12 @@ export component BorderRadiusFrame inherits MoveResizeFrame {
     out property <bool> radius-tooltip-visible;
     out property <Point> radius-tooltip-position: root.radius-handle-center(root.radius-edit-corner);
     out property <length> radius-tooltip-value;
+    private property <bool> editable: Diagnostics.preview-editable;
+    private property <bool> hovered: root.frame-hover || root.radius-handle-active;
+    private property <bool> hovered-before-edit;
+    changed editable => {
+        if !self.editable { self.hovered-before-edit = self.hovered; }
+    }
     private property <bool> radius-handle-active;
     private property <bool> radius-handle-pressed;
     private property <CanvasCorner> radius-hovered-corner;
@@ -100,7 +107,7 @@ export component BorderRadiusFrame inherits MoveResizeFrame {
             && root.active
             && !root.move-pressed
             && !root.rotating
-            && (root.frame-hover || root.radius-handle-active);
+            && (root.editable ? root.hovered : root.hovered-before-edit);
         x: handle-center.x - root.radius-style.size / 2;
         y: handle-center.y - root.radius-style.size / 2;
         width: root.radius-style.size;
@@ -113,6 +120,8 @@ export component BorderRadiusFrame inherits MoveResizeFrame {
         border-color: Colors.focus;
 
         if root.enable-border-radius-edits: TouchArea {
+            enabled: root.editable;
+            accessible-enabled: self.enabled;
             mouse-cursor: EditorCursors.corner-radius;
             accessible-role: AccessibleRole.button;
             accessible-label: @tr("{} radius {}", root.accessible-prefix, root.corner-name(corner));
@@ -138,8 +147,7 @@ export component BorderRadiusFrame inherits MoveResizeFrame {
                     self.press-position = { x: self.mouse-x, y: self.mouse-y };
                     root.radius-edit-corner = corner;
                     root.radius-single-corner = root.independent-corner-radii
-                        || root.shift-pressed
-                        || self.event-shift-pressed;
+                        != (root.shift-pressed || self.event-shift-pressed);
                     root.radius-dragging = false;
                     root.drag-fit-factor = root.radius-fit-factor();
                     root.interaction-started();

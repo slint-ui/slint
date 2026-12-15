@@ -544,6 +544,7 @@ fn reset_project_state(root: Option<Url>) {
     }
     if let Some(editor_ui) = editor_ui {
         editor_ui.global::<ui::Preview>().set_can_run(false);
+        editor_ui.global::<ui::Diagnostics>().set_workspace_edit_pending(false);
         editor_ui.global::<ui::Diagnostics>().set_compiling(false);
         ui::diagnostics::clear_diagnostics(&editor_ui.global::<ui::Diagnostics>());
     }
@@ -5131,6 +5132,13 @@ export component Main {
             persist_selected_element_border_radius();
             let edit = inspector_test_workspace_edit(&messages.as_ref().borrow());
             let contents = &apply_inspector_test_edit(&edit)[0].contents;
+            let diagnostics = editor.global::<ui::Diagnostics>();
+            assert!(!diagnostics.get_preview_editable());
+            assert!(diagnostics.get_preview_usable());
+            PREVIEW_STATE.with_borrow_mut(|state| {
+                state.received_document(&state.current_component().unwrap().url);
+            });
+            assert!(diagnostics.get_preview_editable());
             let inner =
                 &contents[contents.find("inner :=").unwrap()..contents.find("corner :=").unwrap()];
             for expected in present {
