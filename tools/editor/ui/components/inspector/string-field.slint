@@ -3,7 +3,7 @@
 
 import { Button, TextEdit } from "std-widgets.slint";
 import { Icons } from "../../icons/index.slint";
-import { Properties, PropertyEditKind, PropertyValue, PropertyValueKind } from "../../properties.slint";
+import { Properties, PropertyEditKind, PropertyValue, PropertyValueType } from "../../properties.slint";
 import { Api } from "../../api.slint";
 import { Style, Metrics, Typography, Colors } from "../../style.slint";
 import { FloatingSurface } from "../floating-surface.slint";
@@ -23,7 +23,7 @@ export component InspectorStringField inherits Rectangle {
     callback history-key(KeyEvent) -> EventResult;
     history-key(event) => { return reject; }
     private property <bool> plain-text: root.source-value.code == ""
-        || (root.source-value.kind == PropertyValueKind.string && root.source-value.accessor-path == "");
+        || (!root.source-value.is-expression && root.source-value.value-type == PropertyValueType.string && root.source-value.accessor-path == "");
     private property <bool> is-expression: !root.plain-text && Properties.is-expression(root.property-name);
     private property <PropertyValue> editor-value: Properties.editor-property-value-data(root.property-name);
     private property <string> value: root.plain-text

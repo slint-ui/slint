@@ -594,15 +594,14 @@ fn map_value_and_type(
     fn map_color(
         mapping: &mut ValueMapping,
         color: slint::Color,
-        kind: PropertyValueKind,
+        value_type: PropertyValueType,
         code: SharedString,
         value_resolved: bool,
     ) {
         let color_string = brushes::color_to_string(color);
         mapping.headers.push(mapping.name_prefix.clone());
         mapping.current_values.push(PropertyValue {
-            value_kind: kind,
-            kind,
+            value_type,
             value_resolved,
             display_string: color_string.clone(),
             brush_kind: BrushKind::Solid,
@@ -622,7 +621,7 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: get_value::<f32>(value).to_shared_string(),
-                kind: PropertyValueKind::Float,
+                value_type: PropertyValueType::Float,
                 value_float: get_value::<f32>(value),
                 code: get_code(value),
                 accessor_path: mapping.name_prefix.clone(),
@@ -634,8 +633,7 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: get_value::<i32>(value).to_shared_string(),
-                kind: PropertyValueKind::Integer,
-                value_kind: PropertyValueKind::Integer,
+                value_type: PropertyValueType::Integer,
                 value_int: get_value::<i32>(value),
                 code: get_code(value),
                 accessor_path: mapping.name_prefix.clone(),
@@ -646,8 +644,7 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: slint::format!("{}{}", get_value::<f32>(value), WrittenUnit::Ms),
-                kind: PropertyValueKind::Float,
-                value_kind: PropertyValueKind::Float,
+                value_type: PropertyValueType::Float,
                 value_float: get_value::<f32>(value),
                 visual_items: unit_model(&[WrittenUnit::S, WrittenUnit::Ms]),
                 value_int: 1,
@@ -661,8 +658,7 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: slint::format!("{}{}", get_value::<f32>(value), WrittenUnit::Phx),
-                kind: PropertyValueKind::Float,
-                value_kind: PropertyValueKind::Float,
+                value_type: PropertyValueType::Float,
                 value_float: get_value::<f32>(value),
                 visual_items: unit_model(&[
                     WrittenUnit::Px,
@@ -684,8 +680,7 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: slint::format!("{}{}", get_value::<f32>(value), WrittenUnit::Px),
-                kind: PropertyValueKind::Float,
-                value_kind: PropertyValueKind::Float,
+                value_type: PropertyValueType::Float,
                 value_float: get_value::<f32>(value),
                 visual_items: unit_model(&[
                     WrittenUnit::Px,
@@ -707,8 +702,7 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: slint::format!("{}{}", get_value::<f32>(value), WrittenUnit::Rem),
-                kind: PropertyValueKind::Float,
-                value_kind: PropertyValueKind::Float,
+                value_type: PropertyValueType::Float,
                 value_float: get_value::<f32>(value),
                 visual_items: unit_model(&[
                     WrittenUnit::Px,
@@ -730,8 +724,7 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: slint::format!("{}{}", get_value::<f32>(value), WrittenUnit::Deg),
-                kind: PropertyValueKind::Float,
-                value_kind: PropertyValueKind::Float,
+                value_type: PropertyValueType::Float,
                 value_float: get_value::<f32>(value),
                 visual_items: unit_model(&[
                     WrittenUnit::Deg,
@@ -754,8 +747,7 @@ fn map_value_and_type(
                     get_value::<f32>(value),
                     WrittenUnit::Percent
                 ),
-                kind: PropertyValueKind::Float,
-                value_kind: PropertyValueKind::Float,
+                value_type: PropertyValueType::Float,
                 value_float: get_value::<f32>(value),
                 visual_items: unit_model(&[WrittenUnit::Percent]),
                 value_int: 0,
@@ -769,8 +761,7 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: slint::format!("\"{}\"", get_value::<SharedString>(value)),
-                kind: PropertyValueKind::String,
-                value_kind: PropertyValueKind::String,
+                value_type: PropertyValueType::String,
                 value_string: get_value::<SharedString>(value),
                 code: get_code(value),
                 accessor_path: mapping.name_prefix.clone(),
@@ -781,7 +772,7 @@ fn map_value_and_type(
             map_color(
                 mapping,
                 get_value::<slint::Color>(value),
-                PropertyValueKind::Color,
+                PropertyValueType::Color,
                 get_code(value),
                 value.is_some(),
             );
@@ -792,7 +783,7 @@ fn map_value_and_type(
                 slint::Brush::SolidColor(c) => map_color(
                     mapping,
                     c,
-                    PropertyValueKind::Brush,
+                    PropertyValueType::Brush,
                     get_code(value),
                     value.is_some(),
                 ),
@@ -800,8 +791,7 @@ fn map_value_and_type(
                     mapping.headers.push(mapping.name_prefix.clone());
                     mapping.current_values.push(PropertyValue {
                         display_string: SharedString::from("Linear Gradient"),
-                        kind: PropertyValueKind::Brush,
-                        value_kind: PropertyValueKind::Brush,
+                        value_type: PropertyValueType::Brush,
                         value_resolved: value.is_some(),
                         brush_kind: BrushKind::Linear,
                         value_float: lg.angle(),
@@ -821,8 +811,7 @@ fn map_value_and_type(
                     mapping.headers.push(mapping.name_prefix.clone());
                     mapping.current_values.push(PropertyValue {
                         display_string: SharedString::from("Radial Gradient"),
-                        kind: PropertyValueKind::Brush,
-                        value_kind: PropertyValueKind::Brush,
+                        value_type: PropertyValueType::Brush,
                         value_resolved: value.is_some(),
                         brush_kind: BrushKind::Radial,
                         value_brush: slint::Brush::RadialGradient(rg.clone()),
@@ -841,8 +830,7 @@ fn map_value_and_type(
                     mapping.headers.push(mapping.name_prefix.clone());
                     mapping.current_values.push(PropertyValue {
                         display_string: SharedString::from("Conic Gradient"),
-                        kind: PropertyValueKind::Brush,
-                        value_kind: PropertyValueKind::Brush,
+                        value_type: PropertyValueType::Brush,
                         value_resolved: value.is_some(),
                         brush_kind: BrushKind::Conic,
                         value_brush: slint::Brush::ConicGradient(cg.clone()),
@@ -861,8 +849,8 @@ fn map_value_and_type(
                     mapping.headers.push(mapping.name_prefix.clone());
                     mapping.current_values.push(PropertyValue {
                         display_string: SharedString::from("Unknown Brush"),
-                        kind: PropertyValueKind::Code,
-                        value_kind: PropertyValueKind::Code,
+                        is_expression: true,
+                        value_type: PropertyValueType::Unknown,
                         value_resolved: false,
                         value_string: SharedString::from("???"),
                         accessor_path: mapping.name_prefix.clone(),
@@ -876,8 +864,7 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: get_value::<bool>(value).to_shared_string(),
-                kind: PropertyValueKind::Boolean,
-                value_kind: PropertyValueKind::Boolean,
+                value_type: PropertyValueType::Boolean,
                 value_bool: get_value::<bool>(value),
                 accessor_path: mapping.name_prefix.clone(),
                 code: get_code(value),
@@ -901,8 +888,7 @@ fn map_value_and_type(
                     enumeration.name,
                     enumeration.values[selected_value]
                 ),
-                kind: PropertyValueKind::Enum,
-                value_kind: PropertyValueKind::Enum,
+                value_type: PropertyValueType::Enum,
                 value_string: enumeration.name.as_str().into(),
                 default_selection: i32::try_from(enumeration.default_value).unwrap_or_default(),
                 value_int: i32::try_from(selected_value).unwrap_or_default(),
@@ -989,8 +975,8 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: "Unsupported type".into(),
-                kind: PropertyValueKind::Code,
-                value_kind: PropertyValueKind::Code,
+                is_expression: true,
+                value_type: PropertyValueType::Unknown,
                 value_string: "???".into(),
                 accessor_path: mapping.name_prefix.clone(),
                 code: get_code(value),
@@ -1004,8 +990,12 @@ fn map_value_and_type(
     }
 
     mapping.code_value = PropertyValue {
-        kind: PropertyValueKind::Code,
-        value_kind: PropertyValueKind::Code,
+        is_expression: true,
+        value_type: if *ty == Type::Image {
+            PropertyValueType::Image
+        } else {
+            PropertyValueType::Unknown
+        },
         code: get_code(value),
         ..Default::default()
     };
@@ -1220,7 +1210,10 @@ fn source_property_value(
     if !property.code.is_empty() {
         return property.code;
     }
-    if property.kind == PropertyValueKind::Enum && !property.value_string.is_empty() {
+    if !property.is_expression
+        && property.value_type == PropertyValueType::Enum
+        && !property.value_string.is_empty()
+    {
         return property.value_string;
     }
     if !property.display_string.is_empty() {
@@ -1403,31 +1396,32 @@ fn set_property_value_table(
 
 fn default_property_value(source: &PropertyValue) -> PropertyValue {
     let mut pv = PropertyValue {
-        kind: source.kind,
+        value_type: source.value_type,
+        is_expression: source.is_expression,
         accessor_path: source.accessor_path.clone(),
         ..Default::default()
     };
-    match source.kind {
-        PropertyValueKind::Boolean => {
+    match source.value_type {
+        PropertyValueType::Boolean => {
             pv.display_string = "false".into();
             pv.code = "false".into();
         }
-        PropertyValueKind::Brush => {
+        PropertyValueType::Brush => {
             pv.display_string = "#00000000".into();
             pv.brush_kind = BrushKind::Solid;
             pv.value_brush = slint::Color::default().into();
             pv.code = "#00000000".into();
         }
-        PropertyValueKind::Code => {
+        PropertyValueType::Unknown | PropertyValueType::Image => {
             pv.display_string = "Code".into();
         }
-        PropertyValueKind::Color => {
+        PropertyValueType::Color => {
             pv.display_string = "#00000000".into();
             pv.brush_kind = BrushKind::Solid;
             pv.value_brush = slint::Color::default().into();
             pv.code = "#00000000".into();
         }
-        PropertyValueKind::Enum => {
+        PropertyValueType::Enum => {
             let enum_selection: SharedString = format!(
                 "{}.{}",
                 source.value_string,
@@ -1445,15 +1439,15 @@ fn default_property_value(source: &PropertyValue) -> PropertyValue {
             pv.visual_items = source.visual_items.clone();
             pv.code = enum_selection;
         }
-        PropertyValueKind::Float => {
+        PropertyValueType::Float => {
             pv.display_string = "0.0".into();
             pv.code = "0.0".into();
         }
-        PropertyValueKind::Integer => {
+        PropertyValueType::Integer => {
             pv.display_string = "0".into();
             pv.code = "0".into();
         }
-        PropertyValueKind::String => {
+        PropertyValueType::String => {
             pv.display_string = "".into();
             pv.code = "\"\"".into();
         }
@@ -1620,7 +1614,7 @@ mod tests {
         platform::{PointerEventButton, WindowEvent},
     };
 
-    use super::{PropertyInformation, PropertyValue, PropertyValueKind};
+    use super::{PropertyInformation, PropertyValue, PropertyValueType};
 
     #[test]
     fn test_combo_option_index() {
@@ -1670,22 +1664,18 @@ mod tests {
         let editor = super::create_ui().unwrap();
         let properties_api = editor.global::<super::Properties>();
         properties_api.on_is_editable_literal(super::is_editable_literal);
-        for (code, kind, expected) in [
-            ("", PropertyValueKind::Code, false),
-            ("true", PropertyValueKind::Boolean, false),
-            ("root.foo == true ? true : false", PropertyValueKind::Code, true),
-            (r#"@image-url("icon.png")"#, PropertyValueKind::Code, false),
-            ("root.icon", PropertyValueKind::Code, true),
-            ("@linear-gradient(90deg, red 0% - 10%, blue 110%)", PropertyValueKind::Code, false),
-            (
-                "root.dark ? @linear-gradient(90deg, red, blue) : blue",
-                PropertyValueKind::Code,
-                true,
-            ),
+        for (code, is_expression, expected) in [
+            ("", true, false),
+            ("true", false, false),
+            ("root.foo == true ? true : false", true, true),
+            (r#"@image-url("icon.png")"#, true, false),
+            ("root.icon", true, true),
+            ("@linear-gradient(90deg, red 0% - 10%, blue 110%)", true, false),
+            ("root.dark ? @linear-gradient(90deg, red, blue) : blue", true, true),
         ] {
             properties_api.on_source_property_value_data(move |_, _| PropertyValue {
                 code: code.into(),
-                kind,
+                is_expression,
                 ..Default::default()
             });
             assert_eq!(properties_api.invoke_is_expression("enabled".into()), expected, "{code}");
@@ -1697,16 +1687,16 @@ mod tests {
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::create_ui().unwrap();
         let properties_api = editor.global::<super::Properties>();
-        for (code, kind, value_kind, expected) in [
-            ("", PropertyValueKind::Float, PropertyValueKind::Float, 16.),
-            ("28px", PropertyValueKind::Float, PropertyValueKind::Float, 28.),
-            ("root.drop-shadow-blur", PropertyValueKind::Code, PropertyValueKind::Float, 28.),
-            ("root.drop-shadow-blur", PropertyValueKind::Code, PropertyValueKind::Code, 16.),
+        for (code, is_expression, value_type, expected) in [
+            ("", false, PropertyValueType::Float, 16.),
+            ("28px", false, PropertyValueType::Float, 28.),
+            ("root.drop-shadow-blur", true, PropertyValueType::Float, 28.),
+            ("root.drop-shadow-blur", true, PropertyValueType::Unknown, 16.),
         ] {
             properties_api.on_source_property_value_data(move |_, _| PropertyValue {
                 code: code.into(),
-                kind,
-                value_kind,
+                is_expression,
+                value_type,
                 value_float: 28.,
                 ..Default::default()
             });
@@ -1723,7 +1713,7 @@ mod tests {
                 if name == "drop-shadow-blur" {
                     PropertyValue {
                         value_float: 42.,
-                        value_kind: PropertyValueKind::Float,
+                        value_type: PropertyValueType::Float,
                         value_resolved: true,
                         ..Default::default()
                     }
@@ -1766,7 +1756,7 @@ mod tests {
             }
             PropertyValue {
                 code: "24px".into(),
-                kind: PropertyValueKind::Float,
+                value_type: PropertyValueType::Float,
                 value_float: 24.,
                 ..Default::default()
             }
@@ -1915,7 +1905,7 @@ mod tests {
                     if name.ends_with("offset-x") {
                         PropertyValue {
                             value_float: 44.,
-                            value_kind: PropertyValueKind::Float,
+                            value_type: PropertyValueType::Float,
                             value_resolved: true,
                             ..Default::default()
                         }
@@ -2020,7 +2010,7 @@ mod tests {
                 PropertyValue {
                     code: "12px".into(),
                     value_float: 12.,
-                    value_kind: PropertyValueKind::Float,
+                    value_type: PropertyValueType::Float,
                     ..Default::default()
                 }
             } else {
@@ -2440,7 +2430,7 @@ mod tests {
         let properties_api = editor.global::<super::Properties>();
         properties_api.on_source_property_value_data(move |_, _| PropertyValue {
             fill: fill.clone(),
-            kind: PropertyValueKind::Brush,
+            value_type: PropertyValueType::Brush,
             value_resolved: true,
             ..Default::default()
         });
@@ -2671,15 +2661,8 @@ mod tests {
                         };
                         PropertyValue {
                             code: code.into(),
-                            kind: if code.is_empty()
-                                || code.starts_with('#')
-                                || code.starts_with('@')
-                            {
-                                PropertyValueKind::Brush
-                            } else {
-                                PropertyValueKind::Code
-                            },
-                            value_kind: PropertyValueKind::Brush,
+                            is_expression: !code.is_empty() && !code.starts_with(['#', '@']),
+                            value_type: PropertyValueType::Brush,
                             fill: super::brushes::fill_from_brush(brush.clone()).unwrap(),
                             value_brush: brush,
                             value_resolved: resolved,
@@ -2806,16 +2789,14 @@ mod tests {
                     if name == property_name {
                         PropertyValue {
                             code: source.map(|value| value.to_shared_string()).unwrap_or_default(),
-                            kind: PropertyValueKind::Boolean,
-                            value_kind: PropertyValueKind::Boolean,
+                            value_type: PropertyValueType::Boolean,
                             value_bool: source.unwrap_or(default),
                             value_resolved: true,
                             ..Default::default()
                         }
                     } else if name == "enabled" {
                         PropertyValue {
-                            kind: PropertyValueKind::Boolean,
-                            value_kind: PropertyValueKind::Boolean,
+                            value_type: PropertyValueType::Boolean,
                             value_bool: true,
                             value_resolved: true,
                             ..Default::default()
@@ -2894,8 +2875,7 @@ mod tests {
             properties_api.on_source_property_value_data(move |name, fallback| {
                 match name.as_str() {
                     "enabled" | "focus-on-click" | "focus-on-tab-navigation" => PropertyValue {
-                        kind: PropertyValueKind::Boolean,
-                        value_kind: PropertyValueKind::Boolean,
+                        value_type: PropertyValueType::Boolean,
                         value_bool: name != "enabled" || enabled,
                         value_resolved: true,
                         ..Default::default()
@@ -3030,7 +3010,7 @@ mod tests {
         properties_api.on_source_property_value_data(|name, fallback| {
             if name == "title" {
                 PropertyValue {
-                    kind: PropertyValueKind::String,
+                    value_type: PropertyValueType::String,
                     code: "\"Original\"".into(),
                     value_string: "Original".into(),
                     ..Default::default()
@@ -4724,7 +4704,7 @@ mod tests {
             display_priority: 1000,
             type_name: "Sometype".into(),
             value: PropertyValue {
-                kind: PropertyValueKind::String,
+                value_type: PropertyValueType::String,
                 value_string: value.into(),
                 code: value.into(),
                 ..Default::default()
@@ -4907,7 +4887,7 @@ export component Tester {{
         compare_pv(
             &pv,
             &super::PropertyValue {
-                kind: super::PropertyValueKind::Code,
+                is_expression: true,
                 code: expected_code.into(),
                 ..Default::default()
             },
@@ -4947,7 +4927,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "\"Test\"".into(),
                 code: "\"Test\"".into(),
-                kind: super::PropertyValueKind::String,
+                value_type: super::PropertyValueType::String,
                 value_string: "Test".into(),
                 ..Default::default()
             },
@@ -4971,7 +4951,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "100".into(),
                 code: "100".into(),
-                kind: super::PropertyValueKind::Float,
+                value_type: super::PropertyValueType::Float,
                 value_float: 100.0,
                 visual_items: std::rc::Rc::new(VecModel::from(vec![
                     "px".into(),
@@ -5005,7 +4985,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "378px".into(),
                 code: "378".into(),
-                kind: super::PropertyValueKind::Float,
+                value_type: super::PropertyValueType::Float,
                 value_float: 378.0,
                 visual_items: std::rc::Rc::new(VecModel::from(vec![
                     "px".into(),
@@ -5039,7 +5019,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "100000ms".into(),
                 code: "100000".into(),
-                kind: super::PropertyValueKind::Float,
+                value_type: super::PropertyValueType::Float,
                 value_float: 100000.0,
                 visual_items: std::rc::Rc::new(VecModel::from(vec!["s".into(), "ms".into()]))
                     .into(),
@@ -5067,7 +5047,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "36000deg".into(),
                 code: "36000".into(),
-                kind: super::PropertyValueKind::Float,
+                value_type: super::PropertyValueType::Float,
                 value_float: 36000.0,
                 visual_items: std::rc::Rc::new(VecModel::from(vec![
                     "deg".into(),
@@ -5098,7 +5078,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "10%".into(),
                 code: "10".into(),
-                kind: super::PropertyValueKind::Float,
+                value_type: super::PropertyValueType::Float,
                 value_float: 10.0,
                 visual_items: std::rc::Rc::new(VecModel::from(vec!["%".into()])).into(),
                 ..Default::default()
@@ -5123,7 +5103,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "#aabbcc".into(),
                 code: "\"#aabbcc\"".into(),
-                kind: super::PropertyValueKind::Color,
+                value_type: super::PropertyValueType::Color,
                 value_brush: slint::Brush::SolidColor(slint::Color::from_argb_u8(
                     0xff, 0xaa, 0xbb, 0xcc,
                 )),
@@ -5149,7 +5129,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "12".into(),
                 code: "12".into(),
-                kind: super::PropertyValueKind::Integer,
+                value_type: super::PropertyValueType::Integer,
                 value_int: 12,
                 ..Default::default()
             },
@@ -5173,7 +5153,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "true".into(),
                 code: "true".into(),
-                kind: super::PropertyValueKind::Boolean,
+                value_type: super::PropertyValueType::Boolean,
                 value_bool: true,
                 ..Default::default()
             },
@@ -5197,7 +5177,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "false".into(),
                 code: "false".into(),
-                kind: super::PropertyValueKind::Boolean,
+                value_type: super::PropertyValueType::Boolean,
                 value_bool: false,
                 ..Default::default()
             },
@@ -5224,9 +5204,8 @@ export component Tester {{
                 accessor_path: "first".into(),
                 display_string: "\"first of a kind\"".into(),
                 code: "\"first of a kind\"".into(),
-                kind: super::PropertyValueKind::String,
+                value_type: super::PropertyValueType::String,
                 value_string: "first of a kind".into(),
-                value_kind: PropertyValueKind::String,
                 ..Default::default()
             },
             "first",
@@ -5253,14 +5232,14 @@ export component Tester {{
                 super::PropertyValue {
                     display_string: "true".into(),
                     code: "true".into(),
-                    kind: super::PropertyValueKind::Boolean,
+                    value_type: super::PropertyValueType::Boolean,
                     value_bool: true,
                     ..Default::default()
                 },
                 super::PropertyValue {
                     display_string: "23".into(),
                     code: "23".into(),
-                    kind: super::PropertyValueKind::Integer,
+                    value_type: super::PropertyValueType::Integer,
                     value_int: 23,
                     ..Default::default()
                 },
@@ -5297,28 +5276,28 @@ export component Tester {{
                 super::PropertyValue {
                     display_string: "first of a kind".into(),
                     code: "\"first of a kind\"".into(),
-                    kind: super::PropertyValueKind::String,
+                    value_type: super::PropertyValueType::String,
                     value_string: "first of a kind".into(),
                     ..Default::default()
                 },
                 super::PropertyValue {
                     display_string: "23".into(),
                     code: "23".into(),
-                    kind: super::PropertyValueKind::Integer,
+                    value_type: super::PropertyValueType::Integer,
                     value_int: 23,
                     ..Default::default()
                 },
                 super::PropertyValue {
                     display_string: "second of a kind".into(),
                     code: "\"second of a kind\"".into(),
-                    kind: super::PropertyValueKind::String,
+                    value_type: super::PropertyValueType::String,
                     value_string: "second of a kind".into(),
                     ..Default::default()
                 },
                 super::PropertyValue {
                     display_string: "42".into(),
                     code: "42".into(),
-                    kind: super::PropertyValueKind::Integer,
+                    value_type: super::PropertyValueType::Integer,
                     value_int: 42,
                     ..Default::default()
                 },
@@ -5356,28 +5335,28 @@ export component Tester {{
                     super::PropertyValue {
                         display_string: "first of a kind".into(),
                         code: "\"first of a kind\"".into(),
-                        kind: super::PropertyValueKind::String,
+                        value_type: super::PropertyValueType::String,
                         value_string: "first of a kind".into(),
                         ..Default::default()
                     },
                     super::PropertyValue {
                         display_string: "23".into(),
                         code: "23".into(),
-                        kind: super::PropertyValueKind::Integer,
+                        value_type: super::PropertyValueType::Integer,
                         value_int: 23,
                         ..Default::default()
                     },
                     super::PropertyValue {
                         display_string: "second of a kind".into(),
                         code: "\"second of a kind\"".into(),
-                        kind: super::PropertyValueKind::String,
+                        value_type: super::PropertyValueType::String,
                         value_string: "second of a kind".into(),
                         ..Default::default()
                     },
                     super::PropertyValue {
                         display_string: "42".into(),
                         code: "42".into(),
-                        kind: super::PropertyValueKind::Integer,
+                        value_type: super::PropertyValueType::Integer,
                         value_int: 42,
                         ..Default::default()
                     },
@@ -5386,28 +5365,28 @@ export component Tester {{
                     super::PropertyValue {
                         display_string: "row 2, 1".into(),
                         code: "\"row 2, 1\"".into(),
-                        kind: super::PropertyValueKind::String,
+                        value_type: super::PropertyValueType::String,
                         value_string: "row 2, 1".into(),
                         ..Default::default()
                     },
                     super::PropertyValue {
                         display_string: "3".into(),
                         code: "3".into(),
-                        kind: super::PropertyValueKind::Integer,
+                        value_type: super::PropertyValueType::Integer,
                         value_int: 3,
                         ..Default::default()
                     },
                     super::PropertyValue {
                         display_string: "row 2, 2".into(),
                         code: "\"row 2, 2\"".into(),
-                        kind: super::PropertyValueKind::String,
+                        value_type: super::PropertyValueType::String,
                         value_string: "row 2, 2".into(),
                         ..Default::default()
                     },
                     super::PropertyValue {
                         display_string: "2".into(),
                         code: "2".into(),
-                        kind: super::PropertyValueKind::Integer,
+                        value_type: super::PropertyValueType::Integer,
                         value_int: 2,
                         ..Default::default()
                     },
@@ -5436,14 +5415,14 @@ export component Tester {{
                 vec![super::PropertyValue {
                     display_string: "true".into(),
                     code: "true".into(),
-                    kind: super::PropertyValueKind::Boolean,
+                    value_type: super::PropertyValueType::Boolean,
                     value_bool: true,
                     ..Default::default()
                 }],
                 vec![super::PropertyValue {
                     display_string: "false".into(),
                     code: "false".into(),
-                    kind: super::PropertyValueKind::Boolean,
+                    value_type: super::PropertyValueType::Boolean,
                     value_bool: false,
                     ..Default::default()
                 }],

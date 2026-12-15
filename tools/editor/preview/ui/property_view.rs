@@ -155,32 +155,32 @@ fn runtime_property_value(
     use slint_interpreter::Value;
     let Some(value) = runtime else { return fallback };
     let mut property = ui::PropertyValue { value_resolved: true, ..Default::default() };
-    property.value_kind = match value {
+    property.value_type = match value {
         Value::Number(number) => {
             property.value_float = number as f32;
             property.value_int = number as i32;
-            ui::PropertyValueKind::Float
+            ui::PropertyValueType::Float
         }
         Value::String(text) => {
             property.value_string = text;
-            ui::PropertyValueKind::String
+            ui::PropertyValueType::String
         }
         Value::Bool(value) => {
             property.value_bool = value;
-            ui::PropertyValueKind::Boolean
+            ui::PropertyValueType::Boolean
         }
         Value::Brush(brush) => {
             property.fill = ui::brushes::fill_from_brush(brush.clone()).unwrap_or_default();
             property.value_brush = brush;
-            if fallback.value_kind == ui::PropertyValueKind::Color {
-                ui::PropertyValueKind::Color
+            if fallback.value_type == ui::PropertyValueType::Color {
+                ui::PropertyValueType::Color
             } else {
-                ui::PropertyValueKind::Brush
+                ui::PropertyValueType::Brush
             }
         }
         Value::MouseCursorInner(i_slint_core::cursor::MouseCursorInner::BuiltIn(cursor)) => {
             property.value_string = cursor.to_string().into();
-            ui::PropertyValueKind::Enum
+            ui::PropertyValueType::Enum
         }
         Value::EnumerationValue(enumeration_name, value) => {
             let enumeration_type = i_slint_compiler::typeregister::TypeRegister::builtin()
@@ -194,11 +194,10 @@ fn runtime_property_value(
             property.visual_items = mapped.visual_items;
             property.value_int = mapped.value_int;
             property.value_string = mapped.value_string;
-            ui::PropertyValueKind::Enum
+            ui::PropertyValueType::Enum
         }
         _ => return fallback,
     };
-    property.kind = property.value_kind;
     property
 }
 
@@ -272,7 +271,7 @@ fn map_property_to_ui(
             fn extract_value_with_unit_impl(
                 expression: &syntax_nodes::Expression,
                 units: &[i_slint_compiler::expression_types::WrittenUnit],
-            ) -> Option<(ui::PropertyValueKind, f32, i32, String)> {
+            ) -> Option<(ui::PropertyValueType, f32, i32, String)> {
                 let (value, unit) = convert_number_literal(expression)?;
 
                 let index = units.iter().position(|u| u == &unit).or_else(|| {
@@ -281,13 +280,12 @@ fn map_property_to_ui(
                         .then_some(0_usize)
                 })?;
 
-                Some((ui::PropertyValueKind::Float, value as f32, index as i32, unit.to_string()))
+                Some((ui::PropertyValueType::Float, value as f32, index as i32, unit.to_string()))
             }
 
             if let Some((kind, v, index, unit)) = extract_value_with_unit_impl(expression, units) {
                 value.display_string = slint::format!("{v}{unit}");
-                value.value_kind = kind;
-                value.kind = kind;
+                value.value_type = kind;
                 value.value_float = v;
                 value.visual_items = ui::unit_model(units);
                 value.value_int = index
@@ -323,7 +321,6 @@ fn map_property_to_ui(
             if tr_node.Expression().next().is_none()
                 && (plural.is_empty() || plural_expression.is_some())
             {
-                value.kind = ui::PropertyValueKind::String;
                 value.is_translatable = true;
                 value.tr_context = context.as_str().into();
                 value.tr_plural = plural.as_str().into();
@@ -332,13 +329,13 @@ fn map_property_to_ui(
                 value.code = SharedString::from(tr_node.text().to_string());
             }
         }
-        if value.value_kind == ui::PropertyValueKind::String
+        if value.value_type == ui::PropertyValueType::String
             && let Some(tr) = &expression.AtTr()
         {
             extract_tr_data(tr, &mut value);
         }
 
-        if value.value_kind == ui::PropertyValueKind::Float {
+        if value.value_type == ui::PropertyValueType::Float {
             use expression_types::WrittenUnit;
             use langtype::Type;
 
@@ -378,10 +375,10 @@ fn map_property_to_ui(
     if let Some(code) = code_block_or_expression.as_ref().filter(|code| code.expression().is_none())
     {
         value.code = code.text().to_string().into();
-        value.kind = ui::PropertyValueKind::Code;
+        value.is_expression = true;
     }
     if is_complex(expression, &property_info.ty) {
-        value.kind = ui::PropertyValueKind::Code;
+        value.is_expression = true;
     }
 
     let defined_at =
@@ -624,7 +621,7 @@ mod tests {
             code: "root.border".into(),
             value_float: 12.0,
             value_resolved: true,
-            value_kind: ui::PropertyValueKind::Float,
+            value_type: ui::PropertyValueType::Float,
             ..Default::default()
         };
         let source_value = source.clone();
@@ -792,7 +789,7 @@ mod tests {
             ))),
             Default::default(),
         );
-        assert_eq!(cursor.value_kind, ui::PropertyValueKind::Enum);
+        assert_eq!(cursor.value_type, ui::PropertyValueType::Enum);
         assert_eq!(cursor.value_string, "pointer");
     }
 
@@ -920,8 +917,8 @@ export component Win inherits Window {
         let result =
             property_conversion_test(r#"export component Test { in property <bool> test1; }"#, 0);
 
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Boolean);
-        assert_eq!(result.kind, ui::PropertyValueKind::Boolean);
+        assert_eq!(result.value_type, ui::PropertyValueType::Boolean);
+        assert!(!result.is_expression);
         assert!(!result.value_bool);
         assert!(result.code.is_empty());
 
@@ -930,8 +927,8 @@ export component Win inherits Window {
             0,
         );
 
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Boolean);
-        assert_eq!(result.kind, ui::PropertyValueKind::Boolean);
+        assert_eq!(result.value_type, ui::PropertyValueType::Boolean);
+        assert!(!result.is_expression);
         assert!(result.value_bool);
         assert!(!result.code.is_empty());
 
@@ -939,8 +936,8 @@ export component Win inherits Window {
             r#"export component Test { in property <bool> test1: false; }"#,
             0,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Boolean);
-        assert_eq!(result.kind, ui::PropertyValueKind::Boolean);
+        assert_eq!(result.value_type, ui::PropertyValueType::Boolean);
+        assert!(!result.is_expression);
         assert!(!result.value_bool);
         assert!(!result.code.is_empty());
 
@@ -948,8 +945,8 @@ export component Win inherits Window {
             r#"export component Test { in property <bool> test1: 1.1.round() == 1.1.floor(); }"#,
             0,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Boolean);
-        assert_eq!(result.kind, ui::PropertyValueKind::Code);
+        assert_eq!(result.value_type, ui::PropertyValueType::Boolean);
+        assert!(result.is_expression);
         assert!(result.value_bool);
         assert!(!result.code.is_empty());
     }
@@ -958,8 +955,8 @@ export component Win inherits Window {
     fn test_property_string() {
         let result =
             property_conversion_test(r#"export component Test { in property <string> test1; }"#, 0);
-        assert_eq!(result.value_kind, ui::PropertyValueKind::String);
-        assert_eq!(result.kind, ui::PropertyValueKind::String);
+        assert_eq!(result.value_type, ui::PropertyValueType::String);
+        assert!(!result.is_expression);
         assert!(!result.is_translatable);
         assert_eq!(result.tr_context, "");
         assert_eq!(result.tr_plural, "");
@@ -970,8 +967,8 @@ export component Win inherits Window {
             r#"export component Test { in property <string> test1: ""; }"#,
             0,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::String);
-        assert_eq!(result.kind, ui::PropertyValueKind::String);
+        assert_eq!(result.value_type, ui::PropertyValueType::String);
+        assert!(!result.is_expression);
         assert!(!result.is_translatable);
         assert_eq!(result.tr_context, "");
         assert_eq!(result.tr_plural, "");
@@ -982,8 +979,8 @@ export component Win inherits Window {
             r#"export component Test { in property <string> test1: "string"; }"#,
             0,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::String);
-        assert_eq!(result.kind, ui::PropertyValueKind::String);
+        assert_eq!(result.value_type, ui::PropertyValueType::String);
+        assert!(!result.is_expression);
         assert!(!result.is_translatable);
         assert_eq!(result.tr_context, "");
         assert_eq!(result.tr_plural, "");
@@ -995,8 +992,8 @@ export component Win inherits Window {
             0,
         );
 
-        assert_eq!(result.value_kind, ui::PropertyValueKind::String);
-        assert_eq!(result.kind, ui::PropertyValueKind::Code);
+        assert_eq!(result.value_type, ui::PropertyValueType::String);
+        assert!(result.is_expression);
         assert!(!result.is_translatable);
         assert_eq!(result.tr_context, "");
         assert_eq!(result.tr_plural, "");
@@ -1010,7 +1007,8 @@ export component Win inherits Window {
             r#"export component Test { in property <string> test1: @tr("Context" => "test"); }"#,
             0,
         );
-        assert_eq!(result.kind, ui::PropertyValueKind::String);
+        assert_eq!(result.value_type, ui::PropertyValueType::String);
+        assert!(!result.is_expression);
         assert_eq!(result.value_string, "test");
         assert!(result.is_translatable);
         assert_eq!(result.tr_context, "Context");
@@ -1024,7 +1022,8 @@ export component Win inherits Window {
 }"#,
             2,
         );
-        assert_eq!(result.kind, ui::PropertyValueKind::String);
+        assert_eq!(result.value_type, ui::PropertyValueType::String);
+        assert!(!result.is_expression);
         assert!(result.is_translatable);
         assert_eq!(result.tr_context, "");
         assert_eq!(result.tr_plural, "{n} strings");
@@ -1039,8 +1038,9 @@ export component Win inherits Window {
 }"#,
             2,
         );
-        assert_eq!(result.kind, ui::PropertyValueKind::String);
-        assert_eq!(result.value_kind, ui::PropertyValueKind::String);
+        assert_eq!(result.value_type, ui::PropertyValueType::String);
+        assert!(!result.is_expression);
+        assert_eq!(result.value_type, ui::PropertyValueType::String);
         assert!(result.is_translatable);
         assert_eq!(result.tr_context, "");
         assert_eq!(result.tr_plural, "{n} strings");
@@ -1053,8 +1053,9 @@ export component Win inherits Window {
             r#"export component Test { in property <string> test1: @tr("{n} string" | "{n} strings" % 15); }"#,
             0,
         );
-        assert_eq!(result.kind, ui::PropertyValueKind::String);
-        assert_eq!(result.value_kind, ui::PropertyValueKind::String);
+        assert_eq!(result.value_type, ui::PropertyValueType::String);
+        assert!(!result.is_expression);
+        assert_eq!(result.value_type, ui::PropertyValueType::String);
         assert!(!result.is_translatable);
         assert_eq!(result.tr_context, "");
         assert_eq!(result.tr_plural, "");
@@ -1065,7 +1066,7 @@ export component Win inherits Window {
             r#"export component Test { in property <string> test1: @tr("width {}", self.width / 1px); }"#,
             0,
         );
-        assert_eq!(result.kind, ui::PropertyValueKind::Code);
+        assert!(result.is_expression);
         assert!(!result.is_translatable);
         assert_eq!(result.tr_context, "");
         assert_eq!(result.tr_plural, "");
@@ -1079,7 +1080,8 @@ export component Win inherits Window {
             r#"export component Test { in property <ImageFit> test1: ImageFit.preserve; }"#,
             0,
         );
-        assert_eq!(result.kind, ui::PropertyValueKind::Enum);
+        assert_eq!(result.value_type, ui::PropertyValueType::Enum);
+        assert!(!result.is_expression);
         assert_eq!(result.value_string, "ImageFit");
         assert_eq!(result.value_int, 3);
         assert_eq!(result.default_selection, 0);
@@ -1091,7 +1093,8 @@ export component Win inherits Window {
             r#"export component Test { in property <ImageFit> test1: ImageFit   .    /* abc */ preserve; }"#,
             0,
         );
-        assert_eq!(result.kind, ui::PropertyValueKind::Enum);
+        assert_eq!(result.value_type, ui::PropertyValueType::Enum);
+        assert!(!result.is_expression);
         assert_eq!(result.value_string, "ImageFit");
         assert_eq!(result.value_int, 3);
         assert_eq!(result.default_selection, 0);
@@ -1103,7 +1106,8 @@ export component Win inherits Window {
             r#"export component Test { in property <ImageFit> test1: /* abc */ preserve; }"#,
             0,
         );
-        assert_eq!(result.kind, ui::PropertyValueKind::Enum);
+        assert_eq!(result.value_type, ui::PropertyValueType::Enum);
+        assert!(!result.is_expression);
         assert_eq!(result.value_string, "ImageFit");
         assert_eq!(result.value_int, 3);
         assert_eq!(result.default_selection, 0);
@@ -1116,7 +1120,8 @@ export component Win inherits Window {
 export component Test { in property <Foobar> test1: Foobar.bar; }"#,
             1,
         );
-        assert_eq!(result.kind, ui::PropertyValueKind::Enum);
+        assert_eq!(result.value_type, ui::PropertyValueType::Enum);
+        assert!(!result.is_expression);
         assert_eq!(result.value_string, "Foobar");
         assert_eq!(result.value_int, 1);
         assert_eq!(result.default_selection, 0);
@@ -1131,7 +1136,8 @@ export component Test { in property <Foobar> test1: Foobar.bar; }"#,
 export component Test { in property <Foobar> test1; }"#,
             1,
         );
-        assert_eq!(result.kind, ui::PropertyValueKind::Enum);
+        assert_eq!(result.value_type, ui::PropertyValueType::Enum);
+        assert!(!result.is_expression);
         assert_eq!(result.value_string, "Foobar");
         assert_eq!(result.value_int, 0); // default
         assert_eq!(result.default_selection, 0);
@@ -1146,35 +1152,39 @@ export component Test { in property <Foobar> test1; }"#,
     fn test_property_float() {
         let result =
             property_conversion_test(r#"export component Test { in property <float> test1; }"#, 0);
-        assert_eq!(result.kind, ui::PropertyValueKind::Float);
+        assert_eq!(result.value_type, ui::PropertyValueType::Float);
+        assert!(!result.is_expression);
         assert_eq!(result.value_float, 0.0);
 
         let result = property_conversion_test(
             r#"export component Test { in property <float> test1: 42.0; }"#,
             1,
         );
-        assert_eq!(result.kind, ui::PropertyValueKind::Float);
+        assert_eq!(result.value_type, ui::PropertyValueType::Float);
+        assert!(!result.is_expression);
         assert_eq!(result.value_float, 42.0);
 
         let result = property_conversion_test(
             r#"export component Test { in property <float> test1: +42.0; }"#,
             1,
         );
-        assert_eq!(result.kind, ui::PropertyValueKind::Float);
+        assert_eq!(result.value_type, ui::PropertyValueType::Float);
+        assert!(!result.is_expression);
         assert_eq!(result.value_float, 42.0);
 
         let result = property_conversion_test(
             r#"export component Test { in property <float> test1: -42.0; }"#,
             1,
         );
-        assert_eq!(result.kind, ui::PropertyValueKind::Float);
+        assert_eq!(result.value_type, ui::PropertyValueType::Float);
+        assert!(!result.is_expression);
         assert_eq!(result.value_float, -42.0);
 
         let result = property_conversion_test(
             r#"export component Test { in property <float> test1: 42.0 * 23.0; }"#,
             0,
         );
-        assert_eq!(result.kind, ui::PropertyValueKind::Code);
+        assert!(result.is_expression);
         assert_eq!(result.value_float, 966.0);
     }
 
@@ -1182,40 +1192,40 @@ export component Test { in property <Foobar> test1; }"#,
     fn test_property_integer() {
         let result =
             property_conversion_test(r#"export component Test { in property <int> test1; }"#, 0);
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Integer);
-        assert_eq!(result.kind, ui::PropertyValueKind::Integer);
+        assert_eq!(result.value_type, ui::PropertyValueType::Integer);
+        assert!(!result.is_expression);
         assert_eq!(result.value_int, 0);
 
         let result = property_conversion_test(
             r#"export component Test { in property <int> test1: 42; }"#,
             1,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Integer);
-        assert_eq!(result.kind, ui::PropertyValueKind::Integer);
+        assert_eq!(result.value_type, ui::PropertyValueType::Integer);
+        assert!(!result.is_expression);
         assert_eq!(result.value_int, 42);
 
         let result = property_conversion_test(
             r#"export component Test { in property <int> test1: +42; }"#,
             1,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Integer);
-        assert_eq!(result.kind, ui::PropertyValueKind::Integer);
+        assert_eq!(result.value_type, ui::PropertyValueType::Integer);
+        assert!(!result.is_expression);
         assert_eq!(result.value_int, 42);
 
         let result = property_conversion_test(
             r#"export component Test { in property <int> test1: -42; }"#,
             1,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Integer);
-        assert_eq!(result.kind, ui::PropertyValueKind::Integer);
+        assert_eq!(result.value_type, ui::PropertyValueType::Integer);
+        assert!(!result.is_expression);
         assert_eq!(result.value_int, -42);
 
         let result = property_conversion_test(
             r#"export component Test { in property <int> test1: 42 * 23; }"#,
             0,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Integer);
-        assert_eq!(result.kind, ui::PropertyValueKind::Code);
+        assert_eq!(result.value_type, ui::PropertyValueType::Integer);
+        assert!(result.is_expression);
         assert_eq!(result.value_int, 966);
     }
 
@@ -1223,8 +1233,8 @@ export component Test { in property <Foobar> test1; }"#,
     fn test_property_color() {
         let result =
             property_conversion_test(r#"export component Test { in property <color> test1; }"#, 0);
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
-        assert_eq!(result.kind, ui::PropertyValueKind::Color);
+        assert_eq!(result.value_type, ui::PropertyValueType::Color);
+        assert!(!result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.display_string, "#00000000");
         assert!(result.value_string.is_empty());
@@ -1237,8 +1247,8 @@ export component Test { in property <Foobar> test1; }"#,
             r#"export component Test { in property <color> test1: #10203040; }"#,
             1,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
-        assert_eq!(result.kind, ui::PropertyValueKind::Color);
+        assert_eq!(result.value_type, ui::PropertyValueType::Color);
+        assert!(!result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.display_string, "#10203040");
         assert!(result.value_string.is_empty());
@@ -1251,15 +1261,15 @@ export component Test { in property <Foobar> test1; }"#,
             r#"export component Test { in property <color> test1: #10203040.darker(0.5); }"#,
             1,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
-        assert_eq!(result.kind, ui::PropertyValueKind::Code);
+        assert_eq!(result.value_type, ui::PropertyValueType::Color);
+        assert!(result.is_expression);
 
         let result = property_conversion_test(
             r#"export component Test { in property <color> test1: Colors.red; }"#,
             0,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
-        assert_eq!(result.kind, ui::PropertyValueKind::Color);
+        assert_eq!(result.value_type, ui::PropertyValueType::Color);
+        assert!(!result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.display_string, "Colors.red");
         assert_eq!(result.value_string, "Colors.red");
@@ -1273,8 +1283,8 @@ export component Test { in property <Foobar> test1; }"#,
             r#"export component Test { in property <color> test1: red; }"#,
             0,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
-        assert_eq!(result.kind, ui::PropertyValueKind::Color);
+        assert_eq!(result.value_type, ui::PropertyValueType::Color);
+        assert!(!result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "red");
         assert_eq!(result.accessor_path, "red");
@@ -1290,8 +1300,8 @@ export component Test { in property <Foobar> test1; }"#,
             export component Test { in property <color> test1: Foo.red; }"#,
             3,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
-        assert_eq!(result.kind, ui::PropertyValueKind::Color);
+        assert_eq!(result.value_type, ui::PropertyValueType::Color);
+        assert!(!result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.red");
         assert_eq!(result.accessor_path, "Foo.red");
@@ -1310,8 +1320,8 @@ export component Test { in property <Foobar> test1; }"#,
             export component Test { in property <color> test1: Foo.s.foo; }"#,
             6,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
-        assert_eq!(result.kind, ui::PropertyValueKind::Color);
+        assert_eq!(result.value_type, ui::PropertyValueType::Color);
+        assert!(!result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.s.foo");
         assert_eq!(result.value_brush.color().red(), 0x00);
@@ -1332,8 +1342,8 @@ export component Test { in property <Foobar> test1; }"#,
             export component Test { in property <color> test1: Foo.s.baz.bar; }"#,
             9,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
-        assert_eq!(result.kind, ui::PropertyValueKind::Color);
+        assert_eq!(result.value_type, ui::PropertyValueType::Color);
+        assert!(!result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.s.baz.bar");
         assert_eq!(result.value_brush.color().red(), 0x00);
@@ -1357,8 +1367,8 @@ export component Test { in property <Foobar> test1; }"#,
             export component Test { in property <color> test1: Foo.s.baz.bar; }"#,
             12,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
-        assert_eq!(result.kind, ui::PropertyValueKind::Color);
+        assert_eq!(result.value_type, ui::PropertyValueType::Color);
+        assert!(!result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.s.baz.bar");
         assert_eq!(result.value_brush.color().red(), 0x00);
@@ -1386,8 +1396,8 @@ export component Test { in property <Foobar> test1; }"#,
             export component Test { in property <color> test1: Foo.s.baz.bar; }"#,
             16,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
-        assert_eq!(result.kind, ui::PropertyValueKind::Color);
+        assert_eq!(result.value_type, ui::PropertyValueType::Color);
+        assert!(!result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.s.baz.bar");
         assert_eq!(result.value_brush.color().red(), 0x00);
@@ -1402,7 +1412,7 @@ export component Test { in property <Foobar> test1; }"#,
             }"#,
             2,
         );
-        assert_eq!(result.kind, ui::PropertyValueKind::Code);
+        assert!(result.is_expression);
 
         let result = property_conversion_test(
             r#"global Foo {
@@ -1412,8 +1422,8 @@ export component Test { in property <Foobar> test1; }"#,
             export component Test { in property <color> test1: Foo.red; }"#,
             4,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
-        assert_eq!(result.kind, ui::PropertyValueKind::Color);
+        assert_eq!(result.value_type, ui::PropertyValueType::Color);
+        assert!(!result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.red");
         assert!(!result.value_resolved);
@@ -1430,8 +1440,8 @@ export component Test { in property <Foobar> test1; }"#,
             export component Test { in property <color> test1: Foo.s.foo; }"#,
             7,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
-        assert_eq!(result.kind, ui::PropertyValueKind::Color);
+        assert_eq!(result.value_type, ui::PropertyValueType::Color);
+        assert!(!result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.s.foo");
         assert!(!result.value_resolved);
@@ -1451,8 +1461,8 @@ export component Test { in property <Foobar> test1; }"#,
             export component Test { in property <color> test1: Foo.s.baz.bar; }"#,
             10,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Color);
-        assert_eq!(result.kind, ui::PropertyValueKind::Color);
+        assert_eq!(result.value_type, ui::PropertyValueType::Color);
+        assert!(!result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.value_string, "Foo.s.baz.bar");
         assert!(!result.value_resolved);
@@ -1464,8 +1474,8 @@ export component Test { in property <Foobar> test1; }"#,
         use crate::preview::ui::GradientStop;
         let result =
             property_conversion_test(r#"export component Test { in property <brush> test1; }"#, 0);
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
-        assert_eq!(result.kind, ui::PropertyValueKind::Brush);
+        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
+        assert!(!result.is_expression);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.brush_kind, ui::BrushKind::Solid);
         assert_eq!(result.display_string, "#00000000");
@@ -1479,8 +1489,8 @@ export component Test { in property <Foobar> test1; }"#,
             r#"export component Test { in property <brush> test1: #10203040; }"#,
             1,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
-        assert_eq!(result.kind, ui::PropertyValueKind::Brush);
+        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
+        assert!(!result.is_expression);
         assert_eq!(result.brush_kind, ui::BrushKind::Solid);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.display_string, "#10203040");
@@ -1494,8 +1504,8 @@ export component Test { in property <Foobar> test1; }"#,
             r#"export component Test { in property <brush> test1: #10203040.darker(0.5); }"#,
             1,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
-        assert_eq!(result.kind, ui::PropertyValueKind::Code);
+        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
+        assert!(result.is_expression);
         assert_eq!(result.brush_kind, ui::BrushKind::Solid);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.display_string, "#0b152040");
@@ -1509,8 +1519,8 @@ export component Test { in property <Foobar> test1; }"#,
             r#"export component Test { in property <brush> test1: Colors.red; }"#,
             0,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
-        assert_eq!(result.kind, ui::PropertyValueKind::Brush);
+        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
+        assert!(!result.is_expression);
         assert_eq!(result.brush_kind, ui::BrushKind::Solid);
         assert_matches!(result.value_brush, slint::Brush::SolidColor(_));
         assert_eq!(result.display_string, "Colors.red");
@@ -1525,8 +1535,8 @@ export component Test { in property <Foobar> test1; }"#,
             r#"export component Test { in property <brush> test1: @linear-gradient(90deg, #3f87a6 0%, #ebf8e1 50%, #f69d3c 100%); }"#,
             1,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
-        assert_eq!(result.kind, ui::PropertyValueKind::Brush);
+        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
+        assert!(!result.is_expression);
         assert_eq!(result.brush_kind, ui::BrushKind::Linear);
 
         for header in ["90deg in oklch", "in oklch 90deg", "in oklch"] {
@@ -1536,7 +1546,8 @@ export component Test { in property <Foobar> test1; }"#,
                 ),
                 1,
             );
-            assert_eq!(result.kind, ui::PropertyValueKind::Brush, "{header}");
+            assert_eq!(result.value_type, ui::PropertyValueType::Brush, "{header}");
+            assert!(!result.is_expression, "{header}");
             assert_eq!(result.brush_kind, ui::BrushKind::Linear, "{header}");
         }
 
@@ -1544,8 +1555,8 @@ export component Test { in property <Foobar> test1; }"#,
             r#"export component Test { in property <brush> test1: @radial-gradient(circle, #f00 0%, #0f0 50%, #00f 100%); }"#,
             1,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
-        assert_eq!(result.kind, ui::PropertyValueKind::Brush);
+        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
+        assert!(!result.is_expression);
         assert_eq!(result.brush_kind, ui::BrushKind::Radial);
 
         let result = property_conversion_test(
@@ -1590,24 +1601,24 @@ export component Test { in property <Foobar> test1; }"#,
             r#"export component Test { in property <brush> test1: @linear-gradient(90deg, #3f87a6 0%, #ebf8e1 50% - 10%, #f69d3c 100%); }"#,
             1,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
-        assert_eq!(result.kind, ui::PropertyValueKind::Code);
+        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
+        assert!(result.is_expression);
         assert_eq!(result.brush_kind, ui::BrushKind::Linear);
 
         let result = property_conversion_test(
             r#"export component Test { in property <brush> test1: @radial-gradient(circle, #f00 0%, #0f0 50% - 10%, #00f 100%); }"#,
             1,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
-        assert_eq!(result.kind, ui::PropertyValueKind::Code);
+        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
+        assert!(result.is_expression);
         assert_eq!(result.brush_kind, ui::BrushKind::Radial);
 
         let result = property_conversion_test(
             r#"export component Test { in property <brush> test1: @conic-gradient(white 36deg, #239 126deg, red 306deg); }"#,
             1,
         );
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
-        assert_eq!(result.kind, ui::PropertyValueKind::Brush);
+        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
+        assert!(!result.is_expression);
         assert_eq!(result.brush_kind, ui::BrushKind::Conic);
         assert_eq!(
             result.gradient_stops.iter().collect::<Vec<_>>(),
@@ -1639,8 +1650,8 @@ export component Test { in property <Foobar> test1; }"#,
         let result =
             property_conversion_test(r#"export component Test { in property <length> test1; }"#, 0);
 
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Float);
-        assert_eq!(result.kind, ui::PropertyValueKind::Float);
+        assert_eq!(result.value_type, ui::PropertyValueType::Float);
+        assert!(!result.is_expression);
         assert_eq!(result.value_int, 0);
         assert_eq!(
             result.visual_items.row_data(result.default_selection as usize),
@@ -1655,8 +1666,8 @@ export component Test { in property <Foobar> test1; }"#,
             1,
         );
 
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Float);
-        assert_eq!(result.kind, ui::PropertyValueKind::Float);
+        assert_eq!(result.value_type, ui::PropertyValueType::Float);
+        assert!(!result.is_expression);
         assert_eq!(result.value_float, 25.0);
         assert_eq!(
             result.visual_items.row_data(result.default_selection as usize),
@@ -1670,8 +1681,8 @@ export component Test { in property <Foobar> test1; }"#,
             1,
         );
 
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Float);
-        assert_eq!(result.kind, ui::PropertyValueKind::Float);
+        assert_eq!(result.value_type, ui::PropertyValueType::Float);
+        assert!(!result.is_expression);
         assert_eq!(result.value_float, 1.5);
         assert_eq!(
             result.visual_items.row_data(result.default_selection as usize),
@@ -1685,8 +1696,8 @@ export component Test { in property <Foobar> test1; }"#,
             1,
         );
 
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Float);
-        assert_eq!(result.kind, ui::PropertyValueKind::Float);
+        assert_eq!(result.value_type, ui::PropertyValueType::Float);
+        assert!(!result.is_expression);
         assert_eq!(result.value_float, 1.5);
         assert_eq!(
             result.visual_items.row_data(result.default_selection as usize),
@@ -1699,7 +1710,7 @@ export component Test { in property <Foobar> test1; }"#,
             r#"export component Test { in property <angle> test1: 1.5turns + 1.3deg; }"#,
             0,
         );
-        assert_eq!(result.kind, ui::PropertyValueKind::Code);
+        assert!(result.is_expression);
     }
 
     #[test]
@@ -1740,7 +1751,7 @@ export component Main inherits Window {
                 properties.iter().find(|property| property.name == property_name).unwrap();
             let value =
                 super::map_property_to_ui(&document_cache, &element.element, property, None).0;
-            assert_eq!(value.value_kind, ui::PropertyValueKind::Boolean, "{property_name}");
+            assert_eq!(value.value_type, ui::PropertyValueType::Boolean, "{property_name}");
             assert_eq!(value.value_bool, expected, "{property_name}");
         }
     }
@@ -1770,28 +1781,33 @@ export component X {
 
         let prop = pi.iter().find(|pi| pi.name == "visible").unwrap();
         let result = super::map_property_to_ui(&dc, &element.element, prop, None).0;
-        assert_eq!(result.kind, ui::PropertyValueKind::Boolean);
+        assert_eq!(result.value_type, ui::PropertyValueType::Boolean);
+        assert!(!result.is_expression);
         assert!(result.value_bool);
 
         let prop = pi.iter().find(|pi| pi.name == "enabled").unwrap();
         let result = super::map_property_to_ui(&dc, &element.element, prop, None).0;
-        assert_eq!(result.kind, ui::PropertyValueKind::Boolean);
+        assert_eq!(result.value_type, ui::PropertyValueType::Boolean);
+        assert!(!result.is_expression);
         assert!(result.value_bool);
 
         let prop = pi.iter().find(|pi| pi.name == "text").unwrap();
         let result = super::map_property_to_ui(&dc, &element.element, prop, None).0;
-        assert_eq!(result.kind, ui::PropertyValueKind::String);
+        assert_eq!(result.value_type, ui::PropertyValueType::String);
+        assert!(!result.is_expression);
         assert_eq!(result.value_string, "Ok");
 
         let prop = pi.iter().find(|pi| pi.name == "alias").unwrap();
         let result = super::map_property_to_ui(&dc, &element.element, prop, None).0;
-        assert_eq!(result.kind, ui::PropertyValueKind::Float);
+        assert_eq!(result.value_type, ui::PropertyValueType::Float);
+        assert!(!result.is_expression);
         assert!(result.value_float >= 45.);
         assert_eq!(result.visual_items.row_data(result.value_int as usize).unwrap(), "px");
 
         let prop = pi.iter().find(|pi| pi.name == "color").unwrap();
         let result = super::map_property_to_ui(&dc, &element.element, prop, None).0;
-        assert_eq!(result.kind, ui::PropertyValueKind::Color);
+        assert_eq!(result.value_type, ui::PropertyValueType::Color);
+        assert!(!result.is_expression);
         assert_eq!(
             result.value_brush,
             slint::Brush::SolidColor(slint::Color::from_rgb_u8(255, 0, 0))
@@ -1826,7 +1842,8 @@ export component X {
         let prop = pi.iter().find(|pi| pi.name == "visible").unwrap();
         let result = super::map_property_to_ui(&dc, &element.element, prop, None).0;
 
-        assert_eq!(result.kind, ui::PropertyValueKind::Boolean);
+        assert_eq!(result.value_type, ui::PropertyValueType::Boolean);
+        assert!(!result.is_expression);
         assert!(result.value_bool);
     }
 
@@ -1854,26 +1871,29 @@ component Abc {
 
         let prop = pi.iter().find(|pi| pi.name == "local-test-brush").unwrap();
         let result = super::map_property_to_ui(&dc, &element.element, prop, None).0;
-        assert_eq!(result.kind, ui::PropertyValueKind::Brush);
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
+        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
+        assert!(!result.is_expression);
+        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
         assert_eq!(result.brush_kind, ui::BrushKind::Linear);
 
         let prop = pi.iter().find(|pi| pi.name == "test-brush1").unwrap();
         let result = super::map_property_to_ui(&dc, &element.element, prop, None).0;
-        assert_eq!(result.kind, ui::PropertyValueKind::Brush);
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
+        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
+        assert!(!result.is_expression);
+        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
         assert_eq!(result.brush_kind, ui::BrushKind::Linear);
 
         let prop = pi.iter().find(|pi| pi.name == "test-brush2").unwrap();
         let result = super::map_property_to_ui(&dc, &element.element, prop, None).0;
-        assert_eq!(result.kind, ui::PropertyValueKind::Brush);
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
+        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
+        assert!(!result.is_expression);
+        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
         assert_eq!(result.brush_kind, ui::BrushKind::Linear);
 
         let prop = pi.iter().find(|pi| pi.name == "test-brush3").unwrap();
         let result = super::map_property_to_ui(&dc, &element.element, prop, None).0;
-        assert_eq!(result.kind, ui::PropertyValueKind::Code);
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Brush);
+        assert!(result.is_expression);
+        assert_eq!(result.value_type, ui::PropertyValueType::Brush);
         assert_eq!(result.brush_kind, ui::BrushKind::Linear);
     }
 
@@ -1884,8 +1904,8 @@ component Abc {
             0,
         );
 
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Integer);
-        assert_eq!(result.kind, ui::PropertyValueKind::Code);
+        assert_eq!(result.value_type, ui::PropertyValueType::Integer);
+        assert!(result.is_expression);
         assert_eq!(result.value_int, 0);
         assert_eq!(result.code, "test1 + 1");
 
@@ -1897,8 +1917,8 @@ component Abc {
             1,
         );
 
-        assert_eq!(result.value_kind, ui::PropertyValueKind::Integer);
-        assert_eq!(result.kind, ui::PropertyValueKind::Integer);
+        assert_eq!(result.value_type, ui::PropertyValueType::Integer);
+        assert!(!result.is_expression);
         assert_eq!(result.value_int, 0);
         assert_eq!(result.code, "test2");
     }

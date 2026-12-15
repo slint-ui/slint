@@ -13,10 +13,11 @@ export struct CodeBinding {
     value: string,
 }
 
-export enum PropertyValueKind {
+export enum PropertyValueType {
+    unknown,
     boolean,
     brush,
-    code,
+    image,
     color,
     enum,
     float,
@@ -115,8 +116,8 @@ export struct PropertyValue {
     value-resolved: bool, // Whether value-brush/value-* came from a successful evaluation
     value-bool: bool, // boolean
     is-translatable: bool, // string
-    kind: PropertyValueKind, // Defines what to display this as
-    value-kind: PropertyValueKind, // If kind == code, then this is the real kind of data
+    is-expression: bool, // Whether the inspector shows the binding as code
+    value-type: PropertyValueType,
     brush-kind: BrushKind, // brush
     gradient-stops: [GradientStop], // brush
     value-brush: brush, // brush, color
@@ -190,13 +191,13 @@ export global Properties {
     pure callback runtime-property-value-data(property-name: string, fallback: PropertyValue) -> PropertyValue;
     public pure function is-expression(property-name: string) -> bool {
         let property = Properties.source-property-value-data(property-name, {});
-        return property.kind == PropertyValueKind.code && property.code != "" && !Properties.is-editable-literal(property.code);
+        return property.is-expression && property.code != "" && !Properties.is-editable-literal(property.code);
     }
     pure callback is-editable-literal(code: string) -> bool;
     callback open-in-code-editor(property-name: string);
     public pure function number-property(name: string, fallback: float) -> float {
         let property = Properties.source-property-value-data(name, {});
-        return property.code != "" && (property.kind == PropertyValueKind.float || property.value-kind == PropertyValueKind.float)
+        return property.code != "" && property.value-type == PropertyValueType.float
             ? property.value-float : fallback;
     }
     public pure function editor-number-property(name: string, fallback: float) -> float {

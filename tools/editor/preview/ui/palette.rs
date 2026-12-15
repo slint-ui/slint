@@ -85,7 +85,7 @@ fn collect_colors_palette() -> Vec<ui::PaletteEntry> {
                     accessor_path: color_code.clone(),
                     code: color_code.clone(),
                     display_string: color_code.clone(),
-                    kind: ui::PropertyValueKind::Color,
+                    value_type: ui::PropertyValueType::Color,
                     value_string: color_code,
                     value_brush: slint::Color::from_argb_encoded(*v).into(),
                     ..Default::default()
@@ -291,9 +291,9 @@ fn filter_palettes(
             format!(
                 "{} %kind:{:?} %is_brush:{}",
                 p.name,
-                p.value.kind,
-                if [ui::PropertyValueKind::Color, ui::PropertyValueKind::Brush]
-                    .contains(&p.value.kind)
+                p.value.value_type,
+                if [ui::PropertyValueType::Color, ui::PropertyValueType::Brush]
+                    .contains(&p.value.value_type)
                 {
                     "yes"
                 } else {
@@ -351,7 +351,7 @@ mod tests {
         assert_eq!(entry.value.display_string, name);
         assert_eq!(entry.value.gradient_stops.row_count(), 1);
         assert_eq!(entry.value.value_float, 0.0);
-        assert_eq!(entry.value.kind, super::ui::PropertyValueKind::Color);
+        assert_eq!(entry.value.value_type, super::ui::PropertyValueType::Color);
         assert_eq!(entry.value.value_brush, slint::Brush::SolidColor(color));
     }
 
@@ -378,7 +378,7 @@ mod tests {
             }
             _ => unreachable!(),
         }
-        assert_eq!(entry.value.kind, super::ui::PropertyValueKind::Brush);
+        assert_eq!(entry.value.value_type, super::ui::PropertyValueType::Brush);
         assert_eq!(entry.value.value_brush, brush.clone());
     }
 
