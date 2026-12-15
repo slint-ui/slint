@@ -420,8 +420,7 @@ message ElementTypeNameAndId {
     string id = 2;
 }
 
-// A property declared on an element (or a component it inherits from),
-// with its current value in the debug string encoding:
+// A property of an element, with its current value in the debug string encoding:
 // booleans as true/false,
 // numbers in decimal (length in logical pixels, duration in milliseconds, angle in degrees),
 // colors and solid brushes as #rrggbbaa,
@@ -513,9 +512,11 @@ message GetElementChildrenResponse {
 message SubscribeElementPropertiesResponse {
     // Meaningful only when available is true.
     uint64 subscription_id = 1;
+    // Every property of the element that exists at runtime, not only the @testable ones.
     // The initial values, which later changes are relative to.
     repeated ElementProperty properties = 2;
-    // Same meaning as testable_properties_available in ElementPropertiesResponse.
+    // False when the element's item tree doesn't support inspection:
+    // only interpreted applications support it.
     // No subscription exists when this is false.
     bool available = 3;
 }

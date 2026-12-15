@@ -862,6 +862,20 @@ fn testable_properties(element: &ElementHandle) -> Option<Vec<proto::ElementProp
     )
 }
 
+fn inspectable_properties(element: &ElementHandle) -> Option<Vec<proto::ElementProperty>> {
+    Some(
+        element
+            .inspectable_properties()?
+            .iter()
+            .map(|property| proto::ElementProperty {
+                name: property.name.to_string(),
+                type_name: property.ty.to_string(),
+                value: property.value().map(|v| v.to_string()),
+            })
+            .collect(),
+    )
+}
+
 pub(crate) fn query_element_descendants(
     element: ElementHandle,
     query_stack: Vec<proto::ElementQueryInstruction>,

@@ -265,7 +265,7 @@ export component Inspector inherits HorizontalLayout {
                     : DebuggerApi.properties-status == DebuggerPropertiesStatus.unavailable ? @tr("The preview carries no property information.")
                     : DebuggerApi.properties-status == DebuggerPropertiesStatus.element-gone ? @tr("The element no longer exists.")
                     : DebuggerApi.properties-status == DebuggerPropertiesStatus.failed ? @tr("The debugger couldn't load the properties.")
-                    : @tr("This element has no '@testable' properties.");
+                    : @tr("This element has no properties.");
             }
 
             ListView {

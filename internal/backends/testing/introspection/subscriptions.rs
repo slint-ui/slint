@@ -124,11 +124,11 @@ struct PropertiesSubscription {
 }
 
 impl PropertiesSubscription {
-    /// Returns None once the element is destroyed, or if the application has no debug info.
+    /// Returns None once the element is destroyed, or if the application doesn't support inspection.
     fn properties(&self) -> Option<Vec<proto::ElementProperty>> {
         let state = self.state.upgrade()?;
         track_existence(&state, &self.element)
-            .then(|| super::testable_properties(&self.element))
+            .then(|| super::inspectable_properties(&self.element))
             .flatten()
     }
 
@@ -424,35 +424,54 @@ mod tests {
     };
     use crate::systest::Disconnected;
     use slint::{Model, VecModel};
+    use slint_interpreter::{ComponentInstance, Value};
     use std::assert_matches;
 
-    slint::slint! {
-        #[edition = "1.20"]
-        export component App inherits Window {
-            width: 100px;
-            height: 100px;
-            in property <[int]> model;
-            in property <bool> condition;
-            @testable in-out property <int> counter: 1;
-            @testable in-out property <string> label: "a";
-            list := Rectangle {
-                for value in model: row := Text { text: value; }
+    /// Interpreted, since only the interpreter supports inspection.
+    fn new_app() -> ComponentInstance {
+        let mut compiler = slint_interpreter::Compiler::default();
+        compiler.set_overrides(
+            i_slint_compiler::project_file::Overrides {
+                debug_info: Some(true),
+                ..Default::default()
+            },
+            i_slint_core::InternalToken,
+        );
+        let result = i_slint_compiler::poll_ready(
+            compiler.build_from_source(
+                r#"
+            export component App inherits Window {
+                width: 100px;
+                height: 100px;
+                title: "App";
+                in property <[int]> model;
+                in property <bool> condition;
+                in-out property <int> counter: 1;
+                in-out property <string> label: "a";
+                list := Rectangle {
+                    for value in model: row := Text { text: value; }
+                }
+                if condition: conditional := Rectangle {
+                    conditional-child := Rectangle { }
+                }
+                popup := PopupWindow {
+                    popup-text := Text { text: "popup"; }
+                }
+                public function show-popup() { popup.show(); }
+                public function close-popup() { popup.close(); }
             }
-            if condition: conditional := Rectangle {
-                @testable in property <int> answer: 42;
-                conditional-child := Rectangle { }
-            }
-            popup := PopupWindow {
-                popup-text := Text { text: "popup"; }
-            }
-            public function show-popup() { popup.show(); }
-            public function close-popup() { popup.close(); }
-        }
+            "#
+                .into(),
+                Default::default(),
+            ),
+        );
+        assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
+        result.component("App").unwrap().create().unwrap()
     }
 
     struct Fixture {
-        app: App,
-        rows: Rc<VecModel<i32>>,
+        app: ComponentInstance,
+        rows: Rc<VecModel<Value>>,
         state: Rc<IntrospectionState>,
         sink: NotificationSink,
         pushed: Rc<RefCell<Vec<proto::SubscriptionNotification>>>,
@@ -462,9 +481,9 @@ mod tests {
         fn new() -> Self {
             crate::init_no_event_loop();
             let state = Rc::new(IntrospectionState::new());
-            let app = App::new().unwrap();
-            let rows = Rc::new(VecModel::from(vec![1, 2]));
-            app.set_model(rows.clone().into());
+            let app = new_app();
+            let rows = Rc::new(VecModel::from(vec![Value::from(1), Value::from(2)]));
+            app.set_property("model", Value::Model(rows.clone().into())).unwrap();
             state.add_window(&window_adapter_for_test(&app));
             let (sink, pushed) = capture();
             Self { app, rows, state, sink, pushed }
@@ -477,6 +496,14 @@ mod tests {
             self.state.ensure_windows_instantiated();
             let element = ElementHandle::find_by_element_id(&self.app, id).next().unwrap();
             self.state.element_to_handle(element)
+        }
+
+        fn set(&self, property: &str, value: impl Into<Value>) {
+            self.app.set_property(property, value.into()).unwrap();
+        }
+
+        fn invoke(&self, function: &str) {
+            self.app.invoke(function, &[]).unwrap();
         }
 
         fn subscribe_children(&self, id: &str) -> proto::GetElementChildrenResponse {
@@ -562,10 +589,11 @@ mod tests {
             .properties
             .iter()
             .map(|property| (property.name.as_str(), property.value.as_deref()))
+            .filter(|(name, _)| ["counter", "label", "title"].contains(name))
             .collect();
-        assert_eq!(values, [("counter", Some("1")), ("label", Some("a"))]);
+        assert_eq!(values, [("counter", Some("1")), ("label", Some("a")), ("title", Some("App"))]);
 
-        fixture.app.set_counter(2);
+        fixture.set("counter", 2);
         let [Notification::PropertiesChanged(changed)] =
             <[_; 1]>::try_from(fixture.notifications()).unwrap()
         else {
@@ -574,20 +602,20 @@ mod tests {
         let [property] = <[_; 1]>::try_from(changed.changed).unwrap();
         assert_eq!((property.name.as_str(), property.value.as_deref()), ("counter", Some("2")));
 
-        fixture.app.set_counter(2);
+        fixture.set("counter", 2);
         assert!(fixture.notifications().is_empty());
     }
 
     #[test]
     fn destroying_the_element_ends_its_property_subscription() {
         let fixture = Fixture::new();
-        fixture.app.set_condition(true);
+        fixture.set("condition", true);
         let conditional = fixture.element("App::conditional");
         let id = subscribe_element_properties(&fixture.state, conditional, &fixture.sink)
             .unwrap()
             .subscription_id;
 
-        fixture.app.set_condition(false);
+        fixture.set("condition", false);
         assert_ended(&fixture.notifications());
         assert!(!fixture.state.subscriptions.trackers.borrow().contains_key(&id));
     }
@@ -603,7 +631,7 @@ mod tests {
         drop(fixture.app);
         assert!(notifications(&fixture.pushed).is_empty());
 
-        let next = App::new().unwrap();
+        let next = new_app();
         fixture.state.add_window(&window_adapter_for_test(&next));
         run_change_handlers();
         let (roots_changed, ended): (Vec<_>, Vec<_>) = fixture
@@ -634,8 +662,8 @@ mod tests {
         assert_eq!(ids(&initial.children), ["App::row", "App::row"]);
         let rows: Vec<_> = initial.children.iter().map(|child| child.handle.unwrap()).collect();
 
-        fixture.rows.push(3);
-        fixture.rows.push(4);
+        fixture.rows.push(Value::from(3));
+        fixture.rows.push(Value::from(4));
         let [changed] = fixture.children_changes().try_into().unwrap();
         assert!(changed.removed.is_empty());
         let [run] = <[_; 1]>::try_from(changed.inserted).unwrap();
@@ -652,7 +680,7 @@ mod tests {
     fn changing_row_data_pushes_nothing() {
         let fixture = Fixture::new();
         fixture.subscribe_children("App::list");
-        fixture.rows.set_row_data(0, 10);
+        fixture.rows.set_row_data(0, Value::from(10));
         assert!(fixture.children_changes().is_empty());
         assert_eq!(fixture.rows.row_count(), 2);
     }
@@ -663,7 +691,7 @@ mod tests {
         let initial = fixture.subscribe_children("App::root");
         assert_eq!(ids(&initial.children), ["App::list"]);
 
-        fixture.app.set_condition(true);
+        fixture.set("condition", true);
         let [changed] = fixture.children_changes().try_into().unwrap();
         assert!(changed.removed.is_empty());
         let [run] = <[_; 1]>::try_from(changed.inserted).unwrap();
@@ -673,7 +701,7 @@ mod tests {
         let conditional = run.children[0].handle.unwrap();
         assert!(is_pinned(&fixture.state, &conditional));
 
-        fixture.app.set_condition(false);
+        fixture.set("condition", false);
         let [changed] = fixture.children_changes().try_into().unwrap();
         assert_eq!(changed.removed, [conditional]);
         assert!(changed.inserted.is_empty());
@@ -697,10 +725,10 @@ mod tests {
     #[test]
     fn destroying_the_parent_ends_its_children_subscription() {
         let fixture = Fixture::new();
-        fixture.app.set_condition(true);
+        fixture.set("condition", true);
         let id = fixture.subscribe_children("App::conditional").subscription_id;
 
-        fixture.app.set_condition(false);
+        fixture.set("condition", false);
         assert_ended(&fixture.notifications());
         assert!(!fixture.state.subscriptions.trackers.borrow().contains_key(&id));
     }
@@ -710,13 +738,13 @@ mod tests {
         let fixture = Fixture::new();
         fixture.subscribe_children("App::root");
 
-        fixture.app.invoke_show_popup();
+        fixture.invoke("show-popup");
         let [changed] = fixture.children_changes().try_into().unwrap();
         let [run] = <[_; 1]>::try_from(changed.inserted).unwrap();
         assert_eq!(ids(&run.children), ["App::popup"]);
         let popup = run.children[0].handle.unwrap();
 
-        fixture.app.invoke_close_popup();
+        fixture.invoke("close-popup");
         let [changed] = fixture.children_changes().try_into().unwrap();
         assert_eq!(changed.removed, [popup]);
         assert!(changed.inserted.is_empty());
@@ -730,7 +758,7 @@ mod tests {
         let initial = element_children(&state, None, Some(&sink)).unwrap();
         assert!(initial.children.is_empty());
 
-        let app = App::new().unwrap();
+        let app = new_app();
         state.add_window(&window_adapter_for_test(&app));
         let [Notification::ChildrenChanged(changed)] =
             <[_; 1]>::try_from(notifications(&pushed)).unwrap()
@@ -785,7 +813,7 @@ mod tests {
         assert!(!fixture.state.element_handles.borrow().values().any(TrackedElement::is_pinned));
         assert_eq!(fixture.state.pinned_count.get(), 0);
 
-        fixture.rows.push(3);
+        fixture.rows.push(Value::from(3));
         assert!(fixture.notifications().is_empty());
     }
 
@@ -802,7 +830,7 @@ mod tests {
             again.children.iter().all(|child| is_pinned(&fixture.state, &child.handle.unwrap()))
         );
 
-        fixture.rows.push(3);
+        fixture.rows.push(Value::from(3));
         run_change_handlers();
         let ids: Vec<_> = fixture.pushed.take().iter().map(|n| n.subscription_id).collect();
         assert_eq!(ids, [again.subscription_id]);
@@ -817,8 +845,8 @@ mod tests {
         let root = fixture.element("App::root");
         subscribe_element_properties(&fixture.state, root, &sink).unwrap();
 
-        fixture.rows.push(3);
-        fixture.app.set_counter(2);
+        fixture.rows.push(Value::from(3));
+        fixture.set("counter", 2);
         run_change_handlers();
         assert!(fixture.state.subscriptions.trackers.borrow().is_empty());
         assert!(fixture.state.subscriptions.children_of.borrow().is_empty());
@@ -872,7 +900,7 @@ mod tests {
     #[test]
     fn diff_replaces_all_children_when_survivors_reorder() {
         crate::init_no_event_loop();
-        let app = App::new().unwrap();
+        let app = new_app();
         let state = IntrospectionState::new();
         let element = ElementHandle::find_by_element_id(&app, "App::list").next().unwrap();
         let element = state.pin_element(element).1;

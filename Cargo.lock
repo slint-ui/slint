@@ -3180,6 +3180,7 @@ dependencies = [
  "futures-lite",
  "httparse",
  "i-slint-common",
+ "i-slint-compiler",
  "i-slint-core",
  "i-slint-core-macros",
  "i-slint-renderer-skia",
@@ -3194,6 +3195,7 @@ dependencies = [
  "serde",
  "serde_json",
  "slint",
+ "slint-interpreter",
  "slotmap",
  "vtable",
 ]

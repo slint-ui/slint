@@ -91,6 +91,8 @@ protox = { version = "0.10", optional = true }
 slint = { path = "../../../api/rs/slint", default-features = false, features = ["std", "compat-1-2"] }
 i-slint-core-macros = { path = "../../core-macros" }
 i-slint-common = { path = "../../common" }
+i-slint-compiler = { path = "../../compiler" }
+slint-interpreter = { path = "../../interpreter", default-features = false, features = ["std", "compat-1-2", "internal"] }
 
 [package.metadata.docs.rs]
 rustdoc-args = ["--generate-link-to-definition"]

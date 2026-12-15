@@ -368,13 +368,23 @@ pub fn set_flickable_physics(
 pub fn inspectable_properties(
     element: &ElementHandle,
 ) -> Option<i_slint_core::SharedVector<i_slint_core::item_tree::InspectableProperty>> {
-    if element.element_index != 0 {
-        return None;
-    }
-    element.item.upgrade().and_then(|item| item.element_inspectable_properties())
+    element.inspectable_properties()
 }
 
 impl ElementHandle {
+    /// Returns every property of the element that exists at runtime, with its current value.
+    /// Returns `None` when the element is not valid anymore,
+    /// or when its item tree doesn't support inspection.
+    #[cfg(any(feature = "internal", feature = "system-testing"))]
+    pub(crate) fn inspectable_properties(
+        &self,
+    ) -> Option<i_slint_core::SharedVector<i_slint_core::item_tree::InspectableProperty>> {
+        if self.element_index != 0 {
+            return None;
+        }
+        self.item.upgrade().and_then(|item| item.element_inspectable_properties())
+    }
+
     fn collect_elements(item: ItemRc) -> impl Iterator<Item = ElementHandle> {
         (0..item.element_count().unwrap_or_else(|| {
             warn_missing_debug_info();
