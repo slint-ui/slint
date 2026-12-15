@@ -394,17 +394,6 @@ impl Default for DirtyRegionDebugMode {
     }
 }
 
-fn create_partial_renderer_state(
-    maybe_surface: Option<&dyn Surface>,
-) -> Option<PartialRenderingState> {
-    maybe_surface
-        .map_or_else(
-            || std::env::var("SLINT_SKIA_PARTIAL_RENDERING").as_deref().is_ok(),
-            |surface| surface.use_partial_rendering(),
-        )
-        .then(PartialRenderingState::default)
-}
-
 #[derive(Default)]
 struct SkiaSharedContextInner {
     // Weak: the surfaces own these, see `SharedWgpuState`.
@@ -439,7 +428,9 @@ pub struct SkiaRenderer {
     surface: RefCell<Option<Box<dyn Surface>>>,
     surface_factory: SurfaceFactoryFn,
     pre_present_callback: RefCell<Option<Box<dyn FnMut()>>>,
-    partial_rendering_state: Option<PartialRenderingState>,
+    partial_rendering_state: PartialRenderingState,
+    partial_rendering_forced: bool,
+    surface_uses_partial_rendering: Cell<bool>,
     dirty_region_debug_mode: DirtyRegionDebugMode,
     /// The dirty regions of the last frames, most recent first.
     /// A buffer of age n misses the first n - 1, so ages above 4 get a full repaint.
@@ -474,7 +465,6 @@ impl SkiaRenderer {
     fn new_with_surface_factory(
         context: &SkiaSharedContext,
         surface_factory: SurfaceFactoryFn,
-        partial_rendering_state: Option<PartialRenderingState>,
     ) -> Self {
         Self {
             maybe_window_adapter: Default::default(),
@@ -491,7 +481,9 @@ impl SkiaRenderer {
             surface: Default::default(),
             surface_factory,
             pre_present_callback: Default::default(),
-            partial_rendering_state,
+            partial_rendering_state: Default::default(),
+            partial_rendering_forced: std::env::var("SLINT_SKIA_PARTIAL_RENDERING").is_ok(),
+            surface_uses_partial_rendering: Cell::new(false),
             dirty_region_debug_mode: Default::default(),
             dirty_region_history: Default::default(),
             shared_context: context.clone(),
@@ -500,11 +492,7 @@ impl SkiaRenderer {
 
     #[cfg(skia_windowed)]
     pub fn default(context: &SkiaSharedContext) -> Self {
-        Self::new_with_surface_factory(
-            context,
-            create_default_surface,
-            create_partial_renderer_state(None),
-        )
+        Self::new_with_surface_factory(context, create_default_surface)
     }
 
     #[cfg(skia_backend_software)]
@@ -513,68 +501,43 @@ impl SkiaRenderer {
         Self::new_with_surface_factory(
             context,
             surface_factory::<software_surface::SoftwareSurface>,
-            PartialRenderingState::default().into(),
         )
     }
 
     #[cfg(any(not(target_vendor = "apple"), target_os = "macos"))]
     /// Creates a new SkiaRenderer that will always use Skia's OpenGL renderer.
     pub fn default_opengl(context: &SkiaSharedContext) -> Self {
-        Self::new_with_surface_factory(
-            context,
-            surface_factory::<opengl_surface::OpenGLSurface>,
-            create_partial_renderer_state(None),
-        )
+        Self::new_with_surface_factory(context, surface_factory::<opengl_surface::OpenGLSurface>)
     }
 
     #[cfg(all(target_vendor = "apple", skia_backend_wgpu))]
     /// Creates a new SkiaRenderer that will always render using Metal, through WGPU.
     pub fn default_metal(context: &SkiaSharedContext) -> Self {
-        Self::new_with_surface_factory(
-            context,
-            metal_wgpu_surface_factory,
-            create_partial_renderer_state(None),
-        )
+        Self::new_with_surface_factory(context, metal_wgpu_surface_factory)
     }
 
     #[cfg(skia_wgpu_vulkan)]
     /// Creates a new SkiaRenderer that will always render using Vulkan, through WGPU.
     pub fn default_vulkan(context: &SkiaSharedContext) -> Self {
-        Self::new_with_surface_factory(
-            context,
-            vulkan_wgpu_surface_factory,
-            create_partial_renderer_state(None),
-        )
+        Self::new_with_surface_factory(context, vulkan_wgpu_surface_factory)
     }
 
     #[cfg(all(target_family = "windows", skia_backend_wgpu))]
     /// Creates a new SkiaRenderer that will always render using Direct3D 12, through WGPU.
     pub fn default_direct3d(context: &SkiaSharedContext) -> Self {
-        Self::new_with_surface_factory(
-            context,
-            direct3d_wgpu_surface_factory,
-            create_partial_renderer_state(None),
-        )
+        Self::new_with_surface_factory(context, direct3d_wgpu_surface_factory)
     }
 
     #[cfg(feature = "wgpu-30")]
     /// Creates a new SkiaRenderer that will always use Skia's WGPU 30.x renderer.
     pub fn default_wgpu_30(context: &SkiaSharedContext) -> Self {
-        Self::new_with_surface_factory(
-            context,
-            surface_factory::<wgpu_30_surface::WGPUSurface>,
-            create_partial_renderer_state(None),
-        )
+        Self::new_with_surface_factory(context, surface_factory::<wgpu_30_surface::WGPUSurface>)
     }
 
     #[cfg(feature = "wgpu-31")]
     /// Creates a new SkiaRenderer that will always use Skia's WGPU 31.x renderer.
     pub fn default_wgpu_31(context: &SkiaSharedContext) -> Self {
-        Self::new_with_surface_factory(
-            context,
-            surface_factory::<wgpu_31_surface::WGPUSurface>,
-            create_partial_renderer_state(None),
-        )
+        Self::new_with_surface_factory(context, surface_factory::<wgpu_31_surface::WGPUSurface>)
     }
 
     /// Creates a new renderer is associated with the provided window adapter.
@@ -596,15 +559,10 @@ impl SkiaRenderer {
         context: &SkiaSharedContext,
         surface: Box<dyn Surface + 'static>,
     ) -> Self {
-        let renderer = Self::new_with_surface_factory(
-            context,
-            |_, _, _, _, _, _| {
-                Err("Skia renderer constructed with surface does not support dynamic surface re-creation".into())
-            },
-            create_partial_renderer_state(Some(surface.as_ref())),
-        );
-        renderer.rendering_first_time.set(true);
-        *renderer.surface.borrow_mut() = Some(surface);
+        let renderer = Self::new_with_surface_factory(context, |_, _, _, _, _, _| {
+            Err("Skia renderer constructed with surface does not support dynamic surface re-creation".into())
+        });
+        renderer.set_surface(surface);
         renderer
     }
 
@@ -630,6 +588,8 @@ impl SkiaRenderer {
     pub fn set_surface(&self, surface: Box<dyn Surface + 'static>) {
         self.clear_graphics_caches();
         self.rendering_first_time.set(true);
+        self.partial_rendering_state.clear_cache();
+        self.surface_uses_partial_rendering.set(surface.use_partial_rendering());
         *self.surface.borrow_mut() = Some(surface);
     }
 
@@ -1038,7 +998,9 @@ impl SkiaRenderer {
 
     fn partial_rendering_state(&self) -> Option<&PartialRenderingState> {
         // We don't know where the application might render to, so disable partial rendering.
-        if self.has_rendering_notifier.get() { None } else { self.partial_rendering_state.as_ref() }
+        let enabled = (self.partial_rendering_forced || self.surface_uses_partial_rendering.get())
+            && !self.has_rendering_notifier.get();
+        enabled.then_some(&self.partial_rendering_state)
     }
 }
 
@@ -1212,7 +1174,8 @@ pub trait Surface {
         size: PhysicalWindowSize,
     ) -> Result<(), i_slint_core::platform::PlatformError>;
     fn bits_per_pixel(&self) -> Result<u8, PlatformError>;
-
+    /// Returns true when `render` passes the back buffer's age to its callback.
+    /// The renderer then repaints only the regions that changed since that buffer was shown.
     fn use_partial_rendering(&self) -> bool {
         false
     }
@@ -1291,6 +1254,6 @@ impl SkiaRendererExt for SkiaRenderer {
     }
 
     fn enable_partial_rendering(&mut self) {
-        self.partial_rendering_state = Some(Default::default());
+        self.partial_rendering_forced = true;
     }
 }
