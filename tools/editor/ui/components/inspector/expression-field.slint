@@ -103,3 +103,23 @@ export component InspectorExpressionField inherits Rectangle {
 
     Tooltip { text: @markdown("\{root.tooltip}"); }
 }
+
+export component InspectorLabeledExpressionField inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> accessible-name: root.label;
+    in property <string> property-name;
+
+    spacing: Metrics.space-small;
+    cross-axis-alignment: center;
+
+    Text {
+        text: root.label;
+        min-width: Style.inspector-layout.column-width;
+        color: Colors.foreground;
+        font-size: Typography.control.size;
+    }
+    InspectorExpressionField {
+        accessible-name: root.accessible-name;
+        property-name: root.property-name;
+    }
+}

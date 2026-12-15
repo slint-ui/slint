@@ -6,7 +6,7 @@ import { Properties } from "../../properties.slint";
 import { Api } from "../../api.slint";
 import { Style, Colors, Metrics, Typography } from "../../style.slint";
 import { Diagnostics } from "../../diagnostics.slint";
-import { InspectorEffectSlider, InspectorExpressionField } from "../../components/inspector/index.slint";
+import { InspectorEffectSlider, InspectorLabeledExpressionField } from "../../components/inspector/index.slint";
 import { InputSurface, Switch } from "../../components/index.slint";
 import { ColorIndicator, InspectorPickerPanel, InspectorColorField } from "../color-picker/index.slint";
 import { ShadowSession, ShadowGesture } from "shadow-session.slint";
@@ -79,9 +79,9 @@ export component InspectorShadowControl inherits Rectangle {
             }
         }
     }
-    if root.bound-name != "": InspectorExpressionField {
+    if root.bound-name != "": InspectorLabeledExpressionField {
         width: parent.width;
-        accessible-name: root.title;
+        label: root.title;
         property-name: root.bound-name;
     }
     function activate() {

@@ -316,6 +316,9 @@ fn set_editable_value(
         return true;
     }
     let Some(expression) = expression else { return false };
+    if let Some(markdown) = source.child_node(SyntaxKind::AtMarkdown) {
+        return markdown.child_node(SyntaxKind::StringTemplate).is_none();
+    }
     if let Some(gradient) = source.AtGradient() {
         return value.value_resolved && is_editable_gradient(&gradient, expression);
     }

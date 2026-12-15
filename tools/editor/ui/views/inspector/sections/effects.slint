@@ -4,15 +4,15 @@
 import { Diagnostics } from "../../../diagnostics.slint";
 import { Properties, PropertyEditKind } from "../../../properties.slint";
 import { Style, Metrics, InspectorStyle } from "../../../style.slint";
-import { InspectorEffectSlider, InspectorExpressionField, InspectorSection } from "../../../components/inspector/index.slint";
+import { InspectorEffectSlider, InspectorLabeledExpressionField, InspectorSection } from "../../../components/inspector/index.slint";
 import { Switch } from "../../../components/index.slint";
 import { InspectorShadowControl, ShadowSession } from "../../shadow-picker/index.slint";
 import { InspectorContext } from "../context.slint";
-import { InspectorBindingGuard } from "../components/binding-guard.slint";
 
 export component InspectorEffectsSection inherits InspectorSection {
     in property <InspectorStyle> style: Style.inspector-layout;
     in property <length> field-width;
+    private property <bool> opacity-bound: Properties.source-property-value-data("opacity", {}).is-expression;
     private property <bool> blur-enabled: Properties.source-property-value-data("backdrop-blur", {}).code != "";
     private property <bool> blur-bound: Properties.source-property-value-data("backdrop-blur", {}).is-expression;
 
@@ -23,22 +23,21 @@ export component InspectorEffectsSection inherits InspectorSection {
         padding-right: root.style.padding;
         spacing: Metrics.space-compact;
 
-        InspectorBindingGuard {
-            bound: Properties.source-property-value-data("opacity", {}).is-expression;
+        if root.opacity-bound: InspectorLabeledExpressionField {
+            label: @tr("Opacity");
             property-name: "opacity";
+        }
+        if !root.opacity-bound: InspectorEffectSlider {
+            width: root.field-width;
             accessible-name: @tr("Opacity");
-            InspectorEffectSlider {
-                width: root.field-width;
-                accessible-name: @tr("Opacity");
-                label: @tr("Opacity");
-                value: (Properties.editor-number-property("opacity", 1) * 100).round();
-                commit-key: InspectorContext.field-key("opacity");
-                preview(value) => { return InspectorContext.preview-number("opacity", value / 100, ""); }
-                accepted(value) => {
-                    return InspectorContext.commit-value("opacity", { kind: PropertyEditKind.number, number: value / 100 });
-                }
-                canceled => { Properties.inspector-cancel(); }
+            label: @tr("Opacity");
+            value: (Properties.editor-number-property("opacity", 1) * 100).round();
+            commit-key: InspectorContext.field-key("opacity");
+            preview(value) => { return InspectorContext.preview-number("opacity", value / 100, ""); }
+            accepted(value) => {
+                return InspectorContext.commit-value("opacity", { kind: PropertyEditKind.number, number: value / 100 });
             }
+            canceled => { Properties.inspector-cancel(); }
         }
         if InspectorContext.is-rectangle-selection(): InspectorShadowControl {
             width: root.field-width;
@@ -47,9 +46,9 @@ export component InspectorEffectsSection inherits InspectorSection {
             inner: true;
             width: root.field-width;
         }
-        if InspectorContext.is-rectangle-selection() && root.blur-bound: InspectorExpressionField {
+        if InspectorContext.is-rectangle-selection() && root.blur-bound: InspectorLabeledExpressionField {
             width: root.field-width;
-            accessible-name: @tr("Backdrop blur");
+            label: @tr("Backdrop blur");
             property-name: "backdrop-blur";
         }
         if InspectorContext.is-rectangle-selection() && !root.blur-bound: HorizontalLayout {
