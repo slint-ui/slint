@@ -79,7 +79,11 @@ export component PreviewDiagnostics inherits Rectangle {
                 if !root.empty: HorizontalLayout {
                     spacing: Metrics.space-regular;
                     cross-axis-alignment: center;
-                    if Diagnostics.can-undo-change && Api.undo-enabled: Button {
+                    if Api.restore-enabled: Button {
+                        text: @tr("Restore Last Successful Compilation");
+                        clicked => { Api.request-restore(); }
+                    }
+                    if Api.undo-enabled: Button {
                         max-width: self.preferred-width;
                         text: @tr("Undo change");
                         primary: true;

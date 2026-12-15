@@ -22,14 +22,9 @@ pub(crate) struct Project {
 }
 
 fn default_personal_displays() -> Vec<ui::Display> {
-    [("Desktop", 1280, 720, false), ("Mobile", 390, 844, true), ("Tablet", 768, 1024, true)]
+    [("Desktop", 1280, 720), ("Mobile", 390, 844), ("Tablet", 768, 1024)]
         .into_iter()
-        .map(|(name, width, height, rotatable)| ui::Display {
-            name: name.into(),
-            width,
-            height,
-            rotatable,
-        })
+        .map(|(name, width, height)| ui::Display { name: name.into(), width, height })
         .collect()
 }
 
