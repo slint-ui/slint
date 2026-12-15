@@ -2602,7 +2602,7 @@ fn build(l: &mut Loader) {
         TextInput: TextInput
     }
 
-    item! { Clip {
+    item! { @ignores_pointer_events Clip {
         in property <length> border-top-left-radius;
         in property <length> border-top-right-radius;
         in property <length> border-bottom-left-radius;

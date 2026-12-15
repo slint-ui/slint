@@ -57,6 +57,8 @@ export component TestCase inherits Window {
     Rectangle { background: red; cache-rendering-hint: true; }
     // Transform
     Rectangle { background: red; transform-rotation: 10deg; }
+    // Clip
+    Rectangle { clip: true; }
 
     // Not skipped: the TouchArea handles pointer events, so neither it nor its parent skip.
     Rectangle {
@@ -93,7 +95,8 @@ fn known_item_class(item: &ItemRc) -> Option<&'static str> {
         BackdropBlur,
         Opacity,
         Layer,
-        Transform
+        Transform,
+        Clip
     );
     None
 }
@@ -165,6 +168,13 @@ fn pointer_events() -> Vec<MouseEvent> {
         MouseEvent::Drop { event: Default::default(), allowed: Default::default() },
         MouseEvent::PinchGesture { position, delta: 0.1, phase: TouchPhase::Moved },
         MouseEvent::RotationGesture { position, delta: 0.1, phase: TouchPhase::Moved },
+        // Outside of the item, where a clipping item intercepts the event.
+        MouseEvent::Moved {
+            position: LogicalPoint::new(-5., -5.),
+            touch_finger_id: 0,
+            event_time: None,
+            history: Default::default(),
+        },
         MouseEvent::Exit,
     ]
 }
@@ -222,8 +232,13 @@ fn declared_items_ignore_pointer_events() {
                 item,
                 &mut cursor,
             );
+            // Intercept keeps the event from the children, which ignore it as well when the
+            // item is skipped, so it's equivalent to ForwardAndIgnore.
             assert!(
-                matches!(filter, InputEventFilterResult::ForwardAndIgnore),
+                matches!(
+                    filter,
+                    InputEventFilterResult::ForwardAndIgnore | InputEventFilterResult::Intercept
+                ),
                 "{class} is declared with @ignores_pointer_events in the compiler's item! \
                  definitions, but its input_event_filter_before_children returns {filter:?} \
                  for {event:?}; remove the declaration",
