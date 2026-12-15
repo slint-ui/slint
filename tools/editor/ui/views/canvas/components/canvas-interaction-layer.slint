@@ -370,7 +370,7 @@ export component CanvasInteractionLayer inherits CanvasPanTarget {
         root.refresh-hover();
     }
     changed has-hover => {
-        if !root.has-hover && !root.hover-selection-active {
+        if !root.has-hover && root.enabled && !root.hover-selection-active {
             CanvasView.pointer-inside = false;
             root.suppress-hover();
         }

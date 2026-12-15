@@ -34,9 +34,9 @@ export component EditorCanvas inherits TouchArea {
     };
     init => { CanvasView.viewport-size = root.viewport-size; }
     changed viewport-size => { CanvasView.viewport-size = root.viewport-size; }
-    private property <bool> preview-editable: Diagnostics.preview-editable;
-    changed preview-editable => {
-        if !self.preview-editable { Hover.element = {}; }
+    private property <bool> preview-usable: Diagnostics.preview-usable;
+    changed preview-usable => {
+        if !self.preview-usable { Hover.element = {}; }
     }
 
     accessible-role: AccessibleRole.main;
