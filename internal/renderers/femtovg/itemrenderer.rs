@@ -147,9 +147,7 @@ fn rect_with_radius_to_path(
 fn passes_to_wrapped_backdrop_blur(item: Pin<items::ItemRef>) -> bool {
     items::ItemRef::downcast_pin::<items::Transform>(item).is_some()
         || items::ItemRef::downcast_pin::<Layer>(item).is_some()
-        // A rounded clip renders its children into a layer, see `visit_clip`.
-        || items::ItemRef::downcast_pin::<Clip>(item)
-            .is_some_and(|clip| clip.logical_border_radius().is_zero())
+        || items::ItemRef::downcast_pin::<Clip>(item).is_some()
 }
 
 /// Whether `visit_opacity` draws this blur instead of the layer it sits in,
