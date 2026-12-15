@@ -27,18 +27,20 @@ pub enum CodeBlockOrExpression {
 }
 
 impl CodeBlockOrExpression {
+    pub fn is_two_way(&self) -> bool {
+        self.parent().is_some_and(|parent| parent.kind() == SyntaxKind::TwoWayBinding)
+    }
+
+    fn two_way_declaration(&self) -> Option<syntax_nodes::PropertyDeclaration> {
+        let binding = syntax_nodes::TwoWayBinding::new(self.parent()?)?;
+        syntax_nodes::PropertyDeclaration::new(binding.parent()?)
+    }
+
     pub fn new(node: SyntaxNode) -> Option<Self> {
         match node.kind() {
             SyntaxKind::CodeBlock => Some(Self::CodeBlock(node.into())),
             SyntaxKind::Expression => Some(Self::Expression(node.into())),
             _ => None,
-        }
-    }
-
-    pub fn expression(&self) -> Option<syntax_nodes::Expression> {
-        match self {
-            CodeBlockOrExpression::CodeBlock(_) => None,
-            CodeBlockOrExpression::Expression(expr) => Some(expr.clone()),
         }
     }
 }
@@ -254,16 +256,22 @@ fn find_code_block_or_expression(
 
     if let Some(token) = element.token_at_offset(offset.into()).right_biased() {
         for ancestor in token.parent_ancestors() {
-            if ancestor.kind() == SyntaxKind::BindingExpression {
-                // The BindingExpression contains leading and trailing whitespace + `;`
-                if let Some(child) = ancestor.first_child() {
-                    code_block_or_expression = CodeBlockOrExpression::new(child);
-                }
-                continue;
-            }
-            if (ancestor.kind() == SyntaxKind::Binding)
-                || (ancestor.kind() == SyntaxKind::PropertyDeclaration)
+            if matches!(ancestor.kind(), SyntaxKind::BindingExpression | SyntaxKind::TwoWayBinding)
             {
+                code_block_or_expression =
+                    ancestor.first_child().and_then(CodeBlockOrExpression::new);
+                if ancestor.kind() == SyntaxKind::BindingExpression
+                    || ancestor
+                        .parent()
+                        .is_some_and(|parent| parent.kind() == SyntaxKind::PropertyDeclaration)
+                {
+                    continue;
+                }
+            }
+            if matches!(
+                ancestor.kind(),
+                SyntaxKind::Binding | SyntaxKind::PropertyDeclaration | SyntaxKind::TwoWayBinding
+            ) {
                 property_definition_range = Some(ancestor.text_range());
                 selection_range = Some(TextRange::new(
                     left_extend(ancestor.first_token()?).text_range().start(),
@@ -651,31 +659,6 @@ pub(crate) fn query_properties(
     })
 }
 
-fn get_property_information(
-    properties: &[PropertyInformation],
-    property_name: &str,
-) -> Result<PropertyInformation> {
-    if let Some(property) = properties.iter().find(|pi| pi.name == property_name) {
-        Ok(property.clone())
-    } else {
-        Err(format!("Element has no property with name {property_name}").into())
-    }
-}
-
-fn create_text_document_edit_for_set_binding_on_existing_property(
-    uri: Url,
-    version: SourceFileVersion,
-    property: &PropertyInformation,
-    new_expression: String,
-    format: i_slint_editor_preview::ByteFormat,
-) -> Option<lsp_types::TextDocumentEdit> {
-    property.defined_at.as_ref().map(|defined_at| {
-        let range = util::node_to_lsp_range(&defined_at.code_block_or_expression, format);
-        let edit = lsp_types::TextEdit { range, new_text: new_expression };
-        i_slint_editor_preview::editing::create_text_document_edit(uri, version, vec![edit])
-    })
-}
-
 enum InsertPosition {
     Before,
     After,
@@ -724,37 +707,6 @@ fn find_insert_range_for_property(
     })
 }
 
-fn create_text_document_edit_for_set_binding_on_known_property(
-    uri: Url,
-    version: SourceFileVersion,
-    element: &i_slint_editor_preview::ElementRcNode,
-    properties: &[PropertyInformation],
-    property_name: &str,
-    new_expression: &str,
-    format: i_slint_editor_preview::ByteFormat,
-) -> Option<lsp_types::TextDocumentEdit> {
-    let block_range = find_block_range(element);
-
-    find_insert_range_for_property(&block_range, properties, property_name).map(
-        |(range, insert_type)| {
-            let source_file = element.with_element_node(|n| n.source_file.clone());
-            let indent = util::find_element_indent(element).unwrap_or_default();
-            let edit = lsp_types::TextEdit {
-                range: util::text_range_to_lsp_range(&source_file, range, format),
-                new_text: match insert_type {
-                    InsertPosition::Before => {
-                        format!("{property_name}: {new_expression};\n{indent}    ")
-                    }
-                    InsertPosition::After => {
-                        format!("\n{indent}    {property_name}: {new_expression};")
-                    }
-                },
-            };
-            i_slint_editor_preview::editing::create_text_document_edit(uri, version, vec![edit])
-        },
-    )
-}
-
 fn set_binding(
     uri: Url,
     version: SourceFileVersion,
@@ -763,41 +715,80 @@ fn set_binding(
     new_expression: String,
     format: i_slint_editor_preview::ByteFormat,
 ) -> Option<lsp_types::TextDocumentEdit> {
+    use i_slint_editor_preview::editing::create_text_document_edit;
+
     let properties = get_properties(element, LayoutKind::None);
-    let property = get_property_information(&properties, property_name).ok()?;
-
-    if new_expression.is_empty() {
-        if property.defined_at.is_none() {
-            return Some(i_slint_editor_preview::editing::create_text_document_edit(
-                uri,
-                version,
-                vec![],
-            ));
+    let property = properties.iter().find(|property| property.name == property_name)?;
+    let source =
+        property.defined_at.as_ref().map(|definition| &definition.code_block_or_expression);
+    let edit = match source {
+        None if new_expression.is_empty() => {
+            return Some(create_text_document_edit(uri, version, vec![]));
         }
-        return remove_binding(uri, version, element, property_name, format).ok();
-    }
+        None => insert_binding(element, &properties, property_name, &new_expression, format)?,
+        // A two-way declaration needs a replacement that preserves the property and its type.
+        Some(source) if new_expression.is_empty() && source.two_way_declaration().is_none() => {
+            return remove_binding(uri, version, element, property_name, format).ok();
+        }
+        Some(source) => replace_binding(source, &property.ty, new_expression, format)?,
+    };
+    Some(create_text_document_edit(uri, version, vec![edit]))
+}
 
-    if property.defined_at.is_some() {
-        // Change an already defined property:
-        create_text_document_edit_for_set_binding_on_existing_property(
-            uri,
-            version,
-            &property,
-            new_expression,
-            format,
-        )
-    } else {
-        // Add a new definition to a known property:
-        create_text_document_edit_for_set_binding_on_known_property(
-            uri,
-            version,
-            element,
-            &properties,
-            property_name,
-            &new_expression,
-            format,
-        )
+fn insert_binding(
+    element: &i_slint_editor_preview::ElementRcNode,
+    properties: &[PropertyInformation],
+    property_name: &str,
+    expression: &str,
+    format: i_slint_editor_preview::ByteFormat,
+) -> Option<lsp_types::TextEdit> {
+    let (range, position) =
+        find_insert_range_for_property(&find_block_range(element), properties, property_name)?;
+    let range = element
+        .with_element_node(|node| util::text_range_to_lsp_range(&node.source_file, range, format));
+    let indent = util::find_element_indent(element).unwrap_or_default();
+    let new_text = match position {
+        InsertPosition::Before => format!("{property_name}: {expression};\n{indent}    "),
+        InsertPosition::After => format!("\n{indent}    {property_name}: {expression};"),
+    };
+    Some(lsp_types::TextEdit { range, new_text })
+}
+
+fn replace_binding(
+    source: &CodeBlockOrExpression,
+    property_type: &Type,
+    mut new_text: String,
+    format: i_slint_editor_preview::ByteFormat,
+) -> Option<lsp_types::TextEdit> {
+    let Some(binding) = source.parent().and_then(syntax_nodes::TwoWayBinding::new) else {
+        return Some(lsp_types::TextEdit {
+            range: util::node_to_lsp_range(source, format),
+            new_text,
+        });
+    };
+
+    if !new_text.is_empty() {
+        new_text.insert_str(0, ": ");
     }
+    let start = if let Some(declaration) = source.two_way_declaration()
+        && declaration.Type().is_none()
+    {
+        // Only two-way bindings can omit the property type.
+        let name = declaration.DeclaredIdentifier();
+        new_text = format!("<{property_type}> {}{new_text}", name.text());
+        name.text_range().start()
+    } else {
+        let arrow = binding.child_token(SyntaxKind::DoubleArrow)?;
+        arrow
+            .prev_token()
+            .filter(|token| token.kind() == SyntaxKind::Whitespace)
+            .unwrap_or(arrow)
+            .text_range()
+            .start()
+    };
+    let range = TextRange::new(start, binding.Expression().text_range().end());
+    let range = util::text_range_to_lsp_range(&binding.source_file, range, format);
+    Some(lsp_types::TextEdit { range, new_text })
 }
 
 fn set_bindings(
@@ -905,7 +896,7 @@ fn remove_binding(
             } else {
                 return Err("Could not find end of range to delete.".into());
             }
-        } else if ancestor.kind() == SyntaxKind::Binding {
+        } else if matches!(ancestor.kind(), SyntaxKind::Binding | SyntaxKind::TwoWayBinding) {
             let start = {
                 let token = left_extend(ancestor.first_token().ok_or("empty binding")?);
                 let start = token.text_range().start();
@@ -2024,6 +2015,43 @@ component MyComp {
         assert_eq!(&tc.new_text, "5px");
         assert_eq!(tc.range.start, lsp_types::Position { line: 17, character: 27 });
         assert_eq!(tc.range.end, lsp_types::Position { line: 17, character: 32 });
+    }
+
+    #[test]
+    fn override_two_way_bindings() {
+        use i_slint_editor_preview::editing::{PropertyChange, text_edit::apply_workspace_edit};
+
+        #[rustfmt::skip]
+        let cases = [
+            ("height <=> size;",                          "height", "50px",     "height: 50px;"),
+            ("height <=> size;",                          "height", "",         ""),
+            ("in-out property <length> extent <=> size;", "extent", "size * 2", "in-out property <length> extent: size * 2;"),
+            ("in-out property <length> extent <=> size;", "extent", "",         "in-out property <length> extent;"),
+            ("in-out property extent <=> size;",          "extent", "size",     "in-out property <length> extent: size;"),
+            ("in-out property extent <=> size;",          "extent", "",         "in-out property <length> extent;"),
+        ];
+        for (binding, name, replacement, expected) in cases {
+            let document = |line: &str| {
+                let line = if line.is_empty() { String::new() } else { format!("    {line}\n") };
+                format!(
+                    "component Test inherits Rectangle {{\n    in-out property <length> size;\n{line}}}\n"
+                )
+            };
+            let source = document(binding);
+            let offset = source.find("Rectangle").unwrap() as u32;
+            let (cache, uri, _) = loaded_document_cache(source);
+            let element = cache.element_at_offset(&uri, offset.into()).unwrap();
+            let edit = set_bindings(
+                uri,
+                None,
+                &element,
+                &[PropertyChange::new(name, replacement.into())],
+                cache.format,
+            )
+            .unwrap();
+            let applied = apply_workspace_edit(&cache, &edit).unwrap();
+            assert_eq!(applied[0].contents, document(expected), "{binding} -> {replacement}");
+        }
     }
 
     #[test]

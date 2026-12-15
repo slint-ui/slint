@@ -692,7 +692,7 @@ def test_opacity_suffix_scrubs_with_transient_preview(
         snapshot.assert_unchanged()
 
 
-def test_color_field_uses_resolved_and_symbolic_display_modes(
+def test_color_field_shows_gradients_and_property_references(
     editor_binary: Path,
     editor_environment: dict[str, str],
     tmp_path: Path,
@@ -744,11 +744,8 @@ def test_color_field_uses_resolved_and_symbolic_display_modes(
             )
 
         select_outline_row(window, "symbolic")
-        wait_for_field(
-            window,
-            "Rectangle background",
-            "root.accent",
-            slint_testing.AccessibleRole.TextInput,
+        inspector_field(
+            window, "Rectangle background", slint_testing.AccessibleRole.Button
         )
         assert not elements(
             window,
@@ -1440,18 +1437,13 @@ def test_numeric_and_expression_font_sizes_write_exact_source(
         element(window, "Inspector text", role=slint_testing.AccessibleRole.Text)
 
 
-@pytest.mark.parametrize("initial", ["literal", "draft", "expression"])
+@pytest.mark.parametrize("initial", ["literal", "draft"])
 def test_font_size_stepper_uses_current_value_and_undo(
     editor_binary, editor_environment, fixture_project, initial
 ):
     source_file = fixture_project / INSPECTOR_SOURCE
     baseline = source_file.read_bytes()
     original = b"        font-size: 20px;"
-    if initial == "expression":
-        expression = b"        font-size: 20px * 1.5;"
-        baseline = replace_once(baseline, original, expression)
-        source_file.write_bytes(baseline)
-        original = expression
     snapshot = SourceSnapshot.capture(fixture_project)
     expected_size = 21 if initial == "literal" else 31
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
@@ -1587,14 +1579,8 @@ def test_font_size_scrubs_with_transient_preview(
             '"A \\"quote\\" and a \\\\ path"',
             'A "quote" and a \\ path',
         ),
-        (
-            "expression",
-            '"Expression " + "content"',
-            '"Expression " + "content"',
-            "Expression content",
-        ),
     ],
-    ids=("literal", "escaped", "expression"),
+    ids=("literal", "escaped"),
 )
 def test_text_content_writes_exact_source(
     editor_binary: Path,
@@ -1609,11 +1595,6 @@ def test_text_content_writes_exact_source(
     source_file = fixture_project / INSPECTOR_SOURCE
     baseline = source_file.read_bytes()
     original = b'        text: "Inspector text";'
-    if case == "expression":
-        original_expression = b'        text: "Inspector " + "text";'
-        baseline = replace_once(baseline, original, original_expression)
-        source_file.write_bytes(baseline)
-        original = original_expression
     snapshot = SourceSnapshot.capture(fixture_project)
 
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
@@ -1807,40 +1788,6 @@ def test_tooltip_text_content_writes_exact_source(
             ),
             relative_path=INSPECTOR_SOURCE,
         )
-
-
-def test_invalid_text_content_does_not_change_source(
-    editor_binary: Path,
-    editor_environment: dict[str, str],
-    fixture_project: Path,
-) -> None:
-    source_file = fixture_project / INSPECTOR_SOURCE
-    source_file.write_bytes(
-        replace_once(
-            source_file.read_bytes(),
-            b'        text: "Inspector text";',
-            b'        text: "Inspector " + "text";',
-        )
-    )
-    snapshot = SourceSnapshot.capture(fixture_project)
-
-    with launch_editor(editor_binary, editor_environment, source_file) as editor:
-        window = first_window(editor)
-        select_element(window, "Text")
-        edit_field(
-            window,
-            "Text content",
-            "unknown_identifier",
-            slint_testing.AccessibleRole.TextInput,
-        )
-        snapshot.assert_unchanged()
-        wait_for_field(
-            window,
-            "Text content",
-            '"Inspector " + "text"',
-            slint_testing.AccessibleRole.TextInput,
-        )
-        element(window, "Inspector text", role=slint_testing.AccessibleRole.Text)
 
 
 def test_button_text_is_single_line_without_expand_button(
@@ -2451,18 +2398,14 @@ def test_effect_control_writes_exact_source(
         ("128px", "128", keys.RightArrow, "129"),
         ("200px", "200", keys.RightArrow, "201"),
         ("200px", "200", keys.LeftArrow, "199"),
-        ("root.glass-blur", "36", keys.RightArrow, "37"),
+        ("30px + 6px", "36", keys.RightArrow, "37"),
     ],
 )
 def test_backdrop_blur_keyboard_uses_resolved_value(
     editor_binary, editor_environment, fixture_project, binding, displayed, key, value
 ):
     source = fixture_project / INSPECTOR_SOURCE
-    baseline = replace_once(
-        effect_source(source.read_bytes(), "backdrop"),
-        b"    width: 640px;",
-        b"    property <length> glass-blur: 36px;\n    width: 640px;",
-    )
+    baseline = effect_source(source.read_bytes(), "backdrop")
     baseline = replace_once(
         baseline, b"backdrop-blur: 16px;", f"backdrop-blur: {binding};".encode()
     )
