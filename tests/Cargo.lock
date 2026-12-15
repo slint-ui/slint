@@ -188,9 +188,9 @@ dependencies = [
 
 [[package]]
 name = "anyrender"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6fb671c97c38d56a3cb01f9f7ba1eaaf5dadddcce6c3acda7420bf601050ff77"
+checksum = "ead7ef659da41a3b57213b8600e3761ab8f92a009111e1178702ce8671d812fe"
 dependencies = [
  "image_filters_types",
  "kurbo",
@@ -202,14 +202,14 @@ dependencies = [
 
 [[package]]
 name = "anyrender_serialize"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "23344879884a7ab1027c1068caa391a3eb71b269c7a625f1af26ffdca86e1694"
+checksum = "abb8e5b5c4664ba2018054e412c7da6e921390ac25c9f8cf3441058d88501926"
 dependencies = [
  "anyrender",
  "image",
  "peniko",
- "read-fonts 0.46.0",
+ "read-fonts 0.47.0",
  "serde",
  "serde_json",
  "sha2",
@@ -221,9 +221,9 @@ dependencies = [
 
 [[package]]
 name = "anyrender_vello_cpu"
-version = "0.19.0"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d67fb8c73caa477541d7a52914bc534feca89d8c20f8a09c9ebe5d32646f8f7"
+checksum = "fd9b8ee302a2072fddb9c45ffc891e9acf1fae75dab4734c4a4b4f4cb4b6ff0f"
 dependencies = [
  "anyrender",
  "bytemuck",
@@ -1305,6 +1305,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f1f0d310082fd5de539d4f41601182241147498444a7695c520288a0cdbead6"
 
 [[package]]
+name = "etagere"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "482e9b9608874cd691324c61fcc7cc796cf3f7d309b4a6ba4291e240e158fc6f"
+dependencies = [
+ "euclid",
+]
+
+[[package]]
 name = "euclid"
 version = "0.22.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1716,9 +1725,9 @@ dependencies = [
 
 [[package]]
 name = "glifo"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ae2e3b09ea1cc45c994a405e4d4154901d4caa867d3e1be3a02be641f62fefa"
+checksum = "8f12d45bbb0eaf85805a439703c636124b4e70d7a5b5ca97affac0171189c603"
 dependencies = [
  "bytemuck",
  "foldhash",
@@ -1726,7 +1735,7 @@ dependencies = [
  "log",
  "peniko",
  "png",
- "skrifa 0.49.0",
+ "skrifa 0.50.0",
  "smallvec",
  "vello_common",
 ]
@@ -2236,7 +2245,7 @@ dependencies = [
  "wgpu",
  "windows",
  "windows-core",
- "write-fonts 0.56.0",
+ "write-fonts",
 ]
 
 [[package]]
@@ -3892,20 +3901,6 @@ dependencies = [
 
 [[package]]
 name = "read-fonts"
-version = "0.46.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bdaa4fffe9ff3ca2c353fa9729792805b9b3e324695ff5a081f860612e81b330"
-dependencies = [
- "bytemuck",
- "foldhash",
- "font-types",
- "once_cell",
- "smallvec",
- "yoke",
-]
-
-[[package]]
-name = "read-fonts"
 version = "0.47.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a39d2f8f681030a7bcbbcf3e8568775ac2393afd51401a2e2133ee89e3953897"
@@ -4323,16 +4318,16 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
 name = "skera"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1304685b8b275337200c0c138d8ca1b0b19be6185e4eb4013aebc9a1c270d761"
+checksum = "02fa4a4dc04b2d2326e4cfdcf890234a58419d00953e512fbf2823d33965d26b"
 dependencies = [
  "foldhash",
  "hashbrown 0.17.1",
- "read-fonts 0.46.0",
- "skrifa 0.49.0",
+ "read-fonts 0.47.0",
+ "skrifa 0.50.0",
  "thiserror 2.0.21",
- "write-fonts 0.55.0",
+ "write-fonts",
 ]
 
 [[package]]
@@ -4371,19 +4366,6 @@ checksum = "819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68"
 dependencies = [
  "bytemuck",
  "read-fonts 0.41.0",
-]
-
-[[package]]
-name = "skrifa"
-version = "0.49.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7459fb60888ad9a5f367dd293fa2fb9df142cb451aa6bfd6cd66a7d6a9b739d"
-dependencies = [
- "bytemuck",
- "once_cell",
- "read-fonts 0.46.0",
- "smallvec",
- "yoke",
 ]
 
 [[package]]
@@ -5301,11 +5283,12 @@ dependencies = [
 
 [[package]]
 name = "vello_common"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d9447018538224861c1bd825471dcc67ffa973c97de666bf6296b72dbb2f166"
+checksum = "174bb29766b3db7ed643b6355331752d1efc22c196f809120a963dd9d4ec0764"
 dependencies = [
  "bytemuck",
+ "etagere",
  "fearless_simd",
  "fearless_simd_macros",
  "guillotiere",
@@ -5318,9 +5301,9 @@ dependencies = [
 
 [[package]]
 name = "vello_cpu"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5d6b3db720c5d3aa8783cb1c042d8a77142df70bd0f742dc9005f6d6efe33ebf"
+checksum = "4ae9fbd409e3130cedb84ba0ffbd473e41d2031698520faa053bcafd2bfe4fe5"
 dependencies = [
  "bytemuck",
  "fearless_simd",
@@ -6397,17 +6380,6 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
-
-[[package]]
-name = "write-fonts"
-version = "0.55.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e91ad74b39f48f456560ed1ccc75959efa19bf6f0817d1560751bb49db84f6c"
-dependencies = [
- "font-types",
- "log",
- "read-fonts 0.46.0",
-]
 
 [[package]]
 name = "write-fonts"
