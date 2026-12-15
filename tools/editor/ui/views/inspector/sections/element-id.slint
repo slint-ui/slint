@@ -25,13 +25,9 @@ export component InspectorElementIdSection inherits InspectorSection {
             placeholder: @tr("name");
             commit-key: "\{Api.current-element.source-uri}:\{Api.current-element.offset}";
             normalize-accepted: true;
+            normalize-input: true;
             normalized(text) => { return Api.normalize-element-id(text); }
-            edit-input(text) => {
-                let normalized = Api.normalize-element-id(text);
-                if normalized != text {
-                    self.replace-input(normalized, Api.normalized-element-id-cursor(text, self.input-cursor));
-                }
-            }
+            normalized-cursor(text, cursor) => { return Api.normalized-element-id-cursor(text, cursor); }
             accepted(text) => {
                 let id = Api.normalize-element-id(text);
                 if id != Api.current-element.id {
@@ -43,7 +39,7 @@ export component InspectorElementIdSection inherits InspectorSection {
         }
 
         Text {
-            text: ":=  \{Api.current-element.type-name}";
+            text: ":= \{Api.current-element.type-name}";
             color: Colors.muted;
             font-size: Typography.control.size;
             vertical-alignment: center;

@@ -5,6 +5,7 @@ import { AppState } from "../../app-state.slint";
 import { Style, Metrics, Typography, TreeRowStyle, DragPreviewStyle } from "../../style.slint";
 import { Api, ElementKind } from "../../api.slint";
 import { ElementPresentation, ElementVisuals } from "../../element-visuals.slint";
+import { ElementNameLabel } from "../../components/index.slint";
 
 component PalettePlaceholderDragPreview inherits Rectangle {
     in property <DragPreviewStyle> style: Style.drag-preview;
@@ -79,35 +80,13 @@ export component OutlineDragRow inherits Rectangle {
             opacity: AppState.outline-drag-icon-opacity;
         }
 
-        HorizontalLayout {
+        ElementNameLabel {
             horizontal-stretch: 1;
-            spacing: 4px;
-            alignment: start;
-            cross-axis-alignment: center;
-
-            if AppState.outline-drag-id != "": Text {
-                text: AppState.outline-drag-id;
-                color: root.style.foreground;
-                font-size: root.style.font-size;
-                font-weight: 600;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-
-            if AppState.outline-drag-id != "": Text {
-                text: ":=";
-                color: root.style.muted;
-                font-size: root.style.font-size;
-                vertical-alignment: center;
-            }
-
-            Text {
-                text: AppState.outline-drag-type;
-                color: root.style.foreground;
-                font-size: root.style.font-size;
-                vertical-alignment: center;
-                overflow: elide;
-            }
+            element-id: AppState.outline-drag-id;
+            element-type: AppState.outline-drag-type;
+            font-size: root.style.font-size;
+            foreground: root.style.foreground;
+            muted: root.style.muted;
         }
     }
 }

@@ -16,6 +16,7 @@ export component EditorInput inherits InputSurface {
     in property <string> suffix: "";
     in property <length> suffix-width: 0px;
     in property <bool> normalize-accepted: false;
+    in property <bool> normalize-input: false;
     in property <bool> show-focus-border: true;
     in property <string> placeholder;
     in property <InputType> input-type: InputType.text;
@@ -29,10 +30,6 @@ export component EditorInput inherits InputSurface {
     keyboard(event) => { return reject; }
     public function focus-input() { input.focus(); }
     public function select-range(start: int, end: int) { input.set-selection-offsets(start, end); }
-    public function replace-input(text: string, cursor: int) {
-        input.text = text;
-        input.set-selection-offsets(cursor, cursor);
-    }
     public function commit-value(value: string) -> bool { return root.accept-input(value); }
     public function take-draft() -> string {
         let draft = input.text;
@@ -47,7 +44,6 @@ export component EditorInput inherits InputSurface {
     out property <color> paint-foreground: root.paint.foreground;
     out property <bool> input-focused: input.has-focus;
     out property <string> input-value: input.text;
-    out property <int> input-cursor: input.cursor-position-byte-offset;
     in property <string> commit-key: "";
     private property <string> active-commit-key: root.commit-key;
     private property <bool> edited: false;
@@ -57,6 +53,7 @@ export component EditorInput inherits InputSurface {
     callback accepted(string) -> bool;
     callback edit-input(string);
     callback normalized(string) -> string;
+    callback normalized-cursor(string, int) -> int;
 
     accessible-role: AccessibleRole.text-input;
     accessible-label: root.accessible-name;
@@ -176,6 +173,14 @@ export component EditorInput inherits InputSurface {
 
                     edited => {
                         root.begin-edit();
+                        if root.normalize-input {
+                            let normalized = root.normalized(self.text);
+                            if normalized != self.text {
+                                let cursor = root.normalized-cursor(self.text, self.cursor-position-byte-offset);
+                                self.text = normalized;
+                                self.set-selection-offsets(cursor, cursor);
+                            }
+                        }
                         root.edit-input(self.text);
                     }
 

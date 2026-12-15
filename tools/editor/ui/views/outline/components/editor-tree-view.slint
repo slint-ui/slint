@@ -8,7 +8,7 @@ import { Style, Metrics, TreeStyle, TreeRowStyle } from "../../../style.slint";
 import { Api, DropLocation, OutlineTreeNode } from "../../../api.slint";
 import { ElementVisuals } from "../../../element-visuals.slint";
 import { Icons } from "../../../icons/index.slint";
-import { EditorScrollIndicators, EditorTooltip } from "../../../components/index.slint";
+import { EditorScrollIndicators, EditorTooltip, ElementNameLabel } from "../../../components/index.slint";
 import { OutlineDragRow } from "../../shell/index.slint";
 
 component OutlineChildButton inherits ButtonBase {
@@ -390,23 +390,19 @@ component EditorTreeRow {
                                 opacity: root.current ? 1 : root.style.row.icon-opacity;
                             }
 
-                            HorizontalLayout {
-                                spacing: 4px;
-                                alignment: start;
-                                cross-axis-alignment: center;
-
-                                if !root.is-component && !root.editing-id && root.node.element-id != "": Text {
-                                    vertical-alignment: center;
-                                    text: root.node.element-id;
-                                    color: root.style.row.foreground;
-                                    font-size: root.style.row.font-size;
-                                    font-weight: 600;
-                                    overflow: elide;
-                                }
+                            ElementNameLabel {
+                                element-id: root.node.element-id;
+                                element-type: root.node.element-type;
+                                show-id: !root.is-component && !root.editing-id;
+                                show-separator: root.has-name;
+                                strong-type: root.is-component;
+                                font-size: root.style.row.font-size;
+                                foreground: root.style.row.foreground;
+                                muted: root.style.row.muted;
 
                                 if root.editing-id: Rectangle {
-                                    min-width: 64px;
-                                    preferred-width: id-measure.preferred-width + 2 * root.style.row.padding-inline + 2px;
+                                    min-width: root.style.row.id-editor-min-width;
+                                    preferred-width: id-measure.preferred-width + 2 * root.style.row.padding-inline + 2 * Metrics.border-width;
                                     horizontal-stretch: 0;
                                     height: Metrics.outline-row-height - 4px;
                                     border-width: Metrics.border-width;
@@ -460,22 +456,6 @@ component EditorTreeRow {
                                         text: id-input.text;
                                         font-size: root.style.row.font-size;
                                     }
-                                }
-
-                                if root.has-name: Text {
-                                    vertical-alignment: center;
-                                    text: ":=";
-                                    color: root.style.row.muted;
-                                    font-size: root.style.row.font-size;
-                                }
-
-                                Text {
-                                    vertical-alignment: center;
-                                    text: root.node.element-type;
-                                    color: root.style.row.foreground;
-                                    font-size: root.style.row.font-size;
-                                    font-weight: root.is-component ? 600 : 400;
-                                    overflow: elide;
                                 }
                             }
                         }
