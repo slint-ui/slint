@@ -23,7 +23,7 @@ export component InspectorColorField inherits Rectangle {
     in property <string> property-name: "";
     in property <float> element-rotation;
     callback accepted(string) -> bool;
-    private property <PropertyValue> value: Properties.editor-property-value-data(root.property-name);
+    private property <PropertyValue> value: Properties.color-property-value-data(root.property-name);
     private property <ColorFieldData> data: Properties.color-field-data(root.value);
     // Show the rendered color when the editor cannot resolve the property.
     private property <brush> swatch: root.value.value-resolved ? root.value.value-brush

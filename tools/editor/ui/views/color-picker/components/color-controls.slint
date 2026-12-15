@@ -141,10 +141,14 @@ export component InspectorColorControls inherits Rectangle {
         root.dragging = false;
     }
 
+    function preview-visible-color() {
+        root.preview-color(hsv(root.hue, root.saturation, root.brightness, root.alpha == 0 ? 1 : root.alpha / 255));
+    }
+
     function update-saturation-brightness(x: length, y: length, width: length, height: length) {
         root.saturation = (x / max(1px, width)).clamp(0, 1);
         root.brightness = (1 - y / max(1px, height)).clamp(0, 1);
-        root.preview-color(root.color-at());
+        root.preview-visible-color();
     }
 
     Rectangle {
@@ -208,7 +212,7 @@ export component InspectorColorControls inherits Rectangle {
                 started => { root.begin-gesture(); }
                 moved(position) => {
                     root.hue = 360 * position;
-                    root.preview-color(root.color-at());
+                    root.preview-visible-color();
                 }
                 finished => { root.finish-gesture(); }
                 canceled => { root.cancel-gesture(); }

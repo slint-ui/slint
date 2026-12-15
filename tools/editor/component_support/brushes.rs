@@ -169,8 +169,13 @@ fn color_value_color_edit(color: slint::Color, text: slint::SharedString) -> ui:
     let Some((expression, parsed)) = color_field_expression(text.as_str()) else {
         return Default::default();
     };
-    let alpha =
-        if color_field_input_has_alpha(&expression) { parsed.alpha() } else { color.alpha() };
+    let alpha = if color_field_input_has_alpha(&expression) {
+        parsed.alpha()
+    } else if color.alpha() == 0 {
+        255
+    } else {
+        color.alpha()
+    };
     color_field_edit(slint::Color::from_argb_u8(alpha, parsed.red(), parsed.green(), parsed.blue()))
 }
 
@@ -602,6 +607,12 @@ mod tests {
         let edit = super::color_value_color_edit(fill.color, "#1234".into());
         assert!(edit.valid);
         assert_eq!(edit.color, slint::Color::from_argb_u8(0x44, 0x11, 0x22, 0x33));
+
+        let transparent = slint::Color::default();
+        let edit = super::color_value_color_edit(transparent, "1a2dac".into());
+        assert_eq!(edit.color, slint::Color::from_argb_u8(255, 0x1a, 0x2d, 0xac));
+        let edit = super::color_value_color_edit(transparent, "#1a2dac00".into());
+        assert_eq!(edit.color, slint::Color::from_argb_u8(0, 0x1a, 0x2d, 0xac));
 
         let invalid = super::color_value_color_edit(Default::default(), "not a color".into());
         assert!(!invalid.valid);

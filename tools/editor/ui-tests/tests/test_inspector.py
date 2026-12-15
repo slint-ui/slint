@@ -541,6 +541,112 @@ def test_color_field_preserves_or_replaces_alpha(
         snapshot.wait_for_applied(rgb_edit, relative_path=INSPECTOR_SOURCE)
 
 
+@pytest.mark.parametrize(
+    ("control", "written"),
+    [("field", "#abcdef"), ("picker", "#abcdef"), ("hue", "#000000")],
+)
+def test_unset_color_becomes_opaque_when_edited(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+    control: str,
+    written: str,
+) -> None:
+    source_file = fixture_project / INSPECTOR_SOURCE
+    baseline = replace_once(
+        source_file.read_bytes(), b"        background: #2563eb;\n", b""
+    )
+    source_file.write_bytes(baseline)
+    snapshot = SourceSnapshot.capture(fixture_project)
+
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        select_element(window, "Rectangle")
+        wait_for_field(
+            window,
+            "Rectangle background opacity",
+            "0",
+            slint_testing.AccessibleRole.TextInput,
+        )
+        if control == "field":
+            edit_field(
+                window,
+                "Rectangle background",
+                "ABCDEF",
+                slint_testing.AccessibleRole.TextInput,
+            )
+        else:
+            inspector_field(
+                window,
+                "Rectangle background color picker",
+                slint_testing.AccessibleRole.Button,
+            ).invoke_accessible_default_action()
+            if control == "picker":
+                element(
+                    window, "Hex color", role=slint_testing.AccessibleRole.TextInput
+                ).accessible_value = "ABCDEF"
+            else:
+                element(
+                    window, "Hue", role=slint_testing.AccessibleRole.Slider
+                ).accessible_value = "50"
+            expect(
+                element(
+                    window,
+                    "Hex color opacity",
+                    role=slint_testing.AccessibleRole.TextInput,
+                )
+            ).to_have_value("100")
+            element(
+                window, "Close Fill", role=slint_testing.AccessibleRole.Button
+            ).invoke_accessible_default_action()
+        snapshot.wait_for_applied(
+            replace_once(
+                baseline,
+                b"        drop-shadow-blur",
+                f"        background: {written};\n        drop-shadow-blur".encode(),
+            ),
+            relative_path=INSPECTOR_SOURCE,
+        )
+        wait_for_field(
+            window,
+            "Rectangle background opacity",
+            "100",
+            slint_testing.AccessibleRole.TextInput,
+        )
+
+
+def test_style_default_text_color_opens_editable_picker(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / INSPECTOR_SOURCE
+    baseline = replace_once(source_file.read_bytes(), b"        color: #111827;\n", b"")
+    source_file.write_bytes(baseline)
+    snapshot = SourceSnapshot.capture(fixture_project)
+
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        select_element(window, "Text")
+        inspector_field(
+            window, "Text color color picker", slint_testing.AccessibleRole.Button
+        ).invoke_accessible_default_action()
+        element(
+            window, "Hex color", role=slint_testing.AccessibleRole.TextInput
+        ).accessible_value = "#ABCDEF80"
+        element(
+            window, "Close Fill", role=slint_testing.AccessibleRole.Button
+        ).invoke_accessible_default_action()
+        snapshot.wait_for_applied(
+            replace_once(
+                baseline,
+                b"        font-family",
+                b"        color: #abcdef80;\n        font-family",
+            ),
+            relative_path=INSPECTOR_SOURCE,
+        )
+
+
 def test_color_field_opacity_writes_exact_source(
     editor_binary: Path,
     editor_environment: dict[str, str],

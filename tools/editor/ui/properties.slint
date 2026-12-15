@@ -188,6 +188,13 @@ export global Properties {
         return Properties.hooked-property-value-data(property-name, Properties.source-property-value-data(property-name, {}));
     }
     pure callback runtime-property-value-data(property-name: string, fallback: PropertyValue) -> PropertyValue;
+    // Like `editor-property-value-data`, but a color with neither a source value nor a
+    // resolvable default, such as a Text color from the style palette, shows its rendered value.
+    public pure function color-property-value-data(property-name: string) -> PropertyValue {
+        let source = Properties.source-property-value-data(property-name, {});
+        return source.value-resolved || source.code != "" ? Properties.editor-property-value-data(property-name)
+            : Properties.runtime-property-value-data(property-name, source);
+    }
     public pure function number-property(name: string, fallback: float) -> float {
         let property = Properties.source-property-value-data(name, {});
         return property.code != "" && (property.kind == PropertyValueKind.float || property.value-kind == PropertyValueKind.float)

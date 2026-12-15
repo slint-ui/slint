@@ -35,7 +35,7 @@ export global FillSession {
     out property <int> opening-generation;
 
     private property <FillData> draft;
-    out property <PropertyValue> value: Properties.editor-property-value-data(request.target.property-name);
+    out property <PropertyValue> value: Properties.color-property-value-data(request.target.property-name);
     out property <ColorFieldData> field-data: Properties.color-field-data(value);
     out property <FillData> working-fill: value.fill;
     out property <float> element-rotation: Properties.hooked-property-value-data(

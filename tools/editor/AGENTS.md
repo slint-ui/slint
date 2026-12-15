@@ -56,6 +56,8 @@ Always report if you need to use another function to display a property value, f
   It returns the active debug-hook override, otherwise the supplied fallback.
 - Use `Properties.source-property-value-data(name, fallback)` for authored expressions, units, binding presence, and comparisons that decide whether to submit edits.
   These must remain independent of debug-hook overrides.
+- Use `Properties.color-property-value-data(name)` for color field and fill picker displays.
+  It falls back to the runtime value only when the source has neither a value nor a resolvable default, such as a Text color from the style palette.
 - Use `Properties.runtime-property-value-data(name, fallback)` only when the actual running value is required, such as matching rendered text.
   It includes active debug hooks; wrapping it in another hook lookup is redundant.
   Keep geometry editors on the selection geometry APIs.
