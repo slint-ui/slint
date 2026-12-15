@@ -268,6 +268,7 @@ export component FileTreeView inherits FocusScope {
         let index = root.focused-row-key == "" ? -1 : Api.file-tree-row-index(root.focused-row-key);
         return index >= 0 ? index : max(0, Project.selected-file-tree-index);
     }
+    private property <bool> has-focused-row: root.has-focus && root.focused-row-index >= 0;
     private property <bool> keyboard-focus;
     private property <string> editing-row-key: "";
     private property <string> rename-name: "";
@@ -294,41 +295,70 @@ export component FileTreeView inherits FocusScope {
         }
     }
 
-    key-pressed(event) => {
-        let index = root.focused-row-index;
-        if !root.has-focus || index < 0 || event.modifiers.control || event.modifiers.alt || event.modifiers.meta {
-            return reject;
+    for binding in [
+        { shortcut: @keys(Shift? + UpArrow), delta: -1 },
+        { shortcut: @keys(Shift? + DownArrow), delta: 1 },
+    ]: KeyBinding {
+        keys: binding.shortcut;
+        enabled: root.has-focused-row;
+        activated => root.move-focus(root.focused-row-index + binding.delta);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + Home);
+        enabled: root.has-focused-row;
+        activated => root.move-focus(0);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + End);
+        enabled: root.has-focused-row;
+        activated => root.move-focus(Project.file-tree.length - 1);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + RightArrow);
+        enabled: root.has-focused-row;
+        activated => root.navigate-right();
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + LeftArrow);
+        enabled: root.has-focused-row;
+        activated => root.navigate-left();
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + F2);
+        enabled: root.has-focused-row && Platform.os != OperatingSystemType.macos
+            && Project.file-tree[root.focused-row-index].kind != FileTreeNodeKind.folder;
+        activated => {
+            root.begin-rename(Project.file-tree[root.focused-row-index]);
+            root.keyboard-focus = true;
         }
-        let node = Project.file-tree[index];
-        let folder = node.kind == FileTreeNodeKind.folder;
-        let macos = Platform.os == OperatingSystemType.macos;
-        if event.text == Key.UpArrow || event.text == Key.DownArrow {
-            root.move-focus(clamp(index + (event.text == Key.UpArrow ? -1 : 1), 0, Project.file-tree.length - 1));
-        } else if event.text == Key.Home || event.text == Key.End {
-            root.move-focus(event.text == Key.Home ? 0 : Project.file-tree.length - 1);
-        } else if event.text == Key.RightArrow {
-            if folder && node.has-children && !node.is-expanded {
-                Api.file-tree-toggle(node.path);
-            } else if folder && index + 1 < Project.file-tree.length
-                && Project.file-tree[index + 1].parent-path == node.path {
-                root.move-focus(index + 1);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + Return);
+        enabled: root.has-focused-row;
+        activated => {
+            let node = Project.file-tree[root.focused-row-index];
+            if Platform.os == OperatingSystemType.macos && node.kind != FileTreeNodeKind.folder {
+                root.begin-rename(node);
+            } else {
+                root.activate(node);
             }
-        } else if event.text == Key.LeftArrow {
-            if folder && node.is-expanded {
-                Api.file-tree-toggle(node.path);
-            } else if node.parent-path != "" {
-                let parent-index = Api.file-tree-row-index(node.parent-path);
-                if parent-index >= 0 { root.move-focus(parent-index); }
-            }
-        } else if !folder && ((macos && event.text == Key.Return) || (!macos && event.text == Key.F2)) {
-            root.begin-rename(node);
-        } else if event.text == Key.Return || event.text == Key.Space {
-            root.activate(node);
-        } else {
-            return reject;
+            root.keyboard-focus = true;
         }
-        root.keyboard-focus = true;
-        return accept;
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + Space);
+        enabled: root.has-focused-row;
+        activated => {
+            root.activate(Project.file-tree[root.focused-row-index]);
+            root.keyboard-focus = true;
+        }
     }
 
     tree := ListView {
@@ -376,8 +406,34 @@ export component FileTreeView inherits FocusScope {
     }
 
     function move-focus(index: int) {
-        root.focused-row-key = Project.file-tree[index].path;
-        tree.ensure-row-visible(index, ScrollBehavior.instant);
+        let target = clamp(index, 0, Project.file-tree.length - 1);
+        root.focused-row-key = Project.file-tree[target].path;
+        tree.ensure-row-visible(target, ScrollBehavior.instant);
+        root.keyboard-focus = true;
+    }
+
+    function navigate-right() {
+        let index = root.focused-row-index;
+        let node = Project.file-tree[index];
+        root.keyboard-focus = true;
+        if node.kind == FileTreeNodeKind.folder {
+            if node.has-children && !node.is-expanded {
+                Api.file-tree-toggle(node.path);
+            } else if index + 1 < Project.file-tree.length && Project.file-tree[index + 1].parent-path == node.path {
+                root.move-focus(index + 1);
+            }
+        }
+    }
+
+    function navigate-left() {
+        let node = Project.file-tree[root.focused-row-index];
+        root.keyboard-focus = true;
+        if node.kind == FileTreeNodeKind.folder && node.is-expanded {
+            Api.file-tree-toggle(node.path);
+        } else if node.parent-path != "" {
+            let parent-index = Api.file-tree-row-index(node.parent-path);
+            if parent-index >= 0 { root.move-focus(parent-index); }
+        }
     }
 
     function focus-file(path: string) {

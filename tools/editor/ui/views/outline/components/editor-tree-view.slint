@@ -508,6 +508,8 @@ export component EditorTreeView inherits FocusScope {
         && root.drag-pointer.y < tree.absolute-position.y + tree.height;
     private property <int> hovered-row-index: -1;
     private property <int> focused-row-index: 0;
+    private property <int> visible-focus-index: min(root.focused-row-index, root.rows.length - 1);
+    private property <bool> has-focused-row: root.has-focus && root.visible-focus-index >= 0;
     private property <bool> keyboard-focus;
     private property <int> child-menu-index: -1;
     private property <OutlineTreeNode> child-menu-node;
@@ -527,7 +529,7 @@ export component EditorTreeView inherits FocusScope {
     horizontal-stretch: 1;
     accessible-role: AccessibleRole.list;
     accessible-label: root.accessible-name;
-    accessible-delegate-focus: min(root.focused-row-index, root.rows.length - 1);
+    accessible-delegate-focus: root.visible-focus-index;
     accessible-item-count: root.rows.length;
 
     changed show-gap => {
@@ -565,13 +567,12 @@ export component EditorTreeView inherits FocusScope {
         }
     }
 
-    function show-child-menu(index: int, position: Point) -> bool {
+    function show-child-menu(index: int, position: Point) {
         let node = root.rows[index];
-        if root.child-action-label(node.element-type) == "" { return false; }
+        if root.child-action-label(node.element-type) == "" { return; }
         root.child-menu-index = index;
         root.child-menu-node = node;
         child-menu.show(position);
-        return true;
     }
 
     function edit-id(index: int) {
@@ -595,48 +596,93 @@ export component EditorTreeView inherits FocusScope {
     focus-changed-event(reason) => {
         root.keyboard-focus = root.has-focus && reason == FocusReason.tab-navigation;
         if root.keyboard-focus && root.rows.length > 0 {
-            root.focus-row(min(root.focused-row-index, root.rows.length - 1));
+            root.focus-row(root.visible-focus-index);
         }
     }
 
-    key-pressed(event) => {
-        if root.rows.length == 0 || event.modifiers.control || event.modifiers.alt || event.modifiers.meta {
-            return reject;
-        }
-        let index = min(root.focused-row-index, root.rows.length - 1);
-        let node = root.rows[index];
-        if event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift) {
+    for binding in [
+        { shortcut: @keys(Shift? + UpArrow), delta: -1 },
+        { shortcut: @keys(Shift? + DownArrow), delta: 1 },
+    ]: KeyBinding {
+        keys: binding.shortcut;
+        enabled: root.has-focused-row;
+        activated => root.navigate-to-row(root.visible-focus-index + binding.delta);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + Home);
+        enabled: root.has-focused-row;
+        activated => root.navigate-to-row(0);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + End);
+        enabled: root.has-focused-row;
+        activated => root.navigate-to-row(root.rows.length - 1);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + RightArrow);
+        enabled: root.has-focused-row;
+        activated => root.navigate-right();
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + LeftArrow);
+        enabled: root.has-focused-row;
+        activated => root.navigate-left();
+    }
+
+    for shortcut in [@keys(Shift? + Return), @keys(Shift? + Space)]: KeyBinding {
+        keys: shortcut;
+        enabled: root.has-focused-row;
+        activated => {
+            let node = root.rows[root.visible-focus-index];
+            root.row-current-requested(node.uri, node.offset);
             root.keyboard-focus = true;
-            return root.show-child-menu(index, {
+        }
+    }
+
+    for shortcut in [@keys(Shift? + Menu), @keys(Shift + F10)]: KeyBinding {
+        keys: shortcut;
+        enabled: root.has-focused-row && root.child-action-label(root.rows[root.visible-focus-index].element-type) != "";
+        activated => {
+            let index = root.visible-focus-index;
+            root.keyboard-focus = true;
+            root.show-child-menu(index, {
                 x: root.style.row.padding-inline,
                 y: (tree.content-y + (index + 1) * Metrics.outline-row-height).clamp(0px, tree.visible-height),
-            }) ? accept : reject;
+            });
         }
-        if event.text == Key.UpArrow || event.text == Key.DownArrow {
-            root.focus-row(clamp(index + (event.text == Key.UpArrow ? -1 : 1), 0, root.rows.length - 1));
-        } else if event.text == Key.Home || event.text == Key.End {
-            root.focus-row(event.text == Key.Home ? 0 : root.rows.length - 1);
-        } else if event.text == Key.RightArrow {
-            if node.has-children && !node.is-expanded {
-                root.row-expanded-changed(index, true);
-            } else if node.has-children && index + 1 < root.rows.length
-                && root.rows[index + 1].indent-level > node.indent-level {
-                root.focus-row(index + 1);
-            }
-        } else if event.text == Key.LeftArrow {
-            if node.has-children && node.is-expanded {
-                root.row-expanded-changed(index, false);
-            } else {
-                let parent-index = root.row-parent(index);
-                if parent-index >= 0 { root.focus-row(parent-index); }
-            }
-        } else if event.text == Key.Return || event.text == Key.Space {
-            root.row-current-requested(node.uri, node.offset);
-        } else {
-            return reject;
-        }
+    }
+
+    function navigate-to-row(index: int) {
+        root.focus-row(clamp(index, 0, root.rows.length - 1));
         root.keyboard-focus = true;
-        return accept;
+    }
+
+    function navigate-right() {
+        let index = root.visible-focus-index;
+        let node = root.rows[index];
+        root.keyboard-focus = true;
+        if node.has-children && !node.is-expanded {
+            root.row-expanded-changed(index, true);
+        } else if node.has-children && index + 1 < root.rows.length
+            && root.rows[index + 1].indent-level > node.indent-level {
+            root.focus-row(index + 1);
+        }
+    }
+
+    function navigate-left() {
+        let index = root.visible-focus-index;
+        let node = root.rows[index];
+        root.keyboard-focus = true;
+        if node.has-children && node.is-expanded {
+            root.row-expanded-changed(index, false);
+        } else {
+            let parent-index = root.row-parent(index);
+            if parent-index >= 0 { root.focus-row(parent-index); }
+        }
     }
 
     child-menu := ContextMenuArea {
@@ -664,7 +710,7 @@ export component EditorTreeView inherits FocusScope {
             width: tree.visible-width;
             node <=> row;
             row-index: i;
-            keyboard-focused: root.keyboard-focus && root.has-focus && i == min(root.focused-row-index, root.rows.length - 1);
+            keyboard-focused: root.keyboard-focus && root.has-focus && i == root.visible-focus-index;
             child-action-label: root.child-action-label(row.element-type);
             adds-child: root.adds-child(row.element-type);
             hovered-source-uri: root.hovered-source-uri;
