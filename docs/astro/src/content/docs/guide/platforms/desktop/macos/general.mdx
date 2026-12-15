@@ -10,4 +10,49 @@ We test Slint on these macOS versions and architectures:
 | macOS 15 Sequoia  | aarch64 |
 | macOS 26          | aarch64 |
 
+## Open Files From Finder
+
+{/* cSpell: ignore myformat */}
+
+macOS doesn't pass the files a user opens on the command line, unlike Windows and Linux.
+They arrive when the user double-clicks a file in Finder, drops it on the Dock icon, or chooses "Open With".
+In Rust, receive them with `slint::set_open_file_handler`, which is only available on macOS:
+
+```rust
+fn main() -> Result<(), slint::PlatformError> {
+    let window = MainWindow::new()?;
+    #[cfg(target_os = "macos")]
+    if let Err(err) = slint::set_open_file_handler(|path| {
+        println!("Opening {}", path.display());
+    }) {
+        eprintln!("Can't receive the files macOS opens: {err}");
+    }
+    window.run()
+}
+```
+
+Set the handler before running the event loop, or the file that launched the app is missed.
+The handler runs once per file.
+It's kept until the app exits, so capture components through a `Weak` handle.
+
+macOS only delivers files to an app bundle, and only of the types it declares in `CFBundleDocumentTypes` of its `Info.plist`:
+
+```xml
+<key>CFBundleDocumentTypes</key>
+<array>
+    <dict>
+        <key>CFBundleTypeName</key>
+        <string>My Document</string>
+        <key>CFBundleTypeRole</key>
+        <string>Editor</string>
+        <key>CFBundleTypeExtensions</key>
+        <array>
+            <string>myformat</string>
+        </array>
+    </dict>
+</array>
+```
+
+The `file-open` example in the Slint repository shows a complete app.
+
 For packaging and distribution, see [macOS Packaging](/guide/platforms/desktop/packaging/macos/).

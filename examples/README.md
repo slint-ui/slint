@@ -59,6 +59,7 @@ These examples demonstrate specialized features or integrations:
 | [cpp](./cpp/) | C++ platform API examples (native WIN32, Qt integration, Qt viewer) |
 | [servo](./servo/) | Integration with the Servo web engine |
 | [safe-ui](./safe-ui/) | Safety-critical UI patterns |
+| [file-open](./file-open/) | Receiving the files macOS asks an application to open, such as on a double-click in Finder |
 
 #### External examples
 | Thumbnail  | Description |
