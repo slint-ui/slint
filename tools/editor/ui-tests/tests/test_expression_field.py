@@ -29,30 +29,26 @@ def test_bound_properties_show_an_expression_field_instead_of_their_editor(
         window = first_window(editor)
 
         select(window, "plain-button", "Button")
-        expect(query(window, "Checkable", role=Role.Switch)).to_be_visible()
+        inspector_field(window, "Checkable", Role.Switch)
         expect(query(window, "Checkable", role=Role.Button)).to_be_hidden()
 
         select(window, "bound-button", "Button")
-        expect(query(window, "Checkable", role=Role.Button)).to_be_visible()
+        inspector_field(window, "Checkable", Role.Button)
         expect(query(window, "Checkable", role=Role.Switch)).to_be_hidden()
 
         select(window, "bound-card", "Rectangle")
-        expect(query(window, "Rectangle background", role=Role.Button)).to_be_visible()
+        inspector_field(window, "Rectangle background", Role.Button)
         inspector_field(window, "Corner radius", Role.Button)
         expect(
             query(window, "Top left corner radius", role=Role.TextInput)
         ).to_be_hidden()
-        expect(
-            query(window, "Open Rectangle background in VS Code", role=Role.Button)
-        ).to_be_visible()
+        inspector_field(window, "Open Rectangle background in VS Code", Role.Button)
 
         select(window, "gradient-card", "Rectangle")
-        expect(
-            query(window, "Rectangle background color picker", role=Role.Button)
-        ).to_be_visible()
+        inspector_field(window, "Rectangle background color picker", Role.Button)
 
         select(window, "bound-text", "Text")
-        expect(query(window, "Text content", role=Role.Button)).to_be_visible()
+        inspector_field(window, "Text content", Role.Button)
         expect(query(window, "Text content", role=Role.TextInput)).to_be_hidden()
         inspector_field(window, "Font size", Role.Button)
         expect(query(window, "Font size", role=Role.TextInput)).to_be_hidden()
@@ -72,10 +68,10 @@ def test_bound_properties_show_an_expression_field_instead_of_their_editor(
         expect(element(window, "Rectangle resize bottom-right")).to_be_enabled()
 
         select(window, "pointer-area", "TouchArea")
-        expect(query(window, "Mouse Cursor", role=Role.Combobox)).to_be_visible()
+        inspector_field(window, "Mouse Cursor", Role.Combobox)
 
         select(window, "bound-area", "TouchArea")
-        expect(query(window, "Mouse Cursor", role=Role.Button)).to_be_visible()
+        inspector_field(window, "Mouse Cursor", Role.Button)
         expect(query(window, "Mouse Cursor", role=Role.Combobox)).to_be_hidden()
 
     assert source.read_bytes() == baseline
