@@ -26,6 +26,7 @@ export component BorderRadiusFrame inherits MoveResizeFrame {
     private property <bool> radius-single-corner;
     private property <bool> radius-dragging;
     private property <length> drag-radius;
+    private property <float> drag-fit-factor: 1;
 
     corner-highlighted: root.radius-handle-active;
     highlighted-corner: root.radius-handle-pressed ? root.radius-edit-corner : root.radius-hovered-corner;
@@ -71,16 +72,15 @@ export component BorderRadiusFrame inherits MoveResizeFrame {
             root.side-fit(height, root.top-right-radius, root.bottom-right-radius));
     }
 
-    function fitted-radius(corner: CanvasCorner) -> length {
-        return max(0px, root.corner-radius(corner)) * root.radius-fit-factor();
-    }
-
     function radius-handle-center(corner: CanvasCorner) -> Point {
         let follows-drag-preview = root.radius-dragging
             && (!root.radius-single-corner || corner == root.radius-edit-corner);
+        let fit-factor = root.radius-dragging ? root.drag-fit-factor : root.radius-fit-factor();
         let offset = follows-drag-preview
             ? root.drag-radius * root.geometry-scale
-            : max(root.radius-style.inset, root.fitted-radius(corner) * root.geometry-scale);
+            : max(
+                root.radius-style.inset,
+                max(0px, root.corner-radius(corner)) * fit-factor * root.geometry-scale);
         return {
             x: root.corner-on-left(corner) ? offset : root.width - offset,
             y: root.corner-on-top(corner) ? offset : root.height - offset,
@@ -141,6 +141,7 @@ export component BorderRadiusFrame inherits MoveResizeFrame {
                         || root.shift-pressed
                         || self.event-shift-pressed;
                     root.radius-dragging = false;
+                    root.drag-fit-factor = root.radius-fit-factor();
                     root.interaction-started();
                     root.radius-tooltip-visible = true;
                     root.radius-tooltip-value = root.corner-radius(corner);
