@@ -1,13 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { ButtonBase } from "../../../headless/headless.slint";
 import { Style, Metrics, SegmentedControlStyle } from "../style.slint";
-import { EditorTooltip } from "editor-tooltip.slint";
 
 component Segment inherits ButtonBase {
     in property <SegmentedControlStyle> style;
-    in property <string> tooltip;
     in property <bool> leading;
     private property <length> radius: max(0px, root.style.radius - root.style.border-width);
     private property <length> start-radius: root.leading ? root.radius : 0px;
@@ -16,7 +14,6 @@ component Segment inherits ButtonBase {
     horizontal-stretch: 1;
     focus-on-click: true;
     accessible-checkable: true;
-    accessible-description: root.tooltip;
 
     background << Rectangle {
         border-top-left-radius: root.start-radius;
@@ -48,8 +45,7 @@ export component SegmentedControl inherits FocusScope {
     in property <string> first-label;
     in property <image> second-icon;
     in property <string> second-label;
-    in property <int> selected-index: -1;
-    in property <string> tooltip;
+    in property <int> selected-index;
     callback chosen(int);
     width: 2 * root.style.width;
     height: root.style.height;
@@ -77,37 +73,27 @@ export component SegmentedControl inherits FocusScope {
         background: root.style.background;
         border-width: root.style.border-width;
         border-color: root.style.border;
-        hover := TouchArea {
-            HorizontalLayout {
-                padding: root.style.border-width;
-                first := Segment {
-                    style: root.style;
-                    leading: true;
-                    enabled: root.enabled;
-                    icon: root.first-icon;
-                    text: root.first-label;
-                    tooltip: root.tooltip;
-                    checked: root.selected-index == 0;
-                    focus-on-tab-navigation: root.selected-index != 1;
-                    clicked => { root.chosen(0); }
-                }
-                second := Segment {
-                    style: root.style;
-                    enabled: root.enabled;
-                    icon: root.second-icon;
-                    text: root.second-label;
-                    tooltip: root.tooltip;
-                    checked: root.selected-index == 1;
-                    focus-on-tab-navigation: root.selected-index == 1;
-                    clicked => { root.chosen(1); }
-                }
+        HorizontalLayout {
+            padding: root.style.border-width;
+            first := Segment {
+                style: root.style;
+                leading: true;
+                enabled: root.enabled;
+                icon: root.first-icon;
+                text: root.first-label;
+                checked: root.selected-index == 0;
+                focus-on-tab-navigation: root.selected-index != 1;
+                clicked => { root.chosen(0); }
+            }
+            second := Segment {
+                style: root.style;
+                enabled: root.enabled;
+                icon: root.second-icon;
+                text: root.second-label;
+                checked: root.selected-index == 1;
+                focus-on-tab-navigation: root.selected-index == 1;
+                clicked => { root.chosen(1); }
             }
         }
-        if root.selected-index < 0: Rectangle {
-            width: Metrics.hairline-width;
-            height: parent.height - 2 * Metrics.space-compact;
-            background: root.style.divider;
-        }
-        EditorTooltip { hovered: hover.has-hover; text: root.tooltip; }
     }
 }

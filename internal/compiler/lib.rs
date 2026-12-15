@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore inlines namedreference
 #![doc = include_str!("README.md")]
@@ -531,15 +531,13 @@ async fn compile_document(
     let (foreign_imports, reexports) =
         loader.load_dependencies_recursively(&doc_node, &mut diagnostics, &type_registry).await;
 
-    let ignore_missing_font_files = loader.compiler_config.resource_url_mapper.is_some();
     let mut doc = crate::object_tree::Document::from_node(
         doc_node,
         foreign_imports,
         reexports,
         &mut diagnostics,
         &type_registry,
-        ignore_missing_font_files,
-        &loader.symbol_counters,
+        &loader,
     );
 
     if !diagnostics.has_errors() {

@@ -1,24 +1,46 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-import { Api } from "../../../api.slint";
+import { Api, Hover, HoveredElement } from "../../../api.slint";
+import { CanvasView } from "../../../canvas-view.slint";
+import { Diagnostics } from "../../../diagnostics.slint";
 
 export component CanvasContextMenu inherits ContextMenuArea {
-    in property <bool> has-editable-selection;
-    enabled: root.has-editable-selection;
+    enabled: Diagnostics.preview-editable;
+
+    // Hover.element-at() reads the preview from Rust, which bindings don't track.
+    private property <HoveredElement> pointer-target: {
+        Hover.preview-generation;
+        Api.selection;
+        Hover.element-at(CanvasView.pointer.x, CanvasView.pointer.y, false)
+    }
+
+    function select-under-pointer() {
+        if !root.pointer-target.is-over-selected-element {
+            Api.select-at(CanvasView.pointer.x, CanvasView.pointer.y, false);
+        }
+    }
 
     Menu {
         MenuItem {
             title: @tr("Cut");
-            activated => { Api.selected-element-cut(); }
+            enabled: root.pointer-target.valid;
+            activated => {
+                root.select-under-pointer();
+                Api.selected-element-cut();
+            }
         }
         MenuItem {
             title: @tr("Copy");
-            activated => { Api.selected-element-copy(); }
+            enabled: root.pointer-target.valid;
+            activated => {
+                root.select-under-pointer();
+                Api.selected-element-copy();
+            }
         }
         MenuItem {
             title: @tr("Paste");
-            activated => { Api.paste-element(false, 0px, 0px); }
+            activated => { Api.paste-element(true, CanvasView.pointer.x, CanvasView.pointer.y); }
         }
     }
 }

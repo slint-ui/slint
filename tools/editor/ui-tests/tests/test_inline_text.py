@@ -1,10 +1,9 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cspell:ignore tobytes
 
 from pathlib import Path
-from textwrap import indent
 
 import pytest
 import slint_testing
@@ -23,7 +22,6 @@ from PIL import Image
 from slint_testing import keys
 from source_snapshot import SourceSnapshot
 from test_palette import canvas_drop_position, release_palette_drag
-from test_undo_redo import shortcut
 from ui_assertions import expect
 from ui_driver import (
     double_click_at,
@@ -36,6 +34,7 @@ from ui_driver import (
     press_shortcut,
     screenshot,
     select_fixture_element,
+    undo_shortcut,
     wait_until,
 )
 
@@ -554,38 +553,34 @@ def test_dropped_text_undoes_commit_before_insertion(
         element(window, "Selected Text").single_click(
             slint_testing.PointerEventButton.Left
         )
-        shortcut(window, redo=False)
+        undo_shortcut(window)
         snapshot.wait_for_applied(dropped, source_file.name)
-        shortcut(window, redo=False)
+        undo_shortcut(window)
         snapshot.wait_for_applied(baseline, source_file.name)
 
 
-def test_text_dropped_into_layout_opens_editor_after_snapping(
+def test_text_dropped_into_layout_root_opens_editor(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
 ) -> None:
-    source_file = fixture_project / "CanvasCases.slint"
-    baseline = source_file.read_text()
-    layout = """
-    drop-layout := HorizontalLayout {
-        x: 32px;
-        y: 160px;
-        width: 240px;
-        height: 96px;
-    }
+    source_file = fixture_project / "LayoutRoot.slint"
+    baseline = """export component LayoutRoot inherits HorizontalLayout {
+    width: 240px;
+    height: 96px;
+}
 """
-    baseline = baseline[:-2] + layout + "}\n"
     source_file.write_text(baseline)
-    text_element = 'Text {\n    text: "Text";\n}\n'
-    populated_layout = layout.replace(
-        "    }", indent(text_element, "        ") + "    }"
-    )
-    dropped = baseline.replace(layout, populated_layout, 1).encode()
+    dropped = (
+        baseline[:-2] + '    Text {\n        text: "Text";\n    }\n' + "}\n"
+    ).encode()
     snapshot = SourceSnapshot.capture(fixture_project)
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
         window = first_window(editor)
-        target = center(element(window, id="CanvasCases::drop-layout"))
+        artboard = element(
+            window, "Artboard", role=slint_testing.AccessibleRole.Region
+        ).absolute_position
+        target = slint_testing.LogicalPosition(x=artboard.x + 120, y=artboard.y + 48)
         begin_palette_drag(window, "Text", target)
         release_palette_drag(window, target)
         snapshot.wait_for_applied(dropped, source_file.name)

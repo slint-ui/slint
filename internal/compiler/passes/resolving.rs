@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore depr descr idents shiftbehavior unaryop Unshiftable uppercased
 //! This pass resolves the property binding expressions.
@@ -35,6 +35,7 @@ use std::sync::Arc;
 use strum::IntoEnumIterator;
 use unicode_segmentation::UnicodeSegmentation;
 
+mod from_json;
 mod remove_noop;
 
 /// This represents a scope for the Component, where Component is the repeated component, but
@@ -730,6 +731,11 @@ impl Expression {
                         ctx.diag.slint_sc_error("@keys() expressions are", &node);
                         return Self::from_at_keys_node(node.into(), ctx);
                     }
+                    SyntaxKind::AtFromJson
+                    | SyntaxKind::MemberAccess
+                    | SyntaxKind::IndexExpression => {
+                        return from_json::resolve(node, ctx);
+                    }
                     SyntaxKind::QualifiedName => {
                         return Self::from_qualified_name_node(node.into(), ctx);
                     }
@@ -752,14 +758,6 @@ impl Expression {
                             ctx.diag.slint_sc_error("Function calls are", &node);
                         }
                         return expr;
-                    }
-                    SyntaxKind::MemberAccess => {
-                        return Self::from_member_access_node(node.into(), ctx);
-                    }
-                    SyntaxKind::IndexExpression => {
-                        #[cfg(feature = "slint-sc")]
-                        ctx.diag.slint_sc_error("Index expressions are", &node);
-                        return Self::from_index_expression_node(node.into(), ctx);
                     }
                     SyntaxKind::SelfAssignment => {
                         #[cfg(feature = "slint-sc")]

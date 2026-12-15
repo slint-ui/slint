@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 /*! module for the C++ code generator
  */
@@ -841,7 +841,7 @@ pub fn generate(
 
     let mut file = generate_types(&doc.used_types.borrow().structs_and_enums, &config, &llr);
 
-    for (resource_id, er) in doc.embedded_file_resources.borrow().iter_enumerated() {
+    for (resource_id, er) in llr.embedded_file_resources.iter_enumerated() {
         embed_resource(er, resource_id, &mut file.resources);
     }
 

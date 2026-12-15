@@ -262,31 +262,31 @@
     ]
   },
   "scripts": {
-    "vscode:prepublish": "pnpm build:wasm_lsp-release && pnpm compile-production && pnpm build:ai-plugin && shx echo \"GPL-3.0-only OR LicenseRef-Slint-Software-3.0\" > LICENSE.txt",
+    "vscode:prepublish": "pnpm build:wasm_lsp-release && pnpm compile-production && pnpm build:ai-plugin && shx echo \"GPL-3.0-only OR LicenseRef-Slint-Software-4.0\" > LICENSE.txt",
     "build:ai-plugin": "node ../../ai-plugins/mcp/slint-preview/build-checker.mjs --release && node package-ai-plugin.mjs",
     "build:lsp": "cargo build -p slint-lsp",
     "build:lsp-release": "cargo build --release -p slint-lsp",
     "build:wasm_lsp": "shx pwd | xargs -I {} wasm-pack build --dev --target web --no-pack ../../tools/lsp --out-dir {}/out -- --no-default-features --features backend-winit,renderer-femtovg,preview",
     "build:wasm_lsp-release": "shx pwd | xargs -I {} wasm-pack build --release --target web --no-pack ../../tools/lsp --out-dir {}/out -- --no-default-features --features backend-winit,renderer-femtovg,preview",
-    "compile": "node ./esbuild.js",
-    "compile-production": "node ./esbuild.js --production",
+    "build:grammar": "node ../grammar/build.mjs && shx cp ../grammar/dist/slint.tmLanguage.json .",
+    "compile": "pnpm build:grammar && node ./esbuild.js",
+    "compile-production": "pnpm build:grammar && node ./esbuild.js --production",
     "package": "pnpm dlx @vscode/vsce package --no-dependencies",
     "local-package": "shx mkdir -p bin && shx cp ../../target/debug/slint-lsp* bin/ && pnpm run package",
-    "watch": "tsc -watch -p ./",
+    "watch": "pnpm build:grammar && tsc -watch -p ./",
     "pretest": "pnpm compile && pnpm check",
     "check": "biome check",
     "format": "biome format",
     "format:fix": "biome format --write",
     "lint": "biome lint",
     "lint:fix": "biome lint --fix",
-    "test_grammar": "vscode-tmgrammar-test \"tests/grammar/*.slint\"",
     "type-check": "tsc --noEmit -p src/tsconfig.json",
     "test": "node ./out/test/runTest.js",
-    "clean": "shx rm -rf out bin LICENSE.txt slint-*.vsix"
+    "clean": "shx rm -rf out bin LICENSE.txt slint.tmLanguage.json slint-*.vsix"
   },
   "dependencies": {
     "fs-extra": "11.4.1",
-    "simple-git": "4.1.0",
+    "simple-git": "4.3.0",
     "vscode-languageclient": "9.0.1",
     "vscode-languageserver": "9.0.1",
     "vscode-languageserver-types": "3.18.6"
@@ -298,7 +298,6 @@
     "@types/vscode": "1.82.0",
     "esbuild": "0.28.2",
     "shx": "0.4.0",
-    "typescript": "catalog:",
-    "vscode-tmgrammar-test": "0.1.3"
+    "typescript": "catalog:"
   }
 }
