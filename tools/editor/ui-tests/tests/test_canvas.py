@@ -792,6 +792,14 @@ def radius_handle_positions(
     }
 
 
+def assert_shared_radius_inset(window: slint_testing.Window, inset: float) -> None:
+    x, y, width, height = selection_frame(window, "Rectangle")
+    for corner, position in radius_handle_positions(window).items():
+        expected_x = x + inset if "left" in corner else x + width - inset
+        expected_y = y + inset if "top" in corner else y + height - inset
+        assert math.hypot(position.x - expected_x, position.y - expected_y) < 1.5
+
+
 def assert_radius_handle_positions(
     window: slint_testing.Window,
     initial_positions: dict[str, slint_testing.LogicalPosition],
@@ -1557,13 +1565,9 @@ def test_zero_radius_handles_stay_visible_and_drag_back_to_zero(
         window = first_window(editor)
         select_fixture_element(window, "Rectangle")
         radius_handle(window, "top-left")
-        x, y, width, height = selection_frame(window, "Rectangle")
+        x, y, _, _ = selection_frame(window, "Rectangle")
         initial_positions = radius_handle_positions(window)
-        for corner, position in initial_positions.items():
-            expected_x = x + 12 if "left" in corner else x + width - 12
-            expected_y = y + 12 if "top" in corner else y + height - 12
-            assert abs(position.x - expected_x) < 1.5
-            assert abs(position.y - expected_y) < 1.5
+        assert_shared_radius_inset(window, 12)
 
         start = initial_positions["top-left"]
         corner_position = slint_testing.LogicalPosition(x=x, y=y)
@@ -1571,17 +1575,9 @@ def test_zero_radius_handles_stay_visible_and_drag_back_to_zero(
         window.dispatch_event(slint_testing.PointerPressEvent(start, button))
         window.dispatch_event(slint_testing.PointerMoveEvent(corner_position))
         wait_for_radius_tooltip(window, 0)
-        for corner, position in radius_handle_positions(window).items():
+        for corner in CORNERS:
             expect(query(window, f"Rectangle radius {corner}")).to_be_visible()
-            expected_x = x if "left" in corner else x + width
-            expected_y = y if "top" in corner else y + height
-            assert (
-                position_distance(
-                    position,
-                    slint_testing.LogicalPosition(x=expected_x, y=expected_y),
-                )
-                < 1.5
-            )
+        assert_shared_radius_inset(window, 0)
 
         window.dispatch_event(
             slint_testing.PointerReleaseEvent(corner_position, button)
@@ -1725,7 +1721,31 @@ def test_explicit_corner_radius_makes_every_handle_independent(
         window.dispatch_event(slint_testing.PointerReleaseEvent(end, button))
 
 
-def test_radius_drag_passes_the_room_left_by_the_adjacent_corner(
+def test_shift_drag_relinks_independent_radii(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / "Main.slint"
+    baseline = source_file.read_bytes()
+    source_file.write_bytes(radius_source(baseline, {"top-left": 20}))
+    snapshot = SourceSnapshot.capture(fixture_project)
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        select_fixture_element(window, "Rectangle")
+        handle = radius_handle(window, "top-left")
+
+        def check_preview() -> None:
+            wait_for_radius_tooltip(window, 24)
+            assert_shared_radius_inset(window, 24)
+
+        manual_radius_drag(
+            window, handle, 4, 4, snapshot, shift=True, check_preview=check_preview
+        )
+        snapshot.wait_for_applied(radius_source(baseline, dict.fromkeys(CORNERS, 24)))
+
+
+def test_radius_drag_passes_room_left_by_the_adjacent_corner(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
