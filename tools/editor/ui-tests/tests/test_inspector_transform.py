@@ -155,7 +155,7 @@ def test_corner_slider_focus_ring_requires_keyboard_navigation(
     ) as app:
         window = first_window(app)
         select_element(window, "Rectangle")
-        slider = element(window, "All corner radii slider")
+        slider = inspector_field(window, "All corner radii slider")
         thumb = element(slider, id="InspectorSlider::thumb")
 
         def has_focus_ring():
@@ -248,7 +248,7 @@ def test_corner_scrub_clamps_and_cancels(
         select_element(window, "Rectangle")
         if index >= 0:
             action(window, "Separate corners")
-        field = element(window, label, role=slint_testing.AccessibleRole.TextInput)
+        field = inspector_field(window, label, slint_testing.AccessibleRole.TextInput)
         start = center(field)
         end = slint_testing.LogicalPosition(x=start.x - 20, y=start.y)
         button = slint_testing.PointerEventButton.Left
@@ -284,7 +284,7 @@ def test_corner_field_click_places_cursor_without_scrubbing(
         select_element(window, "Rectangle")
         if index >= 0:
             action(window, "Separate corners")
-        field = element(window, label, role=slint_testing.AccessibleRole.TextInput)
+        field = inspector_field(window, label, slint_testing.AccessibleRole.TextInput)
         field.invoke_accessible_default_action()
         text_input = element(field, id="EditorInput::input")
         rect = text_input.absolute_rect

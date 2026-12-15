@@ -153,14 +153,7 @@ impl Tree for OutlineModel {
                 let root = self.root_component.node.as_ref().map(|n| {
                     let elem = n.Element();
                     let base_type = elem.QualifiedName().map(|base| base.text().to_shared_string());
-                    let name = match elem.QualifiedName() {
-                        None => n.DeclaredIdentifier().text().to_shared_string(),
-                        Some(base) => slint::format!(
-                            "{} inherits {} ",
-                            n.DeclaredIdentifier().text(),
-                            base.text()
-                        ),
-                    };
+                    let name = n.DeclaredIdentifier().text().to_string().trim().to_shared_string();
                     let icon_kind = super::element_catalog::kind_for_type(
                         base_type.as_deref().unwrap_or_default(),
                     );

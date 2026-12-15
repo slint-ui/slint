@@ -3382,7 +3382,7 @@ mod tests {
             true
         });
         editor.show().unwrap();
-        editor.window().set_size(slint::LogicalSize::new(1360., 860.));
+        editor.window().set_size(slint::LogicalSize::new(1360., 1200.));
         slint::platform::update_timers_and_animations();
         let switch = i_slint_backend_testing::ElementHandle::find_by_accessible_label(
             &editor,

@@ -1,0 +1,40 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+import { Api } from "../../../api.slint";
+import { Style, InspectorStyle } from "../../../style.slint";
+import { EditorInput } from "../../../components/index.slint";
+import { InspectorSection } from "../../../components/inspector/index.slint";
+
+export component InspectorElementIdSection inherits InspectorSection {
+    in property <InspectorStyle> style: Style.inspector-layout;
+
+    title: @tr("Name");
+    accessible-role: groupbox;
+    accessible-label: root.title;
+
+    HorizontalLayout {
+        padding-left: root.style.padding;
+        padding-right: root.style.padding;
+
+        EditorInput {
+            horizontal-stretch: 1;
+            accessible-name: @tr("Name");
+            value: Api.current-element.id;
+            placeholder: @tr("name");
+            commit-key: "\{Api.current-element.source-uri}:\{Api.current-element.offset}";
+            normalize-accepted: true;
+            normalize-input: true;
+            normalized(text) => { return Api.normalize-element-id(text); }
+            normalized-cursor(text, cursor) => { return Api.normalized-element-id-cursor(text, cursor); }
+            accepted(text) => {
+                let id = Api.normalize-element-id(text);
+                if id != Api.current-element.id {
+                    Api.set-element-id(Api.current-element.source-uri, Api.current-element.source-version, Api.current-element.offset, id);
+                }
+                self.take-draft();
+                return false;
+            }
+        }
+    }
+}
