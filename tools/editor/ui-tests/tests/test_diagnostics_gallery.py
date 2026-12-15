@@ -188,12 +188,14 @@ def test_diagnostics_gallery_file_tree_keyboard_navigation(
     source.write_text(f"""import {{ DiagnosticsGalleryWindow }} from "{DIAGNOSTICS_GALLERY}";
 import {{ Api }} from "{EDITOR_UI / "api.slint"}";
 
-export component GalleryNavigation inherits DiagnosticsGalleryWindow {{
-    private property <string> toggled-folder;
+global NavigationTest {{
+    out property <string> toggled-folder;
     callback toggle-folder <=> Api.file-tree-toggle;
-    toggle-folder(path) => {{ root.toggled-folder = path; }}
+    toggle-folder(path) => {{ self.toggled-folder = path; }}
+}}
 
-    Text {{ text: root.toggled-folder; }}
+export component GalleryNavigation inherits DiagnosticsGalleryWindow {{
+    Text {{ text: NavigationTest.toggled-folder; }}
     FocusScope {{
         width: 10px;
         height: 10px;
