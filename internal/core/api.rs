@@ -445,6 +445,41 @@ impl raw_window_handle_06::HasDisplayHandle for WindowHandle {
     }
 }
 
+/// Options for [`Window::show_with_options()`].
+///
+/// Start from [`WindowOptions::default()`] and set the options with the `with_` functions.
+#[derive(Clone, Default)]
+pub struct WindowOptions {
+    parent: Option<alloc::rc::Weak<dyn WindowAdapter>>,
+}
+
+impl WindowOptions {
+    /// Sets `parent` as the parent window.
+    ///
+    /// Use it for a window that belongs to another window, such as a tool palette, an inspector, or a non-modal dialog.
+    /// Apple's Human Interface Guidelines call this kind of window a [panel](https://developer.apple.com/design/human-interface-guidelines/panels).
+    ///
+    /// The window always stays above its parent, even while the parent has focus.
+    /// Unlike a window with `always-on-top`, it doesn't stay above other windows.
+    /// Hiding the parent hides the window.
+    /// The window doesn't block input to its parent.
+    /// If the platform doesn't support parent windows, Slint shows it as a normal window.
+    ///
+    /// The options don't keep `parent` alive.
+    /// If `parent` no longer exists when the window is shown, Slint shows it as a normal window.
+    #[must_use]
+    pub fn with_parent(mut self, parent: &Window) -> Self {
+        self.parent = Some(alloc::rc::Rc::downgrade(&parent.0.window_adapter()));
+        self
+    }
+
+    /// The window adapter of the window set with [`Self::with_parent()`], if it still exists.
+    #[doc(hidden)]
+    pub fn parent(&self) -> Option<alloc::rc::Rc<dyn WindowAdapter>> {
+        self.parent.as_ref()?.upgrade()
+    }
+}
+
 /// This type represents a window towards the windowing system, that's used to render the
 /// scene of a component. It provides API to control windowing system specific aspects such
 /// as the position on the screen.
@@ -507,6 +542,21 @@ impl Window {
     /// strong reference.
     pub fn show(&self) -> Result<(), PlatformError> {
         self.0.show()
+    }
+
+    /// Shows the window on the screen, like [`Self::show()`], with the given [`WindowOptions`].
+    ///
+    /// ```rust,no_run
+    /// # use i_slint_core::api::{Window, WindowOptions};
+    /// # fn f(window: &Window, main_window: &Window) {
+    /// window.show_with_options(WindowOptions::default().with_parent(main_window)).unwrap();
+    /// # }
+    /// ```
+    ///
+    /// Returns [`PlatformError::Unsupported`] if the window is already shown
+    /// and the options have a parent that still exists.
+    pub fn show_with_options(&self, options: WindowOptions) -> Result<(), PlatformError> {
+        self.0.show_with_options(options)
     }
 
     /// Hides the window, so that it is not visible anymore. The additional strong

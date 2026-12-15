@@ -2631,6 +2631,13 @@ impl WindowAdapter for QtWindow {
                 bool wasVisible = widget_ptr->isVisible();
 
                 widget_ptr->hide();
+                // Hiding ends the relationship with the parent set by show_with_options().
+                // Clear it before counting the windows that are left, which counts transient windows.
+                if (widget_ptr->isWindow()) {
+                    if (auto window = widget_ptr->windowHandle()) {
+                        window->setTransientParent(nullptr);
+                    }
+                }
                 if (wasVisible) {
                     // Since we don't call close(), try to compute whether this was the last window and that
                     // we must end the application
@@ -2771,8 +2778,13 @@ impl WindowAdapter for QtWindow {
                 widget_ptr->resize(size.expandedTo({1, 1}));
             }
 
+            // Changing the flags of a window hides it.
+            bool wasVisible = widget_ptr->isVisible();
             widget_ptr->setWindowFlag(Qt::FramelessWindowHint, no_frame);
             widget_ptr->setWindowFlag(Qt::WindowStaysOnTopHint, always_on_top);
+            if (wasVisible && !widget_ptr->isVisible()) {
+                widget_ptr->show();
+            }
 
                         {
                 // Depending on the request, we either set or clear the bits.
@@ -3121,6 +3133,27 @@ impl WindowAdapterInternal for QtWindow {
             widget_ptr->activateWindow();
         }};
         Ok(())
+    }
+
+    fn show_with_options(
+        &self,
+        options: &i_slint_core::api::WindowOptions,
+    ) -> Result<(), PlatformError> {
+        let widget_ptr = self.widget_ptr();
+        if let Some(parent) = options.parent() {
+            let parent_widget_ptr = crate::QtWidgetAccessor::qt_widget_ptr(parent.window())
+                .ok_or(PlatformError::Unsupported)?;
+            // A transient parent keeps the widget a top-level window, with its own window flags
+            // and screen coordinates, unlike QWidget::setParent().
+            cpp!(unsafe [widget_ptr as "QWidget*", parent_widget_ptr as "QWidget*"] {
+                // winId() creates the native windows, and with them the QWindows.
+                widget_ptr->winId();
+                QWidget *parent = parent_widget_ptr->window();
+                parent->winId();
+                widget_ptr->windowHandle()->setTransientParent(parent->windowHandle());
+            });
+        }
+        self.set_visible(true)
     }
 }
 
