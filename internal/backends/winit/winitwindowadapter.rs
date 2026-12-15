@@ -581,6 +581,9 @@ pub struct WinitWindowAdapter {
     /// Whether a *mouse* button is currently pressed. Touch input is handled
     /// separately via `process_touch_input` and does not affect this flag.
     pressed: Cell<bool>,
+    /// The window that received the last mouse press, and receives the moves and the release
+    /// until the button is released.
+    pointer_grab_target: RefCell<Option<Weak<Self>>>,
     current_resize_direction: Cell<Option<ResizeDirection>>,
     /// Allocates small i32 finger ids for winit's per-device u64 touch ids.
     touch_finger_ids: RefCell<crate::touch_finger_id::TouchFingerIdAllocator>,
@@ -639,6 +642,7 @@ impl WinitWindowAdapter {
             custom_cursor_source: Cell::new(None),
             cursor_pos: Default::default(),
             pressed: Default::default(),
+            pointer_grab_target: Default::default(),
             current_resize_direction: Default::default(),
             touch_finger_ids: Default::default(),
         });
@@ -1544,24 +1548,11 @@ impl WinitWindowAdapter {
     /// Returns the origin of this popup in the logical coordinates of its parent window,
     /// or `None` if this isn't a popup or the platform doesn't report the position.
     fn origin_in_parent(&self) -> Option<LogicalVector> {
-        let parent = self.parent.upgrade()?;
+        self.parent.upgrade()?;
         let window = self.winit_window()?;
         let scale_factor = self.window().scale_factor() as f64;
-        // On Wayland, a popup's outer position is relative to its parent,
-        // and a toplevel's position is unknown.
-        let origin = if self.shared_backend_data.is_wayland {
-            window.outer_position().ok()?.to_logical::<f64>(scale_factor)
-        } else {
-            let parent_window = parent.winit_window()?;
-            let screen_origin = |w: &dyn winit::window::Window| {
-                let outer = w.outer_position().ok()?;
-                let surface = w.surface_position();
-                Some((outer.x + surface.x, outer.y + surface.y))
-            };
-            let (x, y) = screen_origin(&*window)?;
-            let (px, py) = screen_origin(&*parent_window)?;
-            winit::dpi::PhysicalPosition::new(x - px, y - py).to_logical::<f64>(scale_factor)
-        };
+        // winit reports a popup's outer position relative to its parent's content area.
+        let origin = window.outer_position().ok()?.to_logical::<f64>(scale_factor);
         Some(LogicalVector::new(origin.x as Coord, origin.y as Coord))
     }
 
@@ -1596,6 +1587,32 @@ impl WinitWindowAdapter {
             }
         }
         (target, target_position)
+    }
+
+    /// Returns `position` in the coordinates of `target`, which is this window or one of its
+    /// parents, or `None` if `target` isn't in the chain or a position is unknown.
+    fn position_in_ancestor(
+        &self,
+        target: &Rc<Self>,
+        position: LogicalPoint,
+    ) -> Option<LogicalPoint> {
+        let mut current = self.self_weak.upgrade()?;
+        let mut position = position;
+        while !Rc::ptr_eq(&current, target) {
+            position += current.origin_in_parent()?;
+            current = current.parent.upgrade()?;
+        }
+        Some(position)
+    }
+
+    /// Like `adjust_mouse_event_to_popup_parent`, but while a button is held,
+    /// returns the window that received the press.
+    fn pointer_target(&self, position: LogicalPoint) -> (Rc<Self>, LogicalPoint) {
+        let grab = self.pointer_grab_target.borrow().as_ref().and_then(Weak::upgrade);
+        grab.and_then(|target| {
+            Some((target.clone(), self.position_in_ancestor(&target, position)?))
+        })
+        .unwrap_or_else(|| self.adjust_mouse_event_to_popup_parent(position))
     }
 
     /// Handles a winit window event for this window: applies the window event filter, feeds
@@ -1849,7 +1866,7 @@ impl WinitWindowAdapter {
                 if let winit::event::PointerSource::Touch { finger_id, .. } = source {
                     self.dispatch_touch_event((*device_id, *finger_id), logical, TouchPhase::Moved);
                 } else {
-                    let (target, position) = self.adjust_mouse_event_to_popup_parent(logical);
+                    let (target, position) = self.pointer_target(logical);
                     // winit sends this event at a very high frequency, so coalesce the moves.
                     self.shared_backend_data.buffer_mouse_move(&Rc::downgrade(&target), position);
                     if self.pressed.get() {
@@ -1919,8 +1936,7 @@ impl WinitWindowAdapter {
                 // For the events that carry no position of their own.
                 self.cursor_pos.set(logical);
 
-                let (target, position) = self.adjust_mouse_event_to_popup_parent(logical);
-                let ev = match state {
+                let (target, ev) = match state {
                     winit::event::ElementState::Pressed => {
                         if button == PointerEventButton::Left
                             && self.current_resize_direction.get().is_some()
@@ -1930,21 +1946,27 @@ impl WinitWindowAdapter {
                         }
 
                         self.pressed.set(true);
-                        BackendMouseEvent::Pressed {
+                        let (target, position) = self.adjust_mouse_event_to_popup_parent(logical);
+                        self.pointer_grab_target.replace(Some(Rc::downgrade(&target)));
+                        let ev = BackendMouseEvent::Pressed {
                             position,
                             button,
                             click_count: 0,
                             touch_finger_id: 0,
-                        }
+                        };
+                        (target, ev)
                     }
                     winit::event::ElementState::Released => {
                         self.pressed.set(false);
-                        BackendMouseEvent::Released {
+                        let (target, position) = self.pointer_target(logical);
+                        self.pointer_grab_target.take();
+                        let ev = BackendMouseEvent::Released {
                             position,
                             button,
                             click_count: 0,
                             touch_finger_id: 0,
-                        }
+                        };
+                        (target, ev)
                     }
                 };
                 target.dispatch_internal_event(ev);
