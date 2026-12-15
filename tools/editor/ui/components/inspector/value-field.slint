@@ -45,6 +45,8 @@ export component InspectorValueField inherits FocusScope {
     width: Style.inspector-layout.column-width;
     height: root.style.height;
 
+    focus-on-tab-navigation: false;
+
     changed commit-key => { root.cancel-scrub(); }
 
     function cancel-scrub() {

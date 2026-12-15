@@ -95,6 +95,39 @@ def image_alignment_button(
 
 
 @pytest.mark.parametrize(
+    ("start", "end", "shortcut"),
+    [
+        ("Position X", "Position Y", (keys.Tab,)),
+        ("Position Y", "Position X", (keys.Shift, keys.Tab)),
+    ],
+)
+def test_geometry_tab_focus_moves_directly_between_inputs(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+    start: str,
+    end: str,
+    shortcut: tuple[str, ...],
+) -> None:
+    with launch_editor(
+        editor_binary, editor_environment, fixture_project / INSPECTOR_SOURCE
+    ) as editor:
+        window = first_window(editor)
+        select_element(window, "Rectangle")
+        start_input = inspector_field(
+            window, start, slint_testing.AccessibleRole.TextInput
+        )
+        end_input = inspector_field(window, end, slint_testing.AccessibleRole.TextInput)
+
+        start_input.invoke_accessible_default_action()
+        press_shortcut(window, *shortcut)
+        press_key(window, "7")
+
+        expect(end_input).to_have_value("7")
+        expect(start_input).to_have_value("32")
+
+
+@pytest.mark.parametrize(
     ("property_name", "original_value", "value", "old", "new"),
     [
         ("x", 32, "44", b"        x: 32px;", b"        x: 44px;"),
@@ -1484,6 +1517,29 @@ def test_font_size_stepper_uses_current_value_and_undo(
         select_element(window, "Text")
         press_shortcut(window, keys.Control, "z")
         snapshot.wait_for_applied(baseline, INSPECTOR_SOURCE)
+
+
+def test_font_size_tab_focus_moves_from_weight_to_input(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    with launch_editor(
+        editor_binary, editor_environment, fixture_project / INSPECTOR_SOURCE
+    ) as editor:
+        window = first_window(editor)
+        select_element(window, "Text")
+        size = inspector_field(
+            window, "Font size", slint_testing.AccessibleRole.TextInput
+        )
+        size.invoke_accessible_default_action()
+        press_shortcut(window, keys.Shift, keys.Tab)
+        press_key(window, keys.Return)
+        expect(query(window, id="InspectorComboBox::options-content")).to_be_visible()
+        press_key(window, keys.Escape)
+        press_key(window, keys.Tab)
+        press_key(window, "7")
+        expect(size).to_have_value("7")
 
 
 @pytest.mark.parametrize(
