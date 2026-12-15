@@ -29,6 +29,10 @@ export component EditorInput inherits InputSurface {
     keyboard(event) => { return reject; }
     public function focus-input() { input.focus(); }
     public function select-range(start: int, end: int) { input.set-selection-offsets(start, end); }
+    public function replace-input(text: string, cursor: int) {
+        input.text = text;
+        input.set-selection-offsets(cursor, cursor);
+    }
     public function commit-value(value: string) -> bool { return root.accept-input(value); }
     public function take-draft() -> string {
         let draft = input.text;
@@ -43,6 +47,7 @@ export component EditorInput inherits InputSurface {
     out property <color> paint-foreground: root.paint.foreground;
     out property <bool> input-focused: input.has-focus;
     out property <string> input-value: input.text;
+    out property <int> input-cursor: input.cursor-position-byte-offset;
     in property <string> commit-key: "";
     private property <string> active-commit-key: root.commit-key;
     private property <bool> edited: false;

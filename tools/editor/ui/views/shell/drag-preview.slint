@@ -79,13 +79,35 @@ export component OutlineDragRow inherits Rectangle {
             opacity: AppState.outline-drag-icon-opacity;
         }
 
-        Text {
+        HorizontalLayout {
             horizontal-stretch: 1;
-            text: AppState.outline-drag-label;
-            color: root.style.foreground;
-            font-size: root.style.font-size;
-            vertical-alignment: center;
-            overflow: elide;
+            spacing: 4px;
+            alignment: start;
+            cross-axis-alignment: center;
+
+            if AppState.outline-drag-id != "": Text {
+                text: AppState.outline-drag-id;
+                color: root.style.foreground;
+                font-size: root.style.font-size;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if AppState.outline-drag-id != "": Text {
+                text: ":=";
+                color: root.style.muted;
+                font-size: root.style.font-size;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: AppState.outline-drag-type;
+                color: root.style.foreground;
+                font-size: root.style.font-size;
+                vertical-alignment: center;
+                overflow: elide;
+            }
         }
     }
 }
