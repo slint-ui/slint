@@ -273,7 +273,7 @@ export component Example inherits Window {
 <SlintProperty propName="render-in-place" typeName="bool" defaultValue="true">
 Whether the children render where they are.
 When `false`, they only show through a `ShaderEffect`.
-Pointer and keyboard events still reach them.
+While hidden, they still respond to clicks at their own position, not where the `ShaderEffect` draws them.
 </SlintProperty>
 
 ### live
