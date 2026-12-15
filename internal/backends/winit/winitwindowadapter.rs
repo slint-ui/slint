@@ -1926,7 +1926,9 @@ impl WinitWindowAdapter {
             if !self.has_presentable_frame.get() && !self.shared_backend_data.is_wayland {
                 let _ = self.draw();
                 #[cfg(target_os = "macos")]
-                if self.reveal_on_first_frame.borrow().is_none() {
+                if !self.has_presentable_frame.get()
+                    && self.reveal_on_first_frame.borrow().is_none()
+                {
                     *self.reveal_on_first_frame.borrow_mut() =
                         crate::macos::RevealOnFirstFrame::new(&winit_window);
                 }
