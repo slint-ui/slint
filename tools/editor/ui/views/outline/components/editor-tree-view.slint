@@ -2,40 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { ListView } from "std-widgets.slint";
-import { ButtonBase } from "../../../../../headless/headless.slint";
 import { AppState } from "../../../app-state.slint";
-import { Style, Metrics, TreeStyle, TreeRowStyle } from "../../../style.slint";
+import { Style, Metrics, TreeStyle } from "../../../style.slint";
 import { Api, DropLocation, OutlineTreeNode } from "../../../api.slint";
 import { ElementVisuals } from "../../../element-visuals.slint";
 import { Icons } from "../../../icons/index.slint";
 import { EditorScrollIndicators, EditorTooltip, ElementNameLabel } from "../../../components/index.slint";
 import { OutlineDragRow } from "../../shell/index.slint";
-
-component OutlineChildButton inherits ButtonBase {
-    in property <TreeRowStyle> style;
-
-    width: root.style.hit-size;
-    height: root.style.hit-size;
-    mouse-cursor: pointer;
-    focus-on-tab-navigation: false;
-
-    background << Rectangle {
-        border-radius: root.style.radius;
-        background: root.hovered ? root.style.hover-background : transparent;
-    }
-
-    content << Image {
-        width: Metrics.icon-small;
-        height: Metrics.icon-small;
-        source: root.icon;
-        colorize: root.style.foreground;
-    }
-
-    EditorTooltip {
-        hovered: root.hovered;
-        text: root.text;
-    }
-}
 
 component EditorTreeRow {
     in property <TreeStyle> style: Style.tree;
@@ -66,11 +39,9 @@ component EditorTreeRow {
     callback drag-started();
     callback row-hover-changed(int, bool);
     callback expanded-changed(int, bool);
-    callback add-child-requested(string, int);
     callback id-edit-requested();
     callback id-edit-finished(string, int, string);
     callback id-edit-cancelled();
-    callback remove-child-requested();
 
     property <bool> current: node.uri == current-source-uri && node.offset == current-offset;
     property <int> level-safe: max(1, node.indent-level + 1);
@@ -90,17 +61,6 @@ component EditorTreeRow {
     property <length> gap-height: root.gap-before || root.gap-after ? Metrics.outline-row-height : 0px;
     property <length> content-y: root.gap-before ? root.gap-height : 0px;
     property <image> row-icon: ElementVisuals.for-kind(node.icon-kind).icon;
-    property <string> add-child-label: !root.current ? ""
-        : root.node.element-type == "TabWidget" ? @tr("Add Tab")
-        : root.node.element-type == "RadioGroup" ? @tr("Add Radio Button")
-        : "";
-    property <bool> show-add-child: root.add-child-label != "";
-
-    property <string> remove-child-label: !root.current ? ""
-        : root.node.element-type == "Tab" ? @tr("Remove Tab")
-        : root.node.element-type == "RadioButton" ? @tr("Remove Radio Button")
-        : "";
-    property <bool> show-remove-child: root.remove-child-label != "";
 
     height: Metrics.outline-row-height + root.gap-height;
     vertical-stretch: 0;
@@ -459,28 +419,6 @@ component EditorTreeRow {
                                 }
                             }
                         }
-
-                        if root.show-add-child || root.show-remove-child: Rectangle {
-                            width: root.style.row.hit-size;
-                        }
-                    }
-
-                    if root.show-add-child: OutlineChildButton {
-                        x: parent.width - self.width - root.style.row.padding-inline;
-                        y: root.content-y + (Metrics.outline-row-height - self.height) / 2;
-                        style: root.style.row;
-                        text: root.add-child-label;
-                        icon: Icons.plus;
-                        clicked => { root.add-child-requested(root.node.uri, root.node.offset); }
-                    }
-
-                    if root.show-remove-child: OutlineChildButton {
-                        x: parent.width - self.width - root.style.row.padding-inline;
-                        y: root.content-y + (Metrics.outline-row-height - self.height) / 2;
-                        style: root.style.row;
-                        text: root.remove-child-label;
-                        icon: Icons.trash;
-                        clicked => { root.remove-child-requested(); }
                     }
 
                     if root.gap-before || root.gap-after: OutlineDragRow {
@@ -534,8 +472,6 @@ export component EditorTreeView inherits FocusScope {
     callback row-current-requested(string, int);
     callback drag-started();
     callback row-expanded-changed(int, bool);
-    callback row-add-child-requested(string, int);
-    callback row-remove-child-requested();
 
     horizontal-stretch: 1;
     accessible-role: AccessibleRole.list;
@@ -664,9 +600,6 @@ export component EditorTreeView inherits FocusScope {
             expanded-changed(row-index, expanded) => {
                 root.row-expanded-changed(row-index, expanded);
             }
-            add-child-requested(uri, offset) => {
-                root.row-add-child-requested(uri, offset);
-            }
             id-edit-requested => {
                 root.edit-id(i);
             }
@@ -676,9 +609,6 @@ export component EditorTreeView inherits FocusScope {
             }
             id-edit-cancelled => {
                 root.end-id-edit();
-            }
-            remove-child-requested => {
-                root.row-remove-child-requested();
             }
         }
     }
