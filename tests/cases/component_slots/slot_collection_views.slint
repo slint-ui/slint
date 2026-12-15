@@ -20,6 +20,7 @@ component DecoratedPage inherits Page {
 
 component Group {
     in property <string> suffix;
+    in property <int> activate-on-init: -1;
     out property <int> length: entries.length;
     out property <int> last-index: -1;
     out property <int> cursor: input.cursor-position-byte-offset;
@@ -34,6 +35,9 @@ component Group {
                 TouchArea {
                     accessible-role: button;
                     accessible-label: caption.text;
+                    init => {
+                        if index == root.activate-on-init { self.clicked(); }
+                    }
                     clicked => {
                         entry.value += helper.delta;
                         root.last-index = index;
@@ -87,7 +91,9 @@ export component TestCase inherits Window {
     out property <int> primary-cursor: primary.cursor;
     out property <int> secondary-cursor: secondary.cursor;
     out property <length> nominal-width: nominal.view-width;
-    out property <bool> test: primary.length == 2 && secondary.length == 1;
+    out property <bool> test: primary.length == 2 && secondary.length == 1
+        && first.value == 0 && second.value == 3 && other.value == 0
+        && primary.last-index == 1 && primary.cursor == 2 && secondary.cursor == 0;
     public function rename() {
         first.title = "Renamed";
         nominal-page.title = "Updated";
@@ -95,6 +101,7 @@ export component TestCase inherits Window {
     VerticalLayout {
         primary := DerivedGroup {
             suffix: " A";
+            activate-on-init: 1;
             first := Page { title: "First"; constructed => { root.constructions += 1; } }
             second := DecoratedPage { title: "Second"; constructed => { root.constructions += 1; } }
         }
@@ -123,7 +130,7 @@ assert_eq!(instance.get_nominal_width(), 100.);
 let first = ElementHandle::find_by_accessible_label(&instance, "First A").next().unwrap();
 first.mock_single_click(PointerEventButton::Left);
 assert_eq!(instance.get_first_value(), 3);
-assert_eq!(instance.get_second_value(), 0);
+assert_eq!(instance.get_second_value(), 3);
 assert_eq!(instance.get_other_value(), 0);
 assert_eq!(instance.get_last_index(), 0);
 assert_eq!(ElementHandle::find_by_accessible_label(&instance, "First: 3").count(), 1);
@@ -134,7 +141,7 @@ assert_eq!(ElementHandle::find_by_accessible_label(&instance, "First B").count()
 assert_eq!(ElementHandle::find_by_accessible_label(&instance, "Nominal Updated").count(), 1);
 let second = ElementHandle::find_by_accessible_label(&instance, "Second A").next().unwrap();
 second.mock_single_click(PointerEventButton::Left);
-assert_eq!(instance.get_second_value(), 3);
+assert_eq!(instance.get_second_value(), 6);
 assert_eq!(instance.get_last_index(), 1);
 assert_eq!(instance.get_primary_cursor(), 2);
 assert_eq!(instance.get_secondary_cursor(), 0);
@@ -147,29 +154,33 @@ assert(instance->get_test());
 assert_eq(instance->get_constructions(), 4);
 assert_eq(instance->get_nominal_width(), 100.f);
 
+#ifndef SLINT_FEATURE_LIVE_PREVIEW
 auto click = [&](std::string_view label) {
     auto views = slint::testing::ElementHandle::find_by_accessible_label(instance, label);
-    assert_eq(views.size(), 1);
+    assert_eq(views.size(), 1u);
     auto pos = views[0].absolute_position();
     auto size = views[0].size();
     slint_testing::send_mouse_click(&*instance, pos.x + size.width / 2, pos.y + size.height / 2);
 };
 click("First A");
 assert_eq(instance->get_first_value(), 3);
-assert_eq(instance->get_second_value(), 0);
+assert_eq(instance->get_second_value(), 3);
 assert_eq(instance->get_other_value(), 0);
 assert_eq(instance->get_last_index(), 0);
-assert_eq(slint::testing::ElementHandle::find_by_accessible_label(instance, "First: 3").size(), 1);
+assert_eq(slint::testing::ElementHandle::find_by_accessible_label(instance, "First: 3").size(), 1u);
+#endif
 instance->invoke_rename();
 assert_eq(instance->get_nominal_width(), 200.f);
-assert_eq(slint::testing::ElementHandle::find_by_accessible_label(instance, "Renamed A").size(), 1);
-assert_eq(slint::testing::ElementHandle::find_by_accessible_label(instance, "First B").size(), 1);
-assert_eq(slint::testing::ElementHandle::find_by_accessible_label(instance, "Nominal Updated").size(), 1);
+#ifndef SLINT_FEATURE_LIVE_PREVIEW
+assert_eq(slint::testing::ElementHandle::find_by_accessible_label(instance, "Renamed A").size(), 1u);
+assert_eq(slint::testing::ElementHandle::find_by_accessible_label(instance, "First B").size(), 1u);
+assert_eq(slint::testing::ElementHandle::find_by_accessible_label(instance, "Nominal Updated").size(), 1u);
 click("Second A");
-assert_eq(instance->get_second_value(), 3);
+assert_eq(instance->get_second_value(), 6);
 assert_eq(instance->get_last_index(), 1);
 assert_eq(instance->get_primary_cursor(), 2);
 assert_eq(instance->get_secondary_cursor(), 0);
+#endif
 assert_eq(instance->get_constructions(), 4);
 ```
 
