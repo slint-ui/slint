@@ -42,10 +42,10 @@ export component BorderRadiusFrame inherits MoveResizeFrame {
     private property <length> requested-radius;
     private property <length> drag-radius: root.requested-radius.clamp(0px, root.max-corner-radius());
 
-    private property <bool> radius-shift-pressed: root.shift-pressed;
-    changed radius-shift-pressed => {
+    private property <bool> alt-pressed: CanvasView.alt-pressed;
+    changed alt-pressed => {
         if root.radius-handle-pressed {
-            root.radius-single-corner = root.independent-corner-radii != root.radius-shift-pressed;
+            root.radius-single-corner = root.independent-corner-radii != root.alt-pressed;
             if root.radius-dragging { root.preview-radius(); }
         }
     }
@@ -144,11 +144,11 @@ export component BorderRadiusFrame inherits MoveResizeFrame {
             mouse-cursor: EditorCursors.corner-radius;
             accessible-role: AccessibleRole.button;
             accessible-label: @tr("{} radius {}", root.accessible-prefix, root.corner-name(corner));
-            private property <bool> event-shift-pressed;
+            private property <bool> event-alt-pressed;
             private property <Point> press-position;
 
             pointer-event(event) => {
-                self.event-shift-pressed = event.modifiers.shift;
+                self.event-alt-pressed = event.modifiers.alt;
             }
 
             changed has-hover => {
@@ -166,7 +166,7 @@ export component BorderRadiusFrame inherits MoveResizeFrame {
                     self.press-position = { x: self.mouse-x, y: self.mouse-y };
                     root.radius-edit-corner = corner;
                     root.radius-single-corner = root.independent-corner-radii
-                        != (root.shift-pressed || self.event-shift-pressed);
+                        != (root.alt-pressed || self.event-alt-pressed);
                     root.radius-dragging = false;
                     root.drag-fit-factor = root.radius-fit-factor();
                     root.interaction-started();

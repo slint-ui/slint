@@ -1589,17 +1589,23 @@ def test_zero_radius_handles_stay_visible_and_drag_back_to_zero(
 
 
 @pytest.mark.parametrize(
-    "corner,single", [(corner, True) for corner in CORNERS] + [("top-left", False)]
+    "corner,modifier",
+    [pytest.param(corner, keys.Alt, id=f"{corner}-alt") for corner in CORNERS]
+    + [
+        pytest.param("top-left", None, id="linked"),
+        pytest.param("top-left", keys.Shift, id="shift-keeps-linked"),
+    ],
 )
 def test_each_radius_handle_writes_exact_source(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
-    single: bool,
+    modifier: str | None,
     corner: str,
 ) -> None:
     source_file = fixture_project / "Main.slint"
     baseline = source_file.read_bytes()
+    single = modifier == keys.Alt
     radii = {corner: 16} if single else {name: 16 for name in CORNERS}
     expected = radius_source(baseline, radii)
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
@@ -1618,7 +1624,7 @@ def test_each_radius_handle_writes_exact_source(
             handle,
             *RADIUS_DELTAS[corner],
             snapshot,
-            shift=single,
+            modifier=modifier,
             check_preview=check_preview,
         )
         snapshot.wait_for_applied(expected)
@@ -1721,7 +1727,7 @@ def test_explicit_corner_radius_makes_every_handle_independent(
         window.dispatch_event(slint_testing.PointerReleaseEvent(end, button))
 
 
-def test_shift_drag_relinks_independent_radii(
+def test_alt_drag_relinks_independent_radii(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
@@ -1740,7 +1746,13 @@ def test_shift_drag_relinks_independent_radii(
             assert_shared_radius_inset(window, 24)
 
         manual_radius_drag(
-            window, handle, 4, 4, snapshot, shift=True, check_preview=check_preview
+            window,
+            handle,
+            4,
+            4,
+            snapshot,
+            modifier=keys.Alt,
+            check_preview=check_preview,
         )
         snapshot.wait_for_applied(radius_source(baseline, dict.fromkeys(CORNERS, 24)))
         assert_shared_radius_inset(window, 24)
@@ -1773,10 +1785,10 @@ def test_radius_drag_passes_the_room_left_by_the_adjacent_corner(
         window.dispatch_event(slint_testing.PointerMoveEvent(end))
         wait_for_radius_tooltip(window, 72)
         assert_radius_handle_positions(window, positions, "top-left", 60, True)
-        window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.Shift))
+        window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.Alt))
         wait_for_radius_tooltip(window, 60)
         assert_shared_radius_inset(window, 60)
-        window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Shift))
+        window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Alt))
         wait_for_radius_tooltip(window, 72)
         assert_radius_handle_positions(window, positions, "top-left", 60, True)
         snapshot.assert_unchanged_now()
@@ -1788,12 +1800,12 @@ def test_radius_drag_passes_the_room_left_by_the_adjacent_corner(
         assert_radius_handle_positions(window, positions, "top-left", 0, True)
 
 
-@pytest.mark.parametrize("shift_at_press", [False, True])
-def test_shift_changes_radius_mode_during_drag(
+@pytest.mark.parametrize("alt_at_press", [False, True])
+def test_alt_changes_radius_mode_during_drag(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
-    shift_at_press: bool,
+    alt_at_press: bool,
 ) -> None:
     source_file = fixture_project / "Main.slint"
     baseline = source_file.read_bytes()
@@ -1806,26 +1818,26 @@ def test_shift_changes_radius_mode_during_drag(
         positions = radius_handle_positions(window)
         end = offset_position(start, 88, 88, 0)
         button = slint_testing.PointerEventButton.Left
-        if shift_at_press:
-            window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.Shift))
+        if alt_at_press:
+            window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.Alt))
         window.dispatch_event(slint_testing.PointerPressEvent(start, button))
         window.dispatch_event(slint_testing.PointerMoveEvent(end))
-        wait_for_radius_tooltip(window, 100 if shift_at_press else 60)
+        wait_for_radius_tooltip(window, 100 if alt_at_press else 60)
 
-        if shift_at_press:
-            window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Shift))
+        if alt_at_press:
+            window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Alt))
             wait_for_radius_tooltip(window, 60)
             assert_shared_radius_inset(window, 60)
             expected = dict.fromkeys(CORNERS, 60)
         else:
-            window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.Shift))
+            window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.Alt))
             wait_for_radius_tooltip(window, 100)
             assert_radius_handle_positions(window, positions, corner, 88, True)
             expected = {corner: 100}
         snapshot.assert_unchanged_now()
         window.dispatch_event(slint_testing.PointerReleaseEvent(end, button))
-        if not shift_at_press:
-            window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Shift))
+        if not alt_at_press:
+            window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Alt))
         snapshot.wait_for_applied(radius_source(baseline, expected))
 
 
