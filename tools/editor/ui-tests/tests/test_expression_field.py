@@ -96,12 +96,19 @@ def test_bound_section_properties_show_an_expression_field(
         expect(
             query(window, "Rectangle background color picker", role=Role.Button)
         ).to_be_hidden()
-        for label in ("Opacity", "Border width", "Corner radius", "Drop shadow"):
+        for label in (
+            "Opacity",
+            "Border width",
+            "Corner radius",
+            "Drop shadow",
+            "Inner shadow",
+        ):
             inspector_field(window, label, Role.Button)
         inspector_field(window, "Backdrop blur", Role.Button)
         expect(query(window, "Backdrop blur amount", role=Role.Slider)).to_be_hidden()
         expect(query(window, "Border width", role=Role.TextInput)).to_be_hidden()
         expect(query(window, "Enable drop shadow", role=Role.Switch)).to_be_hidden()
+        expect(query(window, "Enable inner shadow", role=Role.Switch)).to_be_hidden()
         expect(query(window, "Rectangle rotate top-left")).to_be_visible()
 
         select(window, "bound-image", "Image")

@@ -1107,11 +1107,9 @@ def test_shadow_picker_undo_recovers_from_a_compile_error(
         snapshot.wait_for_applied(changed)
 
 
-@pytest.mark.parametrize(
-    "expression,expected", [(None, "16"), ("root.shadow-blur", "28")]
-)
+@pytest.mark.parametrize("expression,expected", [(None, "16"), ("20px + 8px", "28")])
 @pytest.mark.parametrize("outcome", ["commit", "cancel"])
-def test_shadow_blur_uses_inspector_defaults_and_resolved_bindings(
+def test_shadow_blur_uses_inspector_defaults_and_numeric_constants(
     shadow_family,
     editor_binary,
     editor_environment,
@@ -1126,10 +1124,6 @@ def test_shadow_blur_uses_inspector_defaults_and_resolved_bindings(
         b""
         if expression is None
         else f"        {shadow_family.prefix}blur: {expression};\n".encode(),
-    )
-    baseline = baseline.replace(
-        b"    shadow-card :=",
-        b"    in property <length> shadow-blur: 28px;\n    shadow-card :=",
     )
     shadow_scene.write_bytes(baseline)
     snapshot = SourceSnapshot.capture(tmp_path)

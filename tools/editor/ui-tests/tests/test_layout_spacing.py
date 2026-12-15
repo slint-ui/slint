@@ -44,16 +44,17 @@ def layout_scene(fixture_project: Path) -> Path:
 
 
 @pytest.mark.parametrize(
-    "name,initial,outcome,bound",
+    "name,binding,initial,outcome",
     [
-        ("padding", 8, "commit", True),
-        ("padding", 8, "commit", False),
-        ("spacing", 6, "commit", True),
-        ("spacing", 6, "commit", False),
-        ("padding", 8, "cancel", True),
-        ("spacing", 6, "cancel", False),
-        ("padding", 8, "source", False),
-        ("spacing", 6, "source", True),
+        ("padding", "8px", 8, "commit"),
+        ("padding", "8px + 4px", 12, "commit"),
+        ("padding", None, 0, "commit"),
+        ("spacing", "6px", 6, "commit"),
+        ("spacing", None, 0, "commit"),
+        ("padding", "8px", 8, "cancel"),
+        ("spacing", None, 0, "cancel"),
+        ("padding", None, 0, "source"),
+        ("spacing", "6px", 6, "source"),
     ],
 )
 def test_layout_scrub_previews_and_reverts(
@@ -62,24 +63,24 @@ def test_layout_scrub_previews_and_reverts(
     fixture_project,
     layout_scene,
     name,
+    binding,
     initial,
     outcome,
-    bound,
 ):
-    baseline = layout_scene.read_bytes()
-    if not bound:
-        baseline = replace_once(
-            baseline, f"        {name}: {initial}px;\n".encode(), b""
-        )
-        layout_scene.write_bytes(baseline)
-        initial = 0
+    original = "8px" if name == "padding" else "6px"
+    baseline = replace_once(
+        layout_scene.read_bytes(),
+        f"        {name}: {original};\n".encode(),
+        f"        {name}: {binding};\n".encode() if binding else b"",
+    )
+    layout_scene.write_bytes(baseline)
     expected = (
         replace_once(
             baseline,
-            f"{name}: {initial}px;".encode(),
+            f"{name}: {binding};".encode(),
             f"{name}: {initial + 12}px;".encode(),
         )
-        if bound
+        if binding
         else None
     )
     external = baseline + b"\n"
@@ -90,6 +91,9 @@ def test_layout_scrub_previews_and_reverts(
         select_outline_row(window, "layout")
         child = element(window, id="LayoutSpacing::second")
         before = child.absolute_position.x
+        wait_for_field(
+            window, label, str(initial), slint_testing.AccessibleRole.TextInput
+        )
         scrubber = inspector_field(
             window, label + " scrubber", slint_testing.AccessibleRole.Slider
         )
@@ -127,41 +131,23 @@ def test_layout_scrub_previews_and_reverts(
             expect.poll(lambda: child.absolute_position.x).to_equal(before)
 
 
-@pytest.mark.parametrize(
-    "name,initial,expression",
-    [
-        ("padding", 8, "root.base-value"),
-        ("padding", 8, "(root.base-value)"),
-        ("padding", 8, "1cm"),
-        ("spacing", 6, "root.base-value"),
-    ],
-)
-def test_layout_bindings_are_editable_without_scrubbing(
-    editor_binary,
-    editor_environment,
-    fixture_project,
-    layout_scene,
-    name,
-    initial,
-    expression,
+def test_non_pixel_padding_is_editable_without_scrubbing(
+    editor_binary, editor_environment, fixture_project, layout_scene
 ):
     baseline = replace_once(
         layout_scene.read_bytes(),
         b"    height: 480px;\n",
         b"    height: 480px;\n    in-out property <length> base-value: 18px;\n",
     )
-    binding = expression if expression.startswith("{") else expression + ";"
-    baseline = replace_once(
-        baseline, f"{name}: {initial}px;".encode(), f"{name}: {binding}".encode()
-    )
+    baseline = replace_once(baseline, b"padding: 8px;", b"padding: 1cm;")
     layout_scene.write_bytes(baseline)
     snapshot = SourceSnapshot.capture(fixture_project)
     with launch_editor(editor_binary, editor_environment, layout_scene) as editor:
         window = first_window(editor)
         select_outline_row(window, "layout")
-        label = f"Layout {name}"
+        label = "Layout padding"
         field = inspector_field(window, label, slint_testing.AccessibleRole.TextInput)
-        expect(field).to_have_value(expression)
+        expect(field).to_have_value("1cm")
         expect(
             query(window, label + " scrubber", role=slint_testing.AccessibleRole.Slider)
         ).to_be_hidden()
@@ -176,18 +162,9 @@ def test_layout_bindings_are_editable_without_scrubbing(
         snapshot.assert_unchanged()
         assert child.absolute_position.x == before
 
-        replacement = (
-            "{ return root.base-value + 5px; }"
-            if expression.startswith("{")
-            else "root.base-value + 5px"
-        )
-        replacement_binding = (
-            replacement if replacement.startswith("{") else replacement + ";"
-        )
+        replacement = "root.base-value + 5px"
         expected = replace_once(
-            baseline,
-            f"{name}: {binding}".encode(),
-            f"{name}: {replacement_binding}".encode(),
+            baseline, b"padding: 1cm;", f"padding: {replacement};".encode()
         )
         edit_field(window, label, replacement, slint_testing.AccessibleRole.TextInput)
         snapshot.wait_for_applied(expected, layout_scene.name)
@@ -202,12 +179,14 @@ def test_layout_bindings_are_editable_without_scrubbing(
     "name,initial,expression",
     [
         ("padding", 8, "root.width / 40"),
-        ("padding", 8, "8px + 4px"),
+        ("padding", 8, "root.base-value"),
+        ("padding", 8, "(root.base-value)"),
+        ("spacing", 6, "root.base-value"),
         ("padding", 8, "{ return root.base-value; }"),
         ("spacing", 6, "root.base-value * 2"),
     ],
 )
-def test_complex_layout_bindings_show_an_expression_field(
+def test_layout_bindings_show_an_expression_field(
     editor_binary,
     editor_environment,
     fixture_project,
