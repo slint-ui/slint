@@ -35,6 +35,7 @@ slint::slint! {
                 font-family: root.family;
                 font-size: 20px;
                 color: white;
+                single-line: false;
             }
         }
         public function cursor-to-end() {
