@@ -756,14 +756,13 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
 
         let phys_rect = clip_rect * self.scale_factor;
         let mut canvas = self.canvas.borrow_mut();
-        if radius.is_zero() {
-            canvas.intersect_scissor(
-                phys_rect.origin.x,
-                phys_rect.origin.y,
-                phys_rect.size.width,
-                phys_rect.size.height,
-            );
-        } else {
+        canvas.intersect_scissor(
+            phys_rect.origin.x,
+            phys_rect.origin.y,
+            phys_rect.size.width,
+            phys_rect.size.height,
+        );
+        if !radius.is_zero() {
             canvas.clip_path(
                 &rect_with_radius_to_path(phys_rect, radius * self.scale_factor),
                 femtovg::FillRule::NonZero,
