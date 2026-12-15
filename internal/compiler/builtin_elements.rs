@@ -1038,6 +1038,8 @@ fn build(l: &mut Loader) {
 
     item! { ComponentContainer: Empty {
         in property <component-factory> component-factory;
+        /// When true, Tab and Shift+Tab skip the embedded component's contents.
+        in property <bool> skip-tab-navigation;
         out property <bool> has-component;
 
         in-out property <length> width: computed;

@@ -1,0 +1,73 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+//ignore: cpp,js,pyi
+
+export component TestCase inherits Window {
+    in property <component-factory> factory <=> embedded.component-factory;
+    in property <bool> skip-embedded <=> embedded.skip-tab-navigation;
+    out property <bool> before-focused: before.has-focus;
+    out property <bool> after-focused: after.has-focus;
+
+    width: 300px;
+    height: 300px;
+    VerticalLayout {
+        before := FocusScope {}
+        embedded := ComponentContainer {}
+        after := FocusScope {}
+    }
+}
+
+/*
+```rust
+use slint::platform::Key;
+use slint_interpreter::Value;
+
+let inner = std::rc::Rc::new(std::cell::RefCell::new(None));
+let inner_handle = inner.clone();
+let factory = slint::ComponentFactory::new(move |context| {
+    let compiler = slint_interpreter::Compiler::new();
+    let result = pollster::block_on(compiler.build_from_source(
+        r#"export component Inner {
+            out property <bool> focused;
+            in property <bool> show: true;
+            if show: FocusScope {
+                changed has-focus => { root.focused = self.has-focus; }
+            }
+        }"#.into(),
+        std::path::PathBuf::from("embedded.slint"),
+    ));
+    let component = result.component("Inner").unwrap().create_embedded(context).unwrap();
+    inner_handle.replace(Some(component.clone_strong()));
+    Some(component)
+});
+let instance = TestCase::new().unwrap();
+instance.set_factory(factory);
+
+let tab = || slint_testing::send_keyboard_string_sequence(&instance, "\t");
+let shift_tab = || {
+    slint_testing::send_keyboard_char(&instance, Key::Shift.into(), true);
+    tab();
+    slint_testing::send_keyboard_char(&instance, Key::Shift.into(), false);
+};
+
+tab();
+assert!(instance.get_before_focused());
+tab();
+let inner = inner.take().unwrap();
+assert_eq!(inner.get_property("focused").unwrap(), Value::Bool(true));
+tab();
+assert!(instance.get_after_focused());
+shift_tab();
+assert_eq!(inner.get_property("focused").unwrap(), Value::Bool(true));
+
+instance.set_skip_embedded(true);
+shift_tab();
+assert!(instance.get_before_focused());
+tab();
+assert!(instance.get_after_focused());
+shift_tab();
+assert!(instance.get_before_focused());
+assert_eq!(inner.get_property("focused").unwrap(), Value::Bool(false));
+```
+*/

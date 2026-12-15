@@ -1913,7 +1913,10 @@ impl WindowInner {
         loop {
             let can_receive_focus = match reason {
                 FocusReason::Programmatic => true,
-                FocusReason::TabNavigation => current_item.is_visible_or_clipped_by_flickable(),
+                FocusReason::TabNavigation => {
+                    !current_item.is_in_container_skipped_by_tab_navigation()
+                        && current_item.is_visible_or_clipped_by_flickable()
+                }
                 _ => current_item.is_visible(),
             };
             if can_receive_focus

@@ -58,6 +58,52 @@ def test_recompilation_preserves_inspector_focus_after_file_tree_navigation(
         expect(query(window, "Rename Main.slint")).to_be_hidden()
 
 
+def test_tab_navigation_skips_the_embedded_preview(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source = fixture_project / "PreviewTabOrder.slint"
+    source.write_text("""import { Button, LineEdit } from "std-widgets.slint";
+
+export component PreviewTabOrder inherits Window {
+    width: 320px;
+    height: 240px;
+
+    focus-indicator := Text {
+        accessible-label: self.text;
+        text: button.has-focus ? "Preview button focused" :
+            input.has-focus ? "Preview input focused" : "Preview unfocused";
+    }
+    button := Button { x: 20px; y: 40px; text: "Preview button"; }
+    input := LineEdit { x: 20px; y: 90px; width: 200px; }
+    marker := Rectangle { x: 20px; y: 140px; width: 80px; height: 40px; }
+}
+""")
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, source.read_bytes())
+        window = first_window(editor)
+        select_outline_row(window, "marker")
+        position = element(
+            window, "Position X", role=slint_testing.AccessibleRole.TextInput
+        )
+        indicator = element(window, id="PreviewTabOrder::focus-indicator")
+        position.invoke_accessible_default_action()
+
+        # Step across the canvas in both directions from the first Inspector field.
+        for shortcut in (
+            (keys.Shift, keys.Tab),
+            (keys.Shift, keys.Tab),
+            (keys.Tab,),
+            (keys.Tab,),
+        ):
+            press_shortcut(window, *shortcut)
+            assert indicator.accessible_label == "Preview unfocused"
+
+        press_key(window, "7")
+        expect(position).to_have_value("7")
+
+
 def test_file_tree_creates_and_deletes_file(
     editor_binary: Path,
     editor_environment: dict[str, str],

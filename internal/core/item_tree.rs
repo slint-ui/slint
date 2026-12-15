@@ -479,6 +479,19 @@ impl ItemRc {
         visibility_clips
     }
 
+    pub(crate) fn is_in_container_skipped_by_tab_navigation(&self) -> bool {
+        let mut root = Self::new_root(self.item_tree().clone());
+        while let Some(parent) = root.parent_item(ParentItemTraversalMode::StopAtPopups) {
+            if ItemRef::downcast_pin::<crate::items::ComponentContainer>(parent.borrow())
+                .is_some_and(|container| container.skip_tab_navigation())
+            {
+                return true;
+            }
+            root = Self::new_root(parent.item_tree().clone());
+        }
+        false
+    }
+
     /// Returns true if this item is visible or only clipped away by a `Flickable`.
     pub(crate) fn is_visible_or_clipped_by_flickable(&self) -> bool {
         if self.is_visible() {
