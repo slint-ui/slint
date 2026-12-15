@@ -292,6 +292,7 @@ path = [
 
   "internal/live-preview/protocol/snapshots.txt",
 
+  "ui-libraries/controls/**.md",
   "tools/**.md",
   "tools/compiler/npm/package.json",
   "tools/slintpad/**.html",

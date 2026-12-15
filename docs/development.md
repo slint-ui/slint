@@ -60,8 +60,8 @@ to use the Slint markup language and interact with a UI from each supported host
 
 ### `ui-libraries`
 
-Widget libraries shipped separately from the compiler's built-in widgets, currently
-`material` (a Material Design implementation and its gallery).
+[Material](../ui-libraries/material/) implements Material Design and includes a gallery.
+[Controls](../ui-libraries/controls/) contains experimental headless and styled controls.
 
 ### `xtask`
 
