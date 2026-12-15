@@ -178,11 +178,11 @@ pub(super) fn lower_slot_collections(
                 .iter()
                 .find(|e| e.borrow().repeated.as_ref().is_some_and(|r| r.is_conditional_element))
             {
-                diag.push_error(
+                diag.push_error_with_span(
                     "Conditional children are not supported in collection slots yet. \
                      Use a 'for' loop over a model with zero or one row"
                         .into(),
-                    &*child.borrow(),
+                    collection_entry_location(&child.borrow()),
                 );
                 continue;
             }
@@ -319,7 +319,9 @@ fn collection_entry_location(element: &Element) -> SourceLocation {
         .debug
         .first()
         .and_then(|debug| debug.node.parent()?.parent())
-        .filter(|node| node.kind() == SyntaxKind::RepeatedElement)
+        .filter(|node| {
+            matches!(node.kind(), SyntaxKind::RepeatedElement | SyntaxKind::ConditionalElement)
+        })
         .and_then(|node| node.first_token())
         .map_or_else(|| element.to_source_location(), |token| token.to_source_location())
 }
