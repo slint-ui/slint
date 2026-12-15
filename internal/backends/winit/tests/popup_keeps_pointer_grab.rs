@@ -21,6 +21,7 @@ slint::slint! {
         in-out property <int> parent-clicks;
         in-out property <bool> popup-pressed;
         in-out property <bool> popup-was-pressed;
+        in-out property <bool> popup-hovered;
 
         popup := PopupWindow {
             x: 100px;
@@ -29,6 +30,9 @@ slint::slint! {
             height: 50px;
             close-policy: no-auto-close;
             TouchArea {
+                changed has-hover => {
+                    root.popup-hovered = self.has-hover;
+                }
                 changed pressed => {
                     root.popup-pressed = self.pressed;
                     if self.pressed {
@@ -155,5 +159,6 @@ fn main() {
     assert_eq!(windows.borrow().len(), 2, "the popup didn't open");
     assert!(app.get_popup_was_pressed(), "the popup didn't get the press");
     assert!(!app.get_popup_pressed(), "the popup didn't get the release");
+    assert!(!app.get_popup_hovered(), "the popup still shows hover after the drag left it");
     assert_eq!(app.get_parent_clicks(), 1, "the parent window got the drag");
 }
