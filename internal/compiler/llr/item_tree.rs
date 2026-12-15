@@ -391,7 +391,7 @@ pub struct Property {
 /// a property declared on an element, under its source name,
 /// with the reference to read its value in the sub-component's scope.
 #[derive(Debug, Clone)]
-pub struct TestableProperty {
+pub struct ElementProperty {
     pub name: SmolStr,
     pub ty: Type,
     pub prop: MemberReference,
@@ -677,7 +677,7 @@ pub struct SubComponent {
     /// Populated only when `CompilerConfiguration::debug_info` is set;
     /// see `ItemTreeVTable::element_testable_property_value`.
     #[cfg_attr(feature = "serde", serde(skip))]
-    pub testable_properties: BTreeMap<u32, Vec<TestableProperty>>,
+    pub testable_properties: BTreeMap<u32, Vec<ElementProperty>>,
 
     #[cfg(feature = "std")]
     #[cfg_attr(feature = "serde", serde(skip))]

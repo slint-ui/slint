@@ -1167,7 +1167,7 @@ fn collect_testable_properties(
     component: &Rc<Component>,
     mapping: &LoweredSubComponentMapping,
     state: &LoweringState,
-) -> Vec<TestableProperty> {
+) -> Vec<ElementProperty> {
     use crate::object_tree::PropertyDeclaration;
 
     /// The declarations an element declares itself, shadowing declarations first.
@@ -1191,7 +1191,7 @@ fn collect_testable_properties(
         }
         let Some((decl, owner, key)) = decl else { return };
         if decl.testable && decl.property_type.is_property_type() {
-            result.push(TestableProperty {
+            result.push(ElementProperty {
                 name: name.clone(),
                 ty: decl.property_type.clone(),
                 prop: mapping
@@ -1226,9 +1226,7 @@ fn collect_testable_properties(
         for name in base_root.shadowing_members.keys() {
             claim(name, None);
         }
-        let next = base_root.base_type.clone();
-        drop(base_root);
-        base = next;
+        base = base_root.base_type.clone();
     }
 
     result

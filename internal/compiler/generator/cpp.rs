@@ -1407,7 +1407,7 @@ fn generate_struct(
 /// the property's value encoded per `slint::private_api::debug_info_format_*`,
 /// or None for a type without a debug encoding.
 fn element_testable_property_value_expression(
-    prop: &llr::TestableProperty,
+    prop: &llr::ElementProperty,
     ctx: &EvaluationContext,
 ) -> Option<String> {
     let value = compile_expression(&llr::Expression::PropertyReference(prop.prop.clone()), ctx);
