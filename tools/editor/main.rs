@@ -676,13 +676,15 @@ async fn activate_project(
     let root = SourcePath::new(&*project_root);
     session.set_workspace_roots(vec![root.clone()]);
     let component = project.preview;
-    if let Err(error) =
-        watcher.update_watched_paths(SourcePath::from_url(&component.url).into_native_path())
-    {
+    if let Err(error) = watcher.update_watched_paths(
+        component.as_ref().and_then(|c| SourcePath::from_url(&c.url).into_native_path()),
+    ) {
         tracing::warn!("Failed to watch project: {error}");
     }
     while watcher_events.try_recv().is_ok() {}
-    if let Err(error) = session.reload_document(component.url.clone()).await {
+    if let Some(component) = &component
+        && let Err(error) = session.reload_document(component.url.clone()).await
+    {
         tracing::warn!("Failed to load {}: {error}", component.url);
     }
 
@@ -695,7 +697,7 @@ async fn activate_project(
     // this function returns.
     // This happens either via the initial RequestState from the preview itself.
     // Or manually in switch_project.
-    session.attach_preview(to_previews[PRIMARY_PREVIEW_INDEX].clone(), Some(component), Some(root));
+    session.attach_preview(to_previews[PRIMARY_PREVIEW_INDEX].clone(), component, Some(root));
     session.attach_preview(to_previews[RUN_PREVIEW_INDEX].clone(), None, None);
     if let Err(error) = sync_file_watcher_if_needed(watcher, &session, project_root, &mut None) {
         tracing::warn!("Failed to watch project: {error}");
@@ -1145,7 +1147,7 @@ mod tests {
         let manifest = project_directory.join("slint-project.json");
         std::fs::write(&manifest, r#"{"edition":"1.20","main":"main.slint"}"#).unwrap();
         let project = Project::from_input(&project_directory, None, None).unwrap();
-        let component = project.preview.clone();
+        let component = project.preview.clone().unwrap();
         let (to_previews, messages) = recording_previews();
         let mut watcher = FileWatcher::start(|_| {}, |_| {}).unwrap();
         let mut root = PathBuf::new();
@@ -1553,7 +1555,7 @@ mod tests {
         std::fs::write(&new_path, "export component New {}").unwrap();
         let project = Project::from_input(&new_path, Some("New".into()), None).unwrap();
         let expected_root = project.root.clone();
-        let expected_component = project.preview.clone();
+        let expected_component = project.preview.clone().unwrap();
         let mut project_root = old_project.path().to_path_buf();
         let mut watcher = FileWatcher::start(|_| {}, |_| {}).unwrap();
         clear_messages(&messages);
@@ -1656,15 +1658,15 @@ mod tests {
         let project = Project {
             root: missing_root.clone(),
             selected_display_id: Default::default(),
-            preview: PreviewComponent {
+            preview: Some(PreviewComponent {
                 url: Url::from_file_path(missing_root.join("main.slint")).unwrap(),
                 component: Some("Missing".into()),
-            },
+            }),
         };
         let mut watcher = FileWatcher::start(|_| {}, |_| {}).unwrap();
         clear_messages(&messages);
 
-        let target = project.preview.clone();
+        let target = project.preview.clone().unwrap();
         poll_ready(switch_project(
             &mut session,
             &mut watcher,

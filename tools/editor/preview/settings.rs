@@ -16,7 +16,7 @@ const MAX_RECENT_PROJECTS: usize = 4;
 #[serde(rename_all = "snake_case")]
 pub(crate) struct Project {
     pub root: PathBuf,
-    pub preview: PreviewComponent,
+    pub preview: Option<PreviewComponent>,
     #[serde(default)]
     pub selected_display_id: ui::DisplayId,
 }
@@ -121,8 +121,9 @@ impl VisualEditorSettings {
             .iter()
             .filter_map(|project| {
                 let root_path = project.root.as_path();
-                let path = project.preview.url.to_file_path().ok()?;
-                let component = project.preview.component.as_deref()?;
+                let preview = project.preview.as_ref()?;
+                let path = preview.url.to_file_path().ok()?;
+                let component = preview.component.as_deref()?;
                 // TODO: This should use the name configured in the project file.
                 let project_name = root_path.file_name()?;
                 if !root_path.is_dir() || !path.is_file() {
@@ -195,7 +196,7 @@ impl Project {
             .map_err(|_| format!("Failed to convert {} to URL", path.display()))?;
         Ok(Self {
             root,
-            preview: PreviewComponent { url, component },
+            preview: Some(PreviewComponent { url, component }),
             selected_display_id: Default::default(),
         })
     }
@@ -283,7 +284,7 @@ mod tests {
         Project {
             root: root.into(),
             selected_display_id: Default::default(),
-            preview: PreviewComponent { url, component: Some(component.into()) },
+            preview: Some(PreviewComponent { url, component: Some(component.into()) }),
         }
     }
 
@@ -373,8 +374,14 @@ mod tests {
             )));
         }
         assert_eq!(settings.recent_projects.len(), MAX_RECENT_PROJECTS);
-        assert_eq!(settings.recent_projects[0].preview.component.as_deref(), Some("Component4"));
-        assert_eq!(settings.recent_projects[3].preview.component.as_deref(), Some("Component1"));
+        assert_eq!(
+            settings.recent_projects[0].preview.as_ref().unwrap().component.as_deref(),
+            Some("Component4")
+        );
+        assert_eq!(
+            settings.recent_projects[3].preview.as_ref().unwrap().component.as_deref(),
+            Some("Component1")
+        );
 
         let existing = settings.recent_projects[2].clone();
         assert!(settings.add_recent_project(existing.clone()));
@@ -387,7 +394,10 @@ mod tests {
             "Other",
         )));
         assert_eq!(settings.recent_projects[0].root, Path::new("/project/2"));
-        assert_eq!(settings.recent_projects[0].preview.component.as_deref(), Some("Other"));
+        assert_eq!(
+            settings.recent_projects[0].preview.as_ref().unwrap().component.as_deref(),
+            Some("Other")
+        );
     }
 
     #[test]
@@ -532,8 +542,8 @@ mod tests {
         let project = Project::from_input(&path, Some("MainWindow".into()), None).unwrap();
 
         assert_eq!(project.root, std::fs::canonicalize(directory.path().join("ui")).unwrap());
-        assert_eq!(project.preview.url, expected_url);
-        assert_eq!(project.preview.component.as_deref(), Some("MainWindow"));
+        assert_eq!(project.preview.as_ref().unwrap().url, expected_url);
+        assert_eq!(project.preview.as_ref().unwrap().component.as_deref(), Some("MainWindow"));
     }
 
     #[test]
@@ -556,7 +566,7 @@ mod tests {
         let project = Project::from_root(directory.path(), &path, None).unwrap();
 
         assert_eq!(project.root, std::fs::canonicalize(directory.path()).unwrap());
-        assert_eq!(project.preview.url, expected_url);
+        assert_eq!(project.preview.as_ref().unwrap().url, expected_url);
     }
     #[test]
     fn project_inputs_use_only_the_selected_root() {
@@ -569,15 +579,15 @@ mod tests {
         let source = nested.join("missing.slint");
         let standalone = Project::from_input(&source, None, None).unwrap();
         assert_eq!(standalone.root, nested);
-        assert_eq!(standalone.preview.url, Url::from_file_path(&source).unwrap());
+        assert_eq!(standalone.preview.as_ref().unwrap().url, Url::from_file_path(&source).unwrap());
         let explicit = Project::from_input(&source, None, Some(&root)).unwrap();
         assert_eq!(explicit.root, root);
         let directory = Project::from_input(&root, None, None).unwrap();
-        assert_eq!(directory.preview.url, Url::from_file_path(&source).unwrap());
+        assert_eq!(directory.preview.as_ref().unwrap().url, Url::from_file_path(&source).unwrap());
         assert!(Project::from_input(&root, None, Some(&nested)).is_err());
         let project = Project::from_input(&manifest, None, None).unwrap();
         assert_eq!(project.root, root);
-        assert_eq!(project.preview.url, Url::from_file_path(&source).unwrap());
+        assert_eq!(project.preview.as_ref().unwrap().url, Url::from_file_path(&source).unwrap());
         let explicit_manifest = Project::from_input(&source, None, Some(&manifest)).unwrap();
         assert_eq!(explicit_manifest.root, root);
         let missing_root = root.join("unavailable");
@@ -598,10 +608,10 @@ mod tests {
 
         let project = Project::from_selected_file(&manifest, None).unwrap();
         assert_eq!(project.root, root);
-        assert_eq!(project.preview.url, Url::from_file_path(&source).unwrap());
+        assert_eq!(project.preview.as_ref().unwrap().url, Url::from_file_path(&source).unwrap());
         let project = Project::from_input(&manifest, None, None).unwrap();
         assert_eq!(project.root, root);
-        assert_eq!(project.preview.url, Url::from_file_path(&source).unwrap());
+        assert_eq!(project.preview.as_ref().unwrap().url, Url::from_file_path(&source).unwrap());
 
         std::fs::write(&manifest, r#"{"edition":"1.20"}"#).unwrap();
         assert!(Project::from_selected_file(&manifest, None).is_err());

@@ -657,7 +657,7 @@ fn record_current_project() {
     let Ok(url) = Url::from_file_path(path) else { return };
     let project = Project {
         root,
-        preview: PreviewComponent { url, component: Some(component_name) },
+        preview: Some(PreviewComponent { url, component: Some(component_name) }),
         selected_display_id: PREVIEW_STATE.with_borrow(|state| state.requested_display),
     };
     let update = PREVIEW_STATE.with_borrow_mut(|preview_state| {
