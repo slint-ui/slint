@@ -217,11 +217,13 @@ fn inline_element(
         );
     }
 
+    let mut default_slot_projections = HashSet::new();
     if inlined_insertion_points.contains_key(DEFAULT_SLOT_NAME) {
-        for point in root_component.child_insertion_points.borrow_mut().values_mut() {
+        for (name, point) in root_component.child_insertion_points.borrow_mut().iter_mut() {
             if Rc::ptr_eq(&point.parent, elem)
                 && matches!(point.node, ChildInsertionPointNode::CollectionProjection { .. })
             {
+                default_slot_projections.insert(name.clone());
                 point.insertion_index = elem_mut.children[..point.insertion_index]
                     .iter()
                     .filter(|child| child.borrow().slot_target.is_none())
@@ -415,12 +417,13 @@ fn inline_element(
                 };
             }
             for (name, cip) in root_points.iter_mut() {
-                if Rc::ptr_eq(&cip.parent, elem)
-                    && insertion.slot_name == DEFAULT_SLOT_NAME
-                    && matches!(cip.node, ChildInsertionPointNode::CollectionProjection { .. })
-                {
-                    cip.parent = insertion_element.clone();
-                    cip.insertion_index += adjusted_index;
+                if matches!(cip.node, ChildInsertionPointNode::CollectionProjection { .. }) {
+                    if insertion.slot_name == DEFAULT_SLOT_NAME
+                        && default_slot_projections.contains(name)
+                    {
+                        cip.parent = insertion_element.clone();
+                        cip.insertion_index += adjusted_index;
+                    }
                     continue;
                 }
                 if Rc::ptr_eq(&cip.parent, elem)

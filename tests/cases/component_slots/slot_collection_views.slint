@@ -62,9 +62,24 @@ component Group {
 
 component DerivedGroup inherits Group { }
 
+component PageRow inherits HorizontalLayout {
+    slot <[Page]> entries;
+    alignment: start;
+    Rectangle { width: 2px; }
+    for entry in entries: Rectangle { width: entry.value * 1px; }
+    end := Rectangle { width: 1px; }
+    Rectangle { for entry in entries: entry { } }
+    out property <length> end-x: end.x;
+}
+
+component DerivedPageRow inherits PageRow { }
+
 component ViewRow {
     out property <length> preferred: row.preferred-width;
-    row := HorizontalLayout { @children }
+    row := HorizontalLayout {
+        Rectangle { width: 0px; }
+        @children
+    }
 }
 
 component NominalGroup {
@@ -92,6 +107,7 @@ export component TestCase inherits Window {
     out property <int> secondary-cursor: secondary.cursor;
     out property <length> nominal-width: nominal.view-width;
     out property <bool> test: primary.length == 2 && secondary.length == 1
+        && inherited.end-x == 13px
         && first.value == 0 && second.value == 3 && other.value == 0
         && primary.last-index == 1 && primary.cursor == 2 && secondary.cursor == 0;
     public function rename() {
@@ -110,6 +126,9 @@ export component TestCase inherits Window {
             other := Page { title: "First"; constructed => { root.constructions += 1; } }
         }
         Group { }
+        inherited := DerivedPageRow {
+            entries << [Page { value: 5; } Page { value: 6; }]
+        }
         nominal := NominalGroup {
             nominal-page := DecoratedPage {
                 title: "Page";

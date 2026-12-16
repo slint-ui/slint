@@ -4,23 +4,27 @@
 component Page { in property <length> size; }
 
 component ViewRow {
-    slot marker;
-    marker { }
+    slot <[Page]> pages;
+    out property <length> own-width: marker.x;
     out property <length> views-width: row.preferred-width;
     row := HorizontalLayout {
         alignment: start;
+        for page in pages: Rectangle { width: page.size; }
+        marker := Rectangle { width: 0px; }
         @children
     }
+    Rectangle { for page in pages: page { } }
 }
 
 component Pages {
     slot <[Page]> pages << [Page { size: 10px; } Page { size: 20px; }]
     out property <int> count: pages.length;
+    out property <length> own-width: row.own-width;
     out property <length> views-width: row.views-width;
     out property <length> middle-x: middle.x;
     out property <length> end-x: end.x;
     row := ViewRow {
-        marker << Rectangle { }
+        pages << [Page { size: 3px; }]
         for page in pages: Rectangle { width: page.size; }
         middle := Rectangle { width: 1px; }
         for page[index] in pages: Rectangle { width: page.size * (index + 1); }
@@ -40,12 +44,13 @@ export component TestCase inherits Window {
         cleared := Pages { pages << [] }
     }
     property <bool> defaults-ok: defaults.count == 2
-        && defaults.middle-x == 30px && defaults.end-x == 81px && defaults.views-width == 82px;
+        && defaults.middle-x == 33px && defaults.end-x == 84px && defaults.views-width == 85px;
     property <bool> replaced-ok: replaced.count == 3
-        && replaced.middle-x == 18px && replaced.end-x == 57px && replaced.views-width == 58px;
+        && replaced.middle-x == 21px && replaced.end-x == 60px && replaced.views-width == 61px;
     property <bool> cleared-ok: cleared.count == 0
-        && cleared.middle-x == 0px && cleared.end-x == 1px && cleared.views-width == 2px;
-    out property <bool> test: defaults-ok && replaced-ok && cleared-ok;
+        && cleared.middle-x == 3px && cleared.end-x == 4px && cleared.views-width == 5px;
+    out property <bool> test: defaults-ok && replaced-ok && cleared-ok
+        && defaults.own-width == 3px && replaced.own-width == 3px && cleared.own-width == 3px;
 }
 
 /*
