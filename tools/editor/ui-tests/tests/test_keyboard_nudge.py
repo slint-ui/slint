@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 from pathlib import Path
 
@@ -16,13 +16,13 @@ from slint_testing import keys
 from source_snapshot import SourceSnapshot, replace_once
 from ui_assertions import expect
 from ui_driver import (
+    element,
     elements,
     first_window,
     launch_editor,
+    outline_row,
     press_key,
     press_shortcut,
-    select_fixture_element,
-    select_outline_row,
 )
 
 POSITIONS = {
@@ -30,6 +30,11 @@ POSITIONS = {
     "Text": (180, 56),
     "Image": (230, 132),
 }
+
+
+def select_fixture_on_canvas(window: slint_testing.Window, kind: str) -> None:
+    fixture_element(window, kind).single_click(slint_testing.PointerEventButton.Left)
+    selection_frame(window, kind)
 
 
 def moved_source(baseline: bytes, kind: str, dx: int, dy: int) -> bytes:
@@ -67,9 +72,33 @@ def test_arrow_key_moves_selected_element(
         window = first_window(editor)
         wait_for_source(source_file, baseline)
         snapshot = SourceSnapshot.capture(fixture_project)
-        select_fixture_element(window, kind)
+        select_fixture_on_canvas(window, kind)
         press_key(window, key)
         snapshot.wait_for_applied(moved_source(baseline, kind, dx, dy))
+
+
+def test_arrow_key_leaves_a_bound_position_alone(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / "Main.slint"
+    baseline = replace_once(
+        source_file.read_bytes(),
+        b"        x: 40px;\n        y: 40px;",
+        b"        x: true ? 40px : 0px;\n        y: 40px;",
+    )
+    source_file.write_bytes(baseline)
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        wait_for_source(source_file, baseline)
+        snapshot = SourceSnapshot.capture(fixture_project)
+        select_fixture_on_canvas(window, "Rectangle")
+        initial = selection_frame(window, "Rectangle")
+        press_key(window, keys.RightArrow)
+        press_key(window, keys.DownArrow)
+        assert selection_frame(window, "Rectangle") == initial
+        snapshot.assert_unchanged()
 
 
 def test_shift_arrow_key_moves_selected_element_by_ten(
@@ -83,7 +112,7 @@ def test_shift_arrow_key_moves_selected_element_by_ten(
         window = first_window(editor)
         wait_for_source(source_file, baseline)
         snapshot = SourceSnapshot.capture(fixture_project)
-        select_fixture_element(window, "Rectangle")
+        select_fixture_on_canvas(window, "Rectangle")
         press_shortcut(window, keys.Shift, keys.RightArrow)
         snapshot.wait_for_applied(moved_source(baseline, "Rectangle", 10, 0))
 
@@ -99,7 +128,7 @@ def test_held_arrow_key_writes_source_once_on_release(
         window = first_window(editor)
         wait_for_source(source_file, baseline)
         snapshot = SourceSnapshot.capture(fixture_project)
-        select_fixture_element(window, "Rectangle")
+        select_fixture_on_canvas(window, "Rectangle")
         for _ in range(3):
             window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.DownArrow))
         snapshot.assert_unchanged()
@@ -118,7 +147,7 @@ def test_selection_frame_follows_held_arrow_key(
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
         window = first_window(editor)
         wait_for_source(source_file, source_file.read_bytes())
-        select_fixture_element(window, "Rectangle")
+        select_fixture_on_canvas(window, "Rectangle")
         initial_frame = selection_frame(window, "Rectangle")
         initial_element = element_frame(fixture_element(window, "Rectangle"))
         for _ in range(5):
@@ -151,7 +180,7 @@ def test_arrow_key_clears_stale_hover_frame(
         window = first_window(editor)
         wait_for_source(source_file, baseline)
         snapshot = SourceSnapshot.capture(fixture_project)
-        select_fixture_element(window, "Rectangle")
+        select_fixture_on_canvas(window, "Rectangle")
         press_key(window, keys.RightArrow)
         snapshot.wait_for_applied(moved_source(baseline, "Rectangle", 1, 0))
         hover_fixture_element(window, "Rectangle")
@@ -174,7 +203,7 @@ def test_quick_arrow_key_taps_accumulate(
         window = first_window(editor)
         wait_for_source(source_file, baseline)
         snapshot = SourceSnapshot.capture(fixture_project)
-        select_fixture_element(window, "Rectangle")
+        select_fixture_on_canvas(window, "Rectangle")
         for _ in range(3):
             press_key(window, keys.RightArrow)
         snapshot.wait_for_applied(moved_source(baseline, "Rectangle", 3, 0))
@@ -190,7 +219,7 @@ def test_undo_cancels_unwritten_arrow_key_move(
         window = first_window(editor)
         wait_for_source(source_file, source_file.read_bytes())
         snapshot = SourceSnapshot.capture(fixture_project)
-        select_fixture_element(window, "Rectangle")
+        select_fixture_on_canvas(window, "Rectangle")
         initial_element = element_frame(fixture_element(window, "Rectangle"))
         press_key(window, keys.RightArrow)
         press_shortcut(window, keys.Control, "z")
@@ -211,6 +240,9 @@ def test_arrow_key_does_not_move_element_in_layout(
         window = first_window(editor)
         wait_for_source(source_file, source_file.read_bytes())
         snapshot = SourceSnapshot.capture(fixture_project)
-        select_outline_row(window, "layout-rectangle")
+        element(window, id="CanvasCases::layout-rectangle").single_click(
+            slint_testing.PointerEventButton.Left
+        )
+        expect(outline_row(window, "layout-rectangle")).to_be_selected()
         press_key(window, keys.RightArrow)
         snapshot.assert_unchanged()

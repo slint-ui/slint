@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cSpell: ignore nucleo NSURL pathdiff zbus
 
@@ -46,6 +46,7 @@ clru = { workspace = true }
 crossbeam-channel = "0.5"
 dunce = "1.0.5"
 futures-util = "0.3.32"
+image = { workspace = true }
 itertools = { workspace = true }
 jsonc-parser = "0.34.0"
 lsp-types = { workspace = true }
@@ -94,7 +95,7 @@ zbus = { version = "5.14.0", default-features = false, features = ["async-io", "
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-mdns-sd = { version = "0.22.0", default-features = false, optional = true }
+mdns-sd = { workspace = true, optional = true }
 rfd = "0.18.0"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

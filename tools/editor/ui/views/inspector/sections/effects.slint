@@ -1,10 +1,10 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Diagnostics } from "../../../diagnostics.slint";
 import { Properties, PropertyEditKind } from "../../../properties.slint";
 import { Style, Metrics, InspectorStyle } from "../../../style.slint";
-import { InspectorEffectSlider, InspectorSection } from "../../../components/inspector/index.slint";
+import { InspectorEffectSlider, InspectorLabeledExpressionField, InspectorSection } from "../../../components/inspector/index.slint";
 import { Switch } from "../../../components/index.slint";
 import { InspectorShadowControl, ShadowSession } from "../../shadow-picker/index.slint";
 import { InspectorContext } from "../context.slint";
@@ -12,7 +12,9 @@ import { InspectorContext } from "../context.slint";
 export component InspectorEffectsSection inherits InspectorSection {
     in property <InspectorStyle> style: Style.inspector-layout;
     in property <length> field-width;
+    private property <bool> opacity-bound: Properties.editor-property-value-data("opacity").is-expression;
     private property <bool> blur-enabled: Properties.source-property-value-data("backdrop-blur", {}).code != "";
+    private property <bool> blur-bound: Properties.editor-property-value-data("backdrop-blur").is-expression;
 
     title: @tr("Effects");
 
@@ -21,7 +23,11 @@ export component InspectorEffectsSection inherits InspectorSection {
         padding-right: root.style.padding;
         spacing: Metrics.space-compact;
 
-        InspectorEffectSlider {
+        if root.opacity-bound: InspectorLabeledExpressionField {
+            label: @tr("Opacity");
+            property-name: "opacity";
+        }
+        if !root.opacity-bound: InspectorEffectSlider {
             width: root.field-width;
             accessible-name: @tr("Opacity");
             label: @tr("Opacity");
@@ -40,7 +46,12 @@ export component InspectorEffectsSection inherits InspectorSection {
             inner: true;
             width: root.field-width;
         }
-        if InspectorContext.is-rectangle-selection(): HorizontalLayout {
+        if InspectorContext.is-rectangle-selection() && root.blur-bound: InspectorLabeledExpressionField {
+            width: root.field-width;
+            label: @tr("Backdrop blur");
+            property-name: "backdrop-blur";
+        }
+        if InspectorContext.is-rectangle-selection() && !root.blur-bound: HorizontalLayout {
             private property <bool> blur-enabled: root.blur-enabled;
             changed blur-enabled => { blur-toggle.checked = self.blur-enabled; }
 
@@ -69,7 +80,7 @@ export component InspectorEffectsSection inherits InspectorSection {
                 }
             }
         }
-        if InspectorContext.is-rectangle-selection() && root.blur-enabled: InspectorEffectSlider {
+        if InspectorContext.is-rectangle-selection() && root.blur-enabled && !root.blur-bound: InspectorEffectSlider {
             width: root.field-width;
             accessible-name: @tr("Backdrop blur amount");
             label: @tr("Blur");

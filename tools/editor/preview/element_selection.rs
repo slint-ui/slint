@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-use std::rc::Rc;
+use std::{cell::RefCell, pin::Pin, rc::Rc};
 
 use i_slint_compiler::{
     object_tree::{ElementLocation, ElementRc},
@@ -108,6 +108,14 @@ pub fn restore_selection(
 struct HighlightPositionsModel {
     rows: VecModel<ui::SelectionRectangle>,
     change_tracker: ChangeTracker,
+    location: ElementLocation,
+    component_instance: RefCell<slint::Weak<ComponentInstance>>,
+    instance_generation: Pin<Rc<i_slint_core::Property<u32>>>,
+}
+
+thread_local! {
+    static HIGHLIGHT_POSITIONS: RefCell<std::rc::Weak<HighlightPositionsModel>> =
+        RefCell::default();
 }
 
 impl HighlightPositionsModel {
@@ -115,28 +123,38 @@ impl HighlightPositionsModel {
         let rows = i_slint_core::properties::evaluate_no_tracking(|| {
             selection_rectangles(&component_instance, &location)
         });
-        let model = Rc::new(Self { rows: rows.into(), change_tracker: Default::default() });
-        let model_weak = Rc::downgrade(&model);
         let queue = i_slint_core::window::WindowInner::from_pub(component_instance.window())
             .context()
             .change_handler_queue();
-        let component_instance = component_instance.as_weak();
+        let model = Rc::new(Self {
+            rows: rows.into(),
+            change_tracker: Default::default(),
+            location,
+            component_instance: RefCell::new(component_instance.as_weak()),
+            instance_generation: Rc::pin(i_slint_core::Property::default()),
+        });
         model.change_tracker.init_delayed(
             queue,
-            (model_weak, component_instance, location),
-            |(_, component_instance, location)| {
-                component_instance
-                    .upgrade()
-                    .map(|component_instance| selection_rectangles(&component_instance, location))
-                    .unwrap_or_default()
+            Rc::downgrade(&model),
+            |model_weak| {
+                let model = model_weak.upgrade()?;
+                model.instance_generation.as_ref().get();
+                let component_instance = model.component_instance.borrow().upgrade()?;
+                Some(selection_rectangles(&component_instance, &model.location))
             },
-            |(model_weak, _, _), positions| {
-                if let Some(model) = model_weak.upgrade() {
+            |model_weak, positions| {
+                if let (Some(model), Some(positions)) = (model_weak.upgrade(), positions) {
                     model.update(positions);
                 }
             },
         );
         model
+    }
+
+    fn retarget(&self, component_instance: &ComponentInstance) {
+        *self.component_instance.borrow_mut() = component_instance.as_weak();
+        let generation = self.instance_generation.as_ref().get_untracked();
+        self.instance_generation.as_ref().set(generation.wrapping_add(1));
     }
 
     fn update(&self, positions: &[ui::SelectionRectangle]) {
@@ -197,21 +215,31 @@ pub fn highlight_positions(
     source_uri: slint::SharedString,
     offset: i32,
 ) -> slint::ModelRc<ui::SelectionRectangle> {
-    // The model holds a preview instance, so bindings must recreate it after a reload.
     super::PREVIEW_STATE.with_borrow(|state| {
         if let Some(properties_api) = state.properties.upgrade() {
             properties_api.get_inspector_generation();
         }
     });
-    let Some(component_instance) = super::component_instance() else {
-        return Default::default();
-    };
-
     let Some(path) = lsp_types::Url::parse(source_uri.as_str()).ok().map(SourcePath::from) else {
         return Default::default();
     };
     let location = ElementLocation { path, offset: (offset as u32).into() };
-    HighlightPositionsModel::new(component_instance, location).into()
+    let component_instance = super::component_instance();
+    let cached = HIGHLIGHT_POSITIONS
+        .with_borrow(|cached| cached.upgrade())
+        .filter(|model| model.location == location);
+    if let Some(model) = cached {
+        if let Some(component_instance) = &component_instance {
+            model.retarget(component_instance);
+        }
+        return model.into();
+    }
+    let Some(component_instance) = component_instance else {
+        return Default::default();
+    };
+    let model = HighlightPositionsModel::new(component_instance, location);
+    HIGHLIGHT_POSITIONS.set(Rc::downgrade(&model));
+    model.into()
 }
 
 fn select_element_node(

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -191,7 +191,9 @@ fn show_startup_wizard(editor_ui: &EditorUi, settings: &VisualEditorSettings) {
 
     let project = editor_ui.global::<ProjectGlobal>();
     project.set_creation_error(Default::default());
+    project.set_root_path(Default::default());
     project.set_file_tree(Default::default());
+    project.set_asset_tree(Default::default());
     project.set_selected_project_file(Default::default());
     preview::apply_visible_recent_projects(editor_ui, settings);
 }

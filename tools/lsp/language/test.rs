@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Code to help with writing tests for the language server
 
@@ -322,5 +322,71 @@ mod missing_imports {
             watch_paths.contains(&dir.join("dep.slint")),
             "missing imports should stay in the watch set"
         );
+    }
+}
+
+/// A JSON file read by `@from-json(...)` triggers a recompile of the `.slint` file that reads it.
+mod from_json_files {
+    use super::*;
+
+    #[test]
+    fn changed_json_file_reloads_the_document() {
+        let mut ctx = mock_context();
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        std::fs::write(dir.join("data.json"), r#"{ "greeting": "hello" }"#).unwrap();
+
+        let (main_url, diag) = load(
+            &mut ctx.session,
+            &dir.join("main.slint"),
+            r#"export component Main { property <string> greeting: @from-json("data.json").greeting; }"#,
+        );
+        assert!(diag[&main_url].is_empty(), "{diag:?}");
+        let json_path = main_url.to_file_path().unwrap().with_file_name("data.json");
+        let watch_paths = ctx.session.document_cache.all_paths_to_watch();
+        assert!(watch_paths.contains(&json_path), "{json_path:?} not in {watch_paths:?}");
+
+        ctx.session.open_urls.insert(main_url.clone());
+        std::fs::write(&json_path, r#"{ "greeting": 42 }"#).unwrap();
+        let json_url = Url::from_file_path(&json_path).unwrap();
+        i_slint_compiler::poll_ready(
+            ctx.session.trigger_file_watcher(json_url, FileChangeKind::Changed),
+        )
+        .unwrap();
+        assert!(ctx.session.pending_recompile.contains(&main_url));
+
+        let diag =
+            i_slint_compiler::poll_ready(ctx.session.reload_document(main_url.clone())).unwrap();
+        let (_, _, main_diag) = diag.iter().find(|(url, _, _)| *url == main_url).unwrap();
+        assert!(
+            main_diag.iter().any(|d| d.message.contains("Cannot use the JSON number")),
+            "{main_diag:?}"
+        );
+    }
+
+    #[test]
+    fn created_json_file_reloads_the_document() {
+        let mut ctx = mock_context();
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+
+        let (main_url, diag) = load(
+            &mut ctx.session,
+            &dir.join("main.slint"),
+            r#"export component Main { property <string> greeting: @from-json("data.json").greeting; }"#,
+        );
+        assert!(!diag[&main_url].is_empty(), "the JSON file doesn't exist yet");
+        let json_path = main_url.to_file_path().unwrap().with_file_name("data.json");
+        let watch_paths = ctx.session.document_cache.all_paths_to_watch();
+        assert!(watch_paths.contains(&json_path), "{json_path:?} not in {watch_paths:?}");
+
+        ctx.session.open_urls.insert(main_url.clone());
+        std::fs::write(&json_path, r#"{ "greeting": "hello" }"#).unwrap();
+        let json_url = Url::from_file_path(&json_path).unwrap();
+        i_slint_compiler::poll_ready(
+            ctx.session.trigger_file_watcher(json_url, FileChangeKind::Created),
+        )
+        .unwrap();
+        assert!(ctx.session.pending_recompile.contains(&main_url));
     }
 }

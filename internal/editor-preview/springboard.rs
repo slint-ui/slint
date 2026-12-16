@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use std::{
     collections::HashMap,
@@ -1261,7 +1261,11 @@ mod tests {
                 selection: Default::default(),
                 take_focus: true,
             },
-            PreviewToLspMessage::SendWorkspaceEdit { label: None, edit: Default::default() },
+            PreviewToLspMessage::SendWorkspaceEdit {
+                fingerprints: Default::default(),
+                label: None,
+                edit: Default::default(),
+            },
             PreviewToLspMessage::UpdateUserSettings {
                 name: "remote".into(),
                 contents: "{}".into(),

@@ -40,7 +40,7 @@
   "description": "Native GUI toolkit for JavaScript and TypeScript to build desktop and embedded apps without a webview or Chromium",
   "devDependencies": {
     "@biomejs/biome": "catalog:",
-    "@napi-rs/cli": "3.11.1",
+    "@napi-rs/cli": "3.12.0",
     "@types/capture-console": "1.0.5",
     "@types/node": "catalog:",
     "capture-console": "1.0.2",

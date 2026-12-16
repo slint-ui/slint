@@ -1,19 +1,19 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-import { Style, Metrics, PaletteRowStyle } from "../../../style.slint";
+import { Style, Metrics, Colors, PaletteRowStyle } from "../../../style.slint";
 import { ElementVisuals } from "../../../element-visuals.slint";
 import { Api, ElementKind } from "../../../api.slint";
 import { AppState } from "../../../app-state.slint";
 
-export component ComponentPaletteRow inherits Rectangle {
+export component ComponentPaletteRow inherits FocusScope {
     in property <PaletteRowStyle> style: Style.palette-row;
     in property <ElementKind> kind;
     in property <string> label;
     in property <string> source-uri;
-    in property <bool> enabled: true;
     in property <bool> drag-enabled: true;
     callback drag-started();
+    callback activated();
 
     property <bool> dragging: dragger.dragging;
     property <bool> active: root.enabled && (root.dragging || touch.pressed);
@@ -21,12 +21,26 @@ export component ComponentPaletteRow inherits Rectangle {
 
     height: root.style.height;
     horizontal-stretch: 1;
-    border-radius: root.style.radius;
-    background: root.active ? root.style.selected : root.hovered ? root.style.hover : transparent;
-    opacity: !root.enabled ? root.style.disabled-opacity : root.dragging ? root.style.drag-opacity : 1;
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
     accessible-role: AccessibleRole.list-item;
     accessible-label: root.label;
     accessible-enabled: root.enabled && root.drag-enabled;
+    accessible-action-default => { if root.enabled && root.drag-enabled { root.activated(); } }
+
+    for shortcut in [@keys(Shift? + Return), @keys(Shift? + Space)]: KeyBinding {
+        keys: shortcut;
+        enabled: root.has-focus && root.enabled && root.drag-enabled;
+        activated => root.activated();
+    }
+
+    capture-key-pressed(event) => {
+        if event.repeat && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta
+            && (event.text == Key.Return || event.text == Key.Space) {
+            return accept;
+        }
+        return reject;
+    }
 
     function pointer-window-position() -> Point {
         return {
@@ -35,27 +49,39 @@ export component ComponentPaletteRow inherits Rectangle {
         };
     }
 
-    HorizontalLayout {
-        padding-left: Metrics.space-regular;
-        padding-right: Metrics.space-regular;
-        spacing: Metrics.space-regular;
-        cross-axis-alignment: center;
+    Rectangle {
+        border-radius: root.style.radius;
+        background: root.active ? root.style.selected : root.hovered ? root.style.hover : transparent;
+        opacity: !root.enabled ? root.style.disabled-opacity : root.dragging ? root.style.drag-opacity : 1;
 
-        Image {
-            width: Metrics.icon-large;
-            height: Metrics.icon-large;
-            source: ElementVisuals.for-kind(root.kind).icon;
-            colorize: root.active ? root.style.selected-foreground : root.style.foreground;
-            opacity: root.active ? 1 : root.style.icon-opacity;
+        HorizontalLayout {
+            padding-left: Metrics.space-regular;
+            padding-right: Metrics.space-regular;
+            spacing: Metrics.space-regular;
+            cross-axis-alignment: center;
+
+            Image {
+                width: Metrics.icon-large;
+                height: Metrics.icon-large;
+                source: ElementVisuals.for-kind(root.kind).icon;
+                colorize: root.active ? root.style.selected-foreground : root.style.foreground;
+                opacity: root.active ? 1 : root.style.icon-opacity;
+            }
+
+            Text {
+                text: root.label;
+                overflow: elide;
+                color: root.active ? root.style.selected-foreground : root.style.foreground;
+                font-size: root.style.text.size;
+                font-weight: root.style.text.weight;
+                horizontal-stretch: 1;
+            }
         }
 
-        Text {
-            text: root.label;
-            overflow: elide;
-            color: root.active ? root.style.selected-foreground : root.style.foreground;
-            font-size: root.style.text.size;
-            font-weight: root.style.text.weight;
-            horizontal-stretch: 1;
+        if root.has-focus: Rectangle {
+            border-radius: root.style.radius;
+            border-width: Metrics.focus-width;
+            border-color: Colors.focus;
         }
     }
 

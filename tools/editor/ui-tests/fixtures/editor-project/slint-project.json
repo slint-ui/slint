@@ -3,7 +3,7 @@
     "metadata": {
         "visual-editor": {
             "canvas-presets": [
-                { "name": "Test canvas", "width": 390, "height": 720, "rotatable": false }
+                { "name": "Test canvas", "width": 390, "height": 720 }
             ]
         }
     }
