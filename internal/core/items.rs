@@ -1452,6 +1452,32 @@ impl WindowItem {
         }
     }
 
+    /// Returns `local_font_size`, or the font size inherited from the next parent `WindowItem`
+    /// or the platform when it's zero. `None` means the renderer's default applies.
+    pub fn resolved_font_size(
+        self_rc: &crate::items::ItemRc,
+        local_font_size: LogicalLength,
+    ) -> Option<LogicalLength> {
+        if local_font_size.get() != 0 as Coord {
+            return Some(local_font_size);
+        }
+        let window_item_rc = next_window_item(self_rc)?;
+        Self::resolved_font_size_in(&window_item_rc, self_rc, local_font_size)
+    }
+
+    fn resolved_font_size_in(
+        window_item_rc: &crate::items::ItemRc,
+        self_rc: &crate::items::ItemRc,
+        local_font_size: LogicalLength,
+    ) -> Option<LogicalLength> {
+        if local_font_size.get() == 0 as Coord {
+            Self::resolve_font_property(window_item_rc, crate::items::WindowItem::font_size)
+                .or_else(|| Self::platform_default_font_size(self_rc))
+        } else {
+            Some(local_font_size)
+        }
+    }
+
     /// Creates a new FontRequest that uses the provide local font properties. If they're not set, i.e.
     /// the family is an empty string, or the weight is zero, the corresponding properties are fetched
     /// from the next parent WindowItem.
@@ -1488,17 +1514,7 @@ impl WindowItem {
                     Some(local_font_weight)
                 }
             },
-            pixel_size: {
-                if local_font_size.get() == 0 as Coord {
-                    Self::resolve_font_property(
-                        &window_item_rc,
-                        crate::items::WindowItem::font_size,
-                    )
-                    .or_else(|| Self::platform_default_font_size(self_rc))
-                } else {
-                    Some(local_font_size)
-                }
-            },
+            pixel_size: Self::resolved_font_size_in(&window_item_rc, self_rc, local_font_size),
             letter_spacing: Some(local_letter_spacing),
             italic: local_italic,
         }

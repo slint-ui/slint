@@ -370,7 +370,7 @@ fn text_alignment() {
 
     ui.set_c(slint::Color::from_rgb_u8(45, 12, 13));
 
-    assert_skia_repaints(&window, &[(10, 10, 200, 50)]);
+    assert_skia_repaints(&window, &[(4, 4, 212, 62)]);
 }
 
 /// Items under a `transform-scale` parent at large local coordinates must not

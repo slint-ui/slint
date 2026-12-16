@@ -1,19 +1,5 @@
 [
   {
-    "PushClipLayer": {
-      "clip": "M0,0 L304,0 L304,68 L0,68 Z",
-      "fill": "NonZero",
-      "transform": [
-        1.0,
-        0.0,
-        0.0,
-        1.0,
-        8.0,
-        8.0
-      ]
-    }
-  },
-  {
     "Fill": {
       "brush": {
         "Solid": {
@@ -186,7 +172,6 @@
       ]
     }
   },
-  "PopLayer",
   {
     "Fill": {
       "brush": {
@@ -209,20 +194,6 @@
         1.0,
         8.0,
         84.0
-      ]
-    }
-  },
-  {
-    "PushClipLayer": {
-      "clip": "M0,0 L98,0 L98,44 L0,44 Z",
-      "fill": "NonZero",
-      "transform": [
-        1.0,
-        0.0,
-        0.0,
-        1.0,
-        111.0,
-        96.0
       ]
     }
   },
@@ -398,6 +369,5 @@
         96.0
       ]
     }
-  },
-  "PopLayer"
+  }
 ]

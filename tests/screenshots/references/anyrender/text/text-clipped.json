@@ -39,20 +39,6 @@
     }
   },
   {
-    "PushClipLayer": {
-      "clip": "M0,0 L27,0 L27,26 L0,26 Z",
-      "fill": "NonZero",
-      "transform": [
-        1.0,
-        0.0,
-        0.0,
-        1.0,
-        -4.335,
-        -3.835
-      ]
-    }
-  },
-  {
     "GlyphRun": {
       "brush": {
         "Solid": {
@@ -182,7 +168,6 @@
       ]
     }
   },
-  "PopLayer",
   "PopLayer",
   {
     "PushLayer": {
