@@ -329,6 +329,91 @@ def test_element_color_field_writes_exact_source(
         assert_rendered_element(window, f"InspectorCases::inspect-{kind.lower()}")
 
 
+def test_inherited_inspector_controls(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source = fixture_project / "InheritedInspector.slint"
+    source.write_text("""component Card inherits Rectangle {}
+component FeaturedCard inherits Card {}
+component Caption inherits Text {}
+component Photo inherits Image {}
+
+export component InheritedInspector inherits Card {
+    width: 390px;
+    height: 720px;
+    background: #f8fafc;
+    border-width: 5px;
+
+    direct := Rectangle { width: 100px; height: 30px; border-width: 1px; }
+    card := Card { width: 100px; height: 30px; border-width: 3px; border-color: red; }
+    featured := FeaturedCard { width: 100px; height: 30px; border-width: 7px; border-color: blue; }
+    caption := Caption { text: "Caption"; color: #123456; }
+    photo := Photo {
+        width: 100px;
+        height: 100px;
+        source: @image-url("assets/checker.svg");
+        image-fit: cover;
+    }
+}
+""")
+    text_input = slint_testing.AccessibleRole.TextInput
+    combobox = slint_testing.AccessibleRole.Combobox
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, source.read_bytes())
+        window = first_window(editor)
+        root_background = query(window, "Root background", role=text_input)
+        rectangle_background = query(window, "Rectangle background", role=text_input)
+        outline_rows(window)[0].invoke_accessible_default_action()
+        expect(root_background).to_be_visible()
+        expect(root_background).to_have_value("F8FAFC")
+        expect(rectangle_background).to_be_hidden()
+        wait_for_field(window, "Border width", "5", text_input)
+
+        for row, width in (("direct", "1"), ("card", "3"), ("featured", "7")):
+            select_outline_row(window, row)
+            wait_for_field(window, "Border width", width, text_input)
+            inspector_field(window, "Rectangle background", text_input)
+            inspector_field(window, "Border color", text_input)
+            expect(root_background).to_be_hidden()
+
+        select_outline_row(window, "caption")
+        wait_for_field(window, "Text color", "123456", text_input)
+        expect(query(window, "Border width", role=text_input)).to_be_hidden()
+        inspector_field(window, "Font family", text_input)
+        inspector_field(window, "Text Wrap", combobox)
+        inspector_field(window, "Text Overflow", combobox)
+
+        select_outline_row(window, "photo")
+        inspector_field(window, "Image fit", combobox)
+        expect(query(window, "Text color", role=text_input)).to_be_hidden()
+
+
+def test_text_derived_root_shows_one_color_field(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    canvas_scene_directory: Path,
+) -> None:
+    source = canvas_scene_directory / "RootCaption.slint"
+    source.write_text("""component Caption inherits Text {}
+
+export component RootCaption inherits Caption {
+    width: 390px;
+    height: 720px;
+    text: "Caption";
+    color: #123456;
+}
+""")
+    text_input = slint_testing.AccessibleRole.TextInput
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, source.read_bytes())
+        window = first_window(editor)
+        outline_rows(window)[0].invoke_accessible_default_action()
+        expect(query(window, "Text color", role=text_input)).to_be_visible()
+        expect(query(window, "Root background", role=text_input)).to_be_hidden()
+
+
 def test_root_background_field_writes_exact_source(
     editor_binary: Path,
     editor_environment: dict[str, str],

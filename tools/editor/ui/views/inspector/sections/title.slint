@@ -30,7 +30,7 @@ export component InspectorTitleSection inherits InspectorSection {
         }
     }
 
-    if InspectorContext.is-root-selection(): InspectorAppearanceFields {
+    if InspectorContext.has-root-background-selection(): InspectorAppearanceFields {
         style: root.style;
         pane-width: root.width;
     }

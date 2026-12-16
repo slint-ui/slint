@@ -47,20 +47,8 @@ export component InspectorAppearanceFields inherits VerticalLayout {
             vertical-alignment: center;
         }
 
-        if InspectorContext.is-root-selection(): InspectorColorField {
-            accessible-name: @tr("Root background");
-            commit-key: InspectorContext.field-key("background");
-            preview-key: InspectorContext.field-key("background");
-            session-key: InspectorContext.fill-session-key("background");
-            property-name: "background";
-            width: root.pane-width - 2 * root.style.padding;
-            accepted(text) => {
-                return InspectorContext.commit-code("background", text);
-            }
-        }
-
-        if InspectorContext.is-rectangle-selection(): InspectorColorField {
-            accessible-name: @tr("Rectangle background");
+        if InspectorContext.has-root-background-selection() || InspectorContext.is-rectangle-selection(): InspectorColorField {
+            accessible-name: InspectorContext.is-root-selection() ? @tr("Root background") : @tr("Rectangle background");
             element-rotation: InspectorContext.selected-transform-rotation();
             target-size: { width: InspectorContext.selected-width(), height: InspectorContext.selected-height() };
             commit-key: InspectorContext.field-key("background");
