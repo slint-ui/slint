@@ -137,7 +137,7 @@ for i in 1..11 {
 
     assert_eq!(inner.active_popups().len(), 1);
     let popups = inner.active_popups();
-    if let slint_testing::PopupWindowLocation::ChildWindow(position) = popups.first().unwrap().location {
+    if let Some(position) = popups.first().unwrap().window.position() {
         assert_eq!(position, slint_testing::LogicalPoint::new(i as f32 * 10., i as f32 * 20.))
     } else {
         assert!(false);

@@ -41,7 +41,7 @@ use crate::item_tree::{ItemTreeRc, ItemTreeRef, ItemTreeWeak};
 use crate::items::{ItemRc, WindowItem};
 use crate::lengths::{LogicalPoint, ScaleFactor};
 use crate::properties::PropertyTracker;
-use crate::window::{PopupWindowLocation, WindowAdapter, WindowInner};
+use crate::window::{WindowAdapter, WindowInner};
 
 /// What [`AccessKitTree`] needs from the backend that owns it.
 ///
@@ -650,11 +650,9 @@ impl AccessKitTree {
             .active_popups()
             .iter()
             .filter_map(|popup| {
-                let PopupWindowLocation::ChildWindow(location) = popup.location else {
-                    return None;
-                };
+                let location = popup.window.position()?;
 
-                let parent_item = nearest_accessible_item(popup.parent_item.upgrade()?);
+                let parent_item = nearest_accessible_item(popup.popup.parent_item.upgrade()?);
                 let parent_node = self.encode_item_node_id(if parent_item.is_accessible() {
                     &parent_item
                 } else {

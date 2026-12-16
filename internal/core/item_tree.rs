@@ -261,7 +261,7 @@ pub fn unregister_item_tree<Base>(
         let to_close_popups = window_inner
             .active_popups()
             .iter()
-            .filter_map(|p| p.parent_item.upgrade().is_none().then_some(p.popup_id))
+            .filter_map(|p| p.popup.parent_item.upgrade().is_none().then_some(p.popup.popup_id))
             .collect::<Vec<_>>();
         for popup_id in to_close_popups {
             window_inner.close_popup(popup_id);
@@ -741,7 +741,7 @@ impl ItemRc {
             let window_inner = crate::window::WindowInner::from_pub(window_adapter.window());
             let active_popups = window_inner.active_popups();
             for popup in active_popups.iter() {
-                if let crate::window::PopupWindowLocation::ChildWindow(location) = &popup.location {
+                if let Some(location) = popup.window.position() {
                     let popup_item = ItemRc::new_root(popup.component.clone());
 
                     // Check if component is in a popup
@@ -3216,7 +3216,7 @@ mod tests {
         let active_popups = window_adapter.window.0.active_popups();
         assert_eq!(active_popups.len(), 1);
         let popup = active_popups.first().unwrap();
-        assert!(matches!(popup.location, crate::window::PopupWindowLocation::ChildWindow { .. }));
+        assert!(popup.window.position().is_some());
 
         // The popup is not a real window and therefore it does not have it's own coordinate system
         // So map_to_window is really absolute to the window not to the popup window
@@ -3321,7 +3321,7 @@ mod tests {
         let active_popups = window_adapter.window.0.active_popups();
         assert_eq!(active_popups.len(), 1);
         let popup = active_popups.first().unwrap();
-        assert!(matches!(popup.location, crate::window::PopupWindowLocation::ChildWindow { .. }));
+        assert!(popup.window.position().is_some());
 
         // The popup is not a real window and therefore it does not have it's own coordinate system
         // So map_to_window is really absolute to the window not to the popup window
@@ -3461,7 +3461,7 @@ mod tests {
         let active_popups = window_adapter.window.0.active_popups();
         assert_eq!(active_popups.len(), 1);
         let popup = active_popups.first().unwrap();
-        assert!(matches!(popup.location, crate::window::PopupWindowLocation::ChildWindow { .. }));
+        assert!(popup.window.position().is_some());
 
         let root = ItemRc::new_root(popup_component);
         let first_child = root.first_child().unwrap();

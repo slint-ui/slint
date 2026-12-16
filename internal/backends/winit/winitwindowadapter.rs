@@ -21,7 +21,6 @@ use i_slint_core::lengths::{PhysicalPx, ScaleFactor};
 #[cfg(muda)]
 use i_slint_core::menus::MenuVTable;
 use i_slint_core::renderer::DrawOutcome;
-use i_slint_core::window::PopupWindowLocation;
 use i_slint_core::window::WindowKind;
 use winit::event_loop::ActiveEventLoop;
 #[cfg(target_arch = "wasm32")]
@@ -494,8 +493,6 @@ pub struct WinitWindowAdapter {
     pub shared_backend_data: Rc<SharedBackendData>,
     window: corelib::api::Window,
     pub(crate) self_weak: Weak<Self>,
-    /// The parent window adapter if available
-    parent: Weak<Self>,
     pending_redraw: Cell<bool>,
     constraints: Cell<corelib::window::LayoutConstraints>,
     /// Indicates if the window is shown, from the perspective of the API user.
@@ -591,7 +588,6 @@ impl WinitWindowAdapter {
         renderer: Box<dyn WinitCompatibleRenderer>,
         window_attributes: winit::window::WindowAttributes,
         #[cfg(all(muda, target_os = "macos"))] muda_enable_default_menu_bar: bool,
-        parent: Weak<Self>,
     ) -> Rc<Self> {
         let self_rc = Rc::new_cyclic(|self_weak| Self {
             shared_backend_data: shared_backend_data.clone(),
@@ -630,7 +626,6 @@ impl WinitWindowAdapter {
             context_menu: Default::default(),
             #[cfg(all(muda, target_os = "macos"))]
             muda_enable_default_menu_bar,
-            parent,
             // We don't know it yet if we have native support because X11 does not, while Wayland has
             support_native_popup: Cell::new(cfg!(any(target_os = "windows", target_os = "macos"))),
             window_icon: Default::default(),
@@ -1605,23 +1600,7 @@ impl WinitWindowAdapter {
                     .dispatch_event_with_result(corelib::platform::WindowEvent::CloseRequested)?;
             }
             WinitWindowEvent::Destroyed => {
-                if let Some(parent) = self.parent.upgrade() {
-                    let parent_inner = WindowInner::from_pub(parent.window());
-                    let popup_id =
-                        parent_inner.active_popups().iter().find_map(|popup| {
-                            match &popup.location {
-                                PopupWindowLocation::TopLevel(adapter)
-                                    if std::ptr::addr_eq(Rc::as_ptr(adapter), self) =>
-                                {
-                                    Some(popup.popup_id)
-                                }
-                                _ => None,
-                            }
-                        });
-                    if let Some(popup_id) = popup_id {
-                        parent_inner.close_popup(popup_id);
-                    }
-                }
+                WindowInner::from_pub(self.window()).close_as_popup();
             }
             WinitWindowEvent::Focused(have_focus) => {
                 // Work around https://github.com/rust-windowing/winit/issues/4371
@@ -2888,7 +2867,6 @@ impl WindowAdapterInternal for WinitWindowAdapter {
                             window_attributes.clone(),
                             #[cfg(all(muda, target_os = "macos"))]
                             self.muda_enable_default_menu_bar,
-                            self.self_weak.clone(),
                         )
                         .ok_or_else(|| {
                             format!("Winit backend failed to find a suitable renderer: {e}")
@@ -2901,7 +2879,6 @@ impl WindowAdapterInternal for WinitWindowAdapter {
                             window_attributes.clone(),
                             #[cfg(all(muda, target_os = "macos"))]
                             self.muda_enable_default_menu_bar,
-                            self.self_weak.clone(),
                         ))
                     },
                 ) {

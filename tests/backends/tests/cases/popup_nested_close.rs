@@ -8,7 +8,7 @@
 // └── outer (close-on-click-outside)
 //     └── inner (close-on-click-outside)
 
-use i_slint_core::window::{PopupWindowLocation, WindowInner};
+use i_slint_core::window::WindowInner;
 use slint::LogicalPosition;
 use slint::platform::{PointerEventButton, WindowAdapter, WindowEvent};
 use std::rc::Rc;
@@ -61,10 +61,9 @@ fn popup_window(window: &slint::Window) -> Option<Rc<dyn WindowAdapter>> {
     let inner = WindowInner::from_pub(window);
     let popups = inner.active_popups();
     assert!(popups.len() <= 1, "at most one popup per window");
-    popups.first().map(|p| match &p.location {
-        PopupWindowLocation::TopLevel(adapter) => adapter.clone(),
-        PopupWindowLocation::ChildWindow(_) => panic!("a native popup opens a native popup"),
-    })
+    popups
+        .first()
+        .map(|p| p.window.native_adapter().expect("a native popup opens a native popup"))
 }
 
 /// The number of open popups shown from `window` and from its native popups.
@@ -72,10 +71,7 @@ fn open_popups(window: &slint::Window) -> usize {
     let nested: Vec<_> = WindowInner::from_pub(window)
         .active_popups()
         .iter()
-        .filter_map(|p| match &p.location {
-            PopupWindowLocation::TopLevel(adapter) => Some(adapter.clone()),
-            PopupWindowLocation::ChildWindow(_) => None,
-        })
+        .filter_map(|p| p.window.native_adapter())
         .collect();
     WindowInner::from_pub(window).active_popups().len()
         + nested.iter().map(|a| open_popups(a.window())).sum::<usize>()
@@ -92,10 +88,10 @@ fn nested_popups_close() {
     let main = app.window();
 
     app.invoke_show_outer();
-    let native = matches!(
-        WindowInner::from_pub(main).active_popups().first().map(|p| &p.location),
-        Some(PopupWindowLocation::TopLevel(_))
-    );
+    let native = WindowInner::from_pub(main)
+        .active_popups()
+        .first()
+        .is_some_and(|p| p.window.native_adapter().is_some());
     WindowInner::from_pub(main).close_all_popups();
 
     // Clicks at a position in the outer or inner popup. Popups inside the main window share its

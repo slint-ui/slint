@@ -49,7 +49,7 @@ export component TestCase {
 /*
 
 ```rust
-// Simulated popup (PopupWindowLocation::ChildWindow)
+// Popup drawn inside the window
 use slint::*;
 
 let instance = TestCase::new().unwrap();
@@ -59,10 +59,7 @@ instance.invoke_show_popup();
 
 assert_eq!(inner.active_popups().len(), 1);
 assert!(
-    matches!(
-        inner.active_popups().first().unwrap().location,
-        slint_testing::PopupWindowLocation::ChildWindow(..)
-    ),
+    inner.active_popups().first().unwrap().window.position().is_some(),
     "The popup is expected to be a ChildWindow"
 );
 
@@ -72,7 +69,7 @@ assert_eq!(instance.global::<Properties<'_>>().get_popup_height(), 80.);
 ```
 
 ```rust
-// Native popup (PopupWindowLocation::TopLevel)
+// Native popup
 use slint::*;
 
 let instance = TestCase::new().unwrap();
@@ -83,10 +80,7 @@ instance.invoke_show_popup();
 
 assert_eq!(inner.active_popups().len(), 1);
 assert!(
-    matches!(
-        inner.active_popups().first().unwrap().location,
-        slint_testing::PopupWindowLocation::TopLevel(..)
-    ),
+    inner.active_popups().first().unwrap().window.native_adapter().is_some(),
     "The popup is expected to be a TopLevel window"
 );
 

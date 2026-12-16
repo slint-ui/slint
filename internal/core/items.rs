@@ -1730,7 +1730,7 @@ impl ContextMenu {
             WindowInner::from_pub(window_adapter.window())
                 .active_popups()
                 .iter()
-                .any(|p| p.popup_id == id)
+                .any(|p| p.popup.popup_id == id)
         })
     }
 }

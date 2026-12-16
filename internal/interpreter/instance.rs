@@ -290,7 +290,7 @@ impl Drop for Instance {
         let to_close_popups = window_inner
             .active_popups()
             .iter()
-            .filter_map(|p| p.parent_item.upgrade().is_none().then_some(p.popup_id))
+            .filter_map(|p| p.popup.parent_item.upgrade().is_none().then_some(p.popup.popup_id))
             .collect::<Vec<_>>();
         for popup_id in to_close_popups {
             window_inner.close_popup(popup_id);

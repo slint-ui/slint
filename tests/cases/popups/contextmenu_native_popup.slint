@@ -39,7 +39,7 @@ export component TestCase inherits Window {
 /*
 ```rust
 use slint::{platform::WindowEvent, platform::PointerEventButton, platform::Key, LogicalPosition, SharedString};
-use slint_testing::{PopupWindowLocation, WindowInner};
+use slint_testing::WindowInner;
 type Adapter = std::rc::Rc<dyn slint::platform::WindowAdapter>;
 
 fn click(window: &slint::Window, x: f32, y: f32, button: PointerEventButton) {
@@ -57,9 +57,8 @@ fn key(window: &slint::Window, key: Key) {
 // The windows of all open popups, the ones opened from a popup listed after it.
 fn popup_windows(window: &slint::Window) -> Vec<Adapter> {
     let inner = WindowInner::from_pub(window);
-    let locations: Vec<_> = inner.active_popups().iter().map(|p| match &p.location {
-        PopupWindowLocation::TopLevel(adapter) => adapter.clone(),
-        PopupWindowLocation::ChildWindow(_) => panic!("the menu should be a native popup window"),
+    let locations: Vec<_> = inner.active_popups().iter().map(|p| {
+        p.window.native_adapter().expect("the menu should be a native popup window")
     }).collect();
     locations.into_iter().flat_map(|a| {
         let nested = popup_windows(a.window());

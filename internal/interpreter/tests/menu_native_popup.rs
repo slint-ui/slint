@@ -5,7 +5,7 @@
 //! Covers the interpreter; `tests/cases/popups/contextmenu_native_popup.slint` covers the generated code.
 
 use i_slint_core::platform::{Key, PointerEventButton, WindowAdapter, WindowEvent};
-use i_slint_core::window::{PopupWindowLocation, WindowInner};
+use i_slint_core::window::WindowInner;
 use i_slint_core::{SharedString, api::LogicalPosition};
 use slint_interpreter::{ComponentHandle, Value};
 use std::rc::Rc;
@@ -14,10 +14,7 @@ fn popup_windows(window: &i_slint_core::api::Window) -> Vec<Rc<dyn WindowAdapter
     WindowInner::from_pub(window)
         .active_popups()
         .iter()
-        .map(|p| match &p.location {
-            PopupWindowLocation::TopLevel(adapter) => adapter.clone(),
-            PopupWindowLocation::ChildWindow(_) => panic!("the menu should be a native popup"),
-        })
+        .map(|p| p.window.native_adapter().expect("the menu should be a native popup"))
         .collect()
 }
 
