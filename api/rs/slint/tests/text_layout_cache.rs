@@ -994,6 +994,41 @@ fn unchanged_layout_inputs_reuse_the_line_breaking() {
     assert!(count > 0, "a text change must break lines again");
 }
 
+#[test]
+fn measuring_and_drawing_share_the_breaking_of_text_that_does_not_wrap() {
+    let window = setup();
+
+    // Reading `preferred-height` measures the text without a width, and drawing passes the
+    // item's width. Text that doesn't wrap, aligned left and clipped, breaks into the same lines
+    // at both widths.
+    slint::slint! {
+        #[edition = "1.20"]
+        export component TestComponent inherits Window {
+            in property <string> content: "Hello World";
+            label := Text { x: 0; y: 0; text: content; }
+            Rectangle { y: label.preferred-height; height: 1px; background: black; }
+        }
+    }
+
+    let ui = TestComponent::new().unwrap();
+    ui.show().unwrap();
+
+    let mut buf = vec![TestPixel(false); WIDTH * HEIGHT];
+    while window.draw_if_needed(|renderer| {
+        renderer.render(buf.as_mut_slice(), WIDTH);
+        reset_counts(renderer);
+    }) {}
+
+    ui.set_content("Different text".into());
+    let (mut shaping, mut breaking) = (0u64, 0u64);
+    assert!(window.draw_if_needed(|renderer| {
+        renderer.render(buf.as_mut_slice(), WIDTH);
+        (shaping, breaking) = counts(renderer);
+    }));
+    assert_eq!(shaping, 1, "a text change must reshape once");
+    assert_eq!(breaking, 1, "measuring and drawing must share one line breaking");
+}
+
 fn reset_counts(renderer: &SoftwareRenderer) {
     renderer.text_layout_cache().reset_cache_miss_count();
     renderer.text_layout_cache().reset_layout_miss_count();
