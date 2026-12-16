@@ -313,13 +313,12 @@ private:
         xSemaphoreTake(free_slots, portMAX_DELAY);
         config.mode = PPA_TRANS_MODE_NON_BLOCKING;
         config.user_data = free_slots;
-        // In non-blocking mode the driver returns as soon as it has queued the job,
-        // so there is nothing to wait for. `on_done` gives the slot back.
-        if (operation(client, &config) == ESP_OK) {
-            return true;
+        if (operation(client, &config) != ESP_OK) {
+            xSemaphoreGive(free_slots);
+            return false;
         }
-        xSemaphoreGive(free_slots);
-        return false;
+        // The driver returns once it has queued the job. `on_done` gives the slot back.
+        return true;
     }
 
     // Runs in the interrupt of the PPA, when a job has finished.
