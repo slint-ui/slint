@@ -76,15 +76,11 @@ let instance = TestCase::new().unwrap();
 instance.show().unwrap();
 slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(true));
 instance.invoke_show_outer();
-let [original] = &slint_testing::native_popup_windows(instance.window()).unwrap()[..] else {
-    panic!("expected one native popup");
-};
+assert_eq!(slint_testing::native_popup_windows(instance.window()).unwrap().len(), 1);
 instance.set_reopen_on_focus(true);
 instance.hide().unwrap(); // Hide the MainWindow
 let remaining = slint_testing::native_popup_windows(instance.window()).unwrap();
-assert_eq!(remaining.len(), 1, "The popup still exists but will be hidden with the mainwindow");
-assert!(std::rc::Rc::ptr_eq(remaining.first().unwrap(), original), "hiding reopened the popup");
-assert_eq!(instance.get_outer_open(), !remaining.is_empty());
-assert_eq!(original.window().is_visible(), false, "the popup is hidden together with the window");
+assert_eq!(remaining.len(), 0, "The popup will be destroyed");
+assert!(!instance.get_outer_open());
 ```
 */
