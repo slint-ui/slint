@@ -337,7 +337,7 @@ pub fn initialize_editor(
         set_json_preview_data(container, property_name, json_string)
     });
 
-    properties_api.on_string_to_code(string_to_code);
+    properties_api.on_string_to_code(convert_simple_string);
 
     diagnostics::setup(&editor_ui.global::<Diagnostics>());
     palette::setup(&properties_api);
@@ -433,31 +433,6 @@ fn to_ui_range(r: TextRange) -> Option<Range> {
 
 pub(super) fn convert_simple_string(input: SharedString) -> SharedString {
     slint::format!("\"{}\"", str::escape_debug(input.as_ref()))
-}
-
-fn string_to_code(
-    input: SharedString,
-    is_translatable: bool,
-    tr_context: SharedString,
-    tr_plural: SharedString,
-    tr_plural_expression: SharedString,
-) -> SharedString {
-    let input = convert_simple_string(input);
-    if !is_translatable {
-        input
-    } else {
-        let context = if tr_context.is_empty() {
-            SharedString::new()
-        } else {
-            slint::format!("{} => ", convert_simple_string(tr_context))
-        };
-        let plural = if tr_plural.is_empty() {
-            SharedString::new()
-        } else {
-            slint::format!(" | {} % {}", convert_simple_string(tr_plural), tr_plural_expression)
-        };
-        slint::format!("@tr({context}{input}{plural})")
-    }
 }
 
 fn unit_model(units: &[expression_types::WrittenUnit]) -> ModelRc<SharedString> {
@@ -2971,7 +2946,7 @@ mod tests {
         let mut selection = api.get_selection();
         selection.highlight_index = 0;
         api.set_selection(selection);
-        properties_api.on_string_to_code(super::string_to_code);
+        properties_api.on_string_to_code(super::convert_simple_string);
         let previews = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let recorded = previews.clone();
         properties_api.on_inspector_preview(move |name, value| {
@@ -4830,15 +4805,11 @@ export component Tester {{
         tracing::debug!("Expected: {e:?}");
 
         assert_eq!(r.value_bool, e.value_bool);
-        assert_eq!(r.is_translatable, e.is_translatable);
         assert_eq!(r.value_brush, e.value_brush);
         assert_eq!(r.value_float, e.value_float);
         assert_eq!(r.value_int, e.value_int);
         assert_eq!(r.default_selection, e.default_selection);
         assert_eq!(r.value_string, e.value_string);
-        assert_eq!(r.tr_context, e.tr_context);
-        assert_eq!(r.tr_plural, e.tr_plural);
-        assert_eq!(r.tr_plural_expression, e.tr_plural_expression);
         assert_eq!(r.code, e.code);
 
         assert_eq!(r.visual_items.row_count(), e.visual_items.row_count());
