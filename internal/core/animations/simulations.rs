@@ -15,6 +15,7 @@
 pub mod accelerate;
 pub mod android;
 pub mod bounce;
+pub mod constant_velocity;
 pub mod decelerate;
 pub mod ease_in_out_sine;
 pub mod rubber_band;
