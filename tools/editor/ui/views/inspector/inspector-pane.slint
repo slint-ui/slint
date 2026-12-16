@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Style, Colors, Metrics, Typography, InspectorStyle } from "../../style.slint";
+import { Api } from "../../api.slint";
 import { Diagnostics } from "../../diagnostics.slint";
 import { EdgeDivider, HorizontalResizeDivider, EditorScrollView } from "../../components/index.slint";
 import { InspectorCodeField, InspectorSection } from "../../components/inspector/index.slint";
@@ -13,7 +14,7 @@ import { InspectorEnumSection } from "components/enum-section.slint";
 import { InspectorNumericPropertyRow } from "components/numeric-property-row.slint";
 import { InspectorContext } from "context.slint";
 import {
-    InspectorBorderSection,
+    InspectorBorderSection, InspectorElementIdSection,
     InspectorEffectsSection, InspectorGeometrySection, InspectorImageSection, InspectorInteractionSection,
     InspectorLayoutAlignmentSection, InspectorLayoutSection,
     InspectorProgressSection, InspectorRangeSection, InspectorScrollBarPolicySection,
@@ -84,6 +85,8 @@ export component InspectorPane inherits Rectangle {
             content-layout := VerticalLayout {
                 width: parent.width;
                 alignment: start;
+
+                if Api.current-element.source-uri != "" && Api.current-element.component-name == "": InspectorElementIdSection { }
 
                 if InspectorContext.has-backend-rect(): InspectorGeometrySection { }
 
@@ -275,7 +278,10 @@ export component InspectorPane inherits Rectangle {
     }
     if !Diagnostics.preview-editable: Rectangle {
         background: Diagnostics.preview-status-visible ? Colors.surface.with-alpha(0.75) : transparent;
-        TouchArea { }
+        TouchArea {
+            y: 0px;
+            height: outline-pane.y;
+        }
         if Diagnostics.preview-status-visible: Text {
             width: parent.width - 2 * root.style.padding;
             text: @tr("Editing paused until the preview is available");

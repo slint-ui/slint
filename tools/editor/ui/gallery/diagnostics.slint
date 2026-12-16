@@ -3,22 +3,13 @@
 
 import { Button, ComboBox, Palette } from "std-widgets.slint";
 import { Diagnostics, DiagnosticsMock, DiagnosticMockScenario, PreviewAvailability } from "../diagnostics.slint";
-import { Api, FileTreeNodeKind } from "../api.slint";
+import { FileTreeNodeKind } from "../api.slint";
 import { Project } from "../project.slint";
 import { Colors, Metrics, Typography } from "../style.slint";
 import "../assets/Inter-VariableFont.ttf";
 export { DiagnosticMockScenario } from "../diagnostics.slint";
 import { FileTreeView } from "../views/left-pane/index.slint";
 import { PreviewDiagnostics } from "../views/canvas/index.slint";
-
-global DiagnosticsGalleryFiles {
-    out property <int> selected-row: Project.file-tree.find-index((row) => row.is-selected);
-
-    pure callback row-index <=> Api.file-tree-row-index;
-    row-index(path) => {
-        return Project.file-tree.find-index((row) => row.path == path);
-    }
-}
 
 export component DiagnosticsGalleryWindow inherits Window {
     title: "Visual Editor · Diagnostics Gallery";
@@ -36,19 +27,17 @@ export component DiagnosticsGalleryWindow inherits Window {
         DiagnosticMockScenario.NoComponent, DiagnosticMockScenario.ManyErrors,
         DiagnosticMockScenario.Imports, DiagnosticMockScenario.ManyWarnings,
     ];
-
     changed scenario => { DiagnosticsMock.scenario = root.scenario; }
     changed dark-theme => { Palette.color-scheme = root.dark-theme ? ColorScheme.dark : ColorScheme.light; }
     init => {
         DiagnosticsMock.scenario = root.scenario;
         Palette.color-scheme = root.dark-theme ? ColorScheme.dark : ColorScheme.light;
         Project.selected-project-file = "Main.slint";
+        Project.root-path = "/mock/project";
         Project.file-tree = [
-            { label: "Sample project", path: "/mock/project", kind: FileTreeNodeKind.folder, has-children: true, is-expanded: true },
-            { label: "Main.slint", path: "/mock/project/Main.slint", kind: FileTreeNodeKind.file, is-slint-file: true, is-selected: true, indent-level: 1 },
-            { label: "components", path: "/mock/project/components", kind: FileTreeNodeKind.folder, has-children: true, indent-level: 1 },
+            { label: "components", path: "/mock/project/components", kind: FileTreeNodeKind.folder },
+            { label: "Main.slint", path: "/mock/project/Main.slint", kind: FileTreeNodeKind.file, is-selected: true },
         ];
-        Project.selected-file-tree-index = DiagnosticsGalleryFiles.selected-row;
     }
 
     VerticalLayout {
@@ -77,7 +66,7 @@ export component DiagnosticsGalleryWindow inherits Window {
         }
         VerticalLayout {
             spacing: Metrics.space-large;
-            FileTreeView { height: 112px; }
+            FileTreeView { height: 112px; rows: Project.file-tree; accessible-label: "Files"; }
             Rectangle {
                 vertical-stretch: 1;
                 background: Colors.surface;

@@ -7,6 +7,19 @@ pub use unicode_linebreak::BreakOpportunity;
 
 use crate::SharedVector;
 
+/// Returns true for the characters that UAX #14 requires a line break after:
+/// the line breaking classes BK, CR, LF, and NL.
+pub(crate) fn is_line_break(c: char) -> bool {
+    use unicode_linebreak::BreakClass;
+    matches!(
+        unicode_linebreak::break_property(c as u32),
+        BreakClass::Mandatory
+            | BreakClass::CarriageReturn
+            | BreakClass::LineFeed
+            | BreakClass::NextLine
+    )
+}
+
 #[derive(Clone)]
 pub struct LineBreakIterator<'a> {
     breaks: SharedVector<(usize, unicode_linebreak::BreakOpportunity)>,
@@ -18,16 +31,7 @@ impl LineBreakIterator<'_> {
     pub fn new(text: &str) -> Self {
         // unicode-linebreaks emits a mandatory break at the end of the text, per UAX #14 rule LB3.
         // That break is a separator's own when the text ends with one, and a line follows it.
-        let ends_on_break = text.chars().next_back().is_some_and(|c| {
-            use unicode_linebreak::BreakClass;
-            matches!(
-                unicode_linebreak::break_property(c as u32),
-                BreakClass::Mandatory
-                    | BreakClass::CarriageReturn
-                    | BreakClass::LineFeed
-                    | BreakClass::NextLine
-            )
-        });
+        let ends_on_break = text.chars().next_back().is_some_and(is_line_break);
         let text_len = text.len();
         let iterator = unicode_linebreak::linebreaks(text)
             .filter(move |(offset, _)| ends_on_break || *offset != text_len);

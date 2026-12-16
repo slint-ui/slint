@@ -64,7 +64,13 @@ def test_diagnostics_gallery_uses_preview_only_mock_data(
         pane = element(
             window, "Diagnostics mock gallery", role=slint_testing.AccessibleRole.Region
         )
-        row = element(pane, "/mock/project", role=slint_testing.AccessibleRole.ListItem)
+        row = element(
+            pane,
+            "/mock/project/components"
+            if scenario == "Imports"
+            else "/mock/project/Main.slint",
+            role=slint_testing.AccessibleRole.ListItem,
+        )
         expect.poll(
             lambda: (
                 description in row.accessible_description
@@ -210,7 +216,7 @@ export component GalleryNavigation inherits DiagnosticsGalleryWindow {{
         window = first_window(editor)
         element(window, "Focus after gallery").invoke_accessible_default_action()
         press_shortcut(window, keys.Shift, keys.Tab)
-        press_key(window, keys.DownArrow)
+        press_key(window, keys.UpArrow)
         press_key(window, keys.RightArrow)
 
         expect(

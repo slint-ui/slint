@@ -153,14 +153,7 @@ impl Tree for OutlineModel {
                 let root = self.root_component.node.as_ref().map(|n| {
                     let elem = n.Element();
                     let base_type = elem.QualifiedName().map(|base| base.text().to_shared_string());
-                    let name = match elem.QualifiedName() {
-                        None => n.DeclaredIdentifier().text().to_shared_string(),
-                        Some(base) => slint::format!(
-                            "{} inherits {} ",
-                            n.DeclaredIdentifier().text(),
-                            base.text()
-                        ),
-                    };
+                    let name = n.DeclaredIdentifier().text().to_string().trim().to_shared_string();
                     let icon_kind = super::element_catalog::kind_for_type(
                         base_type.as_deref().unwrap_or_default(),
                     );
@@ -331,92 +324,6 @@ pub fn setup(api: &ui::Api<'_>, api_weak: slint::Weak<ui::Api<'static>>) {
     api.on_outline_can_drop(|data, target_uri, target_offset, location| {
         can_drop(data, target_uri, target_offset, location)
     });
-    api.on_outline_remove_child(|uri, offset| {
-        let (Ok(uri), Ok(offset)) = (Url::parse(uri.as_str()), u32::try_from(offset)) else {
-            return;
-        };
-        super::delete_element(&object_tree::ElementLocation {
-            path: uri.into(),
-            offset: offset.into(),
-        });
-    });
-    api.on_outline_add_child(|target_uri, target_offset| {
-        if let Some((edit, inserted)) = add_child_edit(target_uri, target_offset)
-            && preview::send_workspace_edit("Add child".to_string(), edit, true)
-        {
-            super::element_selection::select_element_at_source_code_position(
-                inserted,
-                None,
-                preview::SelectionNotification::AfterUpdate,
-            );
-        }
-    });
-}
-
-struct ChildTemplate {
-    element: &'static str,
-    label_property: &'static str,
-    label_prefix: &'static str,
-}
-
-fn child_template(container_type: &str) -> Option<ChildTemplate> {
-    match container_type {
-        "TabWidget" => {
-            Some(ChildTemplate { element: "Tab", label_property: "title", label_prefix: "Tab" })
-        }
-        "RadioGroup" => Some(ChildTemplate {
-            element: "RadioButton",
-            label_property: "text",
-            label_prefix: "Option",
-        }),
-        _ => None,
-    }
-}
-
-fn add_child_edit(
-    target_uri: SharedString,
-    target_offset: i32,
-) -> Option<(lsp_types::WorkspaceEdit, object_tree::ElementLocation)> {
-    let document_cache = super::document_cache()?;
-    let url = Url::parse(target_uri.as_str()).ok()?;
-    let container = document_cache.element_at_offset(&url, TextSize::new(target_offset as u32))?;
-    let (template, child_count) = container.with_element_node(|node| {
-        let type_name = |element: &syntax_nodes::Element| {
-            element.QualifiedName().map(|name| name.text().to_string().trim().to_string())
-        };
-        let template = child_template(type_name(node)?.as_str())?;
-        let child_count = node
-            .SubElement()
-            .filter(|sub| type_name(&sub.Element()).as_deref() == Some(template.element))
-            .count();
-        Some((template, child_count))
-    })?;
-
-    let drop_info = preview::drop_location::DropInformation {
-        insert_info: preview::drop_location::insert_position_at_end(&container)?,
-        target_element_node: container,
-        child_index: child_count,
-    };
-    // `Tab` and `RadioButton` only exist inside their container, so they aren't in the component catalog.
-    let child = i_slint_editor_preview::component_catalog::ComponentInformation {
-        name: template.element.to_string(),
-        category: String::new(),
-        is_global: false,
-        is_builtin: true,
-        is_std_widget: false,
-        is_std_widget_interface: false,
-        is_exported: false,
-        is_interface: false,
-        is_interactive: false,
-        is_layout: false,
-        defined_at: None,
-        default_properties: vec![i_slint_editor_preview::editing::PropertyChange::new(
-            template.label_property,
-            format!("\"{} {}\"", template.label_prefix, child_count + 1),
-        )],
-        default_size: Vec::new(),
-    };
-    preview::drop_location::create_drop_element_workspace_edit(&document_cache, &child, &drop_info)
 }
 
 fn drop_edit(

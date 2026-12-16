@@ -114,7 +114,7 @@ cbindgen = { version = "0.29", default-features = false }
 cfg_aliases = { version = "0.2.2" }
 clap = { version = "4.0", features = ["derive", "wrap_help"] }
 clru = { version = "0.6.0" }
-derive_more = { version = "2.0.0", default-features = false, features = ["deref", "deref_mut", "into", "from", "add", "add_assign", "mul", "not", "display"] }
+derive_more = { version = "2.1.0", default-features = false, features = ["deref", "deref_mut", "into", "from", "add", "add_assign", "mul", "not", "display"] }
 euclid = { version = "0.22.1", default-features = false }
 swash = { version = "0.2.7", default-features = false }
 glutin = { git = "https://github.com/slint-ui/glutin", rev = "8cccacc29e9cc0fcc209bc231dafd949572f8040", default-features = false }
@@ -122,7 +122,7 @@ glutin-winit = { git = "https://github.com/slint-ui/glutin", rev = "8cccacc29e9c
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 itertools = { version = "0.15" }
 log = { version = "0.4.17" }
-notify = { version = "8.0.0", default-features = false, features = ["macos_kqueue"] }
+notify = { version = "9.0.0", default-features = false, features = ["macos_kqueue"] }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-log = { version = "0.2" }
@@ -149,7 +149,7 @@ icu_normalizer = { version = "2", default-features = false, features = ["compile
 icu_properties = { version = "2", features = ["compiled_data"] }
 
 glow = { version = "0.18" }
-tikv-jemallocator = { version = "0.7" }
+tikv-jemallocator = { version = "0.8" }
 wgpu-30 = { package = "wgpu", version = "30", default-features = false }
 wgpu-31 = { package = "wgpu", version = "31.0.1", default-features = false }
 input = { version = "0.10.0", default-features = false }
@@ -162,6 +162,9 @@ windows = { version = "0.62" }
 windows-core = { version = "0.62.0" }
 lyon_path = { version = "1.0", default-features = false }
 objc2 = { version = "0.6.3" }
+jni = { version = "0.22.5" }
+mdns-sd = { version = "0.23.0", default-features = false }
+tokio-tungstenite-wasm = { version = "0.10.0" }
 
 # Not updated because of https://github.com/gluon-lang/lsp-types/issues/284
 lsp-types = "0.95.0"
