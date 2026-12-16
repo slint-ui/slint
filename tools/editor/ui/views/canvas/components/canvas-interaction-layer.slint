@@ -113,7 +113,7 @@ component SelectedCanvasFrame inherits Rectangle {
         show-resize-handles: root.primary;
         show-rotation-handles: root.primary && Api.current-element.id != "root" && !Properties.editor-property-value-data("transform-rotation").is-expression;
         show-outline-while-moving: root.show-outline-while-moving;
-        enable-border-radius-edits: root.primary && Api.current-element.type-name == "Rectangle"
+        enable-border-radius-edits: root.primary && Api.current-element.builtin-type-name == "Rectangle"
             && !Properties.editor-property-value-data("border-radius").is-expression
             && !Properties.editor-property-value-data("border-top-left-radius").is-expression && !Properties.editor-property-value-data("border-top-right-radius").is-expression
             && !Properties.editor-property-value-data("border-bottom-right-radius").is-expression && !Properties.editor-property-value-data("border-bottom-left-radius").is-expression;

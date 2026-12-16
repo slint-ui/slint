@@ -126,7 +126,7 @@ def test_imported_dependency_reload(
         expect(instance).to_be_selected()
         assert_editor_stable(editor, window, handle, size)
 
-        imported_file.write_text(
-            'export component Foo inherits Text { text: "Inherited text"; }\n'
-        )
+        expected = b'export component Foo inherits Text { text: "Inherited text"; }\n'
+        imported_file.write_bytes(expected)
+        snapshot.wait_for_applied(expected, "foo.slint")
         wait_for_field(window, "Text content", "Inherited text")

@@ -482,6 +482,7 @@ fn is_equal_property(c: &PropertyInformation, n: &PropertyInformation) -> bool {
 fn is_equal_element(c: &ElementInformation, n: &ElementInformation) -> bool {
     c.id == n.id
         && c.type_name == n.type_name
+        && c.builtin_type_name == n.builtin_type_name
         && c.source_uri == n.source_uri
         && c.offset == n.offset
 }
@@ -1670,6 +1671,7 @@ mod tests {
         api.set_current_element(super::ElementInformation {
             source_uri: "file:///shadow.slint".into(),
             type_name: "Rectangle".into(),
+            builtin_type_name: "Rectangle".into(),
             ..Default::default()
         });
         api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
@@ -1913,6 +1915,7 @@ mod tests {
         api.set_current_element(super::ElementInformation {
             source_uri: "file:///inspector.slint".into(),
             type_name: "Rectangle".into(),
+            builtin_type_name: "Rectangle".into(),
             ..Default::default()
         });
         api.set_selection(super::Selection {
@@ -2040,6 +2043,7 @@ mod tests {
         let api = editor.global::<super::Api>();
         api.set_current_element(super::ElementInformation {
             type_name: "Rectangle".into(),
+            builtin_type_name: "Rectangle".into(),
             ..Default::default()
         });
         api.set_selection(super::Selection {
@@ -2114,6 +2118,7 @@ mod tests {
         let api = editor.global::<super::Api>();
         api.set_current_element(super::ElementInformation {
             type_name: "Rectangle".into(),
+            builtin_type_name: "Rectangle".into(),
             ..Default::default()
         });
         api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
@@ -2188,6 +2193,7 @@ mod tests {
         let properties_api = editor.global::<super::Properties>();
         api.set_current_element(super::ElementInformation {
             type_name: "Rectangle".into(),
+            builtin_type_name: "Rectangle".into(),
             ..Default::default()
         });
         api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
@@ -2587,9 +2593,11 @@ mod tests {
             let editor = super::create_ui().unwrap();
             let api = editor.global::<super::Api>();
             let properties_api = editor.global::<super::Properties>();
-            if type_name == "Text" {
-                connect_has_property(&properties_api);
-                set_test_properties(&properties_api, &["text", "color"]);
+            connect_has_property(&properties_api);
+            match type_name {
+                "Window" => set_test_properties(&properties_api, &["background"]),
+                "Text" => set_test_properties(&properties_api, &["text", "color"]),
+                _ => {}
             }
             api.on_highlight_positions(|_, _| {
                 std::rc::Rc::new(VecModel::from(vec![super::SelectionRectangle::default()])).into()
@@ -2597,6 +2605,7 @@ mod tests {
             api.set_current_element(super::ElementInformation {
                 id: if type_name == "Window" { "root" } else { "selected" }.into(),
                 type_name: type_name.into(),
+                builtin_type_name: type_name.into(),
                 ..Default::default()
             });
             api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
@@ -2771,6 +2780,11 @@ mod tests {
                 .set_preview_availability(super::PreviewAvailability::Current);
             api.set_current_element(super::ElementInformation {
                 type_name: type_name.into(),
+                builtin_type_name: if type_name == "Text" {
+                    type_name.into()
+                } else {
+                    Default::default()
+                },
                 ..Default::default()
             });
             api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
@@ -3546,15 +3560,16 @@ mod tests {
         });
         editor.show().unwrap();
         editor.window().set_size(slint::LogicalSize::new(1360., 860.));
-        for (type_name, expected) in [
-            ("ComboBox", true),
-            ("RadioGroup", false),
-            ("TabWidget", true),
-            ("Slider", false),
-            ("Rectangle", false),
+        for (type_name, builtin_type_name, expected) in [
+            ("ComboBox", "", true),
+            ("CustomRadioGroup", "RadioGroup", false),
+            ("CustomTabs", "TabWidget", true),
+            ("Slider", "", false),
+            ("Rectangle", "Rectangle", false),
         ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
+            element.builtin_type_name = builtin_type_name.into();
             api.set_current_element(element);
             slint::platform::update_timers_and_animations();
             assert_eq!(
@@ -3692,6 +3707,7 @@ mod tests {
         for (type_name, expected) in [("TouchArea", true), ("Rectangle", false), ("Text", false)] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
+            element.builtin_type_name = type_name.into();
             api.set_current_element(element);
             slint::platform::update_timers_and_animations();
             assert_eq!(
@@ -3778,6 +3794,7 @@ mod tests {
         ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
+            element.builtin_type_name = type_name.into();
             api.set_current_element(element);
             slint::platform::update_timers_and_animations();
             for (label, expected) in
@@ -3848,6 +3865,7 @@ mod tests {
         });
         api.set_current_element(super::ElementInformation {
             type_name: "Text".into(),
+            builtin_type_name: "Text".into(),
             ..Default::default()
         });
         editor.show().unwrap();
@@ -3900,6 +3918,7 @@ mod tests {
         ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
+            element.builtin_type_name = type_name.into();
             api.set_current_element(element);
             slint::platform::update_timers_and_animations();
             for (label, expected) in [
@@ -3982,6 +4001,7 @@ mod tests {
             .set_preview_availability(super::PreviewAvailability::Current);
         let mut element = api.get_current_element();
         element.type_name = "Rectangle".into();
+        element.builtin_type_name = "Rectangle".into();
         api.set_current_element(element);
         let mut selection = api.get_selection();
         selection.highlight_index = 0;
@@ -4089,7 +4109,8 @@ mod tests {
             connect_fill_editor(&editor, super::FillData { kind, ..Default::default() });
             let session = editor.global::<super::FillSession>();
             let mut element = api.get_current_element();
-            element.type_name = "Rectangle".into();
+            element.type_name = "Card".into();
+            element.builtin_type_name = "Rectangle".into();
             api.set_current_element(element.clone());
             let mut selection = api.get_selection();
             selection.highlight_index = 0;
@@ -4103,10 +4124,10 @@ mod tests {
             assert!(session.get_canvas_active());
             assert_eq!(session.get_radial_active(), kind == super::BrushKind::Radial);
             assert_eq!(session.get_conic_active(), kind == super::BrushKind::Conic);
-            element.type_name = "Text".into();
+            element.builtin_type_name = "Text".into();
             api.set_current_element(element.clone());
             assert!(!session.get_canvas_active());
-            element.type_name = "Rectangle".into();
+            element.builtin_type_name = "Rectangle".into();
             api.set_current_element(element);
             assert!(session.get_canvas_active());
             request.target.canvas = false;

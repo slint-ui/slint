@@ -2005,7 +2005,7 @@ impl ComponentInstance {
     }
 
     /// Returns the geometry of `item`, an item of this instance or of a component it contains,
-    /// or `None` if `item` is empty.
+    /// or `None` if `item` has a negative size.
     #[doc(hidden)]
     #[cfg(all(feature = "internal", feature = "internal-highlight"))]
     pub fn item_position(
