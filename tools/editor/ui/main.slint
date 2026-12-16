@@ -598,7 +598,7 @@ export component EditorUi inherits Window {
                             switch-pane(backwards) => { editor.switch-pane(EditorPane.project, backwards); }
                             can-collapse: true;
                             elements-pane-height: root.elements-pane-height;
-                            drag-started => { editor.focus(); }
+                            drag-started => { editor.focus-canvas-from-pointer(); }
                             panes-collapsed => {
                                 root.sidebars-collapsed = true;
                             }
@@ -657,7 +657,7 @@ export component EditorUi inherits Window {
                             }
                             outline-pane-height: root.outline-pane-height;
                             inspector-scroll-y <=> root.inspector-scroll-y;
-                            outline-drag-started => { editor.focus(); }
+                            outline-drag-started => { editor.focus-canvas-from-pointer(); }
                             outline-pane-resized(height) => {
                                 root.outline-pane-resized(height);
                             }

@@ -8,7 +8,7 @@ import slint_testing
 from canvas_interactions import begin_palette_drag, center, zoom_canvas
 from editor_sync import wait_for_source
 from slint_testing import keys
-from source_snapshot import SourceSnapshot, wait_for_source_change
+from source_snapshot import SourceSnapshot, replace_once, wait_for_source_change
 from ui_assertions import expect
 from ui_driver import (
     PALETTE_KINDS,
@@ -151,6 +151,33 @@ def test_insert_palette_element_writes_exact_source(
             lambda: inserted.accessible_item_selected,
             message=f"inserted {kind} outline row is selected",
         ).to_equal(True)
+
+
+def test_arrow_keys_nudge_rectangle_after_palette_drop(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source = fixture_project / "Palette.slint"
+    snapshot = SourceSnapshot.capture(fixture_project)
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, source.read_bytes())
+        window = first_window(editor)
+        target = canvas_drop_position(window)
+        begin_palette_drag(window, "Rectangle", target)
+        release_palette_drag(window, target)
+        inserted = (GOLDENS / "Palette.insert-rectangle.slint").read_bytes()
+        snapshot.wait_for_applied(inserted, source.name)
+        element(window, "Selected Rectangle", role=slint_testing.AccessibleRole.Region)
+
+        press_key(window, keys.RightArrow)
+        snapshot.wait_for_applied(
+            replace_once(inserted, b"x: 115px;", b"x: 116px;"), source.name
+        )
+        press_shortcut(window, keys.Shift, keys.RightArrow)
+        snapshot.wait_for_applied(
+            replace_once(inserted, b"x: 115px;", b"x: 126px;"), source.name
+        )
 
 
 def test_text_drag_preview_uses_preview_default_font_size(
