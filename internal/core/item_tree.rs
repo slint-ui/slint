@@ -741,7 +741,7 @@ impl ItemRc {
             let window_inner = crate::window::WindowInner::from_pub(window_adapter.window());
             let active_popups = window_inner.active_popups();
             for popup in active_popups.iter() {
-                if let Some(location) = popup.window.position() {
+                if let Some(location) = popup.non_native_position() {
                     let popup_item = ItemRc::new_root(popup.component.clone());
 
                     // Check if component is in a popup
@@ -3216,7 +3216,7 @@ mod tests {
         let active_popups = window_adapter.window.0.active_popups();
         assert_eq!(active_popups.len(), 1);
         let popup = active_popups.first().unwrap();
-        assert!(popup.window.position().is_some());
+        assert!(popup.non_native_position().is_some());
 
         // The popup is not a real window and therefore it does not have it's own coordinate system
         // So map_to_window is really absolute to the window not to the popup window
@@ -3321,7 +3321,7 @@ mod tests {
         let active_popups = window_adapter.window.0.active_popups();
         assert_eq!(active_popups.len(), 1);
         let popup = active_popups.first().unwrap();
-        assert!(popup.window.position().is_some());
+        assert!(popup.non_native_position().is_some());
 
         // The popup is not a real window and therefore it does not have it's own coordinate system
         // So map_to_window is really absolute to the window not to the popup window
@@ -3461,7 +3461,7 @@ mod tests {
         let active_popups = window_adapter.window.0.active_popups();
         assert_eq!(active_popups.len(), 1);
         let popup = active_popups.first().unwrap();
-        assert!(popup.window.position().is_some());
+        assert!(popup.non_native_position().is_some());
 
         let root = ItemRc::new_root(popup_component);
         let first_child = root.first_child().unwrap();

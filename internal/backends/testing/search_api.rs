@@ -1418,7 +1418,7 @@ fn listed_popups(window: &WindowInner) -> Vec<(ItemRc, ItemTreeRc, Option<Logica
             Some((
                 popup.popup.parent_item.upgrade()?,
                 popup.component.clone(),
-                popup.window.position(),
+                popup.non_native_position(),
             ))
         })
         .collect()

@@ -59,7 +59,7 @@ instance.invoke_show_popup();
 
 assert_eq!(inner.active_popups().len(), 1);
 assert!(
-    inner.active_popups().first().unwrap().window.position().is_some(),
+    inner.active_popups().first().unwrap().non_native_position().is_some(),
     "The popup is expected to be a ChildWindow"
 );
 

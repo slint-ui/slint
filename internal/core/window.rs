@@ -556,8 +556,8 @@ impl WindowType {
         matches!(self, WindowType::Native(wa) if core::ptr::addr_eq(wa.as_ptr(), Rc::as_ptr(window_adapter)))
     }
 
-    /// Returns the position within the native window of a window drawn inside it.
-    pub fn position(&self) -> Option<LogicalPoint> {
+    /// Returns the position of a non-native window within the native window that draws it.
+    pub fn non_native_position(&self) -> Option<LogicalPoint> {
         match self {
             WindowType::Native(_) => None,
             WindowType::NonNative(window) => Some(window.position.get()),
@@ -660,6 +660,11 @@ impl ActivePopup {
     /// Returns the window adapter of a native popup.
     pub fn native_adapter(&self) -> Option<WindowAdapterRc> {
         self.window.native_adapter()
+    }
+
+    /// Returns the position of a non-native popup within the native window that draws it.
+    pub fn non_native_position(&self) -> Option<LogicalPoint> {
+        self.window.non_native_position()
     }
 }
 
@@ -1289,7 +1294,7 @@ impl WindowInner {
 
         let mut popup_to_close = active_popups.last().and_then(|popup| {
             let mouse_inside_popup = || {
-                if let Some(coordinates) = popup.window.position() {
+                if let Some(coordinates) = popup.non_native_position() {
                     event.position().is_none_or(|pos| {
                         ItemTreeRc::borrow_pin(&popup.component)
                             .as_ref()
@@ -1324,7 +1329,7 @@ impl WindowInner {
         let mut popups_to_close = Vec::new();
         if pressed_event {
             let top_is_native = {
-                let outside_in_window_popup = |p: &&ActivePopup| match p.window.position() {
+                let outside_in_window_popup = |p: &&ActivePopup| match p.non_native_position() {
                     Some(coordinates) => event.position().is_some_and(|pos| {
                         !ItemTreeRc::borrow_pin(&p.component)
                             .as_ref()
@@ -1341,7 +1346,7 @@ impl WindowInner {
                         .take_while(|p| p.popup.close_policy != PopupClosePolicy::NoAutoClose)
                         .map(|p| (to_check_window_adapter.clone(), p.popup.popup_id)),
                 );
-                active_popups.last().is_some_and(|p| p.window.position().is_none())
+                active_popups.last().is_some_and(|p| p.non_native_position().is_none())
             };
             if !is_native_popup || !top_is_native {
                 popup_to_close = None;
@@ -1377,7 +1382,7 @@ impl WindowInner {
                 item_tree = None;
                 menubar_item = None;
                 blocked_by_menu = false;
-                if let Some(coordinates) = popup.window.position() {
+                if let Some(coordinates) = popup.non_native_position() {
                     let geom = ItemTreeRc::borrow_pin(&popup.component).as_ref().item_geometry(0);
                     let mouse_inside_popup = event
                         .position()
@@ -2295,7 +2300,7 @@ impl WindowInner {
                 item_trees.push((component_weak, LogicalPoint::default()));
                 for popup in active_popups.iter() {
                     // A popup drawn inside this window is drawn at its position in the window.
-                    if let Some(location) = popup.window.position() {
+                    if let Some(location) = popup.non_native_position() {
                         item_trees.push((ItemTreeRc::downgrade(&popup.component), location));
                     }
                 }
