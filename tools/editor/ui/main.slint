@@ -31,7 +31,7 @@ import {
 import { FloatingSurface, PaneFocusScope, SidebarToggleButton, TooltipOverlay, VerticalResizeDivider, ShellTitleBar } from "components/index.slint";
 import { ShadowSession, ShadowGesture, ShadowValues, InspectorShadowPicker, ShadowOverlay } from "views/shadow-picker/index.slint";
 import { FillSession, FillSessionRequest, FillSessionTarget, InspectorFillPicker, GradientOverlay } from "views/color-picker/index.slint";
-import { CanvasPanArea, EditorCanvas } from "views/canvas/index.slint";
+import { CanvasContextMenu, CanvasPanArea, EditorCanvas } from "views/canvas/index.slint";
 import { DragPreview, FileActionPopup, RestoreWarningPopup, UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "views/shell/index.slint";
 import { ImageAssetEditor } from "views/image-editor/index.slint";
 import { InspectorPane } from "views/inspector/index.slint";
@@ -623,9 +623,11 @@ export component EditorUi inherits Window {
                                 switch-pane(backwards) => { editor.switch-pane(EditorPane.canvas, backwards); }
                                 focus-lost => { editor.finish-canvas-interaction(); }
 
-                                if Api.editor-surface-mode == EditorSurfaceMode.component: EditorCanvas {
-                                    shift-pressed: editor.shift-pressed;
-                                    real-element-selected => { editor.focus-canvas-from-pointer(); }
+                                if Api.editor-surface-mode == EditorSurfaceMode.component: CanvasContextMenu {
+                                    EditorCanvas {
+                                        shift-pressed: editor.shift-pressed;
+                                        real-element-selected => { editor.focus-canvas-from-pointer(); }
+                                    }
                                 }
 
                                 if Api.editor-surface-mode == EditorSurfaceMode.image: ImageAssetEditor {
