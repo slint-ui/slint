@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! The public API of the software renderer, which `slint::platform::software_renderer`
 //! re-exports. The other public items of this crate are for the crates of this repository.
@@ -209,6 +209,10 @@ pub struct SoftwareRenderer {
     #[cfg(feature = "systemfonts")]
     pub(crate) text_layout_cache: sharedparley::TextLayoutCache,
     pub(crate) layer_cache: crate::LayerCache,
+    #[cfg(feature = "std")]
+    pub(crate) item_image_cache: crate::ItemImageCache,
+    #[cfg(feature = "std")]
+    pub(crate) image_cache_last_drawing: i_slint_core::graphics::cache::LastDrawing,
 }
 
 impl Default for SoftwareRenderer {
@@ -224,6 +228,10 @@ impl Default for SoftwareRenderer {
             #[cfg(feature = "systemfonts")]
             text_layout_cache: Default::default(),
             layer_cache: Default::default(),
+            #[cfg(feature = "std")]
+            item_image_cache: Default::default(),
+            #[cfg(feature = "std")]
+            image_cache_last_drawing: Default::default(),
         }
     }
 }

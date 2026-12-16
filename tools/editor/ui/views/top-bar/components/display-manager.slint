@@ -1,12 +1,12 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { PreviewMetrics } from "../../../canvas-view.slint";
 import { Icons } from "../../../icons/index.slint";
 import { Colors, Metrics, Typography, ViewerStyle } from "../../../style.slint";
 import { Displays, Display, DisplayId } from "../../../display.slint";
 import { Project, ProjectFileState } from "../../../project.slint";
-import { EditorTooltip, FloatingSurface, Button, Switch, EditorScrollView } from "../../../components/index.slint";
+import { EditorTooltip, FloatingSurface, Button, EditorScrollView } from "../../../components/index.slint";
 import { InspectorIconButton } from "../../../components/inspector/index.slint";
 import { DeviceField } from "device-manager.slint";
 import { DeviceAction } from "device-action.slint";
@@ -165,7 +165,7 @@ component DisplayForm inherits VerticalLayout {
     private property <Display> original: Displays.displays(root.personal)[root.display-id.index];
     private property <Display> draft: {
         name: name.value, width: root.dimension(display-width.value),
-        height: root.dimension(display-height.value), rotatable: rotate.checked,
+        height: root.dimension(display-height.value),
     };
     private property <bool> valid-size: root.draft.width > 0 && root.draft.height > 0;
     init => { root.preview-size(); }
@@ -214,20 +214,6 @@ component DisplayForm inherits VerticalLayout {
         display-height := DisplayField {
             label: @tr("Height (px)"); input-type: number;
             value: root.editing ? "\{root.original.height}" : "300";
-        }
-    }
-    HorizontalLayout {
-        height: Metrics.control-compact;
-        cross-axis-alignment: center;
-        Text {
-            text: @tr("Portrait / landscape");
-            color: ViewerStyle.ink; font-size: Typography.control.size;
-            horizontal-stretch: 1;
-        }
-        rotate := Switch {
-            checked: root.original.rotatable;
-            accessible-label: @tr("Allow portrait and landscape");
-            toggled => { self.focus(); }
         }
     }
     HorizontalLayout {

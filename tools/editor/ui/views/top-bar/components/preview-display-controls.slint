@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Palette } from "std-widgets.slint";
 import { ButtonBase } from "../../../../../headless/headless.slint";
@@ -87,14 +87,13 @@ export component PreviewDisplayControls inherits HorizontalLayout {
     }
 
     SegmentedControl {
-        enabled: root.enabled && Displays.selected-display.rotatable;
+        enabled: root.enabled;
         accessible-label: @tr("Preview orientation");
         first-icon: Icons.smartphone;
         first-label: @tr("Portrait");
         second-icon: Icons.smartphone-landscape;
         second-label: @tr("Landscape");
-        tooltip: Displays.selected-display.rotatable ? "" : @tr("Not supported for {}", Displays.selected-display.name);
-        selected-index: !Displays.selected-display.rotatable ? -1 : Displays.landscape ? 1 : 0;
+        selected-index: Displays.landscape ? 1 : 0;
         chosen(index) => { Displays.set-landscape(index == 1); }
     }
 

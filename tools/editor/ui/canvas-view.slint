@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { AppState } from "app-state.slint";
 import { Displays } from "display.slint";
@@ -18,14 +18,13 @@ export global EditorAngles {
 
 export global PreviewMetrics {
     in-out property <Size> display-form-size;
-    private property <bool> rotated: Displays.selected-display.rotatable
-        && Displays.landscape != (Displays.selected-display.width > Displays.selected-display.height);
+    private property <bool> rotated: Displays.landscape != (Displays.selected-display.width > Displays.selected-display.height);
     private property <Size> display-size: self.display-form-size.width > 0px ? self.display-form-size : {
         width: (self.rotated ? Displays.selected-display.height : Displays.selected-display.width) * 1px,
         height: (self.rotated ? Displays.selected-display.width : Displays.selected-display.height) * 1px,
     };
-    out property <length> canvas-width: self.display-size.width + 2 * Style.artboard.padding;
-    out property <length> canvas-height: self.display-size.height + 2 * Style.artboard.padding;
+    out property <length> canvas-width: self.display-size.width;
+    out property <length> canvas-height: self.display-size.height;
 }
 
 export enum ZoomLevel {
@@ -78,6 +77,7 @@ export global CanvasView {
     in-out property <bool> manipulating;
     in-out property <bool> panning;
     in-out property <bool> space-pressed;
+    in-out property <bool> alt-pressed;
     private property <Point> pan-start;
     private property <Point> pan-press;
     out property <Point> pointer-travel;
@@ -201,8 +201,8 @@ export global CanvasView {
             : ZoomLevel.percent-25;
         self.zoom-level = level;
         self.center-point({
-            x: Style.artboard.padding + self.selection.x + self.selection.width / 2,
-            y: Style.artboard.padding + self.selection.y + self.selection.height / 2,
+            x: self.selection.x + self.selection.width / 2,
+            y: self.selection.y + self.selection.height / 2,
         });
     }
 }

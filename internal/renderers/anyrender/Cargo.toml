@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 [package]
 name = "i-slint-renderer-anyrender"
@@ -37,12 +37,12 @@ kurbo = { version = "0.13" }
 # anyrender's size assertion for `FilterEffect` expects the wrong size on 32-bit x86,
 # so it doesn't compile there. See the matching `cfg` in lib.rs.
 [target.'cfg(not(target_arch = "x86"))'.dependencies]
-anyrender = { version = "0.15" }
+anyrender = { version = "0.16" }
 # Only the scene recording is used from anyrender_vello; the WGPU setup is
 # Slint's own, see vello.rs.
-anyrender_vello = { version = "0.16", optional = true, default-features = false }
-vello = { version = "0.12", optional = true }
-anyrender_vello_cpu = { version = "0.19", optional = true, features = ["filters"] }
+anyrender_vello = { version = "0.17", optional = true, default-features = false }
+vello = { version = "0.12.1", optional = true }
+anyrender_vello_cpu = { version = "0.20", optional = true, features = ["filters"] }
 
 [package.metadata.docs.rs]
 rustdoc-args = ["--generate-link-to-definition"]
