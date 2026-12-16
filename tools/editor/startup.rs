@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -171,19 +171,13 @@ fn create_project_files(root: &Path) -> io::Result<PathBuf> {
 }
 
 fn write_new_file(path: &Path, contents: &str) -> io::Result<()> {
-    let mut file = std::fs::File::create_new(path).map_err(|error| {
+    crate::write_new_file(path, contents).map_err(|error| {
         if error.kind() == io::ErrorKind::AlreadyExists {
             project_file_conflict(path)
         } else {
             error
         }
-    })?;
-    if let Err(error) = file.write_all(contents.as_bytes()) {
-        drop(file);
-        let _ = std::fs::remove_file(path);
-        return Err(error);
-    }
-    Ok(())
+    })
 }
 
 fn show_startup_wizard(editor_ui: &EditorUi, settings: &VisualEditorSettings) {

@@ -808,7 +808,10 @@ async fn apply_file_operations(
     preview_index: usize,
     operations: &[lsp_types::DocumentChangeOperation],
 ) -> std::result::Result<(), String> {
-    use lsp_types::{DocumentChangeOperation::Op, ResourceOp};
+    use lsp_types::{
+        DocumentChangeOperation::{Edit, Op},
+        ResourceOp,
+    };
 
     let root = session
         .primary_preview()
@@ -828,7 +831,36 @@ async fn apply_file_operations(
         }
         Ok(path)
     };
-    for operation in operations {
+    // Write the initial contents in one step so the watcher never sees a separate empty edit.
+    let mut remaining = operations;
+    while let Some((operation, rest)) = remaining.split_first() {
+        remaining = rest;
+        if let Op(ResourceOp::Create(create)) = operation {
+            let Some((Edit(document), rest)) = remaining.split_first() else {
+                return Err("Missing initial file contents".into());
+            };
+            let [lsp_types::OneOf::Left(insert)] = document.edits.as_slice() else {
+                return Err("Expected one initial insertion".into());
+            };
+            let options = create.options.as_ref();
+            if create.uri != document.text_document.uri
+                || insert.range != lsp_types::Range::default()
+                || options.and_then(|o| o.overwrite) == Some(true)
+            {
+                return Err("Unsupported file creation edit".into());
+            }
+            let path = project_path(&create.uri)?;
+            if let Err(error) = write_new_file(&path, &insert.new_text)
+                && !(error.kind() == std::io::ErrorKind::AlreadyExists
+                    && options.and_then(|o| o.ignore_if_exists) == Some(true)
+                    && path.is_file()
+                    && path.canonicalize().is_ok_and(|target| target.starts_with(&root)))
+            {
+                return Err(error.to_string());
+            }
+            remaining = rest;
+            continue;
+        }
         let (source, target) = match operation {
             Op(ResourceOp::Rename(rename)) => (&rename.old_uri, Some(&rename.new_uri)),
             Op(ResourceOp::Delete(delete)) => (&delete.uri, None),
@@ -855,6 +887,17 @@ async fn apply_file_operations(
             preview_index,
             &LspToPreviewMessage::ForgetFile { url: source.clone() },
         );
+    }
+    Ok(())
+}
+
+fn write_new_file(path: &Path, contents: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::File::create_new(path)?;
+    if let Err(error) = file.write_all(contents.as_bytes()) {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(error);
     }
     Ok(())
 }

@@ -437,14 +437,16 @@ fn file_edit_pending() -> bool {
 }
 
 fn send_file_edit(operation: lsp_types::ResourceOp) -> Result<(), String> {
+    send_file_operations(vec![lsp_types::DocumentChangeOperation::Op(operation)])
+}
+
+fn send_file_operations(operations: Vec<lsp_types::DocumentChangeOperation>) -> Result<(), String> {
     PREVIEW_STATE.with_borrow(|state| {
         if undo_redo::edit_pending(state) {
             return Err(tr::tr!("Wait for the pending edit to finish"));
         }
         let edit = lsp_types::WorkspaceEdit {
-            document_changes: Some(lsp_types::DocumentChanges::Operations(vec![
-                lsp_types::DocumentChangeOperation::Op(operation),
-            ])),
+            document_changes: Some(lsp_types::DocumentChanges::Operations(operations)),
             ..Default::default()
         };
         state
