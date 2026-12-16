@@ -68,14 +68,6 @@ export component OutlinePane inherits Rectangle {
                     return DragAction.none;
                 }
                 dropped(event) => {
-                    if AppState.drag-cancelled() {
-                        AppState.finish-outline-drag();
-                        return DragAction.none;
-                    }
-                    AppState.update-outline-drag-position({
-                        x: self.absolute-position.x + event.position.x,
-                        y: self.absolute-position.y + event.position.y,
-                    });
                     AppState.finish-outline-drag();
                     return DragAction.none;
                 }
@@ -98,18 +90,6 @@ export component OutlinePane inherits Rectangle {
                         Hover.tree-source-uri = uri;
                         Hover.tree-offset = offset;
                         Hover.tree-type-name = type-name;
-                    }
-                    make-row-drag-data(uri, offset) => {
-                        return Api.move-element-instance-data(uri, offset);
-                    }
-                    row-can-drop(event, uri, offset, location) => {
-                        return Api.outline-can-drop(event.data, uri, offset, location)
-                            ? event.proposed-action
-                            : DragAction.none;
-                    }
-                    row-dropped(event, uri, offset, location) => {
-                        Api.outline-drop(event.data, uri, offset, location);
-                        return event.proposed-action;
                     }
                     row-current-requested(uri, offset) => {
                         Api.outline-select-element(uri, offset, true);
