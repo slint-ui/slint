@@ -544,6 +544,7 @@ fn reset_project_state(root: Option<Url>) {
     }
     if let Some(editor_ui) = editor_ui {
         editor_ui.global::<ui::Preview>().set_can_run(false);
+        editor_ui.global::<ui::Diagnostics>().set_workspace_edit_pending(false);
         editor_ui.global::<ui::Diagnostics>().set_compiling(false);
         ui::diagnostics::clear_diagnostics(&editor_ui.global::<ui::Diagnostics>());
     }
@@ -779,13 +780,17 @@ fn set_contents(url: &VersionedUrl, content: String) {
 }
 
 fn apply_project_to_file_tree(root: &Url) {
-    PREVIEW_STATE.with_borrow(|preview_state| {
-        let Some(editor_ui) = preview_state.editor_ui.as_ref() else { return };
-        let Some(controller) = preview_state.file_tree_controller.as_ref() else { return };
-        let api = editor_ui.global::<ui::Api>();
-        let project = editor_ui.global::<ui::Project>();
-        ui::file_tree::open_project(controller, root, &api, &project);
-    });
+    let Some((editor_ui, controller)) = PREVIEW_STATE.with_borrow(|preview_state| {
+        Some((
+            preview_state.editor_ui.as_ref()?.clone_strong(),
+            preview_state.file_tree_controller.clone()?,
+        ))
+    }) else {
+        return;
+    };
+    let api = editor_ui.global::<ui::Api>();
+    let project = editor_ui.global::<ui::Project>();
+    ui::file_tree::open_project(&controller, root, &api, &project);
 }
 
 fn clear_project_file_tree() {
@@ -794,21 +799,23 @@ fn clear_project_file_tree() {
             controller.as_ref().borrow_mut().take();
         }
         if let Some(editor_ui) = preview_state.editor_ui.as_ref() {
-            let project = editor_ui.global::<ui::Project>();
-            project.set_file_tree(Default::default());
-            project.set_selected_project_file(Default::default());
+            ui::file_tree::clear(&editor_ui.global::<ui::Project>());
         }
     });
 }
 
 fn apply_preview_to_file_tree(component: &PreviewComponent) {
-    PREVIEW_STATE.with_borrow(|preview_state| {
-        let Some(editor_ui) = preview_state.editor_ui.as_ref() else { return };
-        let Some(controller) = preview_state.file_tree_controller.as_ref() else { return };
-        let api = editor_ui.global::<ui::Api>();
-        let project = editor_ui.global::<ui::Project>();
-        ui::file_tree::open_preview(controller, component, &api, &project);
-    });
+    let Some((editor_ui, controller)) = PREVIEW_STATE.with_borrow(|preview_state| {
+        Some((
+            preview_state.editor_ui.as_ref()?.clone_strong(),
+            preview_state.file_tree_controller.clone()?,
+        ))
+    }) else {
+        return;
+    };
+    let api = editor_ui.global::<ui::Api>();
+    let project = editor_ui.global::<ui::Project>();
+    ui::file_tree::open_preview(&controller, component, &api, &project);
 }
 
 fn preview_component(path: &Path, component: Option<String>) -> Option<PreviewComponent> {
@@ -1201,39 +1208,59 @@ fn show_component(name: slint::SharedString, url: slint::SharedString) {
     lsp.ask_editor_to_show_document(url, lsp_types::Range::new(start, start), false).ok();
 }
 
+fn offset_to_lsp_position(url: &Url, offset: i32) -> Option<lsp_types::Position> {
+    let offset = u32::try_from(offset).ok()?;
+    let document_cache = document_cache()?;
+    let document = document_cache.get_document(url)?;
+    let document = document.node.as_ref()?;
+    Some(util::text_size_to_lsp_position(
+        &document.source_file,
+        offset.into(),
+        document_cache.format,
+    ))
+}
+
 fn show_document_offset_range(url: slint::SharedString, start: i32, end: i32, take_focus: bool) {
-    fn internal(
-        url: slint::SharedString,
-        start: i32,
-        end: i32,
-    ) -> Option<(Url, lsp_types::Position, lsp_types::Position)> {
-        let url = Url::parse(url.as_ref()).ok()?;
-
-        let start = u32::try_from(start).ok()?;
-        let end = u32::try_from(end).ok()?;
-
-        let document_cache = document_cache()?;
-        let document = document_cache.get_document(&url)?;
-        let document = document.node.as_ref()?;
-
-        let start = util::text_size_to_lsp_position(
-            &document.source_file,
-            start.into(),
-            document_cache.format,
-        );
-        let end = util::text_size_to_lsp_position(
-            &document.source_file,
-            end.into(),
-            document_cache.format,
-        );
-
-        Some((url, start, end))
-    }
-
-    if let Some((f, s, e)) = internal(url, start, end) {
+    let Ok(url) = Url::parse(url.as_ref()) else {
+        return;
+    };
+    if let (Some(s), Some(e)) =
+        (offset_to_lsp_position(&url, start), offset_to_lsp_position(&url, end))
+    {
         let lsp = PREVIEW_STATE.with_borrow(|ps| ps.to_lsp.borrow().clone().unwrap());
-        lsp.ask_editor_to_show_document(f, lsp_types::Range::new(s, e), take_focus).ok();
+        lsp.ask_editor_to_show_document(url, lsp_types::Range::new(s, e), take_focus).ok();
     }
+}
+
+fn vscode_url(url: &Url, position: lsp_types::Position) -> Option<String> {
+    if url.scheme() != "file" {
+        return None;
+    }
+    let host = url.host_str().map(|host| format!("//{host}")).unwrap_or_default();
+    Some(format!(
+        "vscode://file{host}{}:{}:{}",
+        url.path(),
+        position.line + 1,
+        position.character + 1
+    ))
+}
+
+fn open_in_code_editor(url: slint::SharedString, offset: i32) {
+    let Ok(url) = Url::parse(url.as_ref()) else {
+        tracing::warn!("Cannot open {url} in the code editor: not a URL");
+        return;
+    };
+    let Some(position) = offset_to_lsp_position(&url, offset) else {
+        tracing::warn!(
+            "Cannot open {url} in the code editor: offset {offset} is not in the document"
+        );
+        return;
+    };
+    let Some(target) = vscode_url(&url, position) else {
+        tracing::warn!("Cannot open {url} in the code editor: not a local file");
+        return;
+    };
+    ui::file_tree::open_with_default_application(std::ffi::OsStr::new(&target));
 }
 
 fn show_preview_for(name: slint::SharedString, url: slint::SharedString) {
@@ -1893,19 +1920,13 @@ fn override_selected_element_geometry_impl(
         tracing::debug!("Refusing to override geometry of a sheared element");
         return None;
     }
-    let (new_rect, current_rect) = match coordinate_space {
+    let (new_rect, round) = match coordinate_space {
         ui::CoordinateSpace::Root => {
-            let new_rect = parent_relative_rect(&geometry, rect.origin, rect.size)?;
-            let round_geometry = |rect: LogicalRect| {
-                LogicalRect::new(
-                    LogicalPoint::new(rect.origin.x.round(), rect.origin.y.round()),
-                    CoreLogicalSize::new(rect.width().round(), rect.height().round()),
-                )
-            };
-            (round_geometry(new_rect), geometry.local_rect)
+            (parent_relative_rect(&geometry, rect.origin, rect.size)?, true)
         }
-        ui::CoordinateSpace::Parent => (rect, geometry.local_rect),
+        ui::CoordinateSpace::Parent => (rect, false),
     };
+    let current_rect = geometry.local_rect;
     let values = [
         ("x", new_rect.origin.x as f64, current_rect.origin.x as f64),
         ("y", new_rect.origin.y as f64, current_rect.origin.y as f64),
@@ -1915,6 +1936,11 @@ fn override_selected_element_geometry_impl(
     let values = values
         .into_iter()
         .filter_map(|(name, new_value, current_value)| {
+            let new_value = match round {
+                true if (new_value - current_value).abs() < 0.01 => current_value,
+                true => new_value.round(),
+                false => new_value,
+            };
             (new_value != current_value).then_some((name, new_value))
         })
         .collect::<Vec<_>>();
@@ -1925,7 +1951,7 @@ fn override_selected_element_geometry_impl(
         let property_overrides = values
             .into_iter()
             .map(|(name, value)| {
-                let property_override = overrides.lookup(&location.property(name))?;
+                let property_override = overrides.interpreter_hook(&location.property(name))?;
                 Some((property_override, value))
             })
             .collect::<Option<Vec<_>>>()?;
@@ -1939,55 +1965,32 @@ fn override_selected_element_geometry_impl(
     element_node.geometries(&component_instance).get(instance_index).map(|geometry| geometry.rect)
 }
 
+fn corner_radius_property(corner: ui::CanvasCorner) -> &'static str {
+    match corner {
+        ui::CanvasCorner::TopLeft => "border-top-left-radius",
+        ui::CanvasCorner::TopRight => "border-top-right-radius",
+        ui::CanvasCorner::BottomLeft => "border-bottom-left-radius",
+        ui::CanvasCorner::BottomRight => "border-bottom-right-radius",
+    }
+}
+
 fn override_selected_element_border_radius(
     corner: ui::CanvasCorner,
     length: f32,
     single_corner: bool,
 ) {
-    if !single_corner {
-        override_selected_element_border_radius(ui::CanvasCorner::TopLeft, length, true);
-        override_selected_element_border_radius(ui::CanvasCorner::BottomRight, length, true);
-        override_selected_element_border_radius(ui::CanvasCorner::TopRight, length, true);
-        override_selected_element_border_radius(ui::CanvasCorner::BottomLeft, length, true);
-    }
+    let Some(selection) = selected_element() else { return };
+    let Some(node) = selection.as_element_node() else { return };
+    let Some(instance) = component_instance() else { return };
 
-    set_selected_element_border_radius_override(
-        corner,
-        Some(slint_interpreter::Value::Number(length as f64)),
-    );
-}
-
-fn reset_selected_element_border_radius(corner: ui::CanvasCorner) {
-    set_selected_element_border_radius_override(corner, None);
-}
-
-fn set_selected_element_border_radius_override(
-    corner: ui::CanvasCorner,
-    value: Option<slint_interpreter::Value>,
-) {
-    let Some(element_selection) = &selected_element() else { return };
-    let Some(element_node) = element_selection.as_element_node() else { return };
-    let Some(component_instance) = component_instance() else { return };
-
-    let property_name = match corner {
-        ui::CanvasCorner::TopLeft => "border-top-left-radius",
-        ui::CanvasCorner::TopRight => "border-top-right-radius",
-        ui::CanvasCorner::BottomLeft => "border-bottom-left-radius",
-        ui::CanvasCorner::BottomRight => "border-bottom-right-radius",
-    };
-
-    PREVIEW_STATE.with_borrow(|preview_state| {
-        let id = element_node.property(property_name);
-        let Some(property_override) = preview_state.debug_hook_overrides.lookup(&id) else {
-            tracing::debug!(
-                "Property debug hook {property_name} does not exist, cannot override geometry",
-            );
-            return;
-        };
-        property_override.set(value.map(DebugHookOverride::from));
+    PREVIEW_STATE.with_borrow(|state| {
+        for name in inspector::CORNERS {
+            let value = (!single_corner || name == corner_radius_property(corner))
+                .then_some(slint_interpreter::Value::Number(length.into()));
+            state.debug_hook_overrides.set_override(&node.property(name), value);
+        }
     });
-
-    component_instance.window().request_redraw();
+    instance.window().request_redraw();
 }
 
 fn persist_selected_element_border_radius() {
@@ -2002,12 +2005,6 @@ fn persist_selected_element_border_radius() {
     let location = element_node.location();
 
     // Apply the overrides permanently
-    let properties = [
-        "border-top-left-radius",
-        "border-top-right-radius",
-        "border-bottom-left-radius",
-        "border-bottom-right-radius",
-    ];
     let source_properties = properties::get_properties(&element_node, properties::LayoutKind::None);
     let source_expression = |name: &str| {
         source_properties.iter().find(|property| property.name == name).and_then(|property| {
@@ -2020,7 +2017,7 @@ fn persist_selected_element_border_radius() {
     let geometry_changes = PREVIEW_STATE.with_borrow(|preview_state| {
         let overrides = &preview_state.debug_hook_overrides;
 
-        properties
+        inspector::CORNERS
             .into_iter()
             .filter_map(|property| {
                 let value = format!("{}px", overrides.finite_number(&location.property(property))?);
@@ -2029,6 +2026,7 @@ fn persist_selected_element_border_radius() {
             })
             .collect::<Vec<_>>()
     });
+    let geometry_changes = inspector::normalize_corner_radii(&element_node, geometry_changes);
 
     if geometry_changes.is_empty() {
         return;
@@ -3444,6 +3442,22 @@ mod tests {
         );
         assert_eq!(fs::read(images.join("photo.png")).unwrap(), b"first");
         assert_eq!(fs::read(images.join("photo-1.png")).unwrap(), b"second");
+    }
+
+    #[test]
+    fn vscode_url_points_at_the_binding() {
+        let position = lsp_types::Position::new(4, 12);
+        for (file, expected) in [
+            (
+                "file:///home/me/My%20App/main.slint",
+                "vscode://file/home/me/My%20App/main.slint:5:13",
+            ),
+            ("file:///C:/app/main.slint", "vscode://file/C:/app/main.slint:5:13"),
+            ("file://server/share/main.slint", "vscode://file//server/share/main.slint:5:13"),
+        ] {
+            assert_eq!(vscode_url(&Url::parse(file).unwrap(), position).as_deref(), Some(expected));
+        }
+        assert_eq!(vscode_url(&Url::parse("builtin:/std/main.slint").unwrap(), position), None);
     }
 
     #[test]
@@ -5009,6 +5023,125 @@ export component Main {
     }
 
     #[test]
+    fn inspector_corner_radius_commit_writes_a_shared_radius_once() {
+        let editor = availability_test_editor();
+        let source = ROTATED_SOURCE.replace(
+            "height: 60px;",
+            "height: 60px;\n            border-top-left-radius: 12px;\n            border-top-right-radius: 12px;\n            border-bottom-left-radius: 12px;\n            border-bottom-right-radius: 12px;",
+        );
+        inspector_test_target(&editor, &source);
+        let messages = inspector_test_messages();
+        for name in [
+            "border-top-left-radius",
+            "border-top-right-radius",
+            "border-bottom-left-radius",
+            "border-bottom-right-radius",
+        ] {
+            assert!(
+                inspector::preview_property(name.into(), inspector_number(20., "px")),
+                "{name}"
+            );
+        }
+        assert!(inspector::commit_properties());
+        let edit = inspector_test_workspace_edit(&messages.as_ref().borrow());
+        let contents = &apply_inspector_test_edit(&edit)[0].contents;
+        let inner =
+            &contents[contents.find("inner :=").unwrap()..contents.find("corner :=").unwrap()];
+        assert!(inner.contains("border-radius: 20px;"), "{inner}");
+        assert!(!inner.contains("-radius: 12px"), "{inner}");
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
+    fn corner_radius_persist_writes_a_shared_radius_once() {
+        use ui::CanvasCorner::*;
+        let editor = availability_test_editor();
+        let cases: [(&str, &[(ui::CanvasCorner, f32)], &[&str], &[&str]); 5] = [
+            (
+                "border-radius: 4px + 4px;",
+                &[(TopLeft, 20.)],
+                &["border-radius: 4px + 4px;", "border-top-left-radius: 20px;"],
+                &[
+                    "border-top-right-radius",
+                    "border-bottom-left-radius",
+                    "border-bottom-right-radius",
+                ],
+            ),
+            (
+                "border-top-left-radius: 12px; border-top-right-radius: 12px; border-bottom-left-radius: 12px; border-bottom-right-radius: 12px;",
+                &[(TopLeft, 48.), (TopRight, 48.), (BottomLeft, 48.), (BottomRight, 48.)],
+                &["border-radius: 48px;"],
+                &[
+                    "border-top-left-radius",
+                    "border-top-right-radius",
+                    "border-bottom-left-radius",
+                    "border-bottom-right-radius",
+                ],
+            ),
+            (
+                "border-top-left-radius: 8px; border-top-right-radius: 8px; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;",
+                &[(TopLeft, 20.)],
+                &["border-radius: 8px;", "border-top-left-radius: 20px;"],
+                &[
+                    "border-top-right-radius",
+                    "border-bottom-left-radius",
+                    "border-bottom-right-radius",
+                ],
+            ),
+            (
+                "border-radius: 8px; border-top-left-radius: 20px;",
+                &[(TopLeft, 8.)],
+                &["border-radius: 8px;"],
+                &["border-top-left-radius"],
+            ),
+            (
+                "border-radius: 8px;",
+                &[(TopLeft, 1.), (TopRight, 2.), (BottomLeft, 3.)],
+                &[
+                    "border-top-left-radius: 1px;",
+                    "border-top-right-radius: 2px;",
+                    "border-bottom-left-radius: 3px;",
+                    "border-bottom-right-radius: 8px;",
+                ],
+                &["border-radius"],
+            ),
+        ];
+        for (radii, overrides, present, absent) in cases {
+            let source = ROTATED_SOURCE.replace("height: 60px;", &format!("height: 60px; {radii}"));
+            inspector_test_target(&editor, &source);
+            let messages = inspector_test_messages();
+            let node = element_node_of("inner");
+            PREVIEW_STATE.with_borrow(|state| {
+                for &(corner, radius) in overrides {
+                    state.debug_hook_overrides.set_override(
+                        &node.property(corner_radius_property(corner)),
+                        Some(slint_interpreter::Value::Number(radius.into())),
+                    );
+                }
+            });
+            persist_selected_element_border_radius();
+            let edit = inspector_test_workspace_edit(&messages.as_ref().borrow());
+            let contents = &apply_inspector_test_edit(&edit)[0].contents;
+            let diagnostics = editor.global::<ui::Diagnostics>();
+            assert!(!diagnostics.get_preview_editable());
+            assert!(diagnostics.get_preview_usable());
+            PREVIEW_STATE.with_borrow_mut(|state| {
+                state.received_document(&state.current_component().unwrap().url);
+            });
+            assert!(diagnostics.get_preview_editable());
+            let inner =
+                &contents[contents.find("inner :=").unwrap()..contents.find("corner :=").unwrap()];
+            for expected in present {
+                assert!(inner.contains(expected), "{radii}: missing {expected} in {inner}");
+            }
+            for unexpected in absent {
+                assert!(!inner.contains(unexpected), "{radii}: kept {unexpected} in {inner}");
+            }
+        }
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
     fn canceled_unchanged_and_rejected_fills_do_not_become_recent() {
         let editor = availability_test_editor();
         let source = ROTATED_SOURCE.replace("height: 60px;", "height: 60px; background: #112233;");
@@ -5340,6 +5473,43 @@ export component Main {
             before.rect.origin,
             after.rect.origin
         );
+
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
+    fn resizing_leaves_an_unchanged_fractional_position_alone() {
+        const SOURCE: &str = r#"
+export component Main {
+    width: 400px;
+    height: 400px;
+    Rectangle {
+        x: parent.width / 3;
+        y: 20px;
+        width: 40px;
+        height: 60px;
+    }
+}
+"#;
+        let editor = availability_test_editor();
+        apply_availability_test_source(&editor, SOURCE, true);
+        let path = i_slint_editor_preview::test::main_test_file_name();
+        let offset = SOURCE.rfind("Rectangle").unwrap() as u32;
+        let node = document_cache()
+            .unwrap()
+            .element_at_offset(&path.to_url().unwrap(), offset.into())
+            .unwrap();
+        let before = node.geometries(&component_instance().unwrap())[0].rect;
+
+        let (edit, _) = resize_selected_element_impl(
+            &node,
+            0,
+            LogicalRect::new(before.origin, CoreLogicalSize::new(before.width(), 80.)),
+        )
+        .unwrap();
+        let edited = apply_inspector_test_edit(&edit);
+        assert!(edited[0].contents.contains("x: parent.width / 3;"), "{}", edited[0].contents);
+        assert!(edited[0].contents.contains("height: 80px;"), "{}", edited[0].contents);
 
         reset_preview_state(Default::default());
     }

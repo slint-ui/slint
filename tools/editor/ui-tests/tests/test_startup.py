@@ -399,6 +399,6 @@ def expect_broken_project_open(
     window: slint_testing.Window, root: Path, tmp_path: Path
 ) -> None:
     element(window, "Preview unavailable", role=slint_testing.AccessibleRole.Region)
-    file_row(window, root)
+    file_row(window, root / "Recovery.slint")
     screenshot(window).save(tmp_path / "switched-broken-project.png")
     assert not elements(window, "Fixture text", role=slint_testing.AccessibleRole.Text)

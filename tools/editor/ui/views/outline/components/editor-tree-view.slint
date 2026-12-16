@@ -2,40 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { ListView } from "std-widgets.slint";
-import { ButtonBase } from "../../../../../headless/headless.slint";
 import { AppState } from "../../../app-state.slint";
-import { Style, Metrics, TreeStyle, TreeRowStyle } from "../../../style.slint";
+import { Style, Colors, Metrics, TreeStyle } from "../../../style.slint";
 import { Api, DropLocation, OutlineTreeNode } from "../../../api.slint";
 import { ElementVisuals } from "../../../element-visuals.slint";
 import { Icons } from "../../../icons/index.slint";
-import { EditorScrollIndicators, EditorTooltip } from "../../../components/index.slint";
+import { EditorScrollIndicators, EditorTooltip, ElementNameLabel } from "../../../components/index.slint";
 import { OutlineDragRow } from "../../shell/index.slint";
-
-component OutlineChildButton inherits ButtonBase {
-    in property <TreeRowStyle> style;
-
-    width: root.style.hit-size;
-    height: root.style.hit-size;
-    mouse-cursor: pointer;
-    focus-on-tab-navigation: false;
-
-    background << Rectangle {
-        border-radius: root.style.radius;
-        background: root.hovered ? root.style.hover-background : transparent;
-    }
-
-    content << Image {
-        width: Metrics.icon-small;
-        height: Metrics.icon-small;
-        source: root.icon;
-        colorize: root.style.foreground;
-    }
-
-    EditorTooltip {
-        hovered: root.hovered;
-        text: root.text;
-    }
-}
 
 component EditorTreeRow {
     in property <TreeStyle> style: Style.tree;
@@ -50,6 +23,7 @@ component EditorTreeRow {
     in property <string> hovered-source-uri;
     in property <int> hovered-offset: -1;
     in property <bool> editing-id;
+    in property <bool> keyboard-focused;
 
     in property <bool> hide-drag-source;
     in property <bool> gap-before;
@@ -66,11 +40,9 @@ component EditorTreeRow {
     callback drag-started();
     callback row-hover-changed(int, bool);
     callback expanded-changed(int, bool);
-    callback add-child-requested(string, int);
     callback id-edit-requested();
     callback id-edit-finished(string, int, string);
     callback id-edit-cancelled();
-    callback remove-child-requested();
 
     property <bool> current: node.uri == current-source-uri && node.offset == current-offset;
     property <int> level-safe: max(1, node.indent-level + 1);
@@ -80,6 +52,8 @@ component EditorTreeRow {
         && root.tree-pointer.x < root.absolute-position.x + root.width
         && root.tree-pointer.y >= root.absolute-position.y + root.content-y
         && root.tree-pointer.y < root.absolute-position.y + root.content-y + Metrics.outline-row-height;
+    property <bool> is-component: node.indent-level == 0;
+    property <bool> has-name: !root.is-component && (node.element-id != "" || root.editing-id);
     property <string> row-label: node.element-id != "" ? node.element-id : node.element-type;
     property <DropLocation> active-drop-location: DropLocation.onto;
     property <bool> drop-allowed: false;
@@ -88,17 +62,6 @@ component EditorTreeRow {
     property <length> gap-height: root.gap-before || root.gap-after ? Metrics.outline-row-height : 0px;
     property <length> content-y: root.gap-before ? root.gap-height : 0px;
     property <image> row-icon: ElementVisuals.for-kind(node.icon-kind).icon;
-    property <string> add-child-label: !root.current ? ""
-        : root.node.element-type == "TabWidget" ? @tr("Add Tab")
-        : root.node.element-type == "RadioGroup" ? @tr("Add Radio Button")
-        : "";
-    property <bool> show-add-child: root.add-child-label != "";
-
-    property <string> remove-child-label: !root.current ? ""
-        : root.node.element-type == "Tab" ? @tr("Remove Tab")
-        : root.node.element-type == "RadioButton" ? @tr("Remove Radio Button")
-        : "";
-    property <bool> show-remove-child: root.remove-child-label != "";
 
     height: Metrics.outline-row-height + root.gap-height;
     vertical-stretch: 0;
@@ -213,8 +176,8 @@ component EditorTreeRow {
                         && root.active-drop-location == DropLocation.onto
                         && !root.pointer-in-gap
                         ? root.style.drop-border-width
-                        : 0px;
-                    border-color: root.style.row.accent;
+                        : root.keyboard-focused ? Metrics.focus-width : 0px;
+                    border-color: root.keyboard-focused ? Colors.focus : root.style.row.accent;
                     background: root.current
                         ? root.style.row.selected-background
                         : row-drop.has-drag
@@ -242,7 +205,8 @@ component EditorTreeRow {
                             AppState.outline-drag-preview-size = { width: root.width, height: Metrics.outline-row-height };
                             AppState.outline-drag-content-inset = row-content.absolute-position.x - root.absolute-position.x;
                             AppState.start-outline-drag(
-                                root.row-label,
+                                root.is-component ? "" : root.node.element-id,
+                                root.node.element-type,
                                 root.row-icon,
                                 root.pointer-window-position(),
                             );
@@ -324,7 +288,9 @@ component EditorTreeRow {
                             root.select();
                         }
                         double-clicked => {
-                            root.id-edit-requested();
+                            if !root.is-component {
+                                root.id-edit-requested();
+                            }
                         }
                     }
 
@@ -333,7 +299,7 @@ component EditorTreeRow {
                         y: root.content-y;
                         width: parent.width;
                         height: Metrics.outline-row-height;
-                        alignment: root.editing-id ? LayoutAlignment.stretch : LayoutAlignment.start;
+                        alignment: LayoutAlignment.start;
                         cross-axis-alignment: center;
                         padding-left: root.style.row.padding-inline;
                         padding-right: root.style.row.padding-inline;
@@ -372,7 +338,7 @@ component EditorTreeRow {
                         row-content := HorizontalLayout {
                             horizontal-stretch: 1;
                             spacing: root.style.row.gap;
-                            alignment: root.editing-id ? LayoutAlignment.stretch : LayoutAlignment.start;
+                            alignment: LayoutAlignment.start;
                             cross-axis-alignment: center;
                             padding-right: root.style.row.padding-inline;
                             min-height: Metrics.outline-row-height;
@@ -385,101 +351,75 @@ component EditorTreeRow {
                                 opacity: root.current ? 1 : root.style.row.icon-opacity;
                             }
 
-                            if !root.editing-id: Text {
-                                horizontal-stretch: 1;
-                                vertical-alignment: center;
-                                text: root.row-label;
-                                color: root.style.row.foreground;
+                            ElementNameLabel {
+                                element-id: root.node.element-id;
+                                element-type: root.node.element-type;
+                                show-id: !root.is-component && !root.editing-id;
+                                show-separator: root.has-name;
+                                strong-type: root.is-component;
                                 font-size: root.style.row.font-size;
-                                overflow: elide;
+                                foreground: root.style.row.foreground;
+                                muted: root.style.row.muted;
 
-                                if root.node.element-id != "": EditorTooltip {
-                                    property <length> pointer-x: row-touch.absolute-position.x + row-touch.mouse-x - self.absolute-position.x;
-                                    hovered: row-touch.has-hover && self.pointer-x >= 0 && self.pointer-x < self.width;
-                                    text: root.node.element-type;
-                                }
-                            }
+                                if root.editing-id: Rectangle {
+                                    min-width: root.style.row.id-editor-min-width;
+                                    preferred-width: id-measure.preferred-width + 2 * root.style.row.padding-inline + 2 * Metrics.border-width;
+                                    horizontal-stretch: 0;
+                                    height: Metrics.outline-row-height - 4px;
+                                    border-width: Metrics.border-width;
+                                    border-color: root.style.row.accent;
+                                    border-radius: root.style.row.radius;
+                                    background: Style.field.appearance.focus.background;
 
-                            if root.editing-id: Rectangle {
-                                horizontal-stretch: 1;
-                                height: Metrics.outline-row-height - 4px;
-                                border-width: Metrics.border-width;
-                                border-color: root.style.row.accent;
-                                border-radius: root.style.row.radius;
-                                background: Style.field.appearance.focus.background;
-
-                                FocusScope {
-                                    KeyBinding {
-                                        keys: @keys(Escape);
-                                        activated => root.id-edit-cancelled();
-                                    }
-
-                                    id-input := TextInput {
-                                        x: root.style.row.padding-inline;
-                                        width: parent.width - 2 * self.x;
-                                        height: parent.height;
-                                        text: root.node.element-id;
-                                        vertical-alignment: center;
-                                        color: root.style.row.foreground;
-                                        font-size: root.style.row.font-size;
-                                        selection-background-color: Style.field.appearance.selection;
-                                        selection-foreground-color: Style.field.appearance.selection-foreground;
-                                        accessible-label: @tr("Element id");
-                                        init => {
-                                            self.focus();
-                                            self.select-all();
+                                    FocusScope {
+                                        KeyBinding {
+                                            keys: @keys(Escape);
+                                            activated => root.id-edit-cancelled();
                                         }
-                                        edited => {
-                                            let normalized = Api.normalize-element-id(self.text);
-                                            if normalized != self.text {
-                                                let cursor = Api.normalized-element-id-cursor(self.text, self.cursor-position-byte-offset);
-                                                self.text = normalized;
-                                                self.set-selection-offsets(cursor, cursor);
+
+                                        id-input := TextInput {
+                                            x: root.style.row.padding-inline;
+                                            width: parent.width - 2 * self.x;
+                                            height: parent.height;
+                                            text: root.node.element-id;
+                                            vertical-alignment: center;
+                                            color: root.style.row.foreground;
+                                            font-size: root.style.row.font-size;
+                                            selection-background-color: Style.field.appearance.selection;
+                                            selection-foreground-color: Style.field.appearance.selection-foreground;
+                                            accessible-label: @tr("Element id");
+                                            init => {
+                                                self.focus();
+                                                self.select-all();
                                             }
-                                        }
-                                        accepted => {
-                                            root.finish-id-edit(self.text);
-                                        }
-                                        changed has-focus => {
-                                            if !self.has-focus {
+                                            edited => {
+                                                let normalized = Api.normalize-element-id(self.text);
+                                                if normalized != self.text {
+                                                    let cursor = Api.normalized-element-id-cursor(self.text, self.cursor-position-byte-offset);
+                                                    self.text = normalized;
+                                                    self.set-selection-offsets(cursor, cursor);
+                                                }
+                                            }
+                                            accepted => {
                                                 root.finish-id-edit(self.text);
                                             }
-                                        }
+                                            changed has-focus => {
+                                                if !self.has-focus {
+                                                    root.finish-id-edit(self.text);
+                                                }
+                                            }
 
-                                        if id-input.text == "": Text {
-                                            width: parent.width;
-                                            height: parent.height;
-                                            vertical-alignment: center;
-                                            text: root.node.element-type;
-                                            color: root.style.row.muted;
-                                            font-size: root.style.row.font-size;
                                         }
+                                    }
+
+                                    id-measure := Text {
+                                        visible: false;
+                                        text: id-input.text;
+                                        font-size: root.style.row.font-size;
                                     }
                                 }
                             }
                         }
-
-                        if root.show-add-child || root.show-remove-child: Rectangle {
-                            width: root.style.row.hit-size;
-                        }
-                    }
-
-                    if root.show-add-child: OutlineChildButton {
-                        x: parent.width - self.width - root.style.row.padding-inline;
-                        y: root.content-y + (Metrics.outline-row-height - self.height) / 2;
-                        style: root.style.row;
-                        text: root.add-child-label;
-                        icon: Icons.plus;
-                        clicked => { root.add-child-requested(root.node.uri, root.node.offset); }
-                    }
-
-                    if root.show-remove-child: OutlineChildButton {
-                        x: parent.width - self.width - root.style.row.padding-inline;
-                        y: root.content-y + (Metrics.outline-row-height - self.height) / 2;
-                        style: root.style.row;
-                        text: root.remove-child-label;
-                        icon: Icons.trash;
-                        clicked => { root.remove-child-requested(); }
                     }
 
                     if root.gap-before || root.gap-after: OutlineDragRow {
@@ -524,6 +464,9 @@ export component EditorTreeView inherits FocusScope {
         && root.drag-pointer.y < tree.absolute-position.y + tree.height;
     private property <int> hovered-row-index: -1;
     private property <int> focused-row-index: 0;
+    private property <int> visible-focus-index: min(root.focused-row-index, root.rows.length - 1);
+    private property <bool> has-focused-row: root.has-focus && root.visible-focus-index >= 0;
+    private property <bool> keyboard-focus;
     private property <string> editing-uri;
     private property <int> editing-offset: -1;
 
@@ -532,14 +475,13 @@ export component EditorTreeView inherits FocusScope {
     callback row-dropped(DropEvent, string, int, DropLocation) -> DragAction;
     callback row-current-requested(string, int);
     callback drag-started();
+    pure callback row-parent(int) -> int;
     callback row-expanded-changed(int, bool);
-    callback row-add-child-requested(string, int);
-    callback row-remove-child-requested();
 
     horizontal-stretch: 1;
     accessible-role: AccessibleRole.list;
     accessible-label: root.accessible-name;
-    accessible-delegate-focus: root.focused-row-index;
+    accessible-delegate-focus: root.visible-focus-index;
     accessible-item-count: root.rows.length;
 
     changed show-gap => {
@@ -554,13 +496,7 @@ export component EditorTreeView inherits FocusScope {
 
     function focus-row(index: int) {
         root.focused-row-index = index;
-        let height = tree.content-height / root.rows.length;
-        let y = tree.content-y + index * height;
-        if y < 0px {
-            tree.content-y -= y;
-        } else if y + height > tree.visible-height {
-            tree.content-y -= y + height - tree.visible-height;
-        }
+        tree.ensure-row-visible(index, ScrollBehavior.instant);
     }
 
     function edit-id(index: int) {
@@ -577,25 +513,87 @@ export component EditorTreeView inherits FocusScope {
 
     KeyBinding {
         keys: @keys(F2);
-        enabled: root.focused-row-index >= 0 && root.focused-row-index < root.rows.length;
-        activated => root.edit-id(root.focused-row-index);
+        enabled: root.has-focused-row && root.rows[root.visible-focus-index].indent-level > 0;
+        activated => root.edit-id(root.visible-focus-index);
     }
 
-    key-pressed(event) => {
-        if event.text == Key.Tab {
-            let next = root.focused-row-index + (event.modifiers.shift ? -1 : 1);
-            if next >= 0 && next < root.rows.length {
-                root.focus-row(next);
-                return accept;
-            }
+    focus-changed-event(reason) => {
+        root.keyboard-focus = root.has-focus && reason == FocusReason.tab-navigation;
+        if root.keyboard-focus && root.rows.length > 0 {
+            root.focus-row(root.visible-focus-index);
         }
-        if (event.text == Key.Return || event.text == Key.Space)
-            && root.focused-row-index >= 0 && root.focused-row-index < root.rows.length {
-            let node = root.rows[root.focused-row-index];
+    }
+
+    for binding in [
+        { shortcut: @keys(Shift? + UpArrow), delta: -1 },
+        { shortcut: @keys(Shift? + DownArrow), delta: 1 },
+    ]: KeyBinding {
+        keys: binding.shortcut;
+        enabled: root.has-focused-row;
+        activated => root.navigate-to-row(root.visible-focus-index + binding.delta);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + Home);
+        enabled: root.has-focused-row;
+        activated => root.navigate-to-row(0);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + End);
+        enabled: root.has-focused-row;
+        activated => root.navigate-to-row(root.rows.length - 1);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + RightArrow);
+        enabled: root.has-focused-row;
+        activated => root.navigate-right();
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + LeftArrow);
+        enabled: root.has-focused-row;
+        activated => root.navigate-left();
+    }
+
+    for shortcut in [@keys(Shift? + Return), @keys(Shift? + Space)]: KeyBinding {
+        keys: shortcut;
+        enabled: root.has-focused-row;
+        activated => {
+            let node = root.rows[root.visible-focus-index];
             root.row-current-requested(node.uri, node.offset);
-            return accept;
+            root.keyboard-focus = true;
         }
-        return reject;
+    }
+
+    function navigate-to-row(index: int) {
+        root.focus-row(clamp(index, 0, root.rows.length - 1));
+        root.keyboard-focus = true;
+    }
+
+    function navigate-right() {
+        let index = root.visible-focus-index;
+        let node = root.rows[index];
+        root.keyboard-focus = true;
+        if node.has-children && !node.is-expanded {
+            root.row-expanded-changed(index, true);
+        } else if node.has-children && index + 1 < root.rows.length
+            && root.rows[index + 1].indent-level > node.indent-level {
+            root.focus-row(index + 1);
+        }
+    }
+
+    function navigate-left() {
+        let index = root.visible-focus-index;
+        let node = root.rows[index];
+        root.keyboard-focus = true;
+        if node.has-children && node.is-expanded {
+            root.row-expanded-changed(index, false);
+        } else {
+            let parent-index = root.row-parent(index);
+            if parent-index >= 0 { root.focus-row(parent-index); }
+        }
     }
 
     tree := ListView {
@@ -606,6 +604,7 @@ export component EditorTreeView inherits FocusScope {
             width: tree.visible-width;
             node <=> row;
             row-index: i;
+            keyboard-focused: root.keyboard-focus && root.has-focus && i == root.visible-focus-index;
             hovered-source-uri: root.hovered-source-uri;
             hovered-offset: root.hovered-offset;
             editing-id: row.uri == root.editing-uri && row.offset == root.editing-offset;
@@ -643,6 +642,7 @@ export component EditorTreeView inherits FocusScope {
                 return root.row-dropped(event, uri, offset, location);
             }
             current-requested(uri, offset) => {
+                root.keyboard-focus = false;
                 root.focus-row(i);
                 root.row-current-requested(uri, offset);
                 root.focus();
@@ -662,9 +662,6 @@ export component EditorTreeView inherits FocusScope {
             expanded-changed(row-index, expanded) => {
                 root.row-expanded-changed(row-index, expanded);
             }
-            add-child-requested(uri, offset) => {
-                root.row-add-child-requested(uri, offset);
-            }
             id-edit-requested => {
                 root.edit-id(i);
             }
@@ -674,9 +671,6 @@ export component EditorTreeView inherits FocusScope {
             }
             id-edit-cancelled => {
                 root.end-id-edit();
-            }
-            remove-child-requested => {
-                root.row-remove-child-requested();
             }
         }
     }
