@@ -55,6 +55,7 @@ component EditorTreeRow {
     property <bool> is-component: node.indent-level == 0;
     property <bool> has-name: !root.is-component && (node.element-id != "" || root.editing-id);
     property <string> row-label: node.element-id != "" ? node.element-id : node.element-type;
+    property <string> editable-name: root.is-component ? node.element-type : node.element-id;
     property <DropLocation> active-drop-location: DropLocation.onto;
     property <bool> drop-allowed: false;
     property <Point> grab-offset;
@@ -98,7 +99,7 @@ component EditorTreeRow {
         if !root.editing-id {
             return;
         }
-        if text == root.node.element-id {
+        if text == root.editable-name || (root.is-component && text == "") {
             root.id-edit-cancelled();
         } else {
             root.id-edit-finished(root.node.uri, root.node.offset, text);
@@ -288,9 +289,7 @@ component EditorTreeRow {
                             root.select();
                         }
                         double-clicked => {
-                            if !root.is-component {
-                                root.id-edit-requested();
-                            }
+                            root.id-edit-requested();
                         }
                     }
 
@@ -355,6 +354,7 @@ component EditorTreeRow {
                                 element-id: root.node.element-id;
                                 element-type: root.node.element-type;
                                 show-id: !root.is-component && !root.editing-id;
+                                show-type: !root.is-component || !root.editing-id;
                                 show-separator: root.has-name;
                                 strong-type: root.is-component;
                                 font-size: root.style.row.font-size;
@@ -381,13 +381,13 @@ component EditorTreeRow {
                                             x: root.style.row.padding-inline;
                                             width: parent.width - 2 * self.x;
                                             height: parent.height;
-                                            text: root.node.element-id;
+                                            text: root.editable-name;
                                             vertical-alignment: center;
                                             color: root.style.row.foreground;
                                             font-size: root.style.row.font-size;
                                             selection-background-color: Style.field.appearance.selection;
                                             selection-foreground-color: Style.field.appearance.selection-foreground;
-                                            accessible-label: @tr("Element id");
+                                            accessible-label: root.is-component ? @tr("Component name") : @tr("Element id");
                                             init => {
                                                 self.focus();
                                                 self.select-all();
@@ -453,6 +453,7 @@ export component EditorTreeView inherits FocusScope {
     in property <int> hovered-offset: -1;
     callback row-hovered(string, int, string);
     callback row-element-id-changed(string, int, string);
+    callback row-component-renamed(string, string, string);
     private property <int> drop-row: -1;
     private property <DropLocation> drop-location: DropLocation.onto;
     private property <Point> drag-pointer: AppState.outline-drag-pointer-position;
@@ -513,7 +514,7 @@ export component EditorTreeView inherits FocusScope {
 
     KeyBinding {
         keys: @keys(F2);
-        enabled: root.has-focused-row && root.rows[root.visible-focus-index].indent-level > 0;
+        enabled: root.has-focused-row;
         activated => root.edit-id(root.visible-focus-index);
     }
 
@@ -667,7 +668,11 @@ export component EditorTreeView inherits FocusScope {
             }
             id-edit-finished(uri, offset, new-id) => {
                 root.end-id-edit();
-                root.row-element-id-changed(uri, offset, new-id);
+                if row.indent-level == 0 {
+                    root.row-component-renamed(row.element-type, uri, new-id);
+                } else {
+                    root.row-element-id-changed(uri, offset, new-id);
+                }
             }
             id-edit-cancelled => {
                 root.end-id-edit();

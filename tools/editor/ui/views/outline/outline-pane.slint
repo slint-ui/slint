@@ -195,6 +195,9 @@ export component OutlinePane inherits Rectangle {
                         row-element-id-changed(uri, offset, new-id) => {
                             Api.set-element-id(uri, -1, offset, new-id);
                         }
+                        row-component-renamed(old-name, uri, new-name) => {
+                            Api.rename-component(old-name, uri, new-name);
+                        }
                         drag-started => {
                             Hover.tree-source-uri = "";
                             root.drag-started();
