@@ -266,3 +266,10 @@ pub trait TargetPixelBuffer {
         false
     }
 }
+
+/// A [`TargetPixelBuffer`] that can hand over its pixels as a [`SharedImageBuffer`].
+#[cfg(feature = "experimental")]
+pub trait SharedImageTargetPixelBuffer: TargetPixelBuffer {
+    /// Returns the pixels. The variant tells how to read them.
+    fn into_shared_image(self: alloc::boxed::Box<Self>) -> SharedImageBuffer;
+}

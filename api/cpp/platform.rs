@@ -547,6 +547,114 @@ mod software_renderer {
         }
     }
 
+    /// A layer's pixels, which Rust allocates, and the C++ buffer that draws into them.
+    #[cfg(all(feature = "experimental", feature = "image-pixel-format-bgra8"))]
+    struct CppLayerBuffer {
+        pixels: i_slint_core::graphics::SharedPixelBuffer<Bgra8Pixel>,
+        buffer: CppTargetPixelBuffer<Bgra8Pixel>,
+        drop_buffer: unsafe extern "C" fn(CppTargetPixelBufferUserData),
+    }
+
+    #[cfg(all(feature = "experimental", feature = "image-pixel-format-bgra8"))]
+    impl Drop for CppLayerBuffer {
+        fn drop(&mut self) {
+            unsafe { (self.drop_buffer)(self.buffer.user_data) }
+        }
+    }
+
+    #[cfg(all(feature = "experimental", feature = "image-pixel-format-bgra8"))]
+    impl TargetPixelBuffer for CppLayerBuffer {
+        type TargetPixel = Bgra8Pixel;
+
+        fn line_slice(&mut self, line_number: usize) -> &mut [Bgra8Pixel] {
+            self.buffer.line_slice(line_number)
+        }
+
+        fn num_lines(&self) -> usize {
+            self.buffer.num_lines()
+        }
+
+        fn fill_background(
+            &mut self,
+            brush: &i_slint_core::Brush,
+            region: &PhysicalRegion,
+        ) -> bool {
+            self.buffer.fill_background(brush, region)
+        }
+
+        fn draw_rectangle(
+            &mut self,
+            args: &i_slint_renderer_software::DrawRectangleArgs,
+            clip: &PhysicalRegion,
+        ) -> bool {
+            self.buffer.draw_rectangle(args, clip)
+        }
+
+        fn draw_texture(
+            &mut self,
+            texture: &i_slint_renderer_software::DrawTextureArgs,
+            clip: &PhysicalRegion,
+        ) -> bool {
+            self.buffer.draw_texture(texture, clip)
+        }
+    }
+
+    #[cfg(all(feature = "experimental", feature = "image-pixel-format-bgra8"))]
+    impl i_slint_renderer_software::SharedImageTargetPixelBuffer for CppLayerBuffer {
+        fn into_shared_image(self: Box<Self>) -> i_slint_core::graphics::SharedImageBuffer {
+            i_slint_core::graphics::SharedImageBuffer::BGRA8(self.pixels.clone())
+        }
+    }
+
+    /// Sets the function that creates the buffer a layer is drawn into.
+    ///
+    /// `create` gets `user_data`, the memory of the layer (`width` × `height` pixels, which
+    /// Rust took from `alloc`) and fills `buffer` with a buffer that draws into that memory.
+    /// It returns the user data of that buffer, which `drop_buffer` releases, or null for no buffer.
+    #[cfg(all(feature = "experimental", feature = "image-pixel-format-bgra8"))]
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_software_renderer_set_layer_buffer_factory(
+        r: SoftwareRendererOpaque,
+        user_data: *mut c_void,
+        alloc: extern "C" fn(size: usize) -> *mut u8,
+        create: unsafe extern "C" fn(
+            user_data: *mut c_void,
+            pixels: *mut Bgra8Pixel,
+            width: u32,
+            height: u32,
+            buffer: *mut CppTargetPixelBuffer<Bgra8Pixel>,
+        ) -> CppTargetPixelBufferUserData,
+        drop_buffer: unsafe extern "C" fn(CppTargetPixelBufferUserData),
+    ) {
+        let renderer = unsafe { &*(r as *const SoftwareRenderer) };
+        let user_data = user_data as usize;
+        renderer.set_layer_buffer_factory(move |width, height| {
+            let mut pixels = i_slint_core::graphics::SharedPixelBuffer::<Bgra8Pixel>::new_using(
+                width,
+                height,
+                |layout| alloc(layout.size()),
+            );
+            let mut buffer = core::mem::MaybeUninit::<CppTargetPixelBuffer<Bgra8Pixel>>::uninit();
+            let buffer_data = unsafe {
+                create(
+                    user_data as *mut c_void,
+                    pixels.make_mut_slice().as_mut_ptr(),
+                    width,
+                    height,
+                    buffer.as_mut_ptr(),
+                )
+            };
+            if buffer_data.is_null() {
+                return None;
+            }
+            Some(Box::new(CppLayerBuffer {
+                pixels,
+                buffer: unsafe { buffer.assume_init() },
+                drop_buffer,
+            }) as Box<_>)
+        });
+    }
+
     #[unsafe(no_mangle)]
     pub extern "C" fn slint_software_renderer_new(buffer_age: u32) -> SoftwareRendererOpaque {
         let repaint_buffer_type = match buffer_age {

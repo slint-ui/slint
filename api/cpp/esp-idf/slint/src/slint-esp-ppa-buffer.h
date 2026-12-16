@@ -9,8 +9,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include "slint-platform.h"
 #include "driver/ppa.h"
@@ -20,37 +22,79 @@
 
 namespace {
 
-// A frame buffer that hands opaque solid fills, and blends of unscaled, unrotated embedded images,
+// The PPA clients that buffers draw with. A client serves one thread at a time.
+struct PpaClients
+{
+    ppa_client_handle_t fill = nullptr;
+    ppa_client_handle_t blend = nullptr;
+
+    // Returns null, and logs why, when the PPA can't register its clients.
+    static std::shared_ptr<PpaClients> create()
+    {
+        ppa_client_config_t fill_config = {}, blend_config = {};
+        fill_config.oper_type = PPA_OPERATION_FILL;
+        blend_config.oper_type = PPA_OPERATION_BLEND;
+        auto clients = std::make_shared<PpaClients>();
+        if (ppa_register_client(&fill_config, &clients->fill) != ESP_OK
+            || ppa_register_client(&blend_config, &clients->blend) != ESP_OK) {
+            ESP_LOGW("slint_platform", "The PPA can't register its clients");
+            return nullptr;
+        }
+        return clients;
+    }
+
+    ~PpaClients()
+    {
+        if (fill) {
+            ppa_unregister_client(fill);
+        }
+        if (blend) {
+            ppa_unregister_client(blend);
+        }
+    }
+};
+
+// A buffer that hands opaque solid fills, and blends of unscaled, unrotated embedded images,
 // to the Pixel-Processing Accelerator.
 // Images with transparency only reach it as Bgra, which the compiler embeds with
 // SLINT_BGRA_TEXTURES=1, since the PPA's channel swap moves alpha too.
 // The software renderer draws everything it declines.
-class PpaFrameBuffer
-    : public slint::platform::SoftwareRenderer::TargetPixelBuffer<slint::platform::Rgb565Pixel>
+// A buffer of Bgra8Pixel holds a layer in straight alpha, which is what the PPA's blend
+// reads and writes in ARGB8888.
+template<typename PixelType>
+class PpaBuffer : public slint::platform::SoftwareRenderer::TargetPixelBuffer<PixelType>
 {
 public:
-    using Pixel = slint::platform::Rgb565Pixel;
+    using Pixel = PixelType;
     using PreparedPixel = slint::Bgra8Pixel;
     using PhysicalRegion = slint::platform::SoftwareRenderer::PhysicalRegion;
     using DrawRectangleArgs = slint::platform::SoftwareRenderer::DrawRectangleArgs;
     using DrawTextureArgs = slint::platform::SoftwareRenderer::DrawTextureArgs;
 
+    static constexpr bool is_layer = std::is_same_v<Pixel, slint::Bgra8Pixel>;
+    static constexpr ppa_fill_color_mode_t fill_color_mode =
+            is_layer ? PPA_FILL_COLOR_MODE_ARGB8888 : PPA_FILL_COLOR_MODE_RGB565;
+    static constexpr ppa_blend_color_mode_t blend_color_mode =
+            is_layer ? PPA_BLEND_COLOR_MODE_ARGB8888 : PPA_BLEND_COLOR_MODE_RGB565;
+
+    // A buffer over `pixels`, each line `stride` pixels wide, that draws with `clients`.
+    PpaBuffer(std::shared_ptr<PpaClients> clients, std::span<Pixel> pixels, std::size_t stride)
+        : pixels(pixels), stride(stride), clients(std::move(clients))
+    {
+    }
+
     // Returns nothing, and logs why, when the PPA can't register its clients or can't draw into
     // one of the frame buffers.
     // The PPA driver rejects a buffer whose address or size isn't aligned to the cache line,
     // so this fills the first pixel of each frame buffer black to find out.
-    static std::optional<PpaFrameBuffer> create(std::span<const std::span<Pixel>> frame_buffers,
-                                                std::size_t stride)
+    static std::optional<PpaBuffer> create(std::span<const std::span<Pixel>> frame_buffers,
+                                           std::size_t stride)
     {
-        ppa_client_config_t fill_config = {}, blend_config = {};
-        fill_config.oper_type = PPA_OPERATION_FILL;
-        blend_config.oper_type = PPA_OPERATION_BLEND;
-        PpaFrameBuffer buffer;
-        if (ppa_register_client(&fill_config, &buffer.fill_client) != ESP_OK
-            || ppa_register_client(&blend_config, &buffer.blend_client) != ESP_OK) {
-            ESP_LOGW(log_tag, "The PPA can't register its clients");
+        auto clients = PpaClients::create();
+        if (!clients) {
             return std::nullopt;
         }
+        PpaBuffer buffer(clients, {}, 0);
         for (auto frame_buffer : frame_buffers) {
             if (!(esp_ptr_dma_capable(frame_buffer.data())
                   || esp_ptr_dma_ext_capable(frame_buffer.data()))) {
@@ -60,36 +104,17 @@ public:
             buffer.set_target(frame_buffer, stride);
             ppa_fill_oper_config_t config = {};
             buffer.set_output(config.out, 0, 0, 1);
-            config.out.fill_cm = PPA_FILL_COLOR_MODE_RGB565;
+            config.out.fill_cm = fill_color_mode;
             config.fill_block_w = 1;
             config.fill_block_h = 1;
             config.fill_argb_color.val = 0xff000000;
             config.mode = PPA_TRANS_MODE_BLOCKING;
-            if (ppa_do_fill(buffer.fill_client, &config) != ESP_OK) {
+            if (ppa_do_fill(buffer.clients->fill, &config) != ESP_OK) {
                 ESP_LOGW(log_tag, "The PPA rejects the frame buffers, so it can't draw");
                 return std::nullopt;
             }
         }
         return buffer;
-    }
-
-    PpaFrameBuffer(PpaFrameBuffer &&other) noexcept { *this = std::move(other); }
-    PpaFrameBuffer &operator=(PpaFrameBuffer &&other) noexcept
-    {
-        std::swap(pixels, other.pixels);
-        std::swap(stride, other.stride);
-        std::swap(fill_client, other.fill_client);
-        std::swap(blend_client, other.blend_client);
-        return *this;
-    }
-    ~PpaFrameBuffer() override
-    {
-        if (fill_client) {
-            ppa_unregister_client(fill_client);
-        }
-        if (blend_client) {
-            ppa_unregister_client(blend_client);
-        }
     }
 
     void set_target(std::span<Pixel> target, std::size_t target_stride)
@@ -160,12 +185,12 @@ public:
             .in_bg = { .buffer = pixels.data(),
                        .pic_w = uint32_t(stride),
                        .pic_h = uint32_t(num_lines()),
-                       .blend_cm = PPA_BLEND_COLOR_MODE_RGB565 },
+                       .blend_cm = blend_color_mode },
             .in_fg = { .buffer = texture.image_data,
                        .pic_w = uint32_t(texture.byte_stride / bytes_per_pixel),
                        .pic_h = texture.height,
                        .blend_cm = color_mode },
-            .out = { .blend_cm = PPA_BLEND_COLOR_MODE_RGB565 },
+            .out = { .blend_cm = blend_color_mode },
             // The PPA reads RGB888 blue first.
             .fg_rgb_swap = texture.pixel_format == Format::Rgb,
             .fg_alpha_update_mode = alpha != 255 ? PPA_ALPHA_SCALE : PPA_ALPHA_NO_CHANGE,
@@ -186,7 +211,7 @@ public:
                                     config.in_fg.block_offset_x = left - x0;
                                     config.in_fg.block_offset_y = top - y0;
                                     set_output(config.out, left, top, bottom);
-                                    return ppa_do_blend(blend_client, &config) == ESP_OK;
+                                    return ppa_do_blend(clients->blend, &config) == ESP_OK;
                                 });
     }
 
@@ -261,24 +286,24 @@ private:
                                 [&](int left, int top, int right, int bottom) {
                                     ppa_fill_oper_config_t config = {};
                                     set_output(config.out, left, top, bottom);
-                                    config.out.fill_cm = PPA_FILL_COLOR_MODE_RGB565;
+                                    config.out.fill_cm = fill_color_mode;
                                     config.fill_block_w = right - left;
                                     config.fill_block_h = bottom - top;
                                     config.fill_argb_color.val = 0xff000000 | rgb888(color);
                                     config.mode = PPA_TRANS_MODE_BLOCKING;
-                                    return ppa_do_fill(fill_client, &config) == ESP_OK;
+                                    return ppa_do_fill(clients->fill, &config) == ESP_OK;
                                 });
     }
-
-    PpaFrameBuffer() = default;
 
     static constexpr const char *log_tag = "slint_platform";
 
     std::span<Pixel> pixels;
     // More than the screen's width when each line has padding after its pixels.
     std::size_t stride = 0;
-    ppa_client_handle_t fill_client = nullptr;
-    ppa_client_handle_t blend_client = nullptr;
+    std::shared_ptr<PpaClients> clients;
 };
+
+using PpaFrameBuffer = PpaBuffer<slint::platform::Rgb565Pixel>;
+using PpaLayerBuffer = PpaBuffer<slint::Bgra8Pixel>;
 
 } // namespace
