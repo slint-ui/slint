@@ -843,8 +843,9 @@ impl ImageOverlay {
 pub struct WindowInner {
     window_adapter_weak: Weak<dyn WindowAdapter>,
     component: RefCell<ItemTreeWeak>,
-    /// When the window is visible, keep a strong reference, and keep the event loop running
-    strong_component_ref: RefCell<Option<(ItemTreeRc, crate::context::KeepAlive)>>,
+    /// When the window is visible, keep a strong reference.
+    /// Unless the window is a popup, also keep the event loop running.
+    strong_component_ref: RefCell<Option<(ItemTreeRc, Option<crate::context::KeepAlive>)>>,
     mouse_input_state: Cell<MouseInputState>,
     touch_state: RefCell<TouchState>,
     /// How the window adapter shows the current mouse cursor, `None` before the window asked.
@@ -1141,6 +1142,8 @@ impl WindowInner {
     fn popup_windows(&self) -> Vec<WindowType> {
         let mut popups = Vec::new();
         collect_popups(&self.children, &mut popups);
+        // A popup is above every popup opened before it, also in other branches of the tree.
+        popups.sort_by_key(|w| w.popup().map(|p| p.popup_id));
         popups
     }
 
@@ -2499,10 +2502,10 @@ impl WindowInner {
         if let Some(component) = self.try_component() {
             let previous = self.strong_component_ref.take();
             let keepalive = match previous {
-                Some((_, keepalive)) => keepalive,
-                None => self.context().keep_alive(),
+                Some((_, Some(keepalive))) => keepalive,
+                _ => self.context().keep_alive(),
             };
-            self.strong_component_ref.replace(Some((component, keepalive)));
+            self.strong_component_ref.replace(Some((component, Some(keepalive))));
         }
 
         self.ensure_tree_instantiated();
@@ -2539,18 +2542,23 @@ impl WindowInner {
             return Ok(());
         }
         self.hiding.set(true);
-        for child in self.children() {
-            let child = WindowInner::from_pub(child.window());
-            if !child.is_popup() {
-                let _ = child.hide();
-            }
-        }
+        self.hide_child_windows();
         self.close_all_popups();
         self.hiding.set(false);
         let result = self.window_adapter().set_visible(false);
         self.strong_component_ref.take();
         self.set_parent(None);
         result
+    }
+
+    /// Hides the windows shown with this window as their parent, except popups.
+    fn hide_child_windows(&self) {
+        for child in self.children() {
+            let child = WindowInner::from_pub(child.window());
+            if !child.is_popup() {
+                let _ = child.hide();
+            }
+        }
     }
 
     /// Return whether the platform supports native menu bars
@@ -2816,7 +2824,7 @@ impl WindowInner {
             // Like any shown window, the popup owns itself until it's closed.
             popup_window_inner
                 .strong_component_ref
-                .replace(Some((popup_componentrc.clone(), self.context().keep_alive())));
+                .replace(Some((popup_componentrc.clone(), None)));
 
             popup_window_adapter.set_visible(true).expect("unable to show popup window");
             WindowType::Native(Rc::downgrade(&popup_window_adapter))
@@ -2885,6 +2893,7 @@ impl WindowInner {
             WindowType::Native(adapter) => {
                 let Some(adapter) = adapter.upgrade() else { return };
                 let popup_window = WindowInner::from_pub(adapter.window());
+                popup_window.hide_child_windows();
                 popup_window.close_all_popups();
                 let role = popup_window.role.replace(WindowRole::Window);
                 let _ = adapter.set_visible(false);
