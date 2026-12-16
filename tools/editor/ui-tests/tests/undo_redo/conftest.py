@@ -164,9 +164,17 @@ class HistoryEditor:
     def open_restore_warning(self):
         wait_for_source(self.manifest, self.manifest.read_bytes())
         card = element(self.window, "Stale preview", role=ROLE.Region)
-        element(
-            card, "Restore Last Successful Compilation", role=ROLE.Button
-        ).invoke_accessible_default_action()
+        restore = element(card, "Restore Last Successful Compilation", role=ROLE.Button)
+        warning = query(
+            self.window, "Restore Last Successful Compilation?", role=ROLE.Region
+        )
+
+        def opened_warning():
+            if not warning.find_all():
+                restore.invoke_accessible_default_action()
+            return next(iter(warning.find_all()), None)
+
+        wait_until(opened_warning)
         return element(
             self.window, "Restore Last Successful Compilation?", role=ROLE.Region
         )

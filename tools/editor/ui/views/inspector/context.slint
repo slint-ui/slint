@@ -43,33 +43,32 @@ export global InspectorContext {
     }
 
     public pure function has-orientation-selection() -> bool {
-        return InspectorContext.has-backend-rect() && (InspectorContext.element-information.builtin-type-name == "RadioGroup" || InspectorContext.element-information.type-name == "Slider" || InspectorContext.element-information.builtin-type-name == "TabWidget");
+        return InspectorContext.element-information.builtin-type-name == "RadioGroup" || InspectorContext.element-information.type-name == "Slider" || InspectorContext.element-information.builtin-type-name == "TabWidget";
     }
 
     public pure function has-current-index-selection() -> bool {
-        return InspectorContext.has-backend-rect()
-            && (InspectorContext.element-information.type-name == "ComboBox"
-                || InspectorContext.element-information.builtin-type-name == "TabWidget");
+        return InspectorContext.element-information.type-name == "ComboBox"
+            || InspectorContext.element-information.builtin-type-name == "TabWidget";
     }
 
     public pure function is-rectangle-selection() -> bool {
-        return InspectorContext.has-backend-rect() && InspectorContext.element-information.builtin-type-name == "Rectangle";
+        return InspectorContext.element-information.builtin-type-name == "Rectangle";
     }
 
     public pure function has-opacity-selection() -> bool {
-        return InspectorContext.has-backend-rect() && Properties.has-property("opacity");
+        return Properties.has-property("opacity");
     }
 
     public pure function is-touch-area-selection() -> bool {
-        return InspectorContext.has-backend-rect() && InspectorContext.element-information.builtin-type-name == "TouchArea";
+        return InspectorContext.element-information.builtin-type-name == "TouchArea";
     }
 
     public pure function is-text-selection() -> bool {
-        return InspectorContext.has-backend-rect() && InspectorContext.element-information.builtin-type-name == "Text";
+        return InspectorContext.element-information.builtin-type-name == "Text";
     }
 
     public pure function is-styled-text-selection() -> bool {
-        return InspectorContext.has-backend-rect() && InspectorContext.element-information.builtin-type-name == "StyledText";
+        return InspectorContext.element-information.builtin-type-name == "StyledText";
     }
 
     public pure function has-styled-text-property() -> bool {
@@ -77,7 +76,7 @@ export global InspectorContext {
     }
 
     public pure function is-image-selection() -> bool {
-        return InspectorContext.has-backend-rect() && InspectorContext.element-information.builtin-type-name == "Image";
+        return InspectorContext.element-information.builtin-type-name == "Image";
     }
 
     public pure function is-root-selection() -> bool {
@@ -98,7 +97,7 @@ export global InspectorContext {
     }
 
     public pure function is-button-selection() -> bool {
-        return InspectorContext.has-backend-rect() && InspectorContext.element-information.type-name == "Button";
+        return InspectorContext.element-information.type-name == "Button";
     }
 
     public pure function is-checkable() -> bool {
@@ -120,21 +119,20 @@ export global InspectorContext {
     }
 
     public pure function is-slider-selection() -> bool {
-        return InspectorContext.has-backend-rect() && InspectorContext.element-information.type-name == "Slider";
+        return InspectorContext.element-information.type-name == "Slider";
     }
 
     public pure function is-spinbox-selection() -> bool {
-        return InspectorContext.has-backend-rect() && InspectorContext.element-information.type-name == "SpinBox";
+        return InspectorContext.element-information.type-name == "SpinBox";
     }
 
     public pure function is-progress-selection() -> bool {
-        return InspectorContext.has-backend-rect()
-            && (InspectorContext.element-information.type-name == "ProgressIndicator"
-                || InspectorContext.element-information.type-name == "Spinner");
+        return InspectorContext.element-information.type-name == "ProgressIndicator"
+            || InspectorContext.element-information.type-name == "Spinner";
     }
 
     public pure function has-scrollbar-policy-selection() -> bool {
-        return InspectorContext.has-backend-rect() && Properties.has-property("horizontal-scrollbar-policy");
+        return Properties.has-property("horizontal-scrollbar-policy");
     }
 
     public pure function is-resizable-selection() -> bool {
@@ -142,15 +140,13 @@ export global InspectorContext {
     }
 
     public pure function has-text-property-selection() -> bool {
-        return (Api.selection.highlight-index >= 0 && InspectorContext.element-information.builtin-type-name == "Tooltip")
-            || (InspectorContext.has-backend-rect() && Properties.has-property("text"));
+        return InspectorContext.element-information.builtin-type-name == "Tooltip" || Properties.has-property("text");
     }
 
     public pure function has-typography-selection() -> bool {
-        return InspectorContext.has-backend-rect()
-            && (InspectorContext.element-information.builtin-type-name == "Text"
-                || InspectorContext.element-information.type-name == "LineEdit"
-                || InspectorContext.element-information.type-name == "TextEdit");
+        return InspectorContext.element-information.builtin-type-name == "Text"
+            || InspectorContext.element-information.type-name == "LineEdit"
+            || InspectorContext.element-information.type-name == "TextEdit";
     }
 
     public pure function is-menubar-selection() -> bool {
@@ -165,15 +161,14 @@ export global InspectorContext {
     }
 
     public pure function is-multiline-text-selection() -> bool {
-        return InspectorContext.has-backend-rect()
-            && (InspectorContext.element-information.builtin-type-name == "Text"
-                || InspectorContext.element-information.type-name == "TextEdit"
-                || (InspectorContext.element-information.builtin-type-name == "TextInput"
-                    && !Properties.editor-property-value-data("single-line").value-bool));
+        return InspectorContext.element-information.builtin-type-name == "Text"
+            || InspectorContext.element-information.type-name == "TextEdit"
+            || (InspectorContext.element-information.builtin-type-name == "TextInput"
+                && !Properties.editor-property-value-data("single-line").value-bool);
     }
 
     public pure function is-lineedit-selection() -> bool {
-        return InspectorContext.has-backend-rect() && InspectorContext.element-information.type-name == "LineEdit";
+        return InspectorContext.element-information.type-name == "LineEdit";
     }
 
     public pure function has-placeholder-selection() -> bool {
@@ -182,14 +177,13 @@ export global InspectorContext {
     }
 
     public pure function has-only-horizontal-alignment() -> bool {
-        return InspectorContext.has-backend-rect()
-            && (InspectorContext.element-information.type-name == "LineEdit"
-                || InspectorContext.element-information.type-name == "SpinBox"
-                || InspectorContext.element-information.type-name == "TextEdit");
+        return InspectorContext.element-information.type-name == "LineEdit"
+            || InspectorContext.element-information.type-name == "SpinBox"
+            || InspectorContext.element-information.type-name == "TextEdit";
     }
 
     public pure function is-standard-button-selection() -> bool {
-        return InspectorContext.has-backend-rect() && InspectorContext.element-information.type-name == "StandardButton";
+        return InspectorContext.element-information.type-name == "StandardButton";
     }
 
     public pure function is-primary-selection() -> bool {
