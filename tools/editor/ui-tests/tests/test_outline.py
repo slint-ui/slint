@@ -56,14 +56,6 @@ def wait_for_outline_state(
 def drop_position(
     window: slint_testing.Window, target: str, location: str
 ) -> slint_testing.LogicalPosition:
-    if target == "<outline-root>":
-        return center(
-            element(
-                window,
-                "Outline root drop target",
-                role=slint_testing.AccessibleRole.ListItem,
-            )
-        )
     row = (
         outline_rows(window)[0]
         if target == "<component-root>"
@@ -143,7 +135,7 @@ def test_outline_reorders_siblings_with_exact_source(
         ),
         (
             "child-a",
-            "<outline-root>",
+            "<component-root>",
             "OutlineCases.reparent.child-a-root.slint",
         ),
     ],
