@@ -96,6 +96,7 @@ component GradientHandle inherits FocusScope {
 export component GradientOverlay inherits FocusScope {
     in property <GradientOverlayStyle> style: Style.gradient-overlay;
     focus-on-click: false;
+    focus-on-tab-navigation: false;
     in property <SelectionRectangle> selection;
     private property <LinearGradientAxis> axis: FillSession.axis;
     private property <bool> radial: FillSession.radial-active;

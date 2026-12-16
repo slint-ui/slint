@@ -75,6 +75,7 @@ export component ShadowOverlay inherits FocusScope {
     in property <bool> show-guides;
     in property <{x: length, y: length, width: length, height: length}> viewport;
     focus-on-click: false;
+    focus-on-tab-navigation: false;
     private property <ShadowValues> original;
     private property <Point> press;
     private property <int> focus-epoch;

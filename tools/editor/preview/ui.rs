@@ -1843,6 +1843,35 @@ mod tests {
     }
 
     #[test]
+    fn tab_moves_directly_between_shadow_handles_and_adjacent_controls() {
+        use i_slint_backend_testing::send_key_combo;
+        use i_slint_core::accessibility::AccessibleStringProperty;
+        use i_slint_core::window::WindowInner;
+        use slint::platform::Key;
+
+        i_slint_backend_testing::init_no_event_loop();
+        let editor = shadow_test_editor(false);
+        editor.show().unwrap();
+        editor.window().set_size(slint::LogicalSize::new(1360., 860.));
+        slint::platform::update_timers_and_animations();
+
+        find_element(&editor, "Shadow offset handle").mock_single_click(PointerEventButton::Left);
+        send_key_combo(&editor, [Key::Shift, Key::Tab]);
+        let window = WindowInner::from_pub(editor.window());
+        let focused = window.focus_item.borrow().upgrade().unwrap();
+        assert_eq!(
+            focused.accessible_string_property(AccessibleStringProperty::Label).as_deref(),
+            Some("Inspector pane resize")
+        );
+
+        find_element(&editor, "Shadow spread handle").mock_single_click(PointerEventButton::Left);
+        assert!(editor.global::<super::ShadowSession>().get_open());
+        send_key_combo(&editor, [Key::Tab]);
+        send_key_combo(&editor, [Key::Space]);
+        assert!(!editor.global::<super::ShadowSession>().get_open());
+    }
+
+    #[test]
     fn shadow_guides_reset_when_the_window_loses_focus_to_another_app() {
         i_slint_backend_testing::init_no_event_loop();
         for inner in [false, true] {

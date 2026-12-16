@@ -2054,9 +2054,8 @@ def test_expanded_text_edit(
         snapshot.assert_unchanged()
 
         if outcome == "apply":
-            element(
-                window, "Apply", role=slint_testing.AccessibleRole.Button
-            ).single_click(slint_testing.PointerEventButton.Left)
+            press_shortcut(window, keys.Shift, keys.Tab)
+            press_key(window, keys.Space)
             expected = replace_once(
                 baseline,
                 b'        text: "Inspector text";',
