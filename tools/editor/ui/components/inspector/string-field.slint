@@ -14,7 +14,6 @@ import { InspectorIconButton } from "icon-button.slint";
 export component InspectorStringField inherits Rectangle {
     in property <string> accessible-name;
     in property <string> property-name;
-    in property <PropertyValue> source-value;
     in property <string> commit-key;
     in property <bool> expandable: false;
     in property <string> clear-label: @tr("Clear text");
@@ -40,7 +39,7 @@ export component InspectorStringField inherits Rectangle {
         return Properties.inspector-preview(root.property-name, {
             kind: PropertyEditKind.string,
             text: value,
-            code: Properties.string-to-code(value, root.source-value.is-translatable, root.source-value.tr-context, root.source-value.tr-plural, root.source-value.tr-plural-expression),
+            code: Properties.string-to-code(value),
         });
     }
 

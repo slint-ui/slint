@@ -55,6 +55,14 @@ def test_bound_properties_show_an_expression_field_instead_of_their_editor(
         inspector_field(window, "Font weight", Role.Button)
         expect(query(window, "Font weight", role=Role.Combobox)).to_be_hidden()
 
+        for row, kind in (
+            ("translated-text", "Text"),
+            ("translated-edit", "LineEdit"),
+        ):
+            select(window, row, kind)
+            inspector_field(window, "Text content", Role.Button)
+            expect(query(window, "Text content", role=Role.TextInput)).to_be_hidden()
+
         select(window, "bound-box", "Rectangle")
         for label in ("Position X", "Width", "Rotation", "Z order"):
             inspector_field(window, label, Role.Button)
