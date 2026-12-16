@@ -656,6 +656,13 @@ pub struct ActivePopup {
     pub popup: Rc<PopupData>,
 }
 
+impl ActivePopup {
+    /// Returns the window adapter of a native popup.
+    pub fn native_adapter(&self) -> Option<WindowAdapterRc> {
+        self.window.native_adapter()
+    }
+}
+
 /// Appends the popups in `children` and the in-window popups below them to `popups`, in z-order.
 fn collect_popups(children: &RefCell<Vec<WindowType>>, popups: &mut Vec<ActivePopup>) {
     let children = children.borrow().clone();
@@ -1860,7 +1867,7 @@ impl WindowInner {
             return;
         }
 
-        let popup_wa = self.active_popups().last().and_then(|p| p.window.native_adapter());
+        let popup_wa = self.active_popups().last().and_then(|p| p.native_adapter());
         if let Some(popup_wa) = popup_wa {
             // Set the focus item on the popup's Window instead
             popup_wa.window().0.set_focus_item(new_focus_item, set_focus, reason);
@@ -2905,7 +2912,7 @@ impl WindowInner {
             } else if to_close.is_none() {
                 to_close = Some((window_adapter.clone(), popup.popup.popup_id));
             }
-            match popup.window.native_adapter() {
+            match popup.native_adapter() {
                 Some(adapter) => window_adapter = adapter,
                 None => break,
             }

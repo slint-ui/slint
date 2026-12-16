@@ -229,7 +229,7 @@ pub fn native_popup_windows(
     let adapters = WindowInner::from_pub(window)
         .active_popups()
         .iter()
-        .map(|popup| popup.window.native_adapter().ok_or(ChildWindowPopupError))
+        .map(|popup| popup.native_adapter().ok_or(ChildWindowPopupError))
         .collect::<Result<Vec<_>, _>>()?;
     let mut windows = Vec::new();
     for adapter in adapters {

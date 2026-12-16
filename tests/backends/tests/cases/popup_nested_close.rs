@@ -63,7 +63,7 @@ fn popup_window(window: &slint::Window) -> Option<Rc<dyn WindowAdapter>> {
     assert!(popups.len() <= 1, "at most one popup per window");
     popups
         .first()
-        .map(|p| p.window.native_adapter().expect("a native popup opens a native popup"))
+        .map(|p| p.native_adapter().expect("a native popup opens a native popup"))
 }
 
 /// The number of open popups shown from `window` and from its native popups.
@@ -71,7 +71,7 @@ fn open_popups(window: &slint::Window) -> usize {
     let nested: Vec<_> = WindowInner::from_pub(window)
         .active_popups()
         .iter()
-        .filter_map(|p| p.window.native_adapter())
+        .filter_map(|p| p.native_adapter())
         .collect();
     WindowInner::from_pub(window).active_popups().len()
         + nested.iter().map(|a| open_popups(a.window())).sum::<usize>()
@@ -91,7 +91,7 @@ fn nested_popups_close() {
     let native = WindowInner::from_pub(main)
         .active_popups()
         .first()
-        .is_some_and(|p| p.window.native_adapter().is_some());
+        .is_some_and(|p| p.native_adapter().is_some());
     WindowInner::from_pub(main).close_all_popups();
 
     // Clicks at a position in the outer or inner popup. Popups inside the main window share its

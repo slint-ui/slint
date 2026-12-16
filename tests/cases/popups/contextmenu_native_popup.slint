@@ -58,7 +58,7 @@ fn key(window: &slint::Window, key: Key) {
 fn popup_windows(window: &slint::Window) -> Vec<Adapter> {
     let inner = WindowInner::from_pub(window);
     let locations: Vec<_> = inner.active_popups().iter().map(|p| {
-        p.window.native_adapter().expect("the menu should be a native popup window")
+        p.native_adapter().expect("the menu should be a native popup window")
     }).collect();
     locations.into_iter().flat_map(|a| {
         let nested = popup_windows(a.window());
