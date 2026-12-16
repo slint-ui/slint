@@ -85,5 +85,6 @@ let remaining = slint_testing::native_popup_windows(instance.window()).unwrap();
 assert_eq!(remaining.len(), 1, "The popup still exists but will be hidden with the mainwindow");
 assert!(std::rc::Rc::ptr_eq(remaining.first().unwrap(), original), "hiding reopened the popup");
 assert_eq!(instance.get_outer_open(), !remaining.is_empty());
+assert_eq!(original.window().is_visible(), false, "the popup is hidden together with the window");
 ```
 */
