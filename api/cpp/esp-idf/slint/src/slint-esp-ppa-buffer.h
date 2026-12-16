@@ -103,6 +103,9 @@ public:
     }
     ~PpaFrameBuffer() override
     {
+        if (!free_slots) {
+            return;
+        }
         wait_idle();
         if (fill_client) {
             ppa_unregister_client(fill_client);
@@ -110,15 +113,14 @@ public:
         if (blend_client) {
             ppa_unregister_client(blend_client);
         }
-        if (free_slots) {
-            vSemaphoreDelete(free_slots);
-        }
+        vSemaphoreDelete(free_slots);
     }
 
     // Waits until the PPA has finished every job it was given, by taking every slot.
+    // Returns at once when no job is in flight, which is the common case while the CPU draws.
     void wait_idle()
     {
-        if (!free_slots) {
+        if (uxSemaphoreGetCount(free_slots) == max_in_flight) {
             return;
         }
         for (UBaseType_t i = 0; i < max_in_flight; ++i) {
