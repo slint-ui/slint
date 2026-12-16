@@ -997,36 +997,21 @@ fn rename_component(
         return;
     };
 
-    let identifiers = find_component_identifiers(document, &old_name);
-    if identifiers.is_empty() {
+    let Some(edit) = find_component_identifiers(document, &old_name)
+        .first()
+        .and_then(|identifier| {
+            identifier.child_token(i_slint_compiler::parser::SyntaxKind::Identifier)
+        })
+        .and_then(|token| rename_component::find_declaration_node(&document_cache, &token))
+        .and_then(|declaration| declaration.rename(&document_cache, &new_name).ok())
+    else {
         return;
     };
 
-    if let Ok(edit) = rename_component::find_declaration_node(
-        &document_cache,
-        &identifiers
-            .first()
-            .unwrap()
-            .child_token(i_slint_compiler::parser::SyntaxKind::Identifier)
-            .unwrap(),
-    )
-    .unwrap()
-    .rename(&document_cache, &new_name)
-    {
+    if send_workspace_edit(format!("Rename component {old_name} to {new_name}"), edit, true) {
         PREVIEW_STATE.with_borrow_mut(|preview_state| {
             preview_state.rename_current_component(&old_url, &old_name, &new_name);
-
-            if let Some(current) = &mut preview_state.current_component()
-                && current.url == old_url
-                && let Some(component) = &current.component
-                && component == &old_name
-            {
-                current.component = Some(new_name.clone());
-            }
         });
-        // Update which component to show after refresh from the editor.
-
-        send_workspace_edit(format!("Rename component {old_name} to {new_name}"), edit, true);
     }
 }
 
