@@ -387,7 +387,8 @@ void EspPlatform<PixelType>::run_event_loop()
         if (auto layer_clients = PpaClients::create()) {
             m_window->m_renderer.set_layer_buffer_factory(
                     [layer_clients](std::span<slint::Bgra8Pixel> pixels, uint32_t width, uint32_t)
-                            -> std::unique_ptr<SoftwareRenderer::TargetPixelBuffer<slint::Bgra8Pixel>> {
+                            -> std::unique_ptr<
+                                    SoftwareRenderer::TargetPixelBuffer<slint::Bgra8Pixel>> {
                         if (!(esp_ptr_dma_capable(pixels.data())
                               || esp_ptr_dma_ext_capable(pixels.data()))) {
                             return nullptr;
