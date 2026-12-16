@@ -24,6 +24,10 @@ component GradientHandle inherits FocusScope {
     in property <bool> selected;
     in property <bool> endpoint;
     in property <int> focus-generation;
+    private property <bool> focus-visible;
+    focus-changed-event(reason) => {
+        root.focus-visible = root.has-focus && reason == FocusReason.tab-navigation;
+    }
     callback window-point(Point) -> Point;
     changed focus-generation => { if root.selected { root.focus(); } }
     callback modifiers-changed(bool, bool);
@@ -45,6 +49,15 @@ component GradientHandle inherits FocusScope {
         active: root.selected || root.has-focus;
         pointer-up: true;
         stop-color: root.color;
+        if root.focus-visible: stop-focus-ring := Rectangle {
+            x: -Metrics.space-small;
+            y: -Metrics.space-small;
+            width: parent.width - 2 * self.x;
+            height: parent.height - 2 * self.y;
+            border-radius: Metrics.radius-large;
+            border-width: Metrics.focus-width;
+            border-color: root.style.focus-border;
+        }
     }
     if root.endpoint: Rectangle {
         width: root.style.endpoint-size;
@@ -69,6 +82,7 @@ component GradientHandle inherits FocusScope {
         pointer-event(event) => { root.modifiers-changed(event.modifiers.shift, event.modifiers.control); }
         changed pressed => {
             if self.pressed {
+                root.focus-visible = false;
                 self.dragged = false;
                 root.selection-requested();
                 root.focus();
