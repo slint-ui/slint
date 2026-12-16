@@ -276,7 +276,7 @@ component FileTreeRow inherits Rectangle {
             }
             MenuSeparator {}
             MenuItem {
-                title: @tr("Open Slint File");
+                title: @tr("Open in VS Code");
                 enabled: root.node.kind == FileTreeNodeKind.file;
                 activated => { Api.open-file(root.node.path); }
             }
