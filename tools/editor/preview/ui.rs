@@ -1566,11 +1566,12 @@ pub fn ui_set_properties(
 #[cfg(test)]
 mod tests {
     use crate::preview::preview_data;
+    use i_slint_backend_testing::send_key_combo;
     use std::assert_matches;
 
     use slint::{
         ComponentHandle, LogicalPosition, Model, SharedString, ToSharedString, VecModel,
-        platform::{PointerEventButton, WindowEvent},
+        platform::{Key, PointerEventButton, WindowEvent},
     };
 
     use super::{PropertyInformation, PropertyValue, PropertyValueKind};
@@ -1842,13 +1843,60 @@ mod tests {
         }
     }
 
+    fn assert_focus_label(editor: &super::EditorUi, expected: &str) {
+        use i_slint_core::accessibility::AccessibleStringProperty;
+        use i_slint_core::item_tree::ParentItemTraversalMode;
+        use i_slint_core::window::WindowInner;
+
+        let focused = WindowInner::from_pub(editor.window()).focus_item.borrow().upgrade();
+        let label = std::iter::successors(focused, |item| {
+            item.parent_item(ParentItemTraversalMode::StopAtPopups)
+        })
+        .find_map(|item| {
+            item.accessible_string_property(AccessibleStringProperty::Label)
+                .filter(|label| !label.is_empty())
+        });
+        assert_eq!(label.as_deref(), Some(expected));
+    }
+
+    #[test]
+    fn editor_tab_order_around_outline() {
+        use super::{Api, Diagnostics, EditorUi, OutlineTreeNode, PreviewAvailability};
+
+        i_slint_backend_testing::init_no_event_loop();
+        let editor = EditorUi::new().unwrap();
+        editor.global::<Diagnostics>().set_preview_availability(PreviewAvailability::Current);
+        editor.global::<Api>().set_outline(
+            [OutlineTreeNode {
+                element_type: "Window".into(),
+                element_id: "outline-test-root".into(),
+                uri: "file:///test.slint".into(),
+                ..Default::default()
+            }]
+            .into(),
+        );
+        editor.show().unwrap();
+        find_element(&editor, "outline-test-root").invoke_accessible_default_action();
+
+        let order = [
+            "Current file outline",
+            "Project pane resize",
+            "Inspector pane resize",
+            "Preview display",
+        ];
+        assert_focus_label(&editor, order[0]);
+        for label in order.iter().skip(1) {
+            send_key_combo(&editor, [Key::Tab]);
+            assert_focus_label(&editor, label);
+        }
+        for label in order.iter().rev().skip(1) {
+            send_key_combo(&editor, [Key::Shift, Key::Tab]);
+            assert_focus_label(&editor, label);
+        }
+    }
+
     #[test]
     fn tab_moves_directly_between_shadow_handles_and_adjacent_controls() {
-        use i_slint_backend_testing::send_key_combo;
-        use i_slint_core::accessibility::AccessibleStringProperty;
-        use i_slint_core::window::WindowInner;
-        use slint::platform::Key;
-
         i_slint_backend_testing::init_no_event_loop();
         let editor = shadow_test_editor(false);
         editor.show().unwrap();
@@ -1857,12 +1905,7 @@ mod tests {
 
         find_element(&editor, "Shadow offset handle").mock_single_click(PointerEventButton::Left);
         send_key_combo(&editor, [Key::Shift, Key::Tab]);
-        let window = WindowInner::from_pub(editor.window());
-        let focused = window.focus_item.borrow().upgrade().unwrap();
-        assert_eq!(
-            focused.accessible_string_property(AccessibleStringProperty::Label).as_deref(),
-            Some("Inspector pane resize")
-        );
+        assert_focus_label(&editor, "Inspector pane resize");
 
         find_element(&editor, "Shadow spread handle").mock_single_click(PointerEventButton::Left);
         assert!(editor.global::<super::ShadowSession>().get_open());
@@ -2935,8 +2978,6 @@ mod tests {
 
     #[test]
     fn unchanged_text_draft_cancels_preview_on_blur() {
-        use slint::platform::Key;
-
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::EditorUi::new().unwrap();
         let api = editor.global::<super::Api>();
@@ -3001,8 +3042,6 @@ mod tests {
 
     #[test]
     fn clean_text_field_routes_undo_after_successful_and_failed_compilation() {
-        use slint::platform::Key;
-
         i_slint_backend_testing::init_no_event_loop();
         for editable in [true, false] {
             let editor = super::EditorUi::new().unwrap();
@@ -3916,8 +3955,6 @@ mod tests {
 
     #[test]
     fn closing_canvas_picker_restores_history_shortcuts_without_inspector_field() {
-        use slint::platform::{Key, WindowEvent};
-
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::EditorUi::new().unwrap();
         let api = editor.global::<super::Api>();

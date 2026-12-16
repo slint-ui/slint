@@ -94,37 +94,32 @@ def image_alignment_button(
     )
 
 
-@pytest.mark.parametrize(
-    ("start", "end", "shortcut"),
-    [
-        ("Position X", "Position Y", (keys.Tab,)),
-        ("Position Y", "Position X", (keys.Shift, keys.Tab)),
-    ],
-)
 def test_geometry_tab_focus_moves_directly_between_inputs(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
-    start: str,
-    end: str,
-    shortcut: tuple[str, ...],
 ) -> None:
     with launch_editor(
         editor_binary, editor_environment, fixture_project / INSPECTOR_SOURCE
     ) as editor:
         window = first_window(editor)
         select_element(window, "Rectangle")
-        start_input = inspector_field(
-            window, start, slint_testing.AccessibleRole.TextInput
-        )
-        end_input = inspector_field(window, end, slint_testing.AccessibleRole.TextInput)
+        role = slint_testing.AccessibleRole.TextInput
+        x = inspector_field(window, "Position X", role)
+        y = inspector_field(window, "Position Y", role)
 
-        start_input.invoke_accessible_default_action()
-        press_shortcut(window, *shortcut)
+        x.invoke_accessible_default_action()
+        press_key(window, keys.Tab)
         press_key(window, "7")
+        expect(y).to_have_value("7")
+        expect(x).to_have_value("32")
 
-        expect(end_input).to_have_value("7")
-        expect(start_input).to_have_value("32")
+        press_shortcut(window, keys.Control, "a")
+        press_keys(window, "32")
+        press_shortcut(window, keys.Shift, keys.Tab)
+        press_key(window, "7")
+        expect(x).to_have_value("7")
+        expect(y).to_have_value("32")
 
 
 @pytest.mark.parametrize(
