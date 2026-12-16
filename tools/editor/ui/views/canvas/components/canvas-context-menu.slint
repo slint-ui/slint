@@ -1,0 +1,46 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+import { Api, Hover, HoveredElement } from "../../../api.slint";
+import { CanvasView } from "../../../canvas-view.slint";
+import { Diagnostics } from "../../../diagnostics.slint";
+
+export component CanvasContextMenu inherits ContextMenuArea {
+    enabled: Diagnostics.preview-editable;
+
+    // Hover.element-at() reads the preview from Rust, which bindings don't track.
+    private property <HoveredElement> pointer-target: {
+        Hover.preview-generation;
+        Api.selection;
+        Hover.element-at(CanvasView.pointer.x, CanvasView.pointer.y, false)
+    }
+
+    function select-under-pointer() {
+        if !root.pointer-target.is-over-selected-element {
+            Api.select-at(CanvasView.pointer.x, CanvasView.pointer.y, false);
+        }
+    }
+
+    Menu {
+        MenuItem {
+            title: @tr("Cut");
+            enabled: root.pointer-target.valid;
+            activated => {
+                root.select-under-pointer();
+                Api.selected-element-cut();
+            }
+        }
+        MenuItem {
+            title: @tr("Copy");
+            enabled: root.pointer-target.valid;
+            activated => {
+                root.select-under-pointer();
+                Api.selected-element-copy();
+            }
+        }
+        MenuItem {
+            title: @tr("Paste");
+            activated => { Api.paste-element(true, CanvasView.pointer.x, CanvasView.pointer.y); }
+        }
+    }
+}

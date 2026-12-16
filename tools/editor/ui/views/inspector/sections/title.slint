@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Style, InspectorStyle } from "../../../style.slint";
 import { Properties } from "../../../properties.slint";
@@ -25,13 +25,12 @@ export component InspectorTitleSection inherits InspectorSection {
             property-name: "title";
             clear-label: @tr("Clear title");
             source-value: Properties.source-property-value-data("title", {});
-            default-value: Properties.editor-property-value-data("title").value-string;
             commit-key: InspectorContext.field-key("title");
             history-key(event) => { return root.history-key(event); }
         }
     }
 
-    if InspectorContext.is-root-selection(): InspectorAppearanceFields {
+    if InspectorContext.has-root-background-selection(): InspectorAppearanceFields {
         style: root.style;
         pane-width: root.width;
     }

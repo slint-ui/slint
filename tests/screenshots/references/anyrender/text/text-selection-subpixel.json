@@ -82,8 +82,8 @@
           "y": 29.932
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },
@@ -142,8 +142,8 @@
           "y": 29.932
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },

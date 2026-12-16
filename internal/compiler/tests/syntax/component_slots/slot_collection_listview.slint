@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { ListView as StandardListView } from "std-widgets.slint";
 
@@ -34,6 +34,6 @@ component InheritedCollectionList {
 export component Test inherits Window {
     CustomListCollection { Page { title: "Custom"; } }
     DerivedCustomListCollection { Page { title: "Derived custom"; } }
-    CollectionList { Page { title: "One"; } }
-    InheritedCollectionList { Page { title: "One"; } }
+    CollectionList { for title in ["One"]: Page { title: title; } }
+    InheritedCollectionList { for title in ["One"]: Page { title: title; } }
 }

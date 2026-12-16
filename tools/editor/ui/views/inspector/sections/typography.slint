@@ -1,10 +1,10 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Api } from "../../../api.slint";
 import { Properties, PropertyEditKind, PropertyValue } from "../../../properties.slint";
 import { Style, Metrics, Colors, Typography, InspectorStyle } from "../../../style.slint";
-import { InspectorComboBox, InspectorSection, InspectorSpinField } from "../../../components/inspector/index.slint";
+import { InspectorComboBox, InspectorExpressionField, InspectorSection, InspectorSpinField } from "../../../components/inspector/index.slint";
 import { EditorInput } from "../../../components/index.slint";
 import { InspectorBooleanPropertyRow } from "../components/boolean-property-row.slint";
 import { InspectorEnumOptions } from "../components/enum-options.slint";
@@ -13,6 +13,8 @@ import { InspectorContext } from "../context.slint";
 export component InspectorTypographySection inherits InspectorSection {
     in property <InspectorStyle> style: Style.inspector-layout;
     in property <length> field-width;
+    private property <bool> font-size-bound: Properties.editor-property-value-data("font-size").is-expression;
+    private property <bool> font-weight-bound: Properties.editor-property-value-data("font-weight").is-expression;
     private property <float> font-size: Properties.editor-number-property("font-size", Api.preview-default-font-size);
     private property <PropertyValue> font-family-value: Properties.editor-property-value-data("font-family");
 
@@ -22,7 +24,13 @@ export component InspectorTypographySection inherits InspectorSection {
         padding-left: root.style.padding;
         spacing: Metrics.space-compact;
 
-        if Properties.has-property("font-family"): EditorInput {
+        if Properties.has-property("font-family") && root.font-family-value.is-expression: InspectorExpressionField {
+            width: root.field-width;
+            accessible-name: @tr("Font family");
+            property-name: "font-family";
+        }
+
+        if Properties.has-property("font-family") && !root.font-family-value.is-expression: EditorInput {
             accessible-name: @tr("Font family");
             value: root.font-family-value.code == "" ? @tr("Default font") : root.font-family-value.value-string;
             commit-key: InspectorContext.field-key("font-family");
@@ -47,7 +55,12 @@ export component InspectorTypographySection inherits InspectorSection {
                     text: @tr("Weight"); color: Colors.muted;
                     font-size: Typography.control.size;
                 }
-                InspectorComboBox {
+                if root.font-weight-bound: InspectorExpressionField {
+                    width: Style.inspector-layout.column-width;
+                    accessible-name: @tr("Font weight");
+                    property-name: "font-weight";
+                }
+                if !root.font-weight-bound: InspectorComboBox {
                     commit-key: InspectorContext.inspector-key;
                     accessible-name: @tr("Font weight");
                     value: InspectorEnumOptions.text-font-weight-label();
@@ -65,7 +78,12 @@ export component InspectorTypographySection inherits InspectorSection {
                     text: @tr("Size"); color: Colors.muted;
                     font-size: Typography.control.size;
                 }
-                InspectorSpinField {
+                if root.font-size-bound: InspectorExpressionField {
+                    width: Style.inspector-layout.column-width;
+                    accessible-name: @tr("Font size");
+                    property-name: "font-size";
+                }
+                if !root.font-size-bound: InspectorSpinField {
                     accessible-name: @tr("Font size");
                     value: InspectorContext.text-font-size-value();
                     number: root.font-size;

@@ -111,8 +111,8 @@
           "y": 34.208
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },
@@ -171,8 +171,8 @@
           "y": 34.208
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },
@@ -324,8 +324,8 @@
           "y": 34.208
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },
@@ -384,8 +384,8 @@
           "y": 34.208
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },

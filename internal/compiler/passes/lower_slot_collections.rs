@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-use crate::diagnostics::BuildDiagnostics;
+use crate::diagnostics::{BuildDiagnostics, SourceLocation, Spanned};
 use crate::element_type::{ElementType, PropertyLookupMode};
 use crate::expression_tree::{BindingExpression, Callable, Expression, NamedReference};
 use crate::expression_types::Unit;
@@ -10,6 +10,7 @@ use crate::object_tree::forward_inherited_expression::{
     ForwardedReferenceCache, rebase_expression_to_instance,
 };
 use crate::object_tree::*;
+use crate::parser::SyntaxKind;
 use crate::symbol_counters::SymbolCounters;
 use smol_str::SmolStr;
 use std::collections::{BTreeSet, HashSet};
@@ -173,28 +174,43 @@ pub(super) fn lower_slot_collections(
             {
                 continue;
             }
-            if let Some(child) = children.iter().find(|child| child.borrow().repeated.is_some()) {
-                diag.push_error(
-                    "Repeated children are not supported in collection slots yet".into(),
-                    &*child.borrow(),
+            if let Some(child) = children
+                .iter()
+                .find(|e| e.borrow().repeated.as_ref().is_some_and(|r| r.is_conditional_element))
+            {
+                diag.push_error_with_span(
+                    "Conditional children are not supported in collection slots yet. \
+                     Use a 'for' loop over a model with zero or one row"
+                        .into(),
+                    collection_entry_location(&child.borrow()),
                 );
                 continue;
             }
-            let inherited_count = inherited_entry_count(contract, &group);
-            let length =
-                Expression::NumberLiteral((inherited_count + children.len()) as f64, Unit::None);
+            let inherited = inherited_entries(contract, &group);
+            if !check_repeater_conflicts(&inherited, &children, diag) {
+                continue;
+            }
+            let inherited_count = inherited.len();
+            let length = match children.first().and_then(|e| e.borrow().repeated.clone()) {
+                Some(repeated) => Expression::FunctionCall {
+                    function: Callable::Builtin(
+                        crate::builtin_functions::BuiltinFunction::ArrayLength,
+                    ),
+                    arguments: vec![repeated.model],
+                    source_location: None,
+                },
+                None => {
+                    Expression::NumberLiteral((inherited_count + children.len()) as f64, Unit::None)
+                }
+            };
             set_length(&group, contract.length.name(), length);
             for (index, child) in children.iter().enumerate() {
-                let index = Expression::NumberLiteral((inherited_count + index) as f64, Unit::None);
-                connect(
-                    contract,
-                    &group,
-                    child,
-                    index.clone(),
-                    symbols,
-                    forwarded_references,
-                    diag,
-                );
+                let index = if child.borrow().repeated.is_some() {
+                    Expression::RepeaterIndexReference { element: Rc::downgrade(child) }
+                } else {
+                    Expression::NumberLiteral((inherited_count + index) as f64, Unit::None)
+                };
+                connect(contract, &group, child, index, symbols, forwarded_references, diag);
             }
         }
     }
@@ -244,22 +260,70 @@ fn collection_children(contract: &Contract, group: &ElementRc) -> Vec<ElementRc>
     }
 }
 
-fn inherited_entry_count(contract: &Contract, group: &ElementRc) -> usize {
-    if !contract.slot.is_default {
-        return 0;
-    }
-
-    let mut count = 0;
-    let mut base_type = group.borrow().base_type.clone();
-    while let ElementType::Component(base) = base_type {
-        if Rc::ptr_eq(&base, &contract.owner) {
-            break;
+fn inherited_entries(contract: &Contract, group: &ElementRc) -> Vec<ElementRc> {
+    let mut entries = Vec::new();
+    if contract.slot.is_default {
+        let mut base_type = group.borrow().base_type.clone();
+        while let ElementType::Component(base) = base_type {
+            if Rc::ptr_eq(&base, &contract.owner) {
+                break;
+            }
+            let root = base.root_element.borrow();
+            entries.extend(
+                root.children.iter().filter(|child| is_member(child, &contract.slot)).cloned(),
+            );
+            base_type = root.base_type.clone();
         }
-        let root = base.root_element.borrow();
-        count += root.children.iter().filter(|child| is_member(child, &contract.slot)).count();
-        base_type = root.base_type.clone();
     }
-    count
+    entries
+}
+
+fn check_repeater_conflicts(
+    inherited: &[ElementRc],
+    children: &[ElementRc],
+    diag: &mut BuildDiagnostics,
+) -> bool {
+    let mut first = inherited
+        .iter()
+        .find(|child| child.borrow().repeated.is_some())
+        .or_else(|| inherited.first());
+    for child in children {
+        let Some(sibling) = first else {
+            first = Some(child);
+            continue;
+        };
+        let child = child.borrow();
+        let sibling = sibling.borrow();
+        let help = match (child.repeated.is_some(), sibling.repeated.is_some()) {
+            (false, false) => continue,
+            (true, true) => "Combine both loops' entries into a single model",
+            _ => "Move the static entries into the loop's model",
+        };
+        diag.push_error_with_span(
+            format!("A 'for' loop must be the only child in a collection slot. {help}"),
+            collection_entry_location(&child),
+        );
+        let note = if sibling.repeated.is_some() {
+            "The first 'for' loop is here"
+        } else {
+            "The first conflicting collection entry is here"
+        };
+        diag.push_note_with_span(note.into(), collection_entry_location(&sibling));
+        return false;
+    }
+    true
+}
+
+fn collection_entry_location(element: &Element) -> SourceLocation {
+    element
+        .debug
+        .first()
+        .and_then(|debug| debug.node.parent()?.parent())
+        .filter(|node| {
+            matches!(node.kind(), SyntaxKind::RepeatedElement | SyntaxKind::ConditionalElement)
+        })
+        .and_then(|node| node.first_token())
+        .map_or_else(|| element.to_source_location(), |token| token.to_source_location())
 }
 
 fn set_length(group: &ElementRc, name: &SmolStr, length: Expression) {

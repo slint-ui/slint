@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! The parser functions for elements and things inside them
 
@@ -809,10 +809,7 @@ fn parse_member_attributes(p: &mut impl Parser) -> Option<&'static str> {
                 p.error("@deprecated requires a message in parentheses. Use '@deprecated(\"\")' to deprecate without advising on a replacement");
             } else {
                 let peek = p.peek();
-                if peek.kind() != SyntaxKind::StringLiteral
-                    || !peek.as_str().starts_with('"')
-                    || !peek.as_str().ends_with('"')
-                {
+                if !peek.is_plain_string_literal() {
                     p.error("@deprecated message must be a plain string literal, without any '\\{}' expressions");
                     p.until(SyntaxKind::RParent);
                 } else {

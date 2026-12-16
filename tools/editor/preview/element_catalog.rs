@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 pub use slint_editor::component_support::element_catalog::*;
 
@@ -316,7 +316,6 @@ mod tests {
         let drop = drop_location::DropInformation {
             insert_info: drop_location::insert_position_at_end(&target).unwrap(),
             target_element_node: target,
-            drop_mark: None,
             child_index: 0,
         };
         for entry in PRIMITIVES {

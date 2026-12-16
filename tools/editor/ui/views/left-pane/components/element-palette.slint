@@ -1,121 +1,298 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { ButtonBase } from "../../../../../headless/headless.slint";
 import { Style, Metrics, Colors } from "../../../style.slint";
-import { Api, ElementLibraryGroup, ElementLibraryEntry, ElementLibrarySection } from "../../../api.slint";
+import { Api, DropLocation, ElementLibraryGroup, ElementLibraryEntry, ElementLibrarySection } from "../../../api.slint";
 import { Diagnostics } from "../../../diagnostics.slint";
 import { Icons } from "../../../icons/index.slint";
-import { MutedLabel, PrimerTextInput, EditorScrollView, SidebarNotice } from "../../../components/index.slint";
+import { MutedLabel, PrimerTextInput, EditorScrollView, ErrorNotice, SidebarNotice, UnderlineTabs } from "../../../components/index.slint";
 import { ComponentPaletteRow } from "component-palette-row.slint";
-import { ElementPaletteTabs } from "element-palette-tabs.slint";
 
-component ElementPaletteGroup inherits VerticalLayout {
+component ElementPaletteGroup inherits FocusScope {
     vertical-stretch: 0;
+    min-height: content.min-height;
+    preferred-height: content.preferred-height;
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+
     in property <ElementLibraryGroup> group;
     in property <bool> active: true;
     in property <string> query;
-    in property <bool> enabled: true;
+    in property <bool> can-insert: true;
+    in property <bool> tab-stop;
+    in property <bool> receive-focus;
+    in property <bool> enter-from-end;
+    in property <int> focus-request;
+
     callback drag-started();
+    callback row-focused(length, length);
+    callback step-group(int);
+    callback insert-entry(ElementLibraryEntry);
 
     private property <bool> collapsed: false;
     private property <bool> expanded: root.query != "" || !root.collapsed;
     private property <[ElementLibraryEntry]> matches: Api.element-library-filter-entries(root.group.entries, root.query);
-    function toggle() {
-        if root.query == "" { root.collapsed = !root.collapsed; }
-    }
+    private property <int> first-row: root.query == "" ? -1 : 0;
+    private property <int> last-row: root.expanded && root.can-insert ? root.matches.length - 1 : -1;
+    private property <int> focused-row: -1;
+    private property <int> tab-row: clamp(root.focused-row, root.first-row, max(root.first-row, root.last-row));
+    private property <bool> keyboard-navigation;
+    private property <int> row-focus-request;
 
-    if root.active && root.matches.length > 0: header := ButtonBase {
-        height: Metrics.control-medium;
-        horizontal-stretch: 1;
-        text: root.group.label;
-        enabled: root.query == "";
-        focus-on-click: true;
-        accessible-expanded: root.expanded;
-        clicked => { root.toggle(); }
-        background << Rectangle {
-            if header.focus-visible: category-focus-ring := Rectangle {
-                border-radius: Metrics.radius-small;
-                border-width: Metrics.focus-width;
-                border-color: Colors.focus;
-            }
-        }
-        content << HorizontalLayout {
-            spacing: Metrics.space-compact;
-            padding-left: Metrics.space-tight;
-            cross-axis-alignment: center;
-            Image {
-                visible: root.query == "";
-                width: Metrics.icon-small;
-                height: Metrics.icon-small;
-                source: root.expanded ? Icons.chevron-down : Icons.chevron-right;
-                colorize: Colors.muted;
-            }
-            MutedLabel { text: root.group.label; horizontal-stretch: 1; }
+    changed query => { root.focused-row = -1; }
+    changed focus-request => {
+        if root.active && root.receive-focus {
+            root.focus-row(root.enter-from-end ? root.last-row : root.first-row);
         }
     }
 
-    if root.active && root.matches.length > 0 && root.expanded: FlexboxLayout {
-        spacing-horizontal: Metrics.space-small;
+    function focus-row(index: int) {
+        root.keyboard-navigation = true;
+        root.focused-row = index;
+        root.row-focus-request += 1;
+    }
 
-        for entry in root.matches: ComponentPaletteRow {
-            width: root.width >= 2 * Style.palette-row.min-column-width + Metrics.space-small
-                ? (root.width - Metrics.space-small) / 2 : root.width;
-            height: Metrics.control-large;
-            horizontal-stretch: 0;
-            enabled: root.enabled;
-            kind: entry.kind;
-            label: entry.label;
-            source-uri: entry.source-uri;
-            drag-started => { root.drag-started(); }
+    function move-focus(delta: int) {
+        let next = root.focused-row + delta;
+        if next < root.first-row || next > root.last-row {
+            root.step-group(delta);
+        } else {
+            root.focus-row(next);
+        }
+    }
+
+    for binding in [
+        { shortcut: @keys(Shift? + UpArrow), delta: -1 },
+        { shortcut: @keys(Shift? + DownArrow), delta: 1 },
+    ]: KeyBinding {
+        keys: binding.shortcut;
+        activated => root.move-focus(binding.delta);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + LeftArrow);
+        activated => {
+            if root.query == "" {
+                root.keyboard-navigation = true;
+                if root.focused-row >= 0 {
+                    root.focus-row(-1);
+                } else {
+                    root.collapsed = true;
+                }
+            }
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + RightArrow);
+        activated => {
+            if root.focused-row == -1 {
+                root.keyboard-navigation = true;
+                if root.collapsed {
+                    root.collapsed = false;
+                } else if root.last-row >= 0 {
+                    root.focus-row(0);
+                }
+            }
+        }
+    }
+
+    content := VerticalLayout {
+        if root.active && root.matches.length > 0: header := ButtonBase {
+            private property <int> focus-request: root.row-focus-request;
+            height: Metrics.control-medium;
+            horizontal-stretch: 1;
+            text: root.group.label;
+            enabled: root.query == "";
+            focus-on-click: true;
+            focus-on-tab-navigation: root.tab-stop && root.tab-row == -1;
+            accessible-expanded: root.expanded;
+            clicked => {
+                root.collapsed = !root.collapsed;
+            }
+            changed focus-request => {
+                if root.focused-row == -1 { self.focus(); }
+            }
+            changed has-focus => {
+                if self.has-focus {
+                    root.focused-row = -1;
+                    root.row-focused(self.absolute-position.y, self.height);
+                } else {
+                    root.keyboard-navigation = false;
+                }
+            }
+            background << Rectangle {
+                if header.has-focus && (header.focus-visible || root.keyboard-navigation): category-focus-ring := Rectangle {
+                    border-radius: Metrics.radius-small;
+                    border-width: Metrics.focus-width;
+                    border-color: Colors.focus;
+                }
+            }
+            content << HorizontalLayout {
+                spacing: Metrics.space-compact;
+                padding-left: Metrics.space-tight;
+                cross-axis-alignment: center;
+                Image {
+                    visible: root.query == "";
+                    width: Metrics.icon-small;
+                    height: Metrics.icon-small;
+                    source: root.expanded ? Icons.chevron-down : Icons.chevron-right;
+                    colorize: Colors.muted;
+                }
+                MutedLabel { text: root.group.label; horizontal-stretch: 1; }
+            }
+        }
+
+        if root.active && root.matches.length > 0 && root.expanded: FlexboxLayout {
+            spacing-horizontal: Metrics.space-small;
+
+            for entry[index] in root.matches: ComponentPaletteRow {
+                private property <int> focus-request: root.row-focus-request;
+                width: root.width >= 2 * Style.palette-row.min-column-width + Metrics.space-small
+                    ? (root.width - Metrics.space-small) / 2 : root.width;
+                height: Metrics.control-large;
+                horizontal-stretch: 0;
+                enabled: root.can-insert;
+                focus-on-tab-navigation: root.tab-stop && root.tab-row == index;
+                kind: entry.kind;
+                label: entry.label;
+                source-uri: entry.source-uri;
+                focus-gained => {
+                    root.focused-row = index;
+                    root.row-focused(self.absolute-position.y, self.height);
+                }
+                changed focus-request => {
+                    if root.focused-row == index { self.focus(); }
+                }
+                activated => { root.insert-entry(entry); }
+                drag-started => { root.drag-started(); }
+            }
         }
     }
 }
 
-component ElementPaletteRows inherits VerticalLayout {
+component ElementPaletteRows inherits FocusScope {
     in property <ElementLibrarySection> section;
-    vertical-stretch: 1;
-    in property <bool> enabled: true;
+    in property <bool> can-insert: true;
     in property <string> query: "";
+    vertical-stretch: 1;
+    min-height: 0px;
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
     callback drag-started();
 
-    EditorScrollView {
-        accessible-role: AccessibleRole.list;
-        accessible-label: @tr("Element library");
-        min-height: 0px;
-        content-width: self.width;
-        content-height: max(palette.preferred-height, self.height);
-        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+    private property <[ElementLibraryGroup]> groups: root.section == ElementLibrarySection.project
+        ? Api.project-element-library : Api.element-library;
+    private property <int> first-group: Api.element-library-next-group(root.groups, root.query, root.section, -1, false);
+    private property <int> focused-group: -1;
+    private property <int> tab-group: root.focused-group >= 0 ? root.focused-group : root.first-group;
+    private property <int> requested-group: -1;
+    private property <int> focus-request;
+    private property <bool> enter-from-end;
+    private property <bool> insertion-rejected;
 
-        palette := VerticalLayout {
-            width: parent.width;
-            for group in Api.element-library: ElementPaletteGroup {
-                group: group;
-                active: group.section == root.section;
-                query: root.query;
-                enabled: root.enabled;
-                drag-started => { root.drag-started(); }
-            }
+    changed section => { root.focused-group = -1; root.insertion-rejected = false; }
+    changed query => { root.focused-group = -1; root.insertion-rejected = false; }
+    changed groups => { root.focused-group = -1; }
 
-            for group in Api.project-element-library: ElementPaletteGroup {
-                group: group;
-                active: root.section == ElementLibrarySection.project;
-                query: root.query;
-                enabled: root.enabled;
-                drag-started => { root.drag-started(); }
-            }
+    function request-group-focus(from: int, backwards: bool) {
+        let next = Api.element-library-next-group(root.groups, root.query, root.section, from, backwards);
+        if next >= 0 {
+            root.requested-group = next;
+            root.enter-from-end = backwards;
+            root.focus-request += 1;
+        }
+    }
 
-            Rectangle {
-                min-height: Metrics.control-compact;
-                vertical-stretch: 1;
-                if !Api.element-library-has-matches(root.section == ElementLibrarySection.project ? Api.project-element-library : Api.element-library, root.query, root.section): MutedLabel {
-                    width: parent.width;
-                    height: parent.height;
-                    text: root.query == "" && root.section == ElementLibrarySection.project ? @tr("No project components") : @tr("No Results");
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+    function reveal-row(index: int, top: length, height: length) {
+        root.focused-group = index;
+        root.insertion-rejected = false;
+        let y = top - scroll.absolute-position.y;
+        if y < 0px {
+            scroll.content-y -= y;
+        } else if y + height > scroll.visible-height {
+            scroll.content-y -= y + height - scroll.visible-height;
+        }
+    }
+
+    function insert(entry: ElementLibraryEntry) {
+        if !root.can-insert || !Diagnostics.preview-editable || Api.outline.length == 0 { return; }
+        let target = Api.outline[0];
+        let data = Api.new-component-data(entry.label, entry.source-uri);
+        root.insertion-rejected = !Api.outline-can-drop(data, target.uri, target.offset, DropLocation.onto);
+        if !root.insertion-rejected {
+            Api.outline-drop(data, target.uri, target.offset, DropLocation.onto);
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + Home);
+        activated => root.request-group-focus(-1, false);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + End);
+        activated => root.request-group-focus(root.groups.length, true);
+    }
+
+    VerticalLayout {
+        scroll := EditorScrollView {
+            accessible-role: AccessibleRole.list;
+            accessible-label: @tr("Element library");
+            min-height: 0px;
+            content-width: self.width;
+            content-height: max(palette.preferred-height, self.height);
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+            palette := VerticalLayout {
+                width: parent.width;
+                for group[index] in Api.element-library: ElementPaletteGroup {
+                    group: group;
+                    active: group.section == root.section;
+                    query: root.query;
+                    can-insert: root.can-insert;
+                    tab-stop: index == root.tab-group;
+                    receive-focus: index == root.requested-group;
+                    enter-from-end: root.enter-from-end;
+                    focus-request: root.focus-request;
+                    row-focused(y, height) => { root.reveal-row(index, y, height); }
+                    step-group(delta) => { root.request-group-focus(index, delta < 0); }
+                    insert-entry(entry) => { root.insert(entry); }
+                    drag-started => { root.drag-started(); }
+                }
+
+                for group[index] in Api.project-element-library: ElementPaletteGroup {
+                    group: group;
+                    active: root.section == ElementLibrarySection.project;
+                    query: root.query;
+                    can-insert: root.can-insert;
+                    tab-stop: index == root.tab-group;
+                    receive-focus: index == root.requested-group;
+                    enter-from-end: root.enter-from-end;
+                    focus-request: root.focus-request;
+                    row-focused(y, height) => { root.reveal-row(index, y, height); }
+                    step-group(delta) => { root.request-group-focus(index, delta < 0); }
+                    insert-entry(entry) => { root.insert(entry); }
+                    drag-started => { root.drag-started(); }
+                }
+
+                Rectangle {
+                    min-height: Metrics.control-compact;
+                    vertical-stretch: 1;
+                    if root.first-group < 0: MutedLabel {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.query == "" && root.section == ElementLibrarySection.project ? @tr("No project components") : @tr("No Results");
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
                 }
             }
+        }
+
+        if root.insertion-rejected: ErrorNotice {
+            text: @tr("This element cannot be added to the current component.");
         }
     }
 }
@@ -128,7 +305,10 @@ export component ElementPalette inherits Rectangle {
         padding: Style.sidebar-spacing.padding;
         padding-bottom: 0px;
 
-        tabs := ElementPaletteTabs { }
+        tabs := UnderlineTabs {
+            labels: [@tr("Primitives"), @tr("Libraries"), @tr("Project")];
+            tab-list-label: @tr("Element sources");
+        }
 
         search := PrimerTextInput {
             placeholder: tabs.selected == 0 ? @tr("Search primitives…") : tabs.selected == 1 ? @tr("Search libraries…") : @tr("Search project…");
@@ -162,7 +342,7 @@ export component ElementPalette inherits Rectangle {
         ElementPaletteRows {
             section: [ElementLibrarySection.primitives, ElementLibrarySection.libraries, ElementLibrarySection.project][tabs.selected];
             query: Api.element-library-normalize-query(search.text);
-            enabled: !root.image-mode && Diagnostics.preview-editable;
+            can-insert: !root.image-mode && Diagnostics.preview-usable;
             drag-started => { root.drag-started(); }
         }
     }

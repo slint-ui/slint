@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Software-4.0
 
 //! How the driver measures the coverage of a case's `.slint` code, for
 //! comparing with what the case states: the compiler maps the coverage

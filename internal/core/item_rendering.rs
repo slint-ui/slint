@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 #![warn(missing_docs)]
 //! module for rendering the tree of items
@@ -524,6 +524,7 @@ pub fn clip_content_box(
 #[allow(missing_docs)]
 pub trait RenderImage {
     fn target_size(self: Pin<&Self>) -> LogicalSize;
+    /// Returns the image to draw now. For an animation, that's its current frame.
     fn source(self: Pin<&Self>) -> Image;
     fn source_clip(self: Pin<&Self>) -> Option<IntRect>;
     fn image_fit(self: Pin<&Self>) -> ImageFit;

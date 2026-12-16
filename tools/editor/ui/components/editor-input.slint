@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Icons } from "../icons/index.slint";
 import { EditorTooltip } from "editor-tooltip.slint";
@@ -16,6 +16,7 @@ export component EditorInput inherits InputSurface {
     in property <string> suffix: "";
     in property <length> suffix-width: 0px;
     in property <bool> normalize-accepted: false;
+    in property <bool> normalize-input: false;
     in property <bool> show-focus-border: true;
     in property <string> placeholder;
     in property <InputType> input-type: InputType.text;
@@ -52,6 +53,7 @@ export component EditorInput inherits InputSurface {
     callback accepted(string) -> bool;
     callback edit-input(string);
     callback normalized(string) -> string;
+    callback normalized-cursor(string, int) -> int;
 
     accessible-role: AccessibleRole.text-input;
     accessible-label: root.accessible-name;
@@ -171,6 +173,14 @@ export component EditorInput inherits InputSurface {
 
                     edited => {
                         root.begin-edit();
+                        if root.normalize-input {
+                            let normalized = root.normalized(self.text);
+                            if normalized != self.text {
+                                let cursor = root.normalized-cursor(self.text, self.cursor-position-byte-offset);
+                                self.text = normalized;
+                                self.set-selection-offsets(cursor, cursor);
+                            }
+                        }
                         root.edit-input(self.text);
                     }
 
