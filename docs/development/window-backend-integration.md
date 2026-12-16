@@ -161,6 +161,7 @@ fields group into:
 
 - The weak adapter it belongs to, the shown component, and a strong reference to it kept only
   while the window is visible, together with the `KeepAlive` that keeps the event loop running.
+  Popups don't hold a `KeepAlive`, so closing one never ends the event loop.
 - **Input state**: the mouse input state, the touch state, and a `ClickState` for double-click
   detection.
 - **Focus**: the focused item and a tracker for its visibility, the text cursor blinker, the last
@@ -194,7 +195,8 @@ The windows and popups shown from a window form a tree, defined in `internal/cor
   It has its own children, such as a popup opened from it.
 
 A native window's children belong to its own `WindowInner`.
-`WindowInner::active_popups()` returns the popups of one native window, in z-order.
+`WindowInner::active_popups()` returns the popups of one native window, in the order they were opened.
+That's also their z-order, across all branches of the tree.
 It includes the native popups shown from it, but not their own popups.
 
 Ownership follows these rules:
