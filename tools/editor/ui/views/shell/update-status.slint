@@ -1,20 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-import { Style, Colors, Metrics, Typography, UpdateStatusStyle } from "../../style.slint";
+import { Style, Colors, Metrics, Typography } from "../../style.slint";
 import { Api, UpdateState } from "../../api.slint";
 import { EditorTooltip } from "../../components/index.slint";
 
-// The updater says the same things whatever the platform; only where they are
-// said differs. macOS has a unified title bar with room beside the traffic
-// lights, so the pill goes there. Everywhere else there is no such room, and a
-// pill floating over the top bar reads as something the window dropped, so the
-// same state goes into a status bar along the bottom edge.
 export global UpdateStatus {
-    public pure function in-titlebar() -> bool {
-        return Platform.os == OperatingSystemType.macos;
-    }
-
     public pure function has-news() -> bool {
         return Api.update-state == UpdateState.Available
             || Api.update-state == UpdateState.Downloading
@@ -22,12 +13,6 @@ export global UpdateStatus {
             || Api.update-state == UpdateState.Installing
             || Api.update-state == UpdateState.RestartRequired
             || Api.update-state == UpdateState.Error;
-    }
-
-    // The bar is a row of the window rather than an overlay, so anything that
-    // measures the space left for the editor has to know when it is there.
-    public pure function shows-bar() -> bool {
-        return !root.in-titlebar() && root.has-news();
     }
 
     public pure function clickable() -> bool {
@@ -75,58 +60,6 @@ export global UpdateStatus {
     }
 }
 
-// Sits in the macOS title bar, past the traffic lights.
-export component UpdateStatusPill inherits Rectangle {
-    in property <UpdateStatusStyle> style: Style.update-status;
-    width: Api.update-state == UpdateState.Error ? root.style.error-width : root.style.width;
-    height: root.style.height;
-    border-radius: self.height / 2;
-    border-width: Metrics.border-width;
-    border-color: Colors.border;
-    background: Colors.surface;
-    clip: true;
-    accessible-role: button;
-    accessible-label: label.text;
-    accessible-enabled: touch.enabled;
-    accessible-action-default => {
-        if touch.enabled {
-            touch.clicked();
-        }
-    }
-
-    Rectangle {
-        x: 0px;
-        background: Colors.accent;
-        opacity: UpdateStatus.progress-opacity();
-        width: parent.width * Api.update-download-progress;
-    }
-
-    label := Text {
-        x: Metrics.space-regular;
-        width: parent.width - 2 * Metrics.space-regular;
-        text: UpdateStatus.label();
-        color: UpdateStatus.foreground();
-        font-size: Typography.caption.size;
-        font-weight: FontWeight.medium;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-
-    touch := TouchArea {
-        EditorTooltip {
-            hovered: touch.has-hover && Api.update-state == UpdateState.Error;
-            text: UpdateStatus.label();
-        }
-        enabled: UpdateStatus.clickable();
-        clicked => {
-            Api.check-for-update();
-        }
-    }
-}
-
-// The window's bottom edge everywhere else. It is part of the layout rather
-// than an overlay, so the canvas gives up the height instead of being covered.
 export component UpdateStatusBar inherits Rectangle {
     height: Style.shell.status-bar-height;
     background: Colors.surface;
