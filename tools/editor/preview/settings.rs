@@ -140,6 +140,27 @@ impl VisualEditorSettings {
     }
 }
 
+fn default_main_file(root: &Path) -> std::io::Result<Option<PathBuf>> {
+    let main = root.join("main.slint");
+    if main.is_file() {
+        return Ok(Some(main));
+    }
+    let mut only = None;
+    for entry in std::fs::read_dir(root)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("slint"))
+            && entry.file_type()?.is_file()
+        {
+            if only.is_some() {
+                return Ok(None);
+            }
+            only = Some(path);
+        }
+    }
+    Ok(only)
+}
+
 impl Project {
     pub(crate) fn from_selected_file(
         path: impl AsRef<Path>,
@@ -153,11 +174,24 @@ impl Project {
         component: Option<String>,
         project_root: Option<&Path>,
     ) -> i_slint_editor_preview::Result<Self> {
-        let path = i_slint_compiler::project_file::project_root(path.as_ref());
+        let input = path.as_ref();
+        let path = i_slint_compiler::project_file::project_root(input);
         let path = std::fs::canonicalize(path).unwrap_or(std::path::absolute(path)?);
         if path.is_dir() {
             if project_root.is_some() {
                 return Err("A project directory cannot be combined with --project-root".into());
+            }
+            if !i_slint_compiler::project_file::is_project_file(input)
+                && !path.join(i_slint_compiler::project_file::FILE_NAME).try_exists()?
+            {
+                return match default_main_file(&path)? {
+                    Some(main) => Self::from_root(&path, &main, component),
+                    None => Ok(Self {
+                        root: path,
+                        preview: None,
+                        selected_display_id: Default::default(),
+                    }),
+                };
             }
             let (main, _) = i_slint_compiler::project_file::resolve_input(&path)
                 .map_err(|error| error.to_string())?;
@@ -544,6 +578,22 @@ mod tests {
         assert_eq!(project.root, std::fs::canonicalize(directory.path().join("ui")).unwrap());
         assert_eq!(project.preview.as_ref().unwrap().url, expected_url);
         assert_eq!(project.preview.as_ref().unwrap().component.as_deref(), Some("MainWindow"));
+    }
+
+    #[test]
+    fn folders_without_a_manifest_prefer_main_or_a_single_source() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        fs::create_dir(root.join("ui")).unwrap();
+        fs::write(root.join("ui/nested.slint"), "").unwrap();
+        fs::write(root.join("README"), "").unwrap();
+        assert_eq!(default_main_file(root).unwrap(), None);
+        fs::write(root.join("app.slint"), "").unwrap();
+        assert_eq!(default_main_file(root).unwrap(), Some(root.join("app.slint")));
+        fs::write(root.join("other.slint"), "").unwrap();
+        assert_eq!(default_main_file(root).unwrap(), None);
+        fs::write(root.join("main.slint"), "").unwrap();
+        assert_eq!(default_main_file(root).unwrap(), Some(root.join("main.slint")));
     }
 
     #[test]

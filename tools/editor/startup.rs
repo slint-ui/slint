@@ -47,7 +47,7 @@ pub fn setup(
     let start_existing_project = start_project.clone();
     project.on_open_existing_project(move || {
         let Some(editor_ui) = begin_startup_action(&editor_ui_weak) else { return false };
-        let Some(path) = choose_project_file(Some(editor_ui.window().window_handle())) else {
+        let Some(path) = choose_project_folder(Some(editor_ui.window().window_handle())) else {
             return false;
         };
         match Project::from_selected_file(path, None) {
@@ -193,15 +193,12 @@ fn show_startup_wizard(editor_ui: &EditorUi, settings: &VisualEditorSettings) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn choose_project_file(window: Option<slint::WindowHandle>) -> Option<PathBuf> {
-    crate::file_dialog::create(window)
-        .set_title(tr::tr!("Open Slint Project or File"))
-        .add_filter(tr::tr!("Slint projects and files"), &["slint", "json"])
-        .pick_file()
+fn choose_project_folder(window: Option<slint::WindowHandle>) -> Option<PathBuf> {
+    crate::file_dialog::create(window).set_title(tr::tr!("Open Slint Project")).pick_folder()
 }
 
 #[cfg(target_arch = "wasm32")]
-fn choose_project_file(_window: Option<slint::WindowHandle>) -> Option<PathBuf> {
+fn choose_project_folder(_window: Option<slint::WindowHandle>) -> Option<PathBuf> {
     None
 }
 

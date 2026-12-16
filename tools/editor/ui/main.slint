@@ -174,7 +174,7 @@ export component EditorUi inherits Window {
             }
             MenuSeparator { }
             MenuItem {
-                title: @tr("Open...");
+                title: @tr("Open Project...");
                 shortcut: @keys(Control + "o");
                 activated => { Project.open-existing-project(); }
             }
