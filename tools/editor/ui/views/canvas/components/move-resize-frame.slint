@@ -230,7 +230,7 @@ export component MoveResizeFrame inherits Rectangle {
         let height-scale = root.free-resize-size.height / root.resize-start-size.height;
         let scale = !root.resizes-height() ? width-scale
             : !root.resizes-width() ? height-scale
-            : max(width-scale, height-scale);
+            : (width-scale - 1).abs() >= (height-scale - 1).abs() ? width-scale : height-scale;
         return { width: root.resize-start-size.width * scale, height: root.resize-start-size.height * scale };
     }
 

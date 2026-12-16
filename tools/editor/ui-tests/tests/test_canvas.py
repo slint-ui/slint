@@ -1176,6 +1176,34 @@ def test_shift_resize_keeps_aspect_ratio(
         )
 
 
+def test_shift_corner_drag_along_one_axis_shrinks_proportionally(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / "Main.slint"
+    baseline = source_file.read_bytes()
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        select_fixture_element(window, "Rectangle")
+        snapshot = SourceSnapshot.capture(fixture_project)
+        manual_drag(
+            window,
+            element(window, "Rectangle resize bottom-right"),
+            -36,
+            0,
+            snapshot,
+            shift=True,
+        )
+        snapshot.wait_for_exact(
+            replace_once(
+                baseline,
+                b"        width: 180px;\n        height: 120px;",
+                b"        width: 144px;\n        height: 96px;",
+            ),
+        )
+
+
 @pytest.mark.parametrize(
     "press_shift_during_drag",
     [pytest.param(True, id="press-shift"), pytest.param(False, id="release-shift")],
