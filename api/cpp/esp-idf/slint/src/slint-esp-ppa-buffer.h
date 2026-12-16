@@ -118,9 +118,11 @@ public:
 
     // Waits until the PPA has finished every job it was given, by taking every slot.
     // Returns at once when no job is in flight, which is the common case while the CPU draws.
+    // `uxSemaphoreGetCount()` takes the queue's spinlock, which is too slow for a check that
+    // runs for every line; the unlocked read is enough because jobs only give slots back.
     void wait_idle()
     {
-        if (uxSemaphoreGetCount(free_slots) == max_in_flight) {
+        if (uxSemaphoreGetCountFromISR(free_slots) == max_in_flight) {
             return;
         }
         for (UBaseType_t i = 0; i < max_in_flight; ++i) {
