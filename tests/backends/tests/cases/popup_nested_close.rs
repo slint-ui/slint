@@ -20,6 +20,7 @@ slint::slint! {
         height: 300px;
 
         public function show-outer() { outer.show(); }
+        public function close-outer() { outer.close(); }
 
         outer := PopupWindow {
             width: 200px;
@@ -61,9 +62,7 @@ fn popup_window(window: &slint::Window) -> Option<Rc<dyn WindowAdapter>> {
     let inner = WindowInner::from_pub(window);
     let popups = inner.active_popups();
     assert!(popups.len() <= 1, "at most one popup per window");
-    popups
-        .first()
-        .map(|p| p.native_adapter().expect("a native popup opens a native popup"))
+    popups.first().map(|p| p.native_adapter().expect("a native popup opens a native popup"))
 }
 
 /// The number of open popups shown from `window` and from its native popups.
@@ -79,6 +78,30 @@ fn open_popups(window: &slint::Window) -> usize {
 
 fn children(adapter: &Rc<dyn WindowAdapter>) -> Vec<Rc<dyn WindowAdapter>> {
     WindowInner::from_pub(adapter.window()).children()
+}
+
+#[satchel::test]
+fn closing_a_popup_before_showing_the_main_window_keeps_the_event_loop_running() {
+    let timer_fired = Rc::new(std::cell::Cell::new(false));
+    let fired = timer_fired.clone();
+    slint::spawn_local(async move {
+        let app = App::new().unwrap();
+        app.invoke_show_outer();
+        app.invoke_close_outer();
+        app.show().unwrap();
+
+        slint::Timer::single_shot(std::time::Duration::from_millis(20), move || {
+            fired.set(true);
+            app.hide().unwrap();
+            slint::quit_event_loop().unwrap();
+        });
+    })
+    .unwrap();
+    slint::run_event_loop().unwrap();
+    assert!(
+        timer_fired.get(),
+        "closing the popup quit the event loop after the main window opened"
+    );
 }
 
 #[satchel::test]
