@@ -2504,14 +2504,11 @@ fn notify_restored_selection() {
     }
 }
 
-/// Highlights the hovered element in the run preview, or the selected one once nothing is hovered.
 fn hovered_element_changed(source_uri: SharedString, offset: i32) {
     let lsp = PREVIEW_STATE.with_borrow(|state| state.to_lsp.borrow().clone());
     let Some(lsp) = lsp else { return };
     let (url, offset) = if source_uri.is_empty() {
-        selected_element().map_or((None, 0), |selection| {
-            (selection.location.path.to_url(), selection.location.offset.into())
-        })
+        (None, 0)
     } else {
         (Url::parse(&source_uri).ok(), u32::try_from(offset).unwrap_or_default())
     };

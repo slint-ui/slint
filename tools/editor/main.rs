@@ -597,36 +597,6 @@ async fn handle_preview_message(
         DebugMessage { location, message } => {
             eprintln!("{}", editor_preview::preview_log_message_to_string(location, message));
         }
-        // If the editor preview requests to "showDocument" that should translate to a highlight in
-        // the run preview.
-        ShowDocument { file, selection, .. } if preview_index == PRIMARY_PREVIEW_INDEX => {
-            let Some(document) = session
-                .document_cache
-                .get_document(file)
-                .and_then(|document| document.node.as_ref())
-            else {
-                tracing::warn!("Cannot highlight a position in an unknown document: {file}");
-                return;
-            };
-            let offset = editor_preview::util::lsp_position_to_text_size(
-                &document.source_file,
-                selection.start,
-                session.document_cache.format,
-            );
-            session.send_to_preview(
-                RUN_PREVIEW_INDEX,
-                &LspToPreviewMessage::HighlightFromEditor {
-                    url: Some(file.clone()),
-                    offset: offset.into(),
-                },
-            );
-        }
-        ClearHighlight if preview_index == PRIMARY_PREVIEW_INDEX => {
-            session.send_to_preview(
-                RUN_PREVIEW_INDEX,
-                &LspToPreviewMessage::HighlightFromEditor { url: None, offset: 0 },
-            );
-        }
         HighlightInRunPreview { url, offset } if preview_index == PRIMARY_PREVIEW_INDEX => {
             session.send_to_preview(
                 RUN_PREVIEW_INDEX,
@@ -1781,7 +1751,7 @@ mod tests {
     }
 
     #[test]
-    fn editor_forwards_highlight_without_replaying_it_in_state_response() {
+    fn selection_does_not_highlight_in_the_run_preview() {
         let (mut session, messages) = session_with_recording_previews();
         let project = tempfile::tempdir().unwrap();
         let path = project.path().join("main.slint");
@@ -1796,46 +1766,25 @@ mod tests {
         run_preview(&mut session);
         clear_messages(&messages);
 
-        let expected_offset = u32::try_from(source.find("Text").unwrap()).unwrap();
         let document = session.document_cache.get_document(&url).unwrap().node.as_ref().unwrap();
         let position = editor_preview::util::text_size_to_lsp_position(
             &document.source_file,
-            expected_offset.into(),
+            u32::try_from(source.find("Text").unwrap()).unwrap().into(),
             session.document_cache.format,
         );
-        poll_ready(handle_preview_message(
+        for message in [
             PreviewToLspMessage::ShowDocument {
                 file: url.clone(),
                 selection: lsp_types::Range::new(position, position),
                 take_focus: false,
             },
-            PRIMARY_PREVIEW_INDEX,
-            &mut session,
-        ));
+            PreviewToLspMessage::ClearHighlight,
+        ] {
+            poll_ready(handle_preview_message(message, PRIMARY_PREVIEW_INDEX, &mut session));
+        }
 
         assert!(messages[PRIMARY_PREVIEW_INDEX].borrow().is_empty());
-        assert!(messages[RUN_PREVIEW_INDEX].borrow().iter().any(|message| {
-            matches!(message, LspToPreviewMessage::HighlightFromEditor { url: Some(current_url), offset }
-                if current_url == &url && *offset == expected_offset)
-        }));
-
-        clear_messages(&messages);
-        poll_ready(handle_preview_message(
-            PreviewToLspMessage::RequestState { files: Vec::new(), settings: Vec::new() },
-            RUN_PREVIEW_INDEX,
-            &mut session,
-        ));
-        let run_messages = messages[RUN_PREVIEW_INDEX].borrow();
-        assert!(
-            run_messages
-                .iter()
-                .any(|message| matches!(message, LspToPreviewMessage::ShowPreview(_)))
-        );
-        let highlight_position = run_messages.iter().position(|message| {
-            matches!(message, LspToPreviewMessage::HighlightFromEditor { url: Some(current_url), offset }
-                if current_url == &url && *offset == expected_offset)
-        });
-        assert!(highlight_position.is_none());
+        assert!(messages[RUN_PREVIEW_INDEX].borrow().is_empty());
     }
 
     #[test]
@@ -1855,30 +1804,6 @@ mod tests {
             &mut session,
         ));
         assert!(!path.exists());
-    }
-
-    #[test]
-    fn clear_highlight_only_clears_the_run_preview_from_the_primary_preview() {
-        for preview_index in [PRIMARY_PREVIEW_INDEX, RUN_PREVIEW_INDEX] {
-            let (mut session, messages) = session_with_recording_previews();
-
-            poll_ready(handle_preview_message(
-                PreviewToLspMessage::ClearHighlight,
-                preview_index,
-                &mut session,
-            ));
-
-            assert!(messages[PRIMARY_PREVIEW_INDEX].borrow().is_empty());
-            let run_messages = messages[RUN_PREVIEW_INDEX].borrow();
-            if preview_index == PRIMARY_PREVIEW_INDEX {
-                assert_matches!(
-                    run_messages.as_slice(),
-                    [LspToPreviewMessage::HighlightFromEditor { url: None, offset: 0 }]
-                );
-            } else {
-                assert!(run_messages.is_empty());
-            }
-        }
     }
 
     #[test]
