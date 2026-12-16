@@ -378,11 +378,13 @@ impl PreviewState {
     }
 
     pub fn rename_current_component(&mut self, url: &Url, old_name: &str, new_name: &str) {
+        use i_slint_compiler::parser::normalize_identifier;
         if let Some(pc) = &mut self.current_previewed_component
             && pc.url == *url
-            && pc.component.as_deref() == Some(old_name)
+            && pc.component.as_deref().map(normalize_identifier)
+                == Some(normalize_identifier(old_name))
         {
-            pc.component = Some(new_name.to_string());
+            pc.component = Some(normalize_identifier(new_name).to_string());
         }
     }
 
@@ -981,7 +983,7 @@ fn rename_component(
     old_url: slint::SharedString,
     new_name: slint::SharedString,
 ) {
-    let old_name = old_name.to_string();
+    let old_name = i_slint_compiler::parser::normalize_identifier(&old_name);
     let Ok(old_url) = lsp_types::Url::parse(old_url.as_ref()) else {
         return;
     };

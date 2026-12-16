@@ -99,7 +99,7 @@ component EditorTreeRow {
         if !root.editing-id {
             return;
         }
-        if text == root.editable-name || (root.is-component && text == "") {
+        if text == root.editable-name {
             root.id-edit-cancelled();
         } else {
             root.id-edit-finished(root.node.uri, root.node.offset, text);
@@ -669,7 +669,9 @@ export component EditorTreeView inherits FocusScope {
             id-edit-finished(uri, offset, new-id) => {
                 root.end-id-edit();
                 if row.indent-level == 0 {
-                    root.row-component-renamed(row.element-type, uri, new-id);
+                    if new-id != "" {
+                        root.row-component-renamed(row.element-type, uri, new-id);
+                    }
                 } else {
                     root.row-element-id-changed(uri, offset, new-id);
                 }
