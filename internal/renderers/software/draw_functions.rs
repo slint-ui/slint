@@ -224,6 +224,7 @@ pub(super) fn draw_texture_line(
             TexturePixelFormat::Gray8 => true,
             TexturePixelFormat::Rgba
             | TexturePixelFormat::RgbaPremultiplied
+            | TexturePixelFormat::Bgra
             | TexturePixelFormat::AlphaMap
             | TexturePixelFormat::SignedDistanceField => false,
         }
@@ -255,6 +256,7 @@ pub(super) fn draw_texture_line(
             }
             TexturePixelFormat::Rgba
             | TexturePixelFormat::RgbaPremultiplied
+            | TexturePixelFormat::Bgra
             | TexturePixelFormat::AlphaMap
             | TexturePixelFormat::SignedDistanceField => {
                 unreachable!("rejected by has_contiguous_path")
@@ -315,7 +317,17 @@ pub(super) fn draw_texture_line(
                 let texel = || texels[pos(4).0 / 4];
                 TargetPixel::blend_rgba_texels(line_buffer, texel, alpha, InternalToken)
             }
-            TexturePixelFormat::Rgba | TexturePixelFormat::RgbaPremultiplied => {
+            TexturePixelFormat::Bgra if color.alpha() == 0 => {
+                let texels = data.as_chunks::<4>().0;
+                let texel = || {
+                    let [b, g, r, a] = texels[pos(4).0 / 4];
+                    Rgba8Pixel::new(r, g, b, a)
+                };
+                TargetPixel::blend_rgba_texels(line_buffer, texel, alpha, InternalToken)
+            }
+            TexturePixelFormat::Rgba
+            | TexturePixelFormat::RgbaPremultiplied
+            | TexturePixelFormat::Bgra => {
                 let opaque = TargetPixel::from_rgb(color.red(), color.green(), color.blue());
                 for pix in line_buffer {
                     let pos = pos(4).0;
@@ -2231,6 +2243,12 @@ fn unscaled_texture_line_wraps_into_next_tile() {
             Rgb8Pixel::new(c.red, c.green, c.blue)
         })
     );
+
+    let mut bgra = rgba;
+    for pixel in bgra.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    assert_eq!(draw(TexturePixelFormat::Bgra, &bgra), draw(TexturePixelFormat::Rgba, &rgba));
 
     let premultiplied = [0, 0, 0, 0, 200, 100, 50, 255, 100, 50, 25, 128, 10, 20, 30, 255];
     assert_eq!(
