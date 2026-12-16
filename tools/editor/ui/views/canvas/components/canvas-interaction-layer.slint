@@ -64,10 +64,9 @@ component SelectedCanvasFrame inherits Rectangle {
     }
 
     function current-corner-radius(property-name: string) -> length {
-        let corner = Properties.source-property-value-data(property-name, {});
-        return corner.code != ""
-            ? corner.value-float * 1px
-            : Properties.source-property-value-data("border-radius", {}).value-float * 1px;
+        return Properties.editor-number-property(
+            property-name,
+            Properties.editor-number-property("border-radius", 0)) * 1px;
     }
 
     function has-independent-corner-radii() -> bool {
@@ -174,9 +173,6 @@ component SelectedCanvasFrame inherits Rectangle {
         radius-changed(corner, radius, single-corner) => {
             root.radius-drag-active = true;
             Api.override-selected-element-border-radius(corner, radius, single-corner);
-        }
-        radius-reset(corner) => {
-            Api.reset-selected-element-border-radius(corner);
         }
         resized-to(geometry, handle, square) => {
             root.accept-preview(Snapping.preview-resize({
@@ -374,7 +370,7 @@ export component CanvasInteractionLayer inherits CanvasPanTarget {
         root.refresh-hover();
     }
     changed has-hover => {
-        if !root.has-hover && !root.hover-selection-active {
+        if !root.has-hover && root.enabled && !root.hover-selection-active {
             CanvasView.pointer-inside = false;
             root.suppress-hover();
         }

@@ -713,11 +713,12 @@ fn set_binding(
     element: &i_slint_editor_preview::ElementRcNode,
     property_name: &str,
     new_expression: String,
+    removed: &[&str],
     format: i_slint_editor_preview::ByteFormat,
 ) -> Option<lsp_types::TextDocumentEdit> {
     use i_slint_editor_preview::editing::create_text_document_edit;
 
-    let properties = get_properties(element, LayoutKind::None);
+    let mut properties = get_properties(element, LayoutKind::None);
     let property = properties.iter().find(|property| property.name == property_name)?;
     let source =
         property.defined_at.as_ref().map(|definition| &definition.code_block_or_expression);
@@ -725,7 +726,15 @@ fn set_binding(
         None if new_expression.is_empty() => {
             return Some(create_text_document_edit(uri, version, vec![]));
         }
-        None => insert_binding(element, &properties, property_name, &new_expression, format)?,
+        None => {
+            // An insertion must not land inside a binding removed by the same edit.
+            for property in &mut properties {
+                if removed.contains(&property.name.as_str()) {
+                    property.defined_at = None;
+                }
+            }
+            insert_binding(element, &properties, property_name, &new_expression, format)?
+        }
         // A two-way declaration needs a replacement that preserves the property and its type.
         Some(source) if new_expression.is_empty() && source.two_way_declaration().is_none() => {
             return remove_binding(uri, version, element, property_name, format).ok();
@@ -798,9 +807,16 @@ fn set_bindings(
     properties: &[i_slint_editor_preview::editing::PropertyChange],
     format: i_slint_editor_preview::ByteFormat,
 ) -> Option<lsp_types::WorkspaceEdit> {
+    let removed = properties
+        .iter()
+        .filter(|p| p.value.is_empty())
+        .map(|p| p.name.as_str())
+        .collect::<Vec<_>>();
     let edits = properties
         .iter()
-        .map(|p| set_binding(uri.clone(), version, element, &p.name, p.value.clone(), format))
+        .map(|p| {
+            set_binding(uri.clone(), version, element, &p.name, p.value.clone(), &removed, format)
+        })
         .collect::<Option<Vec<_>>>()?;
 
     Some(i_slint_editor_preview::editing::create_workspace_edit_from_text_document_edits(edits))
