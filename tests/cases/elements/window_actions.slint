@@ -219,4 +219,104 @@ assert_eq!(res.unwrap(), Rejected);
 let res = window.dispatch_event_with_result(platform::WindowEvent::PointerScrolled { position: pos, delta_x: 0., delta_y: -50. });
 assert_eq!(res.unwrap(), Rejected);
 ```
+
+```rust
+use slint::WindowOptions;
+
+let parent = TestCase::new().unwrap();
+let child = TestCase::new().unwrap();
+parent.show().unwrap();
+child.window().show_with_options(WindowOptions::default().with_parent(parent.window())).unwrap();
+assert!(child.window().is_visible());
+assert!(child.window().show_with_options(WindowOptions::default().with_parent(parent.window())).is_err());
+child.window().show_with_options(WindowOptions::default()).unwrap();
+parent.hide().unwrap();
+assert!(!child.window().is_visible());
+
+let options = {
+    let gone = TestCase::new().unwrap();
+    WindowOptions::default().with_parent(gone.window())
+};
+child.window().show_with_options(options).unwrap();
+assert!(child.window().is_visible());
+child.hide().unwrap();
+
+parent.show().unwrap();
+child.window().show_with_options(WindowOptions::default().with_parent(parent.window())).unwrap();
+child.hide().unwrap();
+assert!(parent.window().is_visible());
+child.show().unwrap();
+parent.hide().unwrap();
+assert!(child.window().is_visible());
+child.hide().unwrap();
+```
+
+```cpp
+auto parent = TestCase::create();
+auto child = TestCase::create();
+parent->show();
+assert(child->window().show({ .parent = &parent->window() }));
+assert(child->window().is_visible());
+assert(!child->window().show({ .parent = &parent->window() }));
+assert(child->window().show({}));
+parent->hide();
+assert(!child->window().is_visible());
+
+parent->show();
+assert(child->window().show({ .parent = &parent->window() }));
+child->hide();
+assert(parent->window().is_visible());
+child->show();
+parent->hide();
+assert(child->window().is_visible());
+child->hide();
+```
+
+```js
+var parent = new slint.TestCase();
+var child = new slint.TestCase();
+parent.window.show();
+child.window.showWithOptions({ parent: parent.window });
+assert(child.window.visible);
+assert.throws(() => child.window.showWithOptions({ parent: parent.window }));
+child.window.showWithOptions({});
+child.window.showWithOptions();
+parent.window.hide();
+assert(!child.window.visible);
+
+parent.window.show();
+child.window.showWithOptions({ parent: parent.window });
+child.window.hide();
+assert(parent.window.visible);
+child.window.show();
+parent.window.hide();
+assert(child.window.visible);
+child.window.hide();
+```
+
+```python
+parent = TestCase()
+child = TestCase()
+parent.show()
+child.window.show_with_options(parent=parent.window)
+try:
+    child.window.show_with_options(parent=parent.window)
+    assert False, "a window that's already shown can't get a parent"
+except RuntimeError:
+    pass
+child.window.show_with_options()
+parent.hide()
+child.window.show_with_options(parent=parent.window)
+child.hide()
+
+parent.show()
+child.show()
+parent.hide()
+try:
+    child.window.show_with_options(parent=parent.window)
+    assert False, "hiding the old parent doesn't hide the window"
+except RuntimeError:
+    pass
+child.hide()
+```
 */

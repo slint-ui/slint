@@ -1185,7 +1185,11 @@ fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit:
             .borrow()
             .as_ref()
             .unwrap()
-            .send(&PreviewToLspMessage::SendWorkspaceEdit { label: Some(label), edit })
+            .send(&PreviewToLspMessage::SendWorkspaceEdit {
+                fingerprints: Default::default(),
+                label: Some(label),
+                edit,
+            })
             .unwrap();
         true
     })

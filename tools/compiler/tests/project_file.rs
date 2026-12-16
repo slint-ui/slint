@@ -277,7 +277,7 @@ fn generated_python_loads_the_project_directory_it_was_generated_from() {
         assert!(output.status.success(), "{}", stderr(&output));
 
         let code = std::fs::read_to_string(&generated).unwrap();
-        assert!(code.contains("path=os.path.join(os.path.dirname(__file__), r'')"), "{code}");
+        assert!(code.contains("path=os.path.join(os.path.dirname(__file__), '')"), "{code}");
     }
 }
 
@@ -348,17 +348,17 @@ fn an_old_edition_option_does_not_warn() {
 #[test]
 fn generated_python_passes_include_and_library_paths_to_the_run_time_compiler() {
     let project = Project::new(None);
-    project.write("include/shared.slint", "export component Shared { }");
+    project.write("it's/shared.slint", "export component Shared { }");
     project.write("widgets.slint", "export component Widget { }");
     let main = project.write(
         "ui/main.slint",
         r#"import { Shared } from "shared.slint";
-           import { Widget } from "@widgets";
+           import { Widget } from "@it's";
            export component Main inherits Window { Shared { } Widget { } }"#,
     );
     let generated = project.write("generated/app_window.py", "");
     let parent = Path::new("..");
-    let include_path = parent.join("include");
+    let include_path = parent.join("it's");
     let library_path = parent.join("widgets.slint");
 
     let output = Command::new(env!("CARGO_BIN_EXE_slint-compiler"))
@@ -366,8 +366,8 @@ fn generated_python_passes_include_and_library_paths_to_the_run_time_compiler() 
         .args(["-f", "python", "-I"])
         .arg(&include_path)
         .arg("-I")
-        .arg(project.root.join("include"))
-        .args(["-L", "widgets=widgets.slint", "-o"])
+        .arg(project.root.join("it's"))
+        .args(["-L", "it's=widgets.slint", "-o"])
         .arg(&generated)
         .arg(&main)
         .output()
@@ -375,15 +375,17 @@ fn generated_python_passes_include_and_library_paths_to_the_run_time_compiler() 
     assert!(output.status.success(), "{}", stderr(&output));
 
     let code = std::fs::read_to_string(&generated).unwrap();
+    let python_path =
+        |path: &Path| path.display().to_string().replace('\\', r"\\").replace('\'', r"\'");
     let expected = [
         format!(
-            "include_paths=[r'{}', os.path.join(os.path.dirname(__file__), r'{}')]",
-            include_path.display(),
-            include_path.display()
+            "include_paths=['{}', os.path.join(os.path.dirname(__file__), '{}')]",
+            python_path(&include_path),
+            python_path(&include_path)
         ),
         format!(
-            "library_paths={{r'widgets': os.path.join(os.path.dirname(__file__), r'{}')}}",
-            library_path.display()
+            "library_paths={{'it\\'s': os.path.join(os.path.dirname(__file__), '{}')}}",
+            python_path(&library_path)
         ),
     ];
     for expected in expected {

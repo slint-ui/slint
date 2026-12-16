@@ -194,14 +194,6 @@ export struct DropImage {
     height: length,
 }
 
-/// A mark showing where an element will show up when dropped into the current location
-export struct DropMark {
-    x1: length,
-    y1: length,
-    x2: length,
-    y2: length,
-}
-
 export struct SelectionStackFrame {
     width: percent,
     height: percent,
@@ -310,20 +302,26 @@ export enum FileTreeNodeKind {
     folder,
     file,
     image,
+    font,
+}
+
+export enum FileTreeFolderRole {
+    plain,
+    components,
+    views,
 }
 
 export struct FileTreeNode {
     label: string,
     rename-selection-end: int,
     path: string,
-    parent-path: string,
     indent-level: int,
-    has-children: bool,
     is-expanded: bool,
     is-selected: bool,
-    is-slint-file: bool,
     show-selected-guide: bool,
     kind: FileTreeNodeKind,
+    folder-role: FileTreeFolderRole,
+    thumbnail: image,
 }
 
 export struct ImageAssetPreview {
@@ -372,7 +370,6 @@ export global Api {
     // Borders around things
     pure callback highlight-positions(source-uri: string, offset: int) -> [SelectionRectangle];
     in-out property <Selection> selection;
-    in-out property <DropMark> drop-mark;
     in-out property <DropImage> drop-image;
     // The actual preview
     in-out property <component-factory> preview-area;
@@ -393,7 +390,6 @@ export global Api {
     // Data is either a "file:offset" for an element to move, or just a component index.
     callback outline-drop(data: data-transfer, uri: string, offset: int, location: DropLocation);
     callback outline-can-drop(data: data-transfer, uri: string, offset: int, location: DropLocation) -> bool;
-    callback outline-add-child(uri: string, offset: int);
 
     // ## File Tree
     in-out property <bool> startup-wizard-visible;
@@ -435,7 +431,6 @@ export global Api {
     callback rename-component(old-name: string, defined-at: string, new-name: string);
 
     callback override-selected-element-border-radius(corner: CanvasCorner, radius: length, single-corner: bool);
-    callback reset-selected-element-border-radius(corner: CanvasCorner);
     callback persist-selected-element-border-radius();
     callback selected-element-resize(x: length, y: length, width: length, height: length);
     callback persist-selected-element-geometry() -> bool;
@@ -495,8 +490,15 @@ export global Api {
     // ## Undo/Redo
     callback undo();
     callback redo();
-    in-out property <bool> undo-enabled: false;
-    in-out property <bool> redo-enabled: false;
+    in property <bool> has-restore;
+    out property <bool> restore-enabled: self.has-restore && self.editor-surface-mode == EditorSurfaceMode.component;
+    in property <string> restore-warning;
+    callback request-restore();
+    callback finish-restore(confirmed: bool);
+    in property <bool> has-undo;
+    out property <bool> undo-enabled: self.has-undo && self.editor-surface-mode == EditorSurfaceMode.component;
+    in property <bool> has-redo;
+    out property <bool> redo-enabled: self.has-redo && self.editor-surface-mode == EditorSurfaceMode.component;
 
     // ## Remote preview
     in-out property <[RemoteViewerInfo]> remote-discovered-viewers;

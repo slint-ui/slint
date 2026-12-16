@@ -1514,7 +1514,7 @@ impl ComponentDefinition {
         &self,
         context: SlintContext,
     ) -> Result<ComponentInstance, PlatformError> {
-        let instance = self.create_with_options(WindowOptions::WithContext(context))?;
+        let instance = self.create_with_options(InstanceWindow::WithContext(context))?;
         instance.finish_creation()?;
         Ok(instance)
     }
@@ -1523,7 +1523,7 @@ impl ComponentDefinition {
     #[doc(hidden)]
     #[cfg(feature = "internal")]
     pub fn create_embedded(&self, ctx: FactoryContext) -> Result<ComponentInstance, PlatformError> {
-        self.create_with_options(WindowOptions::Embed {
+        self.create_with_options(InstanceWindow::Embed {
             parent_item_tree: ctx.parent_item_tree,
             parent_item_tree_index: ctx.parent_item_tree_index,
         })
@@ -1536,7 +1536,7 @@ impl ComponentDefinition {
         &self,
         window: &Window,
     ) -> Result<ComponentInstance, PlatformError> {
-        self.create_with_options(WindowOptions::UseExistingWindow(
+        self.create_with_options(InstanceWindow::UseExistingWindow(
             WindowInner::from_pub(window).window_adapter(),
         ))
     }
@@ -1556,19 +1556,19 @@ impl ComponentDefinition {
     /// Private implementation of create
     pub(crate) fn create_with_options(
         &self,
-        options: WindowOptions,
+        options: InstanceWindow,
     ) -> Result<ComponentInstance, PlatformError> {
         let instance = match options {
-            WindowOptions::CreateNewWindow => self
+            InstanceWindow::CreateNewWindow => self
                 .inner
                 .create_with_context(i_slint_backend_selector::with_global_context(Clone::clone)?),
-            WindowOptions::UseExistingWindow(adapter) => {
+            InstanceWindow::UseExistingWindow(adapter) => {
                 self.inner.create_with_existing_window(adapter)
             }
-            WindowOptions::Embed { parent_item_tree, parent_item_tree_index } => {
+            InstanceWindow::Embed { parent_item_tree, parent_item_tree_index } => {
                 self.inner.create_embedded(parent_item_tree, parent_item_tree_index)
             }
-            WindowOptions::WithContext(context) => self.inner.create_with_context(context),
+            InstanceWindow::WithContext(context) => self.inner.create_with_context(context),
         };
         Ok(ComponentInstance { inner: instance })
     }
@@ -1580,7 +1580,7 @@ impl ComponentDefinition {
 /// adapter so reloads keep the same window frame.
 #[allow(dead_code)]
 #[derive(Default)]
-pub(crate) enum WindowOptions {
+pub(crate) enum InstanceWindow {
     #[default]
     CreateNewWindow,
     UseExistingWindow(i_slint_core::window::WindowAdapterRc),
@@ -3208,6 +3208,29 @@ mod project_file_tests {
         for dependency in [&manifest, &entry] {
             assert!(result.watch_paths.contains(&super::SourcePath::new(dependency)));
         }
+    }
+
+    #[cfg(feature = "internal")]
+    #[test]
+    fn from_json_files_are_watched() {
+        let directory = tempfile::TempDir::new().unwrap();
+        let entry = directory.path().join("main.slint");
+        let json = directory.path().join("data.json");
+        std::fs::write(
+            &entry,
+            r#"export component Main inherits Window {
+                in property <string> greeting: @from-json("data.json").greeting;
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(&json, r#"{ "greeting": "hello" }"#).unwrap();
+        let result = i_slint_compiler::poll_ready(Compiler::default().build_from_path(&entry));
+        assert!(!result.has_errors(), "{result:?}");
+        assert!(
+            result.watch_paths.contains(&super::SourcePath::new(&json)),
+            "{:?}",
+            result.watch_paths
+        );
     }
 
     #[cfg(feature = "internal")]

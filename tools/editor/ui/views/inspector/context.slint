@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-import { Properties, CodeBinding, PropertyValueKind, PropertyEditKind, PropertyEditValue } from "../../properties.slint";
+import { Properties, CodeBinding, PropertyValueType, PropertyEditKind, PropertyEditValue } from "../../properties.slint";
 import { Api, CoordinateSpace, ElementInformation, SelectionRectangle } from "../../api.slint";
 
 export global InspectorContext {
@@ -25,7 +25,7 @@ export global InspectorContext {
 
     public function commit-number(name: string, value: float, unit: string) -> bool {
         let property = Properties.source-property-value-data(name, {});
-        return InspectorContext.commit-value(name, property.value-kind == PropertyValueKind.integer
+        return InspectorContext.commit-value(name, property.value-type == PropertyValueType.integer
             ? { kind: PropertyEditKind.integer, integer: value }
             : { kind: PropertyEditKind.number, number: value, unit: unit });
     }
@@ -365,16 +365,16 @@ export global InspectorContext {
 
     public pure function property-number-label(property-name: string, fallback: string) -> string {
         let property = Properties.hooked-property-value-data(property-name, { value-string: Properties.source-property-value(property-name, fallback) });
-        return property.value-kind == PropertyValueKind.float ? "\{property.value-float}" : property.value-string;
+        return property.value-type == PropertyValueType.float ? "\{property.value-float}" : property.value-string;
     }
 
     public pure function property-length-label(property-name: string, fallback: string) -> string {
         let property = Properties.source-property-value-data(property-name, {});
         let value = property.code == "" ? fallback
-            : property.value-kind == PropertyValueKind.float || property.kind == PropertyValueKind.float
+            : property.value-type == PropertyValueType.float
                 ? property.value-float.to-fixed(0) : property.code;
-        let hooked = Properties.hooked-property-value-data(property-name, { value-string: value, value-kind: PropertyValueKind.string });
-        return hooked.value-kind == PropertyValueKind.float ? hooked.value-float.to-fixed(0) : hooked.value-string;
+        let hooked = Properties.hooked-property-value-data(property-name, { value-string: value, value-type: PropertyValueType.string });
+        return hooked.value-type == PropertyValueType.float ? hooked.value-float.to-fixed(0) : hooked.value-string;
     }
 
     public function commit-codes(bindings: [CodeBinding]) -> bool {
@@ -398,7 +398,7 @@ export global InspectorContext {
         if value.code == "" {
             return "\{Api.preview-default-font-size}";
         }
-        if value.kind == PropertyValueKind.float && value.visual-items[value.value-int] == "px" {
+        if !value.is-expression && value.value-type == PropertyValueType.float && value.visual-items[value.value-int] == "px" {
             return "\{value.value-float}";
         }
         return value.code;
