@@ -314,6 +314,7 @@ export enum FileTreeFolderRole {
 export struct FileTreeNode {
     label: string,
     rename-selection-end: int,
+    parent-index: int,
     path: string,
     indent-level: int,
     is-expanded: bool,
@@ -362,7 +363,7 @@ export global Api {
     // ## Element library
     in property <[ElementLibraryGroup]> element-library;
     in property <[ElementLibraryGroup]> project-element-library;
-    pure callback element-library-has-matches(groups: [ElementLibraryGroup], query: string, section: ElementLibrarySection) -> bool;
+    pure callback element-library-next-group(groups: [ElementLibraryGroup], query: string, section: ElementLibrarySection, from: int, backwards: bool) -> int;
     pure callback element-library-normalize-query(query: string) -> string;
     pure callback element-library-filter-entries(entries: [ElementLibraryEntry], query: string) -> [ElementLibraryEntry];
 
@@ -387,6 +388,7 @@ export global Api {
     in-out property <[OutlineTreeNode]> outline;
     callback outline-select-element(uri: string, offset: int, notify_editor: bool);
     callback outline-set-expanded(row: int, expanded: bool);
+    pure callback outline-parent-row(row: int) -> int;
     // Data is either a "file:offset" for an element to move, or just a component index.
     callback outline-drop(data: data-transfer, uri: string, offset: int, location: DropLocation);
     callback outline-can-drop(data: data-transfer, uri: string, offset: int, location: DropLocation) -> bool;

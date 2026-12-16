@@ -3,7 +3,7 @@
 
 import { ListView } from "std-widgets.slint";
 import { AppState } from "../../../app-state.slint";
-import { Style, Metrics, TreeStyle } from "../../../style.slint";
+import { Style, Colors, Metrics, TreeStyle } from "../../../style.slint";
 import { Api, DropLocation, OutlineTreeNode } from "../../../api.slint";
 import { ElementVisuals } from "../../../element-visuals.slint";
 import { Icons } from "../../../icons/index.slint";
@@ -23,6 +23,7 @@ component EditorTreeRow {
     in property <string> hovered-source-uri;
     in property <int> hovered-offset: -1;
     in property <bool> editing-id;
+    in property <bool> keyboard-focused;
 
     in property <bool> hide-drag-source;
     in property <bool> gap-before;
@@ -175,8 +176,8 @@ component EditorTreeRow {
                         && root.active-drop-location == DropLocation.onto
                         && !root.pointer-in-gap
                         ? root.style.drop-border-width
-                        : 0px;
-                    border-color: root.style.row.accent;
+                        : root.keyboard-focused ? Metrics.focus-width : 0px;
+                    border-color: root.keyboard-focused ? Colors.focus : root.style.row.accent;
                     background: root.current
                         ? root.style.row.selected-background
                         : row-drop.has-drag
@@ -463,6 +464,9 @@ export component EditorTreeView inherits FocusScope {
         && root.drag-pointer.y < tree.absolute-position.y + tree.height;
     private property <int> hovered-row-index: -1;
     private property <int> focused-row-index: 0;
+    private property <int> visible-focus-index: min(root.focused-row-index, root.rows.length - 1);
+    private property <bool> has-focused-row: root.has-focus && root.visible-focus-index >= 0;
+    private property <bool> keyboard-focus;
     private property <string> editing-uri;
     private property <int> editing-offset: -1;
 
@@ -471,12 +475,13 @@ export component EditorTreeView inherits FocusScope {
     callback row-dropped(DropEvent, string, int, DropLocation) -> DragAction;
     callback row-current-requested(string, int);
     callback drag-started();
+    pure callback row-parent(int) -> int;
     callback row-expanded-changed(int, bool);
 
     horizontal-stretch: 1;
     accessible-role: AccessibleRole.list;
     accessible-label: root.accessible-name;
-    accessible-delegate-focus: root.focused-row-index;
+    accessible-delegate-focus: root.visible-focus-index;
     accessible-item-count: root.rows.length;
 
     changed show-gap => {
@@ -491,13 +496,7 @@ export component EditorTreeView inherits FocusScope {
 
     function focus-row(index: int) {
         root.focused-row-index = index;
-        let height = tree.content-height / root.rows.length;
-        let y = tree.content-y + index * height;
-        if y < 0px {
-            tree.content-y -= y;
-        } else if y + height > tree.visible-height {
-            tree.content-y -= y + height - tree.visible-height;
-        }
+        tree.ensure-row-visible(index, ScrollBehavior.instant);
     }
 
     function edit-id(index: int) {
@@ -514,26 +513,87 @@ export component EditorTreeView inherits FocusScope {
 
     KeyBinding {
         keys: @keys(F2);
-        enabled: root.focused-row-index >= 0 && root.focused-row-index < root.rows.length
-            && root.rows[root.focused-row-index].indent-level > 0;
-        activated => root.edit-id(root.focused-row-index);
+        enabled: root.has-focused-row && root.rows[root.visible-focus-index].indent-level > 0;
+        activated => root.edit-id(root.visible-focus-index);
     }
 
-    key-pressed(event) => {
-        if event.text == Key.Tab {
-            let next = root.focused-row-index + (event.modifiers.shift ? -1 : 1);
-            if next >= 0 && next < root.rows.length {
-                root.focus-row(next);
-                return accept;
-            }
+    focus-changed-event(reason) => {
+        root.keyboard-focus = root.has-focus && reason == FocusReason.tab-navigation;
+        if root.keyboard-focus && root.rows.length > 0 {
+            root.focus-row(root.visible-focus-index);
         }
-        if (event.text == Key.Return || event.text == Key.Space)
-            && root.focused-row-index >= 0 && root.focused-row-index < root.rows.length {
-            let node = root.rows[root.focused-row-index];
+    }
+
+    for binding in [
+        { shortcut: @keys(Shift? + UpArrow), delta: -1 },
+        { shortcut: @keys(Shift? + DownArrow), delta: 1 },
+    ]: KeyBinding {
+        keys: binding.shortcut;
+        enabled: root.has-focused-row;
+        activated => root.navigate-to-row(root.visible-focus-index + binding.delta);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + Home);
+        enabled: root.has-focused-row;
+        activated => root.navigate-to-row(0);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + End);
+        enabled: root.has-focused-row;
+        activated => root.navigate-to-row(root.rows.length - 1);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + RightArrow);
+        enabled: root.has-focused-row;
+        activated => root.navigate-right();
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + LeftArrow);
+        enabled: root.has-focused-row;
+        activated => root.navigate-left();
+    }
+
+    for shortcut in [@keys(Shift? + Return), @keys(Shift? + Space)]: KeyBinding {
+        keys: shortcut;
+        enabled: root.has-focused-row;
+        activated => {
+            let node = root.rows[root.visible-focus-index];
             root.row-current-requested(node.uri, node.offset);
-            return accept;
+            root.keyboard-focus = true;
         }
-        return reject;
+    }
+
+    function navigate-to-row(index: int) {
+        root.focus-row(clamp(index, 0, root.rows.length - 1));
+        root.keyboard-focus = true;
+    }
+
+    function navigate-right() {
+        let index = root.visible-focus-index;
+        let node = root.rows[index];
+        root.keyboard-focus = true;
+        if node.has-children && !node.is-expanded {
+            root.row-expanded-changed(index, true);
+        } else if node.has-children && index + 1 < root.rows.length
+            && root.rows[index + 1].indent-level > node.indent-level {
+            root.focus-row(index + 1);
+        }
+    }
+
+    function navigate-left() {
+        let index = root.visible-focus-index;
+        let node = root.rows[index];
+        root.keyboard-focus = true;
+        if node.has-children && node.is-expanded {
+            root.row-expanded-changed(index, false);
+        } else {
+            let parent-index = root.row-parent(index);
+            if parent-index >= 0 { root.focus-row(parent-index); }
+        }
     }
 
     tree := ListView {
@@ -544,6 +604,7 @@ export component EditorTreeView inherits FocusScope {
             width: tree.visible-width;
             node <=> row;
             row-index: i;
+            keyboard-focused: root.keyboard-focus && root.has-focus && i == root.visible-focus-index;
             hovered-source-uri: root.hovered-source-uri;
             hovered-offset: root.hovered-offset;
             editing-id: row.uri == root.editing-uri && row.offset == root.editing-offset;
@@ -581,6 +642,7 @@ export component EditorTreeView inherits FocusScope {
                 return root.row-dropped(event, uri, offset, location);
             }
             current-requested(uri, offset) => {
+                root.keyboard-focus = false;
                 root.focus-row(i);
                 root.row-current-requested(uri, offset);
                 root.focus();
