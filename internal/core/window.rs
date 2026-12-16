@@ -879,6 +879,8 @@ pub struct WindowInner {
     menubar: RefCell<Option<vtable::VWeak<MenuVTable>>>,
 
     next_popup_id: Cell<NonZeroU32>,
+    /// Set while [`Self::hide()`] closes the popups, so that callbacks can't open new ones.
+    hiding: Cell<bool>,
     overlays: RefCell<Vec<ItemTreeRc>>,
     overlays_generation: Cell<u32>,
     had_popup_on_press: Cell<bool>,
@@ -988,6 +990,7 @@ impl WindowInner {
             cursor_blink_suspended: Default::default(),
             text_input_pointer_selection: Default::default(),
             next_popup_id: Cell::new(NonZeroU32::MIN),
+            hiding: Default::default(),
             overlays: Default::default(),
             overlays_generation: Default::default(),
             had_popup_on_press: Default::default(),
@@ -2535,6 +2538,7 @@ impl WindowInner {
         if self.close_as_popup() {
             return Ok(());
         }
+        self.hiding.set(true);
         for child in self.children() {
             let child = WindowInner::from_pub(child.window());
             if !child.is_popup() {
@@ -2542,6 +2546,7 @@ impl WindowInner {
             }
         }
         self.close_all_popups();
+        self.hiding.set(false);
         let result = self.window_adapter().set_visible(false);
         self.strong_component_ref.take();
         self.set_parent(None);
@@ -2646,6 +2651,9 @@ impl WindowInner {
 
         let popup_id = self.next_popup_id.get();
         self.next_popup_id.set(popup_id.checked_add(1).unwrap());
+        if self.hiding.get() {
+            return popup_id;
+        }
         let parent_window_adapter_weak = Rc::downgrade(&self.window_adapter());
 
         // Close active popups before creating a new one.
@@ -2765,6 +2773,21 @@ impl WindowInner {
             width_property.set(size.width_length());
             height_property.set(size.height_length());
         };
+
+        // A `focus-lost` or `init` handler run above may have closed the parent popup.
+        if let Some(parent_window) = &parent_window
+            && !self
+                .popup_windows()
+                .iter()
+                .any(|w| matches!(w, WindowType::NonNative(w) if Rc::ptr_eq(w, parent_window)))
+        {
+            if is_native {
+                let popup_window = WindowInner::from_pub(popup_window_adapter.window());
+                popup_window.component.replace(Default::default());
+                popup_window.role.replace(WindowRole::Window);
+            }
+            return popup_id;
+        }
 
         // The popup is shown in a native window of its own if the backend created one for it.
         let window = if !is_native {
