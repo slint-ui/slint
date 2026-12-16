@@ -764,6 +764,7 @@ path = [
   "tools/editor/ui/icons/lucide/moon.svg",
   "tools/editor/ui/icons/lucide/check.svg",
   "tools/editor/ui/icons/lucide/chevron-down.svg",
+  "tools/editor/ui/icons/lucide/circle-arrow-down.svg",
   "tools/editor/ui/icons/lucide/monitor.svg",
   "tools/editor/ui/icons/lucide/move.svg",
   "tools/editor/ui/icons/lucide/plus.svg",
@@ -772,6 +773,7 @@ path = [
   "tools/editor/ui/icons/lucide/square.svg",
   "tools/editor/ui/icons/lucide/square-filled.svg",
   "tools/editor/ui/icons/lucide/trash.svg",
+  "tools/editor/ui/icons/lucide/triangle-alert.svg",
   "tools/editor/ui/icons/lucide/type.svg",
   "tools/editor/ui/icons/lucide/x.svg",
 ]

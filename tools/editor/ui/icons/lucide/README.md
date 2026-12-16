@@ -32,6 +32,7 @@ The property inspector also uses [languages.svg](https://github.com/lucide-icons
 
 The viewer controls also use `check`, `chevron-down`, `monitor`, `pencil`, `plus`, `smartphone`, `trash`, and `x` from that revision.
 `play-filled.svg` and `square-filled.svg` come from its `play.svg` and `square.svg`.
+The update status uses `circle-arrow-down`, `rotate-cw`, and `triangle-alert` from that revision.
 
 Each SVG changes `stroke-width` from `2` to `1.6` to match the editor's icon weight.
 The two filled transport icons also change `fill` from `none` to `currentColor`.
@@ -41,4 +42,5 @@ The [pinned upstream license](https://github.com/lucide-icons/lucide/blob/22e609
 uses ISC for Lucide and additionally MIT for Feather-derived icons.
 It lists `check`, `chevron-down`, `monitor`, `move`, `plus`, `smartphone`, `square`, `trash`, `type`, `x` as Feather-derived,
 with copyright `2013-present Cole Bemis`.
+It also lists `alert-triangle` and `arrow-down-circle`, the Feather names of `triangle-alert` and `circle-arrow-down`.
 The asset annotations in the repository's `REUSE.toml` follow those copyright notices and license terms.
