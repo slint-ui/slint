@@ -1727,7 +1727,7 @@ def test_explicit_corner_radius_makes_every_handle_independent(
         window.dispatch_event(slint_testing.PointerReleaseEvent(end, button))
 
 
-def test_alt_drag_relinks_independent_radii(
+def test_alt_drag_links_independent_radii(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
