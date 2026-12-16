@@ -2870,10 +2870,10 @@ impl WindowInner {
                 role.popup().cloned()
             }
         };
-        if let Some(popup) = popup {
-            if let Some(focus) = popup.focus_item_in_parent.upgrade() {
-                self.set_focus_item(&focus, true, FocusReason::PopupActivation);
-            }
+        if let Some(popup) = popup
+            && let Some(focus) = popup.focus_item_in_parent.upgrade()
+        {
+            self.set_focus_item(&focus, true, FocusReason::PopupActivation);
         }
     }
 
