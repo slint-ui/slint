@@ -32,7 +32,7 @@ import { FloatingSurface, SidebarToggleButton, TooltipOverlay, VerticalResizeDiv
 import { ShadowSession, ShadowGesture, ShadowValues, InspectorShadowPicker, ShadowOverlay } from "views/shadow-picker/index.slint";
 import { FillSession, FillSessionRequest, FillSessionTarget, InspectorFillPicker, GradientOverlay } from "views/color-picker/index.slint";
 import { CanvasContextMenu, CanvasPanArea, EditorCanvas } from "views/canvas/index.slint";
-import { DragPreview, FileActionPopup, RestoreWarningPopup, UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "views/shell/index.slint";
+import { DragPreview, FileActionPopup, RestoreWarningPopup, UpdateStatus, UpdateStatusBar } from "views/shell/index.slint";
 import { ImageAssetEditor } from "views/image-editor/index.slint";
 import { InspectorPane } from "views/inspector/index.slint";
 import { LeftPane } from "views/left-pane/index.slint";
@@ -790,7 +790,7 @@ export component EditorUi inherits Window {
             }
         }
 
-        if UpdateStatus.shows-bar(): UpdateStatusBar { }
+        if UpdateStatus.has-news(): UpdateStatusBar { }
     }
 
     if Api.restore-warning != "": RestoreWarningPopup {}
@@ -813,11 +813,6 @@ export component EditorUi inherits Window {
         confirm-label: @tr("Delete");
         confirmed => { Project.delete-file(root.delete-path); Project.delete-target = { }; }
         dismissed => { Project.delete-target = { }; }
-    }
-
-    if UpdateStatus.in-titlebar() && UpdateStatus.has-news(): UpdateStatusPill {
-        x: Style.titlebar-safe-left;
-        y: Metrics.space-large;
     }
 
     TooltipOverlay { }
