@@ -778,6 +778,7 @@ impl Snapshotter {
                             .map(|is_open| is_open.snapshot(self)),
                     })
                 }
+                object_tree::SubWindowKind::Dialog => object_tree::SubWindowKind::Dialog,
             },
         }
     }

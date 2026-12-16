@@ -1,11 +1,12 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-import { DatePickerPopup, Date, Button } from "std-widgets.slint";
+import { DatePickerDialog, DatePickerPopup, Date, Button } from "std-widgets.slint";
 export { Date }
 
 export component TestCase inherits Window {
     in-out property <bool> datepicker-created;
+    in-out property <bool> datepicker-dialog-created;
     width: 600px;
     height: 600px;
 
@@ -27,6 +28,22 @@ export component TestCase inherits Window {
         clicked => { d.show(); }
     }
 
+    dd := DatePickerDialog {
+        date: root.date;
+
+        accepted(date) => {
+            root.result-date = date;
+        }
+
+        init => {
+            root.datepicker-dialog-created = true;
+        }
+    }
+
+    bd := Button {
+        clicked => { dd.show-modal(WindowModality.window-modal); }
+    }
+
     in property <Date> date;
     out property <Date> result-date;
 }
@@ -44,5 +61,30 @@ let button = result.pop().unwrap();
 
 button.invoke_accessible_default_action();
 assert_eq!(instance.get_datepicker_created(), true);
+```
+
+```rust
+// The popup's buttons are laid out and can be clicked
+let instance = TestCase::new().unwrap();
+instance.set_date(Date{ day: 17, month: 5, year: 2024});
+
+let button = slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::b").next().unwrap();
+button.invoke_accessible_default_action();
+
+let ok = slint_testing::ElementHandle::find_by_accessible_label(&instance, "OK").collect::<Vec<_>>();
+assert_eq!(ok.len(), 1);
+assert!(ok[0].size().width > 0.);
+ok[0].invoke_accessible_default_action();
+assert_eq!(instance.get_result_date(), Date{ day: 17, month: 5, year: 2024});
+```
+
+```rust
+let instance = TestCase::new().unwrap();
+instance.show().unwrap();
+assert_eq!(instance.get_datepicker_dialog_created(), false);
+
+let button = slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::bd").next().unwrap();
+button.invoke_accessible_default_action();
+assert_eq!(instance.get_datepicker_dialog_created(), true);
 ```
 */

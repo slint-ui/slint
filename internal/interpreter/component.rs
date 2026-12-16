@@ -382,7 +382,10 @@ fn make_static(compilation_unit: &mut CompilationUnit) {
     });
     for sub_component in &compilation_unit.sub_components {
         for sub_window in &sub_component.sub_windows {
-            let i_slint_compiler::llr::SubWindowKind::Popup { position, .. } = &sub_window.kind;
+            let i_slint_compiler::llr::SubWindowKind::Popup { position, .. } = &sub_window.kind
+            else {
+                continue;
+            };
             position.borrow_mut().visit_recursive_mut(&mut make_expression_static);
         }
     }

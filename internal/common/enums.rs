@@ -740,6 +740,15 @@ macro_rules! for_each_enums {
                 /// Smooth scroll animation to the scroll position
                 Smooth,
             }
+
+            /// This enum describes which windows a modal window blocks.
+            #[non_exhaustive]
+            pub enum WindowModality {
+                /// The window blocks input to its parent window.
+                WindowModal,
+                /// The window blocks input to all other windows of the application.
+                ApplicationModal,
+            }
         }
     };
 }

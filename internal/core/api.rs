@@ -451,6 +451,7 @@ impl raw_window_handle_06::HasDisplayHandle for WindowHandle {
 #[derive(Clone, Default)]
 pub struct WindowOptions {
     parent: Option<alloc::rc::Weak<dyn WindowAdapter>>,
+    modality: Option<crate::items::WindowModality>,
 }
 
 impl WindowOptions {
@@ -462,7 +463,7 @@ impl WindowOptions {
     /// The window always stays above its parent, even while the parent has focus.
     /// Unlike a window with `always-on-top`, it doesn't stay above other windows.
     /// Hiding the parent hides the window.
-    /// The window doesn't block input to its parent.
+    /// The window doesn't block input to its parent, unless it's modal, see [`Self::with_modality()`].
     /// If the platform doesn't support parent windows, Slint shows it as a normal window.
     ///
     /// The options don't keep `parent` alive.
@@ -471,6 +472,33 @@ impl WindowOptions {
     pub fn with_parent(mut self, parent: &Window) -> Self {
         self.parent = Some(alloc::rc::Rc::downgrade(&parent.0.window_adapter()));
         self
+    }
+
+    /// Makes the window modal: it blocks input to other windows until it's hidden.
+    ///
+    /// [`WindowModality::WindowModal`](crate::items::WindowModality::WindowModal) blocks the parent set with [`Self::with_parent()`].
+    /// Without a parent, the window is application modal.
+    /// [`WindowModality::ApplicationModal`](crate::items::WindowModality::ApplicationModal) blocks all other windows of the application.
+    ///
+    /// If the platform doesn't support modal windows, Slint blocks input to the other windows itself.
+    /// The windowing system then doesn't keep the window above the windows it blocks.
+    #[must_use]
+    pub fn with_modality(mut self, modality: crate::items::WindowModality) -> Self {
+        self.modality = Some(modality);
+        self
+    }
+
+    /// The modality set with [`Self::with_modality()`],
+    /// with window-modal turned into application-modal when there's no parent.
+    #[doc(hidden)]
+    pub fn modality(&self) -> Option<crate::items::WindowModality> {
+        use crate::items::WindowModality;
+        self.modality.map(|modality| match modality {
+            WindowModality::WindowModal if self.parent().is_none() => {
+                WindowModality::ApplicationModal
+            }
+            modality => modality,
+        })
     }
 
     /// The window adapter of the window set with [`Self::with_parent()`], if it still exists.
@@ -554,7 +582,7 @@ impl Window {
     /// ```
     ///
     /// Returns [`PlatformError::Unsupported`] if the window is already shown
-    /// and the options have a parent that still exists.
+    /// and the options have a modality or a parent that still exists.
     pub fn show_with_options(&self, options: WindowOptions) -> Result<(), PlatformError> {
         self.0.show_with_options(options)
     }
@@ -715,6 +743,79 @@ impl Window {
             .0
             .try_context()
             .is_some_and(|ctx| ctx.platform_context().window_event_hook.borrow().is_some());
+
+        if self.0.is_blocked_by_modal_window() {
+            use crate::platform::{InternalEvent, WindowEvent};
+            match &event {
+                WindowEvent::CloseRequested => {
+                    return Ok(WindowEventDispatchResult::Rejected);
+                }
+                WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::Resized { .. }
+                | WindowEvent::WindowActiveChanged(..)
+                | WindowEvent::PointerExited => (),
+                WindowEvent::Internal(event) => match **event {
+                    InternalEvent::Mouse(BackendMouseEvent::Exit) => (),
+                    InternalEvent::Mouse(BackendMouseEvent::Pressed { .. })
+                    | InternalEvent::Touch { phase: TouchPhase::Started, .. } => {
+                        self.0.close_popups_on_blocked_press();
+                        return Ok(WindowEventDispatchResult::Accepted);
+                    }
+                    InternalEvent::Key(_)
+                    | InternalEvent::Touch { .. }
+                    | InternalEvent::Mouse(_) => {
+                        // Accept so it will not be propagated to something else
+                        return Ok(WindowEventDispatchResult::Accepted);
+                    }
+                },
+                WindowEvent::PointerPressed { .. } => {
+                    self.0.close_popups_on_blocked_press();
+                    return Ok(WindowEventDispatchResult::Accepted);
+                }
+                WindowEvent::KeyPressRepeated { .. }
+                | WindowEvent::KeyPressed { .. }
+                | WindowEvent::KeyReleased { .. }
+                | WindowEvent::PointerMoved { .. }
+                | WindowEvent::PointerReleased { .. }
+                | WindowEvent::PointerScrolled { .. } => {
+                    // Accept so it will not be propagated to something else
+                    return Ok(WindowEventDispatchResult::Accepted);
+                }
+            }
+        }
+
+        if let Some(ctx) = self.0.try_context() {
+            use crate::platform::{InternalEvent, WindowEvent};
+            let platform_context = ctx.platform_context();
+            match &event {
+                WindowEvent::PointerExited => {
+                    platform_context.clear_pointer_window(&self.0.window_adapter())
+                }
+                WindowEvent::PointerPressed { .. }
+                | WindowEvent::PointerReleased { .. }
+                | WindowEvent::PointerMoved { .. }
+                | WindowEvent::PointerScrolled { .. } => {
+                    platform_context.set_pointer_window(&self.0.window_adapter())
+                }
+                WindowEvent::Internal(event) => match **event {
+                    InternalEvent::Mouse(BackendMouseEvent::Exit) => {
+                        platform_context.clear_pointer_window(&self.0.window_adapter())
+                    }
+                    InternalEvent::Mouse(_) | InternalEvent::Touch { .. } => {
+                        platform_context.set_pointer_window(&self.0.window_adapter())
+                    }
+                    InternalEvent::Key(_) => {}
+                },
+                WindowEvent::KeyPressed { .. }
+                | WindowEvent::KeyPressRepeated { .. }
+                | WindowEvent::KeyReleased { .. }
+                | WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::Resized { .. }
+                | WindowEvent::CloseRequested
+                | WindowEvent::WindowActiveChanged(_) => {}
+            }
+        }
+
         let event_for_hook = hook_installed
             .then(|| match &event {
                 crate::platform::WindowEvent::Internal(event) => event.public_representation(),
