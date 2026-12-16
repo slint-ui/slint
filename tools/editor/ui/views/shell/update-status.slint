@@ -20,30 +20,26 @@ export global UpdateStatus {
         return root.has-news();
     }
 
-    public pure function label-for(state: UpdateState) -> string {
-        if state == UpdateState.Available {
+    public pure function label() -> string {
+        if Api.update-state == UpdateState.Available {
             return @tr("Install update");
         }
-        if state == UpdateState.Downloading {
+        if Api.update-state == UpdateState.Downloading {
             return @tr("Downloading");
         }
-        if state == UpdateState.ReadyToInstall {
+        if Api.update-state == UpdateState.ReadyToInstall {
             return @tr("Update ready");
         }
-        if state == UpdateState.Installing {
+        if Api.update-state == UpdateState.Installing {
             return @tr("Installing");
         }
-        if state == UpdateState.RestartRequired {
+        if Api.update-state == UpdateState.RestartRequired {
             return @tr("Restart to update");
         }
-        if state == UpdateState.Error {
+        if Api.update-state == UpdateState.Error {
             return @tr("Update failed");
         }
         return "";
-    }
-
-    public pure function label() -> string {
-        return root.label-for(Api.update-state);
     }
 
     public pure function percent(progress: float) -> string {
@@ -51,7 +47,7 @@ export global UpdateStatus {
     }
 
     public pure function shows-progress() -> bool {
-        return Api.update-state == UpdateState.Downloading && Api.update-download-progress > 0;
+        return Api.update-state == UpdateState.Downloading && Api.update-progress-reported;
     }
 
     public pure function tone() -> color {
@@ -92,24 +88,11 @@ component ProgressRing inherits Rectangle {
     }
 }
 
-component MeasuredLabel inherits Text {
-    visible: false;
-    font-size: Typography.caption.size;
-    font-weight: FontWeight.medium;
-}
-
 component UpdateStatusPill inherits Rectangle {
     private property <length> inset: Metrics.space-regular;
     private property <length> gap: Metrics.space-small;
-    private property <length> label-width: max(
-        available.preferred-width,
-        ready.preferred-width,
-        installing.preferred-width,
-        restart.preferred-width,
-        failed.preferred-width,
-        downloading.preferred-width + root.gap + percent-slot.preferred-width);
 
-    width: 2 * root.inset + Metrics.icon-small + root.gap + root.label-width;
+    width: row.preferred-width;
     height: Style.shell.status-pill-height;
     border-radius: self.height / 2;
     background: UpdateStatus.tone().with-alpha(touch.has-hover ? 0.24 : 0.14);
@@ -124,15 +107,14 @@ component UpdateStatusPill inherits Rectangle {
         }
     }
 
-    available := MeasuredLabel { text: UpdateStatus.label-for(UpdateState.Available); }
-    downloading := MeasuredLabel { text: UpdateStatus.label-for(UpdateState.Downloading); }
-    ready := MeasuredLabel { text: UpdateStatus.label-for(UpdateState.ReadyToInstall); }
-    installing := MeasuredLabel { text: UpdateStatus.label-for(UpdateState.Installing); }
-    restart := MeasuredLabel { text: UpdateStatus.label-for(UpdateState.RestartRequired); }
-    failed := MeasuredLabel { text: UpdateStatus.label-for(UpdateState.Error); }
-    percent-slot := MeasuredLabel { text: UpdateStatus.percent(1.0); }
+    percent-slot := Text {
+        visible: false;
+        text: UpdateStatus.percent(1.0);
+        font-size: Typography.caption.size;
+        font-weight: FontWeight.medium;
+    }
 
-    HorizontalLayout {
+    row := HorizontalLayout {
         padding-left: root.inset;
         padding-right: root.inset;
         spacing: root.gap;
