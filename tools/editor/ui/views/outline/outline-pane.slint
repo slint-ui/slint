@@ -65,7 +65,6 @@ export component OutlinePane inherits Rectangle {
                         x: self.absolute-position.x + event.position.x,
                         y: self.absolute-position.y + event.position.y,
                     });
-                    outline-tree.clear-drop-target();
                     return DragAction.none;
                 }
                 dropped(event) => {

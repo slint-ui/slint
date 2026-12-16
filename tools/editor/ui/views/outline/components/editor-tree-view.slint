@@ -8,7 +8,6 @@ import { Api, DropLocation, OutlineTreeNode } from "../../../api.slint";
 import { ElementVisuals } from "../../../element-visuals.slint";
 import { Icons } from "../../../icons/index.slint";
 import { EditorScrollIndicators, EditorTooltip, ElementNameLabel } from "../../../components/index.slint";
-import { OutlineDragRow } from "../../shell/index.slint";
 
 component EditorTreeRow {
     in property <TreeStyle> style: Style.tree;
@@ -24,14 +23,6 @@ component EditorTreeRow {
     in property <int> hovered-offset: -1;
     in property <bool> editing-id;
     in property <bool> keyboard-focused;
-
-    in property <bool> hide-drag-source;
-    in property <bool> gap-before;
-    in property <bool> gap-after;
-    in property <OutlineTreeNode> gap-target;
-    in property <int> gap-target-index;
-    in property <DropLocation> gap-location;
-    callback drop-target-changed(int, DropLocation, bool);
 
     pure callback make-drag-data(string, int) -> data-transfer;
     callback can-drop(DropEvent, string, int, DropLocation) -> DragAction;
@@ -50,8 +41,8 @@ component EditorTreeRow {
     property <bool> row-has-hover: !AppState.has-active-drag() && root.content-has-hover
         && root.tree-pointer.x >= root.absolute-position.x
         && root.tree-pointer.x < root.absolute-position.x + root.width
-        && root.tree-pointer.y >= root.absolute-position.y + root.content-y
-        && root.tree-pointer.y < root.absolute-position.y + root.content-y + Metrics.outline-row-height;
+        && root.tree-pointer.y >= root.absolute-position.y
+        && root.tree-pointer.y < root.absolute-position.y + Metrics.outline-row-height;
     property <bool> is-component: node.indent-level == 0;
     property <bool> has-name: !root.is-component && (node.element-id != "" || root.editing-id);
     property <string> row-label: node.element-id != "" ? node.element-id : node.element-type;
@@ -59,12 +50,14 @@ component EditorTreeRow {
     property <DropLocation> active-drop-location: DropLocation.onto;
     property <bool> drop-allowed: false;
     property <Point> grab-offset;
-    property <bool> pointer-in-gap: false;
-    property <length> gap-height: root.gap-before || root.gap-after ? Metrics.outline-row-height : 0px;
-    property <length> content-y: root.gap-before ? root.gap-height : 0px;
     property <image> row-icon: ElementVisuals.for-kind(node.icon-kind).icon;
+    property <bool> drop-onto: row-drop.has-drag && root.drop-allowed && root.active-drop-location == DropLocation.onto;
+    property <bool> drop-beside: row-drop.has-drag && root.drop-allowed && root.active-drop-location != DropLocation.onto;
+    property <length> parent-content-x: root.style.row.padding-inline
+        + max(0, min(root.gutter-segments, root.max-gutter-columns) - 1) * root.style.row.toggle-width
+        + root.style.row.hit-size;
 
-    height: Metrics.outline-row-height + root.gap-height;
+    height: Metrics.outline-row-height;
     vertical-stretch: 0;
     horizontal-stretch: 1;
     accessible-role: AccessibleRole.list-item;
@@ -113,25 +106,13 @@ component EditorTreeRow {
     }
 
     function drop-location-for-y(y: length) -> DropLocation {
-        if root.gap-before && y < root.gap-height {
-            return y > Metrics.outline-row-height * 2 / 3 ? DropLocation.after : root.gap-location;
-        }
-        if root.gap-after && y >= Metrics.outline-row-height - 4px {
-            return root.gap-location;
-        }
-        let content-y = y - root.content-y;
-        if content-y < Metrics.outline-row-height / 3 {
+        if y < Metrics.outline-row-height / 3 {
             return DropLocation.before;
         }
-        if content-y > Metrics.outline-row-height * 2 / 3 {
+        if y > Metrics.outline-row-height * 2 / 3 {
             return DropLocation.after;
         }
         return DropLocation.onto;
-    }
-
-    function in-gap(y: length) -> bool {
-        return (root.gap-before && y < root.gap-height)
-            || (root.gap-after && y >= Metrics.outline-row-height - 4px);
     }
 
     function can-use-drop-location(location: DropLocation) -> bool {
@@ -162,29 +143,21 @@ component EditorTreeRow {
             horizontal-stretch: 1;
 
             row-chrome := Rectangle {
-                opacity: root.hide-drag-source && row-drag.dragging ? 0 : 1;
                 horizontal-stretch: 1;
-                height: Metrics.outline-row-height + root.gap-height;
+                height: Metrics.outline-row-height;
 
                 row-highlight := Rectangle {
                     x: Style.sidebar-spacing.list-inset;
                     width: parent.width - self.x;
-                    y: root.content-y;
                     height: Metrics.outline-row-height;
                     border-radius: root.style.row.radius;
-                    border-width: row-drop.has-drag
-                        && root.drop-allowed
-                        && root.active-drop-location == DropLocation.onto
-                        && !root.pointer-in-gap
+                    border-width: root.drop-onto
                         ? root.style.drop-border-width
                         : root.keyboard-focused ? Metrics.focus-width : 0px;
                     border-color: root.keyboard-focused ? Colors.focus : root.style.row.accent;
                     background: root.current
                         ? root.style.row.selected-background
-                        : row-drop.has-drag
-                        && root.drop-allowed
-                        && root.active-drop-location == DropLocation.onto
-                        && !root.pointer-in-gap
+                        : root.drop-onto
                         ? root.style.drop-background
                         : root.row-has-hover
                             || (root.node.uri == root.hovered-source-uri && root.node.offset == root.hovered-offset)
@@ -220,28 +193,21 @@ component EditorTreeRow {
                         can-drop(event) => {
                             if AppState.drag-cancelled() || row-drag.dragging {
                                 root.drop-allowed = false;
-                                root.drop-target-changed(root.row-index, root.active-drop-location, false);
                                 return DragAction.none;
                             }
                             AppState.update-outline-drag-position(root.drop-event-window-position(event));
-                            let gap = root.in-gap(event.position.y);
-                            root.pointer-in-gap = gap;
-                            let target = gap ? root.gap-target : root.node;
-                            let target-index = gap ? root.gap-target-index : root.row-index;
                             root.active-drop-location = root.drop-location-for-y(event.position.y);
                             if !root.can-use-drop-location(root.active-drop-location) {
                                 root.drop-allowed = false;
-                                root.drop-target-changed(root.row-index, root.active-drop-location, false);
                                 return DragAction.none;
                             }
                             let action = root.can-drop(
                                 event,
-                                target.uri,
-                                target.offset,
+                                root.node.uri,
+                                root.node.offset,
                                 root.active-drop-location,
                             );
                             root.drop-allowed = action != DragAction.none;
-                            root.drop-target-changed(target-index, root.active-drop-location, root.drop-allowed);
                             return action;
                         }
                         dropped(event) => {
@@ -251,21 +217,17 @@ component EditorTreeRow {
                                 return DragAction.none;
                             }
                             AppState.update-outline-drag-position(root.drop-event-window-position(event));
-                            let gap = root.in-gap(event.position.y);
-                            root.pointer-in-gap = gap;
-                            let target = gap ? root.gap-target : root.node;
                             root.active-drop-location = root.drop-location-for-y(event.position.y);
                             if !root.can-use-drop-location(root.active-drop-location) {
                                 root.drop-allowed = false;
-                                root.drop-target-changed(root.row-index, root.active-drop-location, false);
                                 return DragAction.none;
                             }
                             root.drop-allowed = false;
                             AppState.finish-outline-drag();
                             return root.dropped(
                                 event,
-                                target.uri,
-                                target.offset,
+                                root.node.uri,
+                                root.node.offset,
                                 root.active-drop-location,
                             );
                         }
@@ -273,7 +235,6 @@ component EditorTreeRow {
 
                     row-touch := TouchArea {
                         width: parent.width;
-                        y: root.content-y;
                         height: Metrics.outline-row-height;
                         pointer-event(event) => {
                             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
@@ -295,7 +256,6 @@ component EditorTreeRow {
 
                     HorizontalLayout {
                         x: 0px;
-                        y: root.content-y;
                         width: parent.width;
                         height: Metrics.outline-row-height;
                         alignment: LayoutAlignment.start;
@@ -423,17 +383,15 @@ component EditorTreeRow {
                         }
                     }
 
-                    if root.gap-before || root.gap-after: OutlineDragRow {
-                        style: root.style.row;
-                        row-background: root.style.row.hover-background;
-                        y: root.gap-before ? 0px : Metrics.outline-row-height;
-                        width: parent.width;
-                        height: root.gap-height;
-                        content-inset: root.style.row.padding-inline
-                            + (root.gap-target.indent-level + (root.gap-location == DropLocation.onto ? 1 : 0)) * root.style.row.toggle-width
-                            + root.style.row.hit-size;
+                    if root.drop-beside: Rectangle {
+                        x: root.parent-content-x;
+                        y: root.active-drop-location == DropLocation.before ? 0px : parent.height - self.height;
+                        width: parent.width - self.x;
+                        height: root.style.drop-line-width;
+                        border-radius: self.height / 2;
+                        background: root.style.row.accent;
                         accessible-role: AccessibleRole.region;
-                        accessible-label: @tr("Outline insertion preview");
+                        accessible-label: @tr("Outline drop line");
                     }
                 }
             }
@@ -455,15 +413,6 @@ export component EditorTreeView inherits FocusScope {
     callback row-hovered(string, int, string);
     callback row-element-id-changed(string, int, string);
     callback row-component-renamed(string, string, string);
-    private property <int> drop-row: -1;
-    private property <DropLocation> drop-location: DropLocation.onto;
-    private property <Point> drag-pointer: AppState.outline-drag-pointer-position;
-    private property <bool> show-gap: AppState.outline-drag-active
-        && !AppState.outline-drag-cancelled && root.drop-row >= 0
-        && root.drag-pointer.x >= tree.absolute-position.x
-        && root.drag-pointer.x < tree.absolute-position.x + tree.width
-        && root.drag-pointer.y >= tree.absolute-position.y
-        && root.drag-pointer.y < tree.absolute-position.y + tree.height;
     private property <int> hovered-row-index: -1;
     private property <int> focused-row-index: 0;
     private property <int> visible-focus-index: min(root.focused-row-index, root.rows.length - 1);
@@ -485,16 +434,6 @@ export component EditorTreeView inherits FocusScope {
     accessible-label: root.accessible-name;
     accessible-delegate-focus: root.visible-focus-index;
     accessible-item-count: root.rows.length;
-
-    changed show-gap => {
-        if !root.show-gap {
-            root.drop-row = -1;
-        }
-    }
-
-    public function clear-drop-target() {
-        root.drop-row = -1;
-    }
 
     function focus-row(index: int) {
         root.focused-row-index = index;
@@ -610,24 +549,6 @@ export component EditorTreeView inherits FocusScope {
             hovered-source-uri: root.hovered-source-uri;
             hovered-offset: root.hovered-offset;
             editing-id: row.uri == root.editing-uri && row.offset == root.editing-offset;
-            hide-drag-source: root.show-gap;
-            gap-before: root.show-gap && root.drop-location == DropLocation.before && i == root.drop-row;
-            gap-after: root.show-gap
-                && root.drop-location != DropLocation.before
-                && i >= root.drop-row
-                && (i == root.drop-row || row.indent-level > root.rows[root.drop-row].indent-level)
-                && (i + 1 == root.rows.length || root.rows[i + 1].indent-level <= root.rows[root.drop-row].indent-level);
-            gap-target: root.drop-row >= 0 ? root.rows[root.drop-row] : row;
-            gap-target-index: root.drop-row;
-            gap-location: root.drop-location;
-            drop-target-changed(index, location, allowed) => {
-                if allowed {
-                    root.drop-row = index;
-                    root.drop-location = location;
-                } else {
-                    root.drop-row = -1;
-                }
-            }
             current-source-uri: root.current-source-uri;
             current-offset: root.current-offset;
             max-gutter-columns: root.max-gutter-columns;
