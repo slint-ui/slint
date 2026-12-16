@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use super::{
     displays,
@@ -103,13 +103,7 @@ pub(super) fn read_displays(source: &str) -> Result<Vec<Display>, String> {
                     .into(),
                 None => slint::format!("{width} × {height}"),
             };
-            let rotatable = match property(display, "rotatable")? {
-                Some(value) => {
-                    value.as_boolean_lit().ok_or("Display rotatable must be a boolean")?.value
-                }
-                None => false,
-            };
-            Ok(Display { width, height, name, rotatable })
+            Ok(Display { width, height, name })
         })
         .collect::<Result<Vec<_>, String>>()?;
     validate_displays(&displays)?;
@@ -261,7 +255,7 @@ pub(super) fn refresh(url: &lsp_types::Url) {
         }
         Some((
             state.editor_ui.as_ref()?.clone_strong(),
-            state.source_code.get(url).map(|source| source.code.clone()),
+            state.source_code.get(url).map(|source| source.code.to_string()),
         ))
     });
     let Some((editor, source)) = snapshot else { return };
@@ -299,7 +293,7 @@ pub(super) fn update(displays: &[Display]) -> Result<(), String> {
             }
             let url = project_url(state)?;
             let source = state.source_code.get(&url)?;
-            Some((url, source.version, source.code.clone()))
+            Some((url, source.version, source.code.to_string()))
         })
         .ok_or("No editable project file")?;
     let source_file = std::sync::Arc::new(i_slint_compiler::diagnostics::SourceFileInner::new(
@@ -348,7 +342,7 @@ mod tests {
     }
 
     fn display(width: i32, height: i32) -> Display {
-        Display { name: slint::format!("{width} × {height}"), width, height, rotatable: false }
+        Display { name: slint::format!("{width} × {height}"), width, height }
     }
 
     fn project_id(index: i32) -> DisplayId {

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 #![cfg(target_arch = "wasm32")]
 #![deny(clippy::print_stderr, clippy::print_stdout, clippy::disallowed_methods)]
@@ -315,8 +315,11 @@ impl SlintServer {
             M::UpdateUserSettings { name, contents } => {
                 crate::language::store_user_settings(&name, &contents);
             }
-            M::SendWorkspaceEdit { label, edit } => {
+            M::SendWorkspaceEdit { label, edit, fingerprints } if fingerprints.is_empty() => {
                 forward_workspace_edit(ctx.server_notifier.clone(), label, Ok(edit));
+            }
+            M::SendWorkspaceEdit { .. } | M::RestoreFiles { .. } => {
+                tracing::warn!("Received a standalone Visual Editor write in the language server");
             }
             M::SendShowMessage { message } => {
                 let _ = ctx

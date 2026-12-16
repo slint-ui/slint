@@ -1,11 +1,12 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cspell:ignore tobytes
 
 import contextlib
 import json
 import sys
+import time
 from collections.abc import Iterator
 from io import BytesIO
 from pathlib import Path
@@ -14,7 +15,7 @@ from tempfile import TemporaryDirectory
 import slint_testing
 from editor_sync import EditorSync, current_editor_sync
 from PIL import Image
-from slint_testing import wait_until
+from slint_testing import keys, wait_until
 from ui_assertions import expect
 from ui_reporting import capture_failure, current_report, replay_stage
 
@@ -75,6 +76,17 @@ def double_click_at(
 def press_key(window: slint_testing.Window, key: str) -> None:
     window.dispatch_event(slint_testing.KeyPressedEvent(text=key))
     window.dispatch_event(slint_testing.KeyReleasedEvent(text=key))
+
+
+def undo_shortcut(window: slint_testing.Window) -> None:
+    press_shortcut(window, keys.Control, "z")
+
+
+def redo_shortcut(window: slint_testing.Window) -> None:
+    if sys.platform == "win32":
+        press_shortcut(window, keys.Control, "y")
+    else:
+        press_shortcut(window, keys.Control, keys.Shift, "z")
 
 
 def press_keys(window: slint_testing.Window, text: str) -> None:
@@ -278,26 +290,79 @@ def open_recent_project(window: slint_testing.Window, name: str) -> None:
     item.single_click(left)
 
 
+ASSET_SUFFIXES = {
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".svg",
+    ".ttf",
+    ".otf",
+    ".ttc",
+    ".woff",
+    ".woff2",
+}
+
+
+SKIPPED_FOLDERS = {"node_modules", "target"}
+
+
+def shows_in_files_view(folder: Path) -> bool:
+    entries = [entry for entry in folder.iterdir() if not entry.name.startswith(".")]
+    slint_files = [
+        entry
+        for entry in entries
+        if entry.is_file() and entry.suffix.lower() == ".slint"
+    ]
+    has_folders = any(
+        entry.is_dir()
+        and entry.name not in SKIPPED_FOLDERS
+        and shows_in_files_view(entry)
+        for entry in entries
+    )
+    only_index = (
+        not has_folders
+        and len(slint_files) == 1
+        and slint_files[0].name.lower() == "index.slint"
+    )
+    return (has_folders or bool(slint_files)) and not only_index
+
+
+def file_view(path: Path) -> str:
+    if path.is_dir():
+        return "Files" if shows_in_files_view(path) else "Assets"
+    return "Assets" if path.suffix.lower() in ASSET_SUFFIXES else "Files"
+
+
 def file_row(window: slint_testing.Window, path: Path) -> slint_testing.Element:
     from canvas_interactions import center
 
-    tree = element(window, "Files", role=slint_testing.AccessibleRole.Tree)
+    view = file_view(path)
+    tree_role = slint_testing.AccessibleRole.Tree
+    if not elements(window, view, role=tree_role):
+        element(
+            window, view, role=slint_testing.AccessibleRole.Tab
+        ).invoke_accessible_default_action()
+    tree = element(window, view, role=tree_role)
     role = slint_testing.AccessibleRole.ListItem
     rect = tree.absolute_rect
     top = rect.y
     bottom = top + rect.height
     scroll_step = max(1, min(250, tree.size.height / 2))
-    for delta in [0, 10000] + [-scroll_step] * 32:
-        if delta:
-            window.dispatch_event(
-                slint_testing.PointerScrolledEvent(
-                    center(tree), delta_x=0, delta_y=delta
+    deadline = time.monotonic() + 5
+    while True:
+        for delta in [0, 10000] + [-scroll_step] * 32:
+            if delta:
+                window.dispatch_event(
+                    slint_testing.PointerScrolledEvent(
+                        center(tree), delta_x=0, delta_y=delta
+                    )
                 )
-            )
-        rows = elements(tree, str(path), role=role)
-        if len(rows) == 1 and top < center(rows[0]).y < bottom:
-            return element(tree, str(path), role=role)
-    raise AssertionError(f"No visible file row for {path!s}")
+            rows = elements(tree, str(path), role=role)
+            if len(rows) == 1 and top < center(rows[0]).y < bottom:
+                return element(tree, str(path), role=role)
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"No visible file row for {path!s}")
+        time.sleep(0.05)
 
 
 def palette_row(window: slint_testing.Window, kind: str) -> slint_testing.Element:

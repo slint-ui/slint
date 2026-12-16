@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 mod debugger;
 mod lsp_to_preview;
@@ -18,7 +18,7 @@ pub use lsp_to_preview::{
     LspToPreview, LspToPreviewMessage, PreviewComponent, PreviewConfig, RemoteConnectionState,
 };
 pub use pairing::PairingRejection;
-pub use preview_to_lsp::{PreviewTarget, PreviewToLsp, PreviewToLspMessage};
+pub use preview_to_lsp::{PreviewTarget, PreviewToLsp, PreviewToLspMessage, RestoreFile};
 pub use versioned_url::VersionedUrl;
 
 pub use lsp_types;

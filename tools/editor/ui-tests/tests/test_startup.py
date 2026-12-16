@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cspell:ignore zenity
 
@@ -399,6 +399,6 @@ def expect_broken_project_open(
     window: slint_testing.Window, root: Path, tmp_path: Path
 ) -> None:
     element(window, "Preview unavailable", role=slint_testing.AccessibleRole.Region)
-    file_row(window, root)
+    file_row(window, root / "Recovery.slint")
     screenshot(window).save(tmp_path / "switched-broken-project.png")
     assert not elements(window, "Fixture text", role=slint_testing.AccessibleRole.Text)

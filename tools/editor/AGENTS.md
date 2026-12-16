@@ -14,10 +14,41 @@ For example, the preview requests a file rename, the host editor applies it to d
 
 Direct filesystem access in `preview/ui/file_tree.rs` violates this boundary and needs a future fix, so never follow its example.
 
+Keep controls visible and visually unchanged while a workspace edit is pending.
+Disable input until the preview is ready, even if that means ignoring a quick second edit.
+This avoids flicker during reloads.
+
 ## Property Inspector Architecture and Workflow
 
-The Visual Editor is primarily designed to edit the value of properties as they are **in the Slint source code**.
-The runtime value should usually not be used when editing properties or showing property values.
+### Property Classification and Editor Selection
+
+**Rust decides whether the inspector can edit a binding as a value.**
+Slint uses `Properties.editor-property-value-data(name)` to select the editor and display the value.
+Reuse the same `PropertyValue` for both decisions.
+It reflects the active edit while one is in progress and the source binding otherwise.
+
+| Field | Meaning |
+| --- | --- |
+| `is-expression` | Show an expression chip when true and a value editor when false. |
+| `value-type` | The underlying property type, even when the inspector shows a chip. |
+| `value-resolved` | Whether evaluation produced a value. |
+
+For example, `root.width` can resolve to `100px` and still require an expression chip.
+Editing it as a number would replace the binding.
+In Slint, never use source text, type, or evaluation success to decide whether to show an expression chip.
+
+When the inspector shows the wrong editor, check the `PropertyValue` it receives first.
+
+- If the source classification is wrong, fix `map_property_to_ui()` or its helpers in [property_view.rs](preview/ui/property_view.rs).
+  Cover the case in the `inspector_property_values` test table.
+- If the classification is wrong only during an edit, check how the Rust debug hook supplies the override.
+- If the classification is correct, fix the Slint component that consumes it.
+- If the UI needs information that `PropertyValue` lacks, extend the shared API.
+
+When adding support for a new binding form, update the Rust classification and the Slint editor together.
+Use the Visual Editor's editing requirements to decide which behavior to keep from the LSP live preview.
+
+### Editing Properties
 
 In order to provide instant feedback without updating the Slint source and waiting for a reload, the editor should use this workflow when editing properties:
 
@@ -31,14 +62,7 @@ In order to provide instant feedback without updating the Slint source and waiti
     - After the source edit arrives, the preview will reload, the debug hook will clear and the actual source value will be set.
     - Use `Properties.inspector-cancel()` to discard the staged changes and restore the previous overrides.
 
-When displaying a property, the editor should therefore show:
-
-1. The debug hook value, if one is set
-   * This indicates a pending edit
-2. The source value
-
-This is implemented in `Properties.editor-property-value-data()`.
-Always report if you need to use another function to display a property value, flag this to the user explicitly and ask how to proceed!
+If you need to display a property value using a different API, explain why and ask the user how to proceed.
 
 **Without explicit approval, DO NOT:**
 
@@ -48,14 +72,13 @@ Always report if you need to use another function to display a property value, f
     - After the source edit completes, the debug hooks will clear and the property inspector will show the source values again.
     - The editor must not anticipate any particular source edit. It must always react to the source as it is on disk. The source is authoritative.
 
-
 ### Property APIs
 
-- Use `Properties.editor-property-value-data(name)` for property editor displays: active debug-hook override first, then source value.
+- Use `Properties.editor-property-value-data(name)` for both `is-expression` and the displayed value.
+  For geometry fields, use it for `is-expression` and keep reading coordinates and dimensions from the selection geometry APIs.
 - Use `Properties.hooked-property-value-data(hook-name, fallback)` when hook and source names differ or a custom fallback is needed.
   It returns the active debug-hook override, otherwise the supplied fallback.
-- Use `Properties.source-property-value-data(name, fallback)` for authored expressions, units, binding presence, and comparisons that decide whether to submit edits.
-  These must remain independent of debug-hook overrides.
+- Use `Properties.source-property-value-data(name, fallback)` only when you need the authored source independent of pending edits,
+  such as translation context, original units, binding presence, or comparisons before submitting edits.
 - Use `Properties.runtime-property-value-data(name, fallback)` only when the actual running value is required, such as matching rendered text.
   It includes active debug hooks; wrapping it in another hook lookup is redundant.
-  Keep geometry editors on the selection geometry APIs.

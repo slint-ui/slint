@@ -8,7 +8,7 @@ Use it under any of these licenses, at your choice:
 - [Royalty-free License](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Royalty-free-2.0.md): free of charge for closed-source desktop, mobile, and web apps.
   Show that you use Slint, with the `AboutSlint` widget in your app or the Slint badge on your website.
   It doesn't cover embedded systems.
-- [Commercial license](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Software-3.0.md): for closed-source apps on any platform, including embedded systems.
+- [Commercial license](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Software-4.0.md): for closed-source apps on any platform, including embedded systems.
   See the [pricing](https://slint.dev/pricing).
 
 Under any of these licenses, the app's own source files can stay under a permissive license such as MIT or Apache-2.0.

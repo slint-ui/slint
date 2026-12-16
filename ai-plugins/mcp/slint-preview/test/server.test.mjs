@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -542,6 +542,29 @@ test("reports why a restored preview has no screenshot", async () => {
     assert.match(content[0].text, /Unknown property colour/);
     assert.equal(structuredContent.status, "error");
     assert.equal(isError, true);
+});
+
+test("keeps a failed preview's error until its card restarts", async () => {
+    for (const polls of [false, true]) {
+        const previewId = `failed-preview-${polls}`;
+        await callTool("publish_preview_capture", { previewId, stage: "started" });
+        if (polls) await callTool("poll_preview_capture", { previewId });
+        await callTool("publish_preview_capture", { previewId, error: "Unknown property colour" });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 6100));
+    for (const polls of [false, true]) {
+        const previewId = `failed-preview-${polls}`;
+        const failed = await callTool("get_preview_screenshot", { previewId });
+        assert.match(failed.content[0].text, /Unknown property colour/);
+
+        await callTool("publish_preview_capture", { previewId, stage: "started" });
+        await callTool("publish_preview_capture", { previewId, stage: "ready" });
+        const screenshot = callTool("get_preview_screenshot", { previewId });
+        await callTool("publish_preview_capture", {
+            previewId, captureId: await captureRequestId(previewId), png: "iVBORw0K",
+        });
+        assert.equal((await screenshot).structuredContent.status, "ready");
+    }
 });
 
 test("reports a crash while a screenshot is pending and ignores a late capture", async () => {

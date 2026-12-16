@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! This module contains all enums exposed in the .slint language.
 
@@ -97,7 +97,7 @@ macro_rules! for_each_enums {
 
             /// This enum describes whether an event was rejected or accepted by an event handler.
             #[non_exhaustive]
-            enum EventResult {
+            pub enum EventResult {
                 /// The event is rejected by this event handler and may then be handled by the parent item
                 Reject,
                 /// The event is accepted and won't be processed further
