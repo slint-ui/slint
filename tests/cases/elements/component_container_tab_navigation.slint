@@ -6,15 +6,18 @@
 export component TestCase inherits Window {
     in property <component-factory> factory <=> embedded.component-factory;
     in property <bool> skip-embedded <=> embedded.skip-tab-navigation;
+    in property <bool> show-after: true;
     out property <bool> before-focused: before.has-focus;
-    out property <bool> after-focused: after.has-focus;
+    out property <bool> after-focused;
 
     width: 300px;
     height: 300px;
     VerticalLayout {
         before := FocusScope {}
         embedded := ComponentContainer {}
-        after := FocusScope {}
+        if show-after: FocusScope {
+            changed has-focus => { root.after-focused = self.has-focus; }
+        }
     }
 }
 
@@ -29,10 +32,12 @@ let factory = slint::ComponentFactory::new(move |context| {
     let compiler = slint_interpreter::Compiler::new();
     let result = pollster::block_on(compiler.build_from_source(
         r#"export component Inner {
-            out property <bool> focused;
+            out property <bool> first-focused: first.has-focus;
+            out property <bool> second-focused;
             in property <bool> show: true;
+            first := FocusScope {}
             if show: FocusScope {
-                changed has-focus => { root.focused = self.has-focus; }
+                changed has-focus => { root.second-focused = self.has-focus; }
             }
         }"#.into(),
         std::path::PathBuf::from("embedded.slint"),
@@ -55,19 +60,51 @@ tab();
 assert!(instance.get_before_focused());
 tab();
 let inner = inner.take().unwrap();
-assert_eq!(inner.get_property("focused").unwrap(), Value::Bool(true));
+let first_focused = || inner.get_property("first-focused").unwrap() == Value::Bool(true);
+let second_focused = || inner.get_property("second-focused").unwrap() == Value::Bool(true);
+assert!(first_focused());
+tab();
+assert!(second_focused());
 tab();
 assert!(instance.get_after_focused());
 shift_tab();
-assert_eq!(inner.get_property("focused").unwrap(), Value::Bool(true));
+assert!(second_focused());
 
+// Skipping prevents entry. Focus already inside can still move between the children.
 instance.set_skip_embedded(true);
 shift_tab();
-assert!(instance.get_before_focused());
+assert!(first_focused());
+tab();
+assert!(second_focused());
 tab();
 assert!(instance.get_after_focused());
 shift_tab();
 assert!(instance.get_before_focused());
-assert_eq!(inner.get_property("focused").unwrap(), Value::Bool(false));
+
+// Check the traversal steps themselves. Filtering out focus candidates would
+// give the same final focus but still visit every item in the embedded tree.
+let window = i_slint_core::window::WindowInner::from_pub(instance.window());
+let before = window.focus_item.borrow().upgrade().unwrap();
+let container = before.next_sibling().unwrap();
+let after = container.next_sibling().unwrap();
+assert!(container.first_child().is_some());
+assert_eq!(container.next_focus_item(), after);
+assert_eq!(after.previous_focus_item(), container);
+
+tab();
+assert!(instance.get_after_focused());
+shift_tab();
+assert!(instance.get_before_focused());
+
+// With the container last, Shift+Tab wraps through the root's last descendant.
+instance.set_show_after(false);
+shift_tab();
+assert!(instance.get_before_focused());
+tab();
+assert!(instance.get_before_focused());
+
+instance.set_skip_embedded(false);
+shift_tab();
+assert!(second_focused());
 ```
 */
