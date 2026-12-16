@@ -147,6 +147,11 @@ pub fn lsp_to_preview(message: LspToPreviewMessage) {
         }
         M::SetConfiguration { config } => {
             config_changed(config);
+            PREVIEW_STATE.with_borrow_mut(|state| {
+                if state.source_code.is_empty() {
+                    project_file::offer_setup(state, None);
+                }
+            });
         }
         M::SetUserSettings { name, contents } => {
             set_user_settings(name, contents);
@@ -157,9 +162,10 @@ pub fn lsp_to_preview(message: LspToPreviewMessage) {
                 preview_component.url,
                 preview_component.component
             );
-            PREVIEW_STATE.with_borrow(|preview_state| {
+            PREVIEW_STATE.with_borrow_mut(|preview_state| {
                 if let Some(editor_ui) = &preview_state.editor_ui {
                     editor_ui.global::<ui::Preview>().set_can_run(true);
+                    project_file::offer_setup(preview_state, Some(&preview_component.url));
                 }
             });
             apply_preview_to_file_tree(&preview_component);
@@ -295,6 +301,7 @@ pub struct PreviewState {
     requested_display: ui::DisplayId,
     current_previewed_component: Option<PreviewComponent>,
     current_project_root: Option<Url>,
+    setup_state: project_file::SetupState,
     project_generation: u64,
     file_tree_controller: Option<ui::file_tree::SharedFileTreeController>,
     current_load_behavior: Option<LoadBehavior>,
@@ -407,6 +414,7 @@ impl PreviewState {
             std::time::Duration::from_millis(WORKSPACE_EDIT_TIMEOUT_MS),
             || {
                 PREVIEW_STATE.with_borrow_mut(|state| {
+                    project_file::setup_timed_out(state);
                     state.pending_documents.clear();
                     state.history.cancel();
                     undo_redo::update_controls(state);
@@ -500,7 +508,7 @@ fn delete_document(url: &lsp_types::Url) {
         )
     });
 
-    project_file::refresh(url);
+    project_file::refresh(url, false);
     if let Some(current) = current
         && (&current.url == url || url_is_used)
     {
@@ -531,6 +539,7 @@ fn reset_project_state(root: Option<Url>) {
         state.current_previewed_component = None;
         state.config = PreviewConfig::default();
         state.current_project_root = root;
+        state.setup_state = Default::default();
         state.project_generation = state.project_generation.wrapping_add(1);
         (state.api.upgrade(), state.editor_ui.as_ref().map(|editor_ui| editor_ui.clone_strong()))
     });
@@ -768,7 +777,7 @@ fn set_contents(url: &VersionedUrl, content: String) {
         let received_pending = changed && preview_state.received_document(url.url());
         (reload, invalidate, received_pending)
     });
-    project_file::refresh(url.url());
+    project_file::refresh(url.url(), received_pending);
     if invalidate {
         inspector::invalidate();
     }

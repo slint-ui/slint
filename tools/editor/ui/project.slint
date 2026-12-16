@@ -24,6 +24,11 @@ export global Project {
     in-out property <string> creation-error;
 
     in-out property <ProjectFileState> project-file-state: ProjectFileState.Missing;
+    in-out property <string> setup-main-file;
+    in-out property <bool> setup-visible;
+    in-out property <string> setup-error;
+    callback choose-main-file();
+    callback save-project-file(main-file: string);
     callback create-new-project() -> bool;
     callback create-new-slint-file() -> string;
     callback open-existing-project() -> bool;
