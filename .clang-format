@@ -15,8 +15,8 @@ ColumnLimit: 100
 # How much weight do extra characters after the line length limit have.
 # PenaltyExcessCharacter: 4
 
-# Disable reflow of qdoc comments: indentation rules are different.
-# Translation comments and SDPX-License-Identifiers either.
+# cSpell: ignore qdoc ifdef QBENCHMARK
+# Preserve indentation in qdoc comments, translation comments, and SPDX license identifiers.
 CommentPragmas: "^(!|:|\\s*[S]PDX-License-Identifier: )"
 
 # We want a space between the type and the star for pointer types.
