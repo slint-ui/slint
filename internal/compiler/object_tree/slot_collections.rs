@@ -77,7 +77,6 @@ pub(super) fn declare(slot: &DeclaredSlot, root: &ElementRc, tr: &TypeRegister) 
         id: slot.name.clone(),
         base_type: tr.empty_type(),
         slot_collection: true,
-        debug: root.borrow().debug.clone(),
         ..Default::default()
     }
     .make_rc();
@@ -262,7 +261,6 @@ fn create_projection(
             .map(ElementType::Component)
             .or_else(|| slot.component_type.clone())
             .unwrap_or_else(|| tr.empty_type()),
-        debug: template.borrow().debug.clone(),
         ..Default::default()
     }
     .make_rc();

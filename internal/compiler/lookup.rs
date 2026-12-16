@@ -399,6 +399,7 @@ impl LookupObject for IdLookup {
             while let Some(elem) = stack.pop() {
                 let elem_ref = elem.borrow();
                 if !elem_ref.id.is_empty()
+                    && !elem_ref.id.starts_with('$')
                     && let Some(r) =
                         f(&elem_ref.id, Expression::ElementReference(Rc::downgrade(&elem)).into())
                 {

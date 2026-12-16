@@ -1939,6 +1939,51 @@ pub mod tests {
     }
 
     #[test]
+    fn collection_slot_source_elements() {
+        let source = r#"
+            component Page { in property <string> title; }
+            component Pages {
+                default slot <[Page]> pages;
+                for row in [{name: "x"}]: Text { text: row.name; }
+                for page in pages: Text { text: page.title; }
+                for page in pages: page { }
+            }
+        "#;
+        let (mut dc, uri, _) = test::loaded_document_cache_with_experimental(source.into());
+        let doc = dc.get_document(&uri).unwrap().node.clone().unwrap();
+        let offset = |needle: &str| TextSize::new(source.find(needle).unwrap() as u32);
+        for expression in ["row.name", "page.title"] {
+            let node = dc.element_at_offset(&uri, offset(expression)).unwrap();
+            assert_eq!(node.element.borrow().base_type.to_string(), "Text");
+        }
+
+        let name = offset("row.name") + TextSize::of("row.");
+        let token = token_at_offset(&doc, name).unwrap();
+        let items = completion::completion_at(&mut dc, token.clone(), name, None).unwrap();
+        assert!(items.iter().any(|item| item.label == "name"));
+        let tooltip = hover::get_tooltip(&mut dc, token).unwrap();
+        assert_matches!(
+            tooltip.contents,
+            lsp_types::HoverContents::Markup(m) if m.value.contains("name: string")
+        );
+
+        let page = offset("page.title");
+        let token = token_at_offset(&doc, page).unwrap();
+        let items = completion::completion_at(&mut dc, token, page, None).unwrap();
+        assert!(items.iter().any(|item| item.label == "page"));
+        assert!(items.iter().any(|item| item.label == "pages"));
+        assert!(!items.iter().any(|item| item.label.starts_with('$')));
+
+        let symbols = get_document_symbols(&mut dc, &lsp_types::TextDocumentIdentifier { uri });
+        let Some(DocumentSymbolResponse::Nested(symbols)) = symbols else { panic!() };
+        let pages = symbols.iter().find(|symbol| symbol.name == "Pages").unwrap();
+        let children = pages.children.as_ref().unwrap();
+        assert_eq!(children.len(), 3);
+        assert_eq!(children[1].name, "Text");
+        assert!(children[1].children.is_none());
+    }
+
+    #[test]
     fn test_document_symbols_hello_world() {
         let (mut dc, uri, _) = loaded_document_cache(
             r#"import { Button, VerticalBox } from "std-widgets.slint";
