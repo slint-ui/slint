@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 from pathlib import Path
 
@@ -138,7 +138,7 @@ def test_paste_inserts_element_at_pointer(
         snapshot.wait_for_applied(expected)
 
 
-def test_paste_over_selected_container_inserts_child_at_pointer(
+def test_paste_over_selected_container_adds_element_to_root(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
@@ -147,15 +147,13 @@ def test_paste_over_selected_container_inserts_child_at_pointer(
     source_file = fixture_project / "Main.slint"
     source = source_file.read_bytes()
     rectangle = element_block(source, b"root-rectangle := ")
-    child = (
+    copy = (
         rectangle.replace(b"root-rectangle", b"root-rectangle-2", 1)
-        .replace(b"x: 40px;", b"x: 90px;", 1)
-        .replace(b"y: 40px;", b"y: 60px;", 1)
-        .replace(b"\n", b"\n    ")
+        .replace(b"x: 40px;", b"x: 130px;", 1)
+        .replace(b"y: 40px;", b"y: 100px;", 1)
     )
-    expected = source.replace(
-        rectangle, rectangle[: -len(b"}")] + b"    " + child + b"\n    }", 1
-    )
+    nested = element_block(source, b"NestedCard {")
+    expected = source.replace(nested, nested + b"\n    " + copy, 1)
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
         window = first_window(editor)
         wait_for_source(source_file, source)

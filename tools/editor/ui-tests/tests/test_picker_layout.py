@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import pytest
 import slint_testing
@@ -121,9 +121,9 @@ def test_pickers_drag_independently_and_reopen_beside_current_anchor(
         field = control(window, "Rectangle background color picker")
         assert origin.x + main.size.width < field.absolute_position.x
         handle = control(window, "Move Fill picker")
-        gesture(window, center(handle), shifted(center(handle), x=-100, y=40))
+        gesture(window, center(handle), shifted(center(handle), x=-100, y=-40))
         assert main.absolute_position.x == pytest.approx(origin.x - 100)
-        assert main.absolute_position.y == pytest.approx(origin.y + 40)
+        assert main.absolute_position.y == pytest.approx(origin.y - 40)
         click_picker_button(window, "Edit stop 2 color")
         stop = picker_panel(window, "stop")
         assert stop.absolute_position.x + stop.size.width < main.absolute_position.x
@@ -203,6 +203,13 @@ def test_overlapping_pickers_raise_the_dragged_panel(
         window = first_window(editor)
         select_outline_row(window, "fill")
         open_gradient(window)
+        main = picker_panel(window, "main")
+        handle = control(window, "Move Fill picker")
+        gesture(
+            window,
+            center(handle),
+            shifted(center(handle), y=-main.absolute_position.y),
+        )
         click_picker_button(window, "Edit stop 2 color")
         main, stop = picker_panel(window, "main"), picker_panel(window, "stop")
         handle = control(window, "Move Fill picker")

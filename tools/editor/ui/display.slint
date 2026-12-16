@@ -1,12 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 @rust-attr(derive(Eq, serde::Serialize, serde::Deserialize))
 export struct Display {
     name: string,
     width: int,
     height: int,
-    rotatable: bool,
 }
 
 @rust-attr(derive(Copy, Eq, serde::Serialize, serde::Deserialize))
@@ -26,7 +25,7 @@ export global Displays {
     changed selected-display => { self.landscape = self.selected-display.width > self.selected-display.height; }
     changed selected-display-id => { self.landscape = self.selected-display.width > self.selected-display.height; }
     public function set-landscape(value: bool) {
-        if self.selected-display.rotatable { self.landscape = value; }
+        self.landscape = value;
     }
     public pure function displays(personal: bool) -> [Display] {
         return personal ? self.personal-displays : self.project-displays;

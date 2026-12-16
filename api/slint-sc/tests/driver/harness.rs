@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Software-4.0
 
 //! Helpers available to the `` ```rust `` test code of the Slint SC test cases.
 //! The driver includes this module in every generated test program.

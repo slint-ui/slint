@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # CI configuration that affects most jobs. Reusable workflows used by a single
 # job belong in the group gating that job instead.
@@ -132,6 +132,13 @@ ai_plugins: &ai_plugins
  - 'ai-plugins/**'
  - *ci_config
 
+grammar:
+ - 'editors/grammar/**'
+ - 'editors/sublime/Slint.sublime-syntax'
+ - 'editors/vscode/tests/grammar/**'
+ - *js_config
+ - *ci_config
+
 # The preview view renders with the Wasm interpreter
 slint_preview_view:
  - 'ai-plugins/mcp/slint-preview/**'
@@ -231,7 +238,6 @@ vsce:
  # The VS Code Extension packages the MCP
  - *ai_plugins
  - 'editors/vscode/**'
- - 'docs/common/src/utils/slint.tmLanguage.json'
 
 slintpad:
  - *internal
@@ -244,7 +250,6 @@ slintpad:
  - 'api/wasm-interpreter/**'
  - 'tools/lsp/**'
  - 'api/rs/**'
- - 'docs/common/src/utils/slint.tmLanguage.json'
  - *js_config
 
 servo_example:

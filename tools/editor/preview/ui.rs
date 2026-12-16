@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore BBBX Sometype structurize
 use std::collections::BTreeMap;
@@ -251,7 +251,6 @@ pub fn initialize_editor(
     api.on_override_selected_element_geometry(super::override_selected_element_geometry);
     api.on_override_selected_element_rotation(super::override_selected_element_rotation);
     api.on_override_selected_element_border_radius(super::override_selected_element_border_radius);
-    api.on_reset_selected_element_border_radius(super::reset_selected_element_border_radius);
     api.on_persist_selected_element_border_radius(super::persist_selected_element_border_radius);
 
     properties_api.on_inspector_preview(super::inspector::preview_property);
@@ -283,6 +282,16 @@ pub fn initialize_editor(
     api.on_set_element_id(super::set_element_id);
     properties_api.on_string_is_single_line(|value| !value.contains('\n') && !value.contains('\r'));
     properties_api.on_property_declaration_ranges(super::property_declaration_ranges);
+    let open_api_weak = api_weak.clone();
+    properties_api.on_open_in_code_editor(move |property_name| {
+        let Some(api) = open_api_weak.upgrade() else {
+            return;
+        };
+        super::open_in_code_editor(
+            api.get_current_element().source_uri,
+            super::property_declaration_ranges(property_name).defined_at.expression_range.start,
+        );
+    });
     property_view::setup(editor_ui, &api);
     super::inline_text_edit::setup(editor_ui);
     let property_value_api_weak = properties_api_weak.clone();
@@ -459,7 +468,11 @@ fn unit_model(units: &[expression_types::WrittenUnit]) -> ModelRc<SharedString> 
 }
 
 fn is_equal_value(c: &PropertyValue, n: &PropertyValue) -> bool {
-    c.code == n.code && c.value_resolved == n.value_resolved && c.value_brush == n.value_brush
+    c.code == n.code
+        && c.is_expression == n.is_expression
+        && c.value_type == n.value_type
+        && c.value_resolved == n.value_resolved
+        && c.value_brush == n.value_brush
 }
 
 fn is_equal_property(c: &PropertyInformation, n: &PropertyInformation) -> bool {
@@ -469,6 +482,7 @@ fn is_equal_property(c: &PropertyInformation, n: &PropertyInformation) -> bool {
 fn is_equal_element(c: &ElementInformation, n: &ElementInformation) -> bool {
     c.id == n.id
         && c.type_name == n.type_name
+        && c.builtin_type_name == n.builtin_type_name
         && c.source_uri == n.source_uri
         && c.offset == n.offset
 }
@@ -583,15 +597,14 @@ fn map_value_and_type(
     fn map_color(
         mapping: &mut ValueMapping,
         color: slint::Color,
-        kind: PropertyValueKind,
+        value_type: PropertyValueType,
         code: SharedString,
         value_resolved: bool,
     ) {
         let color_string = brushes::color_to_string(color);
         mapping.headers.push(mapping.name_prefix.clone());
         mapping.current_values.push(PropertyValue {
-            value_kind: kind,
-            kind,
+            value_type,
             value_resolved,
             display_string: color_string.clone(),
             brush_kind: BrushKind::Solid,
@@ -611,7 +624,7 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: get_value::<f32>(value).to_shared_string(),
-                kind: PropertyValueKind::Float,
+                value_type: PropertyValueType::Float,
                 value_float: get_value::<f32>(value),
                 code: get_code(value),
                 accessor_path: mapping.name_prefix.clone(),
@@ -623,8 +636,7 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: get_value::<i32>(value).to_shared_string(),
-                kind: PropertyValueKind::Integer,
-                value_kind: PropertyValueKind::Integer,
+                value_type: PropertyValueType::Integer,
                 value_int: get_value::<i32>(value),
                 code: get_code(value),
                 accessor_path: mapping.name_prefix.clone(),
@@ -635,8 +647,7 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: slint::format!("{}{}", get_value::<f32>(value), WrittenUnit::Ms),
-                kind: PropertyValueKind::Float,
-                value_kind: PropertyValueKind::Float,
+                value_type: PropertyValueType::Float,
                 value_float: get_value::<f32>(value),
                 visual_items: unit_model(&[WrittenUnit::S, WrittenUnit::Ms]),
                 value_int: 1,
@@ -650,8 +661,7 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: slint::format!("{}{}", get_value::<f32>(value), WrittenUnit::Phx),
-                kind: PropertyValueKind::Float,
-                value_kind: PropertyValueKind::Float,
+                value_type: PropertyValueType::Float,
                 value_float: get_value::<f32>(value),
                 visual_items: unit_model(&[
                     WrittenUnit::Px,
@@ -673,8 +683,7 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: slint::format!("{}{}", get_value::<f32>(value), WrittenUnit::Px),
-                kind: PropertyValueKind::Float,
-                value_kind: PropertyValueKind::Float,
+                value_type: PropertyValueType::Float,
                 value_float: get_value::<f32>(value),
                 visual_items: unit_model(&[
                     WrittenUnit::Px,
@@ -696,8 +705,7 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: slint::format!("{}{}", get_value::<f32>(value), WrittenUnit::Rem),
-                kind: PropertyValueKind::Float,
-                value_kind: PropertyValueKind::Float,
+                value_type: PropertyValueType::Float,
                 value_float: get_value::<f32>(value),
                 visual_items: unit_model(&[
                     WrittenUnit::Px,
@@ -719,8 +727,7 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: slint::format!("{}{}", get_value::<f32>(value), WrittenUnit::Deg),
-                kind: PropertyValueKind::Float,
-                value_kind: PropertyValueKind::Float,
+                value_type: PropertyValueType::Float,
                 value_float: get_value::<f32>(value),
                 visual_items: unit_model(&[
                     WrittenUnit::Deg,
@@ -743,8 +750,7 @@ fn map_value_and_type(
                     get_value::<f32>(value),
                     WrittenUnit::Percent
                 ),
-                kind: PropertyValueKind::Float,
-                value_kind: PropertyValueKind::Float,
+                value_type: PropertyValueType::Float,
                 value_float: get_value::<f32>(value),
                 visual_items: unit_model(&[WrittenUnit::Percent]),
                 value_int: 0,
@@ -758,8 +764,7 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: slint::format!("\"{}\"", get_value::<SharedString>(value)),
-                kind: PropertyValueKind::String,
-                value_kind: PropertyValueKind::String,
+                value_type: PropertyValueType::String,
                 value_string: get_value::<SharedString>(value),
                 code: get_code(value),
                 accessor_path: mapping.name_prefix.clone(),
@@ -770,7 +775,7 @@ fn map_value_and_type(
             map_color(
                 mapping,
                 get_value::<slint::Color>(value),
-                PropertyValueKind::Color,
+                PropertyValueType::Color,
                 get_code(value),
                 value.is_some(),
             );
@@ -781,7 +786,7 @@ fn map_value_and_type(
                 slint::Brush::SolidColor(c) => map_color(
                     mapping,
                     c,
-                    PropertyValueKind::Brush,
+                    PropertyValueType::Brush,
                     get_code(value),
                     value.is_some(),
                 ),
@@ -789,8 +794,7 @@ fn map_value_and_type(
                     mapping.headers.push(mapping.name_prefix.clone());
                     mapping.current_values.push(PropertyValue {
                         display_string: SharedString::from("Linear Gradient"),
-                        kind: PropertyValueKind::Brush,
-                        value_kind: PropertyValueKind::Brush,
+                        value_type: PropertyValueType::Brush,
                         value_resolved: value.is_some(),
                         brush_kind: BrushKind::Linear,
                         value_float: lg.angle(),
@@ -810,8 +814,7 @@ fn map_value_and_type(
                     mapping.headers.push(mapping.name_prefix.clone());
                     mapping.current_values.push(PropertyValue {
                         display_string: SharedString::from("Radial Gradient"),
-                        kind: PropertyValueKind::Brush,
-                        value_kind: PropertyValueKind::Brush,
+                        value_type: PropertyValueType::Brush,
                         value_resolved: value.is_some(),
                         brush_kind: BrushKind::Radial,
                         value_brush: slint::Brush::RadialGradient(rg.clone()),
@@ -830,8 +833,7 @@ fn map_value_and_type(
                     mapping.headers.push(mapping.name_prefix.clone());
                     mapping.current_values.push(PropertyValue {
                         display_string: SharedString::from("Conic Gradient"),
-                        kind: PropertyValueKind::Brush,
-                        value_kind: PropertyValueKind::Brush,
+                        value_type: PropertyValueType::Brush,
                         value_resolved: value.is_some(),
                         brush_kind: BrushKind::Conic,
                         value_brush: slint::Brush::ConicGradient(cg.clone()),
@@ -850,8 +852,8 @@ fn map_value_and_type(
                     mapping.headers.push(mapping.name_prefix.clone());
                     mapping.current_values.push(PropertyValue {
                         display_string: SharedString::from("Unknown Brush"),
-                        kind: PropertyValueKind::Code,
-                        value_kind: PropertyValueKind::Code,
+                        is_expression: true,
+                        value_type: PropertyValueType::Unknown,
                         value_resolved: false,
                         value_string: SharedString::from("???"),
                         accessor_path: mapping.name_prefix.clone(),
@@ -865,8 +867,7 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: get_value::<bool>(value).to_shared_string(),
-                kind: PropertyValueKind::Boolean,
-                value_kind: PropertyValueKind::Boolean,
+                value_type: PropertyValueType::Boolean,
                 value_bool: get_value::<bool>(value),
                 accessor_path: mapping.name_prefix.clone(),
                 code: get_code(value),
@@ -890,8 +891,7 @@ fn map_value_and_type(
                     enumeration.name,
                     enumeration.values[selected_value]
                 ),
-                kind: PropertyValueKind::Enum,
-                value_kind: PropertyValueKind::Enum,
+                value_type: PropertyValueType::Enum,
                 value_string: enumeration.name.as_str().into(),
                 default_selection: i32::try_from(enumeration.default_value).unwrap_or_default(),
                 value_int: i32::try_from(selected_value).unwrap_or_default(),
@@ -978,8 +978,8 @@ fn map_value_and_type(
             mapping.headers.push(mapping.name_prefix.clone());
             mapping.current_values.push(PropertyValue {
                 display_string: "Unsupported type".into(),
-                kind: PropertyValueKind::Code,
-                value_kind: PropertyValueKind::Code,
+                is_expression: true,
+                value_type: PropertyValueType::Unknown,
                 value_string: "???".into(),
                 accessor_path: mapping.name_prefix.clone(),
                 code: get_code(value),
@@ -993,8 +993,12 @@ fn map_value_and_type(
     }
 
     mapping.code_value = PropertyValue {
-        kind: PropertyValueKind::Code,
-        value_kind: PropertyValueKind::Code,
+        is_expression: true,
+        value_type: if *ty == Type::Image {
+            PropertyValueType::Image
+        } else {
+            PropertyValueType::Unknown
+        },
         code: get_code(value),
         ..Default::default()
     };
@@ -1173,7 +1177,10 @@ fn source_property_value(
     if !property.code.is_empty() {
         return property.code;
     }
-    if property.kind == PropertyValueKind::Enum && !property.value_string.is_empty() {
+    if !property.is_expression
+        && property.value_type == PropertyValueType::Enum
+        && !property.value_string.is_empty()
+    {
         return property.value_string;
     }
     if !property.display_string.is_empty() {
@@ -1356,31 +1363,32 @@ fn set_property_value_table(
 
 fn default_property_value(source: &PropertyValue) -> PropertyValue {
     let mut pv = PropertyValue {
-        kind: source.kind,
+        value_type: source.value_type,
+        is_expression: source.is_expression,
         accessor_path: source.accessor_path.clone(),
         ..Default::default()
     };
-    match source.kind {
-        PropertyValueKind::Boolean => {
+    match source.value_type {
+        PropertyValueType::Boolean => {
             pv.display_string = "false".into();
             pv.code = "false".into();
         }
-        PropertyValueKind::Brush => {
+        PropertyValueType::Brush => {
             pv.display_string = "#00000000".into();
             pv.brush_kind = BrushKind::Solid;
             pv.value_brush = slint::Color::default().into();
             pv.code = "#00000000".into();
         }
-        PropertyValueKind::Code => {
+        PropertyValueType::Unknown | PropertyValueType::Image => {
             pv.display_string = "Code".into();
         }
-        PropertyValueKind::Color => {
+        PropertyValueType::Color => {
             pv.display_string = "#00000000".into();
             pv.brush_kind = BrushKind::Solid;
             pv.value_brush = slint::Color::default().into();
             pv.code = "#00000000".into();
         }
-        PropertyValueKind::Enum => {
+        PropertyValueType::Enum => {
             let enum_selection: SharedString = format!(
                 "{}.{}",
                 source.value_string,
@@ -1398,15 +1406,15 @@ fn default_property_value(source: &PropertyValue) -> PropertyValue {
             pv.visual_items = source.visual_items.clone();
             pv.code = enum_selection;
         }
-        PropertyValueKind::Float => {
+        PropertyValueType::Float => {
             pv.display_string = "0.0".into();
             pv.code = "0.0".into();
         }
-        PropertyValueKind::Integer => {
+        PropertyValueType::Integer => {
             pv.display_string = "0".into();
             pv.code = "0".into();
         }
-        PropertyValueKind::String => {
+        PropertyValueType::String => {
             pv.display_string = "".into();
             pv.code = "\"\"".into();
         }
@@ -1573,7 +1581,7 @@ mod tests {
         platform::{PointerEventButton, WindowEvent},
     };
 
-    use super::{PropertyInformation, PropertyValue, PropertyValueKind};
+    use super::{PropertyInformation, PropertyValue, PropertyValueType};
 
     #[test]
     fn test_combo_option_index() {
@@ -1602,16 +1610,17 @@ mod tests {
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::create_ui().unwrap();
         let properties_api = editor.global::<super::Properties>();
-        for (code, kind, value_kind, expected) in [
-            ("", PropertyValueKind::Float, PropertyValueKind::Float, 16.),
-            ("28px", PropertyValueKind::Float, PropertyValueKind::Float, 28.),
-            ("root.drop-shadow-blur", PropertyValueKind::Code, PropertyValueKind::Float, 28.),
-            ("root.drop-shadow-blur", PropertyValueKind::Code, PropertyValueKind::Code, 16.),
+        for (code, is_expression, value_resolved, expected) in [
+            ("", false, true, 16.),
+            ("28px", false, true, 28.),
+            ("root.drop-shadow-blur", true, true, 28.),
+            ("root.drop-shadow-blur", true, false, 16.),
         ] {
             properties_api.on_source_property_value_data(move |_, _| PropertyValue {
                 code: code.into(),
-                kind,
-                value_kind,
+                is_expression,
+                value_type: PropertyValueType::Float,
+                value_resolved,
                 value_float: 28.,
                 ..Default::default()
             });
@@ -1628,7 +1637,7 @@ mod tests {
                 if name == "drop-shadow-blur" {
                     PropertyValue {
                         value_float: 42.,
-                        value_kind: PropertyValueKind::Float,
+                        value_type: PropertyValueType::Float,
                         value_resolved: true,
                         ..Default::default()
                     }
@@ -1662,6 +1671,7 @@ mod tests {
         api.set_current_element(super::ElementInformation {
             source_uri: "file:///shadow.slint".into(),
             type_name: "Rectangle".into(),
+            builtin_type_name: "Rectangle".into(),
             ..Default::default()
         });
         api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
@@ -1671,7 +1681,8 @@ mod tests {
             }
             PropertyValue {
                 code: "24px".into(),
-                kind: PropertyValueKind::Float,
+                value_type: PropertyValueType::Float,
+                value_resolved: true,
                 value_float: 24.,
                 ..Default::default()
             }
@@ -1820,7 +1831,7 @@ mod tests {
                     if name.ends_with("offset-x") {
                         PropertyValue {
                             value_float: 44.,
-                            value_kind: PropertyValueKind::Float,
+                            value_type: PropertyValueType::Float,
                             value_resolved: true,
                             ..Default::default()
                         }
@@ -1904,6 +1915,7 @@ mod tests {
         api.set_current_element(super::ElementInformation {
             source_uri: "file:///inspector.slint".into(),
             type_name: "Rectangle".into(),
+            builtin_type_name: "Rectangle".into(),
             ..Default::default()
         });
         api.set_selection(super::Selection {
@@ -1925,7 +1937,7 @@ mod tests {
                 PropertyValue {
                     code: "12px".into(),
                     value_float: 12.,
-                    value_kind: PropertyValueKind::Float,
+                    value_type: PropertyValueType::Float,
                     ..Default::default()
                 }
             } else {
@@ -2031,6 +2043,7 @@ mod tests {
         let api = editor.global::<super::Api>();
         api.set_current_element(super::ElementInformation {
             type_name: "Rectangle".into(),
+            builtin_type_name: "Rectangle".into(),
             ..Default::default()
         });
         api.set_selection(super::Selection {
@@ -2105,6 +2118,7 @@ mod tests {
         let api = editor.global::<super::Api>();
         api.set_current_element(super::ElementInformation {
             type_name: "Rectangle".into(),
+            builtin_type_name: "Rectangle".into(),
             ..Default::default()
         });
         api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
@@ -2169,14 +2183,7 @@ mod tests {
         });
     }
 
-    type RadiusChange = (super::CanvasCorner, Option<f32>);
-
-    fn drag_corner_radius(
-        corner: super::CanvasCorner,
-        radius_properties: &'static [(&'static str, f32)],
-        single_corner: bool,
-        radii: &[f32],
-    ) -> Vec<Vec<RadiusChange>> {
+    fn radius_editor(radius_properties: &'static [(&'static str, f32)]) -> super::EditorUi {
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::EditorUi::new().unwrap();
         editor
@@ -2186,6 +2193,7 @@ mod tests {
         let properties_api = editor.global::<super::Properties>();
         api.set_current_element(super::ElementInformation {
             type_name: "Rectangle".into(),
+            builtin_type_name: "Rectangle".into(),
             ..Default::default()
         });
         api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
@@ -2208,29 +2216,43 @@ mod tests {
             };
             PropertyValue {
                 code: format!("{radius}px").into(),
+                value_type: super::PropertyValueType::Float,
+                value_resolved: true,
                 value_float: radius,
                 ..Default::default()
             }
         });
+        editor.show().unwrap();
+        editor
+    }
+
+    fn element_bounds(
+        editor: &super::EditorUi,
+        label: &str,
+    ) -> (LogicalPosition, slint::LogicalSize) {
+        let element =
+            i_slint_backend_testing::ElementHandle::find_by_accessible_label(editor, label)
+                .next()
+                .unwrap();
+        (element.absolute_position(), element.size())
+    }
+
+    fn drag_corner_radius(
+        corner: super::CanvasCorner,
+        radius_properties: &'static [(&'static str, f32)],
+        single_corner: bool,
+        radii: &[f32],
+    ) -> Vec<Vec<(super::CanvasCorner, f32)>> {
+        let editor = radius_editor(radius_properties);
         let changes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let recorded = changes.clone();
-        api.on_override_selected_element_border_radius(move |corner, radius, single| {
-            assert_eq!(single, single_corner);
-            recorded.borrow_mut().push((corner, Some(radius)));
-        });
-        let recorded = changes.clone();
-        api.on_reset_selected_element_border_radius(move |corner| {
-            recorded.borrow_mut().push((corner, None));
-        });
-        editor.show().unwrap();
-
-        let bounds = |label: &str| {
-            let element =
-                i_slint_backend_testing::ElementHandle::find_by_accessible_label(&editor, label)
-                    .next()
-                    .unwrap();
-            (element.absolute_position(), element.size())
-        };
+        editor.global::<super::Api>().on_override_selected_element_border_radius(
+            move |corner, radius, single| {
+                assert_eq!(single, single_corner);
+                recorded.borrow_mut().push((corner, radius));
+            },
+        );
+        let bounds = |label: &str| element_bounds(&editor, label);
         let (frame_origin, frame_size) = bounds("Selected Rectangle");
         let zoom = frame_size.width / 180.;
         editor.window().dispatch_event(WindowEvent::PointerMoved {
@@ -2283,59 +2305,129 @@ mod tests {
         steps
     }
 
+    fn assert_corner_radius_drag_moves_only_its_corner_up_to_the_shorter_side(
+        corner: super::CanvasCorner,
+    ) {
+        let radii = &[
+            ("border-top-left-radius", 40.),
+            ("border-top-right-radius", 100.),
+            ("border-bottom-right-radius", 40.),
+            ("border-bottom-left-radius", 100.),
+        ];
+        let steps = drag_corner_radius(corner, radii, true, &[100., 50., 200.]);
+        assert_eq!(steps, [vec![(corner, 100.)], vec![(corner, 50.)], vec![(corner, 120.)]]);
+    }
+
     #[test]
-    fn corner_radius_drag_shrinks_adjacent_corners_to_fit() {
-        use super::CanvasCorner::*;
-        let steps = drag_corner_radius(
-            TopLeft,
-            &[
-                ("border-top-left-radius", 40.),
-                ("border-top-right-radius", 100.),
-                ("border-bottom-right-radius", 0.),
-                ("border-bottom-left-radius", 60.),
-            ],
-            true,
-            &[100., 50., 200.],
-        );
-        assert_eq!(
-            steps,
-            [
-                vec![(TopLeft, Some(100.)), (TopRight, Some(80.)), (BottomLeft, Some(20.))],
-                vec![(TopLeft, Some(50.)), (TopRight, None), (BottomLeft, None)],
-                vec![(TopLeft, Some(120.)), (TopRight, Some(60.)), (BottomLeft, Some(0.))],
-            ]
+    fn top_left_radius_drag_moves_only_its_corner_up_to_the_shorter_side() {
+        assert_corner_radius_drag_moves_only_its_corner_up_to_the_shorter_side(
+            super::CanvasCorner::TopLeft,
         );
     }
 
     #[test]
-    fn corner_radius_drag_shrinks_adjacent_corners_of_bottom_right() {
-        use super::CanvasCorner::*;
-        let steps = drag_corner_radius(
-            BottomRight,
-            &[
-                ("border-top-left-radius", 0.),
-                ("border-top-right-radius", 60.),
-                ("border-bottom-right-radius", 40.),
-                ("border-bottom-left-radius", 100.),
-            ],
-            true,
-            &[100., 50., 200.],
+    fn bottom_right_radius_drag_moves_only_its_corner_up_to_the_shorter_side() {
+        assert_corner_radius_drag_moves_only_its_corner_up_to_the_shorter_side(
+            super::CanvasCorner::BottomRight,
         );
-        assert_eq!(
-            steps,
-            [
-                vec![(BottomRight, Some(100.)), (BottomLeft, Some(80.)), (TopRight, Some(20.))],
-                vec![(BottomRight, Some(50.)), (BottomLeft, None), (TopRight, None)],
-                vec![(BottomRight, Some(120.)), (BottomLeft, Some(60.)), (TopRight, Some(0.))],
-            ]
-        );
+    }
+
+    #[test]
+    fn corner_radius_handles_stay_visible_but_ignore_drags_during_workspace_edits() {
+        let editor = radius_editor(&[("border-radius", 20.)]);
+        let api = editor.global::<super::Api>();
+        api.on_override_selected_element_border_radius(|_, _, _| panic!("Unexpected radius edit"));
+        api.on_persist_selected_element_border_radius(|| panic!("Unexpected radius commit"));
+        let center = |label| {
+            let (origin, size) = element_bounds(&editor, label);
+            LogicalPosition::new(origin.x + size.width / 2., origin.y + size.height / 2.)
+        };
+        let window = editor.window();
+        window.dispatch_event(WindowEvent::PointerMoved { position: center("Selected Rectangle") });
+        let label = "Rectangle radius top-left";
+        let start = center(label);
+        window.dispatch_event(WindowEvent::PointerMoved { position: start });
+        let diagnostics = editor.global::<super::Diagnostics>();
+        diagnostics.set_workspace_edit_pending(true);
+        slint::platform::update_timers_and_animations();
+        let handle = || {
+            i_slint_backend_testing::ElementHandle::find_by_accessible_label(&editor, label)
+                .next()
+                .unwrap()
+        };
+        assert_eq!(handle().accessible_enabled(), Some(false));
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: start,
+            button: PointerEventButton::Left,
+        });
+        let end = LogicalPosition::new(start.x + 8., start.y + 8.);
+        window.dispatch_event(WindowEvent::PointerMoved { position: end });
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: end,
+            button: PointerEventButton::Left,
+        });
+        assert_eq!(center(label), start);
+        diagnostics.set_workspace_edit_pending(false);
+        window.dispatch_event(WindowEvent::PointerMoved { position: start });
+        assert_eq!(handle().accessible_enabled(), Some(true));
+    }
+
+    #[test]
+    fn corner_radius_handle_follows_the_preview_override() {
+        let editor = radius_editor(&[("border-top-left-radius", 20.)]);
+        editor.global::<super::Properties>().on_hooked_property_value_data(|name, fallback| {
+            if name == "border-top-left-radius" {
+                PropertyValue { value_float: 50., ..fallback }
+            } else {
+                fallback
+            }
+        });
+        let (frame_origin, frame_size) = element_bounds(&editor, "Selected Rectangle");
+        let zoom = frame_size.width / 180.;
+        editor.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(
+                frame_origin.x + frame_size.width / 2.,
+                frame_origin.y + frame_size.height / 2.,
+            ),
+        });
+        let (origin, size) = element_bounds(&editor, "Rectangle radius top-left");
+        let center_x = origin.x + size.width / 2. - frame_origin.x;
+        let center_y = origin.y + size.height / 2. - frame_origin.y;
+        assert!((center_x - 50. * zoom).abs() < 0.5, "handle x {center_x}");
+        assert!((center_y - 50. * zoom).abs() < 0.5, "handle y {center_y}");
+    }
+
+    #[test]
+    fn oversized_corner_radius_handles_stay_inside_the_frame() {
+        let editor = radius_editor(&[
+            ("border-top-left-radius", 10.),
+            ("border-top-right-radius", 300.),
+            ("border-bottom-right-radius", 0.),
+            ("border-bottom-left-radius", 200.),
+        ]);
+        let (frame_origin, frame_size) = element_bounds(&editor, "Selected Rectangle");
+        editor.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(
+                frame_origin.x + frame_size.width / 2.,
+                frame_origin.y + frame_size.height / 2.,
+            ),
+        });
+        for name in ["top-left", "top-right", "bottom-right", "bottom-left"] {
+            let (origin, size) = element_bounds(&editor, &format!("Rectangle radius {name}"));
+            let center = (origin.x + size.width / 2., origin.y + size.height / 2.);
+            assert!(
+                (frame_origin.x..=frame_origin.x + frame_size.width).contains(&center.0)
+                    && (frame_origin.y..=frame_origin.y + frame_size.height).contains(&center.1),
+                "{name} handle at {center:?} is outside the frame",
+            );
+        }
     }
 
     #[test]
     fn linked_corner_radius_drag_stops_at_half_the_shorter_side() {
         use super::CanvasCorner::*;
         let steps = drag_corner_radius(TopLeft, &[("border-radius", 40.)], false, &[50., 200.]);
-        assert_eq!(steps, [vec![(TopLeft, Some(50.))], vec![(TopLeft, Some(60.))]]);
+        assert_eq!(steps, [vec![(TopLeft, 50.)], vec![(TopLeft, 60.)]]);
     }
 
     fn connect_fill_editor(
@@ -2345,7 +2437,7 @@ mod tests {
         let properties_api = editor.global::<super::Properties>();
         properties_api.on_source_property_value_data(move |_, _| PropertyValue {
             fill: fill.clone(),
-            kind: PropertyValueKind::Brush,
+            value_type: PropertyValueType::Brush,
             value_resolved: true,
             ..Default::default()
         });
@@ -2501,9 +2593,11 @@ mod tests {
             let editor = super::create_ui().unwrap();
             let api = editor.global::<super::Api>();
             let properties_api = editor.global::<super::Properties>();
-            if type_name == "Text" {
-                connect_has_property(&properties_api);
-                set_test_properties(&properties_api, &["text", "color"]);
+            connect_has_property(&properties_api);
+            match type_name {
+                "Window" => set_test_properties(&properties_api, &["background"]),
+                "Text" => set_test_properties(&properties_api, &["text", "color"]),
+                _ => {}
             }
             api.on_highlight_positions(|_, _| {
                 std::rc::Rc::new(VecModel::from(vec![super::SelectionRectangle::default()])).into()
@@ -2511,6 +2605,7 @@ mod tests {
             api.set_current_element(super::ElementInformation {
                 id: if type_name == "Window" { "root" } else { "selected" }.into(),
                 type_name: type_name.into(),
+                builtin_type_name: type_name.into(),
                 ..Default::default()
             });
             api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
@@ -2576,15 +2671,8 @@ mod tests {
                         };
                         PropertyValue {
                             code: code.into(),
-                            kind: if code.is_empty()
-                                || code.starts_with('#')
-                                || code.starts_with('@')
-                            {
-                                PropertyValueKind::Brush
-                            } else {
-                                PropertyValueKind::Code
-                            },
-                            value_kind: PropertyValueKind::Brush,
+                            is_expression: !code.is_empty() && !code.starts_with(['#', '@']),
+                            value_type: PropertyValueType::Brush,
                             fill: super::brushes::fill_from_brush(brush.clone()).unwrap(),
                             value_brush: brush,
                             value_resolved: resolved,
@@ -2624,7 +2712,14 @@ mod tests {
                     ..api.get_current_element()
                 });
                 slint::platform::update_timers_and_animations();
-                let field = find_element(&editor, &format!("{label} color picker"));
+                let field = find_element(
+                    &editor,
+                    &if hooked.is_none() && code.starts_with("root.") {
+                        format!("Open {label} in VS Code")
+                    } else {
+                        format!("{label} color picker")
+                    },
+                );
                 let field_center = field.absolute_position().y + field.size().height / 2.;
                 let swatch = i_slint_backend_testing::ElementHandle::find_by_element_id(
                     &editor,
@@ -2685,6 +2780,11 @@ mod tests {
                 .set_preview_availability(super::PreviewAvailability::Current);
             api.set_current_element(super::ElementInformation {
                 type_name: type_name.into(),
+                builtin_type_name: if type_name == "Text" {
+                    type_name.into()
+                } else {
+                    Default::default()
+                },
                 ..Default::default()
             });
             api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
@@ -2704,16 +2804,14 @@ mod tests {
                     if name == property_name {
                         PropertyValue {
                             code: source.map(|value| value.to_shared_string()).unwrap_or_default(),
-                            kind: PropertyValueKind::Boolean,
-                            value_kind: PropertyValueKind::Boolean,
+                            value_type: PropertyValueType::Boolean,
                             value_bool: source.unwrap_or(default),
                             value_resolved: true,
                             ..Default::default()
                         }
                     } else if name == "enabled" {
                         PropertyValue {
-                            kind: PropertyValueKind::Boolean,
-                            value_kind: PropertyValueKind::Boolean,
+                            value_type: PropertyValueType::Boolean,
                             value_bool: true,
                             value_resolved: true,
                             ..Default::default()
@@ -2792,8 +2890,7 @@ mod tests {
             properties_api.on_source_property_value_data(move |name, fallback| {
                 match name.as_str() {
                     "enabled" | "focus-on-click" | "focus-on-tab-navigation" => PropertyValue {
-                        kind: PropertyValueKind::Boolean,
-                        value_kind: PropertyValueKind::Boolean,
+                        value_type: PropertyValueType::Boolean,
                         value_bool: name != "enabled" || enabled,
                         value_resolved: true,
                         ..Default::default()
@@ -2928,7 +3025,7 @@ mod tests {
         properties_api.on_source_property_value_data(|name, fallback| {
             if name == "title" {
                 PropertyValue {
-                    kind: PropertyValueKind::String,
+                    value_type: PropertyValueType::String,
                     code: "\"Original\"".into(),
                     value_string: "Original".into(),
                     ..Default::default()
@@ -2971,7 +3068,7 @@ mod tests {
     }
 
     #[test]
-    fn clean_text_field_history_uses_editor_guards() {
+    fn clean_text_field_routes_undo_after_successful_and_failed_compilation() {
         use slint::platform::Key;
 
         i_slint_backend_testing::init_no_event_loop();
@@ -2991,7 +3088,7 @@ mod tests {
             api.set_selection(selection);
             connect_has_property(&properties_api);
             set_test_properties(&properties_api, &["title"]);
-            api.set_undo_enabled(true);
+            api.set_has_undo(true);
             let undo_count = std::rc::Rc::new(std::cell::Cell::new(0));
             let calls = undo_count.clone();
             api.on_undo(move || calls.set(calls.get() + 1));
@@ -3015,10 +3112,8 @@ mod tests {
             editor.window().dispatch_event(WindowEvent::KeyPressed { text: Key::Control.into() });
             test_press_key(&editor, "z".into());
             editor.window().dispatch_event(WindowEvent::KeyReleased { text: Key::Control.into() });
-            assert_eq!(undo_count.get(), i32::from(editable));
-            if editable {
-                assert!(!editor.global::<super::CanvasView>().get_nudging());
-            }
+            assert_eq!(undo_count.get(), 1);
+            assert!(!editor.global::<super::CanvasView>().get_nudging());
         }
     }
 
@@ -3384,7 +3479,7 @@ mod tests {
             true
         });
         editor.show().unwrap();
-        editor.window().set_size(slint::LogicalSize::new(1360., 860.));
+        editor.window().set_size(slint::LogicalSize::new(1360., 1200.));
         slint::platform::update_timers_and_animations();
         let switch = i_slint_backend_testing::ElementHandle::find_by_accessible_label(
             &editor,
@@ -3465,15 +3560,16 @@ mod tests {
         });
         editor.show().unwrap();
         editor.window().set_size(slint::LogicalSize::new(1360., 860.));
-        for (type_name, expected) in [
-            ("ComboBox", true),
-            ("RadioGroup", false),
-            ("TabWidget", true),
-            ("Slider", false),
-            ("Rectangle", false),
+        for (type_name, builtin_type_name, expected) in [
+            ("ComboBox", "", true),
+            ("CustomRadioGroup", "RadioGroup", false),
+            ("CustomTabs", "TabWidget", true),
+            ("Slider", "", false),
+            ("Rectangle", "Rectangle", false),
         ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
+            element.builtin_type_name = builtin_type_name.into();
             api.set_current_element(element);
             slint::platform::update_timers_and_animations();
             assert_eq!(
@@ -3611,6 +3707,7 @@ mod tests {
         for (type_name, expected) in [("TouchArea", true), ("Rectangle", false), ("Text", false)] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
+            element.builtin_type_name = type_name.into();
             api.set_current_element(element);
             slint::platform::update_timers_and_animations();
             assert_eq!(
@@ -3697,6 +3794,7 @@ mod tests {
         ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
+            element.builtin_type_name = type_name.into();
             api.set_current_element(element);
             slint::platform::update_timers_and_animations();
             for (label, expected) in
@@ -3767,6 +3865,7 @@ mod tests {
         });
         api.set_current_element(super::ElementInformation {
             type_name: "Text".into(),
+            builtin_type_name: "Text".into(),
             ..Default::default()
         });
         editor.show().unwrap();
@@ -3819,6 +3918,7 @@ mod tests {
         ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
+            element.builtin_type_name = type_name.into();
             api.set_current_element(element);
             slint::platform::update_timers_and_animations();
             for (label, expected) in [
@@ -3901,11 +4001,12 @@ mod tests {
             .set_preview_availability(super::PreviewAvailability::Current);
         let mut element = api.get_current_element();
         element.type_name = "Rectangle".into();
+        element.builtin_type_name = "Rectangle".into();
         api.set_current_element(element);
         let mut selection = api.get_selection();
         selection.highlight_index = 0;
         api.set_selection(selection);
-        api.set_undo_enabled(true);
+        api.set_has_undo(true);
         let undo_count = std::rc::Rc::new(std::cell::Cell::new(0));
         let count = undo_count.clone();
         api.on_undo(move || count.set(count.get() + 1));
@@ -4008,7 +4109,8 @@ mod tests {
             connect_fill_editor(&editor, super::FillData { kind, ..Default::default() });
             let session = editor.global::<super::FillSession>();
             let mut element = api.get_current_element();
-            element.type_name = "Rectangle".into();
+            element.type_name = "Card".into();
+            element.builtin_type_name = "Rectangle".into();
             api.set_current_element(element.clone());
             let mut selection = api.get_selection();
             selection.highlight_index = 0;
@@ -4022,10 +4124,10 @@ mod tests {
             assert!(session.get_canvas_active());
             assert_eq!(session.get_radial_active(), kind == super::BrushKind::Radial);
             assert_eq!(session.get_conic_active(), kind == super::BrushKind::Conic);
-            element.type_name = "Text".into();
+            element.builtin_type_name = "Text".into();
             api.set_current_element(element.clone());
             assert!(!session.get_canvas_active());
-            element.type_name = "Rectangle".into();
+            element.builtin_type_name = "Rectangle".into();
             api.set_current_element(element);
             assert!(session.get_canvas_active());
             request.target.canvas = false;
@@ -4624,7 +4726,7 @@ mod tests {
             display_priority: 1000,
             type_name: "Sometype".into(),
             value: PropertyValue {
-                kind: PropertyValueKind::String,
+                value_type: PropertyValueType::String,
                 value_string: value.into(),
                 code: value.into(),
                 ..Default::default()
@@ -4807,7 +4909,7 @@ export component Tester {{
         compare_pv(
             &pv,
             &super::PropertyValue {
-                kind: super::PropertyValueKind::Code,
+                is_expression: true,
                 code: expected_code.into(),
                 ..Default::default()
             },
@@ -4847,7 +4949,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "\"Test\"".into(),
                 code: "\"Test\"".into(),
-                kind: super::PropertyValueKind::String,
+                value_type: super::PropertyValueType::String,
                 value_string: "Test".into(),
                 ..Default::default()
             },
@@ -4871,7 +4973,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "100".into(),
                 code: "100".into(),
-                kind: super::PropertyValueKind::Float,
+                value_type: super::PropertyValueType::Float,
                 value_float: 100.0,
                 visual_items: std::rc::Rc::new(VecModel::from(vec![
                     "px".into(),
@@ -4905,7 +5007,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "378px".into(),
                 code: "378".into(),
-                kind: super::PropertyValueKind::Float,
+                value_type: super::PropertyValueType::Float,
                 value_float: 378.0,
                 visual_items: std::rc::Rc::new(VecModel::from(vec![
                     "px".into(),
@@ -4939,7 +5041,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "100000ms".into(),
                 code: "100000".into(),
-                kind: super::PropertyValueKind::Float,
+                value_type: super::PropertyValueType::Float,
                 value_float: 100000.0,
                 visual_items: std::rc::Rc::new(VecModel::from(vec!["s".into(), "ms".into()]))
                     .into(),
@@ -4967,7 +5069,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "36000deg".into(),
                 code: "36000".into(),
-                kind: super::PropertyValueKind::Float,
+                value_type: super::PropertyValueType::Float,
                 value_float: 36000.0,
                 visual_items: std::rc::Rc::new(VecModel::from(vec![
                     "deg".into(),
@@ -4998,7 +5100,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "10%".into(),
                 code: "10".into(),
-                kind: super::PropertyValueKind::Float,
+                value_type: super::PropertyValueType::Float,
                 value_float: 10.0,
                 visual_items: std::rc::Rc::new(VecModel::from(vec!["%".into()])).into(),
                 ..Default::default()
@@ -5023,7 +5125,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "#aabbcc".into(),
                 code: "\"#aabbcc\"".into(),
-                kind: super::PropertyValueKind::Color,
+                value_type: super::PropertyValueType::Color,
                 value_brush: slint::Brush::SolidColor(slint::Color::from_argb_u8(
                     0xff, 0xaa, 0xbb, 0xcc,
                 )),
@@ -5049,7 +5151,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "12".into(),
                 code: "12".into(),
-                kind: super::PropertyValueKind::Integer,
+                value_type: super::PropertyValueType::Integer,
                 value_int: 12,
                 ..Default::default()
             },
@@ -5073,7 +5175,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "true".into(),
                 code: "true".into(),
-                kind: super::PropertyValueKind::Boolean,
+                value_type: super::PropertyValueType::Boolean,
                 value_bool: true,
                 ..Default::default()
             },
@@ -5097,7 +5199,7 @@ export component Tester {{
             super::PropertyValue {
                 display_string: "false".into(),
                 code: "false".into(),
-                kind: super::PropertyValueKind::Boolean,
+                value_type: super::PropertyValueType::Boolean,
                 value_bool: false,
                 ..Default::default()
             },
@@ -5124,9 +5226,8 @@ export component Tester {{
                 accessor_path: "first".into(),
                 display_string: "\"first of a kind\"".into(),
                 code: "\"first of a kind\"".into(),
-                kind: super::PropertyValueKind::String,
+                value_type: super::PropertyValueType::String,
                 value_string: "first of a kind".into(),
-                value_kind: PropertyValueKind::String,
                 ..Default::default()
             },
             "first",
@@ -5153,14 +5254,14 @@ export component Tester {{
                 super::PropertyValue {
                     display_string: "true".into(),
                     code: "true".into(),
-                    kind: super::PropertyValueKind::Boolean,
+                    value_type: super::PropertyValueType::Boolean,
                     value_bool: true,
                     ..Default::default()
                 },
                 super::PropertyValue {
                     display_string: "23".into(),
                     code: "23".into(),
-                    kind: super::PropertyValueKind::Integer,
+                    value_type: super::PropertyValueType::Integer,
                     value_int: 23,
                     ..Default::default()
                 },
@@ -5197,28 +5298,28 @@ export component Tester {{
                 super::PropertyValue {
                     display_string: "first of a kind".into(),
                     code: "\"first of a kind\"".into(),
-                    kind: super::PropertyValueKind::String,
+                    value_type: super::PropertyValueType::String,
                     value_string: "first of a kind".into(),
                     ..Default::default()
                 },
                 super::PropertyValue {
                     display_string: "23".into(),
                     code: "23".into(),
-                    kind: super::PropertyValueKind::Integer,
+                    value_type: super::PropertyValueType::Integer,
                     value_int: 23,
                     ..Default::default()
                 },
                 super::PropertyValue {
                     display_string: "second of a kind".into(),
                     code: "\"second of a kind\"".into(),
-                    kind: super::PropertyValueKind::String,
+                    value_type: super::PropertyValueType::String,
                     value_string: "second of a kind".into(),
                     ..Default::default()
                 },
                 super::PropertyValue {
                     display_string: "42".into(),
                     code: "42".into(),
-                    kind: super::PropertyValueKind::Integer,
+                    value_type: super::PropertyValueType::Integer,
                     value_int: 42,
                     ..Default::default()
                 },
@@ -5256,28 +5357,28 @@ export component Tester {{
                     super::PropertyValue {
                         display_string: "first of a kind".into(),
                         code: "\"first of a kind\"".into(),
-                        kind: super::PropertyValueKind::String,
+                        value_type: super::PropertyValueType::String,
                         value_string: "first of a kind".into(),
                         ..Default::default()
                     },
                     super::PropertyValue {
                         display_string: "23".into(),
                         code: "23".into(),
-                        kind: super::PropertyValueKind::Integer,
+                        value_type: super::PropertyValueType::Integer,
                         value_int: 23,
                         ..Default::default()
                     },
                     super::PropertyValue {
                         display_string: "second of a kind".into(),
                         code: "\"second of a kind\"".into(),
-                        kind: super::PropertyValueKind::String,
+                        value_type: super::PropertyValueType::String,
                         value_string: "second of a kind".into(),
                         ..Default::default()
                     },
                     super::PropertyValue {
                         display_string: "42".into(),
                         code: "42".into(),
-                        kind: super::PropertyValueKind::Integer,
+                        value_type: super::PropertyValueType::Integer,
                         value_int: 42,
                         ..Default::default()
                     },
@@ -5286,28 +5387,28 @@ export component Tester {{
                     super::PropertyValue {
                         display_string: "row 2, 1".into(),
                         code: "\"row 2, 1\"".into(),
-                        kind: super::PropertyValueKind::String,
+                        value_type: super::PropertyValueType::String,
                         value_string: "row 2, 1".into(),
                         ..Default::default()
                     },
                     super::PropertyValue {
                         display_string: "3".into(),
                         code: "3".into(),
-                        kind: super::PropertyValueKind::Integer,
+                        value_type: super::PropertyValueType::Integer,
                         value_int: 3,
                         ..Default::default()
                     },
                     super::PropertyValue {
                         display_string: "row 2, 2".into(),
                         code: "\"row 2, 2\"".into(),
-                        kind: super::PropertyValueKind::String,
+                        value_type: super::PropertyValueType::String,
                         value_string: "row 2, 2".into(),
                         ..Default::default()
                     },
                     super::PropertyValue {
                         display_string: "2".into(),
                         code: "2".into(),
-                        kind: super::PropertyValueKind::Integer,
+                        value_type: super::PropertyValueType::Integer,
                         value_int: 2,
                         ..Default::default()
                     },
@@ -5336,14 +5437,14 @@ export component Tester {{
                 vec![super::PropertyValue {
                     display_string: "true".into(),
                     code: "true".into(),
-                    kind: super::PropertyValueKind::Boolean,
+                    value_type: super::PropertyValueType::Boolean,
                     value_bool: true,
                     ..Default::default()
                 }],
                 vec![super::PropertyValue {
                     display_string: "false".into(),
                     code: "false".into(),
-                    kind: super::PropertyValueKind::Boolean,
+                    value_type: super::PropertyValueType::Boolean,
                     value_bool: false,
                     ..Default::default()
                 }],

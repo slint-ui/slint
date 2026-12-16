@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore inotify rescan rescanning unwatch
 use std::collections::{HashMap, HashSet};
@@ -80,9 +80,21 @@ impl FileWatcherImpl for notify::RecommendedWatcher {
             | notify::ErrorKind::Generic(_) => true,
             // `InvalidInput` is `inotify_rm_watch` on a watch the kernel already dropped with
             // the deleted directory, before notify processed that event.
-            notify::ErrorKind::Io(e) => {
-                matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidInput)
-            }
+            notify::ErrorKind::Io(e) => match e.kind() {
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidInput => true,
+                // Windows denies access to a directory that is pending deletion, and notify
+                // reports that when it re-arms a watch on it.
+                // `try_exists` is denied for it too, while `exists` still finds the directory
+                // entry. A directory whose attributes can't be read looks the same.
+                std::io::ErrorKind::PermissionDenied => {
+                    !err.paths.is_empty()
+                        && err.paths.iter().all(|path| match path.try_exists() {
+                            Ok(exists) => !exists,
+                            Err(e) => e.kind() == std::io::ErrorKind::PermissionDenied,
+                        })
+                }
+                _ => false,
+            },
             _ => false,
         }
     }

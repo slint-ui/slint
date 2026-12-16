@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cSpell: ignore crossterm
 [package]
@@ -75,9 +75,9 @@ i-slint-renderer-software = { workspace = true, optional = true, features = ["ex
 i-slint-renderer-femtovg = { workspace = true, optional = true, features = ["unstable-wgpu-31"] }
 wgpu-31 = { package = "wgpu", version = "31.0.1", optional = true }
 i-slint-renderer-anyrender = { workspace = true, optional = true }
-anyrender = { version = "0.15", optional = true }
-anyrender_serialize = { version = "0.9", optional = true }
-anyrender_vello_cpu = { version = "0.19", optional = true, features = ["filters"] }
+anyrender = { version = "0.16", optional = true }
+anyrender_serialize = { version = "0.10", optional = true }
+anyrender_vello_cpu = { version = "0.20", optional = true, features = ["filters"] }
 kurbo = { version = "0.13", optional = true }
 peniko = { version = "0.6", optional = true }
 serde_json = { version = "1", optional = true }

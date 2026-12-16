@@ -1,5 +1,5 @@
 /* Copyright © SixtyFPS GmbH <info@slint.dev>
- SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Software-3.0 */
+ SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Software-4.0 */
 
 /* The layout of a test program on a bare-metal target. The driver defines
    CODE and RAM, addresses of memory in the QEMU machine. QEMU zero-fills

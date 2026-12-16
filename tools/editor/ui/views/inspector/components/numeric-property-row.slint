@@ -1,8 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-import { PropertyEditKind } from "../../../properties.slint";
-import { InspectorEditableField, InspectorPropertyRow } from "../../../components/inspector/index.slint";
+import { Properties, PropertyEditKind } from "../../../properties.slint";
+import { InspectorEditableField, InspectorExpressionField, InspectorPropertyRow } from "../../../components/inspector/index.slint";
 import { InspectorContext } from "../context.slint";
 
 export component InspectorNumericPropertyRow inherits InspectorPropertyRow {
@@ -10,8 +10,14 @@ export component InspectorNumericPropertyRow inherits InspectorPropertyRow {
     in property <string> fallback: "0";
     in property <string> accessible-name: root.label;
     in property <bool> force-integer;
+    private property <bool> is-expression: Properties.editor-property-value-data(root.property-name).is-expression;
 
-    InspectorEditableField {
+    if root.is-expression: InspectorExpressionField {
+        accessible-name: root.accessible-name;
+        property-name: root.property-name;
+    }
+
+    if !root.is-expression: InspectorEditableField {
         accessible-name: root.accessible-name;
         value: InspectorContext.property-number-label(root.property-name, root.fallback);
         commit-key: InspectorContext.field-key(root.property-name);
