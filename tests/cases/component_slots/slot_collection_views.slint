@@ -9,6 +9,7 @@ interface Entry {
 component Page {
     in property <string> title;
     in-out property <int> value;
+    in-out property <length> view-x;
     callback constructed();
     init => { root.constructed(); }
     @children
@@ -74,6 +75,21 @@ component PageRow inherits HorizontalLayout {
 
 component DerivedPageRow inherits PageRow { }
 
+component AppendingRow inherits HorizontalLayout {
+    default slot <[Page]> entries;
+    alignment: start;
+    for entry in entries: Rectangle {
+        width: entry.value * 1px;
+        init => { entry.view-x = self.x; }
+    }
+    Rectangle { for entry in entries: entry { } }
+}
+
+component FixedRow inherits AppendingRow {
+    fixed := Page { value: 10; }
+    out property <length> fixed-x: fixed.view-x;
+}
+
 component ViewRow {
     out property <length> preferred: row.preferred-width;
     row := HorizontalLayout {
@@ -108,6 +124,7 @@ export component TestCase inherits Window {
     out property <length> nominal-width: nominal.view-width;
     out property <bool> test: primary.length == 2 && secondary.length == 1
         && inherited.end-x == 13px
+        && appended.fixed-x == 0px && last.view-x == 10px
         && first.value == 0 && second.value == 3 && other.value == 0
         && primary.last-index == 1 && primary.cursor == 2 && secondary.cursor == 0;
     public function rename() {
@@ -129,6 +146,7 @@ export component TestCase inherits Window {
         inherited := DerivedPageRow {
             entries << [Page { value: 5; } Page { value: 6; }]
         }
+        appended := FixedRow { last := Page { value: 3; } }
         nominal := NominalGroup {
             nominal-page := DecoratedPage {
                 title: "Page";

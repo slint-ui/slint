@@ -140,7 +140,7 @@ pub(super) fn lower_slot_collections(
                 );
             }
         }
-        recurse_elem_including_sub_components_no_borrow(component, &(), &mut |element, _| {
+        let mut collect_group = |element: &ElementRc| {
             if seen.insert(Rc::as_ptr(element))
                 && contracts.iter().any(|c| {
                     inherits(element, &c.owner)
@@ -149,7 +149,13 @@ pub(super) fn lower_slot_collections(
             {
                 groups.push(element.clone());
             }
+        };
+        recurse_elem_including_sub_components_no_borrow(component, &(), &mut |element, _| {
+            if !Rc::ptr_eq(element, &component.root_element) {
+                collect_group(element);
+            }
         });
+        collect_group(&component.root_element);
         visit_all_expressions(component, |expression, _| {
             expression.visit_recursive_mut(&mut |expression| {
                 if let Expression::SlotCollectionMetadata(reference) = expression {
@@ -315,11 +321,13 @@ fn collection_children(contract: &Contract, group: &ElementRc) -> Vec<ElementRc>
             .cloned()
             .collect()
     } else {
+        let group = group.borrow();
         group
-            .borrow()
             .children
             .iter()
-            .filter(|child| is_member(child, &contract.slot))
+            .filter(|child| {
+                !group.is_projection_proxy(&child.borrow()) && is_member(child, &contract.slot)
+            })
             .cloned()
             .collect()
     }

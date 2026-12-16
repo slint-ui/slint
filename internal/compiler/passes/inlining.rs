@@ -361,15 +361,22 @@ fn inline_element(
                 move_children_into_popup = Some(children);
             } else {
                 diag.push_error(
-                    format!("The slot '{slot_name}' cannot appear in a PopupWindow"),
+                    format!(
+                        "{} cannot appear in a PopupWindow",
+                        inlined_cip.node.error_subject(slot_name)
+                    ),
                     &inlined_cip.node,
                 );
             }
         }
     }
 
-    let has_default_collection =
-        inlined_component.declared_slots.borrow().iter().any(|slot| slot.is_default);
+    let default_collection = inlined_component
+        .declared_slots
+        .borrow()
+        .iter()
+        .find(|slot| slot.is_default)
+        .map(|slot| slot.name.clone());
     let mut removed_defaults = named_slots::RemovedDefaults::default();
     for (insertion_element, mut insertions) in insertions_by_parent.into_values() {
         insertions.sort_by(|a, b| {
@@ -389,8 +396,12 @@ fn inline_element(
         for insertion in insertions {
             let adjusted_index = insertion.insertion_index.checked_add_signed(offset).unwrap();
             let inserted_len = insertion.children.len();
-            let append_collection =
-                has_default_collection && insertion.slot_name == DEFAULT_SLOT_NAME;
+            let append_collection = match &insertion.node {
+                ChildInsertionPointNode::CollectionProjection { slot_name, .. } => {
+                    default_collection.as_ref() == Some(slot_name)
+                }
+                _ => default_collection.is_some() && insertion.slot_name == DEFAULT_SLOT_NAME,
+            };
             let is_reexported = reexported.contains(&insertion.slot_name);
             let kept_marker = if is_reexported {
                 Some(&insertion.slot_name)

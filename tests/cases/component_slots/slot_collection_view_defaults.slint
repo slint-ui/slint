@@ -16,6 +16,19 @@ component ViewRow {
     Rectangle { for page in pages: page { } }
 }
 
+component Cell inherits Page { }
+
+component ViewCell inherits HorizontalLayout {
+    default slot <[Cell]> cells;
+    slot <[Page]> extras << [Page { size: 42px; }]
+    for cell in cells: Rectangle { width: cell.size; }
+    for extra in extras: Rectangle { width: extra.size; }
+    Rectangle {
+        for cell in cells: cell { }
+        for extra in extras: extra { }
+    }
+}
+
 component Pages {
     slot <[Page]> pages << [Page { size: 10px; } Page { size: 20px; }]
     out property <int> count: pages.length;
@@ -25,7 +38,10 @@ component Pages {
     out property <length> end-x: end.x;
     row := ViewRow {
         pages << [Page { size: 3px; }]
-        for page in pages: Rectangle { width: page.size; }
+        for page in pages: ViewCell {
+            extras << []
+            Cell { size: page.size; }
+        }
         middle := Rectangle { width: 1px; }
         for page[index] in pages: Rectangle { width: page.size * (index + 1); }
         end := Rectangle { width: 1px; }

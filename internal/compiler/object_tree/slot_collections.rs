@@ -13,6 +13,13 @@ pub(crate) fn default_collection(component: &Component) -> Option<DeclaredSlot> 
     })
 }
 
+impl Element {
+    pub(crate) fn is_projection_proxy(&self, child: &Element) -> bool {
+        self.slot_expansion.as_ref().and_then(|expansion| expansion.projection_slot.as_ref())
+            == Some(&child.id)
+    }
+}
+
 pub(crate) fn validate_assignments(component: &Component, diag: &mut BuildDiagnostics) {
     recurse_elem(&component.root_element, &(), &mut |parent, _| {
         let parent = parent.borrow();
@@ -21,6 +28,7 @@ pub(crate) fn validate_assignments(component: &Component, diag: &mut BuildDiagno
             if element.from_rejected_slot_assignment
                 || element.slot_collection
                 || element.slot_expansion.is_some()
+                || parent.is_projection_proxy(&element)
             {
                 continue;
             }
