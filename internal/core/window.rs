@@ -627,53 +627,75 @@ pub struct PopupData {
     /// Keeps the parent component's `PopupWindow::is-open` property in sync.
     /// It's a no-op for popups whose parent doesn't read `is-open`, such as menus and tooltips.
     is_open_setter: Box<dyn Fn(bool)>,
-    is_open: Cell<bool>,
     properties_tracker: Pin<Box<PropertyTracker<true, PopupWindowPropertiesTracker>>>,
-}
-
-impl PopupData {
-    fn set_closed(&self) {
-        if self.is_open.replace(false) {
-            (self.is_open_setter)(false);
-        }
-    }
 }
 
 impl Drop for PopupData {
     fn drop(&mut self) {
-        self.set_closed();
+        (self.is_open_setter)(false);
     }
 }
 
 /// A popup in the list that [`WindowInner::active_popups`] returns.
+/// It doesn't keep the popup open.
 #[derive(Clone)]
 pub struct ActivePopup {
-    /// Where the popup is in the window tree.
-    pub window: WindowType,
+    /// The ID of the popup.
+    pub popup_id: NonZeroU32,
+    /// Defines the close behavior of the popup.
+    pub close_policy: PopupClosePolicy,
+    /// The kind of the popup.
+    pub window_kind: WindowKind,
+    /// The item from where the popup was opened.
+    pub parent_item: ItemWeak,
     /// The component that provides the popup content.
     pub component: ItemTreeRc,
-    /// The state of the popup.
-    pub popup: Rc<PopupData>,
+    native_adapter: Option<Weak<dyn WindowAdapter>>,
+    non_native_position: Option<LogicalPoint>,
 }
 
 impl ActivePopup {
-    /// Returns the window adapter of a native popup.
-    pub fn native_adapter(&self) -> Option<WindowAdapterRc> {
-        self.window.native_adapter()
+    fn new(window: &WindowType) -> Option<Self> {
+        let popup = window.popup()?;
+        Some(Self {
+            popup_id: popup.popup_id,
+            close_policy: popup.close_policy,
+            window_kind: popup.window_kind,
+            parent_item: popup.parent_item.clone(),
+            component: window.component()?,
+            native_adapter: match window {
+                WindowType::Native(adapter) => Some(adapter.clone()),
+                WindowType::NonNative(_) => None,
+            },
+            non_native_position: window.non_native_position(),
+        })
     }
 
-    /// Returns the position of a non-native popup within the native window that draws it.
+    /// Returns the window adapter of a native popup.
+    pub fn native_adapter(&self) -> Option<WindowAdapterRc> {
+        self.native_adapter.as_ref()?.upgrade()
+    }
+
+    /// Returns true if this is a native popup shown in `window_adapter`.
+    pub fn is_native_window(&self, window_adapter: &WindowAdapterRc) -> bool {
+        self.native_adapter
+            .as_ref()
+            .is_some_and(|wa| core::ptr::addr_eq(wa.as_ptr(), Rc::as_ptr(window_adapter)))
+    }
+
+    /// Returns the position of a non-native popup within the native window that draws it,
+    /// when the list was made.
     pub fn non_native_position(&self) -> Option<LogicalPoint> {
-        self.window.non_native_position()
+        self.non_native_position
     }
 }
 
 /// Appends the popups in `children` and the in-window popups below them to `popups`, in z-order.
-fn collect_popups(children: &RefCell<Vec<WindowType>>, popups: &mut Vec<ActivePopup>) {
+fn collect_popups(children: &RefCell<Vec<WindowType>>, popups: &mut Vec<WindowType>) {
     let children = children.borrow().clone();
     for child in children {
-        if let (Some(popup), Some(component)) = (child.popup(), child.component()) {
-            popups.push(ActivePopup { window: child.clone(), component, popup });
+        if child.popup().is_some() {
+            popups.push(child.clone());
         }
         if let WindowType::NonNative(window) = &child {
             collect_popups(&window.children, popups);
@@ -1109,13 +1131,18 @@ impl WindowInner {
     /// Returns the popups shown from this window and from its in-window popups, in z-order.
     /// It doesn't include the popups of native windows, such as of a native popup.
     pub fn active_popups(&self) -> Vec<ActivePopup> {
+        self.popup_windows().iter().filter_map(ActivePopup::new).collect()
+    }
+
+    /// Like [`Self::active_popups`], but the entries of the window tree, which keep the popups.
+    fn popup_windows(&self) -> Vec<WindowType> {
         let mut popups = Vec::new();
         collect_popups(&self.children, &mut popups);
         popups
     }
 
-    fn find_popup(&self, popup_id: NonZeroU32) -> Option<ActivePopup> {
-        self.active_popups().into_iter().find(|p| p.popup.popup_id == popup_id)
+    fn find_popup_window(&self, popup_id: NonZeroU32) -> Option<WindowType> {
+        self.popup_windows().into_iter().find(|w| w.popup().is_some_and(|p| p.popup_id == popup_id))
     }
 
     /// Use this to make a binding re-evaluate when a popup opens or closes.
@@ -1302,7 +1329,7 @@ impl WindowInner {
                             .contains(pos - coordinates.to_vector())
                     })
                 } else {
-                    popup.window.is_native_window(&window_adapter)
+                    popup.is_native_window(&window_adapter)
                         && event.position().is_none_or(|pos| {
                             ItemTreeRc::borrow_pin(&item_tree)
                                 .as_ref()
@@ -1311,7 +1338,7 @@ impl WindowInner {
                         })
                 }
             };
-            match popup.popup.close_policy {
+            match popup.close_policy {
                 PopupClosePolicy::CloseOnClick => {
                     let mouse_inside_popup = mouse_inside_popup();
                     (mouse_inside_popup && released_event && self.had_popup_on_press.get())
@@ -1320,7 +1347,7 @@ impl WindowInner {
                 PopupClosePolicy::CloseOnClickOutside => !mouse_inside_popup() && pressed_event,
                 PopupClosePolicy::NoAutoClose => false,
             }
-            .then_some(popup.popup.popup_id)
+            .then_some(popup.popup_id)
         });
 
         // A press closes popups from the top down to the topmost no-auto-close popup:
@@ -1343,8 +1370,8 @@ impl WindowInner {
                         .iter()
                         .rev()
                         .take_while(outside_in_window_popup)
-                        .take_while(|p| p.popup.close_policy != PopupClosePolicy::NoAutoClose)
-                        .map(|p| (to_check_window_adapter.clone(), p.popup.popup_id)),
+                        .take_while(|p| p.close_policy != PopupClosePolicy::NoAutoClose)
+                        .map(|p| (to_check_window_adapter.clone(), p.popup_id)),
                 );
                 active_popups.last().is_some_and(|p| p.non_native_position().is_none())
             };
@@ -1376,7 +1403,7 @@ impl WindowInner {
             let mut menubar_item = None;
             let mut blocked_by_menu = false;
             for popup in to_check_window.active_popups().iter().rev() {
-                if matches!(popup.popup.window_kind, WindowKind::ToolTip) {
+                if matches!(popup.window_kind, WindowKind::ToolTip) {
                     continue;
                 }
                 item_tree = None;
@@ -1392,19 +1419,19 @@ impl WindowInner {
                         offset = coordinates;
                         break;
                     }
-                } else if popup.window.is_native_window(&window_adapter) {
+                } else if popup.is_native_window(&window_adapter) {
                     item_tree = self.component.borrow().upgrade();
                     break;
                 }
 
-                if !matches!(popup.popup.window_kind, WindowKind::Menu) {
+                if !matches!(popup.window_kind, WindowKind::Menu) {
                     break;
                 } else if popup_to_close.is_some() {
                     // clicking outside of a popup menu should close all the menus
-                    popup_to_close = Some(popup.popup.popup_id);
+                    popup_to_close = Some(popup.popup_id);
                 }
 
-                menubar_item = popup.popup.parent_item.upgrade().filter(|item| {
+                menubar_item = popup.parent_item.upgrade().filter(|item| {
                     item.downcast::<crate::items::ContextMenu>()
                         .is_some_and(|menu| menu.as_pin_ref().is_menu_bar())
                 });
@@ -1789,8 +1816,8 @@ impl WindowInner {
             let window = WindowInner::from_pub(adapter.window());
 
             let close_on_escape = window.active_popups().last().is_some_and(|popup| {
-                popup.popup.close_policy == PopupClosePolicy::CloseOnClick
-                    || popup.popup.close_policy == PopupClosePolicy::CloseOnClickOutside
+                popup.close_policy == PopupClosePolicy::CloseOnClick
+                    || popup.close_policy == PopupClosePolicy::CloseOnClickOutside
             });
 
             if close_on_escape {
@@ -2153,9 +2180,8 @@ impl WindowInner {
     /// Re-evaluates the position tracker for the popup with the given ID, re-subscribing to its
     /// property dependencies so subsequent changes continue to trigger notifications.
     fn update_popup_properties(&self, popup_id: NonZeroU32) {
-        let Some(ActivePopup { window, component, popup }) = self.find_popup(popup_id) else {
-            return;
-        };
+        let Some(window) = self.find_popup_window(popup_id) else { return };
+        let (Some(popup), Some(component)) = (window.popup(), window.component()) else { return };
         // Where the popup asks to be, in the window. Read within the tracker, so a parent that
         // moves (its layout, or its ancestors' layouts, changed) places the popup again too.
         let anchor = || {
@@ -2626,8 +2652,8 @@ impl WindowInner {
         let siblings: Vec<_> = self
             .active_popups()
             .iter()
-            .filter(|p| p.popup.parent_item == parent_item.downgrade())
-            .map(|p| p.popup.popup_id)
+            .filter(|p| p.parent_item == parent_item.downgrade())
+            .map(|p| p.popup_id)
             .collect();
 
         for sibling in siblings {
@@ -2648,11 +2674,9 @@ impl WindowInner {
         };
 
         let parent_root_item_tree = root_of(parent_item.item_tree().clone());
-        let parent_popup = self
-            .active_popups()
-            .into_iter()
-            .find(|p| ItemTreeRc::ptr_eq(&p.component, &parent_root_item_tree))
-            .map(|p| p.window);
+        let parent_popup = self.popup_windows().into_iter().find(|w| {
+            w.component().is_some_and(|c| ItemTreeRc::ptr_eq(&c, &parent_root_item_tree))
+        });
         // A popup opened from an in-window popup is a child of that popup in the window tree.
         let parent_window = match &parent_popup {
             Some(WindowType::NonNative(window)) => Some(window.clone()),
@@ -2687,7 +2711,6 @@ impl WindowInner {
             window_kind,
             position_access: popup_access_position,
             is_open_setter,
-            is_open: Cell::new(true),
             properties_tracker: Box::pin(PropertyTracker::new_with_dirty_handler(
                 PopupWindowPropertiesTracker { parent_window_adapter_weak, popup_id },
             )),
@@ -2851,17 +2874,14 @@ impl WindowInner {
             if let Some(focus) = popup.focus_item_in_parent.upgrade() {
                 self.set_focus_item(&focus, true, FocusReason::PopupActivation);
             }
-            popup.set_closed();
         }
     }
 
     /// Removes the popup matching the given ID.
     pub fn close_popup(&self, popup_id: NonZeroU32) {
-        let Some(popup) = self.find_popup(popup_id) else { return };
         // Sub-menus are shown from their menu, so they're closed with it.
         let removed =
             remove_child(&self.children, &|c| c.popup().is_some_and(|p| p.popup_id == popup_id));
-        drop(popup);
         if let Some(window) = removed {
             self.bump_popups_generation();
             self.close_popup_window(window);
@@ -2880,7 +2900,7 @@ impl WindowInner {
             return false;
         };
         let parent = WindowInner::from_pub(parent_adapter.window());
-        if parent.find_popup(popup_id).is_none() {
+        if parent.find_popup_window(popup_id).is_none() {
             return false;
         }
         parent.close_popup(popup_id);
@@ -2912,10 +2932,10 @@ impl WindowInner {
         loop {
             let popups = WindowInner::from_pub(window_adapter.window()).active_popups();
             let Some(popup) = popups.last() else { break };
-            if popup.popup.close_policy == PopupClosePolicy::NoAutoClose {
+            if popup.close_policy == PopupClosePolicy::NoAutoClose {
                 to_close = None;
             } else if to_close.is_none() {
-                to_close = Some((window_adapter.clone(), popup.popup.popup_id));
+                to_close = Some((window_adapter.clone(), popup.popup_id));
             }
             match popup.native_adapter() {
                 Some(adapter) => window_adapter = adapter,
@@ -2928,7 +2948,7 @@ impl WindowInner {
     /// Close the top-most popup.
     pub fn close_top_popup(&self) {
         if let Some(popup) = self.active_popups().pop() {
-            self.close_popup(popup.popup.popup_id);
+            self.close_popup(popup.popup_id);
         }
     }
 

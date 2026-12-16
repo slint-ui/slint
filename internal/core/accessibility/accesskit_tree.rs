@@ -652,7 +652,7 @@ impl AccessKitTree {
             .filter_map(|popup| {
                 let location = popup.non_native_position()?;
 
-                let parent_item = nearest_accessible_item(popup.popup.parent_item.upgrade()?);
+                let parent_item = nearest_accessible_item(popup.parent_item.upgrade()?);
                 let parent_node = self.encode_item_node_id(if parent_item.is_accessible() {
                     &parent_item
                 } else {
