@@ -64,6 +64,10 @@ image-pixel-format-rgb565 = ["i-slint-common/image-pixel-format-rgb565"]
 # need it don't pay for the extra conversion code.
 image-pixel-format-gray8 = ["i-slint-common/image-pixel-format-gray8"]
 
+# Store an image's pixels as blue, green, red and alpha, which 2D accelerators such as
+# the ESP32-P4's PPA read.
+image-pixel-format-bgra8 = []
+
 # Keep the textures and bitmap fonts that the interpreter receives as the compiler made them.
 owned-pre-rendered-resources = []
 

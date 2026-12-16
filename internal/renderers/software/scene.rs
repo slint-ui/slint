@@ -628,6 +628,13 @@ impl SharedBufferCommand {
                 format: TexturePixelFormat::Gray8,
                 extra: self.extra,
             },
+            #[cfg(feature = "image-pixel-format-bgra8")]
+            SharedBufferData::SharedImage(SharedImageBuffer::BGRA8(b)) => Texture {
+                data: &b.as_bytes()[start * 4..end * 4],
+                pixel_stride: stride as u16,
+                format: TexturePixelFormat::Bgra,
+                extra: self.extra,
+            },
             SharedBufferData::AlphaMap { data, width, sdf } => Texture {
                 data: &data.as_slice()[start..end],
                 pixel_stride: *width,
