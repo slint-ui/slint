@@ -23,6 +23,7 @@ mod fonts;
 mod minimal_software_window;
 #[cfg(feature = "path")]
 mod path;
+mod prepared_textures;
 mod scene;
 mod simd;
 mod target_pixel;
@@ -67,6 +68,8 @@ use i_slint_core::{Brush, Color, Coord, ImageInner, StaticTextures};
 #[allow(unused)]
 use num_traits::Float;
 use num_traits::NumCast;
+#[cfg(not(feature = "experimental"))]
+use prepared_textures::PreparedTextures;
 
 type PhysicalLength = euclid::Length<i16, PhysicalPx>;
 type PhysicalRect = euclid::Rect<i16, PhysicalPx>;
@@ -573,6 +576,7 @@ impl SoftwareRenderer {
     fn render_buffer_impl(
         &self,
         buffer: &mut impl target_pixel_buffer::TargetPixelBuffer,
+        prepared_textures: Option<&mut PreparedTextures>,
     ) -> PhysicalRegion {
         let pixels_per_line = buffer.line_slice(0).len();
         let num_lines = buffer.num_lines();
@@ -582,6 +586,7 @@ impl SoftwareRenderer {
             dirty_region: Default::default(),
             scale_factor,
             clips: Vec::new(),
+            prepared_textures,
         })
         .map(|(r, _)| r)
         .unwrap_or_default()
@@ -2012,6 +2017,7 @@ struct BufferRasterizer<'a, TargetPixelBuffer> {
     scale_factor: ScaleFactor,
     /// Reused by every command, so drawing doesn't allocate.
     clips: Vec<ShapeClip>,
+    prepared_textures: Option<&'a mut PreparedTextures>,
 }
 
 impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
@@ -2177,8 +2183,15 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
                 texture.dst_height as _,
             );
             geometry.intersection(&clip.cast()).map_or_else(Default::default, |r| r.cast())
-        }) && self.buffer.draw_texture(texture, &self.dirty_region.intersection(&clip))
-        {
+        }) && {
+            let region = self.dirty_region.intersection(&clip);
+            let prepared =
+                self.prepared_textures.as_mut().and_then(|textures| textures.get(texture));
+            match prepared {
+                Some(prepared) => self.buffer.draw_texture(&prepared, &region),
+                None => self.buffer.draw_texture(texture, &region),
+            }
+        } {
             return;
         }
 
@@ -2284,19 +2297,20 @@ impl RecordedRasterCommands {
             self.num_lines,
             self.pixels_per_line,
         );
-        self.rasterize_into_buffer(&mut TargetPixelSlice {
-            data: buffer,
-            pixel_stride: self.pixels_per_line,
-        })
+        let mut buffer = TargetPixelSlice { data: buffer, pixel_stride: self.pixels_per_line };
+        self.rasterize_into_buffer(&mut buffer, None)
     }
 
     /// Rasterizes the frame into `buffer`, like [`SoftwareRenderer::render_into_buffer`] renders it.
     ///
     /// The buffer has the `pixels_per_line` and `num_lines` that
     /// [`SoftwareRenderer::record_frame`] recorded the frame for.
+    /// Textures prepared for the buffer go into `prepared_textures`, if any.
+    /// Pass the same one with every frame, from the thread that rasterizes.
     pub fn rasterize_into_buffer(
         &self,
         buffer: &mut impl target_pixel_buffer::TargetPixelBuffer,
+        prepared_textures: Option<&mut PreparedTextures>,
     ) -> PhysicalRegion {
         assert!(
             buffer.num_lines() >= self.num_lines
@@ -2311,6 +2325,7 @@ impl RecordedRasterCommands {
             dirty_region: Default::default(),
             scale_factor: self.scale_factor,
             clips: Vec::new(),
+            prepared_textures,
         };
         for (command, rounded_clips) in &self.commands {
             rasterizer.rasterize(command, &self.rounded_clips[rounded_clips.clone()]);
@@ -4120,6 +4135,7 @@ fn render_region(
         dirty_region: PhysicalRegion { rectangles, count: region.len() },
         scale_factor,
         clips: Vec::new(),
+        prepared_textures: None,
     };
     draw(&mut raster_commands);
     data
