@@ -208,6 +208,7 @@ cargo test --manifest-path tests/Cargo.toml -p test-driver-typescript
 This is used to test the Python API. It compiles each `.slint` file with `OutputFormat::Python`,
 then runs the generated `.py` file as a subprocess via `uv run`, which loads the `slint` Python
 module and re-compiles the source using `slint-interpreter`.
+It runs the ```` ```python ```` blocks of the file, or checks the `test` property if there are none.
 
 ```
 cargo test -p test-driver-python
