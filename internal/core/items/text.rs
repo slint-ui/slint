@@ -265,6 +265,13 @@ pub struct StyledTextItem {
     /// The unit of the mouse selection under way, if any.
     #[cfg_attr(not(feature = "shared-parley"), allow(dead_code))]
     mouse_selection: Cell<MouseSelection>,
+    /// Whether the left button was pressed on the selection, so that moving drags it.
+    #[cfg_attr(not(feature = "shared-parley"), allow(dead_code))]
+    pressed_on_selection: Cell<bool>,
+    #[cfg_attr(not(feature = "shared-parley"), allow(dead_code))]
+    pressed_position: Cell<LogicalPoint>,
+    #[cfg_attr(not(feature = "shared-parley"), allow(dead_code))]
+    pressed_at: Cell<crate::animations::Instant>,
 }
 
 /// What a mouse selection in a `StyledText` grows by: a press selects by character, a double
@@ -388,10 +395,25 @@ impl Item for StyledTextItem {
                     renderer.text_layout_cache(),
                 )
             };
+            let on_selection = |position: &LogicalPoint| {
+                self.selection_range().is_some_and(|range| {
+                    crate::textlayout::sharedparley::range_under_cursor(
+                        scale_factor,
+                        self,
+                        self_rc,
+                        LogicalSize::from_lengths(self.width(), self.height()),
+                        *position * scale_factor,
+                        range,
+                        window_adapter.window(),
+                        renderer.text_layout_cache(),
+                    )
+                })
+            };
             if let Some(result) = self.selection_mouse_event(
                 event,
                 &find_link,
                 &offset_at,
+                &on_selection,
                 cursor,
                 window_adapter,
                 self_rc,
@@ -606,6 +628,12 @@ impl StyledTextItem {
         (start < end).then_some(start..end)
     }
 
+    /// The selected text, without markup.
+    pub(super) fn selected_text(self: Pin<&Self>) -> Option<SharedString> {
+        let range = self.selection_range()?;
+        Some(crate::styled_text::get_raw_text(&self.text())[range].into())
+    }
+
     /// Copies the selected text to the clipboard, without markup.
     pub fn copy(self: Pin<&Self>, window_adapter: &Rc<dyn WindowAdapter>, _self_rc: &ItemRc) {
         self.copy_clipboard(window_adapter, Clipboard::DefaultClipboard);
@@ -616,15 +644,13 @@ impl StyledTextItem {
         window_adapter: &Rc<dyn WindowAdapter>,
         clipboard: Clipboard,
     ) {
-        let Some(range) = self.selection_range() else {
+        let Some(text) = self.selected_text() else {
             return;
         };
-        let styled = self.text();
-        let text = crate::styled_text::get_raw_text(&styled);
         WindowInner::from_pub(window_adapter.window())
             .context()
             .platform()
-            .set_clipboard_text(&text[range], clipboard);
+            .set_clipboard_text(&text, clipboard);
     }
 
     /// Selects the text between two byte offsets, clamped to the raw text.
@@ -668,6 +694,7 @@ impl StyledTextItem {
     }
 
     /// Pressing and dragging selects; a double click selects a word, a triple click a paragraph.
+    /// Pressing on the selection and dragging drags its text.
     /// `None` for the events the selection doesn't handle, a click without a drag among them:
     /// `input_event` then follows a link under it, as without `selectable`.
     #[cfg(feature = "shared-parley")]
@@ -676,6 +703,7 @@ impl StyledTextItem {
         event: &MouseEvent,
         find_link: &dyn Fn(&LogicalPoint) -> Option<std::string::String>,
         offset_at: &dyn Fn(&LogicalPoint) -> Option<(usize, TextCursorAffinity)>,
+        on_selection: &dyn Fn(&LogicalPoint) -> bool,
         cursor: &mut super::MouseCursorInner,
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
@@ -685,6 +713,16 @@ impl StyledTextItem {
                 position, button: PointerEventButton::Left, click_count, ..
             } => {
                 let hit = offset_at(position)?;
+                if *click_count == 0
+                    && !event.is_from_touch()
+                    && !window_adapter.window().0.context().modifiers().get().shift()
+                    && on_selection(position)
+                {
+                    self.pressed_on_selection.set(true);
+                    self.pressed_position.set(*position);
+                    self.pressed_at.set(crate::animations::current_tick());
+                    return Some(InputEventResult::GrabMouse);
+                }
                 let unit = SelectionUnit::for_click_count(*click_count);
                 self.mouse_selection.set(Some(unit).into());
                 *cursor = selectable_text_cursor(find_link(position).is_some());
@@ -701,7 +739,30 @@ impl StyledTextItem {
                 self.select_to_pointer(hit, unit);
                 Some(InputEventResult::GrabMouse)
             }
+            MouseEvent::Released { position, button: PointerEventButton::Left, .. }
+                if self.pressed_on_selection.replace(false) =>
+            {
+                if let Some((offset, _)) = offset_at(position) {
+                    self.set_selection_offsets(offset as i32, offset as i32);
+                }
+                None
+            }
             MouseEvent::Moved { position, .. } => {
+                if self.pressed_on_selection.get() {
+                    let pressed_position = self.pressed_position.get();
+                    if let Some(result) = super::drag_n_drop::drag_on_move(
+                        &self.pressed_on_selection,
+                        pressed_position,
+                        self.pressed_at.get(),
+                        *position,
+                    ) {
+                        return Some(result);
+                    }
+                    self.mouse_selection.set(Some(SelectionUnit::Character).into());
+                    if let Some((offset, _)) = offset_at(&pressed_position) {
+                        self.set_selection_offsets(offset as i32, offset as i32);
+                    }
+                }
                 let Some(unit) = self.mouse_selection.get().get() else {
                     *cursor = selectable_text_cursor(find_link(position).is_some());
                     return Some(InputEventResult::EventAccepted);
@@ -726,6 +787,7 @@ impl StyledTextItem {
             }
             MouseEvent::Exit => {
                 self.mouse_selection.take();
+                self.pressed_on_selection.set(false);
                 Some(InputEventResult::EventIgnored)
             }
             _ => None,
@@ -1099,6 +1161,8 @@ struct UndoItem {
     pos: usize,
     text: SharedString,
     kind: UndoItemKind,
+    /// Undone and redone together with the item before it.
+    joined: bool,
 }
 
 /// The implementation of the `TextInput` element
@@ -1147,6 +1211,12 @@ pub struct TextInput {
     preferred_x_pos: Cell<Coord>,
     /// 0 = not pressed, 1 = single press, 2 = double clicked+press , ...
     pressed: Cell<u8>,
+    /// Whether the left button was pressed on the selection, so that moving drags it.
+    pressed_on_selection: Cell<bool>,
+    pressed_position: Cell<LogicalPoint>,
+    pressed_at: Cell<crate::animations::Instant>,
+    /// Whether the selection is being dragged.
+    pub(crate) dragging: Cell<bool>,
     /// Where a drop of the text dragged over the input inserts it, or -1.
     drop_position: Property<i32>,
     /// What a drop of the text dragged over the input does.
@@ -1267,11 +1337,30 @@ impl Item for TextInput {
                 let press_position = position_in_window(*position, self_rc);
                 let (clicked_offset, clicked_affinity) =
                     self.byte_offset_for_position(*position, window_adapter, self_rc);
+                let shift = window_adapter.window().0.context().modifiers().get().shift();
+                let on_selection = *click_count == 0
+                    && !shift
+                    && !event.is_from_touch()
+                    && self.has_focus()
+                    && !self.is_password()
+                    && self.is_on_selection(
+                        *position,
+                        clicked_offset,
+                        clicked_affinity,
+                        window_adapter,
+                        self_rc,
+                    );
+                if on_selection {
+                    self.pressed_on_selection.set(true);
+                    self.pressed_position.set(*position);
+                    self.pressed_at.set(crate::animations::current_tick());
+                    return InputEventResult::GrabMouse;
+                }
                 let clicked_offset = clicked_offset as i32;
                 let pressed = (click_count % 3) + 1;
                 self.as_ref().pressed.set(pressed);
 
-                if !window_adapter.window().0.context().modifiers().get().shift() {
+                if !shift {
                     self.as_ref().anchor_position_byte_offset.set(clicked_offset);
                     self.as_ref().cursor_position_byte_offset.set(clicked_offset);
                 }
@@ -1294,7 +1383,10 @@ impl Item for TextInput {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 self.ensure_focus_and_ime(window_adapter, self_rc);
             }
-            MouseEvent::Released { button: PointerEventButton::Left, .. } => {
+            MouseEvent::Released { position, button: PointerEventButton::Left, .. } => {
+                if self.pressed_on_selection.replace(false) {
+                    self.place_cursor_at_pointer(*position, window_adapter, self_rc);
+                }
                 self.as_ref().pressed.set(0);
                 self.copy_clipboard(window_adapter, Clipboard::SelectionClipboard);
                 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -1326,12 +1418,13 @@ impl Item for TextInput {
             }
             MouseEvent::Exit => {
                 self.as_ref().pressed.set(0);
+                self.pressed_on_selection.set(false);
                 self.drop_position.set(-1);
                 self.drop_action.set(DragAction::None);
             }
             MouseEvent::DragMove { event: drop_event, allowed }
             | MouseEvent::Drop { event: drop_event, allowed } => {
-                let Some(DropTarget { access, text, offset, action }) =
+                let Some(DropTarget { access, text, mut offset, action }) =
                     self.drop_target(drop_event, *allowed, window_adapter, self_rc)
                 else {
                     self.drop_position.set(-1);
@@ -1341,17 +1434,56 @@ impl Item for TextInput {
                 self.drop_action.set(action);
                 if let MouseEvent::Drop { .. } = event {
                     self.drop_position.set(-1);
+                    let moved_within = self.dragging.get() && action == DragAction::Move;
+                    if moved_within {
+                        let (anchor, cursor) = self.selection_anchor_and_cursor();
+                        // The move is done here, so the end of the drag doesn't remove the text again.
+                        self.dragging.set(false);
+                        self.delete_selection(
+                            access,
+                            window_adapter,
+                            self_rc,
+                            TextChangeNotify::SkipCallbacks,
+                        );
+                        if offset > cursor {
+                            offset -= cursor - anchor;
+                        }
+                    }
                     self.ensure_focus_and_ime(window_adapter, self_rc);
                     self.anchor_position_byte_offset.set(offset as i32);
                     self.cursor_position_byte_offset.set(offset as i32);
                     self.insert(access, &text, window_adapter, self_rc);
                     self.anchor_position_byte_offset.set(offset as i32);
+                    if moved_within {
+                        let mut items = self.undo_items.take();
+                        if let Some(insertion) = items.make_mut_slice().last_mut() {
+                            insertion.joined = true;
+                        }
+                        self.undo_items.set(items);
+                    }
                 } else {
                     self.drop_position.set(offset as i32);
                     *cursor = super::MouseCursorInner::BuiltIn(super::cursor_for_action(action));
                 }
             }
             MouseEvent::Moved { position, .. } => {
+                if self.pressed_on_selection.get() {
+                    let pressed_position = self.pressed_position.get();
+                    if let Some(result) = super::drag_n_drop::drag_on_move(
+                        &self.pressed_on_selection,
+                        pressed_position,
+                        self.pressed_at.get(),
+                        *position,
+                    ) {
+                        return result;
+                    }
+                    self.as_ref().pressed.set(1);
+                    self.place_cursor_at_pointer(pressed_position, window_adapter, self_rc);
+                    self.remember_pointer_selection(
+                        window_adapter,
+                        position_in_window(pressed_position, self_rc),
+                    );
+                }
                 let pressed = self.as_ref().pressed.get();
                 if pressed > 0 {
                     let pointer = WindowInner::from_pub(window_adapter.window())
@@ -1659,7 +1791,9 @@ impl Item for TextInput {
             FocusEvent::FocusOut(reason) => {
                 self.has_focus.set(false);
                 self.hide_cursor();
-                if !matches!(reason, FocusReason::WindowActivation | FocusReason::PopupActivation) {
+                if !matches!(reason, FocusReason::WindowActivation | FocusReason::PopupActivation)
+                    && !self.dragging.get()
+                {
                     self.as_ref()
                         .anchor_position_byte_offset
                         .set(self.as_ref().cursor_position_byte_offset());
@@ -1990,6 +2124,18 @@ fn position_in_window(position: LogicalPoint, self_rc: &ItemRc) -> LogicalPoint 
 }
 
 impl TextInput {
+    /// Places the cursor where a press at `position` does.
+    fn place_cursor_at_pointer(
+        self: Pin<&Self>,
+        position: LogicalPoint,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        self_rc: &ItemRc,
+    ) {
+        let (offset, affinity) = self.byte_offset_for_position(position, window_adapter, self_rc);
+        self.as_ref().anchor_position_byte_offset.set(offset as i32);
+        self.select_to_pointer(1, offset as i32, affinity, window_adapter, self_rc);
+    }
+
     fn remember_pointer_selection(
         self: Pin<&Self>,
         window_adapter: &Rc<dyn WindowAdapter>,
@@ -2334,6 +2480,7 @@ impl TextInput {
             pos: anchor,
             text: removed_text,
             kind: UndoItemKind::TextRemove { cursor: real_cursor, anchor: real_anchor },
+            joined: false,
         });
 
         if trigger_callbacks == TextChangeNotify::TriggerCallbacks {
@@ -2462,6 +2609,7 @@ impl TextInput {
             pos: cursor_pos,
             text: inserted_text,
             kind: UndoItemKind::TextInsert,
+            joined: false,
         });
 
         self.set_text_internal(access, text.into());
@@ -2674,6 +2822,54 @@ impl TextInput {
         );
     }
 
+    /// Whether `position` is on a selected character, given the `offset` and `affinity` that it
+    /// hits.
+    fn is_on_selection(
+        self: Pin<&Self>,
+        position: LogicalPoint,
+        offset: usize,
+        affinity: TextCursorAffinity,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        self_rc: &ItemRc,
+    ) -> bool {
+        let (anchor, cursor) = self.selection_anchor_and_cursor();
+        if anchor == cursor {
+            return false;
+        }
+        // The hit offset is the nearest character boundary, so the character under the
+        // pointer is the one before it when the pointer is left of that boundary.
+        let caret = self.cursor_rect_for_byte_offset(offset, affinity, window_adapter, self_rc);
+        let text = self.text();
+        let character = if position.x < caret.origin.x {
+            text[..offset].char_indices().next_back().map_or(offset, |(i, _)| i)
+        } else {
+            offset
+        };
+        (anchor..cursor).contains(&character) && !text[character..].starts_with('\n')
+    }
+
+    /// Ends a drag of the selection: a move to another place removes the selected text.
+    /// The selection stays while it's dragged, even when another item takes the focus, and
+    /// goes once the drag ends.
+    pub(crate) fn finish_drag(self: Pin<&Self>, action: DragAction, self_rc: &ItemRc) {
+        if !self.dragging.replace(false) {
+            return;
+        }
+        if action == DragAction::Move
+            && let Some(access) = self.user_edit_access()
+            && let Some(window_adapter) = self_rc.window_adapter()
+        {
+            self.delete_selection(
+                access,
+                &window_adapter,
+                self_rc,
+                TextChangeNotify::TriggerCallbacks,
+            );
+        } else if !self.has_focus() {
+            self.anchor_position_byte_offset.set(self.cursor_position_byte_offset());
+        }
+    }
+
     /// Where and how the input takes the drop of `event`, or `None` unless it carries text that
     /// the input accepts there.
     fn drop_target(
@@ -2701,7 +2897,23 @@ impl TextInput {
             _ if allowed.move_ => DragAction::Move,
             _ => return None,
         };
+        if self.dragging.get() {
+            let (anchor, cursor) = self.selection_anchor_and_cursor();
+            if (anchor..=cursor).contains(&offset) {
+                return None;
+            }
+        }
         Some(DropTarget { access, text, offset, action })
+    }
+
+    /// The actions that the input takes the text dragged over it with, preferred first: it moves
+    /// text dragged within the window, and copies text from elsewhere.
+    pub(super) fn drop_actions(self: Pin<&Self>, from_this_window: bool) -> &'static [DragAction] {
+        match self.drop_action.get() {
+            DragAction::None => &[],
+            _ if from_this_window => &[DragAction::Move, DragAction::Copy],
+            _ => &[DragAction::Copy, DragAction::Move],
+        }
     }
 
     pub fn copy(self: Pin<&Self>, window_adapter: &Rc<dyn WindowAdapter>) {
@@ -2713,19 +2925,20 @@ impl TextInput {
         window_adapter: &Rc<dyn WindowAdapter>,
         clipboard: Clipboard,
     ) {
-        if self.is_password() {
+        let Some(text) = self.selected_text() else {
             return;
-        }
-        let (anchor, cursor) = self.selection_anchor_and_cursor();
-        if anchor == cursor {
-            return;
-        }
-        let text = self.text();
-
+        };
         WindowInner::from_pub(window_adapter.window())
             .context()
             .platform()
-            .set_clipboard_text(&text[anchor..cursor], clipboard);
+            .set_clipboard_text(&text, clipboard);
+    }
+
+    /// The selected text, unless it is empty or the input hides it as a password.
+    pub(super) fn selected_text(self: Pin<&Self>) -> Option<SharedString> {
+        let (anchor, cursor) = self.selection_anchor_and_cursor();
+        let shown = !self.is_password() && anchor < cursor;
+        shown.then(|| self.text()[anchor..cursor].into())
     }
 
     pub fn paste(
@@ -2956,21 +3169,29 @@ impl TextInput {
         // The change tracker runs delayed, so `text` may have been assigned since (#13814).
         self.align_to_text(&self.text(), self_rc);
         let mut items = self.undo_items.take();
-        let Some(last) = items.pop() else {
+        if items.is_empty() {
             return;
-        };
-
+        }
+        let mut redo = self.redo_items.take();
         let mut text: String = self.text().into();
-        let (cursor, anchor) = match last.kind {
-            UndoItemKind::TextInsert => {
-                text.replace_range(last.pos..last.pos + last.text.len(), "");
-                (last.pos, last.pos)
+        let (mut cursor, mut anchor) = (0, 0);
+        while let Some(last) = items.pop() {
+            (cursor, anchor) = match last.kind {
+                UndoItemKind::TextInsert => {
+                    text.replace_range(last.pos..last.pos + last.text.len(), "");
+                    (last.pos, last.pos)
+                }
+                UndoItemKind::TextRemove { cursor, anchor } => {
+                    text.insert_str(last.pos, &last.text);
+                    (cursor, anchor)
+                }
+            };
+            let joined = last.joined;
+            redo.push(last);
+            if !joined {
+                break;
             }
-            UndoItemKind::TextRemove { cursor, anchor } => {
-                text.insert_str(last.pos, &last.text);
-                (cursor, anchor)
-            }
-        };
+        }
         self.set_text_internal(access, text.into());
         self.anchor_position_byte_offset.set(anchor as i32);
         self.set_cursor_position(
@@ -2981,9 +3202,6 @@ impl TextInput {
             self_rc,
         );
         self.undo_items.set(items);
-
-        let mut redo = self.redo_items.take();
-        redo.push(last);
         self.redo_items.set(redo);
         Self::FIELD_OFFSETS.edited().apply_pin(self).call(&());
     }
@@ -2997,22 +3215,29 @@ impl TextInput {
         // See `undo`.
         self.align_to_text(&self.text(), self_rc);
         let mut items = self.redo_items.take();
-        let Some(last) = items.pop() else {
+        if items.is_empty() {
             return;
-        };
-
+        }
+        let mut undo_items = self.undo_items.take();
         let mut text: String = self.text().into();
-        let end = last.pos + last.text.len();
-        let cursor = match last.kind {
-            UndoItemKind::TextInsert => {
-                text.insert_str(last.pos, &last.text);
-                end
+        let mut cursor = 0;
+        while let Some(last) = items.pop() {
+            let end = last.pos + last.text.len();
+            cursor = match last.kind {
+                UndoItemKind::TextInsert => {
+                    text.insert_str(last.pos, &last.text);
+                    end
+                }
+                UndoItemKind::TextRemove { .. } => {
+                    text.replace_range(last.pos..end, "");
+                    last.pos
+                }
+            };
+            undo_items.push(last);
+            if !items.last().is_some_and(|next| next.joined) {
+                break;
             }
-            UndoItemKind::TextRemove { .. } => {
-                text.replace_range(last.pos..end, "");
-                last.pos
-            }
-        };
+        }
         self.set_text_internal(access, text.into());
         self.anchor_position_byte_offset.set(cursor as i32);
         self.set_cursor_position(
@@ -3024,9 +3249,6 @@ impl TextInput {
         );
 
         self.redo_items.set(items);
-
-        let mut undo_items = self.undo_items.take();
-        undo_items.push(last);
         self.undo_items.set(undo_items);
         Self::FIELD_OFFSETS.edited().apply_pin(self).call(&());
     }

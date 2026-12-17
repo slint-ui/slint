@@ -2191,9 +2191,13 @@ impl WinitWindowAdapter {
         id: winit::data_transfer::DataTransferId,
         proposed: corelib::items::DragAction,
     ) {
-        let action = self.dispatch_incoming_drag(runtime_window, id, proposed, false);
-        let _ = event_loop
-            .set_valid_dnd_actions(id, drag_and_drop::slint_action_to_dnd(action).as_slice());
+        self.dispatch_incoming_drag(runtime_window, id, proposed, false);
+        let actions: Vec<_> = runtime_window
+            .drop_target_actions()
+            .iter()
+            .filter_map(|action| drag_and_drop::slint_action_to_dnd(*action))
+            .collect();
+        let _ = event_loop.set_valid_dnd_actions(id, &actions);
     }
 
     /// Whether the payload of the incoming drag `id` has arrived (via `DataTransferReceived`).

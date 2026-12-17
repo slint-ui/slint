@@ -59,6 +59,9 @@ assert_eq!((instance.get_anchor(), instance.get_cursor()), (0, 11));
 // Once focused, dragging selects as usual.
 slint_testing::mock_elapsed_time(1000);
 press(22.0, 5.0);
+release(22.0, 5.0); // Clears the selection: a press on it would drag it
+slint_testing::mock_elapsed_time(1000);
+press(22.0, 5.0);
 move_to(82.0, 5.0);
 release(82.0, 5.0);
 assert_eq!((instance.get_anchor(), instance.get_cursor()), (2, 8));

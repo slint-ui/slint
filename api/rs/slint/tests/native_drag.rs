@@ -87,6 +87,29 @@ slint::slint! {
             }
         }
     }
+
+    export component TextInputs inherits Window {
+        width: 200px;
+        height: 100px;
+        out property <string> source-text <=> source.text;
+        out property <string> target-text <=> target.text;
+        public function select-in-source(start: int, end: int) {
+            source.focus();
+            source.set-selection-offsets(start, end);
+        }
+        source := TextInput {
+            y: 0;
+            width: 100%;
+            height: 50px;
+            text: "hello world";
+        }
+        target := TextInput {
+            y: 50px;
+            width: 100%;
+            height: 50px;
+            text: "abc ";
+        }
+    }
 }
 
 #[test]
@@ -213,4 +236,38 @@ fn native_drag_of_files() {
     assert!(target.get_got_drop(), "the drop should have reached the target DropArea");
     assert_eq!(target.get_dropped_text(), "/tmp/dragged.txt");
     assert_eq!(action, DragAction::Copy);
+}
+
+// The selection of a TextInput moves once, whether the drop lands in another input or in itself.
+#[test]
+fn native_drag_of_text_input_selection() {
+    i_slint_backend_testing::init_no_event_loop();
+
+    let ui = TextInputs::new().unwrap();
+    access_testing_window(ui.window(), |w| w.set_simulate_native_drag(true));
+    let drag_selection = |from: LogicalPosition, to: LogicalPosition| {
+        // Not a double click
+        i_slint_backend_testing::mock_elapsed_time(1000);
+        let button = PointerEventButton::Left;
+        ui.window().dispatch_event(WindowEvent::PointerPressed { position: from, button });
+        // macOS waits for a hold before dragging
+        i_slint_backend_testing::mock_elapsed_time(200);
+        let position = LogicalPosition::new(from.x + 20.0, from.y);
+        ui.window().dispatch_event(WindowEvent::PointerMoved { position });
+        access_testing_window(ui.window(), |w| {
+            w.simulate_native_drag_move(ui.window(), to);
+            w.simulate_native_drop(ui.window(), to)
+        })
+    };
+
+    ui.invoke_select_in_source(0, 5);
+    let to_target = LogicalPosition::new(195.0, 75.0);
+    assert_eq!(drag_selection(LogicalPosition::new(3.0, 25.0), to_target), DragAction::Move);
+    assert_eq!(ui.get_source_text(), " world");
+    assert_eq!(ui.get_target_text(), "abc hello");
+
+    ui.invoke_select_in_source(1, 6);
+    let to_start = LogicalPosition::new(0.0, 25.0);
+    assert_eq!(drag_selection(LogicalPosition::new(20.0, 25.0), to_start), DragAction::Move);
+    assert_eq!(ui.get_source_text(), "world ");
 }

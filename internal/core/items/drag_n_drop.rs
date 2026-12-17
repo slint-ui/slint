@@ -3,7 +3,7 @@
 
 use super::{
     BuiltInMouseCursor, DragAction, DragActionArg, DropEvent, Item, ItemConsts, ItemRc,
-    PointerEventButton, RenderingResult, TextInput,
+    ItemTreeVTable, PointerEventButton, RenderingResult, StyledTextItem, TextInput,
 };
 use crate::Coord;
 use crate::cursor::MouseCursorInner;
@@ -25,6 +25,7 @@ use const_field_offset::FieldOffsets;
 use core::cell::Cell;
 use core::pin::Pin;
 use i_slint_core_macros::*;
+use vtable::VRcMapped;
 
 pub type DropEventArg = (DropEvent,);
 
@@ -41,6 +42,16 @@ impl AllowedDragActions {
     /// True if at least one action is permitted.
     pub fn any(self) -> bool {
         self.copy || self.move_ || self.link
+    }
+
+    /// True if `action` is permitted.
+    pub fn allows(self, action: DragAction) -> bool {
+        match action {
+            DragAction::Copy => self.copy,
+            DragAction::Move => self.move_,
+            DragAction::Link => self.link,
+            _ => false,
+        }
     }
 }
 
@@ -100,6 +111,28 @@ pub(super) fn exceeds_drag_threshold(
     let dy = (position.y - pressed_position.y).abs();
     let threshold = super::flickable::DISTANCE_THRESHOLD.get();
     dx > threshold || dy > threshold
+}
+
+/// How long a press on selected text lasts before a move drags the text, on macOS.
+/// A quicker move selects instead, as in macOS text views; WebKit waits as long.
+const MACOS_TEXT_DRAG_DELAY: core::time::Duration = core::time::Duration::from_millis(150);
+
+/// Answers a move while the button is held on selected text since `pressed_at`, at
+/// `pressed_position`: `StartDrag` once past the threshold, which also clears `pressed`.
+/// `None`, also clearing `pressed`, when the move should select instead.
+pub(super) fn drag_on_move(
+    pressed: &Cell<bool>,
+    pressed_position: LogicalPoint,
+    pressed_at: crate::animations::Instant,
+    position: LogicalPoint,
+) -> Option<InputEventResult> {
+    if !exceeds_drag_threshold(pressed_position, position) {
+        return Some(InputEventResult::GrabMouse);
+    }
+    pressed.set(false);
+    let too_soon = crate::detect_operating_system() == super::OperatingSystemType::Macos
+        && crate::animations::current_tick() - pressed_at < MACOS_TEXT_DRAG_DELAY;
+    (!too_soon).then_some(InputEventResult::StartDrag)
 }
 
 #[repr(C)]
@@ -262,25 +295,83 @@ impl DragArea {
             link: self.allow_link(),
         }
     }
+}
 
-    /// Build the initial DropEvent for a drag starting on this DragArea, together with the
-    /// source's allowed actions. `proposed_action` is seeded from the default action (the first
-    /// allowed of move, copy, link).
-    pub(crate) fn initial_drop_event(self: Pin<&Self>) -> (DropEvent, AllowedDragActions) {
-        let allowed = self.allowed_actions();
-        let event = DropEvent {
-            data: self.data(),
-            position: Default::default(),
-            proposed_action: compute_proposed_action(KeyboardModifiers::default(), allowed),
-        };
-        (event, allowed)
+/// An item that a drag starts from: a `DragArea`, or the selection of a `TextInput` or of a
+/// selectable `StyledText`.
+pub(crate) enum DragSource {
+    DragArea(VRcMapped<ItemTreeVTable, DragArea>),
+    TextInput(VRcMapped<ItemTreeVTable, TextInput>),
+    StyledText(VRcMapped<ItemTreeVTable, StyledTextItem>),
+}
+
+impl DragSource {
+    pub(crate) fn new(item: &ItemRc) -> Option<Self> {
+        item.downcast::<DragArea>()
+            .map(Self::DragArea)
+            .or_else(|| item.downcast::<TextInput>().map(Self::TextInput))
+            .or_else(|| item.downcast::<StyledTextItem>().map(Self::StyledText))
     }
 
-    /// Clear the `dragging` flag and fire the `drag-finished` callback with the final negotiated
-    /// action. Shared by the in-window drag path and the native backends.
-    pub(crate) fn finish_drag(self: Pin<&Self>, action: DragAction) {
-        self.dragging.set(false);
-        Self::FIELD_OFFSETS.drag_finished().apply_pin(self).call(&(action,));
+    /// What the drag offers: its data, the actions it allows, and its image.
+    pub(crate) fn request(&self) -> crate::window::DragRequest {
+        fn selection(
+            text: Option<crate::SharedString>,
+            move_: bool,
+        ) -> (crate::data_transfer::DataTransfer, AllowedDragActions) {
+            let mut data = crate::data_transfer::DataTransfer::default();
+            data.set_plain_text(text.unwrap_or_default());
+            (data, AllowedDragActions { copy: true, move_, link: false })
+        }
+        let (data, allowed) = match self {
+            Self::DragArea(drag_area) => {
+                let drag_area = drag_area.as_pin_ref();
+                (drag_area.data(), drag_area.allowed_actions())
+            }
+            Self::TextInput(text_input) => {
+                let text_input = text_input.as_pin_ref();
+                selection(text_input.selected_text(), text_input.user_edit_access().is_some())
+            }
+            Self::StyledText(styled_text) => {
+                selection(styled_text.as_pin_ref().selected_text(), false)
+            }
+        };
+        let (drag_image, drag_image_offset) = self.drag_image();
+        crate::window::DragRequest { data, allowed, drag_image, drag_image_offset }
+    }
+
+    /// The image under the pointer while dragging, and its offset from the pointer.
+    pub(crate) fn drag_image(&self) -> (Image, euclid::default::Vector2D<i32>) {
+        match self {
+            Self::DragArea(drag_area) => {
+                let drag_area = drag_area.as_pin_ref();
+                let offset =
+                    euclid::vec2(drag_area.drag_image_offset_x(), drag_area.drag_image_offset_y());
+                (drag_area.drag_image(), offset)
+            }
+            Self::TextInput(_) | Self::StyledText(_) => Default::default(),
+        }
+    }
+
+    pub(crate) fn start(&self) {
+        match self {
+            Self::DragArea(drag_area) => drag_area.as_pin_ref().dragging.set(true),
+            Self::TextInput(text_input) => text_input.dragging.set(true),
+            Self::StyledText(_) => {}
+        }
+    }
+
+    /// Ends the drag with the `action` that the drop target chose, `None` if cancelled.
+    pub(crate) fn finish(&self, action: DragAction, self_rc: &ItemRc) {
+        match self {
+            Self::DragArea(drag_area) => {
+                let drag_area = drag_area.as_pin_ref();
+                drag_area.dragging.set(false);
+                DragArea::FIELD_OFFSETS.drag_finished().apply_pin(drag_area).call(&(action,));
+            }
+            Self::TextInput(text_input) => text_input.as_pin_ref().finish_drag(action, self_rc),
+            Self::StyledText(_) => {}
+        }
     }
 }
 
@@ -292,6 +383,19 @@ pub(crate) fn drop_target_action(item: &ItemRc) -> DragAction {
         text_input.drop_action.get()
     } else {
         DragAction::None
+    }
+}
+
+/// The actions that the drop target `item` takes the drag over it with, preferred first.
+pub(crate) fn drop_target_actions(item: &ItemRc, from_this_window: bool) -> &'static [DragAction] {
+    if let Some(text_input) = item.downcast::<TextInput>() {
+        return text_input.as_pin_ref().drop_actions(from_this_window);
+    }
+    match drop_target_action(item) {
+        DragAction::Copy => &[DragAction::Copy],
+        DragAction::Move => &[DragAction::Move],
+        DragAction::Link => &[DragAction::Link],
+        _ => &[],
     }
 }
 
@@ -482,13 +586,7 @@ pub(crate) fn clamp_action_to_allowed(
     action: DragAction,
     allowed: AllowedDragActions,
 ) -> DragAction {
-    match action {
-        DragAction::None => DragAction::None,
-        DragAction::Copy if allowed.copy => DragAction::Copy,
-        DragAction::Move if allowed.move_ => DragAction::Move,
-        DragAction::Link if allowed.link => DragAction::Link,
-        _ => DragAction::None,
-    }
+    if allowed.allows(action) { action } else { DragAction::None }
 }
 
 /// The cursor shown while a DropArea is hovering an accepted drag.

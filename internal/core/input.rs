@@ -343,7 +343,7 @@ pub enum InputEventResult {
     EventIgnored,
     /// All further mouse events need to be sent to this item or component
     GrabMouse,
-    /// Will start a drag operation. Can only be returned from a [`crate::items::DragArea`] item.
+    /// Will start a drag operation. Can only be returned from a drag source, such as a [`crate::items::DragArea`].
     StartDrag,
 }
 
@@ -1595,7 +1595,7 @@ pub struct MouseInputState {
     /// When this is Some, it means we are in the middle of a drag-drop operation and it contains the dragged data.
     /// The `position` field has no signification
     pub(crate) drag_data: Option<DragData>,
-    /// The `DragArea` that initiated the in-flight drag.
+    /// The item that initiated the in-flight drag.
     /// `None` for drags coming from outside (native cross-window/cross-process DnD).
     pub(crate) drag_source: Option<ItemWeak>,
     /// The drop target that accepted the most recent DragMove, if any. On release we use
@@ -1614,19 +1614,21 @@ impl MouseInputState {
         self.item_stack.last().and_then(|x| x.0.upgrade())
     }
 
-    /// Arm the in-window drag: seed `drag_data`/`drag_source` from `drag_area` at `seed_position`
-    /// and mark it dragging.
+    /// Arm the in-window drag of `request` from `source` at `seed_position`.
     pub(crate) fn arm_in_window_drag(
         &mut self,
-        drag_area: core::pin::Pin<&crate::items::DragArea>,
+        request: crate::window::DragRequest,
         source: ItemWeak,
         seed_position: crate::api::LogicalPosition,
     ) {
-        let (mut drop_event, allowed) = drag_area.initial_drop_event();
-        drop_event.position = seed_position;
-        self.drag_data = Some(DragData { event: drop_event, allowed });
+        let allowed = request.allowed;
+        let event = DropEvent {
+            data: request.data,
+            position: seed_position,
+            proposed_action: crate::items::compute_proposed_action(Default::default(), allowed),
+        };
+        self.drag_data = Some(DragData { event, allowed });
         self.drag_source = Some(source);
-        drag_area.dragging.set(true);
     }
 
     /// Send queued exits to items absent from the resolved dispatch.
@@ -1668,38 +1670,28 @@ pub(crate) struct MouseGrabResult {
     pub accepted: bool,
 }
 
-/// Start a drag from `drag_area`, preferring a native (OS-level) drag and falling back to the
+/// Start a drag from `item`, preferring a native (OS-level) drag and falling back to the
 /// in-window drag (armed on `state`) when no backend takes over.
 fn offer_native_drag(
     window_adapter: &Rc<dyn WindowAdapter>,
-    drag_area: core::pin::Pin<&crate::items::DragArea>,
-    source: ItemWeak,
+    item: &ItemRc,
     seed_position: crate::api::LogicalPosition,
     state: &mut MouseInputState,
 ) {
-    let data = drag_area.data();
-    if data.has_native_data() {
-        let request = crate::window::DragRequest {
-            data: data.clone(),
-            allowed: drag_area.allowed_actions(),
-            drag_image: drag_area.drag_image(),
-            drag_image_offset: euclid::vec2(
-                drag_area.drag_image_offset_x(),
-                drag_area.drag_image_offset_y(),
-            ),
-        };
-        if window_adapter.internal(crate::InternalToken).is_some_and(|i| i.start_drag(&request)) {
-            // The backend took over (and defers the actual drag). Stash it so it can report
-            // completion or fall back, and so a drop back onto this window restores the data.
-            let drag = crate::window::NativePendingDrag { request, source, seed_position };
-            crate::window::WindowInner::from_pub(window_adapter.window())
-                .set_native_drag(Some(drag));
-            drag_area.dragging.set(true);
-            return;
-        }
+    let Some(drag_source) = crate::items::DragSource::new(item) else { return };
+    let request = drag_source.request();
+    if request.data.has_native_data()
+        && window_adapter.internal(crate::InternalToken).is_some_and(|i| i.start_drag(&request))
+    {
+        // The backend took over (and defers the actual drag). Stash it so it can report
+        // completion or fall back, and so a drop back onto this window restores the data.
+        let drag =
+            crate::window::NativePendingDrag { request, source: item.downgrade(), seed_position };
+        crate::window::WindowInner::from_pub(window_adapter.window()).set_native_drag(Some(drag));
+    } else {
+        state.arm_in_window_drag(request, item.downgrade(), seed_position);
     }
-    // No backend took over: fall back to the in-window drag.
-    state.arm_in_window_drag(drag_area, source, seed_position);
+    drag_source.start();
 }
 
 /// Try to handle the mouse grabber.
@@ -1779,21 +1771,13 @@ pub(crate) fn handle_mouse_grab(
         InputEventResult::GrabMouse => MouseGrabResult { event: None, accepted: true },
         InputEventResult::StartDrag => {
             mouse_input_state.grabbed = false;
-            let drag_area_item = grabber.downcast::<crate::items::DragArea>().unwrap();
-            let drag_area = drag_area_item.as_pin_ref();
             // Seed the drag position from the event that crossed the drag threshold so
             // the renderer can place the drag-image overlay before the first DragMove.
             let seed_position = mouse_event
                 .position()
                 .map(crate::lengths::logical_position_to_api)
                 .unwrap_or_default();
-            offer_native_drag(
-                window_adapter,
-                drag_area,
-                grabber.downgrade(),
-                seed_position,
-                mouse_input_state,
-            );
+            offer_native_drag(window_adapter, &grabber, seed_position, mouse_input_state);
             MouseGrabResult { event: None, accepted: true }
         }
         InputEventResult::EventAccepted | InputEventResult::EventIgnored => {
@@ -2253,10 +2237,8 @@ fn send_mouse_event_to_item(
             result.item_stack.last_mut().unwrap().1 =
                 InputEventFilterResult::ForwardAndInterceptGrab;
             result.grabbed = false;
-            let drag_area_item = item_rc.downcast::<crate::items::DragArea>().unwrap();
-            let drag_area = drag_area_item.as_pin_ref();
             // `mouse_event` here is in the parent item's coords (this function is called
-            // recursively); translate into the DragArea's local coords, then map back to
+            // recursively); translate into the item's local coords, then map back to
             // window coords so the drag-image overlay places at the right spot from the start.
             let seed_position = mouse_event
                 .position()
@@ -2264,13 +2246,7 @@ fn send_mouse_event_to_item(
                 .map(|p| item_rc.map_to_window(p))
                 .map(crate::lengths::logical_position_to_api)
                 .unwrap_or_default();
-            offer_native_drag(
-                window_adapter,
-                drag_area,
-                item_rc.downgrade(),
-                seed_position,
-                result,
-            );
+            offer_native_drag(window_adapter, &item_rc, seed_position, result);
             VisitChildrenResult::abort(item_rc.index(), 0)
         }
     }

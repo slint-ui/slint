@@ -416,6 +416,25 @@ pub fn link_under_cursor(
     .flatten()
 }
 
+/// Whether `cursor` is on the drawn highlight of `range`, a byte range into the raw text.
+#[cfg(feature = "std")]
+pub fn range_under_cursor(
+    scale_factor: ScaleFactor,
+    text: Pin<&dyn crate::item_rendering::RenderText>,
+    item_rc: &crate::item_tree::ItemRc,
+    size: LogicalSize,
+    cursor: PhysicalPoint,
+    range: core::ops::Range<usize>,
+    window: &crate::api::Window,
+    cache: Option<&TextLayoutCache>,
+) -> bool {
+    with_render_text_layout(scale_factor, text, Some(item_rc), size, window, cache, |layout| {
+        let band = cursor.y_length()..cursor.y_length();
+        layout.selection_geometry(range, &band, |x| x).backgrounds().any(|r| r.contains(cursor))
+    })
+    .unwrap_or(false)
+}
+
 /// The byte offset into the raw text of the character boundary nearest to `cursor` on that line,
 /// with the affinity towards the character under it.
 /// `None` when nothing is laid out there.
