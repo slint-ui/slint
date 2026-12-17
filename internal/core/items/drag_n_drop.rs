@@ -549,35 +549,33 @@ impl ItemConsts for DropArea {
 }
 
 /// Compute the action proposed by the user's current modifier state, clamped to the source's
-/// allowed actions. Ctrl alone → copy, Shift alone → move, Ctrl+Shift → link, no modifier →
-/// the first allowed of move/copy/link.
+/// allowed actions. Ctrl alone → copy, Shift alone → move, Ctrl+Shift → link; on Apple platforms
+/// Option alone → copy, Command alone → move, Command+Option → link. No modifier → the first
+/// allowed of move/copy/link.
 pub fn compute_proposed_action(
     modifiers: KeyboardModifiers,
     allowed_actions: AllowedDragActions,
 ) -> DragAction {
-    let allowed = |a| match a {
-        DragAction::Copy => allowed_actions.copy,
-        DragAction::Move => allowed_actions.move_,
-        DragAction::Link => allowed_actions.link,
-        DragAction::None => false,
+    let (copy_key, move_key) = if crate::is_apple_platform() {
+        (modifiers.alt, modifiers.control)
+    } else {
+        (modifiers.control, modifiers.shift)
     };
-    let modifier_request = match (modifiers.control, modifiers.shift) {
+    let modifier_request = match (copy_key, move_key) {
         (true, true) => Some(DragAction::Link),
         (true, false) => Some(DragAction::Copy),
         (false, true) => Some(DragAction::Move),
         (false, false) => None,
     };
     if let Some(req) = modifier_request
-        && allowed(req)
+        && allowed_actions.allows(req)
     {
         return req;
     }
-    for fallback in [DragAction::Move, DragAction::Copy, DragAction::Link] {
-        if allowed(fallback) {
-            return fallback;
-        }
-    }
-    DragAction::None
+    [DragAction::Move, DragAction::Copy, DragAction::Link]
+        .into_iter()
+        .find(|action| allowed_actions.allows(*action))
+        .unwrap_or(DragAction::None)
 }
 
 /// Clamp a `can-drop` return value against the source's allowed actions.
@@ -619,16 +617,30 @@ mod tests {
 
     #[test]
     fn compute_proposed_action_modifier_table() {
-        // All actions allowed.
+        use crate::items::OperatingSystemType;
         let a = |m| compute_proposed_action(m, ALL);
+        crate::OPERATING_SYSTEM_OVERRIDE.set(Some(OperatingSystemType::Linux));
         assert_eq!(a(modifiers(false, false)), DragAction::Move);
         assert_eq!(a(modifiers(true, false)), DragAction::Copy);
         assert_eq!(a(modifiers(false, true)), DragAction::Move);
         assert_eq!(a(modifiers(true, true)), DragAction::Link);
+
+        // Option copies and Command (Slint's control) moves.
+        crate::OPERATING_SYSTEM_OVERRIDE.set(Some(OperatingSystemType::Macos));
+        let option = KeyboardModifiers { alt: true, ..Default::default() };
+        let command = KeyboardModifiers { control: true, ..Default::default() };
+        assert_eq!(a(option), DragAction::Copy);
+        assert_eq!(a(command), DragAction::Move);
+        assert_eq!(
+            a(KeyboardModifiers { alt: true, control: true, ..Default::default() }),
+            DragAction::Link
+        );
+        crate::OPERATING_SYSTEM_OVERRIDE.set(None);
     }
 
     #[test]
     fn compute_proposed_action_falls_back_when_modifier_action_not_allowed() {
+        crate::OPERATING_SYSTEM_OVERRIDE.set(Some(crate::items::OperatingSystemType::Linux));
         // Source only allows move; user holds Ctrl (asking for copy).
         assert_eq!(compute_proposed_action(modifiers(true, false), MOVE_ONLY), DragAction::Move);
         // User holds Ctrl+Shift asking for link, only copy allowed.

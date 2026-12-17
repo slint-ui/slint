@@ -80,7 +80,7 @@ export component TestCase inherits Window {
 use slint::{platform::Key, platform::WindowEvent, LogicalPosition, platform::PointerEventButton};
 use slint_testing::{InternalEvent, TouchPhase};
 
-// The hold before a drag differs on macOS
+// The modifier keys and the hold before a drag differ on macOS
 i_slint_core::OPERATING_SYSTEM_OVERRIDE.set(Some(i_slint_core::items::OperatingSystemType::Linux));
 let instance = TestCase::new().unwrap();
 // A path also comes as a file, as from a file manager
