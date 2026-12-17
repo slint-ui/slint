@@ -104,8 +104,9 @@ export async function packBinary(opts: {
     const { config, target, binary, dest } = opts;
     const npmDir = `npm-${binary}`;
     await run(
-        "npx",
+        "pnpm",
         [
+            "exec",
             "napi",
             "create-npm-dirs",
             "--npm-dir",

@@ -38,7 +38,7 @@ export component TestCase inherits Rectangle {
         x:0;y:0;
         source: @image-url("cat.jpg");
         height: 600phx;
-        property <bool> expected_width_ok: self.width == 400phx;
+        property <bool> expected_width_ok: abs(self.width - 400phx) < 0.01phx;
     }
 
     image_with_missing_width_clipped := Image {

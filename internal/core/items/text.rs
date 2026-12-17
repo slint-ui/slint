@@ -28,6 +28,7 @@ use crate::lengths::{LogicalLength, LogicalPoint, LogicalRect, LogicalSize};
 use crate::platform::Clipboard;
 #[cfg(feature = "rtti")]
 use crate::rtti::*;
+use crate::textlayout::is_line_break;
 use crate::window::{InputMethodProperties, InputMethodRequest, WindowAdapter, WindowInner};
 use crate::{Callback, Coord, Property, SharedString, SharedVector};
 use alloc::{rc::Rc, string::String};
@@ -2126,6 +2127,16 @@ impl TextInput {
         (self.enabled() && !self.read_only()).then_some(TextEditAccess(()))
     }
 
+    /// Whether the blinking cursor is drawn now.
+    /// Like native read-only text on Android,
+    /// a read-only input there shows only its selection.
+    fn draws_cursor(self: Pin<&Self>) -> bool {
+        let android =
+            crate::detect_operating_system() == crate::items::OperatingSystemType::Android;
+        // Checked before `cursor_visible`, so the blink doesn't redraw an input without a cursor.
+        !(self.read_only() && android) && self.cursor_visible() && self.enabled()
+    }
+
     /// Called by the change handler when the public `text` property changes. If the new text
     /// differs from our `internal_text` mirror, the change came from outside (the application
     /// assigned `text` directly), so realign all derived state to the new text: clamp the
@@ -2397,13 +2408,14 @@ impl TextInput {
         self.delete_selection(access, window_adapter, self_rc, TextChangeNotify::SkipCallbacks);
         let mut text: String = self.text().into();
         let cursor_pos = self.selection_anchor_and_cursor().1;
-        let mut inserted_text: SharedString = text_to_insert.into();
-        if text_to_insert.contains('\n') && self.single_line() {
-            inserted_text = text_to_insert.replace('\n', " ").into();
-            text.insert_str(cursor_pos, &inserted_text);
-        } else {
-            text.insert_str(cursor_pos, text_to_insert);
-        }
+        let inserted_text: SharedString =
+            if self.single_line() && text_to_insert.contains(is_line_break) {
+                text_to_insert.replace(is_line_break, " ").into()
+            } else {
+                text_to_insert.into()
+            };
+        text.insert_str(cursor_pos, &inserted_text);
+        let new_cursor_pos = cursor_pos + inserted_text.len();
 
         self.add_undo_item(UndoItem {
             pos: cursor_pos,
@@ -2411,11 +2423,10 @@ impl TextInput {
             kind: UndoItemKind::TextInsert,
         });
 
-        let cursor_pos = cursor_pos + text_to_insert.len();
         self.set_text_internal(access, text.into());
-        self.anchor_position_byte_offset.set(cursor_pos as i32);
+        self.anchor_position_byte_offset.set(new_cursor_pos as i32);
         self.set_cursor_position(
-            cursor_pos as i32,
+            new_cursor_pos as i32,
             true,
             TextChangeNotify::TriggerCallbacks,
             window_adapter,
@@ -2674,7 +2685,9 @@ impl TextInput {
 
     /// Returns the `text` property with the IME composition (preedit) inserted at the cursor, and
     /// the byte range that composition occupies within the returned string. The range is empty
-    /// when no composition is in progress, in which case the text is returned unchanged.
+    /// when no composition is in progress.
+    /// In a single-line input, each line break becomes a space of the same UTF-8 length,
+    /// so byte offsets match `text`.
     ///
     /// Password fields are *not* masked here; callers that render or measure the text apply the
     /// substitution themselves, because the masking character is renderer-specific.
@@ -2683,16 +2696,27 @@ impl TextInput {
     /// nor the selection nor the colors, so that callers which only need the string -- sizing above
     /// all -- don't end up making the layout depend on the blinking cursor.
     pub(crate) fn text_with_preedit(self: Pin<&Self>) -> (SharedString, core::ops::Range<usize>) {
-        let text = self.text();
+        let mut text = self.text();
         let preedit_text = self.preedit_text();
-        if preedit_text.is_empty() {
-            return (text, Default::default());
+        let mut composition = 0..0;
+        if !preedit_text.is_empty() {
+            let cursor_position = self.cursor_position(&text);
+            composition = cursor_position..cursor_position + preedit_text.len();
+            text =
+                [&text[..cursor_position], &preedit_text, &text[cursor_position..]].concat().into();
         }
-        let cursor_position = self.cursor_position(&text);
-        (
-            [&text[..cursor_position], &preedit_text, &text[cursor_position..]].concat().into(),
-            cursor_position..cursor_position + preedit_text.len(),
-        )
+        if self.single_line() && text.contains(is_line_break) {
+            text = text
+                .chars()
+                .map(|c| match c.len_utf8() {
+                    _ if !is_line_break(c) => c,
+                    1 => ' ',
+                    2 => '\u{a0}',
+                    _ => '\u{2005}',
+                })
+                .collect();
+        }
+        (text, composition)
     }
 
     /// Returns a [`TextInputVisualRepresentation`] struct that contains all the fields necessary for rendering the text input,
@@ -2717,7 +2741,7 @@ impl TextInput {
             let (selection_anchor_pos, selection_cursor_pos) = self.selection_anchor_and_cursor();
             let selection_range = selection_anchor_pos..selection_cursor_pos;
             let cursor_position = self.cursor_position(&text);
-            let cursor_visible = self.cursor_visible() && self.enabled();
+            let cursor_visible = self.draws_cursor();
             let cursor_position = if cursor_visible && selection_range.is_empty() {
                 Some(cursor_position)
             } else {
@@ -3204,5 +3228,24 @@ mod edit_access_tests {
         assert!(!access(true, true));
         assert!(!access(false, false));
         assert!(!access(false, true));
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn a_read_only_input_draws_no_cursor_on_android() {
+        use crate::items::OperatingSystemType::{Android, Linux};
+        let text_input = alloc::boxed::Box::pin(TextInput::default());
+        let text_input = text_input.as_ref();
+        text_input.enabled.set(true);
+        text_input.cursor_visible.set(true);
+        let draws_cursor = |os, read_only| {
+            crate::OPERATING_SYSTEM_OVERRIDE.set(Some(os));
+            text_input.read_only.set(read_only);
+            text_input.draws_cursor()
+        };
+        assert!(!draws_cursor(Android, true));
+        assert!(draws_cursor(Linux, true));
+        assert!(draws_cursor(Android, false));
+        crate::OPERATING_SYSTEM_OVERRIDE.set(None);
     }
 }

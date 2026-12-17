@@ -51,7 +51,7 @@ pub fn lower_sub_windows(
                     lower_dialog::check_dialog_not_shown_from_inside(&enclosing, diag);
                 } else if shown_dialogs.contains(&ByAddress(elem.clone())) {
                     lower_dialog::lower_dialog(elem, parent_element.as_ref(), diag);
-                } else if elem.borrow().edition() >= Some(SlintEdition::V1_20) {
+                } else if elem.borrow().edition_from(SlintEdition::V1_20) {
                     diag.push_warning(
                         "'Dialog' is never shown, so it never opens: call 'show()' or 'show-modal()' to open it in its own window".into(),
                         &*elem.borrow(),

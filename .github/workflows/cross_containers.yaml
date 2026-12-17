@@ -28,7 +28,8 @@ jobs:
                 target:
                     - armv7-unknown-linux-gnueabihf
                     - aarch64-unknown-linux-gnu
-                    - riscv64gc-unknown-linux-gnu
+                    # Disabled: the riscv64 sysroot often fails to install from ports.ubuntu.com.
+                    # - riscv64gc-unknown-linux-gnu
                     - x86_64-unknown-linux-gnu
                     - x86_64-unknown-linux-musl
                     - aarch64-unknown-linux-musl

@@ -147,6 +147,11 @@ pub fn lsp_to_preview(message: LspToPreviewMessage) {
         }
         M::SetConfiguration { config } => {
             config_changed(config);
+            PREVIEW_STATE.with_borrow_mut(|state| {
+                if state.source_code.is_empty() {
+                    project_file::offer_setup(state, None);
+                }
+            });
         }
         M::SetUserSettings { name, contents } => {
             set_user_settings(name, contents);
@@ -157,9 +162,10 @@ pub fn lsp_to_preview(message: LspToPreviewMessage) {
                 preview_component.url,
                 preview_component.component
             );
-            PREVIEW_STATE.with_borrow(|preview_state| {
+            PREVIEW_STATE.with_borrow_mut(|preview_state| {
                 if let Some(editor_ui) = &preview_state.editor_ui {
                     editor_ui.global::<ui::Preview>().set_can_run(true);
+                    project_file::offer_setup(preview_state, Some(&preview_component.url));
                 }
             });
             apply_preview_to_file_tree(&preview_component);
@@ -270,6 +276,7 @@ pub struct PreviewState {
     property_range_declarations: Option<ui::PropertyDeclarations>,
     /// The handle to the previewed component instance
     handle: Rc<RefCell<Option<slint_interpreter::ComponentInstance>>>,
+    preview_factory_generation: Rc<()>,
     document_cache: Rc<RefCell<Option<Rc<i_slint_editor_preview::DocumentCache>>>>,
     debug_hook_overrides: Rc<DebugHookOverrides>,
     selected: Option<element_selection::ElementSelection>,
@@ -295,6 +302,7 @@ pub struct PreviewState {
     requested_display: ui::DisplayId,
     current_previewed_component: Option<PreviewComponent>,
     current_project_root: Option<Url>,
+    setup_state: project_file::SetupState,
     project_generation: u64,
     file_tree_controller: Option<ui::file_tree::SharedFileTreeController>,
     current_load_behavior: Option<LoadBehavior>,
@@ -325,7 +333,7 @@ impl PreviewState {
                             .is_none_or(|instance| instance.definition().name() != *name)
                 })
         }) {
-            self.clear_preview();
+            self.replace_preview();
             self.dependencies.clear();
         }
         self.dependencies.insert(component.url.clone());
@@ -349,10 +357,35 @@ impl PreviewState {
     }
 
     fn clear_preview(&mut self) {
+        self.reset_previewed_component();
+        self.debug_hook_overrides.clear();
+        if let Some(api) = self.api.upgrade() {
+            api.set_preview_area(Default::default());
+            ui::ui_set_project_components(&api, &[]);
+            api.set_outline(Default::default());
+        }
+        self.set_preview_availability(ui::PreviewAvailability::Unavailable);
+    }
+
+    fn replace_preview(&mut self) {
+        let shows_preview = self.component_instance().is_some()
+            || self.editor_ui.as_ref().is_some_and(|editor_ui| {
+                editor_ui.global::<ui::Diagnostics>().get_preview_availability()
+                    == ui::PreviewAvailability::Stale
+            });
+        if !shows_preview {
+            self.clear_preview();
+            return;
+        }
+        self.reset_previewed_component();
+        self.preview_factory_generation = Rc::default();
+        self.set_preview_availability(ui::PreviewAvailability::Stale);
+    }
+
+    fn reset_previewed_component(&mut self) {
         self.property_range_declarations = None;
         self.handle.replace(None);
         self.document_cache.replace(None);
-        self.debug_hook_overrides.clear();
         self.selected = None;
         self.notify_editor_about_selection_after_update = false;
         self.known_components.clear();
@@ -362,27 +395,25 @@ impl PreviewState {
         self.resources.clear();
         if let Some(api) = self.api.upgrade() {
             let properties_api = self.properties.upgrade().unwrap();
-            api.set_preview_area(Default::default());
             api.set_current_element(Default::default());
             properties_api.set_properties(Default::default());
             api.set_selection(ui::Selection { highlight_index: -1, ..Default::default() });
-            ui::ui_set_project_components(&api, &[]);
             ui::ui_set_preview_data(&api, Default::default(), None);
-            outline::reset_outline(&api, None);
         }
         if let Some(editor_ui) = &self.editor_ui {
             let hover = editor_ui.global::<ui::Hover>();
             hover.set_preview_generation(hover.get_preview_generation().wrapping_add(1));
         }
-        self.set_preview_availability(ui::PreviewAvailability::Unavailable);
     }
 
     pub fn rename_current_component(&mut self, url: &Url, old_name: &str, new_name: &str) {
+        use i_slint_compiler::parser::normalize_identifier;
         if let Some(pc) = &mut self.current_previewed_component
             && pc.url == *url
-            && pc.component.as_deref() == Some(old_name)
+            && pc.component.as_deref().map(normalize_identifier)
+                == Some(normalize_identifier(old_name))
         {
-            pc.component = Some(new_name.to_string());
+            pc.component = Some(normalize_identifier(new_name).to_string());
         }
     }
 
@@ -407,6 +438,7 @@ impl PreviewState {
             std::time::Duration::from_millis(WORKSPACE_EDIT_TIMEOUT_MS),
             || {
                 PREVIEW_STATE.with_borrow_mut(|state| {
+                    project_file::setup_timed_out(state);
                     state.pending_documents.clear();
                     state.history.cancel();
                     undo_redo::update_controls(state);
@@ -437,14 +469,16 @@ fn file_edit_pending() -> bool {
 }
 
 fn send_file_edit(operation: lsp_types::ResourceOp) -> Result<(), String> {
+    send_file_operations(vec![lsp_types::DocumentChangeOperation::Op(operation)])
+}
+
+fn send_file_operations(operations: Vec<lsp_types::DocumentChangeOperation>) -> Result<(), String> {
     PREVIEW_STATE.with_borrow(|state| {
         if undo_redo::edit_pending(state) {
             return Err(tr::tr!("Wait for the pending edit to finish"));
         }
         let edit = lsp_types::WorkspaceEdit {
-            document_changes: Some(lsp_types::DocumentChanges::Operations(vec![
-                lsp_types::DocumentChangeOperation::Op(operation),
-            ])),
+            document_changes: Some(lsp_types::DocumentChanges::Operations(operations)),
             ..Default::default()
         };
         state
@@ -498,7 +532,7 @@ fn delete_document(url: &lsp_types::Url) {
         )
     });
 
-    project_file::refresh(url);
+    project_file::refresh(url, false);
     if let Some(current) = current
         && (&current.url == url || url_is_used)
     {
@@ -529,6 +563,7 @@ fn reset_project_state(root: Option<Url>) {
         state.current_previewed_component = None;
         state.config = PreviewConfig::default();
         state.current_project_root = root;
+        state.setup_state = Default::default();
         state.project_generation = state.project_generation.wrapping_add(1);
         (state.api.upgrade(), state.editor_ui.as_ref().map(|editor_ui| editor_ui.clone_strong()))
     });
@@ -544,6 +579,7 @@ fn reset_project_state(root: Option<Url>) {
     }
     if let Some(editor_ui) = editor_ui {
         editor_ui.global::<ui::Preview>().set_can_run(false);
+        editor_ui.global::<ui::Diagnostics>().set_workspace_edit_pending(false);
         editor_ui.global::<ui::Diagnostics>().set_compiling(false);
         ui::diagnostics::clear_diagnostics(&editor_ui.global::<ui::Diagnostics>());
     }
@@ -654,7 +690,7 @@ fn record_current_project() {
     let Ok(url) = Url::from_file_path(path) else { return };
     let project = Project {
         root,
-        preview: PreviewComponent { url, component: Some(component_name) },
+        preview: Some(PreviewComponent { url, component: Some(component_name) }),
         selected_display_id: PREVIEW_STATE.with_borrow(|state| state.requested_display),
     };
     let update = PREVIEW_STATE.with_borrow_mut(|preview_state| {
@@ -765,7 +801,7 @@ fn set_contents(url: &VersionedUrl, content: String) {
         let received_pending = changed && preview_state.received_document(url.url());
         (reload, invalidate, received_pending)
     });
-    project_file::refresh(url.url());
+    project_file::refresh(url.url(), received_pending);
     if invalidate {
         inspector::invalidate();
     }
@@ -779,13 +815,17 @@ fn set_contents(url: &VersionedUrl, content: String) {
 }
 
 fn apply_project_to_file_tree(root: &Url) {
-    PREVIEW_STATE.with_borrow(|preview_state| {
-        let Some(editor_ui) = preview_state.editor_ui.as_ref() else { return };
-        let Some(controller) = preview_state.file_tree_controller.as_ref() else { return };
-        let api = editor_ui.global::<ui::Api>();
-        let project = editor_ui.global::<ui::Project>();
-        ui::file_tree::open_project(controller, root, &api, &project);
-    });
+    let Some((editor_ui, controller)) = PREVIEW_STATE.with_borrow(|preview_state| {
+        Some((
+            preview_state.editor_ui.as_ref()?.clone_strong(),
+            preview_state.file_tree_controller.clone()?,
+        ))
+    }) else {
+        return;
+    };
+    let api = editor_ui.global::<ui::Api>();
+    let project = editor_ui.global::<ui::Project>();
+    ui::file_tree::open_project(&controller, root, &api, &project);
 }
 
 fn clear_project_file_tree() {
@@ -794,21 +834,23 @@ fn clear_project_file_tree() {
             controller.as_ref().borrow_mut().take();
         }
         if let Some(editor_ui) = preview_state.editor_ui.as_ref() {
-            let project = editor_ui.global::<ui::Project>();
-            project.set_file_tree(Default::default());
-            project.set_selected_project_file(Default::default());
+            ui::file_tree::clear(&editor_ui.global::<ui::Project>());
         }
     });
 }
 
 fn apply_preview_to_file_tree(component: &PreviewComponent) {
-    PREVIEW_STATE.with_borrow(|preview_state| {
-        let Some(editor_ui) = preview_state.editor_ui.as_ref() else { return };
-        let Some(controller) = preview_state.file_tree_controller.as_ref() else { return };
-        let api = editor_ui.global::<ui::Api>();
-        let project = editor_ui.global::<ui::Project>();
-        ui::file_tree::open_preview(controller, component, &api, &project);
-    });
+    let Some((editor_ui, controller)) = PREVIEW_STATE.with_borrow(|preview_state| {
+        Some((
+            preview_state.editor_ui.as_ref()?.clone_strong(),
+            preview_state.file_tree_controller.clone()?,
+        ))
+    }) else {
+        return;
+    };
+    let api = editor_ui.global::<ui::Api>();
+    let project = editor_ui.global::<ui::Project>();
+    ui::file_tree::open_preview(&controller, component, &api, &project);
 }
 
 fn preview_component(path: &Path, component: Option<String>) -> Option<PreviewComponent> {
@@ -974,7 +1016,7 @@ fn rename_component(
     old_url: slint::SharedString,
     new_name: slint::SharedString,
 ) {
-    let old_name = old_name.to_string();
+    let old_name = i_slint_compiler::parser::normalize_identifier(&old_name);
     let Ok(old_url) = lsp_types::Url::parse(old_url.as_ref()) else {
         return;
     };
@@ -990,36 +1032,21 @@ fn rename_component(
         return;
     };
 
-    let identifiers = find_component_identifiers(document, &old_name);
-    if identifiers.is_empty() {
+    let Some(edit) = find_component_identifiers(document, &old_name)
+        .first()
+        .and_then(|identifier| {
+            identifier.child_token(i_slint_compiler::parser::SyntaxKind::Identifier)
+        })
+        .and_then(|token| rename_component::find_declaration_node(&document_cache, &token))
+        .and_then(|declaration| declaration.rename(&document_cache, &new_name).ok())
+    else {
         return;
     };
 
-    if let Ok(edit) = rename_component::find_declaration_node(
-        &document_cache,
-        &identifiers
-            .first()
-            .unwrap()
-            .child_token(i_slint_compiler::parser::SyntaxKind::Identifier)
-            .unwrap(),
-    )
-    .unwrap()
-    .rename(&document_cache, &new_name)
-    {
+    if send_workspace_edit(format!("Rename component {old_name} to {new_name}"), edit, true) {
         PREVIEW_STATE.with_borrow_mut(|preview_state| {
             preview_state.rename_current_component(&old_url, &old_name, &new_name);
-
-            if let Some(current) = &mut preview_state.current_component()
-                && current.url == old_url
-                && let Some(component) = &current.component
-                && component == &old_name
-            {
-                current.component = Some(new_name.clone());
-            }
         });
-        // Update which component to show after refresh from the editor.
-
-        send_workspace_edit(format!("Rename component {old_name} to {new_name}"), edit, true);
     }
 }
 
@@ -1201,39 +1228,62 @@ fn show_component(name: slint::SharedString, url: slint::SharedString) {
     lsp.ask_editor_to_show_document(url, lsp_types::Range::new(start, start), false).ok();
 }
 
+fn offset_to_lsp_position(url: &Url, offset: i32) -> Option<lsp_types::Position> {
+    let offset = u32::try_from(offset).ok()?;
+    let document_cache = document_cache()?;
+    let document = document_cache.get_document(url)?;
+    let document = document.node.as_ref()?;
+    Some(util::text_size_to_lsp_position(
+        &document.source_file,
+        offset.into(),
+        document_cache.format,
+    ))
+}
+
 fn show_document_offset_range(url: slint::SharedString, start: i32, end: i32, take_focus: bool) {
-    fn internal(
-        url: slint::SharedString,
-        start: i32,
-        end: i32,
-    ) -> Option<(Url, lsp_types::Position, lsp_types::Position)> {
-        let url = Url::parse(url.as_ref()).ok()?;
-
-        let start = u32::try_from(start).ok()?;
-        let end = u32::try_from(end).ok()?;
-
-        let document_cache = document_cache()?;
-        let document = document_cache.get_document(&url)?;
-        let document = document.node.as_ref()?;
-
-        let start = util::text_size_to_lsp_position(
-            &document.source_file,
-            start.into(),
-            document_cache.format,
-        );
-        let end = util::text_size_to_lsp_position(
-            &document.source_file,
-            end.into(),
-            document_cache.format,
-        );
-
-        Some((url, start, end))
-    }
-
-    if let Some((f, s, e)) = internal(url, start, end) {
+    let Ok(url) = Url::parse(url.as_ref()) else {
+        return;
+    };
+    if let (Some(s), Some(e)) =
+        (offset_to_lsp_position(&url, start), offset_to_lsp_position(&url, end))
+    {
         let lsp = PREVIEW_STATE.with_borrow(|ps| ps.to_lsp.borrow().clone().unwrap());
-        lsp.ask_editor_to_show_document(f, lsp_types::Range::new(s, e), take_focus).ok();
+        lsp.ask_editor_to_show_document(url, lsp_types::Range::new(s, e), take_focus).ok();
     }
+}
+
+fn vscode_url(url: &Url, position: Option<lsp_types::Position>) -> Option<String> {
+    if url.scheme() != "file" {
+        return None;
+    }
+    let host = url.host_str().map(|host| format!("//{host}")).unwrap_or_default();
+    let mut target = format!("vscode://file{host}{}", url.path());
+    if let Some(position) = position {
+        target.push_str(&format!(":{}:{}", position.line + 1, position.character + 1));
+    }
+    Some(target)
+}
+
+fn open_in_code_editor(url: slint::SharedString, offset: i32) {
+    let Ok(url) = Url::parse(url.as_ref()) else {
+        tracing::warn!("Cannot open {url} in the code editor: not a URL");
+        return;
+    };
+    let Some(position) = offset_to_lsp_position(&url, offset) else {
+        tracing::warn!(
+            "Cannot open {url} in the code editor: offset {offset} is not in the document"
+        );
+        return;
+    };
+    open_in_vscode(&url, Some(position));
+}
+
+fn open_in_vscode(url: &Url, position: Option<lsp_types::Position>) {
+    let Some(target) = vscode_url(url, position) else {
+        tracing::warn!("Cannot open {url} in the code editor: not a local file");
+        return;
+    };
+    ui::file_tree::open_with_default_application(std::ffi::OsStr::new(&target));
 }
 
 fn show_preview_for(name: slint::SharedString, url: slint::SharedString) {
@@ -1472,11 +1522,16 @@ fn drop_image(path: &Path, image: &slint::Image, position: LogicalPoint) {
     }
 }
 
-fn image_in_project(image: &Path, slint_file: &Path) -> Option<std::path::PathBuf> {
-    let project_root = PREVIEW_STATE
-        .with_borrow(|preview_state| preview_state.current_project_root.clone())
+fn project_directory(project_root: Option<&Url>, slint_file: &Path) -> Option<std::path::PathBuf> {
+    project_root
         .and_then(|root| root.to_file_path().ok())
-        .or_else(|| slint_file.parent().map(Path::to_path_buf))?;
+        .or_else(|| slint_file.parent().map(Path::to_path_buf))
+}
+
+fn image_in_project(image: &Path, slint_file: &Path) -> Option<std::path::PathBuf> {
+    let project_root = PREVIEW_STATE.with_borrow(|preview_state| {
+        project_directory(preview_state.current_project_root.as_ref(), slint_file)
+    })?;
     project_image(image, &project_root)
 }
 
@@ -1893,19 +1948,13 @@ fn override_selected_element_geometry_impl(
         tracing::debug!("Refusing to override geometry of a sheared element");
         return None;
     }
-    let (new_rect, current_rect) = match coordinate_space {
+    let (new_rect, round) = match coordinate_space {
         ui::CoordinateSpace::Root => {
-            let new_rect = parent_relative_rect(&geometry, rect.origin, rect.size)?;
-            let round_geometry = |rect: LogicalRect| {
-                LogicalRect::new(
-                    LogicalPoint::new(rect.origin.x.round(), rect.origin.y.round()),
-                    CoreLogicalSize::new(rect.width().round(), rect.height().round()),
-                )
-            };
-            (round_geometry(new_rect), geometry.local_rect)
+            (parent_relative_rect(&geometry, rect.origin, rect.size)?, true)
         }
-        ui::CoordinateSpace::Parent => (rect, geometry.local_rect),
+        ui::CoordinateSpace::Parent => (rect, false),
     };
+    let current_rect = geometry.local_rect;
     let values = [
         ("x", new_rect.origin.x as f64, current_rect.origin.x as f64),
         ("y", new_rect.origin.y as f64, current_rect.origin.y as f64),
@@ -1915,6 +1964,11 @@ fn override_selected_element_geometry_impl(
     let values = values
         .into_iter()
         .filter_map(|(name, new_value, current_value)| {
+            let new_value = match round {
+                true if (new_value - current_value).abs() < 0.01 => current_value,
+                true => new_value.round(),
+                false => new_value,
+            };
             (new_value != current_value).then_some((name, new_value))
         })
         .collect::<Vec<_>>();
@@ -1925,7 +1979,7 @@ fn override_selected_element_geometry_impl(
         let property_overrides = values
             .into_iter()
             .map(|(name, value)| {
-                let property_override = overrides.lookup(&location.property(name))?;
+                let property_override = overrides.interpreter_hook(&location.property(name))?;
                 Some((property_override, value))
             })
             .collect::<Option<Vec<_>>>()?;
@@ -1939,55 +1993,32 @@ fn override_selected_element_geometry_impl(
     element_node.geometries(&component_instance).get(instance_index).map(|geometry| geometry.rect)
 }
 
+fn corner_radius_property(corner: ui::CanvasCorner) -> &'static str {
+    match corner {
+        ui::CanvasCorner::TopLeft => "border-top-left-radius",
+        ui::CanvasCorner::TopRight => "border-top-right-radius",
+        ui::CanvasCorner::BottomLeft => "border-bottom-left-radius",
+        ui::CanvasCorner::BottomRight => "border-bottom-right-radius",
+    }
+}
+
 fn override_selected_element_border_radius(
     corner: ui::CanvasCorner,
     length: f32,
     single_corner: bool,
 ) {
-    if !single_corner {
-        override_selected_element_border_radius(ui::CanvasCorner::TopLeft, length, true);
-        override_selected_element_border_radius(ui::CanvasCorner::BottomRight, length, true);
-        override_selected_element_border_radius(ui::CanvasCorner::TopRight, length, true);
-        override_selected_element_border_radius(ui::CanvasCorner::BottomLeft, length, true);
-    }
+    let Some(selection) = selected_element() else { return };
+    let Some(node) = selection.as_element_node() else { return };
+    let Some(instance) = component_instance() else { return };
 
-    set_selected_element_border_radius_override(
-        corner,
-        Some(slint_interpreter::Value::Number(length as f64)),
-    );
-}
-
-fn reset_selected_element_border_radius(corner: ui::CanvasCorner) {
-    set_selected_element_border_radius_override(corner, None);
-}
-
-fn set_selected_element_border_radius_override(
-    corner: ui::CanvasCorner,
-    value: Option<slint_interpreter::Value>,
-) {
-    let Some(element_selection) = &selected_element() else { return };
-    let Some(element_node) = element_selection.as_element_node() else { return };
-    let Some(component_instance) = component_instance() else { return };
-
-    let property_name = match corner {
-        ui::CanvasCorner::TopLeft => "border-top-left-radius",
-        ui::CanvasCorner::TopRight => "border-top-right-radius",
-        ui::CanvasCorner::BottomLeft => "border-bottom-left-radius",
-        ui::CanvasCorner::BottomRight => "border-bottom-right-radius",
-    };
-
-    PREVIEW_STATE.with_borrow(|preview_state| {
-        let id = element_node.property(property_name);
-        let Some(property_override) = preview_state.debug_hook_overrides.lookup(&id) else {
-            tracing::debug!(
-                "Property debug hook {property_name} does not exist, cannot override geometry",
-            );
-            return;
-        };
-        property_override.set(value.map(DebugHookOverride::from));
+    PREVIEW_STATE.with_borrow(|state| {
+        for name in inspector::CORNERS {
+            let value = (!single_corner || name == corner_radius_property(corner))
+                .then_some(slint_interpreter::Value::Number(length.into()));
+            state.debug_hook_overrides.set_override(&node.property(name), value);
+        }
     });
-
-    component_instance.window().request_redraw();
+    instance.window().request_redraw();
 }
 
 fn persist_selected_element_border_radius() {
@@ -2002,12 +2033,6 @@ fn persist_selected_element_border_radius() {
     let location = element_node.location();
 
     // Apply the overrides permanently
-    let properties = [
-        "border-top-left-radius",
-        "border-top-right-radius",
-        "border-bottom-left-radius",
-        "border-bottom-right-radius",
-    ];
     let source_properties = properties::get_properties(&element_node, properties::LayoutKind::None);
     let source_expression = |name: &str| {
         source_properties.iter().find(|property| property.name == name).and_then(|property| {
@@ -2020,7 +2045,7 @@ fn persist_selected_element_border_radius() {
     let geometry_changes = PREVIEW_STATE.with_borrow(|preview_state| {
         let overrides = &preview_state.debug_hook_overrides;
 
-        properties
+        inspector::CORNERS
             .into_iter()
             .filter_map(|property| {
                 let value = format!("{}px", overrides.finite_number(&location.property(property))?);
@@ -2029,6 +2054,7 @@ fn persist_selected_element_border_radius() {
             })
             .collect::<Vec<_>>()
     });
+    let geometry_changes = inspector::normalize_corner_radii(&element_node, geometry_changes);
 
     if geometry_changes.is_empty() {
         return;
@@ -2309,7 +2335,15 @@ fn previewed_component_changed() {
                 ui::ui_set_project_components(&api, &preview_state.known_components);
                 let component =
                     document_cache.component(&previewed_url, preview_component.as_deref());
-                outline::reset_outline(&api, component);
+                let project_directory = previewed_url.to_file_path().ok().and_then(|file| {
+                    project_directory(preview_state.current_project_root.as_ref(), &file)
+                });
+                outline::reset_outline(
+                    &api,
+                    component,
+                    document_cache.clone(),
+                    project_directory.as_deref(),
+                );
                 ui::ui_set_preview_data(&api, preview_data, preview_component.clone());
             }
         });
@@ -2506,14 +2540,11 @@ fn notify_restored_selection() {
     }
 }
 
-/// Highlights the hovered element in the run preview, or the selected one once nothing is hovered.
 fn hovered_element_changed(source_uri: SharedString, offset: i32) {
     let lsp = PREVIEW_STATE.with_borrow(|state| state.to_lsp.borrow().clone());
     let Some(lsp) = lsp else { return };
     let (url, offset) = if source_uri.is_empty() {
-        selected_element().map_or((None, 0), |selection| {
-            (selection.location.path.to_url(), selection.location.offset.into())
-        })
+        (None, 0)
     } else {
         (Url::parse(&source_uri).ok(), u32::try_from(offset).unwrap_or_default())
     };
@@ -2835,6 +2866,7 @@ fn set_preview_factory(
     compiled: ComponentDefinition,
     callback: Box<dyn Fn(ComponentInstance)>,
     behavior: LoadBehavior,
+    generation: std::rc::Weak<()>,
 ) {
     if behavior != LoadBehavior::Reload || !editor_ui.global::<ui::Displays>().get_picker_open() {
         i_slint_core::window::WindowInner::from_pub(editor_ui.window()).close_all_popups();
@@ -2883,6 +2915,7 @@ fn set_preview_factory(
 
     let editor_ui_weak = editor_ui.as_weak();
     let factory = slint::ComponentFactory::new(move |ctx: FactoryContext| {
+        generation.upgrade()?;
         if let Some(editor_ui) = editor_ui_weak.upgrade() {
             let hover = editor_ui.global::<ui::Hover>();
             hover.set_preview_generation(hover.get_preview_generation().wrapping_add(1));
@@ -3248,6 +3281,7 @@ fn update_preview_area(
         let shared_document_cache = preview_state.document_cache.clone();
         let shared_overrides = preview_state.debug_hook_overrides.clone();
         let weak_api = preview_state.api.clone();
+        let generation = Rc::downgrade(&preview_state.preview_factory_generation);
 
         if let Some(Compiled { definition, raw_type_loader, resources }) = compiled {
             preview_state.resources = resources;
@@ -3279,6 +3313,7 @@ fn update_preview_area(
                     previewed_component_changed();
                 }),
                 behavior,
+                generation,
             );
         }
 
@@ -3444,6 +3479,21 @@ mod tests {
         );
         assert_eq!(fs::read(images.join("photo.png")).unwrap(), b"first");
         assert_eq!(fs::read(images.join("photo-1.png")).unwrap(), b"second");
+    }
+
+    #[test]
+    fn vscode_url_opens_a_file_or_binding() {
+        let position = Some(lsp_types::Position::new(4, 12));
+        for (file, expected) in [
+            ("file:///home/me/My%20App/main.slint", "vscode://file/home/me/My%20App/main.slint"),
+            ("file:///C:/app/main.slint", "vscode://file/C:/app/main.slint"),
+            ("file://server/share/main.slint", "vscode://file//server/share/main.slint"),
+        ] {
+            let url = Url::parse(file).unwrap();
+            assert_eq!(vscode_url(&url, None).as_deref(), Some(expected));
+            assert_eq!(vscode_url(&url, position), Some(format!("{expected}:5:13")));
+        }
+        assert_eq!(vscode_url(&Url::parse("builtin:/std/main.slint").unwrap(), position), None);
     }
 
     #[test]
@@ -3923,7 +3973,7 @@ mod tests {
     }
 
     #[test]
-    fn switching_preview_targets_clears_only_unrelated_instances() {
+    fn switching_preview_targets_keeps_the_canvas_until_the_next_load() {
         let editor = availability_test_editor();
         let global = editor.global::<ui::Diagnostics>();
         let main = i_slint_editor_preview::test::main_test_file_name().to_url().unwrap();
@@ -3963,20 +4013,40 @@ mod tests {
                 assert_eq!(state.document_cache.borrow().is_some(), retain);
                 assert_eq!(state.selected.is_some(), retain);
             });
-            assert_eq!(editor.global::<ui::Api>().get_preview_area() != Default::default(), retain,);
+            assert_ne!(editor.global::<ui::Api>().get_preview_area(), Default::default());
+            assert!(editor.global::<ui::Api>().get_outline().row_count() > 0);
             assert_eq!(
                 global.get_preview_availability(),
                 if retain {
                     ui::PreviewAvailability::Current
                 } else {
-                    ui::PreviewAvailability::Unavailable
+                    ui::PreviewAvailability::Stale
                 },
             );
+            assert!(global.get_preview_usable());
             assert_eq!(editor.global::<ui::Hover>().get_preview_generation() == generation, retain);
             if !retain {
+                let api = editor.global::<ui::Api>();
+                let window = i_slint_core::window::WindowInner::from_pub(editor.window());
+                api.set_editor_surface_mode(ui::EditorSurfaceMode::Image);
+                window.draw_contents(|_, _| ());
+                api.set_editor_surface_mode(ui::EditorSurfaceMode::Component);
+                window.draw_contents(|_, _| ());
+                assert!(component_instance().is_none());
+                assert_eq!(global.get_preview_availability(), ui::PreviewAvailability::Stale);
+                PREVIEW_STATE.with_borrow_mut(|state| {
+                    state.set_current_component(PreviewComponent {
+                        url: main.join("third.slint").unwrap(),
+                        component: None,
+                    });
+                });
+                assert_ne!(api.get_preview_area(), Default::default());
+                assert_eq!(global.get_preview_availability(), ui::PreviewAvailability::Stale);
                 apply_availability_test_source(&editor, "export component Main { invalid }", true);
                 assert!(component_instance().is_none());
                 assert_eq!(global.get_preview_availability(), ui::PreviewAvailability::Unavailable);
+                assert_eq!(editor.global::<ui::Api>().get_preview_area(), Default::default());
+                assert_eq!(editor.global::<ui::Api>().get_outline().row_count(), 0);
             }
         }
         reset_preview_state(Default::default());
@@ -5009,6 +5079,125 @@ export component Main {
     }
 
     #[test]
+    fn inspector_corner_radius_commit_writes_a_shared_radius_once() {
+        let editor = availability_test_editor();
+        let source = ROTATED_SOURCE.replace(
+            "height: 60px;",
+            "height: 60px;\n            border-top-left-radius: 12px;\n            border-top-right-radius: 12px;\n            border-bottom-left-radius: 12px;\n            border-bottom-right-radius: 12px;",
+        );
+        inspector_test_target(&editor, &source);
+        let messages = inspector_test_messages();
+        for name in [
+            "border-top-left-radius",
+            "border-top-right-radius",
+            "border-bottom-left-radius",
+            "border-bottom-right-radius",
+        ] {
+            assert!(
+                inspector::preview_property(name.into(), inspector_number(20., "px")),
+                "{name}"
+            );
+        }
+        assert!(inspector::commit_properties());
+        let edit = inspector_test_workspace_edit(&messages.as_ref().borrow());
+        let contents = &apply_inspector_test_edit(&edit)[0].contents;
+        let inner =
+            &contents[contents.find("inner :=").unwrap()..contents.find("corner :=").unwrap()];
+        assert!(inner.contains("border-radius: 20px;"), "{inner}");
+        assert!(!inner.contains("-radius: 12px"), "{inner}");
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
+    fn corner_radius_persist_writes_a_shared_radius_once() {
+        use ui::CanvasCorner::*;
+        let editor = availability_test_editor();
+        let cases: [(&str, &[(ui::CanvasCorner, f32)], &[&str], &[&str]); 5] = [
+            (
+                "border-radius: 4px + 4px;",
+                &[(TopLeft, 20.)],
+                &["border-radius: 4px + 4px;", "border-top-left-radius: 20px;"],
+                &[
+                    "border-top-right-radius",
+                    "border-bottom-left-radius",
+                    "border-bottom-right-radius",
+                ],
+            ),
+            (
+                "border-top-left-radius: 12px; border-top-right-radius: 12px; border-bottom-left-radius: 12px; border-bottom-right-radius: 12px;",
+                &[(TopLeft, 48.), (TopRight, 48.), (BottomLeft, 48.), (BottomRight, 48.)],
+                &["border-radius: 48px;"],
+                &[
+                    "border-top-left-radius",
+                    "border-top-right-radius",
+                    "border-bottom-left-radius",
+                    "border-bottom-right-radius",
+                ],
+            ),
+            (
+                "border-top-left-radius: 8px; border-top-right-radius: 8px; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;",
+                &[(TopLeft, 20.)],
+                &["border-radius: 8px;", "border-top-left-radius: 20px;"],
+                &[
+                    "border-top-right-radius",
+                    "border-bottom-left-radius",
+                    "border-bottom-right-radius",
+                ],
+            ),
+            (
+                "border-radius: 8px; border-top-left-radius: 20px;",
+                &[(TopLeft, 8.)],
+                &["border-radius: 8px;"],
+                &["border-top-left-radius"],
+            ),
+            (
+                "border-radius: 8px;",
+                &[(TopLeft, 1.), (TopRight, 2.), (BottomLeft, 3.)],
+                &[
+                    "border-top-left-radius: 1px;",
+                    "border-top-right-radius: 2px;",
+                    "border-bottom-left-radius: 3px;",
+                    "border-bottom-right-radius: 8px;",
+                ],
+                &["border-radius"],
+            ),
+        ];
+        for (radii, overrides, present, absent) in cases {
+            let source = ROTATED_SOURCE.replace("height: 60px;", &format!("height: 60px; {radii}"));
+            inspector_test_target(&editor, &source);
+            let messages = inspector_test_messages();
+            let node = element_node_of("inner");
+            PREVIEW_STATE.with_borrow(|state| {
+                for &(corner, radius) in overrides {
+                    state.debug_hook_overrides.set_override(
+                        &node.property(corner_radius_property(corner)),
+                        Some(slint_interpreter::Value::Number(radius.into())),
+                    );
+                }
+            });
+            persist_selected_element_border_radius();
+            let edit = inspector_test_workspace_edit(&messages.as_ref().borrow());
+            let contents = &apply_inspector_test_edit(&edit)[0].contents;
+            let diagnostics = editor.global::<ui::Diagnostics>();
+            assert!(!diagnostics.get_preview_editable());
+            assert!(diagnostics.get_preview_usable());
+            PREVIEW_STATE.with_borrow_mut(|state| {
+                state.received_document(&state.current_component().unwrap().url);
+            });
+            assert!(diagnostics.get_preview_editable());
+            let inner =
+                &contents[contents.find("inner :=").unwrap()..contents.find("corner :=").unwrap()];
+            for expected in present {
+                assert!(inner.contains(expected), "{radii}: missing {expected} in {inner}");
+            }
+            for unexpected in absent {
+                assert!(!inner.contains(unexpected), "{radii}: kept {unexpected} in {inner}");
+            }
+        }
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
     fn canceled_unchanged_and_rejected_fills_do_not_become_recent() {
         let editor = availability_test_editor();
         let source = ROTATED_SOURCE.replace("height: 60px;", "height: 60px; background: #112233;");
@@ -5340,6 +5529,43 @@ export component Main {
             before.rect.origin,
             after.rect.origin
         );
+
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
+    fn resizing_leaves_an_unchanged_fractional_position_alone() {
+        const SOURCE: &str = r#"
+export component Main {
+    width: 400px;
+    height: 400px;
+    Rectangle {
+        x: parent.width / 3;
+        y: 20px;
+        width: 40px;
+        height: 60px;
+    }
+}
+"#;
+        let editor = availability_test_editor();
+        apply_availability_test_source(&editor, SOURCE, true);
+        let path = i_slint_editor_preview::test::main_test_file_name();
+        let offset = SOURCE.rfind("Rectangle").unwrap() as u32;
+        let node = document_cache()
+            .unwrap()
+            .element_at_offset(&path.to_url().unwrap(), offset.into())
+            .unwrap();
+        let before = node.geometries(&component_instance().unwrap())[0].rect;
+
+        let (edit, _) = resize_selected_element_impl(
+            &node,
+            0,
+            LogicalRect::new(before.origin, CoreLogicalSize::new(before.width(), 80.)),
+        )
+        .unwrap();
+        let edited = apply_inspector_test_edit(&edit);
+        assert!(edited[0].contents.contains("x: parent.width / 3;"), "{}", edited[0].contents);
+        assert!(edited[0].contents.contains("height: 80px;"), "{}", edited[0].contents);
 
         reset_preview_state(Default::default());
     }
