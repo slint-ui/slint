@@ -300,7 +300,7 @@ component FileTreeRow inherits Rectangle {
     }
     EditorTooltip {
         hovered: touch.has-hover;
-        text: root.diagnostic-description != "" ? root.diagnostic-description : root.node.path;
+        text: root.diagnostic-description;
     }
 }
 
