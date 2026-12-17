@@ -104,7 +104,7 @@ pub trait GraphicsBackend {
         height: NonZeroU32,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
-    /// Redirect the full frame drawn by `render` offscreen and read back its pixels, using
+    /// Redirect the full frame drawn by `render` offscreen and read it back as an image, using
     /// `canvas` if this backend reads back through it. `width` and `height` are the window
     /// size, guaranteed non-zero by the caller.
     /// Return `None` if this backend does not support `take_snapshot`.
@@ -114,7 +114,7 @@ pub trait GraphicsBackend {
         _width: u32,
         _height: u32,
         _render: &dyn Fn() -> Result<(), PlatformError>,
-    ) -> Option<Result<SharedPixelBuffer<Rgba8Pixel>, PlatformError>> {
+    ) -> Option<Result<i_slint_core::graphics::Image, PlatformError>> {
         None
     }
 }
@@ -425,9 +425,13 @@ impl<B: GraphicsBackend> RendererSealed for FemtoVGRenderer<B> {
             return Err("take_snapshot: window size is zero".into());
         }
         let canvas = self.canvas.borrow().as_ref().cloned();
-        self.graphics_backend
-            .take_snapshot_pixels(canvas, size.width, size.height, &|| self.render())
-            .unwrap_or_else(|| Err("take_snapshot is not supported by this FemtoVG backend".into()))
+        let Some(image) =
+            self.graphics_backend
+                .take_snapshot_pixels(canvas, size.width, size.height, &|| self.render())
+        else {
+            return Err("take_snapshot is not supported by this FemtoVG backend".into());
+        };
+        image?.to_rgba8().ok_or_else(|| "take_snapshot: converting the image failed".into())
     }
 
     fn supports_transformations(&self) -> bool {
