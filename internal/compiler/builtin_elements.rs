@@ -1038,6 +1038,8 @@ fn build(l: &mut Loader) {
 
     item! { ComponentContainer: Empty {
         in property <component-factory> component-factory;
+        /// When true, Tab and Shift+Tab skip the embedded component's contents.
+        in property <bool> skip-tab-navigation;
         out property <bool> has-component;
 
         in-out property <length> width: computed;
@@ -2476,7 +2478,8 @@ fn build(l: &mut Loader) {
         /// When set to `false`, the `TextInput` doesn't take focus, ignores pointer and key events (including `key-pressed` and `key-released`), and hides the text cursor.
         /// Unlike `read-only`, it also prevents the user from selecting text.
         in property <bool> enabled: true;
-        /// When set to `true`, the text is always rendered as a single line, regardless of new line separators in the text.
+        /// When set to `true`, a new line character in the text renders as a space, and only `wrap` breaks lines.
+        /// Pressing Enter invokes `accepted`, and new lines in pasted text become spaces.
         in property <bool> single-line: true;
         /// When set to `true`, text editing via keyboard and mouse is disabled but selecting text is still enabled as well as editing text programmatically.
         in property <bool> read-only: false;

@@ -664,7 +664,7 @@ fn report_binding_loop(
         reportable
             .iter()
             .filter_map(|(_, span, _)| span.source_file.as_ref())
-            .all(|file| file.edition() >= Some(SlintEdition::V1_19))
+            .all(|file| file.edition_from(SlintEdition::V1_19))
     };
     if all_reported && !(is_error && all_bindings_of_edition_1_19()) {
         return;

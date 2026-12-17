@@ -6,14 +6,15 @@ set(slint_esp_ppa OFF)
 if (SLINT_ESP_PPA OR "$ENV{SLINT_ESP_PPA}" STREQUAL "1")
     set(slint_esp_ppa ON)
 endif()
-# Only the ESP32-P4 has a PPA, and ESP-IDF has a PPA driver since 5.3.
+# Only the ESP32-P4 has a PPA. ESP-IDF 6.1.1 fixes a race in the PPA driver that loses queued jobs:
+# https://github.com/espressif/esp-idf/pull/19047
 if (IDF_TARGET STREQUAL "esp32p4"
-    AND "${IDF_VERSION_MAJOR}.${IDF_VERSION_MINOR}" VERSION_GREATER_EQUAL "5.3")
+    AND "${IDF_VERSION_MAJOR}.${IDF_VERSION_MINOR}.${IDF_VERSION_PATCH}" VERSION_GREATER_EQUAL "6.1.1")
     # ESP-IDF collects the requirements before the project's variables are set, so they can't
     # depend on SLINT_ESP_PPA.
     list(APPEND slint_priv_requires "esp_driver_ppa" "esp_mm")
 elseif (slint_esp_ppa)
-    message(WARNING "SLINT_ESP_PPA is ignored: the PPA needs an ESP32-P4 and ESP-IDF 5.3 or newer")
+    message(WARNING "SLINT_ESP_PPA is ignored: the PPA needs an ESP32-P4 and ESP-IDF 6.1.1 or newer")
     set(slint_esp_ppa OFF)
 endif()
 

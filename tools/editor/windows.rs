@@ -332,6 +332,7 @@ pub fn apply(editor: &ui::EditorUi, event: Event) {
             api.set_update_state(ui::UpdateState::UpToDate);
         }
         Event::Downloading { progress } => {
+            api.set_update_progress_reported(true);
             api.set_update_download_progress(progress);
             api.set_update_state(ui::UpdateState::Downloading);
         }

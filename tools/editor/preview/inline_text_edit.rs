@@ -11,6 +11,12 @@ pub(super) struct Session {
     submitted: bool,
 }
 
+impl Session {
+    pub(super) fn masks(&self, id: &ElementProperty) -> bool {
+        masked_properties(&self.target).contains(id)
+    }
+}
+
 struct Target {
     selection: ElementSelection,
     text: SharedString,

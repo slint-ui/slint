@@ -263,7 +263,12 @@ def test_pane_sizes_persist_across_relaunch(
         drag_divider(window, elements_divider, 72)
         drag_divider(window, outline_divider, -64)
 
-        assert element(window, "FILES").accessible_label == "FILES"
+        assert (
+            element(
+                window, "Project file views", role=slint_testing.AccessibleRole.TabList
+            ).accessible_label
+            == "Project file views"
+        )
         assert (
             element(
                 window, "Element sources", role=slint_testing.AccessibleRole.TabList

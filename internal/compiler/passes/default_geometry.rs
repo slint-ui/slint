@@ -259,7 +259,7 @@ fn gen_layout_info_prop_from_children(
                         // reports the embedded tree's constraints itself.
                         if r.is_listview.is_some()
                             || c.borrow().is_component_placeholder
-                            || c.borrow().edition() < Some(SlintEdition::V1_19)
+                            || !c.borrow().edition_from(SlintEdition::V1_19)
                         {
                             return None;
                         }

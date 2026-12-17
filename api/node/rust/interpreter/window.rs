@@ -55,6 +55,15 @@ pub struct JsWindow {
     pub(crate) owner: JsAnchorOwner,
 }
 
+impl JsWindow {
+    /// The window's component, or an error once the component no longer exists.
+    fn component(&self) -> napi::Result<i_slint_core::item_tree::ItemTreeRc> {
+        i_slint_core::window::WindowInner::from_pub(self.inner.window()).try_component().ok_or_else(
+            || napi::Error::from_reason("The component of this window no longer exists"),
+        )
+    }
+}
+
 #[napi]
 impl JsWindow {
     /// @hidden
@@ -73,6 +82,29 @@ impl JsWindow {
             .window()
             .show()
             .map_err(|_| napi::Error::from_reason("Cannot show window.".to_string()))
+    }
+
+    /// Shows the window on the screen, like {@link Window.show}, with the given options.
+    ///
+    /// Throws an error if the options set a parent and the window is already shown,
+    /// or if the component of either window no longer exists.
+    #[napi]
+    pub fn show_with_options(&self, options: Option<Object>) -> napi::Result<()> {
+        let parent = match &options {
+            Some(options) => options.get::<Option<ClassInstance<JsWindow>>>("parent")?.flatten(),
+            None => None,
+        };
+        // Keep the components alive during the call.
+        let _component = self.component()?;
+        let _parent_component = parent.as_ref().map(|parent| parent.component()).transpose()?;
+        let mut window_options = i_slint_core::api::WindowOptions::default();
+        if let Some(parent) = &parent {
+            window_options = window_options.with_parent(parent.inner.window());
+        }
+        self.inner
+            .window()
+            .show_with_options(window_options)
+            .map_err(|err| napi::Error::from_reason(err.to_string()))
     }
 
     /// Hides the window, so that it is not visible anymore.

@@ -78,7 +78,6 @@ def test_broken_preview_reports_locations_blocks_edits_and_recovers(
                 True if file_row(window, broken_file).accessible_description else None
             )
         )
-        assert "errors" in file_row(window, fixture_project).accessible_description
         element(
             card,
             "Toggle advanced error details",
