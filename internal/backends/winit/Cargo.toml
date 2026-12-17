@@ -223,4 +223,11 @@ required-features = ["x11", "renderer-software"]
 [[test]]
 name = "reshow_keeps_window_attributes"
 harness = false
-required-features = ["x11", "renderer-software"]
+
+[[test]]
+name = "popup_forwards_pointer_to_parent"
+harness = false
+
+[[test]]
+name = "popup_keeps_pointer_grab"
+harness = false

@@ -34,6 +34,7 @@ use super::{Compiled, PREVIEW_STATE, PreviewState, SourceCodeCache, ui};
 use i_slint_compiler::source_path::SourcePath;
 use i_slint_live_preview::protocol::PreviewToLspMessage;
 use lsp_types::Url;
+use slint::ComponentHandle;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::rc::{Rc, Weak};
 use std::time::SystemTime;
@@ -251,6 +252,9 @@ pub(super) fn update_controls(state: &PreviewState) {
         .current_previewed_component
         .as_ref()
         .and_then(|component| state.history.timelines.get(&component.url));
+    if let Some(editor) = &state.editor_ui {
+        editor.global::<ui::Diagnostics>().set_workspace_edit_pending(edit_pending(state));
+    }
     api.set_has_restore(
         !edit_pending(state)
             && state
@@ -386,7 +390,6 @@ pub(super) fn text_edit_ready(state: &super::PreviewState) -> bool {
 mod tests {
     use super::*;
     use crate::preview::tests::{apply_availability_test_source, availability_test_editor};
-    use slint::ComponentHandle;
 
     #[test]
     fn history_cap_evicts_the_oldest_entry_across_counter_wraparound() {

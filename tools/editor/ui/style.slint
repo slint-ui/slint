@@ -66,7 +66,8 @@ export struct ShellStyle {
     min-width: length = 1040px,
     min-height: length = 680px,
     top-bar-height: length = 54px,
-    status-bar-height: length = 26px,
+    status-bar-height: length = 24px,
+    status-pill-height: length = 18px,
     macos-titlebar-safe-left: length = 100px,
 }
 
@@ -148,13 +149,6 @@ export struct DialogStyle {
     footer-background: color,
     footer-border: color,
     error: ErrorNoticeStyle,
-}
-
-export struct UpdateStatusStyle {
-    width: length = 132px,
-    error-width: length = 260px,
-    height: length = 20px,
-    error: color,
 }
 
 export struct ImageTabsStyle {
@@ -438,7 +432,7 @@ export struct TreeStyle {
     guide-width: length,
     drop-background: color,
     drop-border-width: length,
-    root-drop-height: length,
+    drop-line-width: length = 2px,
     rename: PaintStyle,
     asset-row-height: length,
     thumbnail-size: length,
@@ -615,6 +609,21 @@ export struct SegmentStyle {
     text: TextStyle,
 }
 
+export struct ExpressionChipState {
+    top: float,
+    bottom: float,
+    border: float,
+    shadow: float,
+    highlight: float,
+}
+
+export struct ExpressionChipStyle {
+    marker: string,
+    normal: ExpressionChipState,
+    hover: ExpressionChipState,
+    pressed: ExpressionChipState,
+}
+
 export struct SidebarToggleStyle {
     width: length = 34px,
     height: length,
@@ -719,7 +728,6 @@ struct ShellTheme {
     palette-card: PaletteCardStyle,
     dialog: DialogStyle,
     error-notice: ErrorNoticeStyle,
-    status-error: color,
 }
 
 struct ImageTheme {
@@ -864,7 +872,7 @@ export global LightTheme {
         selection: LightTheme.surfaces.selected,
         subtle-selection: LightTheme.surfaces.hover,
         focus-background: root.accent.with-alpha(0.12),
-        text-selection: #bad6fb,
+        text-selection: #1e40af40,
         on-accent: #ffffff,
         danger: #cf222e,
         warning: #9a6700,
@@ -893,8 +901,6 @@ export global LightTheme {
         background: #fff7f6,
         foreground: #7a2925,
     };
-
-    out property <color> status-error: #b42318;
 
     out property <ImageTabsStyle> image-tabs: {
         normal: { background: transparent, foreground: LightTheme.colors.muted, border: LightTheme.colors.border },
@@ -1108,7 +1114,7 @@ export global DarkTheme {
         selection: DarkTheme.surfaces.selected,
         subtle-selection: DarkTheme.surfaces.hover,
         focus-background: root.accent.with-alpha(0.12),
-        text-selection: #406994,
+        text-selection: #8ab4f861,
         on-accent: #ffffff,
         danger: #ff7b72,
         warning: #e3b341,
@@ -1137,8 +1143,6 @@ export global DarkTheme {
         background: #342426,
         foreground: #f1b8b4,
     };
-
-    out property <color> status-error: #ff9a94;
 
     out property <ImageTabsStyle> image-tabs: {
         normal: { background: transparent, foreground: DarkTheme.colors.muted, border: DarkTheme.colors.border },
@@ -1319,12 +1323,10 @@ export global Theme {
         palette-card: DarkTheme.palette-card,
         dialog: DarkTheme.dialog,
         error-notice: DarkTheme.error-notice,
-        status-error: DarkTheme.status-error,
     } : {
         palette-card: LightTheme.palette-card,
         dialog: LightTheme.dialog,
         error-notice: LightTheme.error-notice,
-        status-error: LightTheme.status-error,
     };
 
     out property <ImageTheme> image: root.current == ThemeKind.dark ? {
@@ -1525,10 +1527,6 @@ export global Style {
         border: Theme.shell.error-notice.border,
         background: Theme.shell.error-notice.background,
         foreground: Theme.shell.error-notice.foreground,
-    };
-
-    out property <UpdateStatusStyle> update-status: {
-        error: Theme.shell.status-error,
     };
 
     out property <ImageTabsStyle> image-tabs: {
@@ -1783,7 +1781,6 @@ export global Style {
         selected-guide: Theme.navigation.selected-guide,
         file-guide: Theme.navigation.file-guide,
         drop-border-width: Metrics.border-width,
-        root-drop-height: Metrics.space-regular,
         drop-background: Theme.navigation.drop-background,
         rename: { background: root.field.appearance.normal.background, border: root.field.appearance.normal.border },
         asset-row-height: 40px,
@@ -1836,6 +1833,12 @@ export global Style {
     };
 
     out property <FieldStyle> inspector-field: root.field;
+    out property <ExpressionChipStyle> expression-chip: {
+        marker: "</>",
+        normal: { top: 0.035, bottom: 0.105, border: 0.22, shadow: 0.14, highlight: Theme.current == ThemeKind.dark ? 0.07 : 0.55 },
+        hover: { top: 0.065, bottom: 0.135, border: 0.32, shadow: 0.14, highlight: Theme.current == ThemeKind.dark ? 0.07 : 0.55 },
+        pressed: { top: 0.16, bottom: 0.11, border: 0.38, shadow: 0, highlight: 0 },
+    };
 
     pure function field-variant(base: FieldStyle, gap: length, text: TextStyle) -> FieldStyle {
         return {

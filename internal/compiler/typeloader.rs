@@ -13,6 +13,7 @@ use crate::diagnostics::{BuildDiagnostics, Diagnostic, Spanned};
 use crate::expression_tree::Callable;
 use crate::object_tree::{self, Document, ExportedName, Exports};
 use crate::parser::{NodeOrToken, SyntaxKind, SyntaxNode, SyntaxToken, syntax_nodes};
+use crate::project_file::SlintEdition;
 use crate::source_path::SourcePath;
 use crate::typeregister::TypeRegister;
 use crate::{CompilerConfiguration, expression_tree};
@@ -1044,7 +1045,7 @@ struct LibraryProject {
     /// The directory of the project file, which holds the library's files.
     root: SourcePath,
     main: Option<SourcePath>,
-    edition: crate::project_file::SlintEdition,
+    edition: SlintEdition,
     include_paths: Vec<PathBuf>,
     library_paths: HashMap<String, PathBuf>,
 }
@@ -1338,7 +1339,7 @@ impl TypeLoader {
                     import.resolved = Some(path);
                 } else if crate::fileaccess::is_font_file(&import.file) {
                     let importing_file = import.import_uri_token.source_file.path();
-                    // Slint ≤ 1.18 resolved also font files relative to the file itself by accident. Still support it with a warning.
+                    // Slint ≤ 1.18 resolved also font files relative to the file itself by accident.
                     let too_deep = importing_file.join(&import.file).filter(SourcePath::exists);
                     let path = if let Some(too_deep) = too_deep {
                         let suggested = import
@@ -1346,14 +1347,24 @@ impl TypeLoader {
                             .strip_prefix("..")
                             .and_then(|rest| rest.strip_prefix(['/', '\\']))
                             .unwrap_or(&import.file);
-                        state.borrow_mut().diag.push_warning(
-                            format!(
-                                "Loading \"{}\" relative to the importing file rather than its directory is deprecated. \
-                                 Files should be imported relative to their import location, as \"{}\"",
-                                import.file, suggested
-                            ),
-                            &import.import_uri_token,
-                        );
+                        if import.import_uri_token.source_file.edition_from(SlintEdition::V1_20) {
+                            state.borrow_mut().diag.push_error(
+                                format!(
+                                    "Cannot load \"{}\" relative to the importing file rather than its directory. Import it as \"{}\"",
+                                    import.file, suggested
+                                ),
+                                &import.import_uri_token,
+                            );
+                        } else {
+                            state.borrow_mut().diag.push_warning(
+                                format!(
+                                    "Loading \"{}\" relative to the importing file rather than its directory is deprecated. \
+                                     Files should be imported relative to their import location, as \"{}\"",
+                                    import.file, suggested
+                                ),
+                                &import.import_uri_token,
+                            );
+                        }
                         too_deep
                     } else {
                         importing_file
@@ -1678,13 +1689,22 @@ impl TypeLoader {
             None => {
                 let import_path = SourcePath::new(file_to_import);
                 if import_path.exists() {
-                    if import_token.as_ref().and_then(|x| x.source_file()).is_some() {
-                        borrowed_state.diag.push_warning(
-                        format!(
-                            "Loading \"{file_to_import}\" relative to the work directory is deprecated. Files should be imported relative to their import location",
-                        ),
-                        &import_token,
-                    );
+                    if let Some(source_file) = import_token.as_ref().and_then(|x| x.source_file()) {
+                        if source_file.edition_from(SlintEdition::V1_20) {
+                            borrowed_state.diag.push_error(
+                                format!(
+                                    "Cannot load \"{file_to_import}\" relative to the work directory. Import it relative to the importing file",
+                                ),
+                                &import_token,
+                            );
+                        } else {
+                            borrowed_state.diag.push_warning(
+                                format!(
+                                    "Loading \"{file_to_import}\" relative to the work directory is deprecated. Files should be imported relative to their import location",
+                                ),
+                                &import_token,
+                            );
+                        }
                     }
                     import_path
                 } else {
@@ -1931,9 +1951,9 @@ impl TypeLoader {
 
     /// The edition of the project that the file at `path` belongs to,
     /// or the current edition for a file that ships with the compiler.
-    pub fn project_edition(&self, path: &SourcePath) -> Option<crate::project_file::SlintEdition> {
+    pub fn project_edition(&self, path: &SourcePath) -> Option<SlintEdition> {
         if path.is_builtin() {
-            return Some(crate::project_file::SlintEdition::current());
+            return Some(SlintEdition::current());
         }
         self.library_project_of(path).map_or(self.compiler_config.edition, |p| Some(p.edition))
     }
@@ -3439,7 +3459,7 @@ fn test_library_project_files() {
     let mut compiler_config =
         CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
     compiler_config.style = Some("fluent".into());
-    compiler_config.edition = Some(crate::project_file::SlintEdition::V1_19);
+    compiler_config.edition = Some(SlintEdition::V1_19);
     // An example of the library, with a project file of its own in the library's directory,
     // and the library's project file, as in an editor where both are open
     compiler_config.project_roots = vec![SourcePath::new("/lib/example"), SourcePath::new("/lib")];
@@ -3487,7 +3507,7 @@ export component Main { Button { } Rel { } }
     // The library's own project is open, so its files aren't private
     assert!(!loader.is_private_library_file(&SourcePath::new("/lib/button.slint")));
 
-    assert_eq!(loader.project_edition(&main), Some(crate::project_file::SlintEdition::V1_19));
+    assert_eq!(loader.project_edition(&main), Some(SlintEdition::V1_19));
     assert_eq!(loader.project_edition(&SourcePath::new("/lib/button.slint")), Some((1, 18).into()));
     let builtin_editions = loader
         .all_file_documents()
@@ -3495,7 +3515,7 @@ export component Main { Button { } Rel { } }
         .map(|(_, node)| node.source_file.edition())
         .unique()
         .collect::<Vec<_>>();
-    assert_eq!(builtin_editions, [Some(crate::project_file::SlintEdition::current())]);
+    assert_eq!(builtin_editions, [Some(SlintEdition::current())]);
 
     let relative_project_file = SourcePath::new(cwd.join("rel/slint-project.json"));
     assert!(!loader.drop_document(&relative_project_file).unwrap().is_empty());
@@ -3546,8 +3566,7 @@ fn load_legacy_declarations(lib_minor_edition: u32, minor_edition: u32) -> Vec<S
     let mut compiler_config =
         CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
     compiler_config.style = Some("fluent".into());
-    compiler_config.edition =
-        Some(crate::project_file::SlintEdition { major: 1, minor: minor_edition });
+    compiler_config.edition = Some(SlintEdition { major: 1, minor: minor_edition });
     compiler_config.library_paths =
         HashMap::from([("lib".into(), PathBuf::from("/lib/slint-project.json"))]);
     compiler_config.open_import_callback = Some(Rc::new(move |path| {
