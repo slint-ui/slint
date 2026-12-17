@@ -1136,15 +1136,19 @@ impl ItemRc {
     /// When the visitor breaks, the function returns the value.
     /// If it doesn't break, the function returns None.
     ///
-    /// Runs [`ensure_item_tree_instantiated`] once before the walk so all
-    /// repeaters, conditionals, and component containers are materialized.
+    /// With `ensure_instantiated`, runs [`ensure_item_tree_instantiated`] once before the walk
+    /// so all repeaters, conditionals, and component containers are materialized.
+    /// Pass false when the tree is already instantiated, for example while rendering.
     /// The recursive descent uses the private `visit_descendants_impl`,
     /// which doesn't call it again.
     pub fn visit_descendants<R>(
         &self,
+        ensure_instantiated: bool,
         mut visitor: impl FnMut(&ItemRc) -> ControlFlow<R>,
     ) -> Option<R> {
-        ensure_item_tree_instantiated(self.item_tree());
+        if ensure_instantiated {
+            ensure_item_tree_instantiated(self.item_tree());
+        }
         self.visit_descendants_impl(&mut visitor)
     }
 

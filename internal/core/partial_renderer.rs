@@ -36,6 +36,7 @@ use crate::window::WindowAdapter;
 use alloc::boxed::Box;
 use alloc::rc::{Rc, Weak};
 use core::cell::{Cell, RefCell};
+use core::ops::ControlFlow;
 use core::pin::Pin;
 
 /// This structure must be present in items that are Rendered and contains information.
@@ -762,6 +763,10 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                                 &new_state.clipped,
                             );
                             if new_state.clipped.is_empty() {
+                                // Visiting registers the `for` and `if` below as dependencies,
+                                // so skipping the children doesn't hide a change of the structure.
+                                item_rc
+                                    .visit_descendants(false, |_| ControlFlow::<()>::Continue(()));
                                 return ItemVisitorResult::SkipChildren;
                             }
                             ItemVisitorResult::Continue(new_state)
@@ -786,6 +791,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
 
                         self.dirty_region.add_rect(new_screen_rect);
                         if new_state.clipped.is_empty() {
+                            item_rc.visit_descendants(false, |_| ControlFlow::<()>::Continue(()));
                             ItemVisitorResult::SkipChildren
                         } else {
                             ItemVisitorResult::Continue(new_state)

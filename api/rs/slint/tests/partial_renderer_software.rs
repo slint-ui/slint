@@ -1348,3 +1348,66 @@ fn offscreen_shadow_grows_onto_screen() {
         do_test_render_region(renderer, 160, 60, 180, 160);
     }));
 }
+
+/// Renders into a buffer that is kept between the frames, like a real `ReusedBuffer` display,
+/// and returns the pixel at `x`, `y`.
+fn draw_and_read(
+    window: &MinimalSoftwareWindow,
+    buffer: &mut [slint::Rgb8Pixel],
+    x: usize,
+    y: usize,
+) -> slint::Rgb8Pixel {
+    window.draw_if_needed(|renderer| {
+        renderer.render(buffer, 200);
+    });
+    buffer[y * 200 + x]
+}
+
+const BLACK: slint::Rgb8Pixel = slint::Rgb8Pixel::new(0, 0, 0);
+const RED: slint::Rgb8Pixel = slint::Rgb8Pixel::new(255, 0, 0);
+
+#[test]
+/// The walk over all items skips a hidden `for`.
+/// A row added after the `for` is visible again must still be drawn.
+fn row_added_after_hidden_full_walk() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <bool> page-visible: true;
+            in property <bool> extra;
+            in property <int> rows: 1;
+            background: black;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 20px;
+                height: 20px;
+                visible: root.page-visible;
+                for i in root.rows: Rectangle {
+                    x: 40px + i * 30px; y: 0px; width: 10px; height: 10px; background: #f00;
+                }
+            }
+            if root.extra: Rectangle {
+                x: 150px; y: 150px; width: 10px; height: 10px; background: #00f;
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 45, 5), RED);
+
+    ui.set_page_visible(false);
+    assert_eq!(draw_and_read(&window, &mut buffer, 45, 5), BLACK);
+    ui.set_extra(true);
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_page_visible(true);
+    assert_eq!(draw_and_read(&window, &mut buffer, 45, 5), RED);
+
+    ui.set_rows(2);
+    assert_eq!(draw_and_read(&window, &mut buffer, 75, 5), RED, "the added row isn't drawn");
+}
