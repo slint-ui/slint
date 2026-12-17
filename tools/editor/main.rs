@@ -676,13 +676,15 @@ async fn activate_project(
     let root = SourcePath::new(&*project_root);
     session.set_workspace_roots(vec![root.clone()]);
     let component = project.preview;
-    if let Err(error) =
-        watcher.update_watched_paths(SourcePath::from_url(&component.url).into_native_path())
-    {
+    if let Err(error) = watcher.update_watched_paths(
+        component.as_ref().and_then(|c| SourcePath::from_url(&c.url).into_native_path()),
+    ) {
         tracing::warn!("Failed to watch project: {error}");
     }
     while watcher_events.try_recv().is_ok() {}
-    if let Err(error) = session.reload_document(component.url.clone()).await {
+    if let Some(component) = &component
+        && let Err(error) = session.reload_document(component.url.clone()).await
+    {
         tracing::warn!("Failed to load {}: {error}", component.url);
     }
 
@@ -695,7 +697,7 @@ async fn activate_project(
     // this function returns.
     // This happens either via the initial RequestState from the preview itself.
     // Or manually in switch_project.
-    session.attach_preview(to_previews[PRIMARY_PREVIEW_INDEX].clone(), Some(component), Some(root));
+    session.attach_preview(to_previews[PRIMARY_PREVIEW_INDEX].clone(), component, Some(root));
     session.attach_preview(to_previews[RUN_PREVIEW_INDEX].clone(), None, None);
     if let Err(error) = sync_file_watcher_if_needed(watcher, &session, project_root, &mut None) {
         tracing::warn!("Failed to watch project: {error}");
@@ -808,7 +810,10 @@ async fn apply_file_operations(
     preview_index: usize,
     operations: &[lsp_types::DocumentChangeOperation],
 ) -> std::result::Result<(), String> {
-    use lsp_types::{DocumentChangeOperation::Op, ResourceOp};
+    use lsp_types::{
+        DocumentChangeOperation::{Edit, Op},
+        ResourceOp,
+    };
 
     let root = session
         .primary_preview()
@@ -828,7 +833,36 @@ async fn apply_file_operations(
         }
         Ok(path)
     };
-    for operation in operations {
+    // Write the initial contents in one step so the watcher never sees a separate empty edit.
+    let mut remaining = operations;
+    while let Some((operation, rest)) = remaining.split_first() {
+        remaining = rest;
+        if let Op(ResourceOp::Create(create)) = operation {
+            let Some((Edit(document), rest)) = remaining.split_first() else {
+                return Err("Missing initial file contents".into());
+            };
+            let [lsp_types::OneOf::Left(insert)] = document.edits.as_slice() else {
+                return Err("Expected one initial insertion".into());
+            };
+            let options = create.options.as_ref();
+            if create.uri != document.text_document.uri
+                || insert.range != lsp_types::Range::default()
+                || options.and_then(|o| o.overwrite) == Some(true)
+            {
+                return Err("Unsupported file creation edit".into());
+            }
+            let path = project_path(&create.uri)?;
+            if let Err(error) = write_new_file(&path, &insert.new_text)
+                && !(error.kind() == std::io::ErrorKind::AlreadyExists
+                    && options.and_then(|o| o.ignore_if_exists) == Some(true)
+                    && path.is_file()
+                    && path.canonicalize().is_ok_and(|target| target.starts_with(&root)))
+            {
+                return Err(error.to_string());
+            }
+            remaining = rest;
+            continue;
+        }
         let (source, target) = match operation {
             Op(ResourceOp::Rename(rename)) => (&rename.old_uri, Some(&rename.new_uri)),
             Op(ResourceOp::Delete(delete)) => (&delete.uri, None),
@@ -855,6 +889,17 @@ async fn apply_file_operations(
             preview_index,
             &LspToPreviewMessage::ForgetFile { url: source.clone() },
         );
+    }
+    Ok(())
+}
+
+fn write_new_file(path: &Path, contents: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::File::create_new(path)?;
+    if let Err(error) = file.write_all(contents.as_bytes()) {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(error);
     }
     Ok(())
 }
@@ -1102,7 +1147,7 @@ mod tests {
         let manifest = project_directory.join("slint-project.json");
         std::fs::write(&manifest, r#"{"edition":"1.20","main":"main.slint"}"#).unwrap();
         let project = Project::from_input(&project_directory, None, None).unwrap();
-        let component = project.preview.clone();
+        let component = project.preview.clone().unwrap();
         let (to_previews, messages) = recording_previews();
         let mut watcher = FileWatcher::start(|_| {}, |_| {}).unwrap();
         let mut root = PathBuf::new();
@@ -1510,7 +1555,7 @@ mod tests {
         std::fs::write(&new_path, "export component New {}").unwrap();
         let project = Project::from_input(&new_path, Some("New".into()), None).unwrap();
         let expected_root = project.root.clone();
-        let expected_component = project.preview.clone();
+        let expected_component = project.preview.clone().unwrap();
         let mut project_root = old_project.path().to_path_buf();
         let mut watcher = FileWatcher::start(|_| {}, |_| {}).unwrap();
         clear_messages(&messages);
@@ -1613,15 +1658,15 @@ mod tests {
         let project = Project {
             root: missing_root.clone(),
             selected_display_id: Default::default(),
-            preview: PreviewComponent {
+            preview: Some(PreviewComponent {
                 url: Url::from_file_path(missing_root.join("main.slint")).unwrap(),
                 component: Some("Missing".into()),
-            },
+            }),
         };
         let mut watcher = FileWatcher::start(|_| {}, |_| {}).unwrap();
         clear_messages(&messages);
 
-        let target = project.preview.clone();
+        let target = project.preview.clone().unwrap();
         poll_ready(switch_project(
             &mut session,
             &mut watcher,

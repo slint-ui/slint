@@ -777,6 +777,7 @@ def test_opacity_suffix_scrubs_with_transient_preview(
         snapshot.assert_unchanged()
 
 
+@pytest.mark.usefixtures("canvas_scene_directory")
 def test_color_field_shows_gradients_and_property_references(
     editor_binary: Path,
     editor_environment: dict[str, str],

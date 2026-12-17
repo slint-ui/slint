@@ -306,6 +306,7 @@ pub fn initialize_editor(
     properties_api.on_combo_option_values(|options| {
         Rc::new(slint::MapModel::new(options, |option| option.value)).into()
     });
+    super::project_file::setup(editor_ui);
     properties_api.on_image_source_file_name(file_tree::image_source_file_name);
     let editor_weak = editor_ui.as_weak();
     properties_api.on_choose_image_file(move |source_uri| {

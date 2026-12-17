@@ -15,6 +15,7 @@ import { Snapping } from "snapping.slint";
 import { Diagnostics } from "diagnostics.slint";
 export { Diagnostics, Diagnostic, DiagnosticLevel, FileDiagnosticSummary, PreviewAvailability } from "diagnostics.slint";
 import { Preview } from "preview.slint";
+import { ProjectSetupDialog } from "views/project-setup/index.slint";
 import { StartupWizard } from "startup-wizard.slint";
 import { CanvasView, ZoomLevel } from "canvas-view.slint";
 import { ElementVisuals } from "element-visuals.slint";
@@ -174,7 +175,7 @@ export component EditorUi inherits Window {
             }
             MenuSeparator { }
             MenuItem {
-                title: @tr("Open...");
+                title: @tr("Open Project...");
                 shortcut: @keys(Control + "o");
                 activated => { Project.open-existing-project(); }
             }
@@ -791,6 +792,23 @@ export component EditorUi inherits Window {
         }
 
         if UpdateStatus.has-news(): UpdateStatusBar { }
+    }
+
+    if Project.setup-visible: FocusScope {
+        init => { self.focus(); }
+        KeyBinding {
+            keys: @keys(Escape);
+            activated => { Project.setup-visible = false; }
+        }
+        Rectangle { background: #00000059; TouchArea { } }
+        ProjectSetupDialog {
+            main-file <=> Project.setup-main-file;
+            error: Project.setup-error;
+            pending: Diagnostics.workspace-edit-pending;
+            choose-main-file => { Project.choose-main-file(); }
+            cancelled => { Project.setup-visible = false; }
+            confirmed(file) => { Project.save-project-file(file); }
+        }
     }
 
     if Api.restore-warning != "": RestoreWarningPopup {}
