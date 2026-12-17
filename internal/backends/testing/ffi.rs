@@ -84,7 +84,7 @@ pub extern "C" fn slint_testing_use_native_popup(window_adapter: &WindowAdapterR
 
 #[unsafe(no_mangle)]
 pub extern "C" fn slint_testing_active_popup_count(window_adapter: &WindowAdapterRc) -> usize {
-    WindowInner::from_pub(window_adapter.window()).active_popups().len()
+    WindowInner::from_pub(window_adapter.window()).sub_windows().len()
 }
 
 #[unsafe(no_mangle)]

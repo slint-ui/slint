@@ -7,12 +7,14 @@ package dev.slint.android;
 
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.Dialog;
 import android.app.NativeActivity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.TypedArray;
+import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.PorterDuff;
 import android.graphics.Rect;
@@ -30,8 +32,11 @@ import android.view.Gravity;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.MotionEvent;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
@@ -48,6 +53,7 @@ import android.widget.ImageView;
 import android.widget.Magnifier;
 import android.widget.PopupWindow;
 import android.window.OnBackInvokedDispatcher;
+import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -877,9 +883,100 @@ class SlintInputView extends View {
     }
 }
 
+// A Slint window shown as an Android dialog window. Slint renders into the surface of its SurfaceView.
+class SlintDialog implements SurfaceHolder.Callback {
+    private final long mId;
+    private final Dialog mDialog;
+
+    SlintDialog(Activity activity, long id, int width, int height) {
+        mId = id;
+        SurfaceView view = new SurfaceView(activity) {
+            @Override
+            public boolean onTouchEvent(MotionEvent event) {
+                dispatchTouch(mId, event);
+                return true;
+            }
+        };
+        view.getHolder().addCallback(this);
+        mDialog = new Dialog(activity);
+        mDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        mDialog.setContentView(view);
+        mDialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        mDialog.setCanceledOnTouchOutside(true);
+        mDialog.setOnCancelListener(dialog -> SlintAndroidJavaHelper.dialogCanceled(mId));
+        setSize(width, height);
+        mDialog.show();
+    }
+
+    void setSize(int width, int height) {
+        mDialog.getWindow().setLayout(width, height);
+    }
+
+    void show() {
+        if (!mDialog.isShowing()) {
+            mDialog.show();
+        }
+    }
+
+    void dismiss() {
+        mDialog.dismiss();
+    }
+
+    @Override
+    public void surfaceCreated(SurfaceHolder holder) {
+    }
+
+    @Override
+    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        SlintAndroidJavaHelper.dialogSurfaceChanged(mId, holder.getSurface(), width, height);
+    }
+
+    @Override
+    public void surfaceDestroyed(SurfaceHolder holder) {
+        // Returns once Slint stopped rendering to the surface.
+        SlintAndroidJavaHelper.dialogSurfaceDestroyed(mId);
+    }
+
+    // The phases match Slint's TouchPhase: 0 started, 1 moved, 2 ended, 3 cancelled.
+    private static void dispatchTouch(long id, MotionEvent event) {
+        long eventTimeNanos = event.getEventTime() * 1000000L;
+        int action = event.getActionMasked();
+        int phase;
+        switch (action) {
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN:
+                phase = 0;
+                break;
+            case MotionEvent.ACTION_MOVE:
+                phase = 1;
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP:
+                phase = 2;
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                phase = 3;
+                break;
+            default:
+                return;
+        }
+        if (phase == 1 || phase == 3) {
+            for (int i = 0; i < event.getPointerCount(); i++) {
+                SlintAndroidJavaHelper.dialogTouch(id, phase, event.getPointerId(i), event.getX(i), event.getY(i),
+                        eventTimeNanos);
+            }
+        } else {
+            int i = event.getActionIndex();
+            SlintAndroidJavaHelper.dialogTouch(id, phase, event.getPointerId(i), event.getX(i), event.getY(i),
+                    eventTimeNanos);
+        }
+    }
+}
+
 public class SlintAndroidJavaHelper {
     private final Activity mActivity;
     private final SlintInputView mInputView;
+    private final HashMap<Long, SlintDialog> mDialogs = new HashMap<>();
 
     public SlintAndroidJavaHelper(Activity activity) {
         mActivity = activity;
@@ -1016,6 +1113,36 @@ public class SlintAndroidJavaHelper {
     public static native void setCursorBlinkSuspended(boolean suspended);
 
     public static native void popupMenuAction(int id);
+
+    public static native void dialogSurfaceChanged(long id, android.view.Surface surface, int width, int height);
+
+    public static native void dialogSurfaceDestroyed(long id);
+
+    public static native void dialogTouch(long id, int phase, int pointerId, float x, float y, long eventTimeNanos);
+
+    public static native void dialogCanceled(long id);
+
+    // Shows the dialog with the given id, creating it on first use, at the given size in pixels.
+    public void show_dialog(long id, int width, int height) {
+        mActivity.runOnUiThread(() -> {
+            SlintDialog dialog = mDialogs.get(id);
+            if (dialog == null) {
+                mDialogs.put(id, new SlintDialog(mActivity, id, width, height));
+            } else {
+                dialog.setSize(width, height);
+                dialog.show();
+            }
+        });
+    }
+
+    public void dismiss_dialog(long id) {
+        mActivity.runOnUiThread(() -> {
+            SlintDialog dialog = mDialogs.remove(id);
+            if (dialog != null) {
+                dialog.dismiss();
+            }
+        });
+    }
 
     public static native void setInsets(int windowTop, int windowLeft, int windowBottom, int windowRight,
             int safeAreaTop, int safeAreaLeft, int safeAreaBottom, int safeAreaRight,

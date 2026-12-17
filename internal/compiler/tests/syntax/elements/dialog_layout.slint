@@ -1,0 +1,38 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+import { StandardButton, Button } from "std-widgets.slint";
+
+component TwoMain inherits DialogLayout {
+    Rectangle {}
+    StandardButton { kind: cancel; }
+    Rectangle {}
+//  >        <error{A DialogLayout can have only one child element that is not a StandardButton}
+}
+
+component NoMain inherits DialogLayout {
+//                        >           <error{A DialogLayout must have a single child element that is not StandardButton}
+    StandardButton { kind: ok; }
+}
+
+export component Test inherits Window {
+    TwoMain {}
+    NoMain {}
+
+    DialogLayout {
+        padding: 4px;
+        spacing: 2px;
+        Text { text: "Save changes?"; }
+        StandardButton { kind: ok; }
+        StandardButton { }
+//      >             <error{The `kind` property of the StandardButton in a DialogLayout must be set}
+        StandardButton { kind: ok; }
+//                             > <error{Duplicated `kind`: There are two StandardButton in this DialogLayout with the same kind}
+        Button { text: "More"; dialog-button-role: action; }
+    }
+
+    Rectangle {
+        Button { dialog-button-role: accept; }
+//                                   >     <error{dialog-button-role used outside of a Dialog's or DialogLayout's direct child}
+    }
+}

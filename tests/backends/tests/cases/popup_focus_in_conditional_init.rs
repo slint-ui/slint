@@ -3,7 +3,7 @@
 
 // An element inside an `if` in a popup takes focus in its init callback (#15408).
 
-use i_slint_core::window::{PopupWindowLocation, WindowInner};
+use i_slint_core::window::WindowInner;
 use slint::platform::WindowEvent;
 
 slint::slint! {
@@ -37,10 +37,7 @@ fn popup_focus_in_conditional_init() {
     app.show().unwrap();
     app.invoke_show_popup();
 
-    let popup_adapter = match &WindowInner::from_pub(app.window()).active_popups()[0].location {
-        PopupWindowLocation::TopLevel(adapter) => Some(adapter.clone()),
-        PopupWindowLocation::ChildWindow(_) => None,
-    };
+    let popup_adapter = WindowInner::from_pub(app.window()).sub_windows()[0].native_adapter();
     let window = popup_adapter.as_ref().map_or(app.window(), |adapter| adapter.window());
 
     window.dispatch_event(WindowEvent::KeyPressed { text: "x".into() });

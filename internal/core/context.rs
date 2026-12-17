@@ -7,6 +7,7 @@ use crate::graphics::Color;
 use crate::input::InternalKeyboardModifierState;
 use crate::item_tree::{ItemRc, ItemTreeRc};
 use crate::items::ColorScheme;
+use crate::items::WindowModality;
 use crate::lengths::LogicalLength;
 use crate::platform::{EventLoopProxy, Platform, WindowAdapter, WindowEvent};
 use alloc::boxed::Box;
@@ -36,6 +37,13 @@ pub enum MotionPreference {
     Reduced,
 }
 
+/// A window shown with a modality, see [`crate::api::WindowOptions::with_modality`].
+#[derive(Clone)]
+pub struct ModalWindow {
+    pub modality: WindowModality,
+    pub window_adapter: alloc::rc::Weak<dyn WindowAdapter>,
+}
+
 /// The part of a `SlintContext` that every context created with
 /// [`SlintContext::new_sharing_platform`] has in common:
 /// the platform, and what the windowing system reports for the whole process.
@@ -61,6 +69,12 @@ pub(crate) struct PlatformContext {
     pub(crate) window_shown_hook:
         RefCell<Option<Box<dyn FnMut(&Rc<dyn crate::platform::WindowAdapter>)>>>,
     pub(crate) window_event_hook: RefCell<Option<WindowEventHook>>,
+
+    /// Windows shown with a modality in [`WindowInner::show_with_options`](crate::window::WindowInner::show_with_options),
+    /// in the order they were shown.
+    modal_windows: RefCell<Vec<ModalWindow>>,
+    /// The window that received the last pointer or touch event, until the pointer leaves it.
+    pointer_window: RefCell<Option<alloc::rc::Weak<dyn WindowAdapter>>>,
 
     contexts: RefCell<Vec<SlintContextWeak>>,
 }
@@ -89,7 +103,48 @@ impl PlatformContext {
             window_shown_hook: Default::default(),
             window_event_hook: Default::default(),
             contexts: Default::default(),
+            modal_windows: Default::default(),
+            pointer_window: Default::default(),
         })
+    }
+
+    pub(crate) fn push_modal_window(&self, modal: ModalWindow) {
+        self.modal_windows.borrow_mut().push(modal);
+    }
+
+    pub(crate) fn remove_modal_window(&self, window: &Rc<dyn WindowAdapter>) {
+        let window = Rc::downgrade(window);
+        self.modal_windows.borrow_mut().retain(|w| {
+            w.window_adapter.strong_count() > 0
+                && !alloc::rc::Weak::ptr_eq(&w.window_adapter, &window)
+        });
+    }
+
+    /// The modal windows that still exist, in the order they were shown.
+    pub(crate) fn modal_windows(&self) -> Vec<ModalWindow> {
+        self.modal_windows
+            .borrow()
+            .iter()
+            .filter(|w| w.window_adapter.strong_count() > 0)
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn pointer_window(&self) -> Option<Rc<dyn WindowAdapter>> {
+        self.pointer_window.borrow().as_ref().and_then(|w| w.upgrade())
+    }
+
+    pub(crate) fn set_pointer_window(&self, window: &Rc<dyn WindowAdapter>) {
+        *self.pointer_window.borrow_mut() = Some(Rc::downgrade(window));
+    }
+
+    /// Forgets `window` as the pointer window, if it is.
+    pub(crate) fn clear_pointer_window(&self, window: &Rc<dyn WindowAdapter>) {
+        let window = Rc::downgrade(window);
+        let mut pointer_window = self.pointer_window.borrow_mut();
+        if pointer_window.as_ref().is_some_and(|w| alloc::rc::Weak::ptr_eq(w, &window)) {
+            *pointer_window = None;
+        }
     }
 
     fn acquire_keepalive(&self) {

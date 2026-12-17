@@ -47,7 +47,25 @@ fn escape_in_the_window_keeps_the_parents_popup_open() {
 
     let text = slint::platform::Key::Escape.into();
     other.window().dispatch_event(WindowEvent::KeyPressed { text });
-    assert_eq!(WindowInner::from_pub(main.window()).active_popups().len(), 1);
+    assert_eq!(WindowInner::from_pub(main.window()).sub_windows().len(), 1);
+}
+
+#[test]
+fn hiding_a_native_popup_hides_its_child_window() {
+    i_slint_backend_testing::init_no_event_loop();
+    let main = MainWindow::new().unwrap();
+    main.show().unwrap();
+    i_slint_backend_testing::access_testing_window(main.window(), |w| w.use_native_popup(true));
+    main.invoke_show_popup();
+    let [popup] = &i_slint_backend_testing::native_popup_windows(main.window()).unwrap()[..] else {
+        panic!("expected one native popup");
+    };
+
+    let child = MainWindow::new().unwrap();
+    child.window().show_with_options(WindowOptions::default().with_parent(popup.window())).unwrap();
+    assert!(child.window().is_visible());
+    popup.window().hide().unwrap();
+    assert!(!child.window().is_visible(), "hiding the popup left its child window visible");
 }
 
 /// A backend with parent windows: `show_with_options` shows the window instead of `set_visible`.
