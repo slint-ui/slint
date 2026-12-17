@@ -42,6 +42,9 @@ export component TestCase inherits Window {
     public function close() {
         confirm.hide();
     }
+    public function open-popup() {
+        popup.show();
+    }
 
     TouchArea {
         clicked => { root.background-clicks += 1; }
@@ -58,6 +61,12 @@ export component TestCase inherits Window {
         canceled => {
             root.cancels += 1;
         }
+    }
+
+    popup := PopupWindow {
+        close-policy: no-auto-close;
+        width: 10px;
+        height: 10px;
     }
 
     out property <bool> test: dialog-inits == 0;
@@ -135,8 +144,13 @@ cancel.expect("the dialog's cancel button").invoke_accessible_default_action();
 assert_eq!(instance.get_cancels(), 2);
 assert!(inner.sub_windows().is_empty());
 
-// Hiding the window hides the dialog
+// A popup of the same component doesn't close the dialog
 instance.invoke_open();
+instance.invoke_open_popup();
+let roles: Vec<_> = inner.sub_windows().iter().map(|w| w.role).collect();
+assert!(matches!(roles[..], [slint_testing::SubWindowRole::Dialog, slint_testing::SubWindowRole::Popup { .. }]));
+
+// Hiding the window hides the dialog and the popup
 instance.hide().unwrap();
 assert!(inner.sub_windows().is_empty());
 instance.show().unwrap();

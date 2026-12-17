@@ -599,7 +599,8 @@ impl WindowType {
     }
 }
 
-/// A popup that is drawn inside the nearest native window, in the tree of its window.
+/// A sub-window, such as a popup, that is drawn inside the nearest native window,
+/// in the tree of its window.
 pub struct NonNativeWindow {
     component: ItemTreeRc,
     role: WindowRole,
@@ -615,14 +616,17 @@ pub enum WindowRole {
     Window,
     /// A popup, shown with [`WindowInner::show_popup`].
     Popup(Rc<PopupData>),
+    /// A dialog shown inside the window of the component that declares it,
+    /// with [`WindowInner::show_dialog_in_window`].
+    Dialog(Rc<DialogData>),
 }
 
 impl WindowRole {
     /// Returns the data of a popup.
     pub fn popup(&self) -> Option<&Rc<PopupData>> {
         match self {
-            WindowRole::Window => None,
             WindowRole::Popup(popup) => Some(popup),
+            WindowRole::Window | WindowRole::Dialog(_) => None,
         }
     }
 
@@ -631,6 +635,7 @@ impl WindowRole {
         match self {
             WindowRole::Window => None,
             WindowRole::Popup(popup) => Some(&popup.sub_window),
+            WindowRole::Dialog(dialog) => Some(&dialog.sub_window),
         }
     }
 
@@ -641,6 +646,7 @@ impl WindowRole {
                 close_policy: popup.close_policy,
                 window_kind: popup.window_kind,
             }),
+            WindowRole::Dialog(_) => Some(SubWindowRole::Dialog),
         }
     }
 }
@@ -685,7 +691,7 @@ impl SubWindowData {
 pub enum ShownDialog {
     /// In a window of its own.
     Window(Weak<dyn WindowAdapter>),
-    /// Inside the window of the component that declares it, as the popup with this ID.
+    /// Inside the window of the component that declares it, as the sub-window with this ID.
     InWindow(NonZeroU32),
 }
 
@@ -709,6 +715,12 @@ impl Drop for PopupData {
     }
 }
 
+/// The state of a dialog shown with [`WindowInner::show_dialog_in_window`].
+pub struct DialogData {
+    /// The state that the dialog has like every sub-window.
+    pub sub_window: SubWindowData,
+}
+
 /// The role of a sub-window in the list that [`WindowInner::sub_windows`] returns.
 #[derive(Clone, Copy, PartialEq)]
 pub enum SubWindowRole {
@@ -719,6 +731,8 @@ pub enum SubWindowRole {
         /// The kind of the popup.
         window_kind: WindowKind,
     },
+    /// A dialog, shown with [`WindowInner::show_dialog_in_window`].
+    Dialog,
 }
 
 /// A sub-window in the list that [`WindowInner::sub_windows`] returns.
@@ -758,6 +772,7 @@ impl SubWindow {
     pub fn close_policy(&self) -> PopupClosePolicy {
         match self.role {
             SubWindowRole::Popup { close_policy, .. } => close_policy,
+            SubWindowRole::Dialog => PopupClosePolicy::NoAutoClose,
         }
     }
 
@@ -765,6 +780,7 @@ impl SubWindow {
     pub fn window_kind(&self) -> Option<WindowKind> {
         match self.role {
             SubWindowRole::Popup { window_kind, .. } => Some(window_kind),
+            SubWindowRole::Dialog => None,
         }
     }
 
@@ -2002,7 +2018,7 @@ impl WindowInner {
             if close_on_escape {
                 window.close_top_popup();
             } else if let Some(dialog) =
-                top_popup.filter(|popup| popup.window_kind() == Some(WindowKind::Dialog))
+                top_popup.filter(|popup| popup.role == SubWindowRole::Dialog)
             {
                 window.reject_dialog_in_window(&dialog);
             } else if !self.is_popup()
@@ -2853,6 +2869,50 @@ impl WindowInner {
         window_kind: WindowKind,
         is_open_setter: Box<dyn Fn(bool)>,
     ) -> NonZeroU32 {
+        if !self.hiding.get() {
+            // Close active popups before creating a new one.
+            // A dialog shares its parent item with the popups of its component.
+            let siblings: Vec<_> = self
+                .sub_windows()
+                .iter()
+                .filter(|p| {
+                    p.parent_item == parent_item.downgrade()
+                        && matches!(p.role, SubWindowRole::Popup { .. })
+                })
+                .map(|p| p.id)
+                .collect();
+            for sibling in siblings {
+                self.close_popup(sibling);
+            }
+        }
+        self.show_sub_window(
+            popup_componentrc,
+            parent_item,
+            popup_access_position,
+            window_kind != WindowKind::ToolTip,
+            |sub_window| {
+                WindowRole::Popup(Rc::new(PopupData {
+                    sub_window,
+                    close_policy,
+                    window_kind,
+                    is_open_setter,
+                }))
+            },
+        )
+    }
+
+    /// Shows `popup_componentrc` as a sub-window of `parent_item`, with the role that `make_role`
+    /// returns, and returns its ID.
+    /// `popup_access_position` returns the position of the sub-window, relative to `parent_item`.
+    /// With `take_focus`, the sub-window takes the focus, and returns it when it closes.
+    fn show_sub_window(
+        &self,
+        popup_componentrc: &ItemTreeRc,
+        parent_item: &ItemRc,
+        popup_access_position: Box<dyn Fn() -> LogicalPosition>,
+        take_focus: bool,
+        make_role: impl FnOnce(SubWindowData) -> WindowRole,
+    ) -> NonZeroU32 {
         let popup_component = ItemTreeRc::borrow_pin(popup_componentrc);
         let popup_root = popup_component.as_ref().get_item_ref(0);
 
@@ -2860,25 +2920,6 @@ impl WindowInner {
         self.next_sub_window_id.set(popup_id.checked_add(1).unwrap());
         if self.hiding.get() {
             return popup_id;
-        }
-
-        // Close active popups before creating a new one.
-        // A dialog shares its parent item with the other dialogs and popups of its component.
-        let siblings: Vec<_> = if window_kind == WindowKind::Dialog {
-            Vec::new()
-        } else {
-            self.sub_windows()
-                .iter()
-                .filter(|p| {
-                    p.parent_item == parent_item.downgrade()
-                        && p.window_kind() != Some(WindowKind::Dialog)
-                })
-                .map(|p| p.id)
-                .collect()
-        };
-
-        for sibling in siblings {
-            self.close_popup(sibling);
         }
 
         let root_of = |mut item_tree: ItemTreeRc| loop {
@@ -2914,26 +2955,22 @@ impl WindowInner {
 
         let is_native = !Rc::ptr_eq(&parent_window_adapter, &popup_window_adapter);
 
-        let focus_item = if matches!(window_kind, WindowKind::ToolTip) {
-            Default::default()
-        } else {
+        let focus_item = if take_focus {
             self.take_focus_item(&FocusEvent::FocusOut(FocusReason::PopupActivation))
                 .map(|item| item.downgrade())
                 .unwrap_or_default()
+        } else {
+            Default::default()
         };
 
-        let popup = Rc::new(PopupData {
-            sub_window: SubWindowData::new(
-                popup_id,
-                self,
-                parent_item,
-                focus_item,
-                popup_access_position,
-            ),
-            close_policy,
-            window_kind,
-            is_open_setter,
-        });
+        let role = make_role(SubWindowData::new(
+            popup_id,
+            self,
+            parent_item,
+            focus_item,
+            popup_access_position,
+        ));
+        let sub_window = role.sub_window().expect("a sub-window role");
 
         // Instantiating the popup runs `init` callbacks, which may call `focus()` (#15408).
         // Focus changes need the popup's window to know its component, so set it already.
@@ -2942,15 +2979,14 @@ impl WindowInner {
         if is_native {
             let popup_window = WindowInner::from_pub(popup_window_adapter.window());
             popup_window.component.replace(ItemTreeRc::downgrade(popup_componentrc));
-            popup_window.role.replace(WindowRole::Popup(popup.clone()));
+            popup_window.role.replace(role.clone());
         }
 
         // Popups live in their own ItemTree, which was invisible to any
         // earlier instantiation pass; materialize it before the layout queries below.
         crate::item_tree::ensure_item_tree_instantiated(popup_componentrc);
         let position = parent_item.map_to_native_window(
-            parent_item.geometry().origin
-                + (popup.sub_window.position_access)().to_euclid().to_vector(),
+            parent_item.geometry().origin + (sub_window.position_access)().to_euclid().to_vector(),
         );
 
         let (mut w, mut h) = if let Some(window_item) =
@@ -3015,7 +3051,7 @@ impl WindowInner {
             self.window_adapter().request_redraw();
             WindowType::NonNative(Rc::new(NonNativeWindow {
                 component: popup_componentrc.clone(),
-                role: WindowRole::Popup(popup.clone()),
+                role: role.clone(),
                 position: Cell::new(rect.origin),
                 children: Default::default(),
             }))
@@ -3036,7 +3072,9 @@ impl WindowInner {
 
         // Called before the popup is stored so we do not hold a borrow on the window tree while
         // running user-provided code.
-        (popup.is_open_setter)(true);
+        if let Some(popup) = role.popup() {
+            (popup.is_open_setter)(true);
+        }
 
         match parent_window {
             Some(parent_window) => parent_window.children.borrow_mut().push(window),
@@ -3246,14 +3284,9 @@ impl WindowInner {
             let parent_origin = parent.map_to_native_window(parent.geometry().origin);
             LogicalPosition::from_euclid((centered - parent_origin).to_point())
         });
-        self.show_popup(
-            component,
-            position,
-            PopupClosePolicy::NoAutoClose,
-            parent_item,
-            WindowKind::Dialog,
-            Box::new(|_| {}),
-        )
+        self.show_sub_window(component, parent_item, position, true, |sub_window| {
+            WindowRole::Dialog(Rc::new(DialogData { sub_window }))
+        })
     }
 
     /// Returns whether `dialog`, shown from this window, is still shown.
@@ -3278,13 +3311,12 @@ impl WindowInner {
         }
     }
 
-    /// Returns the popup ID of the dialog shown inside this window whose item tree is `item_tree`.
+    /// Returns the ID of the dialog shown inside this window whose item tree is `item_tree`.
     pub fn dialog_in_window(&self, item_tree: &ItemTreeRc) -> Option<NonZeroU32> {
         self.sub_windows()
             .into_iter()
             .find(|p| {
-                p.window_kind() == Some(WindowKind::Dialog)
-                    && ItemTreeRc::ptr_eq(&p.component, item_tree)
+                p.role == SubWindowRole::Dialog && ItemTreeRc::ptr_eq(&p.component, item_tree)
             })
             .map(|p| p.id)
     }
