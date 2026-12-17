@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! The experimental language features, which are off unless enabled by name.
 
@@ -31,7 +31,7 @@ pub enum ExperimentalFeature {
     Shadowable,
     /// Closures, and the array functions that take them, such as `any` and `index-of`
     Closures,
-    /// Named slots and slot forwarding
+    /// Named slots, collection slots, and slot forwarding
     NamedSlots,
     /// `match` elements
     Match,

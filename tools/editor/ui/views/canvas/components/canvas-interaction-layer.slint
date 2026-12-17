@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { EditorCursors } from "../../../cursors/index.slint";
 import { Properties } from "../../../properties.slint";
@@ -64,10 +64,9 @@ component SelectedCanvasFrame inherits Rectangle {
     }
 
     function current-corner-radius(property-name: string) -> length {
-        let corner = Properties.source-property-value-data(property-name, {});
-        return corner.code != ""
-            ? corner.value-float * 1px
-            : Properties.source-property-value-data("border-radius", {}).value-float * 1px;
+        return Properties.editor-number-property(
+            property-name,
+            Properties.editor-number-property("border-radius", 0)) * 1px;
     }
 
     function has-independent-corner-radii() -> bool {
@@ -112,9 +111,12 @@ component SelectedCanvasFrame inherits Rectangle {
         shift-pressed: root.shift-pressed;
         snapping-disabled: Snapping.disabled;
         show-resize-handles: root.primary;
-        show-rotation-handles: root.primary && Api.current-element.id != "root";
+        show-rotation-handles: root.primary && Api.current-element.id != "root" && !Properties.editor-property-value-data("transform-rotation").is-expression;
         show-outline-while-moving: root.show-outline-while-moving;
-        enable-border-radius-edits: root.primary && Api.current-element.type-name == "Rectangle";
+        enable-border-radius-edits: root.primary && Api.current-element.builtin-type-name == "Rectangle"
+            && !Properties.editor-property-value-data("border-radius").is-expression
+            && !Properties.editor-property-value-data("border-top-left-radius").is-expression && !Properties.editor-property-value-data("border-top-right-radius").is-expression
+            && !Properties.editor-property-value-data("border-bottom-right-radius").is-expression && !Properties.editor-property-value-data("border-bottom-left-radius").is-expression;
         independent-corner-radii: root.has-independent-corner-radii();
         top-left-radius: root.current-corner-radius("border-top-left-radius");
         top-right-radius: root.current-corner-radius("border-top-right-radius");
@@ -122,8 +124,11 @@ component SelectedCanvasFrame inherits Rectangle {
         bottom-left-radius: root.current-corner-radius("border-bottom-left-radius");
         // Only allow move/resize for elements that have geometry outside a layout, and whose
         // frame describes them.
-        resizable: root.primary && Api.selection.is-resizable && root.selection.describes-element;
-        moveable: root.primary && Api.selection.is-moveable && root.selection.describes-element;
+        resizable: root.primary && Api.selection.is-resizable && root.selection.describes-element
+            && !Properties.editor-property-value-data("x").is-expression && !Properties.editor-property-value-data("y").is-expression
+            && !Properties.editor-property-value-data("width").is-expression && !Properties.editor-property-value-data("height").is-expression;
+        moveable: root.primary && Api.selection.is-moveable && root.selection.describes-element
+            && !Properties.editor-property-value-data("x").is-expression && !Properties.editor-property-value-data("y").is-expression;
         accessible-role: AccessibleRole.region;
         accessible-label: @tr("Selected {}", Api.current-element.type-name);
 
@@ -169,16 +174,13 @@ component SelectedCanvasFrame inherits Rectangle {
             root.radius-drag-active = true;
             Api.override-selected-element-border-radius(corner, radius, single-corner);
         }
-        radius-reset(corner) => {
-            Api.reset-selected-element-border-radius(corner);
-        }
-        resized-to(geometry, handle, square) => {
+        resized-to(geometry, handle, proportional) => {
             root.accept-preview(Snapping.preview-resize({
                 x: geometry.x / CanvasView.zoom,
                 y: geometry.y / CanvasView.zoom,
                 width: geometry.width / CanvasView.zoom,
                 height: geometry.height / CanvasView.zoom,
-            }, handle, square, root.geometry-identity));
+            }, handle, proportional, root.geometry-identity));
         }
         moved-to(position) => {
             root.accept-preview(Snapping.preview-move({
@@ -368,7 +370,7 @@ export component CanvasInteractionLayer inherits CanvasPanTarget {
         root.refresh-hover();
     }
     changed has-hover => {
-        if !root.has-hover && !root.hover-selection-active {
+        if !root.has-hover && root.enabled && !root.hover-selection-active {
             CanvasView.pointer-inside = false;
             root.suppress-hover();
         }

@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cSpell: ignore CFCG
 [package]
@@ -94,7 +94,7 @@ wgpu-31 = { workspace = true, optional = true, features = ["metal"] }
 
 read-fonts = { workspace = true }
 # Pinned to the version that uses the same read-fonts as parley
-write-fonts = { version = "0.55" }
+write-fonts = { version = "0.56" }
 
 [target.'cfg(not(any(target_vendor = "apple", target_family = "windows")))'.dependencies]
 skia-safe = { version = "0.157.0", features = ["gl", "vulkan"] }

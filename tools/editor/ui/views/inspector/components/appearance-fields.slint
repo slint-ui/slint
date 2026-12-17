@@ -1,9 +1,9 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Properties } from "../../../properties.slint";
 import { Style, Colors, Metrics, Typography, InspectorStyle } from "../../../style.slint";
-import { InspectorCornerEditor } from "../../../components/inspector/index.slint";
+import { InspectorCornerEditor, InspectorLabeledExpressionField } from "../../../components/inspector/index.slint";
 import { InspectorColorField } from "../../color-picker/index.slint";
 import { InspectorBooleanPropertyRow } from "boolean-property-row.slint";
 import { InspectorContext } from "../context.slint";
@@ -13,6 +13,12 @@ export component InspectorAppearanceFields inherits VerticalLayout {
     in property <length> pane-width;
 
     spacing: Metrics.space-small;
+
+    private property <string> corner-binding: Properties.editor-property-value-data("border-radius").is-expression ? "border-radius"
+        : Properties.editor-property-value-data(root.corner-property(0)).is-expression ? root.corner-property(0)
+        : Properties.editor-property-value-data(root.corner-property(1)).is-expression ? root.corner-property(1)
+        : Properties.editor-property-value-data(root.corner-property(2)).is-expression ? root.corner-property(2)
+        : Properties.editor-property-value-data(root.corner-property(3)).is-expression ? root.corner-property(3) : "";
 
     pure function corner-property(index: int) -> string {
         return ["border-top-left-radius", "border-top-right-radius", "border-bottom-left-radius", "border-bottom-right-radius"][index];
@@ -41,20 +47,8 @@ export component InspectorAppearanceFields inherits VerticalLayout {
             vertical-alignment: center;
         }
 
-        if InspectorContext.is-root-selection(): InspectorColorField {
-            accessible-name: @tr("Root background");
-            commit-key: InspectorContext.field-key("background");
-            preview-key: InspectorContext.field-key("background");
-            session-key: InspectorContext.fill-session-key("background");
-            property-name: "background";
-            width: root.pane-width - 2 * root.style.padding;
-            accepted(text) => {
-                return InspectorContext.commit-code("background", text);
-            }
-        }
-
-        if InspectorContext.is-rectangle-selection(): InspectorColorField {
-            accessible-name: @tr("Rectangle background");
+        if InspectorContext.has-root-background-selection() || InspectorContext.is-rectangle-selection(): InspectorColorField {
+            accessible-name: InspectorContext.is-root-selection() ? @tr("Root background") : @tr("Rectangle background");
             element-rotation: InspectorContext.selected-transform-rotation();
             target-size: { width: InspectorContext.selected-width(), height: InspectorContext.selected-height() };
             commit-key: InspectorContext.field-key("background");
@@ -80,10 +74,15 @@ export component InspectorAppearanceFields inherits VerticalLayout {
             }
         }
     }
-    if InspectorContext.is-rectangle-selection(): HorizontalLayout {
+    if InspectorContext.is-rectangle-selection() && InspectorContext.has-backend-rect(): HorizontalLayout {
         padding-left: root.style.padding;
         padding-right: root.style.padding;
-        InspectorCornerEditor {
+        if root.corner-binding != "": InspectorLabeledExpressionField {
+            label: @tr("Corner Radius");
+            accessible-name: @tr("Corner radius");
+            property-name: root.corner-binding;
+        }
+        if root.corner-binding == "": InspectorCornerEditor {
             width: root.pane-width - 2 * root.style.padding - Metrics.border-width;
             values: [Properties.editor-number-property(root.corner-property(0), Properties.editor-number-property("border-radius", 0)), Properties.editor-number-property(root.corner-property(1), Properties.editor-number-property("border-radius", 0)), Properties.editor-number-property(root.corner-property(2), Properties.editor-number-property("border-radius", 0)), Properties.editor-number-property(root.corner-property(3), Properties.editor-number-property("border-radius", 0))];
             source-values: [Properties.number-property(root.corner-property(0), Properties.number-property("border-radius", 0)), Properties.number-property(root.corner-property(1), Properties.number-property("border-radius", 0)), Properties.number-property(root.corner-property(2), Properties.number-property("border-radius", 0)), Properties.number-property(root.corner-property(3), Properties.number-property("border-radius", 0))];

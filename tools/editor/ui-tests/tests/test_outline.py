@@ -1,10 +1,9 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cspell:ignore getbbox getextrema getpixel tobytes
 
 from pathlib import Path
-from typing import cast
 
 import pytest
 import slint_testing
@@ -57,14 +56,6 @@ def wait_for_outline_state(
 def drop_position(
     window: slint_testing.Window, target: str, location: str
 ) -> slint_testing.LogicalPosition:
-    if target == "<outline-root>":
-        return center(
-            element(
-                window,
-                "Outline root drop target",
-                role=slint_testing.AccessibleRole.ListItem,
-            )
-        )
     row = (
         outline_rows(window)[0]
         if target == "<component-root>"
@@ -144,7 +135,7 @@ def test_outline_reorders_siblings_with_exact_source(
         ),
         (
             "child-a",
-            "<outline-root>",
+            "<component-root>",
             "OutlineCases.reparent.child-a-root.slint",
         ),
     ],
@@ -191,18 +182,25 @@ def test_outline_changes_element_parent_with_exact_source(
 
 
 @pytest.mark.parametrize(
-    ("key", "initial", "target", "selection"),
+    ("key", "up_keys", "initial", "target", "selection"),
     [
-        (keys.Return, "child-a", "child-b", "Selected Text"),
-        (keys.Space, "sibling-a", "sibling-b", "Selected Image"),
+        (keys.Return, (keys.UpArrow,), "child-a", "child-b", "Selected Text"),
+        (
+            keys.Space,
+            (keys.Shift, keys.UpArrow),
+            "sibling-a",
+            "sibling-b",
+            "Selected Image",
+        ),
     ],
-    ids=["return", "space"],
+    ids=["return-up", "space-shift-up"],
 )
 def test_outline_keyboard_selection_synchronizes_editor(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
     key: str,
+    up_keys: tuple[str, ...],
     initial: str,
     target: str,
     selection: str,
@@ -215,11 +213,11 @@ def test_outline_keyboard_selection_synchronizes_editor(
         select_outline_row(window, initial)
         row = outline_row(window, target)
         assert not row.accessible_item_selected
-        press_key(window, keys.Tab)
+        press_key(window, keys.DownArrow)
         press_key(window, key)
         expect(row).to_be_selected()
         element(window, selection, role=slint_testing.AccessibleRole.Region)
-        press_shortcut(window, keys.Shift, keys.Tab)
+        press_shortcut(window, *up_keys)
         press_key(window, key)
         expect(outline_row(window, initial)).to_be_selected()
         element(window, "Selected Rectangle", role=slint_testing.AccessibleRole.Region)
@@ -275,7 +273,7 @@ def test_escape_cancels_outline_drag_without_source_edit(
         window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Escape))
         window.dispatch_event(slint_testing.PointerReleaseEvent(end, button))
         expect(query(window, "Outline drag preview")).to_be_hidden()
-        assert not elements(window, "Outline insertion preview")
+        assert not elements(window, "Outline drop line")
         snapshot.assert_unchanged()
 
 
@@ -333,8 +331,12 @@ def test_outline_ghost_follows_pointer_in_tree(
         snapshot.assert_unchanged()
 
 
+def outline_layout(window: slint_testing.Window) -> list[tuple[float, float]]:
+    return [(row.absolute_position.y, row.size.height) for row in outline_rows(window)]
+
+
 @pytest.mark.parametrize("location", ["before", "onto", "after"])
-def test_outline_gap_matches_drop_destination(
+def test_outline_drop_line_marks_destination(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
@@ -345,29 +347,8 @@ def test_outline_gap_matches_drop_destination(
     with launch_editor(editor_binary, editor_environment, source) as editor:
         window = first_window(editor)
         wait_for_source(source, source.read_bytes())
-        source_row = outline_row(window, "sibling-b")
-        window.dispatch_event(slint_testing.PointerMoveEvent(center(source_row)))
-        original = outline_image(window, source_row)
-        start = slint_testing.LogicalPosition(
-            x=source_row.absolute_position.x + source_row.size.width - 8,
-            y=center(source_row).y,
-        )
-        window.dispatch_event(
-            slint_testing.PointerMoveEvent(center(outline_row(window, "sibling-a")))
-        )
-        hover_image = screenshot(window)
-        hover = outline_image(window, outline_row(window, "sibling-a"), hover_image)
-        sample = (original.width - 40, original.height // 2)
-        hover_background = hover.getpixel(sample)
-        blank = outline_image(window, source_row, hover_image).getpixel(sample)
-        assert isinstance(hover_background, tuple)
-        assert isinstance(blank, tuple)
-        assert hover_background != blank
-        target = outline_row(window, "container")
-        target_y = target.absolute_position.y
-        last_child_y = outline_row(window, "child-b").absolute_position.y
-        end = drop_position(window, "container", location)
-        end = slint_testing.LogicalPosition(x=target.absolute_position.x + 24, y=end.y)
+        rows_before = outline_layout(window)
+        start = center(outline_row(window, "sibling-b"))
         button = slint_testing.PointerEventButton.Left
         window.dispatch_event(slint_testing.PointerPressEvent(start, button))
         window.dispatch_event(
@@ -375,61 +356,34 @@ def test_outline_gap_matches_drop_destination(
                 slint_testing.LogicalPosition(x=start.x + 10, y=start.y)
             )
         )
-        assert not elements(window, "Outline insertion preview")
+        assert not elements(window, "Outline drop line")
+
+        child = outline_row(window, "child-a")
+        window.dispatch_event(
+            slint_testing.PointerMoveEvent(drop_position(window, "child-a", "before"))
+        )
+        child_line = element(window, "Outline drop line").absolute_rect
+
+        target = outline_row(window, "container")
+        end = drop_position(window, "container", location)
         window.dispatch_event(slint_testing.PointerMoveEvent(end))
-        gap = element(window, "Outline insertion preview")
-        if location == "before":
-            assert target_y <= gap.absolute_position.y < target_y + gap.size.height
-            assert outline_row(window, "container").size.height > gap.size.height
+        assert outline_layout(window) == rows_before
+        if location == "onto":
+            assert not elements(window, "Outline drop line")
         else:
-            assert gap.absolute_position.y > last_child_y
-            assert (
-                gap.absolute_position.y
-                < outline_row(window, "sibling-a").absolute_position.y
+            line = element(window, "Outline drop line").absolute_rect
+            assert child_line.x - line.x == pytest.approx(16)
+            assert line.x + line.width == pytest.approx(
+                target.absolute_position.x + target.size.width
             )
-        assert gap.size.width == pytest.approx(target.size.width)
-        position = slint_testing.LogicalPosition(
-            x=gap.absolute_position.x + 24, y=center(gap).y
-        )
-        window.dispatch_event(slint_testing.PointerMoveEvent(position))
-        gap = element(window, "Outline insertion preview")
-        stable = gap.absolute_position
-        window.dispatch_event(slint_testing.PointerMoveEvent(position))
-        gap = element(window, "Outline insertion preview")
-        assert gap.absolute_position.y == pytest.approx(stable.y)
-        drop_image = screenshot(window)
-        hidden = outline_image(window, outline_row(window, "sibling-b"), drop_image)
-        area = (24, 6, hidden.width - 8, hidden.height - 8)
-        background_y = drop_image.height - hidden.height - 12
-        background = drop_image.crop(
-            (
-                round(source_row.absolute_position.x),
-                background_y,
-                round(source_row.absolute_position.x) + hidden.width,
-                background_y + hidden.height,
+            assert child_line.y == pytest.approx(child.absolute_position.y)
+            edge = target.absolute_position.y + (
+                0 if location == "before" else target.size.height - line.height
             )
-        )
-        difference = ImageChops.difference(hidden.crop(area), background.crop(area))
-        extrema = cast(tuple[tuple[int, int], ...], difference.getextrema())
-        assert all(high <= 1 for _, high in extrema)
-        destination = outline_image(window, gap, drop_image)
-        expected_background = tuple(
-            round((a + b) / 2) for a, b in zip(hover_background, blank)
-        )
-        assert destination.getpixel(sample) == pytest.approx(expected_background, abs=2)
-        # Both icon and text shift by the destination's extra hierarchy column.
-        shift = 16 if location == "onto" else 0
-        content = (40, 6, original.width - 40, original.height - 6)
-        expected_content = Image.blend(
-            original, Image.new("RGB", original.size, blank), 0.5
-        ).crop(content)
-        actual_content = destination.crop(
-            (content[0] + shift, content[1], content[2] + shift, content[3])
-        )
-        difference = ImageChops.difference(actual_content, expected_content)
-        assert difference.point(lambda value: 255 if value > 3 else 0).getbbox() is None
+            assert line.y == pytest.approx(edge)
         snapshot.assert_unchanged()
-        window.dispatch_event(slint_testing.PointerReleaseEvent(position, button))
+
+        window.dispatch_event(slint_testing.PointerReleaseEvent(end, button))
         expected = {
             "before": ["sibling-b", "container", "child-a", "child-b", "sibling-a"],
             "onto": ["container", "child-a", "child-b", "sibling-b", "sibling-a"],
@@ -438,27 +392,10 @@ def test_outline_gap_matches_drop_destination(
         wait_until(
             lambda: [label for label, _, _ in known_outline_state(window)] == expected
         )
-        moved = outline_row(window, "sibling-b")
-        assert moved.accessible_description == (
+        assert outline_row(window, "sibling-b").accessible_description == (
             "Hierarchy level 3" if location == "onto" else "Hierarchy level 2"
         )
-        assert not elements(window, "Outline insertion preview")
-        assert outline_image(window, moved).getpixel(sample) == hover_background
-        assert (
-            moved.absolute_position.y
-            <= position.y
-            < moved.absolute_position.y + moved.size.height
-        )
-        frame = element(window, "Hovered Image")
-        image = element(window, id="OutlineCases::sibling-b")
-        assert frame.absolute_position.x == pytest.approx(image.absolute_position.x)
-        assert frame.absolute_position.y == pytest.approx(image.absolute_position.y)
-        assert frame.size.width == pytest.approx(image.size.width)
-        assert frame.size.height == pytest.approx(image.size.height)
-        window.dispatch_event(
-            slint_testing.PointerMoveEvent(slint_testing.LogicalPosition(x=1, y=1))
-        )
-        wait_until(lambda: not elements(window, "Hovered Image"))
+        assert not elements(window, "Outline drop line")
 
 
 def outline_image(

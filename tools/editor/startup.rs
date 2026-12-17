@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -15,7 +15,7 @@ use crate::preview::ui::{Api, EditorUi, Project as ProjectGlobal};
 #[cfg(not(target_arch = "wasm32"))]
 const NEW_PROJECT_NAME: &str = "Slint UI Project";
 const NEW_PROJECT_MAIN_FILE: &str = "main.slint";
-const NEW_PROJECT_MAIN_FILE_CONTENTS: &str = r#"export component MainWindow inherits Window {
+pub(crate) const NEW_PROJECT_MAIN_FILE_CONTENTS: &str = r#"export component MainWindow inherits Window {
     width: 390px;
     height: 720px;
 
@@ -47,7 +47,7 @@ pub fn setup(
     let start_existing_project = start_project.clone();
     project.on_open_existing_project(move || {
         let Some(editor_ui) = begin_startup_action(&editor_ui_weak) else { return false };
-        let Some(path) = choose_project_file(Some(editor_ui.window().window_handle())) else {
+        let Some(path) = choose_project_folder(Some(editor_ui.window().window_handle())) else {
             return false;
         };
         match Project::from_selected_file(path, None) {
@@ -171,19 +171,13 @@ fn create_project_files(root: &Path) -> io::Result<PathBuf> {
 }
 
 fn write_new_file(path: &Path, contents: &str) -> io::Result<()> {
-    let mut file = std::fs::File::create_new(path).map_err(|error| {
+    crate::write_new_file(path, contents).map_err(|error| {
         if error.kind() == io::ErrorKind::AlreadyExists {
             project_file_conflict(path)
         } else {
             error
         }
-    })?;
-    if let Err(error) = file.write_all(contents.as_bytes()) {
-        drop(file);
-        let _ = std::fs::remove_file(path);
-        return Err(error);
-    }
-    Ok(())
+    })
 }
 
 fn show_startup_wizard(editor_ui: &EditorUi, settings: &VisualEditorSettings) {
@@ -191,21 +185,20 @@ fn show_startup_wizard(editor_ui: &EditorUi, settings: &VisualEditorSettings) {
 
     let project = editor_ui.global::<ProjectGlobal>();
     project.set_creation_error(Default::default());
+    project.set_root_path(Default::default());
     project.set_file_tree(Default::default());
+    project.set_asset_tree(Default::default());
     project.set_selected_project_file(Default::default());
     preview::apply_visible_recent_projects(editor_ui, settings);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn choose_project_file(window: Option<slint::WindowHandle>) -> Option<PathBuf> {
-    crate::file_dialog::create(window)
-        .set_title(tr::tr!("Open Slint Project or File"))
-        .add_filter(tr::tr!("Slint projects and files"), &["slint", "json"])
-        .pick_file()
+fn choose_project_folder(window: Option<slint::WindowHandle>) -> Option<PathBuf> {
+    crate::file_dialog::create(window).set_title(tr::tr!("Open Slint Project")).pick_folder()
 }
 
 #[cfg(target_arch = "wasm32")]
-fn choose_project_file(_window: Option<slint::WindowHandle>) -> Option<PathBuf> {
+fn choose_project_folder(_window: Option<slint::WindowHandle>) -> Option<PathBuf> {
     None
 }
 

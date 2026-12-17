@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Datastructures used to represent layouts in the compiler
 
@@ -1083,7 +1083,7 @@ pub fn fixed_cell_width<'a>(
     constraints: &'a LayoutConstraints,
 ) -> Option<&'a NamedReference> {
     fixed_size_property(constraints, Orientation::Horizontal)
-        .filter(|_| elem.borrow().edition() >= Some(crate::project_file::SlintEdition::V1_19))
+        .filter(|_| elem.borrow().edition_from(crate::project_file::SlintEdition::V1_19))
 }
 
 /// The stretch factor of elements based on text or image items, which never

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 //
 // cspell:ignore unwatch
 
@@ -693,6 +693,7 @@ fn crossbeam_tokio_adapter(
 /// A response that gets lost shows up as a timeout.
 #[tokio::test]
 async fn fast_client_responses_complete() {
+    use std::assert_matches;
     let (connection, client) = Connection::memory();
     let connection = Arc::new(connection);
     let queue = OutgoingRequestQueue::default();
@@ -721,10 +722,7 @@ async fn fast_client_responses_complete() {
             )
             .unwrap();
         let result = tokio::time::timeout(Duration::from_secs(2), response).await;
-        assert!(
-            matches!(&result, Ok(Ok(values)) if values.is_empty()),
-            "round {round}: {result:?}"
-        );
+        assert_matches!(&result, Ok(Ok(values)) if values.is_empty(), "round {round}");
     }
 
     let response = notifier
@@ -737,7 +735,7 @@ async fn fast_client_responses_complete() {
         )
         .unwrap();
     let result = tokio::time::timeout(Duration::from_secs(2), response).await;
-    assert!(matches!(&result, Ok(Err(err)) if err.to_string() == "refused"), "{result:?}");
+    assert_matches!(&result, Ok(Err(err)) if err.to_string() == "refused");
 
     notifier.send_notification::<lsp_types::notification::Exit>(()).unwrap();
     client.join().unwrap();
@@ -886,9 +884,12 @@ async fn handle_preview_to_lsp_message(
         M::UpdateUserSettings { name, contents } => {
             crate::language::store_user_settings(&name, &contents);
         }
-        M::SendWorkspaceEdit { label, edit } => {
+        M::SendWorkspaceEdit { label, edit, fingerprints } if fingerprints.is_empty() => {
             let sn = ctx.server_notifier.clone();
             let _ = send_workspace_edit(sn, label, Ok(edit)).await;
+        }
+        M::SendWorkspaceEdit { .. } | M::RestoreFiles { .. } => {
+            tracing::warn!("Received a standalone Visual Editor write in the language server");
         }
         M::SendShowMessage { message } => {
             ctx.server_notifier

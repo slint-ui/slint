@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Range, ElementInformation } from "editor-types.slint";
 
@@ -13,10 +13,11 @@ export struct CodeBinding {
     value: string,
 }
 
-export enum PropertyValueKind {
+export enum PropertyValueType {
+    unknown,
     boolean,
     brush,
-    code,
+    image,
     color,
     enum,
     float,
@@ -109,14 +110,12 @@ export struct ColorValueData {
 /// Data about the property value for use in "simple" mode
 // cSpell: ignore dataonly
 export struct PropertyValue {
-    is-number-literal: bool,
     display-string: string, // ALWAYS, its a string description of what is there
     fill: FillData,
     value-resolved: bool, // Whether value-brush/value-* came from a successful evaluation
     value-bool: bool, // boolean
-    is-translatable: bool, // string
-    kind: PropertyValueKind, // Defines what to display this as
-    value-kind: PropertyValueKind, // If kind == code, then this is the real kind of data
+    is-expression: bool, // Whether the inspector shows the binding as code
+    value-type: PropertyValueType,
     brush-kind: BrushKind, // brush
     gradient-stops: [GradientStop], // brush
     value-brush: brush, // brush, color
@@ -125,9 +124,6 @@ export struct PropertyValue {
     default-selection: int, // enum/float (default index into visual_items)
     value-string: string, // enum (name), string, brush (palette name or empty)
     visual-items: [string], // enum (enum members), float (units)
-    tr-context: string, // string
-    tr-plural: string, // string
-    tr-plural-expression: string, // string
     code: string, // ALWAYS, empty if property is not explicitly defined
     accessor-path: string, // set for struct members and such
     was-edited: bool, // Used by preview dataonly!
@@ -188,9 +184,10 @@ export global Properties {
         return Properties.hooked-property-value-data(property-name, Properties.source-property-value-data(property-name, {}));
     }
     pure callback runtime-property-value-data(property-name: string, fallback: PropertyValue) -> PropertyValue;
+    callback open-in-code-editor(property-name: string);
     public pure function number-property(name: string, fallback: float) -> float {
         let property = Properties.source-property-value-data(name, {});
-        return property.code != "" && (property.kind == PropertyValueKind.float || property.value-kind == PropertyValueKind.float)
+        return property.code != "" && property.value-resolved && property.value-type == PropertyValueType.float
             ? property.value-float : fallback;
     }
     public pure function editor-number-property(name: string, fallback: float) -> float {
@@ -219,7 +216,7 @@ export global Properties {
 
     // Text
     pure callback string-is-single-line(value: string) -> bool;
-    pure callback string-to-code(value: string, is_translatable: bool, tr_context: string, tr_plural: string, tr_plural_expression: string) -> string;
+    pure callback string-to-code(value: string) -> string;
 
     // Images
     pure callback image-source-file-name(source: string) -> string;
@@ -271,6 +268,13 @@ export global Properties {
     // Shadows
     public pure function shadow-prefix(inner: bool) -> string {
         return inner ? "inner-shadow-" : "drop-shadow-";
+    }
+    public pure function shadow-binding(prefix: string) -> string {
+        return Properties.editor-property-value-data(prefix + "color").is-expression ? prefix + "color"
+            : Properties.editor-property-value-data(prefix + "blur").is-expression ? prefix + "blur"
+            : Properties.editor-property-value-data(prefix + "spread").is-expression ? prefix + "spread"
+            : Properties.editor-property-value-data(prefix + "offset-x").is-expression ? prefix + "offset-x"
+            : Properties.editor-property-value-data(prefix + "offset-y").is-expression ? prefix + "offset-y" : "";
     }
     public pure function has-shadow(prefix: string) -> bool {
         return Properties.source-property-value-data(prefix + "color", {}).code != ""

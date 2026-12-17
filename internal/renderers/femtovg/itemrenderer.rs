@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore blitting
 use std::cell::RefCell;
@@ -87,6 +87,7 @@ pub struct GLItemRenderer<'a, R: femtovg::Renderer + TextureImporter> {
     graphics_cache: &'a ItemGraphicsCache<R>,
     layer_cache: &'a LayerCache<R>,
     texture_cache: &'a RefCell<super::images::TextureCache<R>>,
+    svg_cache: &'a i_slint_core::graphics::cache::SvgCache,
     box_shadow_cache: &'a FemtovgBoxShadowCache<R>,
     canvas: CanvasRc<R>,
     // Textures from layering or tiling that were scheduled for rendering where we can't delete the femtovg::ImageId yet
@@ -146,9 +147,7 @@ fn rect_with_radius_to_path(
 fn passes_to_wrapped_backdrop_blur(item: Pin<items::ItemRef>) -> bool {
     items::ItemRef::downcast_pin::<items::Transform>(item).is_some()
         || items::ItemRef::downcast_pin::<Layer>(item).is_some()
-        // A rounded clip renders its children into a layer, see `visit_clip`.
-        || items::ItemRef::downcast_pin::<Clip>(item)
-            .is_some_and(|clip| clip.logical_border_radius().is_zero())
+        || items::ItemRef::downcast_pin::<Clip>(item).is_some()
 }
 
 /// Whether `visit_opacity` draws this blur instead of the layer it sits in,
@@ -718,7 +717,7 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
     fn visit_clip(
         &mut self,
         clip_item: Pin<&Clip>,
-        item_rc: &ItemRc,
+        _item_rc: &ItemRc,
         size: LogicalSize,
     ) -> RenderingResult {
         if !clip_item.clip() {
@@ -738,55 +737,8 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
             return RenderingResult::ContinueRenderingWithoutChildren;
         }
 
-        if !clip_radius.is_zero() {
-            if let Some((layer_origin, layer_image)) =
-                i_slint_core::item_rendering::render_layer(self, item_rc)
-                && let Some(layer_image_size) = layer_image.size()
-            {
-                let layer_image_width = layer_image_size.width as f32;
-                let layer_image_height = layer_image_size.height as f32;
-                let layer_image_paint = femtovg::Paint::image(
-                    layer_image.id(),
-                    layer_origin.x,
-                    layer_origin.y,
-                    layer_image_width,
-                    layer_image_height,
-                    0.0,
-                    1.0,
-                );
-
-                let layer_path = rect_with_radius_to_path(
-                    clip_rect * self.scale_factor,
-                    clip_radius * self.scale_factor,
-                );
-
-                self.canvas.borrow_mut().save_with(|canvas| {
-                    // Blit the layer on whole device pixels, or the texture is resampled and its
-                    // content looks blurry, as in a context menu opened at the fractional pointer
-                    // position Wayland reports.
-                    let aligned = Self::pixel_align_origin(canvas, layer_origin);
-                    // The layer_path can be bigger than the layer image (e.g. when the children occupy
-                    // a smaller region than the clip), so clip to avoid the image paint extending past
-                    // the image bounds.
-                    canvas.intersect_scissor(
-                        layer_origin.x,
-                        layer_origin.y,
-                        layer_image_width,
-                        layer_image_height,
-                    );
-                    canvas.fill_path(&layer_path, &layer_image_paint);
-                    if aligned {
-                        canvas.restore();
-                    }
-                });
-            }
-
-            RenderingResult::ContinueRenderingWithoutChildren
-        } else {
-            self.layer_cache.release(item_rc);
-            self.combine_clip(clip_rect, clip_radius);
-            RenderingResult::ContinueRenderingChildren
-        }
+        self.combine_clip(clip_rect, clip_radius);
+        RenderingResult::ContinueRenderingChildren
     }
 
     fn combine_clip(&mut self, clip_rect: LogicalRect, radius: LogicalBorderRadius) -> bool {
@@ -803,16 +755,19 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
         };
 
         let phys_rect = clip_rect * self.scale_factor;
-        self.canvas.borrow_mut().intersect_scissor(
+        let mut canvas = self.canvas.borrow_mut();
+        canvas.intersect_scissor(
             phys_rect.origin.x,
             phys_rect.origin.y,
             phys_rect.size.width,
             phys_rect.size.height,
         );
-
-        // femtovg only supports rectangular clipping. Non-rectangular clips must be handled via
-        // `visit_clip`, which renders children into a layer.
-        debug_assert!(radius.is_zero());
+        if !radius.is_zero() {
+            canvas.clip_path(
+                &rect_with_radius_to_path(phys_rect, radius * self.scale_factor),
+                femtovg::FillRule::NonZero,
+            );
+        }
 
         clip_region_valid
     }
@@ -893,13 +848,13 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
 
         let target_size_for_scalable_source = image_inner.is_svg().then(|| target_size.cast());
 
-        let Some(cached_image) = TextureCacheKey::new(
+        let cache_key = TextureCacheKey::new(
             image_inner,
             target_size_for_scalable_source,
             Default::default(),
             Default::default(),
-        )
-        .and_then(|cache_key| {
+        );
+        let Some(cached_image) =
             self.texture_cache.borrow_mut().lookup_image_in_cache_or_create(cache_key, || {
                 Texture::new_from_image(
                     image_inner,
@@ -907,18 +862,10 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
                     target_size_for_scalable_source,
                     Default::default(),
                     Default::default(),
+                    self.svg_cache,
                 )
             })
-        })
-        .or_else(|| {
-            Texture::new_from_image(
-                image_inner,
-                &self.canvas,
-                target_size_for_scalable_source,
-                Default::default(),
-                Default::default(),
-            )
-        }) else {
+        else {
             return;
         };
 
@@ -1247,11 +1194,11 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
         graphics_cache: &'a ItemGraphicsCache<R>,
         layer_cache: &'a LayerCache<R>,
         texture_cache: &'a RefCell<super::images::TextureCache<R>>,
+        svg_cache: &'a i_slint_core::graphics::cache::SvgCache,
         box_shadow_cache: &'a FemtovgBoxShadowCache<R>,
         text_layout_cache: &'a sharedparley::TextLayoutCache,
         window: &'a i_slint_core::api::Window,
-        width: u32,
-        height: u32,
+        window_size: i_slint_core::api::PhysicalSize,
         render_target: femtovg::RenderTarget,
     ) -> Self {
         let scale_factor = ScaleFactor::new(window.scale_factor());
@@ -1259,6 +1206,7 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
             graphics_cache,
             layer_cache,
             texture_cache,
+            svg_cache,
             box_shadow_cache,
             canvas: canvas.clone(),
             textures_to_delete_after_flush: Default::default(),
@@ -1268,7 +1216,8 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
             state: vec![State {
                 scissor: LogicalRect::new(
                     LogicalPoint::default(),
-                    PhysicalSize::new(width as f32, height as f32) / scale_factor,
+                    PhysicalSize::new(window_size.width as f32, window_size.height as f32)
+                        / scale_factor,
                 ),
                 global_alpha: 1.,
                 current_render_target: render_target,
@@ -1522,39 +1471,28 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
 
                 let image_rendering = item.rendering();
 
-                TextureCacheKey::new(
+                let cache_key = TextureCacheKey::new(
                     image_inner,
                     target_size_for_scalable_source,
                     image_rendering,
                     tiling,
-                )
-                .and_then(|cache_key| {
-                    self.texture_cache.borrow_mut().lookup_image_in_cache_or_create(
-                        cache_key,
-                        || {
-                            Texture::new_from_image(
-                                image_inner,
-                                &self.canvas,
-                                target_size_for_scalable_source,
-                                image_rendering,
-                                tiling,
-                            )
-                        },
-                    )
-                })
-                .or_else(|| {
-                    Texture::new_from_image(
-                        image_inner,
-                        &self.canvas,
-                        target_size_for_scalable_source,
-                        image_rendering,
-                        tiling,
-                    )
-                })
-                .map(ItemGraphicsCacheEntry::Texture)
-                .map(|cache_entry| {
-                    self.colorize_image(cache_entry, item.colorize(), image_rendering, tiling)
-                })
+                );
+                self.texture_cache
+                    .borrow_mut()
+                    .lookup_image_in_cache_or_create(cache_key, || {
+                        Texture::new_from_image(
+                            image_inner,
+                            &self.canvas,
+                            target_size_for_scalable_source,
+                            image_rendering,
+                            tiling,
+                            self.svg_cache,
+                        )
+                    })
+                    .map(ItemGraphicsCacheEntry::Texture)
+                    .map(|cache_entry| {
+                        self.colorize_image(cache_entry, item.colorize(), image_rendering, tiling)
+                    })
             });
 
             // Check if the image in the cache is loaded. If not, don't draw any image and we'll return

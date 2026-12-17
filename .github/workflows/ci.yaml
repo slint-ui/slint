@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 name: CI
 
@@ -40,8 +40,8 @@ jobs:
             matrix:
                 include:
                     - os: blacksmith-16vcpu-windows-2025
-                      name: "Windows 2025 1.95"
-                      rust_version: "1.95"
+                      name: "Windows 2025 1.96"
+                      rust_version: "1.96"
                       # Blacksmith's Windows VMs have no WGPU adapter, not even WARP.
                       no_wgpu_adapter: true
                       # The platform-independent interpreter test driver only runs on macOS
@@ -147,17 +147,14 @@ jobs:
                   python-version: '3.11'
             - uses: astral-sh/setup-uv@v7
               if: matrix.run_ui_tests
-            - name: Get a testing-staging.slint.dev token
+            - name: Get a testing.slint.dev token
               if: matrix.run_ui_tests
               uses: slint-ui/ui-testing-auth@v1
-              with:
-                  account-url: https://account-staging.slint.dev
-                  audience: https://testing-staging.slint.dev
             - name: Install UI test dependencies
               if: matrix.run_ui_tests
               working-directory: tools/editor/ui-tests
               env:
-                  UV_INDEX: slint-private=https://testing-staging.slint.dev/simple/
+                  UV_INDEX: slint-private=https://testing.slint.dev/simple/
               run: uv sync --locked
             # ty needs slint-testing installed, so this also needs the private package.
             - name: Check visual editor UI tests
@@ -261,7 +258,7 @@ jobs:
                     - os: blacksmith-6vcpu-macos-15
                       rust_version: beta
                     - os: blacksmith-4vcpu-windows-2025
-                      rust_version: "1.95"
+                      rust_version: "1.96"
         runs-on: ${{ matrix.os }}
 
         steps:
@@ -324,7 +321,7 @@ jobs:
         strategy:
             matrix:
                 include: ${{ fromJSON((inputs.full || contains(fromJSON(inputs.changes), 'api_cpp'))
-                    && '[{"os":"blacksmith-4vcpu-windows-2025","rust_version":"nightly"},{"os":"blacksmith-6vcpu-macos-15","rust_version":"1.95"},{"os":"blacksmith-4vcpu-ubuntu-2204","rust_version":"stable"}]'
+                    && '[{"os":"blacksmith-4vcpu-windows-2025","rust_version":"nightly"},{"os":"blacksmith-6vcpu-macos-15","rust_version":"1.96"},{"os":"blacksmith-4vcpu-ubuntu-2204","rust_version":"stable"}]'
                     || '[{"os":"blacksmith-16vcpu-windows-2025","rust_version":"nightly"}]') }}
         runs-on: ${{ matrix.os }}
         steps:
@@ -332,6 +329,7 @@ jobs:
             - uses: ./.github/actions/install-linux-dependencies
               with:
                   force-gcc-10: true
+                  extra-packages: ninja-build
             - name: Install Qt
               uses: jurplel/install-qt-action@v4
               with:
@@ -371,6 +369,12 @@ jobs:
               if: runner.os == 'Linux'
               run: |
                   echo "SLINT_EMBED_RESOURCES=true" >> $GITHUB_ENV
+            - name: Install Ninja (macOS)
+              if: runner.os == 'macOS'
+              env:
+                  HOMEBREW_NO_AUTO_UPDATE: 1
+                  HOMEBREW_NO_INSTALL_CLEANUP: 1
+              run: command -v ninja || brew install ninja
             # The VTK example needs VTK 9.4 or newer, which only Homebrew provides as a package.
             # Installing it takes minutes, so only the full CI run builds the example.
             - name: Install VTK (macOS, full CI only)
@@ -382,7 +386,12 @@ jobs:
             - name: C++ Build
               shell: bash
               run: |
-                  cmake -S . -B "${{ runner.workspace }}/cppbuild" -DSLINT_BUILD_TESTING=ON -DSLINT_BUILD_EXAMPLES=ON -DCMAKE_BUILD_TYPE=Debug -DSLINT_FEATURE_RENDERER_SKIA=ON -DSLINT_FEATURE_BACKEND_QT=ON -DSLINT_FEATURE_EXPERIMENTAL=ON -DSLINT_FEATURE_TESTING=ON -DSLINT_FEATURE_IMAGE_PIXEL_FORMAT_RGB565=ON -DSLINT_FEATURE_IMAGE_PIXEL_FORMAT_GRAY8=ON
+                  # With make, tikv-jemalloc-sys passes make's jobserver to jemalloc's make a second time,
+                  # and Apple's make 3.81 rejects duplicate --jobserver-fds options.
+                  # Ninja doesn't export a jobserver, so only Cargo's reaches jemalloc's make.
+                  generator=()
+                  [ "$RUNNER_OS" = Windows ] || generator=(-G Ninja)
+                  cmake -S . -B "${{ runner.workspace }}/cppbuild" "${generator[@]}" -DSLINT_BUILD_TESTING=ON -DSLINT_BUILD_EXAMPLES=ON -DCMAKE_BUILD_TYPE=Debug -DSLINT_FEATURE_RENDERER_SKIA=ON -DSLINT_FEATURE_BACKEND_QT=ON -DSLINT_FEATURE_EXPERIMENTAL=ON -DSLINT_FEATURE_TESTING=ON -DSLINT_FEATURE_IMAGE_PIXEL_FORMAT_RGB565=ON -DSLINT_FEATURE_IMAGE_PIXEL_FORMAT_GRAY8=ON
                   build_jobs=$(python -c 'import os; print(os.process_cpu_count() or 1, end="")')
                   cmake --build "${{ runner.workspace }}/cppbuild" --config Debug --parallel "$build_jobs"
             # CMake skips the example without an error when it doesn't find VTK.
@@ -464,9 +473,6 @@ jobs:
             - name: Typescript syntax check # has to run after the build as it depends on the wasm
               working-directory: editors/vscode
               run: pnpm type-check
-            - name: Check tmGrammar
-              working-directory: editors/vscode
-              run: pnpm test_grammar
 
     # Compile checks that need cross-compilation toolchains: the mcu backend
     # for no_std targets (ARM and ESP32) and the 32-bit ARM FFI build. They
@@ -537,6 +543,7 @@ jobs:
                   cargo +esp check --manifest-path demos/Cargo.toml -p printerdemo_mcu --target xtensa-esp32s3-none-elf --no-default-features --features=mcu-board-support/esope-sld-c-w-s3 --config examples/mcu-board-support/esope_sld_c_w_s3/cargo-config.toml --release
                   cargo +esp check --manifest-path demos/Cargo.toml -p printerdemo_mcu --target xtensa-esp32s3-none-elf --no-default-features --features=mcu-board-support/waveshare-esp32-s3-touch-amoled-1-8 --config examples/mcu-board-support/waveshare_esp32_s3_touch_amoled_1_8/cargo-config.toml --release
                   cargo +esp check --manifest-path demos/Cargo.toml -p printerdemo_mcu --target xtensa-esp32s3-none-elf --no-default-features --features=mcu-board-support/m5stack-cores3 --config examples/mcu-board-support/m5stack_cores3/cargo-config.toml --release
+                  cargo +esp check --manifest-path demos/Cargo.toml -p printerdemo_mcu --target xtensa-esp32s3-none-elf --no-default-features --features=mcu-board-support/m5stack-stopwatch --config examples/mcu-board-support/m5stack_stopwatch/cargo-config.toml --release
             # The interpreter needs floating point coordinates
             - name: Check the mcu-viewer firmware
               if: ${{ inputs.full || contains(fromJSON(inputs.changes), 'examples_mcu') }}
@@ -898,6 +905,23 @@ jobs:
             - name: Test the Slint preview MCP server
               run: node --test --test-timeout=60000 api/wasm-interpreter/test/headless.test.mjs 'ai-plugins/mcp/slint-preview/test/*.test.mjs'
 
+    test-grammar:
+        if: ${{ inputs.full || contains(fromJSON(inputs.changes), 'grammar') }}
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+            - uses: pnpm/action-setup@v6.1.1
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  package-manager-cache: false
+            - name: Check and test the grammars
+              working-directory: editors/grammar
+              run: |
+                  pnpm install --frozen-lockfile --filter @slint-ui/highlightjs-slint
+                  pnpm check
+                  pnpm test
+
     test-slint-preview-view:
         if: ${{ inputs.full || contains(fromJSON(inputs.changes), 'slint_preview_view') }}
         runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -1005,8 +1029,8 @@ jobs:
             matrix:
                 include:
                     - os: blacksmith-4vcpu-ubuntu-2204
-                      name: "Ubuntu 22.04 1.95 (cargo update)"
-                      rust_version: "1.95"
+                      name: "Ubuntu 22.04 1.96 (cargo update)"
+                      rust_version: "1.96"
                       extra_args: "--exclude plotter"
                     - os: blacksmith-4vcpu-windows-2025
                       name: "Windows 2025 nightly (cargo update)"

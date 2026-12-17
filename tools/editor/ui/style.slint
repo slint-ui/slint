@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Palette } from "std-widgets.slint";
 
@@ -66,7 +66,8 @@ export struct ShellStyle {
     min-width: length = 1040px,
     min-height: length = 680px,
     top-bar-height: length = 54px,
-    status-bar-height: length = 26px,
+    status-bar-height: length = 24px,
+    status-pill-height: length = 18px,
     macos-titlebar-safe-left: length = 100px,
 }
 
@@ -148,13 +149,6 @@ export struct DialogStyle {
     footer-background: color,
     footer-border: color,
     error: ErrorNoticeStyle,
-}
-
-export struct UpdateStatusStyle {
-    width: length = 132px,
-    error-width: length = 260px,
-    height: length = 20px,
-    error: color,
 }
 
 export struct ImageTabsStyle {
@@ -299,17 +293,13 @@ export struct GridStyle {
 }
 
 export struct CanvasSurfaceStyle {
-    drop-indicator: PaintStyle = { background: #ffffff, foreground: #ffffff },
     background: color,
     grid: GridStyle,
 }
 
 export struct ArtboardStyle {
-    radius: length = 34px,
-    padding: length = 1px,
     top-minimum: length = 40px,
     background: color,
-    border: brush,
 }
 
 export struct PreviewDiagnosticsStyle {
@@ -397,6 +387,20 @@ export struct TooltipStyle {
     text: TextStyle,
 }
 
+export struct EditorTooltipStyle {
+    delay: duration = 500ms,
+    gap: length = 6px,
+    edge-margin: length = 6px,
+    padding-inline: length = 10px,
+    padding-block: length = 6px,
+    max-width: length = 280px,
+    radius: length,
+    text: TextStyle,
+    detail: TextStyle,
+    foreground: color,
+    muted: color,
+}
+
 export struct TreeRowStyle {
     hover-background: color,
     selected-background: color,
@@ -404,6 +408,8 @@ export struct TreeRowStyle {
     muted: color,
     accent: color,
     directory-icon: color,
+    components-directory-icon: color,
+    views-directory-icon: color,
     height: length,
     font-size: length,
     radius: length,
@@ -411,6 +417,7 @@ export struct TreeRowStyle {
     gap: length,
     toggle-width: length,
     hit-size: length = 20px,
+    id-editor-min-width: length = 64px,
     icon-size: length,
     focus-width: length,
     drag-opacity: float = 0.45,
@@ -425,8 +432,12 @@ export struct TreeStyle {
     guide-width: length,
     drop-background: color,
     drop-border-width: length,
-    root-drop-height: length,
+    drop-line-width: length = 2px,
     rename: PaintStyle,
+    asset-row-height: length,
+    thumbnail-size: length,
+    thumbnail-background: color,
+    thumbnail-border: color,
 }
 
 export struct DragPreviewStyle {
@@ -598,6 +609,21 @@ export struct SegmentStyle {
     text: TextStyle,
 }
 
+export struct ExpressionChipState {
+    top: float,
+    bottom: float,
+    border: float,
+    shadow: float,
+    highlight: float,
+}
+
+export struct ExpressionChipStyle {
+    marker: string,
+    normal: ExpressionChipState,
+    hover: ExpressionChipState,
+    pressed: ExpressionChipState,
+}
+
 export struct SidebarToggleStyle {
     width: length = 34px,
     height: length,
@@ -641,23 +667,10 @@ export struct ImageAssetEditorStyle {
     error: ImageErrorStyle,
 }
 
-export struct ElementPaletteTabStyle {
-    surface: brush,
-    selected-surface: brush,
-    frame: color,
-    separator: color,
-    base: color,
-    highlight: color,
-    edge: color,
-    selected-edge: color,
-    inset-shadow: color,
-}
-
 export struct SegmentedControlStyle {
     background: brush,
     border: brush,
     border-width: length,
-    divider: brush,
     selected-background: brush,
     hover-background: brush,
     width: length,
@@ -715,7 +728,6 @@ struct ShellTheme {
     palette-card: PaletteCardStyle,
     dialog: DialogStyle,
     error-notice: ErrorNoticeStyle,
-    status-error: color,
 }
 
 struct ImageTheme {
@@ -860,7 +872,7 @@ export global LightTheme {
         selection: LightTheme.surfaces.selected,
         subtle-selection: LightTheme.surfaces.hover,
         focus-background: root.accent.with-alpha(0.12),
-        text-selection: #bad6fb,
+        text-selection: #1e40af40,
         on-accent: #ffffff,
         danger: #cf222e,
         warning: #9a6700,
@@ -889,8 +901,6 @@ export global LightTheme {
         background: #fff7f6,
         foreground: #7a2925,
     };
-
-    out property <color> status-error: #b42318;
 
     out property <ImageTabsStyle> image-tabs: {
         normal: { background: transparent, foreground: LightTheme.colors.muted, border: LightTheme.colors.border },
@@ -939,7 +949,6 @@ export global LightTheme {
 
     out property <ArtboardStyle> artboard: {
         background: #ffffff,
-        border: LightTheme.colors.border,
     };
 
     out property <color> selection-accent: #0b99fe;
@@ -995,6 +1004,8 @@ export global LightTheme {
         muted: LightTheme.colors.muted,
         accent: #0969da,
         directory-icon: #d29922,
+        components-directory-icon: #8250df,
+        views-directory-icon: #0f8a7e,
     };
 
     out property <color> guide: LightTheme.divider;
@@ -1103,7 +1114,7 @@ export global DarkTheme {
         selection: DarkTheme.surfaces.selected,
         subtle-selection: DarkTheme.surfaces.hover,
         focus-background: root.accent.with-alpha(0.12),
-        text-selection: #406994,
+        text-selection: #8ab4f861,
         on-accent: #ffffff,
         danger: #ff7b72,
         warning: #e3b341,
@@ -1132,8 +1143,6 @@ export global DarkTheme {
         background: #342426,
         foreground: #f1b8b4,
     };
-
-    out property <color> status-error: #ff9a94;
 
     out property <ImageTabsStyle> image-tabs: {
         normal: { background: transparent, foreground: DarkTheme.colors.muted, border: DarkTheme.colors.border },
@@ -1182,7 +1191,6 @@ export global DarkTheme {
 
     out property <ArtboardStyle> artboard: {
         background: #f7f8fb,
-        border: DarkTheme.colors.border,
     };
 
     out property <color> selection-accent: root.accent;
@@ -1238,6 +1246,8 @@ export global DarkTheme {
         muted: DarkTheme.colors.muted,
         accent: DarkTheme.colors.accent,
         directory-icon: DarkTheme.colors.accent,
+        components-directory-icon: #a371f7,
+        views-directory-icon: #3fb9a8,
     };
 
     out property <color> guide: DarkTheme.divider;
@@ -1313,12 +1323,10 @@ export global Theme {
         palette-card: DarkTheme.palette-card,
         dialog: DarkTheme.dialog,
         error-notice: DarkTheme.error-notice,
-        status-error: DarkTheme.status-error,
     } : {
         palette-card: LightTheme.palette-card,
         dialog: LightTheme.dialog,
         error-notice: LightTheme.error-notice,
-        status-error: LightTheme.status-error,
     };
 
     out property <ImageTheme> image: root.current == ThemeKind.dark ? {
@@ -1449,21 +1457,6 @@ export global Colors {
 }
 
 export global Style {
-    out property <ElementPaletteTabStyle> element-palette-tab: {
-        surface: Theme.current == ThemeKind.dark
-            ? @linear-gradient(180deg, Colors.surface.brighter(0.3), Colors.surface.brighter(0.06)) : Theme.surfaces.raised,
-        selected-surface: Theme.current == ThemeKind.dark
-            ? @linear-gradient(180deg, Colors.selection.brighter(0.14), Colors.selection.darker(0.04))
-            : @linear-gradient(180deg, Colors.selection.brighter(0.025), Colors.selection),
-        frame: Theme.surfaces.raised-border,
-        separator: Colors.border.with-alpha(0.6),
-        base: Theme.current == ThemeKind.dark ? #161a20a6 : #667c9429,
-        highlight: Theme.current == ThemeKind.dark ? #ffffff42 : #ffffffe6,
-        edge: Theme.current == ThemeKind.dark ? #00000077 : #4c5f7229,
-        selected-edge: Theme.current == ThemeKind.dark ? #ffffff2e : #ffffff99,
-        inset-shadow: Theme.current == ThemeKind.dark ? #00000055 : #23364d18,
-    };
-
     out property <brush> titlebar-background: Theme.surfaces.titlebar;
     out property <brush> panel-background: Theme.surfaces.panel;
     out property <brush> control-well: Theme.surfaces.recessed;
@@ -1534,10 +1527,6 @@ export global Style {
         border: Theme.shell.error-notice.border,
         background: Theme.shell.error-notice.background,
         foreground: Theme.shell.error-notice.foreground,
-    };
-
-    out property <UpdateStatusStyle> update-status: {
-        error: Theme.shell.status-error,
     };
 
     out property <ImageTabsStyle> image-tabs: {
@@ -1627,7 +1616,6 @@ export global Style {
 
     out property <ArtboardStyle> artboard: {
         background: Theme.canvas.artboard.background,
-        border: Theme.canvas.artboard.border,
     };
 
     out property <SelectionFrameStyle> selection-frame: {
@@ -1655,6 +1643,14 @@ export global Style {
         radius: Metrics.radius-medium,
         text: Typography.control,
         normal: Theme.overlay.tooltip-paint,
+    };
+
+    out property <EditorTooltipStyle> editor-tooltip: {
+        radius: Metrics.radius-large,
+        text: Typography.control,
+        detail: Typography.caption,
+        foreground: Colors.foreground,
+        muted: Colors.muted,
     };
 
     out property <DragPreviewStyle> drag-preview: {
@@ -1774,6 +1770,8 @@ export global Style {
         muted: Theme.navigation.tree-row.muted,
         accent: Theme.navigation.tree-row.accent,
         directory-icon: Theme.navigation.tree-row.directory-icon,
+        components-directory-icon: Theme.navigation.tree-row.components-directory-icon,
+        views-directory-icon: Theme.navigation.tree-row.views-directory-icon,
     };
 
     out property <TreeStyle> tree: {
@@ -1783,9 +1781,12 @@ export global Style {
         selected-guide: Theme.navigation.selected-guide,
         file-guide: Theme.navigation.file-guide,
         drop-border-width: Metrics.border-width,
-        root-drop-height: Metrics.space-regular,
         drop-background: Theme.navigation.drop-background,
         rename: { background: root.field.appearance.normal.background, border: root.field.appearance.normal.border },
+        asset-row-height: 40px,
+        thumbnail-size: 32px,
+        thumbnail-background: Colors.subtle,
+        thumbnail-border: Colors.subtle-border,
     };
 
     out property <PaletteRowStyle> palette-row: {
@@ -1832,6 +1833,12 @@ export global Style {
     };
 
     out property <FieldStyle> inspector-field: root.field;
+    out property <ExpressionChipStyle> expression-chip: {
+        marker: "</>",
+        normal: { top: 0.035, bottom: 0.105, border: 0.22, shadow: 0.14, highlight: Theme.current == ThemeKind.dark ? 0.07 : 0.55 },
+        hover: { top: 0.065, bottom: 0.135, border: 0.32, shadow: 0.14, highlight: Theme.current == ThemeKind.dark ? 0.07 : 0.55 },
+        pressed: { top: 0.16, bottom: 0.11, border: 0.38, shadow: 0, highlight: 0 },
+    };
 
     pure function field-variant(base: FieldStyle, gap: length, text: TextStyle) -> FieldStyle {
         return {
@@ -1920,7 +1927,6 @@ export global Style {
         background: root.field.appearance.normal.background,
         border: root.field.appearance.normal.border,
         border-width: root.field.border-width,
-        divider: Theme.surfaces.input-divider,
         selected-background: Colors.selection,
         hover-background: Theme.surfaces.hover,
         width: root.field.height,

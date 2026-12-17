@@ -1,31 +1,27 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Button, TextEdit } from "std-widgets.slint";
 import { Icons } from "../../icons/index.slint";
-import { Properties, PropertyEditKind, PropertyValue, PropertyValueKind } from "../../properties.slint";
-import { Api } from "../../api.slint";
+import { Properties, PropertyEditKind, PropertyValue } from "../../properties.slint";
 import { Style, Metrics, Typography, Colors } from "../../style.slint";
 import { FloatingSurface } from "../floating-surface.slint";
 import { EditorInput } from "../editor-input.slint";
+import { EditorTooltip } from "../editor-tooltip.slint";
+import { InspectorExpressionField } from "expression-field.slint";
 import { InspectorIconButton } from "icon-button.slint";
 
 export component InspectorStringField inherits Rectangle {
     in property <string> accessible-name;
     in property <string> property-name;
-    in property <PropertyValue> source-value;
-    in property <string> default-value;
     in property <string> commit-key;
     in property <bool> expandable: false;
     in property <string> clear-label: @tr("Clear text");
     callback history-key(KeyEvent) -> EventResult;
     history-key(event) => { return reject; }
-    private property <bool> plain-text: root.source-value.code == ""
-        || (root.source-value.kind == PropertyValueKind.string && root.source-value.accessor-path == "");
+    private property <bool> is-expression: root.editor-value.is-expression;
     private property <PropertyValue> editor-value: Properties.editor-property-value-data(root.property-name);
-    private property <string> value: root.plain-text
-        ? (root.editor-value.code == "" ? root.default-value : root.editor-value.value-string)
-        : root.editor-value.code;
+    private property <string> value: root.editor-value.value-string;
     private property <string> draft;
     private property <string> editing-key;
     private property <bool> previewing;
@@ -34,23 +30,21 @@ export component InspectorStringField inherits Rectangle {
     horizontal-stretch: 1;
     min-width: 0px;
     preferred-width: 0px;
-    height: Style.code-field.height * (root.expandable ? 2 : 1);
+    height: Style.code-field.height * (root.expandable && !root.is-expression ? 2 : 1);
 
     changed commit-key => { expanded.close(); root.cancel-preview(); }
     changed expanded-open => { if !root.expanded-open { root.cancel-preview(); } }
 
-    function preview-string(value: string, translatable: bool) -> bool {
+    function preview-string(value: string) -> bool {
         return Properties.inspector-preview(root.property-name, {
             kind: PropertyEditKind.string,
             text: value,
-            code: Properties.string-to-code(value, translatable, root.source-value.tr-context, root.source-value.tr-plural, root.source-value.tr-plural-expression),
+            code: Properties.string-to-code(value),
         });
     }
 
     function preview-value(value: string) -> bool {
-        let previewed = root.plain-text
-            ? root.preview-string(value, root.source-value.is-translatable)
-            : Properties.inspector-preview-code(root.property-name, PropertyEditKind.string, value);
+        let previewed = root.preview-string(value);
         if !previewed { root.cancel-preview(); }
         root.previewing = previewed;
         return previewed;
@@ -68,17 +62,18 @@ export component InspectorStringField inherits Rectangle {
             root.previewing = false;
             return accepted;
         }
-        return !root.plain-text && Properties.commit-code-binding(Api.current-element, root.property-name, value);
+        return false;
     }
 
-    function toggle-translatable() {
-        root.cancel-preview();
-        if root.preview-string(field.take-draft(), !root.source-value.is-translatable) && !Properties.inspector-commit() {
-            Properties.inspector-cancel();
-        }
+    if root.is-expression: InspectorExpressionField {
+        style: Style.code-field;
+        width: root.width;
+        accessible-name: root.accessible-name;
+        property-name: root.property-name;
     }
 
     row := HorizontalLayout {
+        visible: !root.is-expression;
         x: 0px; y: 0px;
         width: 100%; height: 100%;
         spacing: Metrics.space-small;
@@ -92,7 +87,7 @@ export component InspectorStringField inherits Rectangle {
             multiline: root.expandable;
             accessible-name: root.accessible-name;
             value: root.value;
-            clearable: root.plain-text;
+            clearable: !root.is-expression;
             clear-label: root.clear-label;
             commit-key: root.commit-key;
             accepted(text) => { return root.accept-value(text); }
@@ -109,20 +104,6 @@ export component InspectorStringField inherits Rectangle {
             }
         }
 
-        if root.plain-text: InspectorIconButton {
-            icon: Icons.languages;
-            label: @tr("Translatable");
-            selected: root.source-value.is-translatable;
-            accessible-checkable: true;
-            focus-on-click: false;
-            clicked => { root.toggle-translatable(); }
-            Tooltip {
-                text: root.source-value.is-translatable
-                    ? @markdown("\{@tr("Stop translating with '@tr()'")}")
-                    : @markdown("\{@tr("Translate with '@tr()'")}");
-            }
-        }
-
         if root.expandable: InspectorIconButton {
             icon: Icons.maximize-2;
             label: @tr("Edit text");
@@ -133,7 +114,7 @@ export component InspectorStringField inherits Rectangle {
                 expanded.show();
                 root.preview-value(root.draft);
             }
-            Tooltip { text: @markdown("\{@tr("Expand text editor")}"); }
+            EditorTooltip { hovered: parent.hovered; text: @tr("Expand text editor"); }
         }
     }
 

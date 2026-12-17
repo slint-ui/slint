@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Internal compiled-component / running-instance types used by
 //! [`crate::api::ComponentDefinition`] and [`crate::api::ComponentInstance`].
@@ -344,14 +344,14 @@ pub fn build_from_document(
     resources: Resources,
     animation_mode: AnimationMode,
 ) -> Vec<ComponentDefinitionInner> {
+    let mut unit =
+        i_slint_compiler::llr::lower_to_item_tree::lower_to_item_tree(document, compiler_config);
     #[cfg(feature = "internal-mcu-interpreter")]
     let resources = Resources {
-        pre_rendered: crate::static_resources::PreRendered::from_document(document),
+        pre_rendered: crate::static_resources::PreRendered::from_compilation_unit(&unit),
         ..resources
     };
     let resources = Rc::new(resources);
-    let mut unit =
-        i_slint_compiler::llr::lower_to_item_tree::lower_to_item_tree(document, compiler_config);
     if matches!(animation_mode, AnimationMode::Static) {
         make_static(&mut unit);
     }
@@ -455,7 +455,7 @@ async fn load_images(
         i_slint_compiler::object_tree::visit_all_expressions(component, |expression, _| {
             expression.visit_recursive(&mut |expression| {
                 if let Expression::ImageReference {
-                    resource_ref: ImageReference::Source(path),
+                    resource_ref: ImageReference::Source { path, .. },
                     source_location,
                     ..
                 } = expression

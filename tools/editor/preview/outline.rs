@@ -1,14 +1,16 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use crate::preview::{self, DragItem, ui};
 use core::cell::RefCell;
 use core::num::NonZeroUsize;
+use i_slint_compiler::element_type::ElementType;
 use i_slint_compiler::object_tree;
 use i_slint_compiler::parser::{self, TextSize, syntax_nodes};
 use i_slint_core::DataTransfer;
 use lsp_types::Url;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, ToSharedString as _};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -131,11 +133,36 @@ impl<T: Tree> Model for TreeAdapterModel<T> {
 
 struct OutlineModel {
     root_component: Rc<object_tree::Component>,
+    document_cache: Rc<i_slint_editor_preview::DocumentCache>,
+    project_directory: Option<PathBuf>,
 }
 
 impl OutlineModel {
-    pub fn new(root_component: Rc<object_tree::Component>) -> Self {
-        Self { root_component }
+    pub fn new(
+        root_component: Rc<object_tree::Component>,
+        document_cache: Rc<i_slint_editor_preview::DocumentCache>,
+        project_directory: Option<&Path>,
+    ) -> Self {
+        let project_directory = project_directory.map(Path::to_path_buf);
+        Self { root_component, document_cache, project_directory }
+    }
+
+    fn definition(
+        &self,
+        element: &syntax_nodes::Element,
+        type_name: &str,
+    ) -> Option<(SharedString, SharedString)> {
+        let document = self.document_cache.get_document_for_source_file(&element.source_file)?;
+        let ElementType::Component(component) =
+            document.local_registry.lookup_element(type_name).ok()?
+        else {
+            return None;
+        };
+        let path = component.node.as_ref()?.source_file.path();
+        if !path.as_native_path()?.starts_with(self.project_directory.as_ref()?) {
+            return None;
+        }
+        Some((component.id.to_shared_string(), path.to_url()?.to_shared_string()))
     }
 }
 
@@ -153,14 +180,7 @@ impl Tree for OutlineModel {
                 let root = self.root_component.node.as_ref().map(|n| {
                     let elem = n.Element();
                     let base_type = elem.QualifiedName().map(|base| base.text().to_shared_string());
-                    let name = match elem.QualifiedName() {
-                        None => n.DeclaredIdentifier().text().to_shared_string(),
-                        Some(base) => slint::format!(
-                            "{} inherits {} ",
-                            n.DeclaredIdentifier().text(),
-                            base.text()
-                        ),
-                    };
+                    let name = n.DeclaredIdentifier().text().to_string().trim().to_shared_string();
                     let icon_kind = super::element_catalog::kind_for_type(
                         base_type.as_deref().unwrap_or_default(),
                     );
@@ -198,7 +218,12 @@ impl Tree for OutlineModel {
                             .map(|x| x.to_shared_string())
                             .unwrap_or_default();
                         let icon_kind = super::element_catalog::kind_for_type(base.as_str());
-                        let node = create_node(&elem, indent_level, base, id, icon_kind);
+                        let definition = self.definition(&elem, base.as_str());
+                        let mut node = create_node(&elem, indent_level, base, id, icon_kind);
+                        if let Some((name, uri)) = definition {
+                            node.definition_name = name;
+                            node.definition_uri = uri;
+                        }
                         Some((elem, node))
                     })
                     .peekable();
@@ -254,12 +279,23 @@ fn create_node(
         uri: element.source_file.path().to_url().unwrap().to_shared_string(),
         offset: usize::from(element.text_range().start()) as i32,
         is_last_child: true,
+        definition_name: SharedString::default(),
+        definition_uri: SharedString::default(),
     }
 }
 
-pub fn reset_outline(api: &ui::Api<'_>, root_component: Option<Rc<object_tree::Component>>) {
+pub fn reset_outline(
+    api: &ui::Api<'_>,
+    root_component: Option<Rc<object_tree::Component>>,
+    document_cache: Rc<i_slint_editor_preview::DocumentCache>,
+    project_directory: Option<&Path>,
+) {
     match root_component {
-        Some(root) => api.set_outline(ModelRc::new(TreeAdapterModel::new(OutlineModel::new(root)))),
+        Some(root) => api.set_outline(ModelRc::new(TreeAdapterModel::new(OutlineModel::new(
+            root,
+            document_cache,
+            project_directory,
+        )))),
         None => api.set_outline(Default::default()),
     }
 }
@@ -280,6 +316,22 @@ pub fn setup(api: &ui::Api<'_>, api_weak: slint::Weak<ui::Api<'static>>) {
                 super::SelectionNotification::Never
             },
         );
+    });
+    let parent_api = api_weak.clone();
+    api.on_outline_parent_row(move |row| {
+        let Some(api) = parent_api.upgrade() else { return -1 };
+        let Ok(row) = usize::try_from(row) else { return -1 };
+        let model = api.get_outline();
+        let Some(node) = model.row_data(row) else { return -1 };
+        if node.indent_level == 0 {
+            return -1;
+        }
+        (0..row)
+            .rev()
+            .find(|&index| {
+                model.row_data(index).is_some_and(|parent| parent.indent_level < node.indent_level)
+            })
+            .map_or(-1, |index| index as i32)
     });
     api.on_outline_set_expanded(move |row, expanded| {
         let Some(api) = api_weak.upgrade() else {
@@ -315,84 +367,6 @@ pub fn setup(api: &ui::Api<'_>, api_weak: slint::Weak<ui::Api<'static>>) {
     api.on_outline_can_drop(|data, target_uri, target_offset, location| {
         can_drop(data, target_uri, target_offset, location)
     });
-    api.on_outline_add_child(|target_uri, target_offset| {
-        if let Some((edit, inserted)) = add_child_edit(target_uri, target_offset)
-            && preview::send_workspace_edit("Add child".to_string(), edit, true)
-        {
-            super::element_selection::select_element_at_source_code_position(
-                inserted,
-                None,
-                preview::SelectionNotification::AfterUpdate,
-            );
-        }
-    });
-}
-
-struct ChildTemplate {
-    element: &'static str,
-    label_property: &'static str,
-    label_prefix: &'static str,
-}
-
-fn child_template(container_type: &str) -> Option<ChildTemplate> {
-    match container_type {
-        "TabWidget" => {
-            Some(ChildTemplate { element: "Tab", label_property: "title", label_prefix: "Tab" })
-        }
-        "RadioGroup" => Some(ChildTemplate {
-            element: "RadioButton",
-            label_property: "text",
-            label_prefix: "Option",
-        }),
-        _ => None,
-    }
-}
-
-fn add_child_edit(
-    target_uri: SharedString,
-    target_offset: i32,
-) -> Option<(lsp_types::WorkspaceEdit, object_tree::ElementLocation)> {
-    let document_cache = super::document_cache()?;
-    let url = Url::parse(target_uri.as_str()).ok()?;
-    let container = document_cache.element_at_offset(&url, TextSize::new(target_offset as u32))?;
-    let (template, child_count) = container.with_element_node(|node| {
-        let type_name = |element: &syntax_nodes::Element| {
-            element.QualifiedName().map(|name| name.text().to_string().trim().to_string())
-        };
-        let template = child_template(type_name(node)?.as_str())?;
-        let child_count = node
-            .SubElement()
-            .filter(|sub| type_name(&sub.Element()).as_deref() == Some(template.element))
-            .count();
-        Some((template, child_count))
-    })?;
-
-    let drop_info = preview::drop_location::DropInformation {
-        insert_info: preview::drop_location::insert_position_at_end(&container)?,
-        target_element_node: container,
-        drop_mark: None,
-        child_index: child_count,
-    };
-    // `Tab` and `RadioButton` only exist inside their container, so they aren't in the component catalog.
-    let child = i_slint_editor_preview::component_catalog::ComponentInformation {
-        name: template.element.to_string(),
-        category: String::new(),
-        is_global: false,
-        is_builtin: true,
-        is_std_widget: false,
-        is_std_widget_interface: false,
-        is_exported: false,
-        is_interface: false,
-        is_interactive: false,
-        is_layout: false,
-        defined_at: None,
-        default_properties: vec![i_slint_editor_preview::editing::PropertyChange::new(
-            template.label_property,
-            format!("\"{} {}\"", template.label_prefix, child_count + 1),
-        )],
-        default_size: Vec::new(),
-    };
-    preview::drop_location::create_drop_element_workspace_edit(&document_cache, &child, &drop_info)
 }
 
 fn drop_edit(
@@ -410,7 +384,6 @@ fn drop_edit(
         preview::drop_location::DropInformation {
             insert_info: preview::drop_location::insert_position_at_end(&target_elem)?,
             target_element_node: target_elem,
-            drop_mark: None,
             child_index: 0,
         }
     } else {
@@ -421,14 +394,12 @@ fn drop_edit(
             preview::drop_location::DropInformation {
                 insert_info: preview::drop_location::insert_position_before_child(&parent, index)?,
                 target_element_node: parent,
-                drop_mark: None,
                 child_index: index,
             }
         } else if index == children.len() - 1 {
             preview::drop_location::DropInformation {
                 insert_info: preview::drop_location::insert_position_at_end(&parent)?,
                 target_element_node: parent,
-                drop_mark: None,
                 child_index: index,
             }
         } else {
@@ -438,7 +409,6 @@ fn drop_edit(
                     index + 1,
                 )?,
                 target_element_node: parent,
-                drop_mark: None,
                 child_index: index + 1,
             }
         }
@@ -558,4 +528,90 @@ fn can_drop(
             does_compile
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use i_slint_editor_preview::test::{
+        compile_test_with_sources, main_test_file_name, test_file_name, test_file_prefix,
+    };
+    use std::collections::HashMap;
+
+    fn definitions(
+        document_cache: &Rc<i_slint_editor_preview::DocumentCache>,
+        project_directory: &Path,
+    ) -> Vec<(String, String, String)> {
+        let main_url = main_test_file_name().to_url().unwrap();
+        let root = document_cache.component(&main_url, None).unwrap();
+        let model = OutlineModel::new(root, document_cache.clone(), Some(project_directory));
+        let root_row = model.children(None).next().unwrap();
+        std::iter::once(root_row.clone())
+            .chain(model.children(Some(&root_row)))
+            .map(|(_, node)| {
+                (
+                    node.element_type.to_string(),
+                    node.definition_name.to_string(),
+                    node.definition_uri.to_string(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn component_rows_link_to_their_definition_in_the_project() {
+        let main_url = main_test_file_name().to_url().unwrap();
+        let controls_url = test_file_name("controls.slint").to_url().unwrap();
+        let main_source = format!(
+            r#"import {{ Button }} from "std-widgets.slint";
+import {{ Card, Panel as RenamedPanel }} from "{}";
+
+component Local {{ }}
+
+export component Main inherits Window {{
+    Rectangle {{ }}
+    Button {{ }}
+    Card {{ }}
+    RenamedPanel {{ }}
+    Local {{ }}
+}}
+"#,
+            test_file_name("controls.slint")
+        );
+        let document_cache = Rc::new(compile_test_with_sources(
+            "fluent",
+            HashMap::from([
+                (main_url.clone(), main_source),
+                (
+                    controls_url.clone(),
+                    "export component Card { }\nexport component Panel { }\n".to_string(),
+                ),
+            ]),
+            false,
+        ));
+        let row = |element_type: &str, name: &str, url: Option<&Url>| {
+            (
+                element_type.to_string(),
+                name.to_string(),
+                url.map(Url::to_string).unwrap_or_default(),
+            )
+        };
+
+        assert_eq!(
+            definitions(&document_cache, &test_file_prefix()),
+            [
+                row("Main", "", None),
+                row("Rectangle", "", None),
+                row("Button", "", None),
+                row("Card", "Card", Some(&controls_url)),
+                row("RenamedPanel", "Panel", Some(&controls_url)),
+                row("Local", "Local", Some(&main_url)),
+            ]
+        );
+        assert!(
+            definitions(&document_cache, &test_file_prefix().join("elsewhere"))
+                .iter()
+                .all(|(_, name, url)| name.is_empty() && url.is_empty())
+        );
+    }
 }

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use slint::{Model, ModelExt, ModelRc, SharedString};
 
@@ -49,21 +49,33 @@ fn filter(
     ModelRc::new(entries.filter(move |entry| matches_query(entry, &query)))
 }
 
-fn has_matches(
+fn next_group(
     groups: ModelRc<ElementLibraryGroup>,
     query: SharedString,
     section: ElementLibrarySection,
-) -> bool {
-    groups.iter().any(|group| {
-        group.section == section && group.entries.iter().any(|entry| matches_query(&entry, &query))
-    })
+    from: i32,
+    backwards: bool,
+) -> i32 {
+    let matches = |&index: &usize| {
+        groups.row_data(index).is_some_and(|group| {
+            group.section == section
+                && group.entries.iter().any(|entry| matches_query(&entry, &query))
+        })
+    };
+    let count = groups.row_count();
+    let result = if backwards {
+        (0..count.min(from.max(0) as usize)).rev().find(matches)
+    } else {
+        (from.saturating_add(1).max(0) as usize..count).find(matches)
+    };
+    result.and_then(|index| i32::try_from(index).ok()).unwrap_or(-1)
 }
 
 pub fn setup(api: &Api<'_>) {
     api.set_element_library(catalog());
     api.on_element_library_normalize_query(normalize_query);
     api.on_element_library_filter_entries(filter);
-    api.on_element_library_has_matches(has_matches);
+    api.on_element_library_next_group(next_group);
 }
 
 #[cfg(test)]
@@ -158,34 +170,50 @@ mod tests {
     }
 
     #[test]
-    fn library_has_matches_in_any_group() {
-        let groups = ModelRc::new(slint::VecModel::from(vec![
-            ElementLibraryGroup { label: "Empty".into(), ..Default::default() },
-            catalog().row_data(0).unwrap(),
-        ]));
-        assert!(has_matches(
-            groups.clone(),
-            normalize_query("  tEx  ".into()),
-            ElementLibrarySection::Primitives
-        ));
-        assert!(!has_matches(
-            groups,
-            normalize_query("missing".into()),
-            ElementLibrarySection::Primitives
-        ));
-        assert!(!has_matches(ModelRc::default(), "".into(), ElementLibrarySection::Primitives));
+    fn matching_groups_skip_empty_groups_and_preserve_order() {
+        let groups = catalog();
+        let section = ElementLibrarySection::Primitives;
+        assert_eq!(next_group(groups.clone(), "area".into(), section, -1, false), 1);
+        assert_eq!(next_group(groups.clone(), "area".into(), section, 1, false), -1);
+        assert_eq!(next_group(groups.clone(), "".into(), section, 2, true), 1);
+        assert_eq!(next_group(groups, "".into(), section, 0, true), -1);
     }
 
     #[test]
-    fn search_is_scoped_to_the_selected_section() {
+    fn matching_groups_respect_the_selected_section() {
         let groups = catalog();
-        assert!(has_matches(groups.clone(), "button".into(), ElementLibrarySection::Libraries));
-        assert!(!has_matches(groups.clone(), "button".into(), ElementLibrarySection::Primitives));
-        assert!(has_matches(groups.clone(), "image".into(), ElementLibrarySection::Primitives));
-        assert!(!has_matches(groups.clone(), "image".into(), ElementLibrarySection::Libraries));
-        assert!(!has_matches(groups, "".into(), ElementLibrarySection::Project));
+        assert_eq!(
+            next_group(
+                groups.clone(),
+                "button".into(),
+                ElementLibrarySection::Libraries,
+                -1,
+                false
+            ),
+            3
+        );
+        assert_eq!(
+            next_group(
+                groups.clone(),
+                "button".into(),
+                ElementLibrarySection::Primitives,
+                -1,
+                false
+            ),
+            -1
+        );
+        assert_eq!(
+            next_group(
+                groups.clone(),
+                "image".into(),
+                ElementLibrarySection::Primitives,
+                -1,
+                false
+            ),
+            0
+        );
+        assert_eq!(next_group(groups, "".into(), ElementLibrarySection::Project, -1, false), -1);
     }
-
     #[test]
     fn filtered_entries_follow_catalog_changes() {
         let entries = std::rc::Rc::new(slint::VecModel::from(vec![ElementLibraryEntry {

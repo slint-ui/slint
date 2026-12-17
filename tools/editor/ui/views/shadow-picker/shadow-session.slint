@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Properties, PropertyEditKind } from "../../properties.slint";
 import { Api } from "../../api.slint";
@@ -34,7 +34,7 @@ export global ShadowSession {
     private property <bool> shadow-exists: Properties.has-shadow(prefix);
     out property <bool> canvas-visible: open && !Diagnostics.preview-status-visible
         && shadow-exists && selection-key == target-selection-key
-        && Api.current-element.type-name == "Rectangle" && Api.selection.highlight-index >= 0;
+        && Api.current-element.builtin-type-name == "Rectangle" && Api.selection.highlight-index >= 0;
     out property <bool> canvas-active: canvas-visible && Diagnostics.preview-editable;
     out property <string> key: Api.current-element.source-uri + ":" + Api.current-element.source-version
         + ":" + Api.current-element.offset + ":" + Api.selection.highlight-index + ":" + Properties.inspector-generation;

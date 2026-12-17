@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use std::ops::RangeInclusive;
 
@@ -139,10 +139,7 @@ fn collect_targets(location: &ElementLocation, instance_index: usize) -> Option<
 pub fn setup(editor_ui: &ui::EditorUi) {
     let snapping = editor_ui.global::<ui::Snapping>();
     snapping.on_snap_move(snap_move);
-    let minimum_square_size = editor_ui.global::<ui::Api>().get_minimum_square_resize_size();
-    snapping.on_snap_resize(move |geometry, handle, square, zoom| {
-        snap_resize(geometry, handle, square, zoom, minimum_square_size)
-    });
+    snapping.on_snap_resize(snap_resize);
 }
 
 #[derive(Clone, Copy)]
@@ -185,20 +182,21 @@ fn ui_geometry(rect: LogicalRect) -> ui::Geometry {
     ui::Geometry { x: rect.origin.x, y: rect.origin.y, width: rect.width(), height: rect.height() }
 }
 
+fn axis_scale(rendered: f32, local: f32) -> f32 {
+    if local > 0. { rendered / local } else { 1. }
+}
+
 fn frame_points(
     geometry: &slint_interpreter::highlight::HighlightedRect,
     rect: LogicalRect,
 ) -> Option<[LogicalPoint; 5]> {
     let to_parent = geometry.parent_transform.inverse()?;
     let rotation = geometry.angle.to_radians();
-    let width_axis = LogicalVector::new(
-        rotation.cos() * geometry.rect.width() / geometry.local_rect.width(),
-        rotation.sin() * geometry.rect.width() / geometry.local_rect.width(),
-    );
-    let height_axis = LogicalVector::new(
-        -rotation.sin() * geometry.rect.height() / geometry.local_rect.height(),
-        rotation.cos() * geometry.rect.height() / geometry.local_rect.height(),
-    );
+    let width_scale = axis_scale(geometry.rect.width(), geometry.local_rect.width());
+    let height_scale = axis_scale(geometry.rect.height(), geometry.local_rect.height());
+    let width_axis = LogicalVector::new(rotation.cos() * width_scale, rotation.sin() * width_scale);
+    let height_axis =
+        LogicalVector::new(-rotation.sin() * height_scale, rotation.cos() * height_scale);
     let width_axis = to_parent.transform_vector(width_axis.cast()).cast();
     let height_axis = to_parent.transform_vector(height_axis.cast()).cast();
     let center = to_parent.transform_point(geometry.rect.center().cast()).cast()
@@ -213,14 +211,14 @@ fn frame_points(
 fn snap_resize(
     parent_geometry: ui::Geometry,
     handle: ui::ResizeHandle,
-    square: bool,
+    proportional: bool,
     zoom: f32,
-    minimum_square_size: f32,
 ) -> ui::SnapResult {
     let fallback =
         ui::SnapResult { parent_geometry: parent_geometry.clone(), ..Default::default() };
     let Some(geometry) = selected_geometry() else { return fallback };
-    let Some(points) = frame_points(&geometry, geometry.local_rect) else { return fallback };
+    let unit_rect = LogicalRect::new(geometry.local_rect.origin, LogicalSize::new(1., 1.));
+    let Some(points) = frame_points(&geometry, unit_rect) else { return fallback };
     // Unlike moving, resizing only snaps the dragged corner or the dragged edge's endpoints.
     // Either endpoint measures the same correction for an edge resize.
     let (left, top, eligible_features, moving_feature): (_, _, &[usize], _) = match handle {
@@ -233,24 +231,31 @@ fn snap_resize(
         ui::ResizeHandle::Bottom => (true, false, &[2, 3], 3),
         ui::ResizeHandle::Left => (true, true, &[0, 3], 0),
     };
+    let resizes_width = !matches!(handle, ui::ResizeHandle::Top | ui::ResizeHandle::Bottom);
+    let resizes_height = !matches!(handle, ui::ResizeHandle::Left | ui::ResizeHandle::Right);
+    let anchor_shift = |resizes: bool, from_start: bool| match (resizes, from_start) {
+        (false, _) => 0.,
+        (true, true) => -0.5,
+        (true, false) => 0.5,
+    };
     // Changing a rotated size also shifts the source origin to keep the opposite corner or edge fixed.
     let horizontal = GeometryDirection {
-        origin: (points[1] - points[0]) / geometry.local_rect.width()
-            * (if left { -0.5 } else { 0.5 })
+        origin: (points[1] - points[0]) * anchor_shift(resizes_width, left)
             - LogicalVector::new(0.5, 0.),
         size: LogicalSize::new(1., 0.),
     };
     let vertical = GeometryDirection {
-        origin: (points[3] - points[0]) / geometry.local_rect.height()
-            * (if top { -0.5 } else { 0.5 })
+        origin: (points[3] - points[0]) * anchor_shift(resizes_height, top)
             - LogicalVector::new(0., 0.5),
         size: LogicalSize::new(0., 1.),
     };
-    // Edge and square resizes have one independent size change; free corners have two.
-    let (directions, dimensions) = if square {
-        // Compensate for scaling so width and height remain equal in the rendered square.
-        let ratio = (geometry.rect.width() / geometry.local_rect.width())
-            / (geometry.rect.height() / geometry.local_rect.height());
+    let mut rect = logical_rect(&parent_geometry);
+    let ratio = rect.height() / rect.width();
+    if proportional && !(ratio.is_finite() && ratio > 0.) {
+        return fallback;
+    }
+    // Edge and proportional resizes have one independent size change; free corners have two.
+    let (directions, dimensions) = if proportional {
         (
             [
                 GeometryDirection {
@@ -268,15 +273,18 @@ fn snap_resize(
             _ => ([horizontal, vertical], 2),
         }
     };
-    let minimum_size = if square { minimum_square_size } else { 0. };
-    let mut rect = logical_rect(&parent_geometry);
     // Round the free size parameters before snapping while preserving the fixed anchor and resize constraint.
     // Snapped sizes retain fractional values.
-    if square {
-        let scale = geometry.rect.width() / geometry.local_rect.width();
-        // Round up the source minimum so scaling cannot shrink the rendered square below its limit.
-        let source_width = rect.width().round().max((minimum_size / scale).ceil());
-        rect = directions[0].apply(rect, source_width - rect.width());
+    if proportional {
+        let rounding = |size: f32| size.round().max(1.) - size;
+        let (other_size, other_direction) = if resizes_width {
+            rect = directions[0].apply(rect, rounding(rect.width()));
+            (rect.height(), vertical)
+        } else {
+            rect = directions[0].apply(rect, rounding(rect.height()) / ratio);
+            (rect.width(), horizontal)
+        };
+        rect = other_direction.apply(rect, rounding(other_size));
     } else {
         if dimensions == 1 {
             // Coordinate conversion can perturb the fixed dimension; restore it for edge drags.
@@ -323,9 +331,9 @@ fn snap_resize(
         let candidate =
             directions[1].apply(directions[0].apply(rect, parameters[0]), parameters[1]);
         let rendered_width =
-            candidate.width() * geometry.rect.width() / geometry.local_rect.width();
+            candidate.width() * axis_scale(geometry.rect.width(), geometry.local_rect.width());
         let rendered_height =
-            candidate.height() * geometry.rect.height() / geometry.local_rect.height();
+            candidate.height() * axis_scale(geometry.rect.height(), geometry.local_rect.height());
         if !candidate.origin.x.is_finite()
             || !candidate.origin.y.is_finite()
             || !rendered_width.is_finite()
@@ -334,8 +342,6 @@ fn snap_resize(
             || candidate.height() <= 0.
             || rendered_width <= 0.
             || rendered_height <= 0.
-            || rendered_width < minimum_size
-            || rendered_height < minimum_size
         {
             return None;
         }
@@ -597,6 +603,7 @@ export component Main inherits Window {
         other_tile := Tile { x: 240px; y: 30px; width: 20px; height: 40px; }
     }
     unrelated := Rectangle { x: 400px; y: 20px; width: 50px; height: 60px; }
+    line := Rectangle { x: 470px; y: 300px; width: 0px; height: 20px; }
 }
 "#;
 
@@ -766,5 +773,23 @@ export component Main inherits Window {
             }));
             assert_eq!(selected.targets.len(), 30);
         }
+    }
+
+    #[test]
+    fn zero_width_elements_move_and_resize_with_snapping() {
+        let _instance = install_selection("line", 0);
+        let geometry = |x: f32, width: f32| ui::Geometry { x, y: 300., width, height: 20. };
+        let assert_geometry = |result: ui::SnapResult, expected: ui::Geometry| {
+            assert_eq!(result.parent_geometry, expected);
+        };
+        assert_geometry(snap_move(geometry(452.4, 0.), 1.), geometry(450., 0.));
+        assert_geometry(
+            snap_resize(geometry(470., 127.4), ui::ResizeHandle::Right, false, 1.),
+            geometry(470., 130.),
+        );
+        assert_geometry(
+            snap_resize(geometry(402.6, 67.4), ui::ResizeHandle::Left, false, 1.),
+            geometry(400., 70.),
+        );
     }
 }

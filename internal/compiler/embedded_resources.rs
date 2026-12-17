@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -15,13 +15,12 @@ pub type BitmapGlyphs = i_slint_common::bitmapfont::BitmapGlyphs<OwnedStorage>;
 #[cfg(feature = "renderer-software")]
 pub type BitmapFont = i_slint_common::bitmapfont::BitmapFont<OwnedStorage>;
 
-/// The resources of `document` that the compiler pre-rendered, by [`EmbeddedResourcesIdx`].
+/// The resources of `unit` that the compiler pre-rendered, by [`EmbeddedResourcesIdx`].
 #[cfg(feature = "std")]
 pub fn pre_rendered_resources(
-    document: &crate::object_tree::Document,
+    unit: &crate::llr::CompilationUnit,
 ) -> Vec<Option<i_slint_common::pre_rendered::PreRenderedResource>> {
-    let resources = document.embedded_file_resources.borrow();
-    resources
+    unit.embedded_file_resources
         .iter()
         .map(|resource| match &resource.kind {
             #[cfg(feature = "renderer-software")]
@@ -65,7 +64,8 @@ pub struct EmbeddedResources {
     pub kind: EmbeddedResourcesKind,
 }
 
-/// Index of an [`EmbeddedResources`] entry in [`crate::object_tree::Document::embedded_file_resources`].
+/// Index of an [`EmbeddedResources`] entry in [`crate::object_tree::Document::embedded_file_resources`],
+/// or in [`crate::llr::CompilationUnit::embedded_file_resources`] after LLR lowering and pruning.
 #[derive(
     Debug,
     Clone,

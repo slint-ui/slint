@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Software-4.0
 
 //! Sets `cortex_m` for the M-profile targets, the Thumb-only ones, which
 //! Rust has no stable `cfg` for.

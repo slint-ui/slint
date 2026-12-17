@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore importident incdir splitn
 use smol_str::{SmolStr, ToSmolStr};
@@ -12,7 +12,8 @@ use std::rc::{Rc, Weak};
 use crate::diagnostics::{BuildDiagnostics, Diagnostic, Spanned};
 use crate::expression_tree::Callable;
 use crate::object_tree::{self, Document, ExportedName, Exports};
-use crate::parser::{NodeOrToken, SyntaxKind, SyntaxToken, syntax_nodes};
+use crate::parser::{NodeOrToken, SyntaxKind, SyntaxNode, SyntaxToken, syntax_nodes};
+use crate::project_file::SlintEdition;
 use crate::source_path::SourcePath;
 use crate::typeregister::TypeRegister;
 use crate::{CompilerConfiguration, expression_tree};
@@ -217,6 +218,14 @@ impl Snapshotter {
             {
                 copied.interface =
                     original.interface.as_ref().map(|c| self.use_component(c).upgrade().unwrap());
+                copied.component_type = original.component_type.as_ref().map(|ty| match ty {
+                    element_type::ElementType::Component(component) => {
+                        element_type::ElementType::Component(
+                            self.use_component(component).upgrade().unwrap(),
+                        )
+                    }
+                    _ => ty.clone(),
+                });
             }
         }
         let mut elements = std::mem::take(&mut self.keep_alive_elements);
@@ -244,6 +253,7 @@ impl Snapshotter {
             revision: type_loader.revision,
             // Share the counters so names generated after the snapshot stay unique.
             symbol_counters: type_loader.symbol_counters.clone(),
+            json_files: type_loader.json_files.clone(),
             library_projects: type_loader.library_projects.clone(),
         })
     }
@@ -512,8 +522,10 @@ impl Snapshotter {
         target_element.slot_default = elem.slot_default.clone();
         target_element.empty_slot_assignments = elem.empty_slot_assignments.clone();
         target_element.forwarded_slots = elem.forwarded_slots.clone();
-        target_element.typed_slot_interface =
-            elem.typed_slot_interface.as_ref().map(|c| self.use_component(c).upgrade().unwrap());
+        target_element.is_typed_slot = elem.is_typed_slot;
+        target_element.slot_collection = elem.slot_collection;
+        target_element.from_rejected_slot_assignment = elem.from_rejected_slot_assignment;
+        target_element.slot_expansion = elem.slot_expansion.clone();
         target_element.implement_statements =
             elem.implement_statements.iter().map(|statement| statement.snapshot(self)).collect();
 
@@ -1033,7 +1045,7 @@ struct LibraryProject {
     /// The directory of the project file, which holds the library's files.
     root: SourcePath,
     main: Option<SourcePath>,
-    edition: crate::project_file::SlintEdition,
+    edition: SlintEdition,
     include_paths: Vec<PathBuf>,
     library_paths: HashMap<String, PathBuf>,
 }
@@ -1095,6 +1107,8 @@ pub struct TypeLoader {
     /// passes. Shared across all documents of the compilation so the names stay
     /// unique even after inlining merges components from different documents.
     pub symbol_counters: Rc<crate::symbol_counters::SymbolCounters>,
+    /// The files read by `@from-json(...)` calls, by resolved path.
+    json_files: HashMap<SourcePath, Rc<std::io::Result<String>>>,
     /// The library project files by path, or why one failed to load, reported when an import uses
     /// the library.
     library_projects: HashMap<SourcePath, Result<Rc<LibraryProject>, Diagnostic>>,
@@ -1126,6 +1140,7 @@ impl TypeLoader {
             revision: 0,
             all_documents: Default::default(),
             symbol_counters,
+            json_files: Default::default(),
             library_projects: HashMap::new(),
         };
 
@@ -1213,8 +1228,8 @@ impl TypeLoader {
     pub fn invalidate_document(&mut self, path: &SourcePath) -> HashSet<SourcePath> {
         if let Some((d, _)) = self.all_documents.docs.get_mut(path) {
             if let LoadedDocument::Document(doc) = d {
-                for import in doc.imports.iter().filter_map(|import| import.resolved.as_ref()) {
-                    self.all_documents.dependencies.entry(import.clone()).or_default().remove(path);
+                for dependents in self.all_documents.dependencies.values_mut() {
+                    dependents.remove(path);
                 }
                 match doc.node.take() {
                     None => {
@@ -1267,6 +1282,8 @@ impl TypeLoader {
         registry_to_populate: &'b Rc<RefCell<TypeRegister>>,
         import_stack: &'b HashSet<SourcePath>,
     ) -> (Vec<ImportedTypes>, Exports) {
+        Self::load_json_files(state, doc).await;
+
         let mut imports = Vec::new();
         let mut dependencies_futures = Vec::new();
         for mut import in Self::collect_dependencies(state, doc) {
@@ -1322,7 +1339,7 @@ impl TypeLoader {
                     import.resolved = Some(path);
                 } else if crate::fileaccess::is_font_file(&import.file) {
                     let importing_file = import.import_uri_token.source_file.path();
-                    // Slint ≤ 1.18 resolved also font files relative to the file itself by accident. Still support it with a warning.
+                    // Slint ≤ 1.18 resolved also font files relative to the file itself by accident.
                     let too_deep = importing_file.join(&import.file).filter(SourcePath::exists);
                     let path = if let Some(too_deep) = too_deep {
                         let suggested = import
@@ -1330,14 +1347,24 @@ impl TypeLoader {
                             .strip_prefix("..")
                             .and_then(|rest| rest.strip_prefix(['/', '\\']))
                             .unwrap_or(&import.file);
-                        state.borrow_mut().diag.push_warning(
-                            format!(
-                                "Loading \"{}\" relative to the importing file rather than its directory is deprecated. \
-                                 Files should be imported relative to their import location, as \"{}\"",
-                                import.file, suggested
-                            ),
-                            &import.import_uri_token,
-                        );
+                        if import.import_uri_token.source_file.edition_from(SlintEdition::V1_20) {
+                            state.borrow_mut().diag.push_error(
+                                format!(
+                                    "Cannot load \"{}\" relative to the importing file rather than its directory. Import it as \"{}\"",
+                                    import.file, suggested
+                                ),
+                                &import.import_uri_token,
+                            );
+                        } else {
+                            state.borrow_mut().diag.push_warning(
+                                format!(
+                                    "Loading \"{}\" relative to the importing file rather than its directory is deprecated. \
+                                     Files should be imported relative to their import location, as \"{}\"",
+                                    import.file, suggested
+                                ),
+                                &import.import_uri_token,
+                            );
+                        }
                         too_deep
                     } else {
                         importing_file
@@ -1571,6 +1598,58 @@ impl TypeLoader {
         }
     }
 
+    /// The file that `@from-json(path)` reads, where `node` is the `@from-json(...)` call.
+    pub fn resolve_from_json_path(&self, node: &SyntaxNode, path: &str) -> SourcePath {
+        Some(path)
+            .filter(|path| !crate::source_path::is_absolute(path))
+            .and_then(|path| self.resolve_import_path(Some(&node.clone().into()), path))
+            .unwrap_or_else(|| {
+                node.source_file.path().parent().join(path).unwrap_or_else(|| SourcePath::new(path))
+            })
+    }
+
+    /// The content of a file read for `@from-json(...)`, as resolved by [`Self::resolve_from_json_path`].
+    /// `None` if the file wasn't read while loading the document.
+    pub fn from_json_file(&self, path: &SourcePath) -> Option<Rc<std::io::Result<String>>> {
+        self.json_files.get(path).cloned()
+    }
+
+    /// Reads the files of the `@from-json(...)` calls in `doc` with the `open_import_callback`,
+    /// so that the editors and the online playground can provide them.
+    async fn load_json_files<'a>(
+        state: &'a RefCell<BorrowedTypeLoader<'a>>,
+        doc: &syntax_nodes::Document,
+    ) {
+        let mut read = HashSet::new();
+        for node in doc.descendants().filter(|n| n.kind() == SyntaxKind::AtFromJson) {
+            let Some(path) = node
+                .child_token(SyntaxKind::StringLiteral)
+                .and_then(|token| crate::literals::unescape_string(token.text()))
+            else {
+                continue;
+            };
+            let path = state.borrow().tl.resolve_from_json_path(&node, &path);
+            if !read.insert(path.clone()) {
+                continue;
+            }
+            let content = Self::read_import(state, &path).await;
+            let mut state = state.borrow_mut();
+            // The build systems only track absolute paths.
+            let absolute_path = crate::fileaccess::find_file(&path).unwrap_or_else(|| path.clone());
+            if content.is_ok() {
+                state.diag.all_loaded_files.insert(absolute_path.clone());
+            }
+            state
+                .tl
+                .all_documents
+                .dependencies
+                .entry(absolute_path)
+                .or_default()
+                .insert(doc.source_file.path().clone());
+            state.tl.json_files.insert(path, Rc::new(content));
+        }
+    }
+
     /// Returns whether the file was successfully loaded.
     /// If not, the path that was attempted to be loaded is returned (if any).
     #[allow(clippy::await_holding_refcell_ref)] // false positive: explicit drop() before await
@@ -1610,13 +1689,22 @@ impl TypeLoader {
             None => {
                 let import_path = SourcePath::new(file_to_import);
                 if import_path.exists() {
-                    if import_token.as_ref().and_then(|x| x.source_file()).is_some() {
-                        borrowed_state.diag.push_warning(
-                        format!(
-                            "Loading \"{file_to_import}\" relative to the work directory is deprecated. Files should be imported relative to their import location",
-                        ),
-                        &import_token,
-                    );
+                    if let Some(source_file) = import_token.as_ref().and_then(|x| x.source_file()) {
+                        if source_file.edition_from(SlintEdition::V1_20) {
+                            borrowed_state.diag.push_error(
+                                format!(
+                                    "Cannot load \"{file_to_import}\" relative to the work directory. Import it relative to the importing file",
+                                ),
+                                &import_token,
+                            );
+                        } else {
+                            borrowed_state.diag.push_warning(
+                                format!(
+                                    "Loading \"{file_to_import}\" relative to the work directory is deprecated. Files should be imported relative to their import location",
+                                ),
+                                &import_token,
+                            );
+                        }
                     }
                     import_path
                 } else {
@@ -1863,9 +1951,9 @@ impl TypeLoader {
 
     /// The edition of the project that the file at `path` belongs to,
     /// or the current edition for a file that ships with the compiler.
-    pub fn project_edition(&self, path: &SourcePath) -> Option<crate::project_file::SlintEdition> {
+    pub fn project_edition(&self, path: &SourcePath) -> Option<SlintEdition> {
         if path.is_builtin() {
-            return Some(crate::project_file::SlintEdition::current());
+            return Some(SlintEdition::current());
         }
         self.library_project_of(path).map_or(self.compiler_config.edition, |p| Some(p.edition))
     }
@@ -2088,9 +2176,6 @@ impl TypeLoader {
         )
         .await;
 
-        let ignore_missing_font_files =
-            state.borrow().tl.compiler_config.resource_url_mapper.is_some();
-        let symbol_counters = state.borrow().tl.symbol_counters.clone();
         if state.borrow().diag.has_errors() {
             // If there was error (esp parse error) we don't want to report further error in this document.
             // because they might be nonsense (TODO: we should check that the parse error were really in this document).
@@ -2102,8 +2187,7 @@ impl TypeLoader {
                 reexports,
                 &mut ignore_diag,
                 &dependency_registry,
-                ignore_missing_font_files,
-                &symbol_counters,
+                state.borrow().tl,
             );
             return (path.to_owned(), doc);
         }
@@ -2115,8 +2199,7 @@ impl TypeLoader {
             reexports,
             state.diag,
             &dependency_registry,
-            ignore_missing_font_files,
-            &symbol_counters,
+            state.tl,
         );
         (path.to_owned(), doc)
     }
@@ -2340,9 +2423,9 @@ impl TypeLoader {
 
     /// Returns all file paths whose on-disk changes can affect the current document graph.
     ///
-    /// This includes loaded documents, the resources they reference, and unresolved import
-    /// targets that are kept in the dependency graph so newly created files can invalidate
-    /// their dependents.
+    /// This includes loaded documents, the resources they reference, the files read by
+    /// `@from-json(...)`, and unresolved import targets that are kept in the dependency graph
+    /// so newly created files can invalidate their dependents.
     pub fn all_files_to_watch(&self) -> HashSet<SourcePath> {
         fn resource_paths(document: &LoadedDocument) -> Vec<SourcePath> {
             match document {
@@ -3131,6 +3214,58 @@ fn test_import_widget_interfaces() {
 }
 
 #[test]
+fn slot_collections_requires_its_feature() {
+    let source = r#"
+        interface Entry { in property <int> value; }
+        component Group {
+            default slot <[Entry]> items;
+            for item[index] in items: item { value: index; }
+        }
+        component Item { in property <int> value; }
+        export component Test inherits Window { Group { Item { } } }
+    "#;
+    for enabled in [false, true] {
+        let mut config = CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+        config.experimental_features = if enabled {
+            [crate::ExperimentalFeature::Interfaces, crate::ExperimentalFeature::NamedSlots]
+                .into_iter()
+                .collect()
+        } else {
+            crate::ExperimentalFeature::Interfaces.into()
+        };
+        let mut diag = BuildDiagnostics::default();
+        let node = crate::parser::parse(source.into(), None, None, &mut diag);
+        let (_, diag, _) = crate::poll_ready(crate::compile_syntax_node(node, diag, config));
+        assert_eq!(diag.has_errors(), !enabled, "{:?}", diag.to_string_vec());
+    }
+}
+
+#[test]
+fn component_collection_types_without_interfaces() {
+    let source = r#"
+        component Entry { in property <int> value; }
+        component Group {
+            default slot <[Entry]> items;
+            for item[index] in items: item { value: index; }
+        }
+        component AnyGroup {
+            default slot <[*]> items;
+            for item in items: item { }
+        }
+        export component Test inherits Window {
+            Group { Entry { } }
+            AnyGroup { Rectangle { } Text { } }
+        }
+    "#;
+    let mut config = CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+    config.experimental_features = crate::ExperimentalFeature::NamedSlots.into();
+    let mut diag = BuildDiagnostics::default();
+    let node = crate::parser::parse(source.into(), None, None, &mut diag);
+    let (_, diag, _) = crate::poll_ready(crate::compile_syntax_node(node, diag, config));
+    assert!(!diag.has_errors(), "{:?}", diag.to_string_vec());
+}
+
+#[test]
 fn test_builtin_style() {
     let test_source_path: PathBuf =
         [env!("CARGO_MANIFEST_DIR"), "tests", "typeloader"].iter().collect();
@@ -3324,7 +3459,7 @@ fn test_library_project_files() {
     let mut compiler_config =
         CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
     compiler_config.style = Some("fluent".into());
-    compiler_config.edition = Some(crate::project_file::SlintEdition::V1_19);
+    compiler_config.edition = Some(SlintEdition::V1_19);
     // An example of the library, with a project file of its own in the library's directory,
     // and the library's project file, as in an editor where both are open
     compiler_config.project_roots = vec![SourcePath::new("/lib/example"), SourcePath::new("/lib")];
@@ -3372,7 +3507,7 @@ export component Main { Button { } Rel { } }
     // The library's own project is open, so its files aren't private
     assert!(!loader.is_private_library_file(&SourcePath::new("/lib/button.slint")));
 
-    assert_eq!(loader.project_edition(&main), Some(crate::project_file::SlintEdition::V1_19));
+    assert_eq!(loader.project_edition(&main), Some(SlintEdition::V1_19));
     assert_eq!(loader.project_edition(&SourcePath::new("/lib/button.slint")), Some((1, 18).into()));
     let builtin_editions = loader
         .all_file_documents()
@@ -3380,7 +3515,7 @@ export component Main { Button { } Rel { } }
         .map(|(_, node)| node.source_file.edition())
         .unique()
         .collect::<Vec<_>>();
-    assert_eq!(builtin_editions, [Some(crate::project_file::SlintEdition::current())]);
+    assert_eq!(builtin_editions, [Some(SlintEdition::current())]);
 
     let relative_project_file = SourcePath::new(cwd.join("rel/slint-project.json"));
     assert!(!loader.drop_document(&relative_project_file).unwrap().is_empty());
@@ -3431,8 +3566,7 @@ fn load_legacy_declarations(lib_minor_edition: u32, minor_edition: u32) -> Vec<S
     let mut compiler_config =
         CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
     compiler_config.style = Some("fluent".into());
-    compiler_config.edition =
-        Some(crate::project_file::SlintEdition { major: 1, minor: minor_edition });
+    compiler_config.edition = Some(SlintEdition { major: 1, minor: minor_edition });
     compiler_config.library_paths =
         HashMap::from([("lib".into(), PathBuf::from("/lib/slint-project.json"))]);
     compiler_config.open_import_callback = Some(Rc::new(move |path| {
@@ -3726,4 +3860,75 @@ fn test_watch_paths_revision_bumps_on_mutations() {
     type_loader.drop_document(&path).unwrap();
     let after_drop = type_loader.revision();
     assert_ne!(after_drop, after_invalidate);
+}
+
+#[test]
+fn test_from_json_uses_open_import_callback() {
+    let mut compiler_config =
+        CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+    compiler_config.style = Some("fluent".into());
+    compiler_config.open_import_callback = Some(Rc::new(move |path: SourcePath| {
+        Box::pin(async move {
+            (path.to_string() == "https://example.com/project/data.json")
+                .then(|| Ok(r#"{ "greeting": "from the callback" }"#.to_owned()))
+        })
+    }));
+
+    let mut diagnostics = BuildDiagnostics::default();
+    let doc_node = crate::parser::parse(
+        r#"export component X { out property <string> greeting: @from-json("data.json").greeting; }"#
+            .into(),
+        Some(SourcePath::new("https://example.com/project/main.slint")),
+        None,
+        &mut diagnostics,
+    );
+    let (doc, diagnostics, _loader) =
+        pollster::block_on(crate::compile_syntax_node(doc_node, diagnostics, compiler_config));
+    assert!(!diagnostics.has_errors(), "{:?}", diagnostics.to_string_vec());
+
+    let component = doc.inner_components.last().unwrap();
+    let root_element = component.root_element.borrow();
+    let binding = root_element.binding("greeting").unwrap();
+    assert!(
+        matches!(
+            binding.expression.ignore_debug_hooks(),
+            expression_tree::Expression::StringLiteral(s) if s.as_str() == "from the callback"
+        ),
+        "{:?}",
+        binding.expression
+    );
+}
+
+#[test]
+fn test_from_json_files_are_dependencies() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let dir = dir.path();
+    let main_path = SourcePath::new(dir.join("main.slint"));
+    let json_path = SourcePath::new(dir.join("data.json"));
+    let missing_path = SourcePath::new(dir.join("missing.json"));
+    std::fs::write(json_path.as_native_path().unwrap(), r#"{ "greeting": "hello" }"#).unwrap();
+
+    let mut compiler_config =
+        CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+    compiler_config.style = Some("fluent".into());
+    let (diagnostics, mut loader, _) = pollster::block_on(crate::load_root_file(
+        &main_path,
+        r#"
+export component Main {
+    property <string> greeting: @from-json("data.json").greeting;
+    property <string> missing: @from-json("missing.json").greeting;
+}
+"#
+        .into(),
+        BuildDiagnostics::default(),
+        compiler_config,
+        false,
+    ));
+
+    assert!(diagnostics.all_loaded_files.contains(&json_path));
+    assert!(!diagnostics.all_loaded_files.contains(&missing_path));
+    let watch_files = loader.all_files_to_watch();
+    assert!(watch_files.contains(&json_path), "{watch_files:?}");
+    assert!(watch_files.contains(&missing_path), "{watch_files:?}");
+    assert!(loader.drop_document(&json_path).unwrap().contains(&main_path));
 }

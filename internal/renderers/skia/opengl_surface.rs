@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore fboid multisampled renderbuffer Veri
 use std::num::NonZeroU32;
@@ -145,11 +145,23 @@ impl super::Surface for OpenGLSurface {
             pre_present_callback();
         }
 
-        self.glutin_surface.swap_buffers(current_context).map(|_| DrawOutcome::Success).map_err(
-            |glutin_error| {
-                format!("Skia OpenGL Renderer: Error swapping buffers: {glutin_error}").into()
-            },
-        )
+        let swapped = self.glutin_surface.swap_buffers(current_context);
+
+        // Android can take the window of a stopped activity away without telling the app.
+        // That is a skipped frame, and the next window draws again.
+        #[cfg(target_os = "android")]
+        if let Err(glutin_error) = &swapped
+            && matches!(
+                glutin_error.error_kind(),
+                glutin::error::ErrorKind::BadSurface | glutin::error::ErrorKind::BadNativeWindow
+            )
+        {
+            return Ok(DrawOutcome::Skipped);
+        }
+
+        swapped.map(|_| DrawOutcome::Success).map_err(|glutin_error| {
+            format!("Skia OpenGL Renderer: Error swapping buffers: {glutin_error}").into()
+        })
     }
 
     fn resize_event(&self, size: PhysicalWindowSize) -> Result<(), PlatformError> {
@@ -160,6 +172,19 @@ impl super::Surface for OpenGLSurface {
         self.ensure_context_current()?;
 
         Ok(())
+    }
+
+    fn use_partial_rendering(&self) -> bool {
+        core::cfg_select! {
+            // glutin has no EGL on Apple platforms.
+            target_vendor = "apple" => { false }
+            _ => {
+                // glutin reports no buffer age on WGL.
+                matches!(&self.glutin_surface, glutin::surface::Surface::Egl(surface)
+                    if glutin::display::GetDisplayExtensions::extensions(&surface.display())
+                        .contains("EGL_EXT_buffer_age"))
+            }
+        }
     }
 
     fn bits_per_pixel(&self) -> Result<u8, PlatformError> {
@@ -368,7 +393,8 @@ impl OpenGLSurface {
         // rendering anything at all. So we don't want to limit the configurations we get to see early on.
         // Commented out due to https://github.com/rust-windowing/glutin/issues/1640
         #[cfg(target_os = "macos")]
-        let config_template_builder = config_template_builder.with_transparency(true);
+        let config_template_builder =
+            config_template_builder.with_transparency(true).with_api(glutin::config::Api::OPENGL);
 
         // Upstream advises to use this only on Windows.
         #[cfg(target_family = "windows")]

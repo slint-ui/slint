@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 name: Build and Test (Reusable)
 
@@ -247,6 +247,16 @@ jobs:
                   name: screenshots-${{ inputs.os }}
                   path: |
                       tests/screenshots/references
+            # A test that crashes with a signal prints no backtrace,
+            # but macOS writes a crash report with the stack of every thread.
+            - name: Print crash reports
+              if: ${{ failure() && runner.os == 'macOS' }}
+              run: |
+                  find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -name '*.ips' 2>/dev/null | while read -r report; do
+                      echo "::group::$report"
+                      cat "$report"
+                      echo "::endgroup::"
+                  done
             - name: Print Disk Usage
               if: always()
               run: df -h

@@ -1,0 +1,46 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+import { Api } from "../../../api.slint";
+import { Style, InspectorStyle } from "../../../style.slint";
+import { EditorInput } from "../../../components/index.slint";
+import { InspectorSection } from "../../../components/inspector/index.slint";
+
+export component InspectorElementIdSection inherits InspectorSection {
+    in property <InspectorStyle> style: Style.inspector-layout;
+    property <bool> is-component: Api.current-element.component-name != "";
+    property <string> name: root.is-component ? Api.current-element.component-name : Api.current-element.id;
+
+    title: root.is-component ? @tr("Component Name") : @tr("Name");
+    accessible-role: groupbox;
+    accessible-label: root.title;
+
+    HorizontalLayout {
+        padding-left: root.style.padding;
+        padding-right: root.style.padding;
+
+        EditorInput {
+            horizontal-stretch: 1;
+            accessible-name: root.title;
+            value: root.name;
+            placeholder: root.is-component ? @tr("component name") : @tr("name");
+            commit-key: "\{Api.current-element.source-uri}:\{Api.current-element.offset}";
+            normalize-accepted: true;
+            normalize-input: true;
+            normalized(text) => { return Api.normalize-element-id(text); }
+            normalized-cursor(text, cursor) => { return Api.normalized-element-id-cursor(text, cursor); }
+            accepted(text) => {
+                let name = Api.normalize-element-id(text);
+                if name != root.name {
+                    if !root.is-component {
+                        Api.set-element-id(Api.current-element.source-uri, Api.current-element.source-version, Api.current-element.offset, name);
+                    } else if name != "" {
+                        Api.rename-component(root.name, Api.current-element.source-uri, name);
+                    }
+                }
+                self.take-draft();
+                return false;
+            }
+        }
+    }
+}
