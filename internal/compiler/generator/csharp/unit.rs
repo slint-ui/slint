@@ -51,7 +51,7 @@ pub async fn compile(
     };
     let unit =
         crate::llr::lower_to_item_tree::lower_to_item_tree(document, &loader.compiler_config);
-    let resources = crate::embedded_resources::pre_rendered_resources(document);
+    let resources = crate::embedded_resources::pre_rendered_resources(&unit);
 
     let mut fonts = BTreeMap::new();
     for doc in loader.all_documents() {
