@@ -15,7 +15,10 @@ Open any one of the six folders in Slint Visual Editor 1.20. Each project has it
 
 Start with `main.slint` for the screen layout and demo state. Open a file in `components/` to change a control or illustration. The controls import `Button`, `Switch` and `Slider` from `@basic`. Basic supplies the interaction logic through Headless. Weather uses graphics and text only.
 
-Each interactive project maps `@basic` in `slint-project.json` to the repository's `tools/headless/basic.slint`. If you move a project outside this repository, copy `tools/headless` with it and update that mapping. The project enables the same experimental features as the Basic gallery.
+The five interactive projects share Basic and Headless from this Slint checkout.
+Each `slint-project.json` maps `@basic` to `../../../tools/headless/basic.slint` and enables the same experimental features as the Basic gallery.
+If you move a project outside the repository, point `library-paths.basic` to `tools/headless/basic.slint` in your Slint checkout.
+Keep project-specific controls in `components/`.
 
 Use the inspector for literal values such as corner radii and gradient stops. Edit expressions, callbacks and timers in the Slint source. Run the preview to interact with the controls. The demos use local state and sample data. They need no network, hardware or application backend.
 
