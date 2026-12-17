@@ -85,6 +85,7 @@ slint:
 visual_editor:
  - *ci_config
  - 'tools/editor/**'
+ - 'examples/smart-home/thermostat/**'
  - 'tools/headless/*.slint'
  - 'tools/headless/{basic,internal}/**'
  - 'internal/editor-preview/**'
