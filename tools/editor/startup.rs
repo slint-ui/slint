@@ -206,11 +206,14 @@ fn starter_manifest() -> String {
 }
 
 fn without_license_header(contents: &str) -> &str {
-    if contents.starts_with("// Copyright") {
-        contents.split_once("\n\n").map_or(contents, |(_, rest)| rest)
-    } else {
-        contents
+    if !contents.starts_with("// Copyright") {
+        return contents;
     }
+    let mut rest = contents;
+    while rest.starts_with("//") {
+        rest = rest.split_once('\n').map_or("", |(_, next)| next);
+    }
+    rest.trim_start_matches(['\r', '\n'])
 }
 
 fn write_new_file(path: &Path, contents: &str) -> io::Result<()> {
@@ -374,6 +377,15 @@ mod tests {
         assert_eq!(manifest["edition"], serde_json::json!(SlintEdition::current()));
         assert_eq!(manifest["main"], NEW_PROJECT_MAIN_FILE);
         assert!(manifest["metadata"]["visual-editor"]["canvas-presets"].is_array());
+    }
+
+    #[test]
+    fn license_header_is_stripped_with_any_line_ending() {
+        let lf = "// Copyright © SixtyFPS GmbH <info@slint.dev>\n// SPDX-License-Identifier: MIT\n\nimport {}\n";
+        assert_eq!(without_license_header(lf), "import {}\n");
+        let crlf = lf.replace('\n', "\r\n");
+        assert_eq!(without_license_header(&crlf), "import {}\r\n");
+        assert_eq!(without_license_header("import {}\n"), "import {}\n");
     }
 
     #[test]
