@@ -281,8 +281,7 @@ impl Drop for Instance {
         for item in &items {
             item.as_ref().deinit(&adapter);
         }
-        let _ =
-            adapter.renderer().free_graphics_resources(item_tree_ref, &mut items.iter().copied());
+        adapter.renderer().free_graphics_resources(item_tree_ref, &mut items.iter().copied());
         if let Some(internal) = adapter.internal(i_slint_core::InternalToken) {
             internal.unregister_item_tree(item_tree_ref, &mut items.iter().copied());
         }

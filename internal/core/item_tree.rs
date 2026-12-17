@@ -248,9 +248,7 @@ pub fn unregister_item_tree<Base>(
         window_adapter: &WindowAdapterRc,
     ) {
         items_to_deinit.for_each(|item| item.as_ref().deinit(window_adapter));
-        window_adapter.renderer().free_graphics_resources(item_tree, items_to_free).expect(
-            "Fatal error encountered when freeing graphics resources while destroying Slint component",
-        );
+        window_adapter.renderer().free_graphics_resources(item_tree, items_to_free);
 
         if let Some(w) = window_adapter.internal(crate::InternalToken) {
             w.unregister_item_tree(item_tree, items_to_unregister);
@@ -3538,8 +3536,7 @@ mod tests {
             &self,
             _component: ItemTreeRef,
             _items: &mut dyn Iterator<Item = Pin<crate::items::ItemRef<'_>>>,
-        ) -> Result<(), crate::platform::PlatformError> {
-            Ok(())
+        ) {
         }
 
         fn mark_dirty_region(&self, _region: crate::partial_renderer::DirtyRegion) {

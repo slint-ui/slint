@@ -3206,11 +3206,10 @@ impl i_slint_core::renderer::RendererSealed for QtWindow {
         &self,
         component: ItemTreeRef,
         _items: &mut dyn Iterator<Item = Pin<i_slint_core::items::ItemRef<'_>>>,
-    ) -> Result<(), i_slint_core::platform::PlatformError> {
+    ) {
         // Invalidate caches:
         self.cache.component_destroyed(component);
         self.text_layout_cache.component_destroyed(component);
-        Ok(())
     }
 
     fn set_window_adapter(&self, _window_adapter: &Rc<dyn WindowAdapter>) {

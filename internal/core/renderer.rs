@@ -297,8 +297,7 @@ pub trait RendererSealed {
         &self,
         _component: ItemTreeRef,
         _items: &mut dyn Iterator<Item = Pin<crate::items::ItemRef<'_>>>,
-    ) -> Result<(), crate::platform::PlatformError> {
-        Ok(())
+    ) {
     }
 
     /// Mark a given region as dirty regardless whether the items actually are dirty.
