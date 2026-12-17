@@ -48,7 +48,7 @@ export component TestCase inherits Window {
 
 /*
 
-```rust
+```rust drag_scrolls_inner_or_outer
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 let instance = TestCase::new().unwrap();
 
@@ -133,7 +133,7 @@ assert_eq!(instance.get_outer_y(), old_outer_y);
 
 ```
 
-```rust
+```rust wheel_scrolls_the_scrollable_axis
 // Wheel events
 use slint::{LogicalPosition, platform::WindowEvent };
 let instance = TestCase::new().unwrap();
@@ -151,7 +151,7 @@ assert_eq!(instance.get_inner_x(), 30.);
 assert_eq!(instance.get_outer_y(), 40., "Scrolling vertical on the outer was not done. Because the inner is only horizontal");
 ```
 
-```rust
+```rust touchpad_scrolls_outer_vertically
 // Touch pad gestures (#13421)
 use slint::platform::WindowEvent;
 use slint_testing::{BackendMouseEvent, LogicalPoint, TouchPhase};
@@ -212,7 +212,7 @@ assert!(instance.get_outer_y() < 500., "Scrolling the outer again: {}", instance
 assert_eq!(instance.get_nested_y(), nested_y);
 ```
 
-```rust
+```rust touchpad_scrolls_inner_horizontally
 // Touch pad gestures scroll the inner horizontally (The animation of the inner shall also be executed)
 use slint::platform::WindowEvent;
 use slint_testing::{BackendMouseEvent, LogicalPoint, TouchPhase};
@@ -241,7 +241,7 @@ slint_testing::mock_elapsed_time(16);
 assert!(instance.get_inner_x() > 100. - DISTANCE_THRESHOLD, "The simulation must be ongoing: {:?}", instance.get_inner_x());
 ```
 
-```rust
+```rust inner_bounce_keeps_outer_gesture
 use slint::platform::WindowEvent;
 use slint_testing::{AutoBool, BackendMouseEvent, LogicalPoint, TouchPhase};
 

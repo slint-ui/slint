@@ -23,7 +23,7 @@ export component TestCase inherits Window {
 
 /*
 
-```rust
+```rust wheel
 // Wheel
 use slint::{platform::WindowEvent, LogicalPosition};
 let instance = TestCase::new().unwrap();
@@ -36,7 +36,7 @@ assert_eq!(instance.get_offset_y(), 300.);
 assert_eq!(instance.get_flicked_count(), 1);
 ```
 
-```rust
+```rust mouse_wheel_animates
 // Mouse wheel, which animates
 use slint::platform::WindowEvent;
 use slint_testing::{LogicalPoint, BackendMouseEvent, TouchPhase};
@@ -54,7 +54,7 @@ assert_eq!(instance.get_offset_x(), 0.);
 assert_eq!(instance.get_offset_y(), 300.);
 ```
 
-```rust
+```rust wheel_with_smooth_snap
 // Wheel with a smooth snap
 use slint::{platform::WindowEvent, LogicalPosition};
 use slint::language::ScrollBehavior;
@@ -67,7 +67,7 @@ assert_eq!(instance.get_offset_x(), 0.);
 assert_eq!(instance.get_offset_y(), 300.);
 ```
 
-```rust
+```rust drag_and_fling
 // Drag and fling
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 let instance = TestCase::new().unwrap();

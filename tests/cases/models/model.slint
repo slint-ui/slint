@@ -52,7 +52,7 @@ export component TestCase inherits Window {
 }
 
 /*
-```rust
+```rust click_rows_of_vec_model
 let instance = TestCase::new().unwrap();
 
 // there should be nothing there
@@ -108,7 +108,7 @@ assert_eq!(instance.get_clicked_index(), 1);
 ```
 
 
-```rust
+```rust broken_model_does_not_panic
 // Test a broken model
 // The behavior is not really defined, but at least it shouldn't panic
 
@@ -296,7 +296,7 @@ assert.equal(instance.clicked_index, 1);
 ```
 
 ////////// Test push, remove and insert on repeater
-```rust
+```rust push_remove_insert_from_slint
 let instance = TestCase::new().unwrap();
 
 instance.invoke_push_person("world".into(), "a3".into(), 333.);
@@ -413,7 +413,7 @@ assert_eq(instance.get_clicked_name(), "Olivier");
 ```
 
 ////////// Issue #10278
-```rust
+```rust row_data_reads_component_property
 
 type ModelData = (slint::SharedString, slint::SharedString, f32);
 
