@@ -1,17 +1,21 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+use super::compile;
 use slint_interpreter::{Brush, Color, ComponentHandle, Value};
 
 fn brush(a: u8, r: u8, g: u8, b: u8) -> Value {
     Brush::from(Color::from_argb_u8(a, r, g, b)).into()
 }
 
-pub fn assert_shadow_tracks_source_paint() {
-    let compiler = slint_interpreter::Compiler::default();
-    let compiled = crate::testing::poll_once(
-        compiler.build_from_source(
-            r#"
+/// A shadow follows the fill, border color, and border width of the Rectangle that casts it.
+#[test]
+fn shadow_tracks_source_paint() {
+    if !crate::init() {
+        return;
+    }
+    let component = compile(
+        r#"
         export component TestCase inherits Window {
             width: 130px;
             height: 70px;
@@ -31,14 +35,10 @@ pub fn assert_shadow_tracks_source_paint() {
                 drop-shadow-offset-x: 60px;
             }
         }
-        "#
-            .into(),
-            "shadow_tracks_source_paint.slint".into(),
-        ),
+        "#,
     )
+    .create()
     .unwrap();
-    assert!(!compiled.has_errors());
-    let component = compiled.components().last().unwrap().create().unwrap();
     component.show().unwrap();
     let sample = |x: usize| {
         let image = component.window().take_snapshot().unwrap();
@@ -63,11 +63,14 @@ pub fn assert_shadow_tracks_source_paint() {
     assert_eq!(sample(72), (255, 0, 0));
 }
 
-pub fn assert_shadow_spread_preserves_adjusted_corner_radii() {
-    let compiler = slint_interpreter::Compiler::default();
-    let compiled = crate::testing::poll_once(
-        compiler.build_from_source(
-            r#"
+/// Corner radii that paint the same shape cast the same shadow, at any spread.
+#[test]
+fn shadow_spread_preserves_adjusted_corner_radii() {
+    if !crate::init() {
+        return;
+    }
+    let component = compile(
+        r#"
         export component TestCase inherits Window {
             width: 160px;
             height: 90px;
@@ -91,14 +94,10 @@ pub fn assert_shadow_spread_preserves_adjusted_corner_radii() {
                 drop-shadow-spread: root.spread;
             }
         }
-        "#
-            .into(),
-            "shadow_spread_preserves_adjusted_corner_radii.slint".into(),
-        ),
+        "#,
     )
+    .create()
     .unwrap();
-    assert!(!compiled.has_errors());
-    let component = compiled.components().last().unwrap().create().unwrap();
     component.show().unwrap();
     for (fill_alpha, alpha) in [(128, 128), (128, 255), (255, 128), (255, 255)] {
         component.set_property("fill", brush(fill_alpha, 0, 128, 0)).unwrap();

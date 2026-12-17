@@ -3484,6 +3484,7 @@ dependencies = [
  "lyon_path",
  "peniko",
  "rgb",
+ "slint",
  "vello",
  "vtable",
 ]

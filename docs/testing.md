@@ -27,6 +27,8 @@ Use the first place that fits:
    Add `rust`, `cpp`, and `js` blocks where the API allows.
    Add a `python` block only to test values, models, or callbacks crossing the API.
 3. Rendering: `tests/screenshots/cases/`.
+   A check a reference image can't express, such as a change between frames: `tests/renderers/tests/cases/`.
+   When all renderers share the checked code, such as text layout, run the check on one renderer.
 4. Windowing behavior shared by all backends, such as windows, popups, menus, and the event loop:
    `tests/backends/tests/cases/`.
 5. One crate's own code: its unit tests or `tests/`.
@@ -246,6 +248,16 @@ Use it only for behavior the testing backend can't show.
 
 ```
 cargo test --manifest-path tests/Cargo.toml -p test-backends
+```
+
+## Renderer Tests
+
+`tests/renderers/tests/cases/` runs once per renderer, in a window that renders offscreen.
+The FemtoVG cases pass without rendering on a machine without a WGPU adapter,
+unless `SLINT_TEST_REQUIRE_WGPU` is set.
+
+```
+cargo test --manifest-path tests/Cargo.toml -p test-renderers --all-features
 ```
 
 ## Embedded MCP Server
