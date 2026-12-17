@@ -280,7 +280,6 @@ component FileTreeRow inherits Rectangle {
                 enabled: root.node.kind == FileTreeNodeKind.file;
                 activated => { Api.open-file(root.node.path); }
             }
-            MenuSeparator {}
             MenuItem {
                 title: open-in-file-manager-name();
                 activated => { Api.open-file-manager(root.node.path); }
