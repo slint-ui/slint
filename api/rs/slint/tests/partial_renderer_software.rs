@@ -742,8 +742,10 @@ fn nowrap_text_change_doesnt_change_height() {
     assert!(!window.draw_if_needed(|_| { unreachable!() }));
     ui.set_first_text("Hello World longer".into());
 
-    let expected_width = ui.get_first_label_width().ceil() as _;
-    let expected_height = ui.get_first_label_height().ceil() as _;
+    // The dirty region covers the label grown by half the default font size of 12px,
+    // clipped to the window.
+    let expected_width = (ui.get_first_label_width().ceil() as i32 + 6).min(180);
+    let expected_height = ui.get_first_label_height().ceil() as i32 + 6;
 
     assert!(window.draw_if_needed(|renderer| {
         do_test_render_region(renderer, 0, 0, expected_width, expected_height);

@@ -1,19 +1,5 @@
 [
   {
-    "PushClipLayer": {
-      "clip": "M0,0 L60,0 L60,184 L0,184 Z",
-      "fill": "NonZero",
-      "transform": [
-        1.0,
-        0.0,
-        0.0,
-        1.0,
-        4.0,
-        4.0
-      ]
-    }
-  },
-  {
     "GlyphRun": {
       "brush": {
         "Solid": {
@@ -138,7 +124,6 @@
       ]
     }
   },
-  "PopLayer",
   {
     "Stroke": {
       "brush": {
@@ -173,20 +158,6 @@
     }
   },
   {
-    "PushClipLayer": {
-      "clip": "M0,0 L60,0 L60,184 L0,184 Z",
-      "fill": "NonZero",
-      "transform": [
-        1.0,
-        0.0,
-        0.0,
-        1.0,
-        74.0,
-        4.0
-      ]
-    }
-  },
-  {
     "GlyphRun": {
       "brush": {
         "Solid": {
@@ -311,7 +282,6 @@
       ]
     }
   },
-  "PopLayer",
   {
     "Stroke": {
       "brush": {
@@ -346,20 +316,6 @@
     }
   },
   {
-    "PushClipLayer": {
-      "clip": "M0,0 L60,0 L60,184 L0,184 Z",
-      "fill": "NonZero",
-      "transform": [
-        1.0,
-        0.0,
-        0.0,
-        1.0,
-        144.0,
-        4.0
-      ]
-    }
-  },
-  {
     "GlyphRun": {
       "brush": {
         "Solid": {
@@ -484,7 +440,6 @@
       ]
     }
   },
-  "PopLayer",
   {
     "Stroke": {
       "brush": {

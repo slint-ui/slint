@@ -72,20 +72,6 @@
   },
   "PopLayer",
   {
-    "PushClipLayer": {
-      "clip": "M0,0 L22.92,0 L22.92,17 L0,17 Z",
-      "fill": "NonZero",
-      "transform": [
-        1.0,
-        0.0,
-        0.0,
-        1.0,
-        5.33,
-        41.67
-      ]
-    }
-  },
-  {
     "GlyphRun": {
       "brush": {
         "Solid": {
@@ -140,7 +126,6 @@
       ]
     }
   },
-  "PopLayer",
   {
     "PushLayer": {
       "alpha": 0.5,
@@ -159,20 +144,6 @@
         1.0,
         0.0,
         0.0
-      ]
-    }
-  },
-  {
-    "PushClipLayer": {
-      "clip": "M0,0 L22.92,0 L22.92,17 L0,17 Z",
-      "fill": "NonZero",
-      "transform": [
-        1.0,
-        0.0,
-        0.0,
-        1.0,
-        31.75,
-        41.67
       ]
     }
   },
@@ -231,6 +202,5 @@
       ]
     }
   },
-  "PopLayer",
   "PopLayer"
 ]

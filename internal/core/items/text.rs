@@ -149,15 +149,30 @@ impl Item for ComplexText {
     fn bounding_rect(
         self: core::pin::Pin<&Self>,
         _window_adapter: &Rc<dyn WindowAdapter>,
-        _self_rc: &ItemRc,
+        self_rc: &ItemRc,
         geometry: LogicalRect,
     ) -> LogicalRect {
-        geometry
+        text_ink_bounding_rect(geometry, self_rc, self.font_size(), self.stroke_width())
     }
 
     fn clips_children(self: core::pin::Pin<&Self>) -> bool {
         false
     }
+}
+
+/// The item's geometry, grown to cover glyph ink that `draw_text` doesn't clip.
+fn text_ink_bounding_rect(
+    geometry: LogicalRect,
+    self_rc: &ItemRc,
+    local_font_size: LogicalLength,
+    stroke_width: LogicalLength,
+) -> LogicalRect {
+    let font_size = crate::items::WindowItem::resolved_font_size(self_rc, local_font_size)
+        .unwrap_or(crate::textlayout::DEFAULT_FONT_SIZE);
+    // Glyph outlines can reach past their line box: italic overhangs, negative side bearings,
+    // and diacritics stacked above the ascent. Half an em covers the common cases.
+    let margin = font_size / (2 as Coord) + stroke_width.max(LogicalLength::default());
+    geometry.outer_rect(euclid::SideOffsets2D::from_length_all_same(margin))
 }
 
 impl ItemConsts for ComplexText {
@@ -497,10 +512,15 @@ impl Item for StyledTextItem {
     fn bounding_rect(
         self: core::pin::Pin<&Self>,
         _window_adapter: &Rc<dyn WindowAdapter>,
-        _self_rc: &ItemRc,
+        self_rc: &ItemRc,
         geometry: LogicalRect,
     ) -> LogicalRect {
-        geometry
+        text_ink_bounding_rect(
+            geometry,
+            self_rc,
+            self.default_font_size(),
+            LogicalLength::default(),
+        )
     }
 
     fn clips_children(self: Pin<&Self>) -> bool {
@@ -886,10 +906,10 @@ impl Item for SimpleText {
     fn bounding_rect(
         self: core::pin::Pin<&Self>,
         _window_adapter: &Rc<dyn WindowAdapter>,
-        _self_rc: &ItemRc,
+        self_rc: &ItemRc,
         geometry: LogicalRect,
     ) -> LogicalRect {
-        geometry
+        text_ink_bounding_rect(geometry, self_rc, self.font_size(), LogicalLength::default())
     }
 
     fn clips_children(self: core::pin::Pin<&Self>) -> bool {
