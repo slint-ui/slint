@@ -132,7 +132,10 @@ pub fn setup(
 
     api.on_copy_nine_slice_expression(|value| copy_to_clipboard(&value, "nine-slice expression"));
     api.on_copy_file_path(|path| copy_to_clipboard(&path, "file path"));
-    api.on_open_file(|path| open_with_default_application(std::ffi::OsStr::new(path.as_str())));
+    api.on_open_file(|path| match Url::from_file_path(path.as_str()) {
+        Ok(url) => super::super::open_in_vscode(&url, None),
+        Err(()) => tracing::warn!("Cannot open {path} in VS Code: invalid file path"),
+    });
 
     controller
 }
