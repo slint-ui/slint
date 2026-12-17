@@ -13,7 +13,6 @@ pub use i_slint_core::items::AutoBool;
 pub use i_slint_core::lengths::LogicalPoint;
 pub use i_slint_core::platform::InternalEvent;
 use i_slint_core::platform::WindowEvent;
-pub use i_slint_core::window::PopupWindowLocation;
 pub use i_slint_core::window::WindowInner;
 
 /// Simulate a mouse click at `(x, y)` and release after a while at the same position
@@ -230,10 +229,7 @@ pub fn native_popup_windows(
     let adapters = WindowInner::from_pub(window)
         .active_popups()
         .iter()
-        .map(|popup| match &popup.location {
-            PopupWindowLocation::TopLevel(adapter) => Ok(adapter.clone()),
-            PopupWindowLocation::ChildWindow(_) => Err(ChildWindowPopupError),
-        })
+        .map(|popup| popup.native_adapter().ok_or(ChildWindowPopupError))
         .collect::<Result<Vec<_>, _>>()?;
     let mut windows = Vec::new();
     for adapter in adapters {

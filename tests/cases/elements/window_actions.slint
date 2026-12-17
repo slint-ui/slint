@@ -249,6 +249,10 @@ child.show().unwrap();
 parent.hide().unwrap();
 assert!(child.window().is_visible());
 child.hide().unwrap();
+let parent = TestCase::new().unwrap();
+child.window().show_with_options(WindowOptions::default().with_parent(parent.window())).unwrap();
+drop(parent);
+assert!(!child.window().is_visible());
 ```
 
 ```cpp
@@ -270,6 +274,11 @@ child->show();
 parent->hide();
 assert(child->window().is_visible());
 child->hide();
+{
+    auto hidden_parent = TestCase::create();
+    assert(child->window().show({ .parent = &hidden_parent->window() }));
+}
+assert(!child->window().is_visible());
 ```
 
 ```js

@@ -17,7 +17,7 @@ use i_slint_core::lengths::{LogicalBorderRadius, LogicalRect};
 use i_slint_core::platform::WindowEvent;
 #[cfg(feature = "system-testing")]
 use i_slint_core::window::WindowAdapter;
-use i_slint_core::window::{PopupWindowLocation, WindowInner};
+use i_slint_core::window::WindowInner;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -1425,11 +1425,11 @@ fn listed_popups(window: &WindowInner) -> Vec<(ItemRc, ItemTreeRc, Option<Logica
         .active_popups()
         .iter()
         .filter_map(|popup| {
-            let location = match popup.location {
-                PopupWindowLocation::ChildWindow(location) => Some(location),
-                PopupWindowLocation::TopLevel(_) => None,
-            };
-            Some((popup.parent_item.upgrade()?, popup.component.clone(), location))
+            Some((
+                popup.parent_item.upgrade()?,
+                popup.component.clone(),
+                popup.non_native_position(),
+            ))
         })
         .collect()
 }

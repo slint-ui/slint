@@ -374,3 +374,19 @@ fn every_item_has_element_infos() {
         i_slint_backend_testing::ElementHandle::find_by_element_id(&instance, "TestCase::icon");
     assert_eq!(icons.count(), 1);
 }
+
+/// Dropping a parent that was never shown hides the windows shown with it as their parent.
+#[test]
+fn dropping_hidden_parent_hides_child_window() {
+    let code = "export component TestCase inherits Window { width: 100px; height: 100px; }";
+    let child = compile(code, "TestCase");
+    let parent = child.definition().create().unwrap();
+    child
+        .window()
+        .show_with_options(slint_interpreter::WindowOptions::default().with_parent(parent.window()))
+        .unwrap();
+    assert!(child.window().is_visible());
+
+    drop(parent);
+    assert!(!child.window().is_visible());
+}
