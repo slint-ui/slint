@@ -82,7 +82,7 @@ instance.show().unwrap();
 instance.window().set_size(slint::LogicalSize::new(300., 300.));
 let inner = slint_testing::WindowInner::from_pub(instance.window());
 let dialog_position = || {
-    let popups = inner.active_popups();
+    let popups = inner.sub_windows();
     assert_eq!(popups.len(), 1, "one dialog is shown");
     popups[0].non_native_position().expect("the dialog is in the window")
 };
@@ -110,7 +110,7 @@ slint_testing::mock_elapsed_time(1);
 // hide() from within the dialog
 click(instance.window(), 150., 120.);
 assert_eq!(instance.get_answers(), 1);
-assert!(inner.active_popups().is_empty());
+assert!(inner.sub_windows().is_empty());
 click(instance.window(), 10., 10.);
 assert_eq!(instance.get_background_clicks(), 1, "the window gets input again");
 
@@ -119,26 +119,26 @@ instance.invoke_open();
 assert_eq!(instance.get_dialog_inits(), 2);
 dialog_position();
 instance.invoke_close();
-assert!(inner.active_popups().is_empty());
+assert!(inner.sub_windows().is_empty());
 
 // Esc rejects it: it clicks the cancel button and hides the dialog
 instance.invoke_open();
 instance.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Escape.into() });
 instance.window().dispatch_event(WindowEvent::KeyReleased { text: slint::platform::Key::Escape.into() });
 assert_eq!(instance.get_cancels(), 1);
-assert!(inner.active_popups().is_empty());
+assert!(inner.sub_windows().is_empty());
 
 // So does its cancel button
 instance.invoke_open();
 let cancel = slint_testing::ElementHandle::find_by_accessible_label(&instance, "Cancel").next();
 cancel.expect("the dialog's cancel button").invoke_accessible_default_action();
 assert_eq!(instance.get_cancels(), 2);
-assert!(inner.active_popups().is_empty());
+assert!(inner.sub_windows().is_empty());
 
 // Hiding the window hides the dialog
 instance.invoke_open();
 instance.hide().unwrap();
-assert!(inner.active_popups().is_empty());
+assert!(inner.sub_windows().is_empty());
 instance.show().unwrap();
 instance.invoke_open();
 assert_eq!(instance.get_dialog_inits(), 6, "it was hidden");

@@ -48,10 +48,10 @@ fn click(window: &slint::Window, x: f32, y: f32) {
 
 fn popup_count(window: &slint::Window) -> usize {
     let inner = WindowInner::from_pub(window);
-    for p in inner.active_popups().iter() {
+    for p in inner.sub_windows().iter() {
         assert!(p.native_adapter().is_some(), "the popup should be a native popup window");
     }
-    inner.active_popups().len()
+    inner.sub_windows().len()
 }
 
 let instance = TestCase::new().unwrap();
@@ -91,10 +91,10 @@ fn click(window: &slint::Window, x: f32, y: f32) {
 
 fn popup_count(window: &slint::Window) -> usize {
     let inner = WindowInner::from_pub(window);
-    for p in inner.active_popups().iter() {
+    for p in inner.sub_windows().iter() {
         assert!(p.non_native_position().is_some(), "the popup should be shown inside the dialog");
     }
-    inner.active_popups().len()
+    inner.sub_windows().len()
 }
 
 let instance = TestCase::new().unwrap();

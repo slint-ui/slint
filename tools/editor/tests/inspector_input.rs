@@ -150,7 +150,7 @@ fn inspector_combo_overlaps_selection_and_keeps_preview_clear() {
         assert!(!editor.get_focus_visible());
         let popup_position = {
             let window = WindowInner::from_pub(editor.window());
-            let popups = window.active_popups();
+            let popups = window.sub_windows();
             popups.last().unwrap().non_native_position().expect("expected an embedded popup")
         };
         let popup = ElementHandle::find_by_element_id(&editor, "InspectorComboBox::popup-surface")

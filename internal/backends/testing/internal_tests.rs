@@ -227,7 +227,7 @@ pub fn native_popup_windows(
     window: &i_slint_core::api::Window,
 ) -> Result<Vec<i_slint_core::window::WindowAdapterRc>, ChildWindowPopupError> {
     let adapters = WindowInner::from_pub(window)
-        .active_popups()
+        .sub_windows()
         .iter()
         .map(|popup| popup.native_adapter().ok_or(ChildWindowPopupError))
         .collect::<Result<Vec<_>, _>>()?;

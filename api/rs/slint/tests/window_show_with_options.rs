@@ -47,7 +47,7 @@ fn escape_in_the_window_keeps_the_parents_popup_open() {
 
     let text = slint::platform::Key::Escape.into();
     other.window().dispatch_event(WindowEvent::KeyPressed { text });
-    assert_eq!(WindowInner::from_pub(main.window()).active_popups().len(), 1);
+    assert_eq!(WindowInner::from_pub(main.window()).sub_windows().len(), 1);
 }
 
 #[test]

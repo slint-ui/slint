@@ -37,7 +37,7 @@ fn popup_focus_in_conditional_init() {
     app.show().unwrap();
     app.invoke_show_popup();
 
-    let popup_adapter = WindowInner::from_pub(app.window()).active_popups()[0].native_adapter();
+    let popup_adapter = WindowInner::from_pub(app.window()).sub_windows()[0].native_adapter();
     let window = popup_adapter.as_ref().map_or(app.window(), |adapter| adapter.window());
 
     window.dispatch_event(WindowEvent::KeyPressed { text: "x".into() });

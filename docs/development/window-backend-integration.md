@@ -195,9 +195,11 @@ The windows and popups shown from a window form a tree, defined in `internal/cor
   It has its own children, such as a popup opened from it.
 
 A native window's children belong to its own `WindowInner`.
-`WindowInner::active_popups()` returns the popups of one native window, in the order they were opened.
+`WindowInner::sub_windows()` returns the sub-windows of one native window, such as popups, in the order they were opened.
 That's also their z-order, across all branches of the tree.
-It includes the native popups shown from it, but not their own popups.
+It includes the native sub-windows shown from it, but not their own sub-windows.
+Each child with a role other than `WindowRole::Window` is a sub-window.
+Its role-independent state lives in `SubWindowData`.
 
 Ownership follows these rules:
 
@@ -453,8 +455,8 @@ let focus = WindowInner::from_pub(&window).focus_item.borrow().clone();
 // Check scale factor
 let scale = WindowInner::from_pub(&window).scale_factor();
 
-// Check active popups
-let popups = WindowInner::from_pub(&window).active_popups();
+// Check open sub-windows, such as popups
+let sub_windows = WindowInner::from_pub(&window).sub_windows();
 ```
 
 ## Testing

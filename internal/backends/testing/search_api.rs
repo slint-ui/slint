@@ -477,9 +477,9 @@ impl ElementHandle {
     /// or None for a window's root element, or once the element is gone.
     #[cfg(feature = "system-testing")]
     pub(crate) fn parent_element(&self) -> Option<ElementHandle> {
-        let active_popups = self.active_popups();
+        let sub_windows = self.sub_windows();
         let parent_item = |item: &ItemRc| {
-            active_popups
+            sub_windows
                 .iter()
                 .find(|(_, popup)| item.is_root_item_of(popup))
                 .map(|(popup_parent, _)| popup_parent.clone())
@@ -503,7 +503,7 @@ impl ElementHandle {
         let window = WindowInner::from_pub(window_adapter.window());
         let position = i_slint_core::lengths::logical_point_from_api(position);
         let supports_transformations = window_adapter.renderer().supports_transformations();
-        let popups: Vec<_> = listed_popups(window)
+        let popups: Vec<_> = listed_sub_windows(window)
             .into_iter()
             .filter_map(|(_, popup, location)| Some((popup, location?)))
             .collect();
@@ -609,7 +609,7 @@ impl ElementHandle {
     pub(crate) fn track_existence(&self) {
         let Some(mut holder) = self.item.upgrade().and_then(|item| {
             if let Some(window_adapter) = item.window_adapter() {
-                WindowInner::from_pub(window_adapter.window()).popups_generation();
+                WindowInner::from_pub(window_adapter.window()).sub_windows_generation();
             }
             ItemRc::new_root(item.item_tree().clone())
                 .parent_item(ParentItemTraversalMode::FindAllParents)
@@ -1401,7 +1401,7 @@ impl ElementHandle {
             .upgrade()
             .and_then(|item| item.window_adapter())
             .map(|window_adapter| {
-                listed_popups(WindowInner::from_pub(window_adapter.window()))
+                listed_sub_windows(WindowInner::from_pub(window_adapter.window()))
                     .into_iter()
                     .map(|(popup_parent, popup, _)| (popup_parent, popup))
                     .collect()
@@ -1417,12 +1417,12 @@ impl ElementHandle {
     }
 }
 
-/// Returns the popups of `window` that the element tree lists, with the item that shows each one.
-/// The location is `None` for a popup in its own native window.
-fn listed_popups(window: &WindowInner) -> Vec<(ItemRc, ItemTreeRc, Option<LogicalPoint>)> {
-    window.popups_generation();
+/// Returns the sub-windows of `window` that the element tree lists, with the item that shows each one.
+/// The location is `None` for a sub-window in its own native window.
+fn listed_sub_windows(window: &WindowInner) -> Vec<(ItemRc, ItemTreeRc, Option<LogicalPoint>)> {
+    window.sub_windows_generation();
     window
-        .active_popups()
+        .sub_windows()
         .iter()
         .filter_map(|popup| {
             Some((

@@ -106,7 +106,7 @@ assert!(slint_testing::native_popup_windows(instance.window()).unwrap().is_empty
 use slint_testing::WindowInner;
 
 fn open_popups(window: &slint::Window) -> usize {
-    let popups = WindowInner::from_pub(window).active_popups();
+    let popups = WindowInner::from_pub(window).sub_windows();
     assert!(
         popups.iter().all(|p| p.non_native_position().is_some()),
         "the popups should be shown inside the main window"

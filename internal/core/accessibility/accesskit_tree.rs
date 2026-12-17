@@ -644,7 +644,7 @@ impl AccessKitTree {
         let root_item = ItemRc::new_root(component);
 
         let popups = window_inner
-            .active_popups()
+            .sub_windows()
             .iter()
             .filter_map(|popup| {
                 let location = popup.non_native_position()?;
@@ -1037,7 +1037,7 @@ struct ModalPopups {
 /// and a menu of a menu bar, as that stays in use while its menu is open.
 fn modal_popups(window: &WindowInner, root_item: &ItemRc) -> Option<ModalPopups> {
     let mut modal = ModalPopups { trees: Vec::new(), ancestors: Vec::new() };
-    for popup in window.active_popups().iter() {
+    for popup in window.sub_windows().iter() {
         if popup.non_native_position().is_none() {
             continue;
         }
@@ -1046,7 +1046,7 @@ fn modal_popups(window: &WindowInner, root_item: &ItemRc) -> Option<ModalPopups>
             item.downcast::<crate::items::ContextMenu>()
                 .is_some_and(|menu| menu.as_pin_ref().is_menu_bar())
         });
-        if matches!(popup.window_kind, WindowKind::ToolTip) || opened_from_menu_bar {
+        if popup.window_kind() == Some(WindowKind::ToolTip) || opened_from_menu_bar {
             continue;
         }
         modal.trees.push(popup.component.clone());
