@@ -208,7 +208,7 @@ fn process_case(
             output,
             r"
 #[rust_analyzer::skip]
-{test_attribute} {} fn t_{}() {{
+{test_attribute} {} fn {}() {{
     (|| -> ::std::result::Result<(), ::std::boxed::Box<dyn ::std::error::Error>> {{
         use i_slint_backend_testing as slint_testing;
         slint_testing::init_no_event_loop();
@@ -219,7 +219,7 @@ fn process_case(
     .unwrap()
 }}",
             ignored,
-            i,
+            x.name.map_or_else(|| format!("t_{i}"), str::to_string),
             x.source.replace('\n', "\n        ")
         )?;
     }

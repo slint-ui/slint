@@ -128,6 +128,8 @@ For a layout case, see [Writing a layout test case](development/layout-system.md
 The rust driver will compile each snippet of code and put it in a `slint!` macro in its own module
 In addition, if there are ```` ```rust ```` blocks in a comment, they are extracted into a `#[test]`
 function in the same module. This is useful to test the rust api.
+A name after the language, as in ```` ```rust escape_closes_popup ````, names that function.
+The C++ and Node drivers print the name before running the block.
 The `SLINT_TEST_FILTER` environment variable can be set while building to only build the tests
 that matches the filter.
 Example: to run all the layout tests:
