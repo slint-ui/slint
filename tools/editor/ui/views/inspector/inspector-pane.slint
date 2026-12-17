@@ -86,7 +86,7 @@ export component InspectorPane inherits Rectangle {
                 width: parent.width;
                 alignment: start;
 
-                if Api.current-element.source-uri != "" && Api.current-element.component-name == "": InspectorElementIdSection { }
+                if Api.current-element.source-uri != "": InspectorElementIdSection { }
 
                 if InspectorContext.has-backend-rect(): InspectorGeometrySection { }
 
