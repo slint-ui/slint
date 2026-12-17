@@ -17,7 +17,8 @@ Use the first place that fits:
 
 1. Diagnostics: `internal/compiler/tests/syntax/`.
    Every diagnostic of the file is checked, so a missing warning is pinned too.
-   Use `//edition:` for edition-dependent behavior.
+   Use `//edition:` for edition-dependent behavior,
+   and `//experimental: none` to disable the experimental features.
 2. Language and runtime behavior, including core behavior on a compiled component: `tests/cases/`.
    All generators and the interpreter run it on the testing backend.
    Live-preview mode also runs the `rust` and `cpp` blocks on the interpreter.
