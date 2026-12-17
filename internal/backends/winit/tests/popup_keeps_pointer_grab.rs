@@ -1,14 +1,17 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-//! A popup that receives a press keeps receiving the moves and the release,
-//! even when the pointer leaves the popup and is released over the parent window.
+//! A popup that receives a press keeps receiving the moves and the releases,
+//! even when the pointer leaves the popup and another button is pressed over the parent window.
+//! Moving the pointer from the popup to the parent window clears the popup's hover.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
 use slint::winit_031::{CustomApplicationHandler, EventResult, WinitWindowAccessor, winit};
+use winit::event::ElementState::{Pressed, Released};
+use winit::event::MouseButton::{Left, Right};
 use winit::event::{ButtonSource, ElementState, MouseButton, PointerSource, WindowEvent};
 use winit::raw_window_handle::RawWindowHandle;
 use winit::window::WindowId;
@@ -51,16 +54,21 @@ slint::slint! {
     }
 }
 
-fn pointer_event(scale_factor: f32, x: f32, y: f32, state: Option<ElementState>) -> WindowEvent {
+fn pointer_event(
+    scale_factor: f32,
+    x: f32,
+    y: f32,
+    button: Option<(MouseButton, ElementState)>,
+) -> WindowEvent {
     let position = slint::LogicalPosition::new(x, y).to_physical(scale_factor);
     let position = winit::dpi::PhysicalPosition::new(position.x as f64, position.y as f64);
-    match state {
-        Some(state) => WindowEvent::PointerButton {
+    match button {
+        Some((button, state)) => WindowEvent::PointerButton {
             device_id: None,
             state,
             position,
             primary: true,
-            button: ButtonSource::Mouse(MouseButton::Left),
+            button: ButtonSource::Mouse(button),
             is_macos_activation_click: false,
         },
         None => WindowEvent::PointerMoved {
@@ -108,20 +116,26 @@ impl CustomApplicationHandler for DragOutOfPopup {
                 // Click the main window to open the popup.
                 vec![
                     pointer_event(scale_factor, 15., 15., None),
-                    pointer_event(scale_factor, 15., 15., Some(ElementState::Pressed)),
-                    pointer_event(scale_factor, 15., 15., Some(ElementState::Released)),
+                    pointer_event(scale_factor, 15., 15., Some((Left, Pressed))),
+                    pointer_event(scale_factor, 15., 15., Some((Left, Released))),
                 ]
             }
             // Wait until the platform has placed the popup.
             1 if winit_window.outer_position().is_err() => return EventResult::Propagate,
-            // Press inside the popup, then drag to the parent window above and release there.
+            // Press inside the popup, then drag to the parent window above,
+            // and click and release there with another button.
+            // Then hover the popup and move to the parent window without a button.
             1 => {
                 slint::quit_event_loop().unwrap();
                 vec![
                     pointer_event(scale_factor, 10., 10., None),
-                    pointer_event(scale_factor, 10., 10., Some(ElementState::Pressed)),
+                    pointer_event(scale_factor, 10., 10., Some((Left, Pressed))),
                     pointer_event(scale_factor, -50., -50., None),
-                    pointer_event(scale_factor, -50., -50., Some(ElementState::Released)),
+                    pointer_event(scale_factor, -50., -50., Some((Right, Pressed))),
+                    pointer_event(scale_factor, -50., -50., Some((Right, Released))),
+                    pointer_event(scale_factor, -50., -50., Some((Left, Released))),
+                    pointer_event(scale_factor, 10., 10., None),
+                    pointer_event(scale_factor, -50., -50., None),
                 ]
             }
             _ => vec![],
@@ -159,6 +173,6 @@ fn main() {
     assert_eq!(windows.borrow().len(), 2, "the popup didn't open");
     assert!(app.get_popup_was_pressed(), "the popup didn't get the press");
     assert!(!app.get_popup_pressed(), "the popup didn't get the release");
-    assert!(!app.get_popup_hovered(), "the popup still shows hover after the drag left it");
+    assert!(!app.get_popup_hovered(), "the popup still shows hover after the pointer left it");
     assert_eq!(app.get_parent_clicks(), 1, "the parent window got the drag");
 }

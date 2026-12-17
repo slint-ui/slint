@@ -275,6 +275,7 @@ fn mouse_cursor_image() -> Image {
     let svg = i_slint_core::graphics::load_image_from_embedded_data(
         Slice::from_slice(include_bytes!("mouse-pointer.svg")),
         Slice::from_slice(b"svg"),
+        None,
     );
     let inner: &i_slint_core::ImageInner = (&svg).into();
     match inner.render_to_buffer(None) {

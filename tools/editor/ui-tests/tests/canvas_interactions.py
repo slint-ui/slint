@@ -314,7 +314,7 @@ def live_modifier_resize(
             )
         )
         if press_shift_during_drag:
-            assert after_modifier[2] == after_modifier[3]
+            assert abs(after_modifier[2] * 2 - after_modifier[3] * 3) < 0.01
         else:
             assert after_modifier[2] != after_modifier[3]
         snapshot.assert_unchanged_now()

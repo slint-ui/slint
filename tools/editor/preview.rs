@@ -362,7 +362,7 @@ impl PreviewState {
         if let Some(api) = self.api.upgrade() {
             api.set_preview_area(Default::default());
             ui::ui_set_project_components(&api, &[]);
-            outline::reset_outline(&api, None);
+            api.set_outline(Default::default());
         }
         self.set_preview_availability(ui::PreviewAvailability::Unavailable);
     }
@@ -1247,17 +1247,16 @@ fn show_document_offset_range(url: slint::SharedString, start: i32, end: i32, ta
     }
 }
 
-fn vscode_url(url: &Url, position: lsp_types::Position) -> Option<String> {
+fn vscode_url(url: &Url, position: Option<lsp_types::Position>) -> Option<String> {
     if url.scheme() != "file" {
         return None;
     }
     let host = url.host_str().map(|host| format!("//{host}")).unwrap_or_default();
-    Some(format!(
-        "vscode://file{host}{}:{}:{}",
-        url.path(),
-        position.line + 1,
-        position.character + 1
-    ))
+    let mut target = format!("vscode://file{host}{}", url.path());
+    if let Some(position) = position {
+        target.push_str(&format!(":{}:{}", position.line + 1, position.character + 1));
+    }
+    Some(target)
 }
 
 fn open_in_code_editor(url: slint::SharedString, offset: i32) {
@@ -1271,7 +1270,11 @@ fn open_in_code_editor(url: slint::SharedString, offset: i32) {
         );
         return;
     };
-    let Some(target) = vscode_url(&url, position) else {
+    open_in_vscode(&url, Some(position));
+}
+
+fn open_in_vscode(url: &Url, position: Option<lsp_types::Position>) {
+    let Some(target) = vscode_url(url, position) else {
         tracing::warn!("Cannot open {url} in the code editor: not a local file");
         return;
     };
@@ -1514,11 +1517,16 @@ fn drop_image(path: &Path, image: &slint::Image, position: LogicalPoint) {
     }
 }
 
-fn image_in_project(image: &Path, slint_file: &Path) -> Option<std::path::PathBuf> {
-    let project_root = PREVIEW_STATE
-        .with_borrow(|preview_state| preview_state.current_project_root.clone())
+fn project_directory(project_root: Option<&Url>, slint_file: &Path) -> Option<std::path::PathBuf> {
+    project_root
         .and_then(|root| root.to_file_path().ok())
-        .or_else(|| slint_file.parent().map(Path::to_path_buf))?;
+        .or_else(|| slint_file.parent().map(Path::to_path_buf))
+}
+
+fn image_in_project(image: &Path, slint_file: &Path) -> Option<std::path::PathBuf> {
+    let project_root = PREVIEW_STATE.with_borrow(|preview_state| {
+        project_directory(preview_state.current_project_root.as_ref(), slint_file)
+    })?;
     project_image(image, &project_root)
 }
 
@@ -2322,7 +2330,15 @@ fn previewed_component_changed() {
                 ui::ui_set_project_components(&api, &preview_state.known_components);
                 let component =
                     document_cache.component(&previewed_url, preview_component.as_deref());
-                outline::reset_outline(&api, component);
+                let project_directory = previewed_url.to_file_path().ok().and_then(|file| {
+                    project_directory(preview_state.current_project_root.as_ref(), &file)
+                });
+                outline::reset_outline(
+                    &api,
+                    component,
+                    document_cache.clone(),
+                    project_directory.as_deref(),
+                );
                 ui::ui_set_preview_data(&api, preview_data, preview_component.clone());
             }
         });
@@ -3461,17 +3477,16 @@ mod tests {
     }
 
     #[test]
-    fn vscode_url_points_at_the_binding() {
-        let position = lsp_types::Position::new(4, 12);
+    fn vscode_url_opens_a_file_or_binding() {
+        let position = Some(lsp_types::Position::new(4, 12));
         for (file, expected) in [
-            (
-                "file:///home/me/My%20App/main.slint",
-                "vscode://file/home/me/My%20App/main.slint:5:13",
-            ),
-            ("file:///C:/app/main.slint", "vscode://file/C:/app/main.slint:5:13"),
-            ("file://server/share/main.slint", "vscode://file//server/share/main.slint:5:13"),
+            ("file:///home/me/My%20App/main.slint", "vscode://file/home/me/My%20App/main.slint"),
+            ("file:///C:/app/main.slint", "vscode://file/C:/app/main.slint"),
+            ("file://server/share/main.slint", "vscode://file//server/share/main.slint"),
         ] {
-            assert_eq!(vscode_url(&Url::parse(file).unwrap(), position).as_deref(), Some(expected));
+            let url = Url::parse(file).unwrap();
+            assert_eq!(vscode_url(&url, None).as_deref(), Some(expected));
+            assert_eq!(vscode_url(&url, position), Some(format!("{expected}:5:13")));
         }
         assert_eq!(vscode_url(&Url::parse("builtin:/std/main.slint").unwrap(), position), None);
     }

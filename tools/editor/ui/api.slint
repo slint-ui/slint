@@ -289,7 +289,8 @@ export struct OutlineTreeNode {
     element-id: string,
     uri: string,
     offset: int,
-
+    definition-name: string,
+    definition-uri: string,
 }
 
 export enum DropLocation {
@@ -334,7 +335,6 @@ export struct ImageAssetPreview {
 }
 
 export global Api {
-    out property <length> minimum-square-resize-size: 80px;
     // # Properties
     // ## General preview state:
     // enable editing mode

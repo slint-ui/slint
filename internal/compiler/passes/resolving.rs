@@ -419,7 +419,7 @@ pub fn resolve_expressions(
         visit_all_expressions(component, |expression, _| {
             expression.visit_recursive(&mut |expression| {
                 if let Expression::ImageReference {
-                    resource_ref: ImageReference::Source(path),
+                    resource_ref: ImageReference::Source { path, .. },
                     ..
                 } = expression
                 {
@@ -904,7 +904,7 @@ impl Expression {
                     node.source_file.path().parent().join(&s).unwrap_or_else(|| SourcePath::new(&s))
                 }
             };
-            ImageReference::Source(path)
+            ImageReference::Source { path, header: None }
         };
 
         // Slint SC decodes the image at compile time, so only a file on disk
@@ -914,7 +914,7 @@ impl Expression {
             ImageReference::DataUri(_) => {
                 ctx.diag.slint_sc_error("Data URIs in @image-url() are", &node)
             }
-            ImageReference::Source(path) if path.as_native_path().is_none() => {
+            ImageReference::Source { path, .. } if path.as_native_path().is_none() => {
                 ctx.diag.slint_sc_error("URLs in @image-url() are", &node)
             }
             _ => {}
@@ -2101,7 +2101,7 @@ impl Expression {
         }
 
         if matches!(&function, Callable::Callback(nr) if nr.name() == "init") {
-            if node.source_file().and_then(|f| f.edition()) >= Some(SlintEdition::V1_20) {
+            if node.edition_from(SlintEdition::V1_20) {
                 ctx.diag.push_error("Calling 'init' explicitly isn't allowed".into(), &node);
             } else {
                 ctx.diag.push_warning(
@@ -3093,8 +3093,8 @@ fn continue_lookup_within_element(
                 "The function '{}' is private. Annotate it with 'public' to make it accessible from other components",
                 second.text()
             );
-            let is_error = !lookup_result.is_local_to_component
-                || second.source_file().and_then(|f| f.edition()) >= Some(SlintEdition::V1_20);
+            let is_error =
+                !lookup_result.is_local_to_component || second.edition_from(SlintEdition::V1_20);
             if is_error {
                 ctx.diag.push_error(message, &second);
             } else {
@@ -3422,8 +3422,7 @@ fn resolve_two_way_bindings_for_element(
                             );
                         }
                     } else if rhs_lookup.property_visibility == PropertyVisibility::InOut {
-                        if node.source_file().and_then(|f| f.edition()) >= Some(SlintEdition::V1_20)
-                        {
+                        if node.edition_from(SlintEdition::V1_20) {
                             diag.push_error(
                                 format!(
                                     "Cannot link an '{}' property to an '{}' property. Declare it '{}'",
