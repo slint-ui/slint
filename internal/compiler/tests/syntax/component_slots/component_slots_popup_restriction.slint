@@ -19,8 +19,56 @@ component PopupViews {
     for page in pages: page { }
 }
 
+component Popup { PopupWindow { @children } }
+
+component ReplacedPopupViews {
+    slot <[Rectangle]> pages << [Rectangle { }]
+    PopupWindow {
+        for page in pages: Rectangle { x: page.x; }
+//                         >                      <error{Collection slot 'pages' cannot appear in a PopupWindow}
+    }
+    for page in pages: page { }
+}
+
+component ClearedPopupViews {
+    slot <[Rectangle]> pages << [Rectangle { }]
+    PopupWindow {
+        for page in pages: Rectangle { x: page.x; }
+//                         >                      <error{Collection slot 'pages' cannot appear in a PopupWindow}
+    }
+    for page in pages: page { }
+}
+
+component WrappedPopupViews {
+    slot <[Rectangle]> pages << [Rectangle { }]
+    Popup {
+        for page in pages: Rectangle { x: page.x; }
+//                         >                      <error{Collection slot 'pages' cannot appear in a PopupWindow}
+    }
+    for page in pages: page { }
+}
+
+component KeptPopupViews {
+    slot <[Rectangle]> pages << [Rectangle { }]
+    Popup {
+        for page in pages: Rectangle { x: page.x; }
+    }
+    for page in pages: page { }
+}
+
+component ClearedSlotHost {
+    slot content << Rectangle { }
+    PopupWindow { content { } }
+//                >         <error{The slot 'content' cannot appear in a PopupWindow}
+}
+
 export component FailSlotInPopup inherits Rectangle {
     PopupViews { pages << [Rectangle { }] }
+    ReplacedPopupViews { pages << [Rectangle { }] }
+    ClearedPopupViews { pages << [] }
+    WrappedPopupViews { pages << [Rectangle { }] }
+    KeptPopupViews { }
+    ClearedSlotHost { content << { } }
     PopupSlotHost {
         header << Rectangle { }
     }

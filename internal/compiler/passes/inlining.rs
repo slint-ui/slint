@@ -304,6 +304,7 @@ fn inline_element(
     }
 
     let mut move_children_into_popup = None;
+    let mut rejected_in_popup = false;
     let forwarded_sources_by_target: HashMap<SmolStr, Vec<SmolStr>> =
         elem_mut.forwarded_slots.iter().fold(HashMap::new(), |mut map, forwarding| {
             map.entry(crate::parser::normalize_identifier(forwarding.target.as_str()))
@@ -333,6 +334,10 @@ fn inline_element(
                 child.borrow_mut().slot_target = None;
             }
         }
+        let replaces_defaults = supplied
+            && inlined_cip.parent.borrow().children.get(inlined_cip.insertion_index).is_some_and(
+                |child| child.borrow().slot_default.as_deref() == Some(slot_name.as_str()),
+            );
         if let Some(insertion_element) = mapping.get(&element_key(inlined_cip.parent.clone())) {
             insertions_by_parent
                 .entry(element_key(insertion_element.clone()))
@@ -345,7 +350,7 @@ fn inline_element(
                     supplied,
                     children,
                 });
-        } else if !children.is_empty() {
+        } else if !children.is_empty() || replaces_defaults {
             let enclosing = inlined_cip.parent.borrow().enclosing_component.upgrade().unwrap();
             let in_popup = inlined_component
                 .sub_windows
@@ -357,9 +362,10 @@ fn inline_element(
                     diag.has_errors(),
                     "error_on_slot_in_inner_builtin reports @children in a Menu"
                 );
-            } else if slot_name == DEFAULT_SLOT_NAME {
+            } else if slot_name == DEFAULT_SLOT_NAME && !replaces_defaults {
                 move_children_into_popup = Some(children);
             } else {
+                rejected_in_popup = true;
                 diag.push_error(
                     format!(
                         "{} cannot appear in a PopupWindow",
@@ -413,7 +419,7 @@ fn inline_element(
             let removed_len = named_slots::take_defaults(
                 &destination[adjusted_index..],
                 &insertion.slot_name,
-                insertion.supplied,
+                insertion.supplied && !rejected_in_popup,
                 kept_marker,
                 &mut removed_defaults,
             );
@@ -555,7 +561,10 @@ fn inline_element(
                 *cip = ChildrenInsertionPoint {
                     parent: insertion_element.clone(),
                     insertion_index: inlined_cip.insertion_index + cip.insertion_index,
-                    node: inlined_cip.node.clone(),
+                    node: match &cip.node {
+                        ChildInsertionPointNode::CollectionProjection { .. } => cip.node.clone(),
+                        _ => inlined_cip.node.clone(),
+                    },
                 };
             }
         }
