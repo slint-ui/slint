@@ -6,6 +6,6 @@ Choose Morning, Relax or Sleep. Open the gear to compare soft shadows with a fla
 
 ## How it works
 
-`scene-tile.slint` draws both the scene choices and the display options. `settings-button.slint` switches between the gear and close icons.
+`scene-tile.slint` uses the Basic `Button` content slot to stack the icon above the text. `settings-button.slint` uses the same button with a single icon.
 
 The selected scene lives in `main.slint`. Selection only changes the local preview.

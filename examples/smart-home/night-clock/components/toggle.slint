@@ -1,35 +1,37 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
-export component Toggle inherits Rectangle {
-    in-out property <bool> checked: true;
+import { Switch, SwitchStateStyle, SwitchStateStyles, SwitchStyles } from "@basic";
+
+export component Toggle inherits Switch {
     in property <brush> active-fill;
     in property <string> label;
 
-    width: 88px;
-    height: 46px;
-    border-radius: 23px;
-    background: root.checked ? root.active-fill : #555978;
-    inner-shadow-color: #11133960;
-    inner-shadow-blur: 5px;
-    inner-shadow-offset-y: 2px;
-    accessible-role: switch;
+    track-width: 88px;
+    track-height: 46px;
+    track-border-width: 0px;
+    horizontal-padding: 0px;
+    vertical-padding: 0px;
     accessible-label: root.label;
-    accessible-checked: root.checked;
-    accessible-action-default => { root.checked = !root.checked; }
+    checked-color: root.active-fill;
 
-    Rectangle {
-        width: 40px;
-        height: 40px;
-        x: root.checked ? 45px : 3px;
-        animate x { duration: 140ms; easing: ease-out; }
-        border-radius: 20px;
-        background: @linear-gradient(145deg, #ffffff, #ede6e1);
-        drop-shadow-color: #160a264d;
-        drop-shadow-offset-y: 3px;
-        drop-shadow-blur: 5px;
-    }
-    TouchArea {
-        clicked => { root.checked = !root.checked; }
-    }
+    private property <SwitchStateStyle> surface: {
+        track-color: #555978,
+        thumb-color: @linear-gradient(145deg, #ffffff, #ede6e1),
+        foreground-color: white,
+        track-border-color: transparent,
+    };
+
+    private property <SwitchStateStyles> colors: {
+        rest: root.surface,
+        hover: root.surface,
+        pressed: root.surface,
+        disabled: SwitchStyles.standard.unchecked.disabled,
+    };
+
+    style: {
+        checked: root.colors,
+        unchecked: root.colors,
+        focus-color: #ede6ff,
+    };
 }

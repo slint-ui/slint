@@ -6,6 +6,6 @@ Use the minus and plus buttons to change the setpoint by half a degree between 1
 
 ## How it works
 
-`temperature-dial.slint` draws the ring and status. Both buttons use `step-button.slint`. Their click handlers in `main.slint` set the limits.
+`temperature-dial.slint` draws the ring and status. `step-button.slint` wraps a Basic `Button` in a shaded circle. Their click handlers in `main.slint` set the limits.
 
 Change `room` to simulate a different measured temperature. The demo does not control heating equipment.

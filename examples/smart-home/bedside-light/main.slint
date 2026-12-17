@@ -11,7 +11,7 @@ export component BedsideLight inherits Window {
     height: 480px;
     background: @linear-gradient(130deg, #383967, #17193b 52%, #0c0f29);
 
-    in-out property <int> brightness: 70;
+    in-out property <float> brightness: 70;
     in-out property <bool> power: true;
 
     Lamp {
@@ -40,14 +40,14 @@ export component BedsideLight inherits Window {
             }
         }
         Text {
-            text: root.power ? root.brightness + "%" : "Off";
+            text: root.power ? round(root.brightness) + "%" : "Off";
             font-size: 72px;
             font-weight: 600;
             color: #fff;
         }
         Dimmer {
             value <=> root.brightness;
-            changed => { root.power = true; }
+            changed(value) => { root.power = true; }
         }
     }
 }

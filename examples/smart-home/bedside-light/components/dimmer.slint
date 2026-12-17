@@ -1,47 +1,16 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
-export component Dimmer inherits Rectangle {
-    in-out property <int> value: 70;
-    callback changed();
+import { Slider } from "@basic";
 
+export component Dimmer inherits Slider {
+    accessible-label: "Brightness";
     height: 52px;
-    border-radius: 26px;
-    background: #151632;
-    inner-shadow-blur: 9px;
-    inner-shadow-color: #06051c;
-    inner-shadow-offset-y: 4px;
-
-    fill := Rectangle {
-        x: 3px;
-        width: knob.x + knob.width / 2;
-        height: 46px;
-        border-radius: 23px;
-        background: @linear-gradient(90deg, #ffddae, #ff9a36);
-    }
-
-    knob := Rectangle {
-        width: 48px;
-        height: 48px;
-        x: 2px + (parent.width - self.width - 4px) * root.value / 100;
-        border-radius: 24px;
-        background: @linear-gradient(135deg, #fffdfa, #ffe1c1);
-        drop-shadow-blur: 8px;
-        drop-shadow-offset-y: 3px;
-        drop-shadow-color: #511d1055;
-    }
-
-    function update-level() {
-        let travel = root.width - knob.width - 4px;
-        let position = touch.mouse-x - knob.width / 2 - 2px;
-        root.value = clamp(round(100 * position / travel), 0, 100);
-        root.changed();
-    }
-
-    touch := TouchArea {
-        pointer-event(event) => {
-            if event.kind == PointerEventKind.down { root.update-level(); }
-        }
-        moved => { if self.pressed { root.update-level(); } }
-    }
+    handle-width: 48px;
+    handle-height: 48px;
+    handle-border-width: 0px;
+    track-thickness: 46px;
+    track-color: @linear-gradient(180deg, #0b0c23, #1d1e42);
+    fill-color: @linear-gradient(90deg, #ffddae, #ff9a36);
+    handle-color: @linear-gradient(135deg, #fffdfa, #ffe1c1);
 }

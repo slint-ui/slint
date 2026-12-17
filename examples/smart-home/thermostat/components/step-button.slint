@@ -1,32 +1,35 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
+import { Button } from "@basic";
+
 export component StepButton inherits Rectangle {
     in property <string> label;
-    callback clicked();
+    callback clicked <=> button.clicked;
+    forward-focus: button;
 
     width: 122px;
     height: 122px;
     border-radius: 61px;
     background: @linear-gradient(140deg, #fffaf3, #e3cfc0);
-    drop-shadow-color: touch.pressed ? transparent : #86644866;
+    drop-shadow-color: button.pressed ? transparent : #86644866;
     drop-shadow-offset-x: 9px;
     drop-shadow-offset-y: 13px;
     drop-shadow-blur: 20px;
-    inner-shadow-color: touch.pressed ? #a7826560 : #ffffffc0;
+    inner-shadow-color: button.pressed ? #a7826560 : #ffffffc0;
     inner-shadow-offset-y: 4px;
     inner-shadow-blur: 8px;
-    accessible-role: button;
-    accessible-label: root.label == "+" ? "Increase temperature" : "Decrease temperature";
-    accessible-action-default => { root.clicked(); }
 
-    Text {
+    button := Button {
+        width: 100%;
+        height: 100%;
+        border-width: 0px;
+        border-radius: root.border-radius;
+        background-color: transparent;
         text: root.label;
+        accessible-label: root.label == "+" ? "Increase temperature" : "Decrease temperature";
         font-size: 66px;
-        color: #3c352f;
         font-weight: 600;
-    }
-    touch := TouchArea {
-        clicked => { root.clicked(); }
+        foreground-color: #3c352f;
     }
 }

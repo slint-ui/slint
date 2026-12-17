@@ -1,5 +1,9 @@
 {
-    "edition": "1.19",
+    "edition": "1.20",
+    "experimental-features": ["interfaces", "shadowable", "closures", "named-slots"],
+    "library-paths": {
+        "basic": "../../../tools/headless/basic.slint"
+    },
     "main": "main.slint",
     "metadata": {
         "visual-editor": {

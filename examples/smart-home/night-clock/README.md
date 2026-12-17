@@ -6,6 +6,6 @@ The demo starts at 22:48 and advances once per minute. The switch changes the vi
 
 ## How it works
 
-`clock-face.slint` formats minutes since midnight. `night-sky.slint` supplies the background. `toggle.slint` draws the alarm switch.
+`clock-face.slint` formats minutes since midnight. `night-sky.slint` supplies the background. `toggle.slint` styles the Basic `Switch` for the alarm.
 
 To drive the clock from a device, set `demo-clock` to false and supply `minutes` from 0 to 1439. Use Skia to see backdrop blur.

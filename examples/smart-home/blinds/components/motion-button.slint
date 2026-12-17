@@ -1,9 +1,12 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
+import { Button } from "@basic";
+
 export component MotionButton inherits Rectangle {
     in property <string> label;
-    callback clicked();
+    callback clicked <=> button.clicked;
+    forward-focus: button;
 
     width: 108px;
     height: 108px;
@@ -11,28 +14,23 @@ export component MotionButton inherits Rectangle {
     background: @linear-gradient(145deg, #fcfff8, #c3ded5);
     inner-shadow-blur: 7px;
     inner-shadow-offset-y: 4px;
-    inner-shadow-color: touch.pressed ? #27554855 : #ffffffaa;
-    drop-shadow-color: touch.pressed ? transparent : #215b4a60;
+    inner-shadow-color: button.pressed ? #27554855 : #ffffffaa;
+    drop-shadow-color: button.pressed ? transparent : #215b4a60;
     drop-shadow-blur: 17px;
     drop-shadow-offset-x: 7px;
     drop-shadow-offset-y: 13px;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-action-default => { root.clicked(); }
 
-    if root.label == "Stop": Rectangle {
-        width: 28px;
-        height: 28px;
-        border-radius: 4px;
-        background: #094d43;
-    }
-    if root.label != "Stop": Image {
-        source: @image-url("../icons/chevron.svg");
-        width: 48px;
-        height: 48px;
-        transform-rotation: root.label == "Open" ? 0deg : 180deg;
-    }
-    touch := TouchArea {
-        clicked => { root.clicked(); }
+    button := Button {
+        width: 100%;
+        height: 100%;
+        border-width: 0px;
+        border-radius: root.border-radius;
+        background-color: transparent;
+        accessible-label: root.label;
+        icon: root.label == "Stop" ? @image-url("../icons/stop.svg")
+            : root.label == "Open" ? @image-url("../icons/chevron.svg")
+            : @image-url("../icons/down.svg");
+        icon-size: 48px;
+        vertical-padding: 30px;
     }
 }

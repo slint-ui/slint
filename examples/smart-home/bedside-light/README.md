@@ -6,6 +6,6 @@ Tap the switch to turn the light off and on. Drag or tap the slider to change th
 
 ## How it works
 
-`dimmer.slint` converts pointer position to a percentage. `lamp.slint` uses the value to adjust the glow. `toggle.slint` draws the power switch.
+`dimmer.slint` styles the Basic `Slider`. Its value sets the brightness in `lamp.slint`. `toggle.slint` styles the Basic `Switch` for the power control.
 
 Set `brightness` between 0 and 100 in `main.slint` to change the initial level.

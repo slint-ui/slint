@@ -6,6 +6,6 @@ Tap the up or down arrow to move the blinds. Tap the square to stop them. The ti
 
 ## How it works
 
-`blind-preview.slint` draws ten copies of one slat and clips the stack to the window. `motion-button.slint` supplies the three controls.
+`blind-preview.slint` draws ten copies of one slat and clips the stack to the window. `motion-button.slint` wraps a Basic `Button` in a circle that casts a shadow.
 
 Set `opening` between 0 and 100 for a different starting position. A longer timer interval slows the movement.
