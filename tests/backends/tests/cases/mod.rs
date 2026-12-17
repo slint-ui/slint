@@ -4,7 +4,6 @@
 pub mod change_handlers;
 pub mod context_menu;
 pub mod menubar;
-pub mod platform_uses_mock_data;
 pub mod popup_focus_in_conditional_init;
 pub mod popup_nested_close;
 pub mod popupwindow_location;
