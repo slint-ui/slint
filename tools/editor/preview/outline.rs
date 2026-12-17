@@ -4,6 +4,7 @@
 use crate::preview::{self, DragItem, ui};
 use core::cell::RefCell;
 use core::num::NonZeroUsize;
+use i_slint_compiler::element_type::ElementType;
 use i_slint_compiler::object_tree;
 use i_slint_compiler::parser::{self, TextSize, syntax_nodes};
 use i_slint_core::DataTransfer;
@@ -131,11 +132,33 @@ impl<T: Tree> Model for TreeAdapterModel<T> {
 
 struct OutlineModel {
     root_component: Rc<object_tree::Component>,
+    document_cache: Rc<i_slint_editor_preview::DocumentCache>,
 }
 
 impl OutlineModel {
-    pub fn new(root_component: Rc<object_tree::Component>) -> Self {
-        Self { root_component }
+    pub fn new(
+        root_component: Rc<object_tree::Component>,
+        document_cache: Rc<i_slint_editor_preview::DocumentCache>,
+    ) -> Self {
+        Self { root_component, document_cache }
+    }
+
+    fn definition(
+        &self,
+        element: &syntax_nodes::Element,
+        type_name: &str,
+    ) -> Option<(SharedString, SharedString)> {
+        let document = self.document_cache.get_document_for_source_file(&element.source_file)?;
+        let ElementType::Component(component) =
+            document.local_registry.lookup_element(type_name).ok()?
+        else {
+            return None;
+        };
+        let path = component.node.as_ref()?.source_file.path();
+        if path.is_builtin() {
+            return None;
+        }
+        Some((component.id.to_shared_string(), path.to_url()?.to_shared_string()))
     }
 }
 
@@ -191,7 +214,12 @@ impl Tree for OutlineModel {
                             .map(|x| x.to_shared_string())
                             .unwrap_or_default();
                         let icon_kind = super::element_catalog::kind_for_type(base.as_str());
-                        let node = create_node(&elem, indent_level, base, id, icon_kind);
+                        let definition = self.definition(&elem, base.as_str());
+                        let mut node = create_node(&elem, indent_level, base, id, icon_kind);
+                        if let Some((name, uri)) = definition {
+                            node.definition_name = name;
+                            node.definition_uri = uri;
+                        }
                         Some((elem, node))
                     })
                     .peekable();
@@ -247,12 +275,20 @@ fn create_node(
         uri: element.source_file.path().to_url().unwrap().to_shared_string(),
         offset: usize::from(element.text_range().start()) as i32,
         is_last_child: true,
+        definition_name: SharedString::default(),
+        definition_uri: SharedString::default(),
     }
 }
 
-pub fn reset_outline(api: &ui::Api<'_>, root_component: Option<Rc<object_tree::Component>>) {
-    match root_component {
-        Some(root) => api.set_outline(ModelRc::new(TreeAdapterModel::new(OutlineModel::new(root)))),
+pub fn reset_outline(
+    api: &ui::Api<'_>,
+    root_component: Option<Rc<object_tree::Component>>,
+    document_cache: Option<Rc<i_slint_editor_preview::DocumentCache>>,
+) {
+    match root_component.zip(document_cache) {
+        Some((root, document_cache)) => api.set_outline(ModelRc::new(TreeAdapterModel::new(
+            OutlineModel::new(root, document_cache),
+        ))),
         None => api.set_outline(Default::default()),
     }
 }

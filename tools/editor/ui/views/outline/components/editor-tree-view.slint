@@ -181,8 +181,43 @@ component EditorTreeRow {
             }
         }
 
+        context-menu := ContextMenuArea {
+            enabled: false;
+
+            Menu {
+                MenuItem {
+                    title: @tr("Cut");
+                    enabled: !root.is-component;
+                    activated => { Api.selected-element-cut(); }
+                }
+
+                MenuItem {
+                    title: @tr("Copy");
+                    enabled: !root.is-component;
+                    activated => { Api.selected-element-copy(); }
+                }
+
+                MenuItem {
+                    title: @tr("Paste");
+                    activated => { Api.paste-element(false, 0px, 0px); }
+                }
+
+                if root.node.definition-uri != "": MenuSeparator { }
+                if root.node.definition-uri != "": MenuItem {
+                    title: @tr("Open Definition");
+                    activated => {
+                        Api.show-preview-for(root.node.definition-name, root.node.definition-uri);
+                    }
+                }
+            }
+        }
+
         row-touch := TouchArea {
             pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                    root.select();
+                    context-menu.show({ x: self.mouse-x, y: self.mouse-y });
+                }
                 if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
                     AppState.outline-drag-background = row-highlight.background;
                     let position = root.pointer-window-position();

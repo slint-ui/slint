@@ -375,7 +375,7 @@ impl PreviewState {
             api.set_selection(ui::Selection { highlight_index: -1, ..Default::default() });
             ui::ui_set_project_components(&api, &[]);
             ui::ui_set_preview_data(&api, Default::default(), None);
-            outline::reset_outline(&api, None);
+            outline::reset_outline(&api, None, None);
         }
         if let Some(editor_ui) = &self.editor_ui {
             let hover = editor_ui.global::<ui::Hover>();
@@ -2308,7 +2308,7 @@ fn previewed_component_changed() {
                 ui::ui_set_project_components(&api, &preview_state.known_components);
                 let component =
                     document_cache.component(&previewed_url, preview_component.as_deref());
-                outline::reset_outline(&api, component);
+                outline::reset_outline(&api, component, Some(document_cache.clone()));
                 ui::ui_set_preview_data(&api, preview_data, preview_component.clone());
             }
         });
