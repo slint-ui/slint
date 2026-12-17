@@ -111,8 +111,20 @@ fn dropping_hidden_parent_releases_native_popup() {
     let parent = Rc::downgrade(&WindowInner::from_pub(instance.window()).window_adapter());
 
     drop(instance);
-    if let Some(m) = menu.upgrade() { eprintln!("DBG menu parent_set={} strong={}", WindowInner::from_pub(m.window()).parent_window_adapter().is_some(), Rc::strong_count(&m)); }
-    if let Some(p) = parent.upgrade() { eprintln!("DBG parent strong={} has_component={}", Rc::strong_count(&p), WindowInner::from_pub(p.window()).try_component().is_some()); }
+    if let Some(m) = menu.upgrade() {
+        eprintln!(
+            "DBG menu parent_set={} strong={}",
+            WindowInner::from_pub(m.window()).parent_window_adapter().is_some(),
+            Rc::strong_count(&m)
+        );
+    }
+    if let Some(p) = parent.upgrade() {
+        eprintln!(
+            "DBG parent strong={} has_component={}",
+            Rc::strong_count(&p),
+            WindowInner::from_pub(p.window()).try_component().is_some()
+        );
+    }
     assert!(parent.upgrade().is_none(), "the parent window is released");
     assert!(menu.upgrade().is_none(), "the menu is released");
 }
