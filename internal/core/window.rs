@@ -1865,6 +1865,9 @@ impl WindowInner {
     /// Receive a key event and pass it to the items of the component to
     /// change their state.
     ///
+    /// While an [input capture](crate::context::set_input_capture) is set,
+    /// a key press or release goes to the capture instead, and is accepted.
+    ///
     /// Arguments:
     /// * `event`: The key event received by the windowing system.
     pub(crate) fn process_key_input(
@@ -1916,6 +1919,17 @@ impl WindowInner {
 
         internal_key_event.key_event.modifiers =
             self.context().modifiers().get().modifiers_for(&internal_key_event);
+
+        if matches!(
+            internal_key_event.event_type,
+            KeyEventType::KeyPressed | KeyEventType::KeyReleased
+        ) {
+            let capture = self.context().platform_context().input_capture.borrow().clone();
+            if let Some(capture) = capture {
+                capture.key_event(&self.window_adapter(), &internal_key_event);
+                return KeyEventResult::EventAccepted;
+            }
+        }
 
         // Emulate macOS menubar behavior: The OS consumes the event before it reaches any
         // Slint widgets. Therefore we process the menubar shortcuts here first and abort event

@@ -280,6 +280,8 @@ WindowInner::process_key_input()
        │
        ├── Update modifier state
        │
+       ├── If an input capture is set → hand it the press or release, and stop
+       │
        ├── If popup active → send to popup
        │
        └── Send to focus item

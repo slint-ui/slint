@@ -219,7 +219,7 @@ impl MouseEvent {
     }
 }
 
-/// Takes the pointer input of every window of the app, instead of the app,
+/// Takes the pointer and key input of every window of the app, instead of the app,
 /// while set with [`set_input_capture`](crate::context::set_input_capture).
 ///
 /// Don't hold a window strongly in an implementation:
@@ -231,7 +231,15 @@ pub trait InputCapture {
     /// The event's position is in `window`'s logical coordinates.
     fn pointer_event(&self, window: &crate::window::WindowAdapterRc, event: &MouseEvent);
 
-    /// The mouse cursor to show in a window after the capture takes one of its events,
+    /// Receives each key press and release that reaches `window`.
+    /// The app gets none of them while the capture is set,
+    /// but still gets the text an input method composes.
+    ///
+    /// To end the capture on a key, wait for its release:
+    /// a key still held repeats into the app.
+    fn key_event(&self, window: &crate::window::WindowAdapterRc, event: &InternalKeyEvent);
+
+    /// The mouse cursor to show in a window after the capture takes one of its pointer events,
     /// until the capture ends.
     fn cursor(&self) -> MouseCursorInner {
         MouseCursorInner::default()

@@ -1,20 +1,23 @@
 // Copyright © 2026 Klarälvdalens Datakonsult AB, a KDAB Group company <info@kdab.com>, author Nathan Collins <nathan.collins@kdab.com>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-//! An input capture takes the pointer input of every window of the app.
+//! An input capture takes the pointer and key input of every window of the app.
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use i_slint_backend_testing as testing;
 use i_slint_core::context::set_input_capture;
-use i_slint_core::input::{InputCapture, MouseEvent, TouchHistory, TouchPhase};
+use i_slint_core::input::{
+    InputCapture, InternalKeyEvent, KeyEventType, MouseEvent, TouchHistory, TouchPhase,
+};
 use i_slint_core::lengths::LogicalPoint;
 use i_slint_core::platform::{
     InternalEvent, WindowAdapter, WindowEvent, WindowEventDispatchResult,
 };
 use i_slint_core::window::{WindowAdapterRc, WindowInner};
-use slint::{ComponentHandle, LogicalPosition, platform::PointerEventButton};
+use slint::platform::{Key, PointerEventButton};
+use slint::{ComponentHandle, LogicalPosition, SharedString};
 
 slint::slint! {
     #[edition = "1.20"]
@@ -57,11 +60,16 @@ mod second {
 #[derive(Default)]
 struct Recorder {
     events: RefCell<Vec<(Weak<dyn WindowAdapter>, MouseEvent)>>,
+    keys: RefCell<Vec<(Weak<dyn WindowAdapter>, InternalKeyEvent)>>,
 }
 
 impl InputCapture for Recorder {
     fn pointer_event(&self, window: &WindowAdapterRc, event: &MouseEvent) {
         self.events.borrow_mut().push((Rc::downgrade(window), event.clone()));
+    }
+
+    fn key_event(&self, window: &WindowAdapterRc, event: &InternalKeyEvent) {
+        self.keys.borrow_mut().push((Rc::downgrade(window), event.clone()));
     }
 }
 
@@ -227,6 +235,8 @@ impl InputCapture for ClearOnPress {
             set_input_capture(None).unwrap();
         }
     }
+
+    fn key_event(&self, _: &WindowAdapterRc, _: &InternalKeyEvent) {}
 }
 
 #[test]
@@ -559,6 +569,8 @@ impl InputCapture for CursorCapture {
         }
     }
 
+    fn key_event(&self, _: &WindowAdapterRc, _: &InternalKeyEvent) {}
+
     fn cursor(&self) -> i_slint_core::cursor::MouseCursorInner {
         self.cursor.clone()
     }
@@ -756,6 +768,8 @@ impl InputCapture for ReplaceOnPress {
             set_input_capture(Some(self.next.clone())).unwrap();
         }
     }
+
+    fn key_event(&self, _: &WindowAdapterRc, _: &InternalKeyEvent) {}
 }
 
 #[test]
@@ -771,4 +785,133 @@ fn a_capture_set_inside_pointer_event_restores_the_app_cursor_when_it_ends() {
 
     set_input_capture(None).unwrap();
     assert_eq!(cursor(app.window()), built_in(MouseCursor::Default));
+}
+
+mod keys {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Keys inherits Window {
+            width: 200px;
+            height: 200px;
+            forward-focus: scope;
+            in-out property <string> log;
+            callback show-popup();
+            show-popup => { popup.show(); }
+
+            MenuBar {
+                Menu {
+                    title: "File";
+                    MenuItem {
+                        title: "New";
+                        shortcut: @keys(Control + N);
+                        activated => { root.log += "[New]"; }
+                    }
+                }
+            }
+
+            scope := FocusScope {
+                key-pressed(event) => {
+                    root.log += (event.modifiers.shift ? "S+" : "+") + event.text;
+                    accept
+                }
+                key-released(event) => {
+                    root.log += (event.modifiers.shift ? "S-" : "-") + event.text;
+                    accept
+                }
+            }
+
+            popup := PopupWindow {
+                x: 100px; y: 100px; width: 50px; height: 50px;
+                close-policy: close-on-click-outside;
+            }
+        }
+    }
+}
+
+fn key(window: &slint::Window, text: impl Into<SharedString>, pressed: bool) {
+    let text = text.into();
+    let event =
+        if pressed { WindowEvent::KeyPressed { text } } else { WindowEvent::KeyReleased { text } };
+    assert_eq!(
+        window.dispatch_event_with_result(event).unwrap(),
+        WindowEventDispatchResult::Accepted
+    );
+}
+
+#[test]
+fn captured_keys_reach_the_capture_and_not_the_app() {
+    testing::init_no_event_loop();
+    let app = keys::Keys::new().unwrap();
+    key(app.window(), 'a', true);
+    key(app.window(), 'a', false);
+    assert_eq!(app.get_log(), "+a-a");
+    app.set_log(Default::default());
+
+    let recorder = capture();
+    key(app.window(), 'a', true);
+    key(app.window(), 'a', false);
+    assert_eq!(app.get_log(), "");
+    let window = adapter(app.window());
+    let keys = recorder.keys.take();
+    assert!(keys.iter().all(|(w, _)| is_window(w, &window)));
+    let keys: Vec<_> =
+        keys.iter().map(|(_, e)| (e.event_type, e.key_event.text.as_str())).collect();
+    assert_eq!(keys, [(KeyEventType::KeyPressed, "a"), (KeyEventType::KeyReleased, "a")]);
+
+    set_input_capture(None).unwrap();
+    key(app.window(), 'a', true);
+    assert_eq!(app.get_log(), "+a");
+}
+
+#[test]
+fn a_captured_key_triggers_no_menu_shortcut() {
+    testing::init_no_event_loop();
+    let app = keys::Keys::new().unwrap();
+    testing::send_key_combo(&app, [Key::Control, Key::N]);
+    assert!(app.get_log().contains("[New]"));
+    app.set_log(Default::default());
+
+    let recorder = capture();
+    testing::send_key_combo(&app, [Key::Control, Key::N]);
+    assert_eq!(app.get_log(), "");
+    assert!(recorder.keys.borrow()[1].1.key_event.modifiers.control);
+    set_input_capture(None).unwrap();
+}
+
+#[test]
+fn a_captured_escape_closes_no_popup() {
+    testing::init_no_event_loop();
+    let app = keys::Keys::new().unwrap();
+    app.invoke_show_popup();
+    let popups = || WindowInner::from_pub(app.window()).sub_windows().len();
+    assert_eq!(popups(), 1);
+
+    let _recorder = capture();
+    key(app.window(), Key::Escape, true);
+    key(app.window(), Key::Escape, false);
+    assert_eq!(popups(), 1);
+
+    set_input_capture(None).unwrap();
+    key(app.window(), Key::Escape, true);
+    assert_eq!(popups(), 0);
+}
+
+#[test]
+fn modifiers_are_tracked_while_captured() {
+    testing::init_no_event_loop();
+    let app = keys::Keys::new().unwrap();
+    key(app.window(), Key::Shift, true);
+    let _recorder = capture();
+    key(app.window(), Key::Shift, false);
+    set_input_capture(None).unwrap();
+    app.set_log(Default::default());
+    key(app.window(), 'a', true);
+    assert_eq!(app.get_log(), "+a", "Shift was released while captured");
+
+    let _recorder = capture();
+    key(app.window(), Key::Shift, true);
+    set_input_capture(None).unwrap();
+    app.set_log(Default::default());
+    key(app.window(), 'A', true);
+    assert_eq!(app.get_log(), "S+A", "Shift was pressed while captured");
 }

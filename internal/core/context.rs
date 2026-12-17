@@ -62,9 +62,8 @@ pub(crate) struct PlatformContext {
         RefCell<Option<Box<dyn FnMut(&Rc<dyn crate::platform::WindowAdapter>)>>>,
     pub(crate) window_event_hook: RefCell<Option<WindowEventHook>>,
     pub(crate) input_capture: RefCell<Option<Rc<dyn InputCapture>>>,
-    /// The windows that handed an input capture an event or held back a delayed press for it
+    /// The windows that handed an input capture a pointer event or held back a delayed press for it
     /// since capturing began, each once.
-    /// Empty while there is no capture.
     captured_windows: RefCell<Vec<Weak<dyn WindowAdapter>>>,
 
     contexts: RefCell<Vec<SlintContextWeak>>,
@@ -692,7 +691,7 @@ pub fn set_window_event_hook(
     replace_hook(hook, |platform_context| &platform_context.window_event_hook, "event hook")
 }
 
-/// Sets the capture that takes the pointer input of every window on this thread's platform.
+/// Sets the capture that takes the pointer and key input of every window on this thread's platform.
 /// Returns the previous capture, if any.
 ///
 /// The app's pointer state stays as it was until `None` ends the capture.
