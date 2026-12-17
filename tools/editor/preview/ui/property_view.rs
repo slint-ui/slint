@@ -923,7 +923,7 @@ export component Win inherits Window {
             (r#"<string> test1: "Hello""#,                                            String,      false,       true),
             (r#"<string> test1: "Hello" + " World""#,                                 String,      true,        true),
             ("<string> test1: root.title",                                            String,      true,        true),
-            (r#"<string> test1: @tr("Hello")"#,                                       String,      false,       true),
+            (r#"<string> test1: @tr("Hello")"#,                                       String,      true,        true),
             (r#"<string> test1: @tr("Hello {}", root.title)"#,                        String,      true,        true),
             ("<string> test1 <=> root.title",                                         String,      true,        true),
             ("<ImageFit> test1: ImageFit.cover",                                      Enum,        false,       true),
