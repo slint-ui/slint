@@ -93,7 +93,7 @@ pub(super) fn lower_slot_collections(
             }
             for Projection { template } in &projections {
                 if let Some(builtin) = template.borrow().builtin_type()
-                    && matches!(builtin.name.as_str(), "PopupWindow" | "Tooltip")
+                    && matches!(builtin.name.as_str(), "PopupWindow" | "Tooltip" | "MenuBar")
                 {
                     diag.push_error(
                         format!("{} cannot be directly repeated or conditional", builtin.name),
