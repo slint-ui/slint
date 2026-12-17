@@ -276,6 +276,7 @@ pub struct PreviewState {
     property_range_declarations: Option<ui::PropertyDeclarations>,
     /// The handle to the previewed component instance
     handle: Rc<RefCell<Option<slint_interpreter::ComponentInstance>>>,
+    preview_factory_token: Rc<()>,
     document_cache: Rc<RefCell<Option<Rc<i_slint_editor_preview::DocumentCache>>>>,
     debug_hook_overrides: Rc<DebugHookOverrides>,
     selected: Option<element_selection::ElementSelection>,
@@ -372,6 +373,7 @@ impl PreviewState {
             return;
         }
         self.reset_previewed_component();
+        self.preview_factory_token = Rc::default();
         self.set_preview_availability(ui::PreviewAvailability::Stale);
     }
 
@@ -2843,6 +2845,7 @@ fn set_preview_factory(
     compiled: ComponentDefinition,
     callback: Box<dyn Fn(ComponentInstance)>,
     behavior: LoadBehavior,
+    token: std::rc::Weak<()>,
 ) {
     if behavior != LoadBehavior::Reload || !editor_ui.global::<ui::Displays>().get_picker_open() {
         i_slint_core::window::WindowInner::from_pub(editor_ui.window()).close_all_popups();
@@ -2891,6 +2894,7 @@ fn set_preview_factory(
 
     let editor_ui_weak = editor_ui.as_weak();
     let factory = slint::ComponentFactory::new(move |ctx: FactoryContext| {
+        token.upgrade()?;
         if let Some(editor_ui) = editor_ui_weak.upgrade() {
             let hover = editor_ui.global::<ui::Hover>();
             hover.set_preview_generation(hover.get_preview_generation().wrapping_add(1));
@@ -3256,6 +3260,7 @@ fn update_preview_area(
         let shared_document_cache = preview_state.document_cache.clone();
         let shared_overrides = preview_state.debug_hook_overrides.clone();
         let weak_api = preview_state.api.clone();
+        let token = Rc::downgrade(&preview_state.preview_factory_token);
 
         if let Some(Compiled { definition, raw_type_loader, resources }) = compiled {
             preview_state.resources = resources;
@@ -3287,6 +3292,7 @@ fn update_preview_area(
                     previewed_component_changed();
                 }),
                 behavior,
+                token,
             );
         }
 
@@ -4000,6 +4006,14 @@ mod tests {
             assert!(global.get_preview_usable());
             assert_eq!(editor.global::<ui::Hover>().get_preview_generation() == generation, retain);
             if !retain {
+                let api = editor.global::<ui::Api>();
+                let window = i_slint_core::window::WindowInner::from_pub(editor.window());
+                api.set_editor_surface_mode(ui::EditorSurfaceMode::Image);
+                window.draw_contents(|_, _| ());
+                api.set_editor_surface_mode(ui::EditorSurfaceMode::Component);
+                window.draw_contents(|_, _| ());
+                assert!(component_instance().is_none());
+                assert_eq!(global.get_preview_availability(), ui::PreviewAvailability::Stale);
                 apply_availability_test_source(&editor, "export component Main { invalid }", true);
                 assert!(component_instance().is_none());
                 assert_eq!(global.get_preview_availability(), ui::PreviewAvailability::Unavailable);
