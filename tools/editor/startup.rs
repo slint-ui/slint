@@ -15,7 +15,24 @@ use crate::preview::ui::{Api, EditorUi, Project as ProjectGlobal};
 #[cfg(not(target_arch = "wasm32"))]
 const NEW_PROJECT_NAME: &str = "Slint UI Project";
 const NEW_PROJECT_MAIN_FILE: &str = "main.slint";
-pub(crate) const NEW_PROJECT_MAIN_FILE_CONTENTS: &str = r#"export component MainWindow inherits Window {
+const STARTER_PROJECT_MANIFEST: &str =
+    include_str!("../../examples/smart-home/thermostat/slint-project.json");
+const STARTER_PROJECT_FILES: [(&str, &str); 7] = [
+    (NEW_PROJECT_MAIN_FILE, include_str!("../../examples/smart-home/thermostat/main.slint")),
+    (
+        "components/step-button.slint",
+        include_str!("../../examples/smart-home/thermostat/components/step-button.slint"),
+    ),
+    (
+        "components/temperature-dial.slint",
+        include_str!("../../examples/smart-home/thermostat/components/temperature-dial.slint"),
+    ),
+    ("icons/flame.svg", include_str!("../../examples/smart-home/thermostat/icons/flame.svg")),
+    ("icons/minus.svg", include_str!("../../examples/smart-home/thermostat/icons/minus.svg")),
+    ("icons/plus.svg", include_str!("../../examples/smart-home/thermostat/icons/plus.svg")),
+    ("README.md", include_str!("../../examples/smart-home/thermostat/README.md")),
+];
+pub(crate) const DEFAULT_MAIN_FILE_CONTENTS: &str = r#"export component MainWindow inherits Window {
     width: 390px;
     height: 720px;
 
@@ -151,23 +168,49 @@ fn project_file_conflict(path: &Path) -> io::Error {
 }
 
 fn create_project_files(root: &Path) -> io::Result<PathBuf> {
-    std::fs::create_dir_all(root)?;
-    let main_path = root.join(NEW_PROJECT_MAIN_FILE);
-    if main_path.try_exists()? {
-        return Err(project_file_conflict(&main_path));
+    let manifest = starter_manifest();
+    let files: Vec<(PathBuf, &str)> = std::iter::once((project_file::FILE_NAME, manifest.as_str()))
+        .chain(
+            STARTER_PROJECT_FILES.map(|(path, contents)| (path, without_license_header(contents))),
+        )
+        .map(|(path, contents)| (root.join(path), contents))
+        .collect();
+    for (path, _) in &files {
+        if path.try_exists()? {
+            return Err(project_file_conflict(path));
+        }
     }
 
-    let manifest = serde_json::json!({
-        "edition": SlintEdition::current(),
-        "main": NEW_PROJECT_MAIN_FILE,
-    });
-    let manifest_path = root.join(project_file::FILE_NAME);
-    write_new_file(&manifest_path, &format!("{manifest:#}\n"))?;
-    if let Err(error) = write_new_file(&main_path, NEW_PROJECT_MAIN_FILE_CONTENTS) {
-        let _ = std::fs::remove_file(manifest_path);
-        return Err(error);
+    let mut written = Vec::new();
+    for (path, contents) in &files {
+        let result = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| write_new_file(path, contents));
+        if let Err(error) = result {
+            for path in written {
+                let _ = std::fs::remove_file(path);
+            }
+            return Err(error);
+        }
+        written.push(path);
     }
-    Ok(main_path)
+    Ok(root.join(NEW_PROJECT_MAIN_FILE))
+}
+
+fn starter_manifest() -> String {
+    let mut manifest: serde_json::Value =
+        serde_json::from_str(STARTER_PROJECT_MANIFEST).expect("the starter manifest is valid JSON");
+    manifest["edition"] = serde_json::json!(SlintEdition::current());
+    format!("{manifest:#}\n")
+}
+
+fn without_license_header(contents: &str) -> &str {
+    if contents.starts_with("// Copyright") {
+        contents.split_once("\n\n").map_or(contents, |(_, rest)| rest)
+    } else {
+        contents
+    }
 }
 
 fn write_new_file(path: &Path, contents: &str) -> io::Result<()> {
@@ -298,16 +341,44 @@ mod tests {
         assert_eq!(fs::read_to_string(notes).unwrap(), "original notes");
     }
 
+    #[test]
+    fn create_project_refuses_folder_with_a_starter_file() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("README.md"), "original readme").unwrap();
+
+        let error = create_project_files(directory.path()).unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            fs::read_to_string(directory.path().join("README.md")).unwrap(),
+            "original readme"
+        );
+        assert!(!directory.path().join(project_file::FILE_NAME).exists());
+        assert!(!directory.path().join(NEW_PROJECT_MAIN_FILE).exists());
+    }
+
     fn assert_project_creation_succeeds(root: &Path) {
-        create_project_files(root).unwrap();
-        let (main, _) = project_file::resolve_input(root).unwrap();
+        let main = create_project_files(root).unwrap();
+        assert_eq!(project_file::resolve_input(root).unwrap().0, main);
         assert_eq!(main, root.join(NEW_PROJECT_MAIN_FILE));
-        assert_eq!(fs::read_to_string(main).unwrap(), NEW_PROJECT_MAIN_FILE_CONTENTS);
+
+        for (path, _) in STARTER_PROJECT_FILES {
+            let contents = fs::read_to_string(root.join(path)).unwrap();
+            assert!(!contents.contains("SixtyFPS"), "{path} keeps the license header");
+        }
+        assert!(fs::read_to_string(main).unwrap().contains("inherits Window"));
+
+        let manifest: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(root.join(project_file::FILE_NAME)).unwrap())
+                .unwrap();
+        assert_eq!(manifest["edition"], serde_json::json!(SlintEdition::current()));
+        assert_eq!(manifest["main"], NEW_PROJECT_MAIN_FILE);
+        assert!(manifest["metadata"]["visual-editor"]["canvas-presets"].is_array());
     }
 
     #[test]
-    fn new_project_main_file_is_a_window_component() {
-        assert!(NEW_PROJECT_MAIN_FILE_CONTENTS.contains("export component MainWindow"));
-        assert!(NEW_PROJECT_MAIN_FILE_CONTENTS.contains("inherits Window"));
+    fn default_main_file_is_a_window_component() {
+        assert!(DEFAULT_MAIN_FILE_CONTENTS.contains("export component MainWindow"));
+        assert!(DEFAULT_MAIN_FILE_CONTENTS.contains("inherits Window"));
     }
 }
