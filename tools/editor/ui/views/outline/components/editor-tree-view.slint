@@ -5,6 +5,7 @@ import { ListView } from "std-widgets.slint";
 import { AppState } from "../../../app-state.slint";
 import { Style, Colors, Metrics, TreeStyle } from "../../../style.slint";
 import { Api, DropLocation, OutlineTreeNode } from "../../../api.slint";
+import { Diagnostics } from "../../../diagnostics.slint";
 import { ElementVisuals } from "../../../element-visuals.slint";
 import { Icons } from "../../../icons/index.slint";
 import { EditorScrollIndicators, EditorTooltip, ElementNameLabel } from "../../../components/index.slint";
@@ -29,6 +30,7 @@ component EditorTreeRow {
     callback id-edit-requested();
     callback id-edit-finished(string, int, string);
     callback id-edit-cancelled();
+    callback context-menu-requested(Point);
 
     property <bool> current: node.uri == current-source-uri && node.offset == current-offset;
     property <bool> row-has-hover: !AppState.has-active-drag() && root.tree-has-hover
@@ -181,42 +183,16 @@ component EditorTreeRow {
             }
         }
 
-        context-menu := ContextMenuArea {
-            enabled: false;
-
-            Menu {
-                MenuItem {
-                    title: @tr("Cut");
-                    enabled: !root.is-component;
-                    activated => { Api.selected-element-cut(); }
-                }
-
-                MenuItem {
-                    title: @tr("Copy");
-                    enabled: !root.is-component;
-                    activated => { Api.selected-element-copy(); }
-                }
-
-                MenuItem {
-                    title: @tr("Paste");
-                    activated => { Api.paste-element(false, 0px, 0px); }
-                }
-
-                if root.node.definition-uri != "": MenuSeparator { }
-                if root.node.definition-uri != "": MenuItem {
-                    title: @tr("Open Definition");
-                    activated => {
-                        Api.show-preview-for(root.node.definition-name, root.node.definition-uri);
-                    }
-                }
-            }
-        }
-
         row-touch := TouchArea {
             pointer-event(event) => {
-                if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                if event.kind == PointerEventKind.down && (event.button == PointerEventButton.right
+                    || (Platform.os == OperatingSystemType.macos && event.button == PointerEventButton.left && event.modifiers.meta)) {
                     root.select();
-                    context-menu.show({ x: self.mouse-x, y: self.mouse-y });
+                    root.context-menu-requested({
+                        x: self.absolute-position.x + self.mouse-x,
+                        y: self.absolute-position.y + self.mouse-y,
+                    });
+                    return;
                 }
                 if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
                     AppState.outline-drag-background = row-highlight.background;
@@ -389,6 +365,7 @@ export component EditorTreeView inherits FocusScope {
     private property <bool> keyboard-focus;
     private property <string> editing-uri;
     private property <int> editing-offset: -1;
+    private property <OutlineTreeNode> menu-node;
 
     callback row-current-requested(string, int);
     callback drag-started();
@@ -416,6 +393,56 @@ export component EditorTreeView inherits FocusScope {
         root.editing-uri = "";
         root.editing-offset = -1;
         root.focus();
+    }
+
+    function show-context-menu(index: int, position: Point) {
+        root.menu-node = root.rows[index];
+        context-menu.show(position);
+    }
+
+    for shortcut in [@keys(Menu), @keys(Shift + F10)]: KeyBinding {
+        keys: shortcut;
+        enabled: root.has-focused-row;
+        activated => {
+            let index = root.visible-focus-index;
+            root.row-current-requested(root.rows[index].uri, root.rows[index].offset);
+            root.show-context-menu(index, {
+                x: tree.x + root.style.row.padding-inline,
+                y: tree.y + tree.content-y + (index + 1) * Metrics.outline-row-height,
+            });
+        }
+    }
+
+    context-menu := ContextMenuArea {
+        enabled: false;
+
+        Menu {
+            MenuItem {
+                title: @tr("Cut");
+                enabled: Diagnostics.preview-editable && root.menu-node.indent-level > 0;
+                activated => { Api.selected-element-cut(); }
+            }
+
+            MenuItem {
+                title: @tr("Copy");
+                enabled: Diagnostics.preview-editable && root.menu-node.indent-level > 0;
+                activated => { Api.selected-element-copy(); }
+            }
+
+            MenuItem {
+                title: @tr("Paste");
+                enabled: Diagnostics.preview-editable;
+                activated => { Api.paste-element(false, 0px, 0px); }
+            }
+
+            if root.menu-node.definition-uri != "": MenuSeparator { }
+            if root.menu-node.definition-uri != "": MenuItem {
+                title: @tr("Open Definition");
+                activated => {
+                    Api.show-preview-for(root.menu-node.definition-name, root.menu-node.definition-uri);
+                }
+            }
+        }
     }
 
     KeyBinding {
@@ -555,6 +582,12 @@ export component EditorTreeView inherits FocusScope {
             }
             id-edit-cancelled => {
                 root.end-id-edit();
+            }
+            context-menu-requested(position) => {
+                root.show-context-menu(i, {
+                    x: position.x - root.absolute-position.x,
+                    y: position.y - root.absolute-position.y,
+                });
             }
         }
     }

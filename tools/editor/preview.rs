@@ -375,7 +375,7 @@ impl PreviewState {
             api.set_selection(ui::Selection { highlight_index: -1, ..Default::default() });
             ui::ui_set_project_components(&api, &[]);
             ui::ui_set_preview_data(&api, Default::default(), None);
-            outline::reset_outline(&api, None, None);
+            api.set_outline(Default::default());
         }
         if let Some(editor_ui) = &self.editor_ui {
             let hover = editor_ui.global::<ui::Hover>();
@@ -1500,11 +1500,16 @@ fn drop_image(path: &Path, image: &slint::Image, position: LogicalPoint) {
     }
 }
 
-fn image_in_project(image: &Path, slint_file: &Path) -> Option<std::path::PathBuf> {
-    let project_root = PREVIEW_STATE
-        .with_borrow(|preview_state| preview_state.current_project_root.clone())
+fn project_directory(project_root: Option<&Url>, slint_file: &Path) -> Option<std::path::PathBuf> {
+    project_root
         .and_then(|root| root.to_file_path().ok())
-        .or_else(|| slint_file.parent().map(Path::to_path_buf))?;
+        .or_else(|| slint_file.parent().map(Path::to_path_buf))
+}
+
+fn image_in_project(image: &Path, slint_file: &Path) -> Option<std::path::PathBuf> {
+    let project_root = PREVIEW_STATE.with_borrow(|preview_state| {
+        project_directory(preview_state.current_project_root.as_ref(), slint_file)
+    })?;
     project_image(image, &project_root)
 }
 
@@ -2308,7 +2313,15 @@ fn previewed_component_changed() {
                 ui::ui_set_project_components(&api, &preview_state.known_components);
                 let component =
                     document_cache.component(&previewed_url, preview_component.as_deref());
-                outline::reset_outline(&api, component, Some(document_cache.clone()));
+                let project_directory = previewed_url.to_file_path().ok().and_then(|file| {
+                    project_directory(preview_state.current_project_root.as_ref(), &file)
+                });
+                outline::reset_outline(
+                    &api,
+                    component,
+                    document_cache.clone(),
+                    project_directory.as_deref(),
+                );
                 ui::ui_set_preview_data(&api, preview_data, preview_component.clone());
             }
         });

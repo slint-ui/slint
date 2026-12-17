@@ -10,6 +10,7 @@ use i_slint_compiler::parser::{self, TextSize, syntax_nodes};
 use i_slint_core::DataTransfer;
 use lsp_types::Url;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, ToSharedString as _};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -133,14 +134,17 @@ impl<T: Tree> Model for TreeAdapterModel<T> {
 struct OutlineModel {
     root_component: Rc<object_tree::Component>,
     document_cache: Rc<i_slint_editor_preview::DocumentCache>,
+    project_directory: Option<PathBuf>,
 }
 
 impl OutlineModel {
     pub fn new(
         root_component: Rc<object_tree::Component>,
         document_cache: Rc<i_slint_editor_preview::DocumentCache>,
+        project_directory: Option<&Path>,
     ) -> Self {
-        Self { root_component, document_cache }
+        let project_directory = project_directory.map(Path::to_path_buf);
+        Self { root_component, document_cache, project_directory }
     }
 
     fn definition(
@@ -155,7 +159,7 @@ impl OutlineModel {
             return None;
         };
         let path = component.node.as_ref()?.source_file.path();
-        if path.is_builtin() {
+        if !path.as_native_path()?.starts_with(self.project_directory.as_ref()?) {
             return None;
         }
         Some((component.id.to_shared_string(), path.to_url()?.to_shared_string()))
@@ -283,12 +287,15 @@ fn create_node(
 pub fn reset_outline(
     api: &ui::Api<'_>,
     root_component: Option<Rc<object_tree::Component>>,
-    document_cache: Option<Rc<i_slint_editor_preview::DocumentCache>>,
+    document_cache: Rc<i_slint_editor_preview::DocumentCache>,
+    project_directory: Option<&Path>,
 ) {
-    match root_component.zip(document_cache) {
-        Some((root, document_cache)) => api.set_outline(ModelRc::new(TreeAdapterModel::new(
-            OutlineModel::new(root, document_cache),
-        ))),
+    match root_component {
+        Some(root) => api.set_outline(ModelRc::new(TreeAdapterModel::new(OutlineModel::new(
+            root,
+            document_cache,
+            project_directory,
+        )))),
         None => api.set_outline(Default::default()),
     }
 }
@@ -521,4 +528,90 @@ fn can_drop(
             does_compile
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use i_slint_editor_preview::test::{
+        compile_test_with_sources, main_test_file_name, test_file_name, test_file_prefix,
+    };
+    use std::collections::HashMap;
+
+    fn definitions(
+        document_cache: &Rc<i_slint_editor_preview::DocumentCache>,
+        project_directory: &Path,
+    ) -> Vec<(String, String, String)> {
+        let main_url = main_test_file_name().to_url().unwrap();
+        let root = document_cache.component(&main_url, None).unwrap();
+        let model = OutlineModel::new(root, document_cache.clone(), Some(project_directory));
+        let root_row = model.children(None).next().unwrap();
+        std::iter::once(root_row.clone())
+            .chain(model.children(Some(&root_row)))
+            .map(|(_, node)| {
+                (
+                    node.element_type.to_string(),
+                    node.definition_name.to_string(),
+                    node.definition_uri.to_string(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn component_rows_link_to_their_definition_in_the_project() {
+        let main_url = main_test_file_name().to_url().unwrap();
+        let controls_url = test_file_name("controls.slint").to_url().unwrap();
+        let main_source = format!(
+            r#"import {{ Button }} from "std-widgets.slint";
+import {{ Card, Panel as RenamedPanel }} from "{}";
+
+component Local {{ }}
+
+export component Main inherits Window {{
+    Rectangle {{ }}
+    Button {{ }}
+    Card {{ }}
+    RenamedPanel {{ }}
+    Local {{ }}
+}}
+"#,
+            test_file_name("controls.slint")
+        );
+        let document_cache = Rc::new(compile_test_with_sources(
+            "fluent",
+            HashMap::from([
+                (main_url.clone(), main_source),
+                (
+                    controls_url.clone(),
+                    "export component Card { }\nexport component Panel { }\n".to_string(),
+                ),
+            ]),
+            false,
+        ));
+        let row = |element_type: &str, name: &str, url: Option<&Url>| {
+            (
+                element_type.to_string(),
+                name.to_string(),
+                url.map(Url::to_string).unwrap_or_default(),
+            )
+        };
+
+        assert_eq!(
+            definitions(&document_cache, &test_file_prefix()),
+            [
+                row("Main", "", None),
+                row("Rectangle", "", None),
+                row("Button", "", None),
+                row("Card", "Card", Some(&controls_url)),
+                row("RenamedPanel", "Panel", Some(&controls_url)),
+                row("Local", "Local", Some(&main_url)),
+            ]
+        );
+        assert!(
+            definitions(&document_cache, &test_file_prefix().join("elsewhere"))
+                .iter()
+                .all(|(_, name, url)| name.is_empty() && url.is_empty())
+        );
+    }
 }
