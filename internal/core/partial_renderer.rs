@@ -902,6 +902,28 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
         true
     }
 
+    /// Re-evaluates the `items` whose geometry tracker is still dirty after the full walk,
+    /// which are the changed items that it skipped.
+    /// A tracker that went dirty doesn't notify again until it is evaluated, and the walk
+    /// evaluates only the items it visits, so a skipped item would keep an old geometry.
+    /// Nothing is painted for a skipped item, so this adds nothing to the dirty region.
+    fn rearm_dirty_changed_items(&self, changed: &Rc<ChangedItems>, items: &[ItemWeak]) {
+        for item_rc in items.iter().filter_map(ItemWeak::upgrade) {
+            let item = item_rc.borrow();
+            let mut cache = self.cache.borrow_mut();
+            if let Some(entry) =
+                item.cached_rendering_data_offset().get_entry(&mut cache).filter(|entry| {
+                    entry.geometry_tracker.as_ref().is_some_and(|tracker| tracker.is_dirty())
+                })
+            {
+                let (tracker, geometry) =
+                    self.evaluate_geometry(changed, &item_rc, *entry.data.sibling_index());
+                entry.geometry_tracker = Some(tracker);
+                entry.data = geometry;
+            }
+        }
+    }
+
     /// Marks the cached rect of each descendant of `item` as dirty,
     /// both at the old and at the new transform of `item`'s children.
     /// Returns false when a descendant has no cached geometry.
@@ -1274,7 +1296,7 @@ impl PartialRenderingState {
             // TODO: Once the greedy path covers all cases, rename this to `legacy_fallback`
             // and remove it.
             // Changes made while walking stay for the next frame.
-            changed.items.borrow_mut().clear();
+            let changed_before_walk = changed.items.take();
             changed.needs_full_walk.set(false);
             let structure_tracker = new_change_tracker(&changed, Change::Structural);
             structure_tracker.as_ref().evaluate_as_dependency_root(|| {
@@ -1288,6 +1310,7 @@ impl PartialRenderingState {
                     }
                 }
             });
+            partial_renderer.rearm_dirty_changed_items(&changed, &changed_before_walk);
             self.structure_tracker.replace(Some(structure_tracker));
             self.last_full_walk.replace(Some(FullWalkKey {
                 has_backdrop_blur: !partial_renderer.backdrop_blurs.is_empty(),

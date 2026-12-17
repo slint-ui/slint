@@ -1367,6 +1367,96 @@ const BLACK: slint::Rgb8Pixel = slint::Rgb8Pixel::new(0, 0, 0);
 const RED: slint::Rgb8Pixel = slint::Rgb8Pixel::new(255, 0, 0);
 
 #[test]
+/// An item moves inside a hidden subtree in the same frame as a structural change elsewhere.
+/// The walk over all items skips the hidden subtree, but the move must not be forgotten.
+fn hidden_item_moves_during_full_walk() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <bool> page-visible: true;
+            in property <bool> extra;
+            in property <length> pos: 40px;
+            background: black;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 20px;
+                height: 20px;
+                visible: root.page-visible;
+                Rectangle { x: root.pos; y: 0px; width: 10px; height: 10px; background: #f00; }
+            }
+            if root.extra: Rectangle {
+                x: 150px; y: 150px; width: 10px; height: 10px; background: #00f;
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 45, 5), RED);
+
+    ui.set_page_visible(false);
+    assert_eq!(draw_and_read(&window, &mut buffer, 45, 5), BLACK);
+
+    ui.set_pos(100.);
+    ui.set_extra(true);
+    assert_eq!(draw_and_read(&window, &mut buffer, 105, 5), BLACK);
+
+    ui.set_page_visible(true);
+    let new_position = draw_and_read(&window, &mut buffer, 105, 5);
+    assert_eq!(buffer[5 * 200 + 45], BLACK, "drawn at the old position");
+    assert_eq!(new_position, RED, "not drawn at the new position when shown");
+}
+
+#[test]
+/// Like `hidden_item_moves_during_full_walk`, but the item moves again once it is visible.
+fn item_moves_after_hidden_full_walk() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <bool> page-visible: true;
+            in property <bool> extra;
+            in property <length> pos: 40px;
+            background: black;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 20px;
+                height: 20px;
+                visible: root.page-visible;
+                Rectangle { x: root.pos; y: 0px; width: 10px; height: 10px; background: #f00; }
+            }
+            if root.extra: Rectangle {
+                x: 150px; y: 150px; width: 10px; height: 10px; background: #00f;
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 45, 5), RED);
+
+    ui.set_page_visible(false);
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_pos(100.);
+    ui.set_extra(true);
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_page_visible(true);
+    draw_and_read(&window, &mut buffer, 0, 0);
+
+    ui.set_pos(70.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 75, 5), RED, "the later move was missed");
+}
+
+#[test]
 /// The walk over all items skips a hidden `for`.
 /// A row added after the `for` is visible again must still be drawn.
 fn row_added_after_hidden_full_walk() {
