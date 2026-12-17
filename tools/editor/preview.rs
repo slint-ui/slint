@@ -332,7 +332,7 @@ impl PreviewState {
                             .is_none_or(|instance| instance.definition().name() != *name)
                 })
         }) {
-            self.clear_preview();
+            self.replace_preview();
             self.dependencies.clear();
         }
         self.dependencies.insert(component.url.clone());
@@ -356,10 +356,28 @@ impl PreviewState {
     }
 
     fn clear_preview(&mut self) {
+        self.reset_previewed_component();
+        self.debug_hook_overrides.clear();
+        if let Some(api) = self.api.upgrade() {
+            api.set_preview_area(Default::default());
+            ui::ui_set_project_components(&api, &[]);
+        }
+        self.set_preview_availability(ui::PreviewAvailability::Unavailable);
+    }
+
+    fn replace_preview(&mut self) {
+        if self.component_instance().is_none() {
+            self.clear_preview();
+            return;
+        }
+        self.reset_previewed_component();
+        self.set_preview_availability(ui::PreviewAvailability::Stale);
+    }
+
+    fn reset_previewed_component(&mut self) {
         self.property_range_declarations = None;
         self.handle.replace(None);
         self.document_cache.replace(None);
-        self.debug_hook_overrides.clear();
         self.selected = None;
         self.notify_editor_about_selection_after_update = false;
         self.known_components.clear();
@@ -369,11 +387,9 @@ impl PreviewState {
         self.resources.clear();
         if let Some(api) = self.api.upgrade() {
             let properties_api = self.properties.upgrade().unwrap();
-            api.set_preview_area(Default::default());
             api.set_current_element(Default::default());
             properties_api.set_properties(Default::default());
             api.set_selection(ui::Selection { highlight_index: -1, ..Default::default() });
-            ui::ui_set_project_components(&api, &[]);
             ui::ui_set_preview_data(&api, Default::default(), None);
             outline::reset_outline(&api, None);
         }
@@ -381,7 +397,6 @@ impl PreviewState {
             let hover = editor_ui.global::<ui::Hover>();
             hover.set_preview_generation(hover.get_preview_generation().wrapping_add(1));
         }
-        self.set_preview_availability(ui::PreviewAvailability::Unavailable);
     }
 
     pub fn rename_current_component(&mut self, url: &Url, old_name: &str, new_name: &str) {
@@ -3932,7 +3947,7 @@ mod tests {
     }
 
     #[test]
-    fn switching_preview_targets_clears_only_unrelated_instances() {
+    fn switching_preview_targets_keeps_the_canvas_until_the_next_load() {
         let editor = availability_test_editor();
         let global = editor.global::<ui::Diagnostics>();
         let main = i_slint_editor_preview::test::main_test_file_name().to_url().unwrap();
@@ -3972,20 +3987,22 @@ mod tests {
                 assert_eq!(state.document_cache.borrow().is_some(), retain);
                 assert_eq!(state.selected.is_some(), retain);
             });
-            assert_eq!(editor.global::<ui::Api>().get_preview_area() != Default::default(), retain,);
+            assert_ne!(editor.global::<ui::Api>().get_preview_area(), Default::default());
             assert_eq!(
                 global.get_preview_availability(),
                 if retain {
                     ui::PreviewAvailability::Current
                 } else {
-                    ui::PreviewAvailability::Unavailable
+                    ui::PreviewAvailability::Stale
                 },
             );
+            assert!(global.get_preview_usable());
             assert_eq!(editor.global::<ui::Hover>().get_preview_generation() == generation, retain);
             if !retain {
                 apply_availability_test_source(&editor, "export component Main { invalid }", true);
                 assert!(component_instance().is_none());
                 assert_eq!(global.get_preview_availability(), ui::PreviewAvailability::Unavailable);
+                assert_eq!(editor.global::<ui::Api>().get_preview_area(), Default::default());
             }
         }
         reset_preview_state(Default::default());
