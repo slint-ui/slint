@@ -66,6 +66,10 @@ lyon_path = { workspace = true, optional = true }
 fearless_simd = { version = "1.2", default-features = false, features = ["libm"] }
 
 [dev-dependencies]
+slint = { path = "../../../api/rs/slint", default-features = false, features = ["std", "compat-1-2", "renderer-software", "image-default-formats", "image-pixel-format-rgb565", "image-pixel-format-gray8", "unstable-fontique-013"] }
+i-slint-backend-testing = { path = "../../backends/testing", features = ["internal"] }
+# The features of this crate that the tests use.
+i-slint-renderer-software = { path = ".", features = ["testing", "owned-pre-rendered-resources"] }
 # `Level::fallback`, to test blending without SIMD instructions on any CPU.
 fearless_simd = { version = "1.2", default-features = false, features = ["libm", "force_support_fallback"] }
 

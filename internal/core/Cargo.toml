@@ -198,7 +198,7 @@ web-sys = { workspace = true, features = ["HtmlImageElement", "Navigator", "Blob
 
 
 [dev-dependencies]
-slint = { path = "../../api/rs/slint", default-features = false, features = ["std", "compat-1-2", "image-default-formats", "renderer-software", "image-pixel-format-rgb565", "image-pixel-format-gray8"] }
+slint = { path = "../../api/rs/slint", default-features = false, features = ["std", "compat-1-2", "image-default-formats", "renderer-software"] }
 i-slint-backend-testing = { path = "../backends/testing", features = ["internal", "renderer-software"] }
 rustybuzz = { workspace = true }
 ttf-parser = { workspace = true }
