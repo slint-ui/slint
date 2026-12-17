@@ -1031,3 +1031,320 @@ fn destroy_never_rendered_item() {
     // The instance is destroyed without ever having been rendered: nothing repaints.
     do_test_no_repaint(&window);
 }
+
+#[test]
+/// Moving a parent repaints the old and new position of every descendant,
+/// including a grandchild that protrudes from its unclipped parent.
+fn moving_parent_repaints_nested_children() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <length> pos;
+            background: black;
+            Rectangle {
+                x: root.pos;
+                y: 50px;
+                width: 20px;
+                height: 20px;
+                background: skyblue;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 100px;
+                    height: 10px;
+                    background: red;
+                    Rectangle {
+                        x: 0px;
+                        y: 30px;
+                        width: 60px;
+                        height: 10px;
+                        background: green;
+                    }
+                }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(400, 200));
+    ui.set_pos(200.);
+    ui.show().unwrap();
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 0, 0, 400, 200);
+    }));
+    assert!(!window.draw_if_needed(|_| { unreachable!() }));
+
+    // The old child spans 200..300 and the old grandchild sits at y = 80..90.
+    ui.set_pos(20.);
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 20, 50, 300, 90);
+    }));
+    do_test_no_repaint(&window);
+}
+
+#[test]
+/// Turning off `clip` reveals the part of a child that was clipped away,
+/// so the child must be repainted beyond the parent's geometry.
+fn clip_change_repaints_children() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <bool> clipping: true;
+            background: black;
+            Rectangle {
+                x: 50px;
+                y: 50px;
+                width: 20px;
+                height: 20px;
+                clip: root.clipping;
+                background: skyblue;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 100px;
+                    height: 10px;
+                    background: red;
+                }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(400, 200));
+    ui.show().unwrap();
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 0, 0, 400, 200);
+    }));
+    assert!(!window.draw_if_needed(|_| { unreachable!() }));
+
+    ui.set_clipping(false);
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 50, 50, 150, 70);
+    }));
+
+    // Clipping again hides the protruding part, which must be cleared.
+    ui.set_clipping(true);
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 50, 50, 150, 70);
+    }));
+}
+
+#[test]
+/// A change of the opacity repaints the item and the children that protrude from it.
+fn opacity_change_repaints_children() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <float> alpha: 1;
+            background: black;
+            Rectangle {
+                x: 50px;
+                y: 50px;
+                width: 20px;
+                height: 20px;
+                opacity: root.alpha;
+                background: skyblue;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 100px;
+                    height: 10px;
+                    background: red;
+                }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(400, 200));
+    ui.show().unwrap();
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 0, 0, 400, 200);
+    }));
+    assert!(!window.draw_if_needed(|_| { unreachable!() }));
+
+    ui.set_alpha(0.5);
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 50, 50, 150, 70);
+    }));
+}
+
+#[test]
+/// A child that lies outside its parent's geometry is repainted at its own position.
+fn child_outside_parent_geometry_repaints() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <color> c: red;
+            background: black;
+            Rectangle {
+                x: 10px;
+                y: 10px;
+                width: 20px;
+                height: 20px;
+                background: skyblue;
+                Rectangle {
+                    x: 100px;
+                    y: 50px;
+                    width: 10px;
+                    height: 10px;
+                    background: root.c;
+                }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(400, 200));
+    ui.show().unwrap();
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 0, 0, 400, 200);
+    }));
+    assert!(!window.draw_if_needed(|_| { unreachable!() }));
+
+    ui.set_c(slint::Color::from_rgb_u8(0, 0, 255));
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 110, 60, 120, 70);
+    }));
+}
+
+#[test]
+/// A change to a child that a clipping parent hides doesn't repaint anything.
+fn change_in_clipped_out_child_doesnt_repaint() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <color> c: red;
+            background: black;
+            Rectangle {
+                x: 10px;
+                y: 10px;
+                width: 20px;
+                height: 20px;
+                clip: true;
+                background: skyblue;
+                Rectangle {
+                    x: 100px;
+                    y: 0px;
+                    width: 10px;
+                    height: 10px;
+                    background: root.c;
+                }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(400, 200));
+    ui.show().unwrap();
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 0, 0, 400, 200);
+    }));
+    assert!(!window.draw_if_needed(|_| { unreachable!() }));
+
+    ui.set_c(slint::Color::from_rgb_u8(0, 0, 255));
+    do_test_no_repaint(&window);
+}
+
+#[test]
+/// A moving parent whose subtree contains an item without cached geometry,
+/// because an offscreen clip hid its children when the tree was first walked.
+/// The old position of the siblings after that item must still be repainted.
+fn moving_parent_with_uncached_descendant() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <length> pos;
+            background: black;
+            Rectangle {
+                x: root.pos;
+                y: 50px;
+                width: 20px;
+                height: 20px;
+                background: skyblue;
+                // Offscreen at first, so its child is never cached.
+                Rectangle {
+                    x: 150px;
+                    y: 0px;
+                    width: 20px;
+                    height: 20px;
+                    clip: true;
+                    Rectangle { width: 10px; height: 10px; background: green; }
+                }
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 80px;
+                    height: 10px;
+                    background: red;
+                }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(400, 200));
+    ui.set_pos(300.);
+    ui.show().unwrap();
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 0, 0, 400, 200);
+    }));
+    assert!(!window.draw_if_needed(|_| { unreachable!() }));
+
+    // The red child spans 300..380 before and 100..180 after.
+    // The clip with the green child spans 250..270 after.
+    ui.set_pos(100.);
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 100, 50, 380, 70);
+    }));
+}
+
+#[test]
+/// An item that was never drawn, because it is offscreen, is repainted
+/// when its shadow grows onto the screen.
+fn offscreen_shadow_grows_onto_screen() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <length> blur;
+            background: black;
+            Rectangle {
+                x: 200px;
+                y: 100px;
+                width: 20px;
+                height: 20px;
+                background: skyblue;
+                drop-shadow-color: white;
+                drop-shadow-blur: root.blur;
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(180, 260));
+    ui.show().unwrap();
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 0, 0, 180, 260);
+    }));
+    assert!(!window.draw_if_needed(|_| { unreachable!() }));
+
+    // The shadow now spans x = 160..260 and y = 60..160, of which 160..180 is on screen.
+    ui.set_blur(40.);
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 160, 60, 180, 160);
+    }));
+}
