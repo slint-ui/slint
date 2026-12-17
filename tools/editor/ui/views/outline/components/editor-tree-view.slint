@@ -387,6 +387,7 @@ component EditorTreeRow {
                                             font-size: root.style.row.font-size;
                                             selection-background-color: Style.field.appearance.selection;
                                             selection-foreground-color: Style.field.appearance.selection-foreground;
+                                            text-cursor-width: 1px;
                                             accessible-label: root.is-component ? @tr("Component name") : @tr("Element id");
                                             init => {
                                                 self.focus();
