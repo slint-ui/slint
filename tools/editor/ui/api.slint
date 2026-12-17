@@ -289,7 +289,8 @@ export struct OutlineTreeNode {
     element-id: string,
     uri: string,
     offset: int,
-
+    definition-name: string,
+    definition-uri: string,
 }
 
 export enum DropLocation {
@@ -334,7 +335,6 @@ export struct ImageAssetPreview {
 }
 
 export global Api {
-    out property <length> minimum-square-resize-size: 80px;
     // # Properties
     // ## General preview state:
     // enable editing mode
@@ -343,6 +343,7 @@ export global Api {
     in-out property <bool> uses-widgets;
     in-out property <UpdateState> update-state: UpdateState.UpToDate;
     in-out property <float> update-download-progress: 0.0;
+    in-out property <bool> update-progress-reported;
     in-out property <string> update-version;
     in-out property <string> update-error;
     in property <bool> focus-previewed-element;

@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-import { Button } from "std-widgets.slint";
+import { Button, LineEdit } from "std-widgets.slint";
 
 export component ExpressionCases inherits Window {
     in-out property <bool> toggle: true;
@@ -71,5 +71,18 @@ export component ExpressionCases inherits Window {
         width: 120px;
         height: 80px;
         mouse-cursor: root.toggle ? MouseCursor.pointer : MouseCursor.default;
+    }
+
+    translated-text := Text {
+        x: 480px;
+        y: 32px;
+        text: @tr("Translated");
+    }
+
+    translated-edit := LineEdit {
+        x: 480px;
+        y: 96px;
+        width: 120px;
+        text: @tr("Translated");
     }
 }

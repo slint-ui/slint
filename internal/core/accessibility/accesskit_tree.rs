@@ -189,7 +189,6 @@ pub struct AccessKitTree {
     window_adapter_weak: Weak<dyn WindowAdapter>,
     host: Rc<dyn AccessKitHost>,
     next_component_id: u32,
-    free_component_ids: Vec<u32>,
     components_by_id: HashMap<u32, ItemTreeWeak>,
     component_ids: HashMap<NonNull<u8>, u32>,
     all_nodes: Vec<CachedNode>,
@@ -218,7 +217,6 @@ impl AccessKitTree {
             window_adapter_weak,
             host,
             next_component_id: 1,
-            free_component_ids: Default::default(),
             root_node_id: NodeId(0),
             components_by_id: Default::default(),
             component_ids: Default::default(),
@@ -443,17 +441,12 @@ impl AccessKitTree {
     }
 
     fn alloc_component_id(&mut self) -> u32 {
-        self.free_component_ids.pop().unwrap_or_else(|| {
-            let id = self.next_component_id;
-            self.next_component_id += 1;
-            id
-        })
+        next_free_component_id(&mut self.next_component_id, &self.components_by_id)
     }
 
     fn forget_component(&mut self, component_ptr: NonNull<u8>) {
         if let Some(component_id) = self.component_ids.remove(&component_ptr) {
             self.components_by_id.remove(&component_id);
-            self.free_component_ids.push(component_id);
         }
         self.text_state.component_destroyed_at(component_ptr);
     }
@@ -486,10 +479,6 @@ impl AccessKitTree {
             }
         };
 
-        debug_assert!(
-            (component_id as u64) <= NODE_ID_COMPONENT_MASK,
-            "component_id exceeds {NODE_ID_COMPONENT_BITS} bits"
-        );
         let index = item.index();
         NodeId((component_id as u64) << NODE_ID_INDEX_BITS | (index as u64 & NODE_ID_INDEX_MASK))
     }
@@ -1009,6 +998,30 @@ struct AccessiblePopup {
     location: LogicalPoint,
     parent_node: NodeId,
     component: ItemTreeRc,
+}
+
+/// Returns the component id at `next`, or the first one after it that no live component uses,
+/// and advances `next` past it.
+///
+/// Ids are only reused once the id space wraps around (#14819).
+/// AT-SPI derives object paths from NodeIds, and Orca ignores a path once its object became defunct.
+/// A screen reader can also still hold a node id of a destroyed component, such as its focus.
+fn next_free_component_id<T>(next: &mut u32, components_by_id: &HashMap<u32, T>) -> u32 {
+    loop {
+        let id = *next;
+        *next = id % NODE_ID_COMPONENT_MASK as u32 + 1;
+        if !components_by_id.contains_key(&id) {
+            return id;
+        }
+    }
+}
+
+#[test]
+fn component_ids_are_not_reused_until_wrap_around() {
+    let mut next = NODE_ID_COMPONENT_MASK as u32;
+    let live = HashMap::from([(1, ())]);
+    assert_eq!(next_free_component_id(&mut next, &live), NODE_ID_COMPONENT_MASK as u32);
+    assert_eq!(next_free_component_id(&mut next, &live), 2);
 }
 
 #[cfg(test)]

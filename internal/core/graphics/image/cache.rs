@@ -695,6 +695,17 @@ mod tests {
 
     #[cfg(feature = "image-decoders")]
     #[test]
+    fn unplayable_animation_shows_a_still_image() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let path = temp_dir.path().join("still.png");
+        image::RgbImage::new(10, 10).save(&path).unwrap();
+        let header = crate::graphics::ImageHeader { width: 10, height: 10, animated: true };
+        let image = crate::graphics::load_image_from_path(&path, Some(header)).unwrap();
+        assert!(image.to_rgba8().is_some());
+    }
+
+    #[cfg(feature = "image-decoders")]
+    #[test]
     fn truncated_file_has_a_size_but_no_pixels() {
         let temp_dir = tempfile::tempdir().unwrap();
         let path = temp_dir.path().join("truncated.png");

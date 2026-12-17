@@ -229,6 +229,18 @@ fn image_format(extension: &[u8]) -> Option<image::ImageFormat> {
     core::str::from_utf8(extension).ok().and_then(image::ImageFormat::from_extension)
 }
 
+/// Returns true if images in `format` can have more than one frame.
+#[cfg(feature = "image-decoders")]
+fn may_animate(format: image::ImageFormat) -> bool {
+    cfg_select! {
+        all(target_arch = "wasm32", not(target_os = "emscripten")) => {
+            let _ = format;
+            false
+        }
+        _ => super::animated::can_animate(format),
+    }
+}
+
 /// Returns true if `data` starts like an SVG document.
 #[cfg(any(feature = "image-decoders", all(target_arch = "wasm32", not(target_os = "emscripten"))))]
 fn looks_like_svg(data: &[u8]) -> bool {
@@ -246,12 +258,13 @@ fn is_svg(data: &[u8], extension: &[u8]) -> bool {
     is_svg_extension(extension) || (extension.is_empty() && looks_like_svg(data))
 }
 
-/// Reads the size of a still image from the header of `input`.
+/// Reads the size of an image of `kind` from the header of `input`.
 #[cfg(feature = "image-decoders")]
-fn load_raster(
+fn load_header(
     source: ImageCacheKey,
     input: impl std::io::BufRead + std::io::Seek,
     format: image::ImageFormat,
+    kind: EncodedImageKind,
 ) -> Option<EncodedImage> {
     let (width, height) = image::ImageReader::with_format(input, format)
         .into_dimensions()
@@ -260,7 +273,7 @@ fn load_raster(
     Some(EncodedImage {
         source,
         file_data: Default::default(),
-        kind: EncodedImageKind::Raster(format),
+        kind,
         size: IntSize::new(width, height),
     })
 }
@@ -305,20 +318,57 @@ fn load(source: ImageCacheKey, data: EncodedData, extension: &[u8]) -> Option<En
         crate::debug_log!("Error loading image: unknown format");
         return None;
     };
-    #[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
-    match super::animated::load(data.clone(), format) {
-        Ok(Some(animation)) => {
-            return Some(EncodedImage {
-                source,
-                file_data: Default::default(),
-                kind: EncodedImageKind::Animated(format),
-                size: animation.size(),
-            });
+    let kind = cfg_select! {
+        any(not(target_arch = "wasm32"), target_os = "emscripten") => {
+            if super::animated::may_be_animated(&data, format) {
+                EncodedImageKind::Animated(format)
+            } else {
+                EncodedImageKind::Raster(format)
+            }
         }
-        Ok(None) => {}
-        Err(err) => crate::debug_log!("Error decoding animation, showing a still image: {err}"),
-    }
-    load_raster(source, std::io::Cursor::new(&*data), format)
+        _ => EncodedImageKind::Raster(format),
+    };
+    load_header(source, std::io::Cursor::new(&*data), format, kind)
+}
+
+/// Returns the raster image at `source`, of `size` and with more than one frame if `animated`,
+/// without reading it. `extension` is the file extension of its format.
+/// Returns no image if this build can't decode the format.
+#[cfg(feature = "image-decoders")]
+fn sized(
+    source: ImageCacheKey,
+    extension: &[u8],
+    size: IntSize,
+    animated: bool,
+) -> super::ImageInner {
+    let Some(format) = image_format(extension).filter(image::ImageFormat::reading_enabled) else {
+        return super::ImageInner::None;
+    };
+    let kind = if animated && may_animate(format) {
+        EncodedImageKind::Animated(format)
+    } else {
+        EncodedImageKind::Raster(format)
+    };
+    super::ImageInner::Encoded(EncodedImage { source, file_data: Default::default(), kind, size })
+}
+
+/// Like [`sized`], for an image that the binary embeds.
+#[cfg(feature = "image-decoders")]
+pub(crate) fn sized_from_embedded_data(
+    data: crate::slice::Slice<'static, u8>,
+    extension: &[u8],
+    size: IntSize,
+    animated: bool,
+) -> super::ImageInner {
+    sized(ImageCacheKey::EmbeddedData(by_address::ByAddress(data)), extension, size, animated)
+}
+
+/// Like [`sized`], for the image at `path`.
+#[cfg(all(feature = "image-decoders", any(not(target_arch = "wasm32"), target_os = "emscripten")))]
+pub(crate) fn sized_from_path(path: &str, size: IntSize, animated: bool) -> super::ImageInner {
+    let extension = std::path::Path::new(path).extension().unwrap_or_default();
+    let source = ImageCacheKey::Path(super::CachedPath::new(path));
+    sized(source, extension.as_encoded_bytes(), size, animated)
 }
 
 /// Loads the image at `path`. The image keeps the content of the file.
