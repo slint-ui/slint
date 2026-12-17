@@ -206,8 +206,13 @@ mod tests {
 
     #[test]
     fn keyed_images_share_skia_image() {
-        let load =
-            || load_image_from_embedded_data(Slice::from_slice(RED_PNG), Slice::from_slice(b"png"));
+        let load = || {
+            load_image_from_embedded_data(
+                Slice::from_slice(RED_PNG),
+                Slice::from_slice(b"png"),
+                None,
+            )
+        };
         // Renderers share the image caches of a context.
         let caches = Rc::new(ImageCaches::default());
         let first = to_skia(load(), &ImageCache::new(caches.clone()), 1.);

@@ -542,6 +542,7 @@ fn deliver_scan(root: &Path, generation: u64, scan: ProjectScan) {
     }
     tree.apply_scan(scan);
     tree.publish(&editor.global::<Project>());
+    super::super::project_file::files_scanned();
 }
 
 pub(in crate::preview) fn refresh_parent(url: &Url) {

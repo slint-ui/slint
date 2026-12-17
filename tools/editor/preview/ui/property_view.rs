@@ -310,9 +310,8 @@ fn set_editable_value(
             value.value_string = name;
         }
     }
-    if let Some(translation) = source.AtTr() {
-        extract_tr_data(&translation, value);
-        return value.is_translatable;
+    if source.AtTr().is_some() {
+        return false;
     }
     if value.value_type == ui::PropertyValueType::Float
         && let Some((number, unit)) = convert_number_literal(source)
@@ -387,40 +386,6 @@ fn is_editable_gradient(source: &syntax_nodes::AtGradient, expression: &Expressi
             }
             _ => false,
         })
-}
-
-fn extract_tr_data(tr_node: &syntax_nodes::AtTr, value: &mut ui::PropertyValue) {
-    let Some(text) = tr_node
-        .child_text(SyntaxKind::StringLiteral)
-        .and_then(|s| i_slint_compiler::literals::unescape_string(&s))
-    else {
-        return;
-    };
-
-    let context = tr_node
-        .TrContext()
-        .and_then(|n| n.child_text(SyntaxKind::StringLiteral))
-        .and_then(|s| literals::unescape_string(&s))
-        .unwrap_or_default();
-    let plural = tr_node
-        .TrPlural()
-        .and_then(|n| n.child_text(SyntaxKind::StringLiteral))
-        .and_then(|s| literals::unescape_string(&s))
-        .unwrap_or_default();
-    let plural_expression = tr_node
-        .TrPlural()
-        .and_then(|n| n.child_node(SyntaxKind::Expression))
-        .and_then(|e| e.child_node(SyntaxKind::QualifiedName))
-        .map(|n| object_tree::QualifiedTypeName::from_node(n.into()))
-        .map(|qtn| qtn.to_string());
-
-    if tr_node.Expression().next().is_none() && (plural.is_empty() || plural_expression.is_some()) {
-        value.is_translatable = true;
-        value.tr_context = context.as_str().into();
-        value.tr_plural = plural.as_str().into();
-        value.tr_plural_expression = plural_expression.unwrap_or_default().into();
-        value.value_string = text.as_str().into();
-    }
 }
 
 pub fn map_properties_to_ui(
@@ -958,7 +923,7 @@ export component Win inherits Window {
             (r#"<string> test1: "Hello""#,                                            String,      false,       true),
             (r#"<string> test1: "Hello" + " World""#,                                 String,      true,        true),
             ("<string> test1: root.title",                                            String,      true,        true),
-            (r#"<string> test1: @tr("Hello")"#,                                       String,      false,       true),
+            (r#"<string> test1: @tr("Hello")"#,                                       String,      true,        true),
             (r#"<string> test1: @tr("Hello {}", root.title)"#,                        String,      true,        true),
             ("<string> test1 <=> root.title",                                         String,      true,        true),
             ("<ImageFit> test1: ImageFit.cover",                                      Enum,        false,       true),
@@ -1059,9 +1024,6 @@ export component Win inherits Window {
             property_conversion_test(r#"export component Test { in property <string> test1; }"#, 0);
         assert_eq!(result.value_type, ui::PropertyValueType::String);
         assert!(!result.is_expression);
-        assert!(!result.is_translatable);
-        assert_eq!(result.tr_context, "");
-        assert_eq!(result.tr_plural, "");
         assert!(!result.value_bool);
         assert!(result.code.is_empty());
 
@@ -1071,9 +1033,6 @@ export component Win inherits Window {
         );
         assert_eq!(result.value_type, ui::PropertyValueType::String);
         assert!(!result.is_expression);
-        assert!(!result.is_translatable);
-        assert_eq!(result.tr_context, "");
-        assert_eq!(result.tr_plural, "");
         assert!(!result.value_bool);
         assert!(!result.code.is_empty());
 
@@ -1083,9 +1042,6 @@ export component Win inherits Window {
         );
         assert_eq!(result.value_type, ui::PropertyValueType::String);
         assert!(!result.is_expression);
-        assert!(!result.is_translatable);
-        assert_eq!(result.tr_context, "");
-        assert_eq!(result.tr_plural, "");
         assert!(!result.value_bool);
         assert!(!result.code.is_empty());
 
@@ -1096,82 +1052,26 @@ export component Win inherits Window {
 
         assert_eq!(result.value_type, ui::PropertyValueType::String);
         assert!(result.is_expression);
-        assert!(!result.is_translatable);
-        assert_eq!(result.tr_context, "");
-        assert_eq!(result.tr_plural, "");
         assert!(!result.value_bool);
         assert!(!result.code.is_empty());
     }
 
     #[test]
     fn test_property_tr_string() {
-        let result = property_conversion_test(
-            r#"export component Test { in property <string> test1: @tr("Context" => "test"); }"#,
-            0,
-        );
-        assert_eq!(result.value_type, ui::PropertyValueType::String);
-        assert!(!result.is_expression);
-        assert_eq!(result.value_string, "test");
-        assert!(result.is_translatable);
-        assert_eq!(result.tr_context, "Context");
-        assert_eq!(result.tr_plural, "");
-        assert!(!result.code.is_empty());
-
-        let result = property_conversion_test(
-            r#"export component Test {
-    property <int> test: 42;
-    in property <string> test1: @tr("{n} string" | "{n} strings" % test);
-}"#,
-            2,
-        );
-        assert_eq!(result.value_type, ui::PropertyValueType::String);
-        assert!(!result.is_expression);
-        assert!(result.is_translatable);
-        assert_eq!(result.tr_context, "");
-        assert_eq!(result.tr_plural, "{n} strings");
-        assert_eq!(result.tr_plural_expression, "test");
-        assert_eq!(result.value_string, "{n} string");
-        assert!(!result.code.is_empty());
-
-        let result = property_conversion_test(
-            r#"export component Test {
-    property <int> test: 42;
-    in property <string> test1: @tr("{n} string" | "{n} strings" % self.test);
-}"#,
-            2,
-        );
-        assert_eq!(result.value_type, ui::PropertyValueType::String);
-        assert!(!result.is_expression);
-        assert!(result.is_translatable);
-        assert_eq!(result.tr_context, "");
-        assert_eq!(result.tr_plural, "{n} strings");
-        assert_eq!(result.tr_plural_expression, "self.test");
-        assert_eq!(result.value_string, "{n} string");
-        assert!(!result.code.is_empty());
-
-        // The text editor cannot preserve a numeric plural selector.
-        let result = property_conversion_test(
-            r#"export component Test { in property <string> test1: @tr("{n} string" | "{n} strings" % 15); }"#,
-            0,
-        );
-        assert_eq!(result.value_type, ui::PropertyValueType::String);
-        assert!(result.is_expression);
-        assert!(!result.is_translatable);
-        assert_eq!(result.tr_context, "");
-        assert_eq!(result.tr_plural, "");
-        assert_eq!(result.value_string, "15 strings");
-        assert!(!result.code.is_empty());
-
-        let result = property_conversion_test(
-            r#"export component Test { in property <string> test1: @tr("width {}", self.width / 1px); }"#,
-            0,
-        );
-        assert!(result.is_expression);
-        assert!(!result.is_translatable);
-        assert_eq!(result.tr_context, "");
-        assert_eq!(result.tr_plural, "");
-        assert_eq!(result.value_string, "width ");
-        assert!(!result.code.is_empty());
+        for (source, value) in [
+            (r#"@tr("Context" => "test")"#, "test"),
+            (r#"@tr("{n} string" | "{n} strings" % 15)"#, "15 strings"),
+            (r#"@tr("width {}", self.width / 1px)"#, "width "),
+        ] {
+            let result = property_conversion_test(
+                &format!("export component Test {{ in property <string> test1: {source}; }}"),
+                0,
+            );
+            assert_eq!(result.value_type, ui::PropertyValueType::String);
+            assert!(result.is_expression, "{source}");
+            assert_eq!(result.value_string, value);
+            assert!(!result.code.is_empty());
+        }
     }
 
     #[test]
@@ -1185,7 +1085,6 @@ export component Win inherits Window {
         assert_eq!(result.value_string, "ImageFit");
         assert_eq!(result.value_int, 3);
         assert_eq!(result.default_selection, 0);
-        assert!(!result.is_translatable);
 
         assert_eq!(result.visual_items.row_count(), 4);
 
@@ -1198,7 +1097,6 @@ export component Win inherits Window {
         assert_eq!(result.value_string, "ImageFit");
         assert_eq!(result.value_int, 3);
         assert_eq!(result.default_selection, 0);
-        assert!(!result.is_translatable);
 
         assert_eq!(result.visual_items.row_count(), 4);
 
@@ -1211,7 +1109,6 @@ export component Win inherits Window {
         assert_eq!(result.value_string, "ImageFit");
         assert_eq!(result.value_int, 3);
         assert_eq!(result.default_selection, 0);
-        assert!(!result.is_translatable);
 
         assert_eq!(result.visual_items.row_count(), 4);
 
@@ -1225,7 +1122,6 @@ export component Test { in property <Foobar> test1: Foobar.bar; }"#,
         assert_eq!(result.value_string, "Foobar");
         assert_eq!(result.value_int, 1);
         assert_eq!(result.default_selection, 0);
-        assert!(!result.is_translatable);
 
         assert_eq!(result.visual_items.row_count(), 2);
         assert_eq!(result.visual_items.row_data(0), Some(SharedString::from("foo")));
@@ -1241,7 +1137,6 @@ export component Test { in property <Foobar> test1; }"#,
         assert_eq!(result.value_string, "Foobar");
         assert_eq!(result.value_int, 0); // default
         assert_eq!(result.default_selection, 0);
-        assert!(!result.is_translatable);
 
         assert_eq!(result.visual_items.row_count(), 2);
         assert_eq!(result.visual_items.row_data(0), Some(SharedString::from("foo")));

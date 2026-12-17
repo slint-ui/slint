@@ -443,3 +443,25 @@ fn stop(animation: &OnceBox<ImageAnimationSlot>) {
         _slot.0.borrow_mut().take();
     }
 }
+
+#[cfg(all(
+    test,
+    feature = "image-decoders",
+    any(not(target_arch = "wasm32"), target_os = "emscripten")
+))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unreadable_animation_is_read_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("animation.png");
+        let header = crate::graphics::ImageHeader { width: 8, height: 8, animated: true };
+        let source = crate::graphics::load_image_from_path(&path, Some(header)).unwrap();
+        let slot = OnceBox::default();
+        assert!(current_frame(&slot, source.clone()) == source);
+        // The file is there now, but the same source isn't read again.
+        std::fs::write(&path, include_bytes!("../graphics/image/testdata/twice.png")).unwrap();
+        assert!(current_frame(&slot, source.clone()) == source);
+    }
+}

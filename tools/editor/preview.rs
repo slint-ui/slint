@@ -147,6 +147,11 @@ pub fn lsp_to_preview(message: LspToPreviewMessage) {
         }
         M::SetConfiguration { config } => {
             config_changed(config);
+            PREVIEW_STATE.with_borrow_mut(|state| {
+                if state.source_code.is_empty() {
+                    project_file::offer_setup(state, None);
+                }
+            });
         }
         M::SetUserSettings { name, contents } => {
             set_user_settings(name, contents);
@@ -157,9 +162,10 @@ pub fn lsp_to_preview(message: LspToPreviewMessage) {
                 preview_component.url,
                 preview_component.component
             );
-            PREVIEW_STATE.with_borrow(|preview_state| {
+            PREVIEW_STATE.with_borrow_mut(|preview_state| {
                 if let Some(editor_ui) = &preview_state.editor_ui {
                     editor_ui.global::<ui::Preview>().set_can_run(true);
+                    project_file::offer_setup(preview_state, Some(&preview_component.url));
                 }
             });
             apply_preview_to_file_tree(&preview_component);
@@ -295,6 +301,7 @@ pub struct PreviewState {
     requested_display: ui::DisplayId,
     current_previewed_component: Option<PreviewComponent>,
     current_project_root: Option<Url>,
+    setup_state: project_file::SetupState,
     project_generation: u64,
     file_tree_controller: Option<ui::file_tree::SharedFileTreeController>,
     current_load_behavior: Option<LoadBehavior>,
@@ -378,11 +385,13 @@ impl PreviewState {
     }
 
     pub fn rename_current_component(&mut self, url: &Url, old_name: &str, new_name: &str) {
+        use i_slint_compiler::parser::normalize_identifier;
         if let Some(pc) = &mut self.current_previewed_component
             && pc.url == *url
-            && pc.component.as_deref() == Some(old_name)
+            && pc.component.as_deref().map(normalize_identifier)
+                == Some(normalize_identifier(old_name))
         {
-            pc.component = Some(new_name.to_string());
+            pc.component = Some(normalize_identifier(new_name).to_string());
         }
     }
 
@@ -407,6 +416,7 @@ impl PreviewState {
             std::time::Duration::from_millis(WORKSPACE_EDIT_TIMEOUT_MS),
             || {
                 PREVIEW_STATE.with_borrow_mut(|state| {
+                    project_file::setup_timed_out(state);
                     state.pending_documents.clear();
                     state.history.cancel();
                     undo_redo::update_controls(state);
@@ -437,14 +447,16 @@ fn file_edit_pending() -> bool {
 }
 
 fn send_file_edit(operation: lsp_types::ResourceOp) -> Result<(), String> {
+    send_file_operations(vec![lsp_types::DocumentChangeOperation::Op(operation)])
+}
+
+fn send_file_operations(operations: Vec<lsp_types::DocumentChangeOperation>) -> Result<(), String> {
     PREVIEW_STATE.with_borrow(|state| {
         if undo_redo::edit_pending(state) {
             return Err(tr::tr!("Wait for the pending edit to finish"));
         }
         let edit = lsp_types::WorkspaceEdit {
-            document_changes: Some(lsp_types::DocumentChanges::Operations(vec![
-                lsp_types::DocumentChangeOperation::Op(operation),
-            ])),
+            document_changes: Some(lsp_types::DocumentChanges::Operations(operations)),
             ..Default::default()
         };
         state
@@ -498,7 +510,7 @@ fn delete_document(url: &lsp_types::Url) {
         )
     });
 
-    project_file::refresh(url);
+    project_file::refresh(url, false);
     if let Some(current) = current
         && (&current.url == url || url_is_used)
     {
@@ -529,6 +541,7 @@ fn reset_project_state(root: Option<Url>) {
         state.current_previewed_component = None;
         state.config = PreviewConfig::default();
         state.current_project_root = root;
+        state.setup_state = Default::default();
         state.project_generation = state.project_generation.wrapping_add(1);
         (state.api.upgrade(), state.editor_ui.as_ref().map(|editor_ui| editor_ui.clone_strong()))
     });
@@ -655,7 +668,7 @@ fn record_current_project() {
     let Ok(url) = Url::from_file_path(path) else { return };
     let project = Project {
         root,
-        preview: PreviewComponent { url, component: Some(component_name) },
+        preview: Some(PreviewComponent { url, component: Some(component_name) }),
         selected_display_id: PREVIEW_STATE.with_borrow(|state| state.requested_display),
     };
     let update = PREVIEW_STATE.with_borrow_mut(|preview_state| {
@@ -766,7 +779,7 @@ fn set_contents(url: &VersionedUrl, content: String) {
         let received_pending = changed && preview_state.received_document(url.url());
         (reload, invalidate, received_pending)
     });
-    project_file::refresh(url.url());
+    project_file::refresh(url.url(), received_pending);
     if invalidate {
         inspector::invalidate();
     }
@@ -981,7 +994,7 @@ fn rename_component(
     old_url: slint::SharedString,
     new_name: slint::SharedString,
 ) {
-    let old_name = old_name.to_string();
+    let old_name = i_slint_compiler::parser::normalize_identifier(&old_name);
     let Ok(old_url) = lsp_types::Url::parse(old_url.as_ref()) else {
         return;
     };
@@ -997,36 +1010,21 @@ fn rename_component(
         return;
     };
 
-    let identifiers = find_component_identifiers(document, &old_name);
-    if identifiers.is_empty() {
+    let Some(edit) = find_component_identifiers(document, &old_name)
+        .first()
+        .and_then(|identifier| {
+            identifier.child_token(i_slint_compiler::parser::SyntaxKind::Identifier)
+        })
+        .and_then(|token| rename_component::find_declaration_node(&document_cache, &token))
+        .and_then(|declaration| declaration.rename(&document_cache, &new_name).ok())
+    else {
         return;
     };
 
-    if let Ok(edit) = rename_component::find_declaration_node(
-        &document_cache,
-        &identifiers
-            .first()
-            .unwrap()
-            .child_token(i_slint_compiler::parser::SyntaxKind::Identifier)
-            .unwrap(),
-    )
-    .unwrap()
-    .rename(&document_cache, &new_name)
-    {
+    if send_workspace_edit(format!("Rename component {old_name} to {new_name}"), edit, true) {
         PREVIEW_STATE.with_borrow_mut(|preview_state| {
             preview_state.rename_current_component(&old_url, &old_name, &new_name);
-
-            if let Some(current) = &mut preview_state.current_component()
-                && current.url == old_url
-                && let Some(component) = &current.component
-                && component == &old_name
-            {
-                current.component = Some(new_name.clone());
-            }
         });
-        // Update which component to show after refresh from the editor.
-
-        send_workspace_edit(format!("Rename component {old_name} to {new_name}"), edit, true);
     }
 }
 
@@ -2504,14 +2502,11 @@ fn notify_restored_selection() {
     }
 }
 
-/// Highlights the hovered element in the run preview, or the selected one once nothing is hovered.
 fn hovered_element_changed(source_uri: SharedString, offset: i32) {
     let lsp = PREVIEW_STATE.with_borrow(|state| state.to_lsp.borrow().clone());
     let Some(lsp) = lsp else { return };
     let (url, offset) = if source_uri.is_empty() {
-        selected_element().map_or((None, 0), |selection| {
-            (selection.location.path.to_url(), selection.location.offset.into())
-        })
+        (None, 0)
     } else {
         (Url::parse(&source_uri).ok(), u32::try_from(offset).unwrap_or_default())
     };

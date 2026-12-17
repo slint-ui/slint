@@ -48,7 +48,9 @@ use crate::drag_and_drop::{self, PendingNativeDrag};
 use crate::{EventResult, SharedBackendData};
 use corelib::api::PhysicalSize;
 use corelib::layout::Orientation;
-use corelib::lengths::{LogicalLength, LogicalPoint, LogicalRect, logical_size_from_api};
+use corelib::lengths::{
+    LogicalLength, LogicalPoint, LogicalRect, LogicalVector, logical_size_from_api,
+};
 use corelib::platform::{PlatformError, WindowEvent};
 use corelib::window::{DragRequest, WindowAdapter, WindowAdapterInternal, WindowInner};
 use corelib::{Coord, graphics::*};
@@ -579,6 +581,9 @@ pub struct WinitWindowAdapter {
     /// Whether a *mouse* button is currently pressed. Touch input is handled
     /// separately via `process_touch_input` and does not affect this flag.
     pressed: Cell<bool>,
+    /// The window that received the last mouse press, and receives the moves and the release
+    /// until the button is released.
+    pointer_grab_target: RefCell<Option<Weak<Self>>>,
     current_resize_direction: Cell<Option<ResizeDirection>>,
     /// Allocates small i32 finger ids for winit's per-device u64 touch ids.
     touch_finger_ids: RefCell<crate::touch_finger_id::TouchFingerIdAllocator>,
@@ -637,6 +642,7 @@ impl WinitWindowAdapter {
             custom_cursor_source: Cell::new(None),
             cursor_pos: Default::default(),
             pressed: Default::default(),
+            pointer_grab_target: Default::default(),
             current_resize_direction: Default::default(),
             touch_finger_ids: Default::default(),
         });
@@ -1539,6 +1545,76 @@ impl WinitWindowAdapter {
         self.window().dispatch_event(WindowEvent::internal(event));
     }
 
+    /// Returns the origin of this popup in the logical coordinates of its parent window,
+    /// or `None` if this isn't a popup or the platform doesn't report the position.
+    fn origin_in_parent(&self) -> Option<LogicalVector> {
+        self.parent.upgrade()?;
+        let window = self.winit_window()?;
+        let scale_factor = self.window().scale_factor() as f64;
+        // winit reports a popup's outer position relative to its parent's content area.
+        let origin = window.outer_position().ok()?.to_logical::<f64>(scale_factor);
+        Some(LogicalVector::new(origin.x as Coord, origin.y as Coord))
+    }
+
+    /// Returns the window that should receive a mouse event at `position`, and the position
+    /// in that window.
+    /// While a popup grabs the pointer, the platform delivers the events over the parent windows
+    /// to the popup.
+    /// Forward those to the parent window under the pointer, so that, for example, hovering
+    /// another menu bar entry switches the open menu.
+    fn adjust_mouse_event_to_popup_parent(
+        &self,
+        position: LogicalPoint,
+    ) -> (Rc<Self>, LogicalPoint) {
+        let this = self.self_weak.upgrade().expect("adapter is alive while handling its events");
+        let contains = |adapter: &Self, position: LogicalPoint| {
+            let window = adapter.window();
+            let size = window.size().to_logical(window.scale_factor());
+            LogicalRect::new(LogicalPoint::default(), euclid::size2(size.width, size.height))
+                .contains(position)
+        };
+        if contains(&this, position) {
+            return (this, position);
+        }
+        let mut target = this;
+        let mut target_position = position;
+        while let Some(parent) = target.parent.upgrade() {
+            let Some(origin) = target.origin_in_parent() else { break };
+            target = parent;
+            target_position += origin;
+            if contains(&target, target_position) {
+                break;
+            }
+        }
+        (target, target_position)
+    }
+
+    /// Returns `position` in the coordinates of `target`, which is this window or one of its
+    /// parents, or `None` if `target` isn't in the chain or a position is unknown.
+    fn position_in_ancestor(
+        &self,
+        target: &Rc<Self>,
+        position: LogicalPoint,
+    ) -> Option<LogicalPoint> {
+        let mut current = self.self_weak.upgrade()?;
+        let mut position = position;
+        while !Rc::ptr_eq(&current, target) {
+            position += current.origin_in_parent()?;
+            current = current.parent.upgrade()?;
+        }
+        Some(position)
+    }
+
+    /// Like `adjust_mouse_event_to_popup_parent`, but while a button is held,
+    /// returns the window that received the press.
+    fn pointer_target(&self, position: LogicalPoint) -> (Rc<Self>, LogicalPoint) {
+        let grab = self.pointer_grab_target.borrow().as_ref().and_then(Weak::upgrade);
+        grab.and_then(|target| {
+            Some((target.clone(), self.position_in_ancestor(&target, position)?))
+        })
+        .unwrap_or_else(|| self.adjust_mouse_event_to_popup_parent(position))
+    }
+
     /// Handles a winit window event for this window: applies the window event filter, feeds
     /// accesskit, updates the cursor and dispatches the corresponding Slint event.
     /// The event loop is needed to create the custom cursor.
@@ -1790,8 +1866,9 @@ impl WinitWindowAdapter {
                 if let winit::event::PointerSource::Touch { finger_id, .. } = source {
                     self.dispatch_touch_event((*device_id, *finger_id), logical, TouchPhase::Moved);
                 } else {
+                    let (target, position) = self.pointer_target(logical);
                     // winit sends this event at a very high frequency, so coalesce the moves.
-                    self.shared_backend_data.buffer_mouse_move(&self.self_weak, logical);
+                    self.shared_backend_data.buffer_mouse_move(&Rc::downgrade(&target), position);
                     if self.pressed.get() {
                         // A held-button move may cross a DragArea's threshold and start a
                         // native drag. That must happen while the platform's pointer grab is
@@ -1859,7 +1936,7 @@ impl WinitWindowAdapter {
                 // For the events that carry no position of their own.
                 self.cursor_pos.set(logical);
 
-                let ev = match state {
+                let (target, ev) = match state {
                     winit::event::ElementState::Pressed => {
                         if button == PointerEventButton::Left
                             && self.current_resize_direction.get().is_some()
@@ -1869,24 +1946,30 @@ impl WinitWindowAdapter {
                         }
 
                         self.pressed.set(true);
-                        BackendMouseEvent::Pressed {
-                            position: logical,
+                        let (target, position) = self.adjust_mouse_event_to_popup_parent(logical);
+                        self.pointer_grab_target.replace(Some(Rc::downgrade(&target)));
+                        let ev = BackendMouseEvent::Pressed {
+                            position,
                             button,
                             click_count: 0,
                             touch_finger_id: 0,
-                        }
+                        };
+                        (target, ev)
                     }
                     winit::event::ElementState::Released => {
                         self.pressed.set(false);
-                        BackendMouseEvent::Released {
-                            position: logical,
+                        let (target, position) = self.pointer_target(logical);
+                        self.pointer_grab_target.take();
+                        let ev = BackendMouseEvent::Released {
+                            position,
                             button,
                             click_count: 0,
                             touch_finger_id: 0,
-                        }
+                        };
+                        (target, ev)
                     }
                 };
-                self.dispatch_internal_event(ev);
+                target.dispatch_internal_event(ev);
             }
             WinitWindowEvent::ScaleFactorChanged { scale_factor, surface_size_writer } => {
                 if std::env::var("SLINT_SCALE_FACTOR").is_err() {

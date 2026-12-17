@@ -514,9 +514,10 @@ fn image_expression(
         let library_path = Some(reference)
             .filter(|reference| reference.starts_with('@'))
             .and_then(|reference| ctx.type_loader?.resolve_import_path(None, reference));
-        ImageReference::Source(library_path.unwrap_or_else(|| {
+        let path = library_path.unwrap_or_else(|| {
             file.parent().join(reference).unwrap_or_else(|| SourcePath::new(reference))
-        }))
+        });
+        ImageReference::Source { path, header: None }
     };
     Expression::ImageReference {
         resource_ref,

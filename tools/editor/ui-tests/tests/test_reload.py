@@ -94,6 +94,7 @@ def test_rapid_root_writes_show_newest_revision(
         assert_editor_stable(editor, window, handle, size)
 
 
+@pytest.mark.usefixtures("canvas_scene_directory")
 def test_imported_dependency_reload(
     editor_binary: Path,
     editor_environment: dict[str, str],

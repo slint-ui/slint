@@ -7,6 +7,7 @@ export component ElementNameLabel inherits HorizontalLayout {
     in property <string> element-id;
     in property <string> element-type;
     in property <bool> show-id: true;
+    in property <bool> show-type: true;
     in property <bool> show-separator: root.element-id != "";
     in property <bool> strong-type: false;
     in property <length> font-size;
@@ -37,7 +38,7 @@ export component ElementNameLabel inherits HorizontalLayout {
         font-size: root.font-size;
     }
 
-    Text {
+    if root.show-type: Text {
         horizontal-stretch: 0;
         vertical-alignment: center;
         text: root.element-type;
