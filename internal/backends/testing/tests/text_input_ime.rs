@@ -3,6 +3,7 @@
 
 #![cfg(all(feature = "renderer-software", feature = "internal"))]
 
+use i_slint_core::window::InputMethodRequest;
 use slint::ComponentHandle;
 
 slint::slint! {
@@ -21,10 +22,10 @@ slint::slint! {
     }
 }
 
-fn ime_requests_while_drawing(app: &App) -> usize {
-    i_slint_backend_testing::access_testing_window(app.window(), |w| w.ime_requests.take());
+fn ime_requests_while_drawing(app: &App) -> Vec<InputMethodRequest> {
+    i_slint_backend_testing::access_testing_window(app.window(), |w| w.clear_ime_requests());
     app.window().take_snapshot().unwrap();
-    i_slint_backend_testing::access_testing_window(app.window(), |w| w.ime_requests.take()).len()
+    i_slint_backend_testing::access_testing_window(app.window(), |w| w.ime_requests())
 }
 
 #[test]
@@ -44,11 +45,15 @@ fn drawing_updates_the_input_method_only_for_editable_text() {
 
     // A text set by the program reaches the input method on the next frame.
     app.set_text("abc".into());
-    assert_eq!(ime_requests_while_drawing(&app), 1);
+    let requests = ime_requests_while_drawing(&app);
+    let [InputMethodRequest::Update(properties)] = requests.as_slice() else {
+        panic!("{requests:?}");
+    };
+    assert_eq!(properties.text, "abc");
 
     // A read-only input has no input method to update. On Android, an update
     // shows the cursor handle.
     app.set_read_only(true);
     app.set_text("def".into());
-    assert_eq!(ime_requests_while_drawing(&app), 0);
+    assert!(ime_requests_while_drawing(&app).is_empty());
 }
