@@ -2939,6 +2939,24 @@ impl WindowInner {
         true
     }
 
+    /// Closes the popups whose parent item no longer exists.
+    /// Once the window's component no longer exists, also hides the windows shown with this
+    /// window as their parent.
+    /// Call it when an item tree that uses this window is destroyed.
+    pub fn close_orphaned_children(&self) {
+        let orphaned_popups = self
+            .active_popups()
+            .iter()
+            .filter_map(|p| p.parent_item.upgrade().is_none().then_some(p.popup_id))
+            .collect::<Vec<_>>();
+        for popup_id in orphaned_popups {
+            self.close_popup(popup_id);
+        }
+        if self.try_component().is_none() {
+            self.hide_child_windows();
+        }
+    }
+
     /// Close all active popups.
     pub fn close_all_popups(&self) {
         let popups: Vec<_> = {
