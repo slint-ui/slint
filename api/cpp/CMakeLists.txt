@@ -585,6 +585,9 @@ if (NOT Rust_CARGO_TARGET STREQUAL Rust_CARGO_HOST_TARGET)
         set(CPACK_SYSTEM_NAME "${Rust_CARGO_TARGET}")
     endif()
 endif()
+if (SLINT_FEATURE_EXPERIMENTAL)
+    string(APPEND CPACK_SYSTEM_NAME "-experimental")
+endif()
 
 include(CPack)
 

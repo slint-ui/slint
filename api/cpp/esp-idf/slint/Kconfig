@@ -1,0 +1,25 @@
+# Copyright © SixtyFPS GmbH <info@slint.dev>
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+# cSpell: ignore endmenu
+menu "Slint"
+
+    config SLINT_ESP_EXPERIMENTAL
+        bool "Enable experimental features"
+        default n
+        help
+            Enable Slint's experimental API, which may change between releases.
+            With a Slint release on the ESP32-P4, the build uses a pre-compiled Slint library
+            with experimental features.
+            Otherwise, it builds Slint from source, which needs the Rust toolchain for ESP.
+
+    config SLINT_ESP_PPA
+        bool "Accelerate rendering with the PPA"
+        depends on SLINT_ESP_EXPERIMENTAL && IDF_TARGET_ESP32P4
+        default n
+        help
+            Use the Pixel-Processing Accelerator (PPA) to fill rectangles and to blend images.
+            Needs ESP-IDF 6.1.1 or newer, RGB565 pixels, and both frame buffers of the esp_lcd driver.
+            Set SPIRAM_XIP_FROM_PSRAM so that the PPA can read the embedded images.
+
+endmenu

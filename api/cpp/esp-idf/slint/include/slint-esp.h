@@ -105,8 +105,8 @@ struct SlintPlatformConfiguration
     /// and is ignored with a warning otherwise.
     ///
     /// **Note**: This field is still experimental - its API is subject to changes and not
-    /// stabilized yet. To use it, build Slint from source by setting the CMake variable
-    /// `SLINT_ESP_EXPERIMENTAL` to `ON`, or the environment variable of the same name to `1`.
+    /// stabilized yet. To use it, set `CONFIG_SLINT_ESP_EXPERIMENTAL`, under
+    /// `Component config --> Slint` in `idf.py menuconfig`.
     /// It only exists on chips with two cores.
     bool rasterize_in_separate_task = false;
     /// The stack size in bytes of the task that rasterizes, if `rasterize_in_separate_task` is set.

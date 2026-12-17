@@ -121,6 +121,7 @@ jobs:
         strategy:
             matrix:
                 idf_target: [esp32, esp32s2, esp32s3, esp32p4]
+                variant: [""]
                 include:
                   - idf_target: esp32
                     rust_target: xtensa-esp32-none-elf
@@ -130,6 +131,11 @@ jobs:
                     rust_target: xtensa-esp32s3-none-elf
                   - idf_target: esp32p4
                     rust_target: riscv32imafc-esp-espidf
+                  # The PPA uses the experimental software renderer API.
+                  - idf_target: esp32p4
+                    rust_target: riscv32imafc-esp-espidf
+                    variant: experimental
+                    variant_flags: -DSLINT_FEATURE_EXPERIMENTAL=ON
 
         runs-on: ubuntu-22.04
         steps:
@@ -156,7 +162,7 @@ jobs:
               # C compiler.
               shell: bash
               run: |
-                  cmake -S . -B "${{ runner.workspace }}/cppbuild" -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DESP_PLATFORM=1 -DIDF_TARGET=${{ matrix.idf_target }} -DRust_CARGO_TARGET=${{ matrix.rust_target }} -DCMAKE_C_COMPILER=xtensa-esp-elf-gcc -DCMAKE_AR=xtensa-esp-elf-ar -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DSLINT_LIBRARY_CARGO_FLAGS='-Zbuild-std=core,alloc' -DSLINT_COMPILER=download ${{ env.SLINT_MCU_FEATURES }} ${{ inputs.extra_cmake_flags }}
+                  cmake -S . -B "${{ runner.workspace }}/cppbuild" -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DESP_PLATFORM=1 -DIDF_TARGET=${{ matrix.idf_target }} -DRust_CARGO_TARGET=${{ matrix.rust_target }} -DCMAKE_C_COMPILER=xtensa-esp-elf-gcc -DCMAKE_AR=xtensa-esp-elf-ar -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DSLINT_LIBRARY_CARGO_FLAGS='-Zbuild-std=core,alloc' -DSLINT_COMPILER=download ${{ env.SLINT_MCU_FEATURES }} ${{ matrix.variant_flags }} ${{ inputs.extra_cmake_flags }}
                   cmake --build "${{ runner.workspace }}/cppbuild" --config Release
             - name: cpack
               working-directory: ${{ runner.workspace }}/cppbuild
@@ -164,7 +170,7 @@ jobs:
             - name: "Upload C++ packages"
               uses: actions/upload-artifact@v7
               with:
-                  name: cpp_mcu_bin-${{ matrix.idf_target }}
+                  name: cpp_mcu_bin-${{ matrix.idf_target }}${{ matrix.variant && format('-{0}', matrix.variant) || '' }}
                   path: ${{ runner.workspace }}/cppbuild/Slint-cpp-*
 
     cmake_package_arm_linux:

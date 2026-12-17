@@ -8,7 +8,8 @@
 #
 # 1. First `find_package(Slint ... CONFIG ...)` is called, to locate any packages in the `CMAKE_PREFIX_PATH`.
 # 2. If that failed and if `find_package` was called with a `VERSION`, then this module will attempt to download
-#    a pre-compiled binary package for the specified Slint release, extract it into `${CMAKE_BINARY_DIR}/slint-prebuilt`,
+#    a pre-compiled binary package for the specified Slint release, extract it into `${CMAKE_BINARY_DIR}/slint-prebuilt`
+#    (`slint-prebuilt-experimental` with `SLINT_PREBUILT_EXPERIMENTAL`),
 #    and make it available. If version is unset, download the nightly release.
 #
 # The following variables may be set to affect the behavior:
@@ -18,6 +19,22 @@
 # STM32 ARM architectures, you'd set this to `thumbv7em-none-eabihf`. If not set, this module will attempt to detect if compilation
 # is happening in an ESP-IDF cross-compilation environment and detect the architecture accordingly, otherwise
 # `${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}` is used.
+#
+# `SLINT_PREBUILT_EXPERIMENTAL`: Set this to download the variant of the pre-built package that has experimental features enabled.
+
+if (SLINT_PREBUILT_EXPERIMENTAL)
+    set(variant_suffix "-experimental")
+else()
+    set(variant_suffix "")
+endif()
+set(download_target_path "${CMAKE_BINARY_DIR}/slint-prebuilt${variant_suffix}/")
+
+# Don't reuse the package of the other variant, found by an earlier run.
+string(FIND "${Slint_DIR}" "${CMAKE_BINARY_DIR}/slint-prebuilt" prebuilt_index)
+string(FIND "${Slint_DIR}" "${download_target_path}" variant_index)
+if (prebuilt_index EQUAL 0 AND NOT variant_index EQUAL 0)
+    unset(Slint_DIR CACHE)
+endif()
 
 find_package(Slint ${Slint_FIND_VERSION} QUIET CONFIG)
 if (TARGET Slint::Slint)
@@ -62,8 +79,7 @@ else()
     set(github_filename_infix "${Slint_FIND_VERSION}")
 endif()
 
-set(prebuilt_archive_filename "Slint-cpp-${github_filename_infix}-${SLINT_TARGET_ARCHITECTURE}.tar.gz")
-set(download_target_path "${CMAKE_BINARY_DIR}/slint-prebuilt/")
+set(prebuilt_archive_filename "Slint-cpp-${github_filename_infix}-${SLINT_TARGET_ARCHITECTURE}${variant_suffix}.tar.gz")
 set(download_url "https://github.com/slint-ui/slint/releases/download/${github_release}/${prebuilt_archive_filename}")
 
 file(MAKE_DIRECTORY "${download_target_path}")

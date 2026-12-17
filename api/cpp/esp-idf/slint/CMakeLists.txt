@@ -2,19 +2,16 @@
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 set(slint_priv_requires)
-set(slint_esp_ppa OFF)
-if (SLINT_ESP_PPA OR "$ENV{SLINT_ESP_PPA}" STREQUAL "1")
-    set(slint_esp_ppa ON)
-endif()
-# Only the ESP32-P4 has a PPA. ESP-IDF 6.1.1 fixes a race in the PPA driver that loses queued jobs:
+set(slint_esp_ppa ${CONFIG_SLINT_ESP_PPA})
+# ESP-IDF 6.1.1 fixes a race in the PPA driver that loses queued jobs:
 # https://github.com/espressif/esp-idf/pull/19047
 if (IDF_TARGET STREQUAL "esp32p4"
     AND "${IDF_VERSION_MAJOR}.${IDF_VERSION_MINOR}.${IDF_VERSION_PATCH}" VERSION_GREATER_EQUAL "6.1.1")
-    # ESP-IDF collects the requirements before the project's variables are set, so they can't
-    # depend on SLINT_ESP_PPA.
+    # ESP-IDF collects the requirements before it loads the sdkconfig, so they can't depend on
+    # CONFIG_SLINT_ESP_PPA.
     list(APPEND slint_priv_requires "esp_driver_ppa" "esp_mm")
 elseif (slint_esp_ppa)
-    message(WARNING "SLINT_ESP_PPA is ignored: the PPA needs an ESP32-P4 and ESP-IDF 6.1.1 or newer")
+    message(WARNING "CONFIG_SLINT_ESP_PPA is ignored: the PPA needs ESP-IDF 6.1.1 or newer")
     set(slint_esp_ppa OFF)
 endif()
 
@@ -42,15 +39,10 @@ endif()
 
 set(SLINT_FEATURE_FREESTANDING ON)
 set(SLINT_FEATURE_RENDERER_SOFTWARE ON)
-if (SLINT_ESP_EXPERIMENTAL OR "$ENV{SLINT_ESP_EXPERIMENTAL}" STREQUAL "1")
-    # The software renderer API for recording frames is still experimental.
+if (CONFIG_SLINT_ESP_EXPERIMENTAL)
     set(SLINT_FEATURE_EXPERIMENTAL ON)
 endif()
 if (slint_esp_ppa)
-    if (NOT SLINT_FEATURE_EXPERIMENTAL)
-        message(FATAL_ERROR "SLINT_ESP_PPA uses the experimental software renderer API: "
-            "set SLINT_ESP_EXPERIMENTAL to ON as well")
-    endif()
     target_compile_definitions(${COMPONENT_LIB} PRIVATE SLINT_ESP_PPA=1)
     if (NOT CONFIG_SPIRAM_XIP_FROM_PSRAM)
         message(WARNING "The PPA can't read the embedded images in flash: "
@@ -68,9 +60,17 @@ if (SLINT_ESP_LOCAL_EXAMPLE)
 else()
     list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
     # SLINT_NIGHTLY is set when generating nightly snapshot's CMakeLists.txt.
-    # The precompiled release lacks the experimental API, so build from source for that.
-    if (NOT SLINT_NIGHTLY AND NOT SLINT_FEATURE_EXPERIMENTAL)
+    # Only the ESP32-P4 has a precompiled release with the experimental API.
+    if (NOT SLINT_NIGHTLY AND (NOT SLINT_FEATURE_EXPERIMENTAL OR IDF_TARGET STREQUAL "esp32p4"))
+        set(SLINT_PREBUILT_EXPERIMENTAL ${SLINT_FEATURE_EXPERIMENTAL})
         find_package(Slint)
+        if (TARGET Slint::Slint AND SLINT_FEATURE_EXPERIMENTAL)
+            get_target_property(slint_features Slint::Slint SLINT_ENABLED_FEATURES)
+            if (NOT "EXPERIMENTAL" IN_LIST slint_features)
+                message(FATAL_ERROR "CONFIG_SLINT_ESP_EXPERIMENTAL is set, "
+                    "but the Slint package in ${Slint_DIR} lacks the experimental API")
+            endif()
+        endif()
     endif()
 
     if (TARGET Slint::Slint)
