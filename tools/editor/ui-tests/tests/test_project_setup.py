@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from editor_sync import wait_for_source
 from inspector_interactions import edit_field
-from slint_testing import AccessibleRole, keys
+from slint_testing import AccessibleRole, PointerEventButton, keys
 from source_snapshot import SourceSnapshot, replace_once
 from ui_assertions import expect
 from ui_driver import (
@@ -21,6 +21,21 @@ from ui_driver import (
     query,
     select_outline_row,
 )
+
+
+def test_close_project_dismisses_setup(
+    editor_binary: Path, editor_environment: dict[str, str], fixture_project: Path
+) -> None:
+    (fixture_project / "slint-project.json").unlink()
+    editor_environment["SLINT_NO_MUDA"] = "1"
+    with launch_editor(editor_binary, editor_environment, fixture_project) as editor:
+        window = first_window(editor)
+        setup = query(window, "Set Up Slint Project")
+        expect(setup).to_be_visible()
+        element(window, "File").single_click(PointerEventButton.Left)
+        element(window, "Close Project").single_click(PointerEventButton.Left)
+        element(window, "Startup wizard", role=AccessibleRole.Region)
+        expect(setup).to_be_hidden()
 
 
 @pytest.mark.parametrize("open_folder", [False, True])

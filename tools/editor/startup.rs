@@ -184,6 +184,7 @@ fn show_startup_wizard(editor_ui: &EditorUi, settings: &VisualEditorSettings) {
     editor_ui.global::<Api>().set_startup_wizard_visible(true);
 
     let project = editor_ui.global::<ProjectGlobal>();
+    project.set_setup_visible(false);
     project.set_creation_error(Default::default());
     project.set_root_path(Default::default());
     project.set_file_tree(Default::default());
