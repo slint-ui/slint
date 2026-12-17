@@ -6,7 +6,9 @@
 
 export component TestCase inherits Window {
     width: 200px;
-    height: 300px;
+    height: 1200px;
+    property <string> long-text: "one two three four five six seven eight nine ten";
+    property <length> big: 300px;
 
     FlexboxLayout {
         spacing: 10px;
@@ -31,15 +33,46 @@ export component TestCase inherits Window {
 
         fill := Rectangle {
             fill-text := Text {
-                text: "one two three four five six seven eight nine ten";
+                text: root.long-text;
                 wrap: word-wrap;
                 width: 100%;
             }
         }
         own := Rectangle {
             Text {
-                text: "one two three four five six seven eight nine ten";
+                text: root.long-text;
                 wrap: word-wrap;
+            }
+        }
+        min := Rectangle {
+            min-text := Text {
+                text: root.long-text;
+                wrap: word-wrap;
+                width: 100%;
+                min-height: 10px;
+            }
+        }
+        preferred := Rectangle {
+            Text {
+                text: root.long-text;
+                wrap: word-wrap;
+                width: 100%;
+                preferred-height: 5px;
+            }
+        }
+        forwarded := Rectangle {
+            Text {
+                text: root.long-text;
+                wrap: word-wrap;
+                width: 100%;
+                min-height: root.big;
+            }
+        }
+        repeated := Rectangle {
+            for i in 3: Text {
+                text: root.long-text;
+                wrap: word-wrap;
+                width: 100%;
             }
         }
     }
@@ -51,8 +84,13 @@ export component TestCase inherits Window {
 
     out property <bool> test_fill_wrap: fill.height > 50px && fill.height == fill-text.height;
     out property <bool> test_own_wrap: own.height > 50px;
+    out property <bool> test_min_wrap: min.height > 50px && min.height == min-text.height;
+    out property <bool> test_preferred_wrap: preferred.height > 50px;
+    out property <bool> test_forwarded_min: forwarded.height == 300px;
+    out property <bool> test_repeated_wrap: repeated.height == fill.height;
 
-    out property <bool> test: test_r && test_t_pos && test_t_wrap && test_fill_wrap && test_own_wrap;
+    out property <bool> test: test_r && test_t_pos && test_t_wrap && test_fill_wrap && test_own_wrap
+        && test_min_wrap && test_preferred_wrap && test_forwarded_min && test_repeated_wrap;
 }
 
 /*
@@ -60,6 +98,10 @@ export component TestCase inherits Window {
 auto handle = TestCase::create();
 assert(handle->get_test_fill_wrap());
 assert(handle->get_test_own_wrap());
+assert(handle->get_test_min_wrap());
+assert(handle->get_test_preferred_wrap());
+assert(handle->get_test_forwarded_min());
+assert(handle->get_test_repeated_wrap());
 assert(handle->get_test());
 ```
 
@@ -67,6 +109,10 @@ assert(handle->get_test());
 let instance = TestCase::new().unwrap();
 assert!(instance.get_test_fill_wrap());
 assert!(instance.get_test_own_wrap());
+assert!(instance.get_test_min_wrap());
+assert!(instance.get_test_preferred_wrap());
+assert!(instance.get_test_forwarded_min());
+assert!(instance.get_test_repeated_wrap());
 assert!(instance.get_test());
 ```
 
@@ -74,6 +120,10 @@ assert!(instance.get_test());
 var instance = new slint.TestCase();
 assert(instance.test_fill_wrap);
 assert(instance.test_own_wrap);
+assert(instance.test_min_wrap);
+assert(instance.test_preferred_wrap);
+assert(instance.test_forwarded_min);
+assert(instance.test_repeated_wrap);
 assert(instance.test);
 ```
 */

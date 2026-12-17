@@ -57,6 +57,17 @@ pub(crate) fn synthesize_layoutinfo_v_with_constraint_on(
 /// as its cross-axis constraint instead of reading the descendants'
 /// width property.
 fn rewrite_layoutinfo_v_for_constraint(expr: &mut Expression, width_param: &Expression) {
+    let constrained_call = |target: &ElementRc| {
+        let constrained_nr = target.borrow().inherited_layout_info_v_with_constraint()?;
+        Some(Expression::FunctionCall {
+            function: Callable::Function(crate::namedreference::NamedReference::new(
+                target,
+                constrained_nr.name().clone(),
+            )),
+            arguments: vec![width_param.clone()],
+            source_location: None,
+        })
+    };
     expr.visit_recursive_mut(&mut |sub| match sub {
         Expression::ComputeBoxLayoutInfo {
             orientation: Orientation::Vertical,
@@ -87,17 +98,8 @@ fn rewrite_layoutinfo_v_for_constraint(expr: &mut Expression, width_param: &Expr
             };
             if let Some(target) = target {
                 // Target has the parametrized function: swap for the function call.
-                if let Some(constrained_nr) =
-                    target.borrow().inherited_layout_info_v_with_constraint()
-                {
-                    *sub = Expression::FunctionCall {
-                        function: Callable::Function(crate::namedreference::NamedReference::new(
-                            &target,
-                            constrained_nr.name().clone(),
-                        )),
-                        arguments: vec![width_param.clone()],
-                        source_location: None,
-                    };
+                if let Some(call) = constrained_call(&target) {
+                    *sub = call;
                     return;
                 }
                 // Builtin height-for-width: replace the unconstrained argument
@@ -152,23 +154,24 @@ fn rewrite_layoutinfo_v_for_constraint(expr: &mut Expression, width_param: &Expr
                     *sub = own_binding;
                     return;
                 }
-                if let Some(constrained_nr) =
-                    target.borrow().inherited_layout_info_v_with_constraint()
-                {
-                    *sub = Expression::StructFieldAccess {
-                        base: Expression::FunctionCall {
-                            function: Callable::Function(
-                                crate::namedreference::NamedReference::new(
-                                    &target,
-                                    constrained_nr.name().clone(),
-                                ),
-                            ),
-                            arguments: vec![width_param.clone()],
-                            source_location: None,
-                        }
-                        .into(),
-                        name: field.into(),
-                    };
+                let constrained_info = constrained_call(&target).or_else(|| {
+                    // Not materialized yet: it is going to read the shared implicit layout info.
+                    // The visit continues into the call, where the arm above sets the width.
+                    let unset = target.borrow().is_builtin_height_for_width()
+                        && target.borrow().binding(nr.name()).is_none();
+                    unset
+                        .then(|| {
+                            implicit_layout_info_call(
+                                &target,
+                                Orientation::Vertical,
+                                BuiltinFilter::All,
+                                None,
+                            )
+                        })
+                        .flatten()
+                });
+                if let Some(info) = constrained_info {
+                    *sub = Expression::StructFieldAccess { base: info.into(), name: field.into() };
                 }
                 return;
             }
@@ -184,16 +187,8 @@ fn rewrite_layoutinfo_v_for_constraint(expr: &mut Expression, width_param: &Expr
             if !is_vertical_layout_info {
                 return;
             }
-            if let Some(constrained_nr) = target.borrow().inherited_layout_info_v_with_constraint()
-            {
-                *sub = Expression::FunctionCall {
-                    function: Callable::Function(crate::namedreference::NamedReference::new(
-                        &target,
-                        constrained_nr.name().clone(),
-                    )),
-                    arguments: vec![width_param.clone()],
-                    source_location: None,
-                };
+            if let Some(call) = constrained_call(&target) {
+                *sub = call;
             }
         }
         _ => {}
