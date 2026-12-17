@@ -10,6 +10,32 @@ live in the separate `tests/` Cargo workspace, not the root workspace. Running t
 `--manifest-path tests/Cargo.toml`, as shown below. `tests/run_tests.sh` already passes
 this for you, so prefer it when it covers your driver (see the Rust driver section).
 
+## Where to Put a Test
+
+Place a test by the code it checks, not where it's easiest to write.
+Use the first place that fits:
+
+1. Diagnostics: `internal/compiler/tests/syntax/`.
+   Every diagnostic of the file is checked, so a missing warning is pinned too.
+   Use `//edition:` for edition-dependent behavior.
+2. Language and runtime behavior, including core behavior on a compiled component: `tests/cases/`.
+   All generators and the interpreter run it on the testing backend.
+   Live-preview mode also runs the `rust` and `cpp` blocks on the interpreter.
+   A `rust` block can use internal APIs of `i_slint_core` and `slint_testing`,
+   and a custom `Platform` through `SlintContext::new` and `new_with_context`.
+   Add `rust`, `cpp`, and `js` blocks where the API allows.
+   Add a `python` block only to test values, models, or callbacks crossing the API.
+3. Rendering: `tests/screenshots/cases/`.
+4. Windowing behavior shared by all backends, such as windows, popups, menus, and the event loop:
+   `tests/backends/tests/cases/`.
+5. One crate's own code: its unit tests or `tests/`.
+   A test of another crate's code belongs to that crate.
+6. Public Rust API the places above can't reach, such as `slint!`, async runtimes, or a custom global `Platform`:
+   `api/rs/slint/tests/`.
+
+Extend an existing test before adding one.
+Add a `#[test]` to `tests/driver/` or `tests/screenshots/` only to test the driver itself.
+
 ## Syntax tests
 
 The syntax tests check that the compiler shows the right error messages in case of error.
@@ -207,6 +233,15 @@ To start the tests run and compare images:
 
 ```
 cargo test --manifest-path tests/Cargo.toml -p test-driver-screenshots
+```
+
+## Backend Tests
+
+`tests/backends/tests/cases/` runs once per windowing backend, one process per test.
+Use it only for behavior the testing backend can't show.
+
+```
+cargo test --manifest-path tests/Cargo.toml -p test-backends
 ```
 
 ## Embedded MCP Server
