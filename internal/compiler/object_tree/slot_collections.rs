@@ -13,6 +13,13 @@ pub(crate) fn default_collection(component: &Component) -> Option<DeclaredSlot> 
     })
 }
 
+impl Element {
+    pub(crate) fn is_projection_proxy(&self, child: &Element) -> bool {
+        self.slot_expansion.as_ref().and_then(|expansion| expansion.projection_slot.as_ref())
+            == Some(&child.id)
+    }
+}
+
 pub(crate) fn validate_assignments(component: &Component, diag: &mut BuildDiagnostics) {
     recurse_elem(&component.root_element, &(), &mut |parent, _| {
         let parent = parent.borrow();
@@ -21,6 +28,7 @@ pub(crate) fn validate_assignments(component: &Component, diag: &mut BuildDiagno
             if element.from_rejected_slot_assignment
                 || element.slot_collection
                 || element.slot_expansion.is_some()
+                || parent.is_projection_proxy(&element)
             {
                 continue;
             }
@@ -129,8 +137,8 @@ pub(super) fn create_expansion(
         return true;
     }
     if supplied_name.as_ref() != Some(&entry_id) {
-        diag.push_error("Generating collection views is not supported yet".into(), &body);
-        slot.has_rejected_placeholder = true;
+        let slot = slot.clone();
+        create_projection(node, parent, insertion_points, slots, legacy, diag, tr, slot, entry_id);
         return true;
     }
     if node.SubElement().child_token(SyntaxKind::ColonEqual).is_some() {
@@ -194,6 +202,7 @@ pub(super) fn create_expansion(
             .and_then(|n| parser::identifier_text(&n))
             .unwrap_or_default(),
         index_property,
+        projection_slot: None,
     });
     insertion_points.insert(
         insertion_name.into(),
@@ -209,4 +218,86 @@ pub(super) fn create_expansion(
     parent.borrow_mut().children.push(template);
     Element::place_slot_default(&name, parent, slots, legacy, diag, tr);
     true
+}
+
+#[allow(clippy::too_many_arguments)]
+fn create_projection(
+    node: syntax_nodes::RepeatedElement,
+    parent: &ElementRc,
+    insertion_points: &mut BTreeMap<String, ChildrenInsertionPoint>,
+    slots: &mut Vec<DeclaredSlot>,
+    legacy: bool,
+    diag: &mut BuildDiagnostics,
+    tr: &TypeRegister,
+    slot: DeclaredSlot,
+    entry_id: SmolStr,
+) {
+    let name = slot.name.clone();
+    let mut points = BTreeMap::new();
+    let mut projection_slots = slots.to_vec();
+    let template = Element::from_sub_element_node(
+        node.SubElement(),
+        parent.borrow().base_type.clone(),
+        &mut points,
+        &mut projection_slots,
+        legacy,
+        diag,
+        tr,
+    );
+    Element::reject_slot_placeholders(
+        diag,
+        &mut projection_slots,
+        points,
+        "a collection projection",
+    );
+    for (slot, parsed_slot) in slots.iter_mut().zip(projection_slots) {
+        slot.has_rejected_placeholder |= parsed_slot.has_rejected_placeholder;
+    }
+    let projection_slot: SmolStr = format!("$projection-{name}-{}", insertion_points.len()).into();
+    let proxy = Element {
+        id: projection_slot.clone(),
+        base_type: slot
+            .interface
+            .clone()
+            .map(ElementType::Component)
+            .or_else(|| slot.component_type.clone())
+            .unwrap_or_else(|| tr.empty_type()),
+        debug: template.borrow().debug.clone(),
+        ..Default::default()
+    }
+    .make_rc();
+    template.borrow_mut().children.push(proxy);
+    let index_property =
+        crate::layout::create_new_prop(&template, "slot-index".into(), Type::Int32).name().clone();
+    let mut declaration = slot;
+    declaration.name = projection_slot.clone();
+    declaration.is_collection = false;
+    declaration.is_default = false;
+    declaration.interface = None;
+    declaration.component_type = None;
+    declaration.defaults.clear();
+    slots.push(declaration);
+    template.borrow_mut().slot_expansion = Some(SlotExpansion {
+        node: node.clone(),
+        slot_name: name.clone(),
+        entry_id,
+        index_id: node
+            .RepeatedIndex()
+            .and_then(|n| parser::identifier_text(&n))
+            .unwrap_or_default(),
+        index_property,
+        projection_slot: Some(projection_slot.clone()),
+    });
+    insertion_points.insert(
+        projection_slot.to_string(),
+        ChildrenInsertionPoint {
+            parent: parent.clone(),
+            insertion_index: parent.borrow().children.len(),
+            node: ChildInsertionPointNode::CollectionProjection {
+                slot_name: name,
+                node: node.SubElement(),
+            },
+        },
+    );
+    parent.borrow_mut().children.push(template);
 }

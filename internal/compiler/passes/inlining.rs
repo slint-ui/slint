@@ -85,6 +85,30 @@ fn element_key(e: ElementRc) -> ByAddress<ElementRc> {
 
 type Mapping = HashMap<ByAddress<ElementRc>, ElementRc>;
 
+pub(super) fn duplicate_element(element: &ElementRc, component: &Rc<Component>) -> ElementRc {
+    duplicate_elements(std::slice::from_ref(element), component).remove(0)
+}
+
+pub(super) fn duplicate_elements(
+    elements: &[ElementRc],
+    component: &Rc<Component>,
+) -> Vec<ElementRc> {
+    let mut mapping = Mapping::new();
+    let duplicates = elements
+        .iter()
+        .map(|element| duplicate_element_with_mapping(element, &mut mapping, component, 0))
+        .collect();
+    for element in mapping.values() {
+        visit_element_expressions(element, |expression, _, _| {
+            fixup_element_references(expression, &mapping);
+        });
+        visit_all_named_references_in_element(element, |reference| {
+            fixup_reference(reference, &mapping);
+        });
+    }
+    duplicates
+}
+
 fn inline_element(
     elem: &ElementRc,
     inlined_component: &Rc<Component>,
@@ -193,6 +217,21 @@ fn inline_element(
         );
     }
 
+    let mut default_slot_projections = HashSet::new();
+    if inlined_insertion_points.contains_key(DEFAULT_SLOT_NAME) {
+        for (name, point) in root_component.child_insertion_points.borrow_mut().iter_mut() {
+            if Rc::ptr_eq(&point.parent, elem)
+                && matches!(point.node, ChildInsertionPointNode::CollectionProjection { .. })
+            {
+                default_slot_projections.insert(name.clone());
+                point.insertion_index = elem_mut.children[..point.insertion_index]
+                    .iter()
+                    .filter(|child| child.borrow().slot_target.is_none())
+                    .count();
+            }
+        }
+    }
+
     // Group instance children by slot target (named slot or the default slot).
     // This preserves relative order within each slot and allows named slot validation.
     let mut children_by_slot: HashMap<SmolStr, Vec<ElementRc>> = HashMap::new();
@@ -289,6 +328,11 @@ fn inline_element(
         let supplied_children = children_by_slot.remove(slot_name.as_str());
         let supplied = supplied_children.is_some();
         let children = supplied_children.unwrap_or_default();
+        if matches!(inlined_cip.node, ChildInsertionPointNode::CollectionProjection { .. }) {
+            for child in &children {
+                child.borrow_mut().slot_target = None;
+            }
+        }
         if let Some(insertion_element) = mapping.get(&element_key(inlined_cip.parent.clone())) {
             insertions_by_parent
                 .entry(element_key(insertion_element.clone()))
@@ -317,15 +361,22 @@ fn inline_element(
                 move_children_into_popup = Some(children);
             } else {
                 diag.push_error(
-                    format!("The slot '{slot_name}' cannot appear in a PopupWindow"),
+                    format!(
+                        "{} cannot appear in a PopupWindow",
+                        inlined_cip.node.error_subject(slot_name)
+                    ),
                     &inlined_cip.node,
                 );
             }
         }
     }
 
-    let has_default_collection =
-        inlined_component.declared_slots.borrow().iter().any(|slot| slot.is_default);
+    let default_collection = inlined_component
+        .declared_slots
+        .borrow()
+        .iter()
+        .find(|slot| slot.is_default)
+        .map(|slot| slot.name.clone());
     let mut removed_defaults = named_slots::RemovedDefaults::default();
     for (insertion_element, mut insertions) in insertions_by_parent.into_values() {
         insertions.sort_by(|a, b| {
@@ -345,8 +396,12 @@ fn inline_element(
         for insertion in insertions {
             let adjusted_index = insertion.insertion_index.checked_add_signed(offset).unwrap();
             let inserted_len = insertion.children.len();
-            let append_collection =
-                has_default_collection && insertion.slot_name == DEFAULT_SLOT_NAME;
+            let append_collection = match &insertion.node {
+                ChildInsertionPointNode::CollectionProjection { slot_name, .. } => {
+                    default_collection.as_ref() == Some(slot_name)
+                }
+                _ => default_collection.is_some() && insertion.slot_name == DEFAULT_SLOT_NAME,
+            };
             let is_reexported = reexported.contains(&insertion.slot_name);
             let kept_marker = if is_reexported {
                 Some(&insertion.slot_name)
@@ -373,6 +428,15 @@ fn inline_element(
                 };
             }
             for (name, cip) in root_points.iter_mut() {
+                if matches!(cip.node, ChildInsertionPointNode::CollectionProjection { .. }) {
+                    if insertion.slot_name == DEFAULT_SLOT_NAME
+                        && default_slot_projections.contains(name)
+                    {
+                        cip.parent = insertion_element.clone();
+                        cip.insertion_index += adjusted_index;
+                    }
+                    continue;
+                }
                 if Rc::ptr_eq(&cip.parent, elem)
                     && !is_reexported
                     && (name.as_str() == insertion.slot_name.as_str()

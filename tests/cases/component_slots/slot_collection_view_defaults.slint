@@ -1,0 +1,92 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+component Page { in property <length> size; }
+
+component ViewRow {
+    slot <[Page]> pages;
+    out property <length> own-width: marker.x;
+    out property <length> views-width: row.preferred-width;
+    row := HorizontalLayout {
+        alignment: start;
+        for page in pages: Rectangle { width: page.size; }
+        marker := Rectangle { width: 0px; }
+        @children
+    }
+    Rectangle { for page in pages: page { } }
+}
+
+component Cell inherits Page { }
+
+component ViewCell inherits HorizontalLayout {
+    default slot <[Cell]> cells;
+    slot <[Page]> extras << [Page { size: 42px; }]
+    for cell in cells: Rectangle { width: cell.size; }
+    for extra in extras: Rectangle { width: extra.size; }
+    Rectangle {
+        for cell in cells: cell { }
+        for extra in extras: extra { }
+    }
+}
+
+component Pages {
+    slot <[Page]> pages << [Page { size: 10px; } Page { size: 20px; }]
+    out property <int> count: pages.length;
+    out property <length> own-width: row.own-width;
+    out property <length> views-width: row.views-width;
+    out property <length> middle-x: middle.x;
+    out property <length> end-x: end.x;
+    row := ViewRow {
+        pages << [Page { size: 3px; }]
+        for page in pages: ViewCell {
+            extras << []
+            Cell { size: page.size; }
+        }
+        middle := Rectangle { width: 1px; }
+        for page[index] in pages: Rectangle { width: page.size * (index + 1); }
+        end := Rectangle { width: 1px; }
+    }
+    Rectangle { for page in pages: page { } }
+}
+
+export component TestCase inherits Window {
+    width: 600px;
+    height: 100px;
+    VerticalLayout {
+        defaults := Pages { }
+        replaced := Pages {
+            pages << [Page { size: 5px; } Page { size: 6px; } Page { size: 7px; }]
+        }
+        cleared := Pages { pages << [] }
+    }
+    property <bool> defaults-ok: defaults.count == 2
+        && defaults.middle-x == 33px && defaults.end-x == 84px && defaults.views-width == 85px;
+    property <bool> replaced-ok: replaced.count == 3
+        && replaced.middle-x == 21px && replaced.end-x == 60px && replaced.views-width == 61px;
+    property <bool> cleared-ok: cleared.count == 0
+        && cleared.middle-x == 3px && cleared.end-x == 4px && cleared.views-width == 5px;
+    out property <bool> test: defaults-ok && replaced-ok && cleared-ok
+        && defaults.own-width == 3px && replaced.own-width == 3px && cleared.own-width == 3px;
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert!(instance.get_test());
+```
+
+```cpp
+auto instance = TestCase::create();
+assert(instance->get_test());
+```
+
+```js
+const instance = new slint.TestCase({});
+assert(instance.test);
+```
+
+```python
+instance = TestCase()
+assert instance.test
+```
+*/
