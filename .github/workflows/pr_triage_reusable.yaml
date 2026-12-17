@@ -4,7 +4,7 @@
 name: PR Triage (Reusable)
 
 # Triages one pull request: labels it, requests a review from the area
-# maintainers, and posts a first review. Called by pr_triage.yaml.
+# maintainers, and posts a first review. Called by triage.yaml.
 on:
   workflow_call:
     inputs:
