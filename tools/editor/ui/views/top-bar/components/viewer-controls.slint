@@ -149,6 +149,7 @@ export component ViewerControls inherits Rectangle {
                     width: selector.width;
                     height: min(Style.combo-menu.max-height, viewer-options.preferred-height + 2 * Metrics.space-small);
                     FloatingSurface {
+                        in-popup: true;
                         background: Style.combo-menu.background;
                         border-color: Style.combo-menu.border;
                         border-radius: Style.field.radius;
