@@ -1,0 +1,50 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// #11765: measuring a Text whose `text` reads the layout of other texts measures those texts
+// while the outer measurement still holds the font context. This panicked with a double borrow.
+
+component Header {
+    HorizontalLayout {
+        Text {
+            text: "Hello World";
+            font-size: 16px;
+        }
+        Text {
+            text: "Some details";
+            font-size: 12px;
+        }
+    }
+}
+
+export component TestCase inherits Window {
+    width: 640px;
+    height: 480px;
+
+    VerticalLayout {
+        header := Header {}
+        label := Text {
+            text: header.min-width / 1px;
+        }
+    }
+
+    out property <bool> test: label.preferred-width > 0 && header.min-width > 0;
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert!(instance.get_test());
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert(instance.get_test());
+```
+
+```js
+var instance = new slint.TestCase({});
+assert(instance.test);
+```
+*/

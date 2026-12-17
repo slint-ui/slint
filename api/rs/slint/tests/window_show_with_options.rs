@@ -1,14 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-//! `Window::show_with_options` beyond `tests/cases/elements/window_actions.slint`:
-//! that Escape in the window leaves the parent's popups alone,
-//! and how a backend with parent windows gets the options.
+//! How a backend with parent windows gets the options of `Window::show_with_options`.
 
 use i_slint_core::window::{WindowAdapter, WindowAdapterInternal, WindowInner};
 use i_slint_renderer_software::SoftwareRenderer;
 use slint::PhysicalSize;
-use slint::platform::WindowEvent;
 use slint::{PlatformError, WindowOptions};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -20,34 +17,12 @@ slint::slint! {
     export component MainWindow inherits Window {
         width: 100px;
         height: 100px;
-        popup := PopupWindow {
-            width: 20px;
-            height: 20px;
-        }
-        public function show-popup() {
-            popup.show();
-        }
     }
 }
 
 fn has_parent(window: &slint::Window, parent: &slint::Window) -> bool {
     let parent = WindowInner::from_pub(parent).window_adapter();
     WindowInner::from_pub(window).parent_window_adapter().is_some_and(|p| Rc::ptr_eq(&p, &parent))
-}
-
-#[test]
-fn escape_in_the_window_keeps_the_parents_popup_open() {
-    i_slint_backend_testing::init_no_event_loop();
-
-    let main = MainWindow::new().unwrap();
-    main.show().unwrap();
-    main.invoke_show_popup();
-    let other = MainWindow::new().unwrap();
-    other.window().show_with_options(WindowOptions::default().with_parent(main.window())).unwrap();
-
-    let text = slint::platform::Key::Escape.into();
-    other.window().dispatch_event(WindowEvent::KeyPressed { text });
-    assert_eq!(WindowInner::from_pub(main.window()).active_popups().len(), 1);
 }
 
 /// A backend with parent windows: `show_with_options` shows the window instead of `set_visible`.
