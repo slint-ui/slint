@@ -147,9 +147,7 @@ fn rect_with_radius_to_path(
 fn passes_to_wrapped_backdrop_blur(item: Pin<items::ItemRef>) -> bool {
     items::ItemRef::downcast_pin::<items::Transform>(item).is_some()
         || items::ItemRef::downcast_pin::<Layer>(item).is_some()
-        // A rounded clip renders its children into a layer, see `visit_clip`.
-        || items::ItemRef::downcast_pin::<Clip>(item)
-            .is_some_and(|clip| clip.logical_border_radius().is_zero())
+        || items::ItemRef::downcast_pin::<Clip>(item).is_some()
 }
 
 /// Whether `visit_opacity` draws this blur instead of the layer it sits in,
@@ -719,7 +717,7 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
     fn visit_clip(
         &mut self,
         clip_item: Pin<&Clip>,
-        item_rc: &ItemRc,
+        _item_rc: &ItemRc,
         size: LogicalSize,
     ) -> RenderingResult {
         if !clip_item.clip() {
@@ -739,55 +737,8 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
             return RenderingResult::ContinueRenderingWithoutChildren;
         }
 
-        if !clip_radius.is_zero() {
-            if let Some((layer_origin, layer_image)) =
-                i_slint_core::item_rendering::render_layer(self, item_rc)
-                && let Some(layer_image_size) = layer_image.size()
-            {
-                let layer_image_width = layer_image_size.width as f32;
-                let layer_image_height = layer_image_size.height as f32;
-                let layer_image_paint = femtovg::Paint::image(
-                    layer_image.id(),
-                    layer_origin.x,
-                    layer_origin.y,
-                    layer_image_width,
-                    layer_image_height,
-                    0.0,
-                    1.0,
-                );
-
-                let layer_path = rect_with_radius_to_path(
-                    clip_rect * self.scale_factor,
-                    clip_radius * self.scale_factor,
-                );
-
-                self.canvas.borrow_mut().save_with(|canvas| {
-                    // Blit the layer on whole device pixels, or the texture is resampled and its
-                    // content looks blurry, as in a context menu opened at the fractional pointer
-                    // position Wayland reports.
-                    let aligned = Self::pixel_align_origin(canvas, layer_origin);
-                    // The layer_path can be bigger than the layer image (e.g. when the children occupy
-                    // a smaller region than the clip), so clip to avoid the image paint extending past
-                    // the image bounds.
-                    canvas.intersect_scissor(
-                        layer_origin.x,
-                        layer_origin.y,
-                        layer_image_width,
-                        layer_image_height,
-                    );
-                    canvas.fill_path(&layer_path, &layer_image_paint);
-                    if aligned {
-                        canvas.restore();
-                    }
-                });
-            }
-
-            RenderingResult::ContinueRenderingWithoutChildren
-        } else {
-            self.layer_cache.release(item_rc);
-            self.combine_clip(clip_rect, clip_radius);
-            RenderingResult::ContinueRenderingChildren
-        }
+        self.combine_clip(clip_rect, clip_radius);
+        RenderingResult::ContinueRenderingChildren
     }
 
     fn combine_clip(&mut self, clip_rect: LogicalRect, radius: LogicalBorderRadius) -> bool {
@@ -804,16 +755,19 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
         };
 
         let phys_rect = clip_rect * self.scale_factor;
-        self.canvas.borrow_mut().intersect_scissor(
+        let mut canvas = self.canvas.borrow_mut();
+        canvas.intersect_scissor(
             phys_rect.origin.x,
             phys_rect.origin.y,
             phys_rect.size.width,
             phys_rect.size.height,
         );
-
-        // femtovg only supports rectangular clipping. Non-rectangular clips must be handled via
-        // `visit_clip`, which renders children into a layer.
-        debug_assert!(radius.is_zero());
+        if !radius.is_zero() {
+            canvas.clip_path(
+                &rect_with_radius_to_path(phys_rect, radius * self.scale_factor),
+                femtovg::FillRule::NonZero,
+            );
+        }
 
         clip_region_valid
     }

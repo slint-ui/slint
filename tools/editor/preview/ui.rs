@@ -306,6 +306,7 @@ pub fn initialize_editor(
     properties_api.on_combo_option_values(|options| {
         Rc::new(slint::MapModel::new(options, |option| option.value)).into()
     });
+    super::project_file::setup(editor_ui);
     properties_api.on_image_source_file_name(file_tree::image_source_file_name);
     let editor_weak = editor_ui.as_weak();
     properties_api.on_choose_image_file(move |source_uri| {
@@ -337,7 +338,7 @@ pub fn initialize_editor(
         set_json_preview_data(container, property_name, json_string)
     });
 
-    properties_api.on_string_to_code(string_to_code);
+    properties_api.on_string_to_code(convert_simple_string);
 
     diagnostics::setup(&editor_ui.global::<Diagnostics>());
     palette::setup(&properties_api);
@@ -435,31 +436,6 @@ pub(super) fn convert_simple_string(input: SharedString) -> SharedString {
     slint::format!("\"{}\"", str::escape_debug(input.as_ref()))
 }
 
-fn string_to_code(
-    input: SharedString,
-    is_translatable: bool,
-    tr_context: SharedString,
-    tr_plural: SharedString,
-    tr_plural_expression: SharedString,
-) -> SharedString {
-    let input = convert_simple_string(input);
-    if !is_translatable {
-        input
-    } else {
-        let context = if tr_context.is_empty() {
-            SharedString::new()
-        } else {
-            slint::format!("{} => ", convert_simple_string(tr_context))
-        };
-        let plural = if tr_plural.is_empty() {
-            SharedString::new()
-        } else {
-            slint::format!(" | {} % {}", convert_simple_string(tr_plural), tr_plural_expression)
-        };
-        slint::format!("@tr({context}{input}{plural})")
-    }
-}
-
 fn unit_model(units: &[expression_types::WrittenUnit]) -> ModelRc<SharedString> {
     Rc::new(VecModel::from(
         units.iter().map(|u| u.to_string().into()).collect::<Vec<SharedString>>(),
@@ -482,6 +458,7 @@ fn is_equal_property(c: &PropertyInformation, n: &PropertyInformation) -> bool {
 fn is_equal_element(c: &ElementInformation, n: &ElementInformation) -> bool {
     c.id == n.id
         && c.type_name == n.type_name
+        && c.builtin_type_name == n.builtin_type_name
         && c.source_uri == n.source_uri
         && c.offset == n.offset
 }
@@ -1670,6 +1647,7 @@ mod tests {
         api.set_current_element(super::ElementInformation {
             source_uri: "file:///shadow.slint".into(),
             type_name: "Rectangle".into(),
+            builtin_type_name: "Rectangle".into(),
             ..Default::default()
         });
         api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
@@ -1913,6 +1891,7 @@ mod tests {
         api.set_current_element(super::ElementInformation {
             source_uri: "file:///inspector.slint".into(),
             type_name: "Rectangle".into(),
+            builtin_type_name: "Rectangle".into(),
             ..Default::default()
         });
         api.set_selection(super::Selection {
@@ -2040,6 +2019,7 @@ mod tests {
         let api = editor.global::<super::Api>();
         api.set_current_element(super::ElementInformation {
             type_name: "Rectangle".into(),
+            builtin_type_name: "Rectangle".into(),
             ..Default::default()
         });
         api.set_selection(super::Selection {
@@ -2114,6 +2094,7 @@ mod tests {
         let api = editor.global::<super::Api>();
         api.set_current_element(super::ElementInformation {
             type_name: "Rectangle".into(),
+            builtin_type_name: "Rectangle".into(),
             ..Default::default()
         });
         api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
@@ -2188,6 +2169,7 @@ mod tests {
         let properties_api = editor.global::<super::Properties>();
         api.set_current_element(super::ElementInformation {
             type_name: "Rectangle".into(),
+            builtin_type_name: "Rectangle".into(),
             ..Default::default()
         });
         api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
@@ -2587,9 +2569,11 @@ mod tests {
             let editor = super::create_ui().unwrap();
             let api = editor.global::<super::Api>();
             let properties_api = editor.global::<super::Properties>();
-            if type_name == "Text" {
-                connect_has_property(&properties_api);
-                set_test_properties(&properties_api, &["text", "color"]);
+            connect_has_property(&properties_api);
+            match type_name {
+                "Window" => set_test_properties(&properties_api, &["background"]),
+                "Text" => set_test_properties(&properties_api, &["text", "color"]),
+                _ => {}
             }
             api.on_highlight_positions(|_, _| {
                 std::rc::Rc::new(VecModel::from(vec![super::SelectionRectangle::default()])).into()
@@ -2597,6 +2581,7 @@ mod tests {
             api.set_current_element(super::ElementInformation {
                 id: if type_name == "Window" { "root" } else { "selected" }.into(),
                 type_name: type_name.into(),
+                builtin_type_name: type_name.into(),
                 ..Default::default()
             });
             api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
@@ -2771,6 +2756,11 @@ mod tests {
                 .set_preview_availability(super::PreviewAvailability::Current);
             api.set_current_element(super::ElementInformation {
                 type_name: type_name.into(),
+                builtin_type_name: if type_name == "Text" {
+                    type_name.into()
+                } else {
+                    Default::default()
+                },
                 ..Default::default()
             });
             api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
@@ -2957,7 +2947,7 @@ mod tests {
         let mut selection = api.get_selection();
         selection.highlight_index = 0;
         api.set_selection(selection);
-        properties_api.on_string_to_code(super::string_to_code);
+        properties_api.on_string_to_code(super::convert_simple_string);
         let previews = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let recorded = previews.clone();
         properties_api.on_inspector_preview(move |name, value| {
@@ -3546,15 +3536,16 @@ mod tests {
         });
         editor.show().unwrap();
         editor.window().set_size(slint::LogicalSize::new(1360., 860.));
-        for (type_name, expected) in [
-            ("ComboBox", true),
-            ("RadioGroup", false),
-            ("TabWidget", true),
-            ("Slider", false),
-            ("Rectangle", false),
+        for (type_name, builtin_type_name, expected) in [
+            ("ComboBox", "", true),
+            ("CustomRadioGroup", "RadioGroup", false),
+            ("CustomTabs", "TabWidget", true),
+            ("Slider", "", false),
+            ("Rectangle", "Rectangle", false),
         ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
+            element.builtin_type_name = builtin_type_name.into();
             api.set_current_element(element);
             slint::platform::update_timers_and_animations();
             assert_eq!(
@@ -3692,6 +3683,7 @@ mod tests {
         for (type_name, expected) in [("TouchArea", true), ("Rectangle", false), ("Text", false)] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
+            element.builtin_type_name = type_name.into();
             api.set_current_element(element);
             slint::platform::update_timers_and_animations();
             assert_eq!(
@@ -3778,6 +3770,7 @@ mod tests {
         ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
+            element.builtin_type_name = type_name.into();
             api.set_current_element(element);
             slint::platform::update_timers_and_animations();
             for (label, expected) in
@@ -3848,6 +3841,7 @@ mod tests {
         });
         api.set_current_element(super::ElementInformation {
             type_name: "Text".into(),
+            builtin_type_name: "Text".into(),
             ..Default::default()
         });
         editor.show().unwrap();
@@ -3900,6 +3894,7 @@ mod tests {
         ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
+            element.builtin_type_name = type_name.into();
             api.set_current_element(element);
             slint::platform::update_timers_and_animations();
             for (label, expected) in [
@@ -3982,6 +3977,7 @@ mod tests {
             .set_preview_availability(super::PreviewAvailability::Current);
         let mut element = api.get_current_element();
         element.type_name = "Rectangle".into();
+        element.builtin_type_name = "Rectangle".into();
         api.set_current_element(element);
         let mut selection = api.get_selection();
         selection.highlight_index = 0;
@@ -4089,7 +4085,8 @@ mod tests {
             connect_fill_editor(&editor, super::FillData { kind, ..Default::default() });
             let session = editor.global::<super::FillSession>();
             let mut element = api.get_current_element();
-            element.type_name = "Rectangle".into();
+            element.type_name = "Card".into();
+            element.builtin_type_name = "Rectangle".into();
             api.set_current_element(element.clone());
             let mut selection = api.get_selection();
             selection.highlight_index = 0;
@@ -4103,10 +4100,10 @@ mod tests {
             assert!(session.get_canvas_active());
             assert_eq!(session.get_radial_active(), kind == super::BrushKind::Radial);
             assert_eq!(session.get_conic_active(), kind == super::BrushKind::Conic);
-            element.type_name = "Text".into();
+            element.builtin_type_name = "Text".into();
             api.set_current_element(element.clone());
             assert!(!session.get_canvas_active());
-            element.type_name = "Rectangle".into();
+            element.builtin_type_name = "Rectangle".into();
             api.set_current_element(element);
             assert!(session.get_canvas_active());
             request.target.canvas = false;
@@ -4809,15 +4806,11 @@ export component Tester {{
         tracing::debug!("Expected: {e:?}");
 
         assert_eq!(r.value_bool, e.value_bool);
-        assert_eq!(r.is_translatable, e.is_translatable);
         assert_eq!(r.value_brush, e.value_brush);
         assert_eq!(r.value_float, e.value_float);
         assert_eq!(r.value_int, e.value_int);
         assert_eq!(r.default_selection, e.default_selection);
         assert_eq!(r.value_string, e.value_string);
-        assert_eq!(r.tr_context, e.tr_context);
-        assert_eq!(r.tr_plural, e.tr_plural);
-        assert_eq!(r.tr_plural_expression, e.tr_plural_expression);
         assert_eq!(r.code, e.code);
 
         assert_eq!(r.visual_items.row_count(), e.visual_items.row_count());

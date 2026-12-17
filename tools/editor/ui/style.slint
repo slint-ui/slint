@@ -66,7 +66,8 @@ export struct ShellStyle {
     min-width: length = 1040px,
     min-height: length = 680px,
     top-bar-height: length = 54px,
-    status-bar-height: length = 26px,
+    status-bar-height: length = 24px,
+    status-pill-height: length = 18px,
     macos-titlebar-safe-left: length = 100px,
 }
 
@@ -148,13 +149,6 @@ export struct DialogStyle {
     footer-background: color,
     footer-border: color,
     error: ErrorNoticeStyle,
-}
-
-export struct UpdateStatusStyle {
-    width: length = 132px,
-    error-width: length = 260px,
-    height: length = 20px,
-    error: color,
 }
 
 export struct ImageTabsStyle {
@@ -734,7 +728,6 @@ struct ShellTheme {
     palette-card: PaletteCardStyle,
     dialog: DialogStyle,
     error-notice: ErrorNoticeStyle,
-    status-error: color,
 }
 
 struct ImageTheme {
@@ -908,8 +901,6 @@ export global LightTheme {
         background: #fff7f6,
         foreground: #7a2925,
     };
-
-    out property <color> status-error: #b42318;
 
     out property <ImageTabsStyle> image-tabs: {
         normal: { background: transparent, foreground: LightTheme.colors.muted, border: LightTheme.colors.border },
@@ -1153,8 +1144,6 @@ export global DarkTheme {
         foreground: #f1b8b4,
     };
 
-    out property <color> status-error: #ff9a94;
-
     out property <ImageTabsStyle> image-tabs: {
         normal: { background: transparent, foreground: DarkTheme.colors.muted, border: DarkTheme.colors.border },
         hover: { background: DarkTheme.colors.subtle, foreground: DarkTheme.colors.muted, border: DarkTheme.colors.border },
@@ -1334,12 +1323,10 @@ export global Theme {
         palette-card: DarkTheme.palette-card,
         dialog: DarkTheme.dialog,
         error-notice: DarkTheme.error-notice,
-        status-error: DarkTheme.status-error,
     } : {
         palette-card: LightTheme.palette-card,
         dialog: LightTheme.dialog,
         error-notice: LightTheme.error-notice,
-        status-error: LightTheme.status-error,
     };
 
     out property <ImageTheme> image: root.current == ThemeKind.dark ? {
@@ -1540,10 +1527,6 @@ export global Style {
         border: Theme.shell.error-notice.border,
         background: Theme.shell.error-notice.background,
         foreground: Theme.shell.error-notice.foreground,
-    };
-
-    out property <UpdateStatusStyle> update-status: {
-        error: Theme.shell.status-error,
     };
 
     out property <ImageTabsStyle> image-tabs: {

@@ -114,7 +114,6 @@ export struct PropertyValue {
     fill: FillData,
     value-resolved: bool, // Whether value-brush/value-* came from a successful evaluation
     value-bool: bool, // boolean
-    is-translatable: bool, // string
     is-expression: bool, // Whether the inspector shows the binding as code
     value-type: PropertyValueType,
     brush-kind: BrushKind, // brush
@@ -125,9 +124,6 @@ export struct PropertyValue {
     default-selection: int, // enum/float (default index into visual_items)
     value-string: string, // enum (name), string, brush (palette name or empty)
     visual-items: [string], // enum (enum members), float (units)
-    tr-context: string, // string
-    tr-plural: string, // string
-    tr-plural-expression: string, // string
     code: string, // ALWAYS, empty if property is not explicitly defined
     accessor-path: string, // set for struct members and such
     was-edited: bool, // Used by preview dataonly!
@@ -220,7 +216,7 @@ export global Properties {
 
     // Text
     pure callback string-is-single-line(value: string) -> bool;
-    pure callback string-to-code(value: string, is_translatable: bool, tr_context: string, tr_plural: string, tr_plural_expression: string) -> string;
+    pure callback string-to-code(value: string) -> string;
 
     // Images
     pure callback image-source-file-name(source: string) -> string;

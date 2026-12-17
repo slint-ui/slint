@@ -132,7 +132,10 @@ pub fn setup(
 
     api.on_copy_nine_slice_expression(|value| copy_to_clipboard(&value, "nine-slice expression"));
     api.on_copy_file_path(|path| copy_to_clipboard(&path, "file path"));
-    api.on_open_file(|path| open_with_default_application(std::ffi::OsStr::new(path.as_str())));
+    api.on_open_file(|path| match Url::from_file_path(path.as_str()) {
+        Ok(url) => super::super::open_in_vscode(&url, None),
+        Err(()) => tracing::warn!("Cannot open {path} in VS Code: invalid file path"),
+    });
 
     controller
 }
@@ -410,6 +413,7 @@ impl FileTreeController {
         append_rows(
             folder,
             0,
+            -1,
             &RowContext {
                 expanded: &self.expanded,
                 selected_path: self.selected_path.as_deref(),
@@ -541,6 +545,7 @@ fn deliver_scan(root: &Path, generation: u64, scan: ProjectScan) {
     }
     tree.apply_scan(scan);
     tree.publish(&editor.global::<Project>());
+    super::super::project_file::files_scanned();
 }
 
 pub(in crate::preview) fn refresh_parent(url: &Url) {
@@ -932,6 +937,7 @@ struct RowContext<'a> {
 fn append_rows(
     folder: &Folder,
     indent_level: i32,
+    parent_index: i32,
     context: &RowContext<'_>,
     rows: &mut Vec<FileTreeNode>,
 ) {
@@ -943,6 +949,7 @@ fn append_rows(
             rename_selection_end: rename_selection_end(&child.path, true),
             path: path_to_shared_string(&child.path),
             indent_level,
+            parent_index,
             is_expanded,
             show_selected_guide,
             kind: FileTreeNodeKind::Folder,
@@ -950,7 +957,7 @@ fn append_rows(
             ..Default::default()
         });
         if is_expanded {
-            append_rows(child, indent_level + 1, context, rows);
+            append_rows(child, indent_level + 1, rows.len() as i32 - 1, context, rows);
         }
     }
     for file in &folder.files {
@@ -960,6 +967,7 @@ fn append_rows(
             rename_selection_end: rename_selection_end(file, false),
             path: path_to_shared_string(file),
             indent_level,
+            parent_index,
             is_selected: context.selected_path == Some(file.as_path()),
             show_selected_guide,
             kind,
@@ -1165,6 +1173,30 @@ mod tests {
     }
 
     #[test]
+    fn publish_updates_selection_without_replacing_rows() {
+        use slint::ComponentHandle;
+
+        i_slint_backend_testing::init_no_event_loop();
+        let editor = super::super::EditorUi::new().unwrap();
+        let project = editor.global::<Project>();
+        let tree = TempTree::new();
+        let first = tree.file("a.slint");
+        let second = tree.file("b.slint");
+        let mut controller = scanned_controller(tree.root.clone(), Some(first));
+        controller.publish(&project);
+        let rows = project.get_file_tree();
+        assert!(rows.row_data(0).unwrap().is_selected);
+
+        assert!(controller.open_preview(&second));
+        controller.publish(&project);
+
+        assert_eq!(project.get_file_tree(), rows);
+        assert_eq!(project.get_selected_project_file(), "b.slint");
+        assert!(rows.row_data(1).unwrap().is_selected);
+        assert!(!rows.row_data(0).unwrap().is_selected);
+    }
+
+    #[test]
     fn toggling_a_folder_expands_it_in_both_trees() {
         use slint::ComponentHandle;
 
@@ -1179,6 +1211,10 @@ mod tests {
 
         controller.toggle(&folder, &project);
 
+        for rows in [project.get_file_tree(), project.get_asset_tree()] {
+            assert_eq!(rows.row_data(0).unwrap().parent_index, -1);
+            assert_eq!(rows.row_data(1).unwrap().parent_index, 0);
+        }
         assert_eq!(
             labels(&project.get_asset_tree().iter().collect::<Vec<_>>()),
             ["ui", "logo.png"]

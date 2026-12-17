@@ -1016,7 +1016,7 @@ impl WindowInner {
     }
 
     /// Returns true if this window is a native popup.
-    fn is_popup(&self) -> bool {
+    pub fn is_popup(&self) -> bool {
         self.role.borrow().popup().is_some()
     }
 
