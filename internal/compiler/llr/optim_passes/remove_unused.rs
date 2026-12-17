@@ -613,6 +613,17 @@ mod visitor {
             | Expression::GridRepeaterCacheAccess { layout_cache_prop: p, .. } => {
                 visit_member_reference(p, scope, state, visitor);
             }
+            Expression::RepeaterPropertyReference {
+                repeater, property, sub_component, ..
+            } => {
+                visit_member_reference(repeater, scope, state, visitor);
+                visit_local_member_reference(
+                    property,
+                    &EvaluationScope::SubComponent(*sub_component, None),
+                    state,
+                    visitor,
+                );
+            }
             Expression::ImageReference {
                 resource_ref:
                     ImageReference::EmbeddedData { resource_id, .. }
