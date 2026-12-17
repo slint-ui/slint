@@ -1348,3 +1348,97 @@ fn offscreen_shadow_grows_onto_screen() {
         do_test_render_region(renderer, 160, 60, 180, 160);
     }));
 }
+
+#[test]
+/// Resizing a parent doesn't move its children, so a child outside the parent
+/// isn't repainted.
+fn resizing_parent_doesnt_repaint_overflowing_child() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <length> w: 20px;
+            background: black;
+            Rectangle {
+                x: 10px;
+                y: 10px;
+                width: root.w;
+                height: 20px;
+                background: skyblue;
+                Rectangle {
+                    x: 0px;
+                    y: 40px;
+                    width: 100px;
+                    height: 10px;
+                    background: red;
+                }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(400, 200));
+    ui.show().unwrap();
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 0, 0, 400, 200);
+    }));
+    do_test_no_repaint(&window);
+
+    ui.set_w(40.);
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 10, 10, 50, 30);
+    }));
+    do_test_no_repaint(&window);
+}
+
+#[test]
+/// A child that fit inside its parent sticks out after the parent shrinks,
+/// and must then be repainted when the parent moves.
+fn shrunk_parent_moves_its_overflowing_child() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <length> w: 100px;
+            in property <length> pos: 10px;
+            background: black;
+            Rectangle {
+                x: root.pos;
+                y: 10px;
+                width: root.w;
+                height: 20px;
+                background: skyblue;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 80px;
+                    height: 10px;
+                    background: red;
+                }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(400, 200));
+    ui.show().unwrap();
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 0, 0, 400, 200);
+    }));
+    do_test_no_repaint(&window);
+
+    ui.set_w(20.);
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 10, 10, 110, 30);
+    }));
+    do_test_no_repaint(&window);
+
+    // The child spans 10..90 before and 30..110 after the move.
+    ui.set_pos(30.);
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 10, 10, 110, 30);
+    }));
+    do_test_no_repaint(&window);
+}
