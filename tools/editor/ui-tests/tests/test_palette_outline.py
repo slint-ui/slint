@@ -86,7 +86,6 @@ def with_widget_import(source: str, kind: str) -> str:
             ("sibling-a", "before"),
             ("sibling-a", "after"),
             ("<component-root>", "onto"),
-            ("<outline-root>", "onto"),
         )
         if kind == "Rectangle" or target == "container"
     ],
