@@ -130,6 +130,7 @@ jobs:
           # PR authors usually lack write access. Safe here because Claude has
           # no write tools and its output is validated before use.
           allowed_non_write_users: "*"
+          allowed_bots: "github-actions"
           claude_args: |
             --model claude-opus-5-5
             --max-turns 40

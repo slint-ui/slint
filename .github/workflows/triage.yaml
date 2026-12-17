@@ -210,6 +210,9 @@ jobs:
           # Reporters usually lack write access. Safe here because Claude has
           # no write tools and the apply job validates its output.
           allowed_non_write_users: "*"
+          # A scheduled run is attributed to whoever last changed the schedule,
+          # which is github-actions when auto-merge merged that change.
+          allowed_bots: "github-actions"
           # An unscoped Read also reaches /proc/self/environ, which holds the Claude token.
           claude_args: |
             --model claude-opus-5-5
