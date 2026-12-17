@@ -1,0 +1,34 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+component Star inherits Rectangle {
+    width: 5px;
+    height: 5px;
+    border-radius: 3px;
+    background: white;
+}
+
+export component NightSky inherits Rectangle {
+    clip: true;
+    background: @linear-gradient(150deg, #101950, #1d2370 58%, #1b1363);
+
+    Rectangle {
+        x: -258px;
+        y: -364px;
+        width: 595px;
+        height: 595px;
+        border-radius: 298px;
+        background: @linear-gradient(145deg, #94d6ff, #2860ed 85%);
+    }
+    Rectangle {
+        x: 348px;
+        y: 228px;
+        width: 700px;
+        height: 700px;
+        border-radius: 350px;
+        background: @linear-gradient(135deg, #923de9, #4735d4 45%);
+    }
+    Star { x: 696px; y: 31px; }
+    Star { x: 765px; y: 47px; }
+    Star { x: 746px; y: 66px; }
+}

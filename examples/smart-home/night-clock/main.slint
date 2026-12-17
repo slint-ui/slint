@@ -1,0 +1,69 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+import { NightSky } from "components/night-sky.slint";
+import { ClockFace } from "components/clock-face.slint";
+import { Toggle } from "components/toggle.slint";
+
+export component NightClock inherits Window {
+    title: "Night clock";
+    width: 800px;
+    height: 480px;
+
+    // Start the standalone demo at 22:48. A device can supply its own time.
+    in-out property <int> minutes: 22 * 60 + 48;
+    in property <bool> demo-clock: true;
+    in-out property <bool> alarm-on: true;
+
+    Timer {
+        running: root.demo-clock;
+        interval: 60s;
+        triggered => { root.minutes = mod(root.minutes + 1, 1440); }
+    }
+
+    NightSky { }
+
+    panel := Rectangle {
+        width: 670px;
+        height: 344px;
+        background: @linear-gradient(145deg, #707ada66, #25175880);
+        border-width: 1px;
+        border-color: #abbaff66;
+        border-radius: 40px;
+        backdrop-blur: 28px;
+        drop-shadow-color: #080e4f70;
+        drop-shadow-blur: 28px;
+        drop-shadow-offset-y: 20px;
+        inner-shadow-color: #eef0ff40;
+        inner-shadow-blur: 6px;
+        inner-shadow-offset-y: 2px;
+
+        VerticalLayout {
+            padding-left: 46px;
+            padding-right: 46px;
+            ClockFace { minutes: root.minutes; }
+            Rectangle { height: 1px; background: #d3ccff44; }
+            HorizontalLayout {
+                height: 92px;
+                spacing: 16px;
+                cross-axis-alignment: center;
+                Image {
+                    source: @image-url("icons/alarm.svg");
+                    width: 44px;
+                    height: 44px;
+                }
+                Text {
+                    text: "07:00";
+                    color: root.alarm-on ? #ffffff : #b1b2ce;
+                    font-size: 41px;
+                }
+                Rectangle { }
+                Toggle {
+                    label: "Alarm";
+                    checked <=> root.alarm-on;
+                    active-fill: @linear-gradient(110deg, #66bbff, #5855ff, #8b3bf7);
+                }
+            }
+        }
+    }
+}

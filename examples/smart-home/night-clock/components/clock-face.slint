@@ -1,0 +1,35 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+export component ClockFace inherits Rectangle {
+    in property <int> minutes;
+
+    pure function padded(value: int) -> string {
+        return value < 10 ? "0" + value : "" + value;
+    }
+
+    HorizontalLayout {
+        y: 25px;
+        height: 38px;
+        alignment: center;
+        spacing: 14px;
+        Image {
+            source: @image-url("../icons/moon.svg");
+            width: 36px;
+        }
+        Text {
+            text: "Night mode";
+            font-size: 28px;
+            color: #e2daff;
+        }
+    }
+    Text {
+        y: 55px;
+        height: 185px;
+        text: root.padded(floor(root.minutes / 60)) + ":" + root.padded(mod(root.minutes, 60));
+        font-size: 147px;
+        font-weight: 300;
+        vertical-alignment: center;
+        color: #fff;
+    }
+}

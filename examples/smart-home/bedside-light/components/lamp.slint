@@ -1,0 +1,27 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+export component Lamp inherits Rectangle {
+    in property <float> intensity;
+    width: 292px;
+    height: 292px;
+    border-radius: 146px;
+    background: #22213d;
+    inner-shadow-color: #080619cc;
+    inner-shadow-offset-y: 12px;
+    inner-shadow-blur: 26px;
+    drop-shadow-color: #827cca50;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+
+    glow := Rectangle {
+        width: 224px;
+        height: 224px;
+        border-radius: 112px;
+        background: @radial-gradient(circle, #ffffb0, #ffb364 62%, #ff9245);
+        drop-shadow-blur: 44px;
+        drop-shadow-color: #ff9a48;
+        opacity: sqrt(root.intensity);
+        animate opacity { duration: 120ms; }
+    }
+}

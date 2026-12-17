@@ -1,0 +1,79 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+import { SceneTile } from "components/scene-tile.slint";
+import { SettingsButton } from "components/settings-button.slint";
+
+export component HomeScenes inherits Window {
+    title: "Home scenes";
+    width: 800px;
+    height: 480px;
+    background: @linear-gradient(145deg, #f3efff, #e0daf9);
+
+    in-out property <string> scene: "Relax";
+    in-out property <bool> show-settings: false;
+    in-out property <bool> shadows: true;
+
+    VerticalLayout {
+        padding-left: 36px;
+        padding-right: 36px;
+        padding-top: 40px;
+        padding-bottom: 94px;
+        spacing: 40px;
+
+        HorizontalLayout {
+            height: 66px;
+            Text {
+                text: root.show-settings ? "Display settings" : "Scenes";
+                color: #30286c;
+                font-size: 44px;
+                font-weight: 600;
+            }
+            Rectangle { }
+            SettingsButton {
+                open: root.show-settings;
+                clicked => { root.show-settings = !root.show-settings; }
+            }
+        }
+
+        if !root.show-settings: HorizontalLayout {
+            spacing: 24px;
+            SceneTile {
+                label: "Morning";
+                icon: @image-url("icons/sun.svg");
+                selected: root.scene == self.label;
+                shadows: root.shadows;
+                clicked => { root.scene = self.label; }
+            }
+            SceneTile {
+                label: "Relax";
+                icon: @image-url("icons/chair.svg");
+                selected: root.scene == self.label;
+                shadows: root.shadows;
+                clicked => { root.scene = self.label; }
+            }
+            SceneTile {
+                label: "Sleep";
+                icon: @image-url("icons/moon.svg");
+                selected: root.scene == self.label;
+                shadows: root.shadows;
+                clicked => { root.scene = self.label; }
+            }
+        }
+
+        if root.show-settings: HorizontalLayout {
+            spacing: 24px;
+            SceneTile {
+                label: "Soft shadows";
+                selected: root.shadows;
+                shadows: true;
+                clicked => { root.shadows = true; }
+            }
+            SceneTile {
+                label: "Flat";
+                selected: !root.shadows;
+                clicked => { root.shadows = false; }
+            }
+        }
+    }
+}

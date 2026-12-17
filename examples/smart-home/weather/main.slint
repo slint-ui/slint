@@ -1,0 +1,33 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+import { Sky } from "components/sky.slint";
+import { Forecast } from "components/forecast.slint";
+
+export component Weather inherits Window {
+    title: "Weather";
+    width: 800px;
+    height: 480px;
+
+    Sky { }
+
+    panel := Rectangle {
+        width: 660px;
+        height: 376px;
+        border-radius: 28px;
+        background: @linear-gradient(140deg, #ffffff93, #f8edff80);
+        border-width: 1px;
+        border-color: #ffffffba;
+        backdrop-blur: 24px;
+        drop-shadow-blur: 26px;
+        drop-shadow-offset-y: 13px;
+        drop-shadow-color: #35215e40;
+
+        Forecast {
+            time: "08:30";
+            temperature: "18°C";
+            humidity: "64%";
+            wind: "12 km/h";
+        }
+    }
+}

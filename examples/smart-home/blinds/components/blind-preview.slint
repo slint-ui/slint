@@ -1,0 +1,44 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+component Slat inherits Rectangle {
+    height: 37px;
+    border-radius: 11px;
+    background: @linear-gradient(180deg, #d6e0d4, #fafaf1);
+    drop-shadow-blur: 12px;
+    drop-shadow-offset-y: 7px;
+    drop-shadow-color: #163d3288;
+}
+
+export component BlindPreview inherits Rectangle {
+    in property <int> opening: 50;
+    width: 250px;
+    height: 370px;
+    clip: true;
+    border-radius: 28px;
+    background: @linear-gradient(180deg, #249aa9, #74d6d3 57%, #fff1bd);
+    inner-shadow-color: #094f4270;
+    inner-shadow-blur: 14px;
+    inner-shadow-offset-y: 5px;
+    drop-shadow-color: #ffffffb0;
+    drop-shadow-blur: 8px;
+    drop-shadow-offset-y: 6px;
+
+    sun := Rectangle {
+        y: 296px;
+        width: 50px;
+        height: 50px;
+        border-radius: 25px;
+        background: #fffce1;
+        drop-shadow-color: #ffdd6b;
+        drop-shadow-blur: 48px;
+    }
+
+    // Shift the whole stack behind the top edge of the opening.
+    curtain := Rectangle {
+        y: -self.height * root.opening / 100;
+        for index in 10: Slat {
+            y: (9 - index) * self.height;
+        }
+    }
+}

@@ -1,0 +1,27 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+export component SettingsButton inherits Rectangle {
+    in property <bool> open;
+    callback clicked();
+
+    width: 66px;
+    height: 66px;
+    border-radius: 33px;
+    background: @linear-gradient(145deg, #fff, #ddd5f9);
+    drop-shadow-color: #51438444;
+    drop-shadow-blur: 14px;
+    drop-shadow-offset-y: 8px;
+    accessible-role: button;
+    accessible-label: root.open ? "Close settings" : "Display settings";
+    accessible-action-default => { root.clicked(); }
+
+    Image {
+        source: root.open ? @image-url("../icons/close.svg") : @image-url("../icons/gear.svg");
+        width: 36px;
+        height: 36px;
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}

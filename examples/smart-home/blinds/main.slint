@@ -1,0 +1,65 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+import { BlindPreview } from "components/blind-preview.slint";
+import { MotionButton } from "components/motion-button.slint";
+
+export component Blinds inherits Window {
+    title: "Bedroom blinds";
+    width: 800px;
+    height: 480px;
+    background: @linear-gradient(145deg, #e6f5ee, #d2eae1);
+
+    in-out property <int> opening: 50;
+    private property <int> direction: 0;
+
+    // Move one percentage point per tick until stopped or fully open or closed.
+    Timer {
+        interval: 35ms;
+        running: root.direction != 0;
+        triggered => {
+            root.opening = clamp(root.opening + root.direction, 0, 100);
+            if root.opening == 0 || root.opening == 100 { root.direction = 0; }
+        }
+    }
+
+    BlindPreview {
+        x: 54px;
+        opening: root.opening;
+    }
+
+    VerticalLayout {
+        x: 360px;
+        width: 384px;
+        height: 304px;
+        spacing: 12px;
+        Text {
+            text: "Bedroom blinds";
+            font-size: 41px;
+            font-weight: 600;
+            color: #104c43;
+        }
+        Text {
+            text: root.opening + "% open";
+            font-size: 58px;
+            font-weight: 600;
+            color: #06483d;
+        }
+        Rectangle { height: 14px; }
+        HorizontalLayout {
+            spacing: 30px;
+            MotionButton {
+                label: "Open";
+                clicked => { root.direction = 1; }
+            }
+            MotionButton {
+                label: "Stop";
+                clicked => { root.direction = 0; }
+            }
+            MotionButton {
+                label: "Close";
+                clicked => { root.direction = -1; }
+            }
+        }
+    }
+}

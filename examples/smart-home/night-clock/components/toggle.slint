@@ -1,0 +1,35 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+export component Toggle inherits Rectangle {
+    in-out property <bool> checked: true;
+    in property <brush> active-fill;
+    in property <string> label;
+
+    width: 88px;
+    height: 46px;
+    border-radius: 23px;
+    background: root.checked ? root.active-fill : #555978;
+    inner-shadow-color: #11133960;
+    inner-shadow-blur: 5px;
+    inner-shadow-offset-y: 2px;
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.checked = !root.checked; }
+
+    Rectangle {
+        width: 40px;
+        height: 40px;
+        x: root.checked ? 45px : 3px;
+        animate x { duration: 140ms; easing: ease-out; }
+        border-radius: 20px;
+        background: @linear-gradient(145deg, #ffffff, #ede6e1);
+        drop-shadow-color: #160a264d;
+        drop-shadow-offset-y: 3px;
+        drop-shadow-blur: 5px;
+    }
+    TouchArea {
+        clicked => { root.checked = !root.checked; }
+    }
+}

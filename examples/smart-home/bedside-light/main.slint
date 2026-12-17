@@ -1,0 +1,53 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+import { Lamp } from "components/lamp.slint";
+import { Dimmer } from "components/dimmer.slint";
+import { Toggle } from "components/toggle.slint";
+
+export component BedsideLight inherits Window {
+    title: "Bedside light";
+    width: 800px;
+    height: 480px;
+    background: @linear-gradient(130deg, #383967, #17193b 52%, #0c0f29);
+
+    in-out property <int> brightness: 70;
+    in-out property <bool> power: true;
+
+    Lamp {
+        x: 48px;
+        intensity: root.power ? root.brightness / 100 : 0;
+    }
+
+    VerticalLayout {
+        x: 380px;
+        width: 368px;
+        height: 246px;
+        spacing: 20px;
+        HorizontalLayout {
+            cross-axis-alignment: center;
+            Text {
+                text: "Bedside";
+                font-size: 46px;
+                font-weight: 600;
+                color: #ffe6c8;
+            }
+            Rectangle { }
+            Toggle {
+                checked <=> root.power;
+                label: "Bedside light";
+                active-fill: @linear-gradient(145deg, #ffd594, #ff982d);
+            }
+        }
+        Text {
+            text: root.power ? root.brightness + "%" : "Off";
+            font-size: 72px;
+            font-weight: 600;
+            color: #fff;
+        }
+        Dimmer {
+            value <=> root.brightness;
+            changed => { root.power = true; }
+        }
+    }
+}

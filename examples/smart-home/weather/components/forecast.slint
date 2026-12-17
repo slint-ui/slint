@@ -1,0 +1,58 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+import { SunCloud } from "sun-cloud.slint";
+
+component Label inherits Text {
+    color: #141839;
+    font-size: 26px;
+    font-weight: 500;
+    vertical-alignment: center;
+}
+
+export component Forecast inherits Rectangle {
+    in property <string> time;
+    in property <string> temperature;
+    in property <string> humidity;
+    in property <string> wind;
+
+    VerticalLayout {
+        padding-left: 40px;
+        padding-right: 40px;
+        padding-top: 20px;
+        padding-bottom: 16px;
+
+        HorizontalLayout {
+            height: 40px;
+            Label { text: "Outdoors"; }
+            Rectangle { }
+            Label { text: root.time; }
+        }
+
+        HorizontalLayout {
+            VerticalLayout {
+                alignment: center;
+                Label { text: root.temperature; font-size: 110px; height: 118px; }
+                Label { text: "Partly cloudy"; font-size: 32px; }
+            }
+            SunCloud { }
+        }
+
+        Rectangle { height: 1px; background: #ffffff94; }
+
+        HorizontalLayout {
+            height: 78px;
+            alignment: space-around;
+            HorizontalLayout {
+                spacing: 12px;
+                Image { source: @image-url("../icons/drop.svg"); width: 34px; }
+                Label { text: root.humidity; font-size: 32px; }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Image { source: @image-url("../icons/wind.svg"); width: 40px; }
+                Label { text: root.wind; font-size: 32px; }
+            }
+        }
+    }
+}

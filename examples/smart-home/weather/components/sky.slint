@@ -1,0 +1,36 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+export component Sky inherits Rectangle {
+    clip: true;
+    background: @linear-gradient(180deg, #5073ff, #b299fa 40%, #ffb6b7 76%, #ffd1ac);
+
+    sun := Rectangle {
+        x: 565px;
+        y: -56px;
+        width: 226px;
+        height: 226px;
+        border-radius: 113px;
+        background: @linear-gradient(155deg, #ffdb86, #ffad87);
+        drop-shadow-blur: 44px;
+        drop-shadow-color: #ffc47494;
+    }
+
+    left-hill := Rectangle {
+        x: -616px;
+        y: 389px;
+        width: 1400px;
+        height: 1400px;
+        border-radius: 700px;
+        background: @linear-gradient(180deg, #9966db, #44328e 14%);
+    }
+
+    right-hill := Rectangle {
+        x: 112px;
+        y: 390px;
+        width: 1200px;
+        height: 1200px;
+        border-radius: 600px;
+        background: @linear-gradient(180deg, #af66e1, #7045c2 10%);
+    }
+}

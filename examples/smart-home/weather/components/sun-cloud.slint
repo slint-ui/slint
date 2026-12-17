@@ -1,0 +1,23 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+export component SunCloud inherits Rectangle {
+    width: 254px;
+    Rectangle {
+        x: 112px;
+        y: 20px;
+        width: 108px;
+        height: 108px;
+        border-radius: 54px;
+        background: @linear-gradient(160deg, #fff4ad, #ffac1b 80%);
+        inner-shadow-color: #ffffff88;
+        inner-shadow-blur: 8px;
+        inner-shadow-offset-y: 3px;
+    }
+    Image {
+        source: @image-url("../icons/cloud.svg");
+        width: 210px;
+        height: 136px;
+        y: 50px;
+    }
+}

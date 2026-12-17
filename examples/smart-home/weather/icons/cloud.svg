@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="210" height="136" viewBox="0 0 210 136">
+  <linearGradient id="cloud" x2="0" y2="1">
+    <stop stop-color="#fff"/><stop offset="1" stop-color="#ded6f5"/>
+  </linearGradient>
+  <path fill="url(#cloud)" d="M44 128a42 42 0 1 1 6-84A58 58 0 0 1 162 47a41 41 0 1 1 5 81Z"/>
+</svg>
