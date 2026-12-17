@@ -276,7 +276,7 @@ pub struct PreviewState {
     property_range_declarations: Option<ui::PropertyDeclarations>,
     /// The handle to the previewed component instance
     handle: Rc<RefCell<Option<slint_interpreter::ComponentInstance>>>,
-    preview_factory_token: Rc<()>,
+    preview_factory_generation: Rc<()>,
     document_cache: Rc<RefCell<Option<Rc<i_slint_editor_preview::DocumentCache>>>>,
     debug_hook_overrides: Rc<DebugHookOverrides>,
     selected: Option<element_selection::ElementSelection>,
@@ -368,12 +368,17 @@ impl PreviewState {
     }
 
     fn replace_preview(&mut self) {
-        if self.component_instance().is_none() {
+        let shows_preview = self.component_instance().is_some()
+            || self.editor_ui.as_ref().is_some_and(|editor_ui| {
+                editor_ui.global::<ui::Diagnostics>().get_preview_availability()
+                    == ui::PreviewAvailability::Stale
+            });
+        if !shows_preview {
             self.clear_preview();
             return;
         }
         self.reset_previewed_component();
-        self.preview_factory_token = Rc::default();
+        self.preview_factory_generation = Rc::default();
         self.set_preview_availability(ui::PreviewAvailability::Stale);
     }
 
@@ -2861,7 +2866,7 @@ fn set_preview_factory(
     compiled: ComponentDefinition,
     callback: Box<dyn Fn(ComponentInstance)>,
     behavior: LoadBehavior,
-    token: std::rc::Weak<()>,
+    generation: std::rc::Weak<()>,
 ) {
     if behavior != LoadBehavior::Reload || !editor_ui.global::<ui::Displays>().get_picker_open() {
         i_slint_core::window::WindowInner::from_pub(editor_ui.window()).close_all_popups();
@@ -2910,7 +2915,7 @@ fn set_preview_factory(
 
     let editor_ui_weak = editor_ui.as_weak();
     let factory = slint::ComponentFactory::new(move |ctx: FactoryContext| {
-        token.upgrade()?;
+        generation.upgrade()?;
         if let Some(editor_ui) = editor_ui_weak.upgrade() {
             let hover = editor_ui.global::<ui::Hover>();
             hover.set_preview_generation(hover.get_preview_generation().wrapping_add(1));
@@ -3276,7 +3281,7 @@ fn update_preview_area(
         let shared_document_cache = preview_state.document_cache.clone();
         let shared_overrides = preview_state.debug_hook_overrides.clone();
         let weak_api = preview_state.api.clone();
-        let token = Rc::downgrade(&preview_state.preview_factory_token);
+        let generation = Rc::downgrade(&preview_state.preview_factory_generation);
 
         if let Some(Compiled { definition, raw_type_loader, resources }) = compiled {
             preview_state.resources = resources;
@@ -3308,7 +3313,7 @@ fn update_preview_area(
                     previewed_component_changed();
                 }),
                 behavior,
-                token,
+                generation,
             );
         }
 
@@ -4028,6 +4033,14 @@ mod tests {
                 api.set_editor_surface_mode(ui::EditorSurfaceMode::Component);
                 window.draw_contents(|_, _| ());
                 assert!(component_instance().is_none());
+                assert_eq!(global.get_preview_availability(), ui::PreviewAvailability::Stale);
+                PREVIEW_STATE.with_borrow_mut(|state| {
+                    state.set_current_component(PreviewComponent {
+                        url: main.join("third.slint").unwrap(),
+                        component: None,
+                    });
+                });
+                assert_ne!(api.get_preview_area(), Default::default());
                 assert_eq!(global.get_preview_availability(), ui::PreviewAvailability::Stale);
                 apply_availability_test_source(&editor, "export component Main { invalid }", true);
                 assert!(component_instance().is_none());
