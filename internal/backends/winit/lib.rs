@@ -521,6 +521,14 @@ impl SharedBackendData {
         #[cfg(not(target_arch = "wasm32"))]
         use raw_window_handle::HasDisplayHandle;
 
+        // winit panics when the event loop is created off the main thread on macOS.
+        #[cfg(target_os = "macos")]
+        if objc2::MainThreadMarker::new().is_none() {
+            return Err(PlatformError::Other(
+                "The winit backend must be created on the main thread on macOS".into(),
+            ));
+        }
+
         #[cfg(all(unix, not(target_vendor = "apple")))]
         {
             #[cfg(feature = "wayland")]
