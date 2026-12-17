@@ -361,6 +361,7 @@ impl PreviewState {
         if let Some(api) = self.api.upgrade() {
             api.set_preview_area(Default::default());
             ui::ui_set_project_components(&api, &[]);
+            outline::reset_outline(&api, None);
         }
         self.set_preview_availability(ui::PreviewAvailability::Unavailable);
     }
@@ -391,7 +392,6 @@ impl PreviewState {
             properties_api.set_properties(Default::default());
             api.set_selection(ui::Selection { highlight_index: -1, ..Default::default() });
             ui::ui_set_preview_data(&api, Default::default(), None);
-            outline::reset_outline(&api, None);
         }
         if let Some(editor_ui) = &self.editor_ui {
             let hover = editor_ui.global::<ui::Hover>();
@@ -3988,6 +3988,7 @@ mod tests {
                 assert_eq!(state.selected.is_some(), retain);
             });
             assert_ne!(editor.global::<ui::Api>().get_preview_area(), Default::default());
+            assert!(editor.global::<ui::Api>().get_outline().row_count() > 0);
             assert_eq!(
                 global.get_preview_availability(),
                 if retain {
@@ -4003,6 +4004,7 @@ mod tests {
                 assert!(component_instance().is_none());
                 assert_eq!(global.get_preview_availability(), ui::PreviewAvailability::Unavailable);
                 assert_eq!(editor.global::<ui::Api>().get_preview_area(), Default::default());
+                assert_eq!(editor.global::<ui::Api>().get_outline().row_count(), 0);
             }
         }
         reset_preview_state(Default::default());
