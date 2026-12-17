@@ -101,7 +101,7 @@ def test_create_new_project_reports_conflicts_then_writes_manifest(
         create.invoke_accessible_default_action()
         file_row(window, main)
         manifest = json.loads((project / "slint-project.json").read_text())
-        assert manifest.keys() == {"edition", "main"}
+        assert manifest.keys() == {"edition", "main", "metadata"}
         assert manifest["main"] == "main.slint"
 
 

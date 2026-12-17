@@ -430,7 +430,7 @@ fn save_project_file(main: &str) -> Result<(), String> {
             lsp_types::Url::from_file_path(root.join(&main)).map_err(|_| "Invalid main file")?;
         let initial = lsp_types::TextEdit::new(
             Default::default(),
-            crate::startup::NEW_PROJECT_MAIN_FILE_CONTENTS.into(),
+            crate::startup::DEFAULT_MAIN_FILE_CONTENTS.into(),
         );
         let mut operations = Vec::new();
         // The source cache doesn't include every file in the project. Let the host
