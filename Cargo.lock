@@ -3518,6 +3518,7 @@ dependencies = [
  "const-field-offset",
  "glow 0.18.0",
  "glutin",
+ "i-slint-backend-testing",
  "i-slint-common",
  "i-slint-core",
  "i-slint-core-macros",
