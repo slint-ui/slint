@@ -91,6 +91,16 @@ pub(super) fn lower_slot_collections(
             for expansion in template.iter().chain(projections.iter().map(|view| &view.template)) {
                 forward_owner_element_calls(component, expansion, symbols, diag);
             }
+            for Projection { template } in &projections {
+                if let Some(builtin) = template.borrow().builtin_type()
+                    && matches!(builtin.name.as_str(), "PopupWindow" | "Tooltip")
+                {
+                    diag.push_error(
+                        format!("{} cannot be directly repeated or conditional", builtin.name),
+                        &*template.borrow(),
+                    );
+                }
+            }
             let metadata = component
                 .root_element
                 .borrow()

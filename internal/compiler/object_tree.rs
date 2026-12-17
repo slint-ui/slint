@@ -3615,7 +3615,7 @@ fn find_element_by_id(e: &ElementRc, name: &str) -> Option<ElementRc> {
         return Some(e.clone());
     }
     for x in &e.borrow().children {
-        if x.borrow().repeated.is_some() {
+        if x.borrow().repeated.is_some() || x.borrow().slot_expansion.is_some() {
             continue;
         }
         if let Some(x) = find_element_by_id(x, name) {
