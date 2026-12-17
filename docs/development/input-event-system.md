@@ -293,6 +293,11 @@ WindowInner::process_key_input()
                      └── Continue until handled or root
 ```
 
+Ending an input capture sends the app each key release it missed, to the item that has the focus then.
+A release is missed when the capture took it without having taken a press with the same text.
+A key's text can change between its press and its release, such as when Shift is let go first.
+So the app can also get a release it saw no press of.
+
 ### Shortcuts
 
 `InternalKeyEvent::shortcut()` recognizes the standard application shortcuts and

@@ -795,6 +795,12 @@ mod keys {
             height: 200px;
             forward-focus: scope;
             in-out property <string> log;
+            in-out property <bool> scope-visible: true;
+            in-out property <bool> show-third;
+            out property <bool> pressed: area.pressed;
+            callback released();
+            callback focus-second();
+            focus-second => { second.focus(); }
             callback show-popup();
             show-popup => { popup.show(); }
 
@@ -810,15 +816,29 @@ mod keys {
             }
 
             scope := FocusScope {
+                visible: root.scope-visible;
                 key-pressed(event) => {
                     root.log += (event.modifiers.shift ? "S+" : "+") + event.text;
                     accept
                 }
                 key-released(event) => {
-                    root.log += (event.modifiers.shift ? "S-" : "-") + event.text;
+                    root.log += (event.modifiers.shift ? "S" : "") + (area.pressed ? "P" : "");
+                    root.log += "-" + event.text;
+                    root.released();
                     accept
                 }
             }
+
+            second := FocusScope {
+                key-released(event) => { root.log += "2-" + event.text; accept }
+            }
+
+            if root.show-third: FocusScope {
+                init => { self.focus(); }
+                key-released(event) => { root.log += "3-" + event.text; accept }
+            }
+
+            area := TouchArea { }
 
             popup := PopupWindow {
                 x: 100px; y: 100px; width: 50px; height: 50px;
@@ -914,4 +934,215 @@ fn modifiers_are_tracked_while_captured() {
     app.set_log(Default::default());
     key(app.window(), 'A', true);
     assert_eq!(app.get_log(), "S+A", "Shift was pressed while captured");
+}
+
+#[test]
+fn a_release_missed_while_captured_is_sent_when_the_capture_ends() {
+    testing::init_no_event_loop();
+    let app = keys::Keys::new().unwrap();
+    key(app.window(), 'a', true);
+
+    let _recorder = capture();
+    key(app.window(), Key::Shift, true);
+    key(app.window(), 'a', false);
+    key(app.window(), Key::Shift, false);
+    assert_eq!(app.get_log(), "+a");
+
+    set_input_capture(None).unwrap();
+    assert_eq!(app.get_log(), "+aS-a", "with the modifiers of the moment the key was let go");
+
+    let _recorder = capture();
+    set_input_capture(None).unwrap();
+    assert_eq!(app.get_log(), "+aS-a", "sent once");
+}
+
+#[test]
+fn a_missed_release_goes_to_the_item_focused_when_the_capture_ends() {
+    testing::init_no_event_loop();
+    let app = keys::Keys::new().unwrap();
+    key(app.window(), 'a', true);
+    let _recorder = capture();
+    key(app.window(), 'a', false);
+    app.invoke_focus_second();
+    set_input_capture(None).unwrap();
+    assert_eq!(app.get_log(), "+a2-a");
+}
+
+#[test]
+fn a_missed_release_goes_to_an_item_that_takes_the_focus_as_it_is_created() {
+    testing::init_no_event_loop();
+    let app = keys::Keys::new().unwrap();
+    key(app.window(), 'a', true);
+    let _recorder = capture();
+    key(app.window(), 'a', false);
+    app.set_show_third(true);
+    set_input_capture(None).unwrap();
+    assert_eq!(app.get_log(), "+a3-a");
+}
+
+#[test]
+fn a_missed_release_of_a_menu_shortcut_reaches_no_item() {
+    testing::init_no_event_loop();
+    let app = keys::Keys::new().unwrap();
+    key(app.window(), Key::N, true);
+    let log = app.get_log();
+    let _recorder = capture();
+    key(app.window(), Key::Control, true);
+    key(app.window(), Key::N, false);
+    set_input_capture(None).unwrap();
+    assert_eq!(app.get_log(), log);
+}
+
+#[test]
+fn a_missed_release_reaches_no_hidden_item() {
+    testing::init_no_event_loop();
+    let app = keys::Keys::new().unwrap();
+    key(app.window(), 'a', true);
+    let _recorder = capture();
+    key(app.window(), 'a', false);
+    app.set_scope_visible(false);
+    set_input_capture(None).unwrap();
+    assert_eq!(app.get_log(), "+a");
+}
+
+#[test]
+fn a_missed_release_is_sent_before_the_pointer_state_is_reset() {
+    testing::init_no_event_loop();
+    let app = keys::Keys::new().unwrap();
+    move_to(app.window(), 100., 100.);
+    press(app.window(), 100., 100.);
+    assert!(app.get_pressed());
+    key(app.window(), 'a', true);
+
+    let _recorder = capture();
+    release(app.window(), 100., 100.);
+    key(app.window(), 'a', false);
+    app.set_log(Default::default());
+    set_input_capture(None).unwrap();
+    assert_eq!(app.get_log(), "P-a");
+    assert!(!app.get_pressed());
+}
+
+#[test]
+fn a_key_pressed_and_released_while_captured_never_reaches_the_app() {
+    testing::init_no_event_loop();
+    let app = keys::Keys::new().unwrap();
+    let _recorder = capture();
+    key(app.window(), 'a', true);
+    key(app.window(), 'a', false);
+    let (enter, return_key) = (Key::Return, Key::Return);
+    key(app.window(), enter, true);
+    key(app.window(), return_key, true);
+    key(app.window(), enter, false);
+    key(app.window(), return_key, false);
+    set_input_capture(None).unwrap();
+    assert_eq!(app.get_log(), "");
+}
+
+#[test]
+fn repeats_while_captured_do_not_hide_a_missed_release() {
+    testing::init_no_event_loop();
+    let app = keys::Keys::new().unwrap();
+    key(app.window(), 'a', true);
+    let _recorder = capture();
+    app.window().dispatch_event(WindowEvent::KeyPressRepeated { text: 'a'.into() });
+    key(app.window(), 'a', false);
+    set_input_capture(None).unwrap();
+    assert_eq!(app.get_log(), "+a-a");
+}
+
+struct EndOnEscape;
+
+impl InputCapture for EndOnEscape {
+    fn pointer_event(&self, _: &WindowAdapterRc, _: &MouseEvent) {}
+
+    fn key_event(&self, _: &WindowAdapterRc, event: &InternalKeyEvent) {
+        if event.event_type == KeyEventType::KeyReleased
+            && event.key_event.text == SharedString::from(Key::Escape)
+        {
+            set_input_capture(None).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_capture_that_ends_on_escape_keeps_escape_from_the_app() {
+    testing::init_no_event_loop();
+    let app = keys::Keys::new().unwrap();
+    key(app.window(), 'a', true);
+    set_input_capture(Some(Rc::new(EndOnEscape))).unwrap();
+    key(app.window(), 'a', false);
+    key(app.window(), Key::Escape, true);
+    key(app.window(), Key::Escape, false);
+    assert_eq!(app.get_log(), "+a-a");
+    assert!(set_input_capture(None).unwrap().is_none());
+
+    let _recorder = capture();
+    set_input_capture(None).unwrap();
+    assert_eq!(app.get_log(), "+a-a", "a later capture sends nothing more");
+}
+
+#[test]
+fn replacing_the_capture_keeps_track_of_the_keys() {
+    testing::init_no_event_loop();
+    let app = keys::Keys::new().unwrap();
+    key(app.window(), 'a', true);
+    let _first = capture();
+    key(app.window(), 'a', false);
+    key(app.window(), 'b', true);
+    let _second = capture();
+    key(app.window(), 'b', false);
+    assert_eq!(app.get_log(), "+a");
+    set_input_capture(None).unwrap();
+    assert_eq!(app.get_log(), "+a-a");
+}
+
+#[test]
+fn a_capture_set_by_a_missed_release_starts_with_no_keys_and_no_window() {
+    testing::init_no_event_loop();
+    let app = keys::Keys::new().unwrap();
+    move_to(app.window(), 100., 100.);
+    press(app.window(), 100., 100.);
+    key(app.window(), 'a', true);
+    key(app.window(), 'b', true);
+
+    let _recorder = capture();
+    release(app.window(), 100., 100.);
+    key(app.window(), 'c', true);
+    key(app.window(), 'a', false);
+    key(app.window(), 'b', false);
+    app.set_log(Default::default());
+    let again = Rc::new(Recorder::default());
+    app.on_released({
+        let again = again.clone();
+        move || {
+            set_input_capture(Some(again.clone())).unwrap();
+        }
+    });
+    set_input_capture(None).unwrap();
+    assert_eq!(app.get_log(), "P-aP-b");
+    assert!(!app.get_pressed());
+    assert!(again.keys.borrow().is_empty());
+    assert_eq!(again.len(), 0);
+
+    app.on_released(|| ());
+    press(app.window(), 100., 100.);
+    key(app.window(), 'c', false);
+    set_input_capture(None).unwrap();
+    assert_eq!(app.get_log(), "P-aP-b-c", "the new capture didn't take the press of c");
+}
+
+#[test]
+fn a_missed_release_of_a_closed_window_is_dropped() {
+    testing::init_no_event_loop();
+    let app = keys::Keys::new().unwrap();
+    let other = keys::Keys::new().unwrap();
+    key(other.window(), 'a', true);
+    key(app.window(), 'b', true);
+    let _recorder = capture();
+    key(other.window(), 'a', false);
+    key(app.window(), 'b', false);
+    drop(other);
+    set_input_capture(None).unwrap();
+    assert_eq!(app.get_log(), "+b-b");
 }

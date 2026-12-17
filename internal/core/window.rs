@@ -1926,12 +1926,21 @@ impl WindowInner {
         ) {
             let capture = self.context().platform_context().input_capture.borrow().clone();
             if let Some(capture) = capture {
-                capture.key_event(&self.window_adapter(), &internal_key_event);
+                let window_adapter = self.window_adapter();
+                self.context()
+                    .platform_context()
+                    .record_captured_key(&window_adapter, &internal_key_event);
+                capture.key_event(&window_adapter, &internal_key_event);
                 return KeyEventResult::EventAccepted;
             }
         }
 
         self.dispatch_key_input(internal_key_event)
+    }
+
+    pub(crate) fn dispatch_missed_key_release(&self, event: InternalKeyEvent) {
+        self.ensure_tree_instantiated();
+        self.dispatch_key_input(event);
     }
 
     fn dispatch_key_input(&self, internal_key_event: InternalKeyEvent) -> KeyEventResult {
