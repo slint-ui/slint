@@ -1,7 +1,10 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-component Page { in property <length> size; }
+component Page {
+    in property <length> size;
+    in property <int> position;
+}
 
 component ViewRow {
     slot <[Page]> pages;
@@ -36,6 +39,7 @@ component Pages {
     out property <length> views-width: row.views-width;
     out property <length> middle-x: middle.x;
     out property <length> end-x: end.x;
+    pure function next(value: int) -> int { return value + 1; }
     row := ViewRow {
         pages << [Page { size: 3px; }]
         for page in pages: ViewCell {
@@ -43,10 +47,10 @@ component Pages {
             Cell { size: page.size; }
         }
         middle := Rectangle { width: 1px; }
-        for page[index] in pages: Rectangle { width: page.size * (index + 1); }
+        for page[index] in pages: Rectangle { width: page.size * root.next(index); }
         end := Rectangle { width: 1px; }
     }
-    Rectangle { for page in pages: page { } }
+    Rectangle { for page[index] in pages: page { position: root.next(index); } }
 }
 
 export component TestCase inherits Window {
@@ -55,13 +59,13 @@ export component TestCase inherits Window {
     VerticalLayout {
         defaults := Pages { }
         replaced := Pages {
-            pages << [Page { size: 5px; } Page { size: 6px; } Page { size: 7px; }]
+            pages << [Page { size: 5px; } Page { size: 6px; } last := Page { size: 7px; }]
         }
         cleared := Pages { pages << [] }
     }
     property <bool> defaults-ok: defaults.count == 2
         && defaults.middle-x == 33px && defaults.end-x == 84px && defaults.views-width == 85px;
-    property <bool> replaced-ok: replaced.count == 3
+    property <bool> replaced-ok: replaced.count == 3 && last.position == 3
         && replaced.middle-x == 21px && replaced.end-x == 60px && replaced.views-width == 61px;
     property <bool> cleared-ok: cleared.count == 0
         && cleared.middle-x == 3px && cleared.end-x == 4px && cleared.views-width == 5px;

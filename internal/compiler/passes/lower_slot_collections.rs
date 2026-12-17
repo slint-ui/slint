@@ -250,7 +250,13 @@ pub(super) fn lower_slot_collections(
                 let index = if child.borrow().repeated.is_some() {
                     Expression::RepeaterIndexReference { element: Rc::downgrade(child) }
                 } else {
-                    Expression::NumberLiteral((inherited_count + index) as f64, Unit::None)
+                    Expression::Cast {
+                        from: Box::new(Expression::NumberLiteral(
+                            (inherited_count + index) as f64,
+                            Unit::None,
+                        )),
+                        to: Type::Int32,
+                    }
                 };
                 connect(
                     contract,
