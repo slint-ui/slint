@@ -1666,6 +1666,8 @@ impl Item for TextInput {
         size: LogicalSize,
     ) -> RenderingResult {
         crate::properties::evaluate_no_tracking(|| {
+            // A read-only input never refreshes `last_ime_text`,
+            // so it gets here on every frame; `update_ime` skips it.
             if self.has_focus() && self.text() != *backend.window().last_ime_text.borrow() {
                 self.update_ime(&backend.window().window_adapter(), self_rc);
             }
