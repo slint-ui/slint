@@ -98,8 +98,9 @@ impl RenderBuffer for SoftbufferRenderBuffer {
                     }
                 })
                 .collect::<Vec<_>>();
-            // On Wayland, KWin doesn't release the previous buffer after a commit without damage,
-            // so the next `buffer_mut()` would wait for that release forever.
+            // On Wayland, KWin doesn't release the previous buffer after a commit with no
+            // `damage_buffer` request, so the next `buffer_mut()` would wait for that release
+            // forever.
             if damage_rects.is_empty() {
                 target_buffer.present()
             } else {
