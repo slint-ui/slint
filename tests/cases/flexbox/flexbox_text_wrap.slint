@@ -24,27 +24,56 @@ export component TestCase inherits Window {
         }
     }
 
+    // A wrapping text in a container is measured at the width of the column (#15635).
+    FlexboxLayout {
+        flex-direction: column;
+        width: 45px;
+
+        fill := Rectangle {
+            fill-text := Text {
+                text: "one two three four five six seven eight nine ten";
+                wrap: word-wrap;
+                width: 100%;
+            }
+        }
+        own := Rectangle {
+            Text {
+                text: "one two three four five six seven eight nine ten";
+                wrap: word-wrap;
+            }
+        }
+    }
+
     // Text should be beside the rectangle (x=60) and wrapping (height > single line)
     out property <bool> test_r: r.x == 0px && r.width == 50px;
     out property <bool> test_t_pos: t.x == 60px;
     out property <bool> test_t_wrap: t.height > 20px;
 
-    out property <bool> test: test_r && test_t_pos && test_t_wrap;
+    out property <bool> test_fill_wrap: fill.height > 50px && fill.height == fill-text.height;
+    out property <bool> test_own_wrap: own.height > 50px;
+
+    out property <bool> test: test_r && test_t_pos && test_t_wrap && test_fill_wrap && test_own_wrap;
 }
 
 /*
 ```cpp
 auto handle = TestCase::create();
+assert(handle->get_test_fill_wrap());
+assert(handle->get_test_own_wrap());
 assert(handle->get_test());
 ```
 
 ```rust
 let instance = TestCase::new().unwrap();
+assert!(instance.get_test_fill_wrap());
+assert!(instance.get_test_own_wrap());
 assert!(instance.get_test());
 ```
 
 ```js
 var instance = new slint.TestCase();
+assert(instance.test_fill_wrap);
+assert(instance.test_own_wrap);
 assert(instance.test);
 ```
 */

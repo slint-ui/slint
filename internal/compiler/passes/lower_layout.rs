@@ -115,9 +115,20 @@ fn rewrite_layoutinfo_v_for_constraint(expr: &mut Expression, width_param: &Expr
             }
         }
         Expression::PropertyReference(nr) => {
-            // PropertyReference to an element's vertical layout-info prop
-            // whose target has the parametrized function: swap for the function call.
             let target = nr.element();
+            let is_shared_height_for_width = target.borrow().is_builtin_height_for_width()
+                && implicit_layout_info_prop(&target, Orientation::Vertical).as_ref() == Some(nr);
+            if is_shared_height_for_width {
+                if let Some(call) = implicit_layout_info_call(
+                    &target,
+                    Orientation::Vertical,
+                    BuiltinFilter::All,
+                    Some(width_param.clone()),
+                ) {
+                    *sub = call;
+                }
+                return;
+            }
             // A forwarded scalar constraint (`min-height: inner.min-height`) reads
             // the target's implicit min/preferred/max-height, which is its
             // layoutinfo-v at the *unconstrained* width. Thread the cross-axis
@@ -161,6 +172,8 @@ fn rewrite_layoutinfo_v_for_constraint(expr: &mut Expression, width_param: &Expr
                 }
                 return;
             }
+            // PropertyReference to an element's vertical layout-info prop
+            // whose target has the parametrized function: swap for the function call.
             let is_vertical_layout_info = target
                 .borrow()
                 .effective_layout_info_prop(Orientation::Vertical)
