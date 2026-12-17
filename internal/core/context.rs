@@ -4,7 +4,7 @@
 use crate::Property;
 use crate::api::PlatformError;
 use crate::graphics::Color;
-use crate::input::{InternalKeyboardModifierState, PointerCapture};
+use crate::input::{InputCapture, InternalKeyboardModifierState};
 use crate::item_tree::{ItemRc, ItemTreeRc};
 use crate::items::ColorScheme;
 use crate::lengths::LogicalLength;
@@ -61,8 +61,8 @@ pub(crate) struct PlatformContext {
     pub(crate) window_shown_hook:
         RefCell<Option<Box<dyn FnMut(&Rc<dyn crate::platform::WindowAdapter>)>>>,
     pub(crate) window_event_hook: RefCell<Option<WindowEventHook>>,
-    pub(crate) pointer_capture: RefCell<Option<Rc<dyn PointerCapture>>>,
-    /// The windows that handed a pointer capture an event or held back a delayed press for it
+    pub(crate) input_capture: RefCell<Option<Rc<dyn InputCapture>>>,
+    /// The windows that handed an input capture an event or held back a delayed press for it
     /// since capturing began, each once.
     /// Empty while there is no capture.
     captured_windows: RefCell<Vec<Weak<dyn WindowAdapter>>>,
@@ -93,7 +93,7 @@ impl PlatformContext {
             xdg_app_id: Default::default(),
             window_shown_hook: Default::default(),
             window_event_hook: Default::default(),
-            pointer_capture: Default::default(),
+            input_capture: Default::default(),
             captured_windows: Default::default(),
             contexts: Default::default(),
         })
@@ -699,15 +699,12 @@ pub fn set_window_event_hook(
 /// A press, drag or gesture held since before the capture is then cancelled.
 ///
 /// With winit, the operating system can still complete a native drag already in flight.
-pub fn set_pointer_capture(
-    capture: Option<Rc<dyn PointerCapture>>,
-) -> Result<Option<Rc<dyn PointerCapture>>, PlatformError> {
+pub fn set_input_capture(
+    capture: Option<Rc<dyn InputCapture>>,
+) -> Result<Option<Rc<dyn InputCapture>>, PlatformError> {
     let ends = capture.is_none();
-    let previous = replace_hook(
-        capture,
-        |platform_context| &platform_context.pointer_capture,
-        "pointer capture",
-    )?;
+    let previous =
+        replace_hook(capture, |platform_context| &platform_context.input_capture, "input capture")?;
     if ends {
         let windows = with_existing_context(|ctx| ctx.platform_context().captured_windows.take())?;
         for window in windows.iter().filter_map(Weak::upgrade) {

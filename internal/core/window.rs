@@ -923,7 +923,7 @@ pub struct WindowInner {
     touch_state: RefCell<TouchState>,
     /// How the window adapter shows the current mouse cursor, `None` before the window asked.
     mouse_cursor_handling: RefCell<Option<MouseCursorHandling>>,
-    /// The cursor last applied for the pointer capture,
+    /// The cursor last applied for the input capture,
     /// `None` while the app's cursor shows or after the window was hidden.
     capture_cursor: RefCell<Option<MouseCursorInner>>,
     /// The pointer position for the mouse cursor the renderer draws, `None` before the pointer
@@ -1301,7 +1301,7 @@ impl WindowInner {
     /// `Exit` (if not). The reported `accepted` reflects the rewritten event, so a
     /// `Released` that completes a drop on a non-accepting target reports `accepted = false`.
     ///
-    /// While a [pointer capture](crate::context::set_pointer_capture) is set, the event goes to
+    /// While an [input capture](crate::context::set_input_capture) is set, the event goes to
     /// the capture instead, and the result is accepted with no drag action.
     pub(crate) fn process_mouse_input(&self, event: MouseEvent) -> Option<MouseDispatchResult> {
         crate::animations::update_animations(crate::animations::Instant::now(self.context()));
@@ -1309,12 +1309,12 @@ impl WindowInner {
         self.try_component()?;
 
         let platform_context = self.context().platform_context();
-        let capture = platform_context.pointer_capture.borrow().clone();
+        let capture = platform_context.input_capture.borrow().clone();
         if let Some(capture) = capture {
             let window_adapter = self.window_adapter();
             platform_context.record_captured_window(&window_adapter);
             capture.pointer_event(&window_adapter, &event);
-            let capture = platform_context.pointer_capture.borrow().clone();
+            let capture = platform_context.input_capture.borrow().clone();
             if let Some(capture) = capture {
                 platform_context.record_captured_window(&window_adapter);
                 let cursor = capture.cursor();
@@ -1330,7 +1330,7 @@ impl WindowInner {
         self.dispatch_mouse_input(event)
     }
 
-    /// Resets the pointer state the app kept while a pointer capture was set,
+    /// Resets the pointer state the app kept while an input capture was set,
     /// as if the pointer left the window.
     /// Cancels an active pinch or rotation.
     /// Shows the app's cursor again.
@@ -1844,10 +1844,10 @@ impl WindowInner {
     }
 
     /// Called by the input code's internal timer to send an event that was delayed,
-    /// unless a pointer capture is set.
+    /// unless an input capture is set.
     pub(crate) fn process_delayed_event(&self) {
         let platform_context = self.context().platform_context();
-        if platform_context.pointer_capture.borrow().is_some() {
+        if platform_context.input_capture.borrow().is_some() {
             platform_context.record_captured_window(&self.window_adapter());
             return;
         }

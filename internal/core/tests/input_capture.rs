@@ -1,14 +1,14 @@
 // Copyright © 2026 Klarälvdalens Datakonsult AB, a KDAB Group company <info@kdab.com>, author Nathan Collins <nathan.collins@kdab.com>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-//! A pointer capture takes the pointer input of every window of the app.
+//! An input capture takes the pointer input of every window of the app.
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use i_slint_backend_testing as testing;
-use i_slint_core::context::set_pointer_capture;
-use i_slint_core::input::{MouseEvent, PointerCapture, TouchHistory, TouchPhase};
+use i_slint_core::context::set_input_capture;
+use i_slint_core::input::{InputCapture, MouseEvent, TouchHistory, TouchPhase};
 use i_slint_core::lengths::LogicalPoint;
 use i_slint_core::platform::{
     InternalEvent, WindowAdapter, WindowEvent, WindowEventDispatchResult,
@@ -59,7 +59,7 @@ struct Recorder {
     events: RefCell<Vec<(Weak<dyn WindowAdapter>, MouseEvent)>>,
 }
 
-impl PointerCapture for Recorder {
+impl InputCapture for Recorder {
     fn pointer_event(&self, window: &WindowAdapterRc, event: &MouseEvent) {
         self.events.borrow_mut().push((Rc::downgrade(window), event.clone()));
     }
@@ -85,7 +85,7 @@ fn is_window(weak: &Weak<dyn WindowAdapter>, window: &WindowAdapterRc) -> bool {
 
 fn capture() -> Rc<Recorder> {
     let recorder = Rc::new(Recorder::default());
-    set_pointer_capture(Some(recorder.clone())).unwrap();
+    set_input_capture(Some(recorder.clone())).unwrap();
     recorder
 }
 
@@ -141,7 +141,7 @@ fn captured_events_reach_the_capture_and_not_the_app() {
     assert!(events[2..].iter().any(|(_, e)| matches!(e, MouseEvent::Released { .. })));
     drop(events);
 
-    set_pointer_capture(None).unwrap();
+    set_input_capture(None).unwrap();
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn a_captured_click_closes_no_popup() {
     assert_eq!(app.get_popup_clicks(), 0);
     assert_eq!(recorder.len(), 6);
 
-    set_pointer_capture(None).unwrap();
+    set_input_capture(None).unwrap();
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn a_native_popup_hands_its_events_to_the_capture() {
         matches!(recorder.events.borrow()[0].1, MouseEvent::Pressed { position, .. } if position == LogicalPoint::new(10., 10.))
     );
 
-    set_pointer_capture(None).unwrap();
+    set_input_capture(None).unwrap();
 }
 
 #[test]
@@ -198,7 +198,7 @@ fn a_window_shown_while_captured_hands_its_events_to_the_capture() {
     assert_eq!(recorder.len(), 2);
     assert!(recorder.windows().iter().all(|w| is_window(w, &window)));
 
-    set_pointer_capture(None).unwrap();
+    set_input_capture(None).unwrap();
     testing::send_mouse_click(&second, 10., 10.);
     assert_eq!(second.get_clicks(), 1);
     drop(app);
@@ -212,7 +212,7 @@ fn clearing_the_capture_returns_events_to_the_app() {
     testing::send_mouse_click(&app, 50., 50.);
     assert_eq!(app.get_clicks(), 0);
 
-    let previous = set_pointer_capture(None).unwrap().expect("the capture was set");
+    let previous = set_input_capture(None).unwrap().expect("the capture was set");
     assert!(std::ptr::addr_eq(Rc::as_ptr(&previous), Rc::as_ptr(&recorder)));
     testing::send_mouse_click(&app, 50., 50.);
     assert_eq!(app.get_clicks(), 1);
@@ -221,10 +221,10 @@ fn clearing_the_capture_returns_events_to_the_app() {
 /// Ends the capture on the first press it takes.
 struct ClearOnPress;
 
-impl PointerCapture for ClearOnPress {
+impl InputCapture for ClearOnPress {
     fn pointer_event(&self, _: &WindowAdapterRc, event: &MouseEvent) {
         if matches!(event, MouseEvent::Pressed { .. }) {
-            set_pointer_capture(None).unwrap();
+            set_input_capture(None).unwrap();
         }
     }
 }
@@ -233,12 +233,12 @@ impl PointerCapture for ClearOnPress {
 fn a_capture_can_clear_itself() {
     testing::init_no_event_loop();
     let app = App::new().unwrap();
-    set_pointer_capture(Some(Rc::new(ClearOnPress))).unwrap();
+    set_input_capture(Some(Rc::new(ClearOnPress))).unwrap();
 
     press(app.window(), 50., 50.);
     release(app.window(), 50., 50.);
     assert_eq!(app.get_clicks(), 0);
-    assert!(set_pointer_capture(None).unwrap().is_none());
+    assert!(set_input_capture(None).unwrap().is_none());
 
     testing::send_mouse_click(&app, 50., 50.);
     assert_eq!(app.get_clicks(), 1);
@@ -353,7 +353,7 @@ fn the_app_keeps_its_hover_and_press_while_captured() {
         "the capture's cursor"
     );
 
-    set_pointer_capture(None).unwrap();
+    set_input_capture(None).unwrap();
     assert!(!app.get_pressed(), "ending the capture cancels the held press");
     assert!(!app.get_hover());
     assert_eq!(app.get_clicks(), 0);
@@ -382,7 +382,7 @@ fn a_gesture_held_at_the_capture_keeps_its_state() {
     assert!(app.get_swiping());
     assert_eq!(app.get_swipe_x(), swipe_x);
 
-    set_pointer_capture(None).unwrap();
+    set_input_capture(None).unwrap();
     assert!(!app.get_swiping(), "ending the capture cancels the swipe");
 }
 
@@ -399,7 +399,7 @@ fn ending_the_capture_ends_an_in_window_drag() {
     release(app.window(), 150., 80.);
     assert!(app.get_dragging() && !app.get_drag_finished());
 
-    set_pointer_capture(None).unwrap();
+    set_input_capture(None).unwrap();
     assert!(app.get_drag_finished());
     assert!(!app.get_dragging());
 }
@@ -421,7 +421,7 @@ fn ending_the_capture_reaches_a_native_popup_window() {
     release(popup.window(), 10., 10.);
     assert!(app.get_popup_pressed());
 
-    set_pointer_capture(None).unwrap();
+    set_input_capture(None).unwrap();
     assert!(!app.get_popup_pressed() && !app.get_popup_hover());
     assert_eq!(app.get_popup_clicks(), 0);
     move_to(popup.window(), 10., 10.);
@@ -444,7 +444,7 @@ fn a_native_drag_dropped_while_captured_finishes_with_no_action() {
     });
     assert_eq!(action, DragAction::None);
     assert!(app.get_drag_finished());
-    set_pointer_capture(None).unwrap();
+    set_input_capture(None).unwrap();
 }
 
 #[test]
@@ -465,17 +465,17 @@ fn a_capture_set_again_while_ending_starts_with_no_window() {
         let again = again.clone();
         move |pressed| {
             if !pressed {
-                set_pointer_capture(Some(again.clone())).unwrap();
+                set_input_capture(Some(again.clone())).unwrap();
             }
         }
     });
 
-    set_pointer_capture(None).unwrap();
+    set_input_capture(None).unwrap();
     assert!(!first.get_pressed() && !second.get_pressed());
     assert_eq!(again.len(), 0, "the new capture takes no exit");
 
     first.on_pressed_changed(|_| ());
-    set_pointer_capture(None).unwrap();
+    set_input_capture(None).unwrap();
 }
 
 #[test]
@@ -490,7 +490,7 @@ fn a_delayed_press_is_not_delivered_while_captured() {
     testing::mock_elapsed_time(1000);
     assert!(!app.get_flicked_pressed());
 
-    set_pointer_capture(None).unwrap();
+    set_input_capture(None).unwrap();
     testing::mock_elapsed_time(1000);
     assert!(!app.get_flicked_pressed());
     release(app.window(), 50., 250.);
@@ -519,7 +519,7 @@ fn ending_the_capture_cancels_an_active_pinch() {
     pinch(app.window(), TouchPhase::Ended);
     assert!(app.get_pinch_active());
 
-    set_pointer_capture(None).unwrap();
+    set_input_capture(None).unwrap();
     assert!(!app.get_pinch_active());
     assert!(app.get_pinch_cancelled());
     let center = app.get_pinch_cancelled_center();
@@ -537,7 +537,7 @@ fn a_cancelled_pinch_leaves_no_hover() {
 
     let _recorder = capture();
     move_to(app.window(), 50., 50.);
-    set_pointer_capture(None).unwrap();
+    set_input_capture(None).unwrap();
     assert!(!app.get_pinch_active());
     assert!(!app.get_hover(), "under the pointer, before its next move");
     assert!(!app.get_pinch_hover(), "in the middle of the handler");
@@ -552,10 +552,10 @@ struct CursorCapture {
     clear_on_press: bool,
 }
 
-impl PointerCapture for CursorCapture {
+impl InputCapture for CursorCapture {
     fn pointer_event(&self, _: &WindowAdapterRc, event: &MouseEvent) {
         if self.clear_on_press && matches!(event, MouseEvent::Pressed { .. }) {
-            set_pointer_capture(None).unwrap();
+            set_input_capture(None).unwrap();
         }
     }
 
@@ -578,7 +578,7 @@ fn a_captured_window_shows_the_capture_cursor() {
     move_to(app.window(), 50., 50.);
     assert_eq!(cursor(app.window()), built_in(MouseCursor::Pointer));
 
-    set_pointer_capture(Some(Rc::new(CursorCapture {
+    set_input_capture(Some(Rc::new(CursorCapture {
         cursor: built_in(MouseCursor::Crosshair),
         clear_on_press: false,
     })))
@@ -586,7 +586,7 @@ fn a_captured_window_shows_the_capture_cursor() {
     move_to(app.window(), 60., 60.);
     assert_eq!(cursor(app.window()), built_in(MouseCursor::Crosshair));
 
-    set_pointer_capture(None).unwrap();
+    set_input_capture(None).unwrap();
     move_to(app.window(), 50., 50.);
     assert_eq!(cursor(app.window()), built_in(MouseCursor::Pointer));
 }
@@ -599,7 +599,7 @@ fn a_window_shown_again_shows_the_capture_cursor() {
     testing::init_no_event_loop();
     let app = frozen_app();
     app.show().unwrap();
-    set_pointer_capture(Some(Rc::new(CursorCapture {
+    set_input_capture(Some(Rc::new(CursorCapture {
         cursor: built_in(MouseCursor::Crosshair),
         clear_on_press: false,
     })))
@@ -614,7 +614,7 @@ fn a_window_shown_again_shows_the_capture_cursor() {
     app.show().unwrap();
     move_to(app.window(), 60., 60.);
     assert_eq!(cursor(app.window()), built_in(MouseCursor::Crosshair));
-    set_pointer_capture(None).unwrap();
+    set_input_capture(None).unwrap();
 }
 
 #[test]
@@ -622,7 +622,7 @@ fn a_capture_that_ends_itself_leaves_the_app_cursor() {
     use i_slint_core::items::BuiltInMouseCursor as MouseCursor;
     testing::init_no_event_loop();
     let app = frozen_app();
-    set_pointer_capture(Some(Rc::new(CursorCapture {
+    set_input_capture(Some(Rc::new(CursorCapture {
         cursor: built_in(MouseCursor::Crosshair),
         clear_on_press: true,
     })))
@@ -723,7 +723,7 @@ fn a_renderer_drawn_cursor_shows_the_capture_cursor_at_the_pointer() {
     let app = frozen_app();
     app.window().set_size(slint::PhysicalSize::new(300, 300));
     app.show().unwrap();
-    set_pointer_capture(Some(Rc::new(CursorCapture {
+    set_input_capture(Some(Rc::new(CursorCapture {
         cursor: i_slint_core::cursor::MouseCursorInner::CustomMouseCursor {
             image: square(slint::Rgba8Pixel::new(255, 0, 0, 255)),
             hotspot_x: 0,
@@ -741,19 +741,19 @@ fn a_renderer_drawn_cursor_shows_the_capture_cursor_at_the_pointer() {
     let pixels = render(&app);
     assert_eq!(pixels[40 * 300 + 40], RED);
     assert_ne!(pixels[10 * 300 + 10], RED);
-    set_pointer_capture(None).unwrap();
+    set_input_capture(None).unwrap();
 }
 
 /// Replaces itself with `next` on a press.
 struct ReplaceOnPress {
-    next: Rc<dyn PointerCapture>,
+    next: Rc<dyn InputCapture>,
 }
 
-impl PointerCapture for ReplaceOnPress {
+impl InputCapture for ReplaceOnPress {
     fn pointer_event(&self, _: &WindowAdapterRc, event: &MouseEvent) {
         if matches!(event, MouseEvent::Pressed { .. }) {
-            set_pointer_capture(None).unwrap();
-            set_pointer_capture(Some(self.next.clone())).unwrap();
+            set_input_capture(None).unwrap();
+            set_input_capture(Some(self.next.clone())).unwrap();
         }
     }
 }
@@ -765,10 +765,10 @@ fn a_capture_set_inside_pointer_event_restores_the_app_cursor_when_it_ends() {
     let app = frozen_app();
     let next =
         Rc::new(CursorCapture { cursor: built_in(MouseCursor::Crosshair), clear_on_press: false });
-    set_pointer_capture(Some(Rc::new(ReplaceOnPress { next }))).unwrap();
+    set_input_capture(Some(Rc::new(ReplaceOnPress { next }))).unwrap();
     press(app.window(), 60., 60.);
     assert_eq!(cursor(app.window()), built_in(MouseCursor::Crosshair));
 
-    set_pointer_capture(None).unwrap();
+    set_input_capture(None).unwrap();
     assert_eq!(cursor(app.window()), built_in(MouseCursor::Default));
 }
