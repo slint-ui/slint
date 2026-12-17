@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
+import { Theme } from "theme.slint";
 import { Slider } from "@basic";
 
 export component Dimmer inherits Slider {
@@ -10,7 +11,7 @@ export component Dimmer inherits Slider {
     handle-height: 48px;
     handle-border-width: 0px;
     track-thickness: 46px;
-    track-color: @linear-gradient(180deg, #0b0c23, #1d1e42);
-    fill-color: @linear-gradient(90deg, #ffddae, #ff9a36);
+    track-color: Theme.track;
+    fill-color: Theme.fill;
     handle-color: @linear-gradient(135deg, #fffdfa, #ffe1c1);
 }

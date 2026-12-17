@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
+import { Theme } from "theme.slint";
 import { Button } from "@basic";
 
 export component MotionButton inherits Rectangle {
@@ -11,11 +12,11 @@ export component MotionButton inherits Rectangle {
     width: 108px;
     height: 108px;
     border-radius: 54px;
-    background: @linear-gradient(145deg, #fcfff8, #c3ded5);
+    background: Theme.button;
     inner-shadow-blur: 7px;
     inner-shadow-offset-y: 4px;
-    inner-shadow-color: button.pressed ? #27554855 : #ffffffaa;
-    drop-shadow-color: button.pressed ? transparent : #215b4a60;
+    inner-shadow-color: button.pressed ? Theme.pressed-shadow : Theme.highlight;
+    drop-shadow-color: button.pressed ? transparent : Theme.shadow;
     drop-shadow-blur: 17px;
     drop-shadow-offset-x: 7px;
     drop-shadow-offset-y: 13px;
@@ -31,6 +32,8 @@ export component MotionButton inherits Rectangle {
             : root.label == "Open" ? @image-url("../icons/chevron.svg")
             : @image-url("../icons/down.svg");
         icon-size: 48px;
+        colorize-icon: true;
+        icon-color: Theme.title;
         vertical-padding: 30px;
     }
 }

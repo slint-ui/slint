@@ -1,0 +1,28 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+
+    out property <brush> background: root.dark
+        ? @linear-gradient(135deg, #383334, #1d1b20)
+        : @linear-gradient(135deg, #fcf4ec, #ebdbcd);
+    out property <color> title: root.dark ? #ffead9 : #38332f;
+    out property <color> room: root.dark ? #ddc9bd : #60574f;
+    out property <brush> button: root.dark
+        ? @linear-gradient(140deg, #514846, #29272b)
+        : @linear-gradient(140deg, #fffaf3, #e3cfc0);
+    out property <color> button-text: root.dark ? #fff1e0 : #3c352f;
+    out property <color> button-shadow: root.dark ? #100b0ea8 : #86644866;
+    out property <color> button-highlight: root.dark ? #ffe2d035 : #ffffffc0;
+    out property <color> pressed-shadow: root.dark ? #0d0a11b0 : #a7826560;
+    out property <brush> face: root.dark
+        ? @linear-gradient(145deg, #443d3b, #211f23)
+        : @linear-gradient(145deg, #fff9f2, #e6d3c3);
+    out property <color> dial-shadow: root.dark ? #0d090dbe : #82553560;
+    out property <color> dial-highlight: root.dark ? #ffdea838 : #ffffffcc;
+    out property <color> temperature: root.dark ? #fff4e8 : #32302e;
+    out property <color> status: root.dark ? #ffd197 : #403832;
+}

@@ -1,10 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
+import { Theme } from "theme.slint";
 import { SunCloud } from "sun-cloud.slint";
 
 component Label inherits Text {
-    color: #141839;
+    color: Theme.foreground;
     font-size: 26px;
     font-weight: 500;
     vertical-alignment: center;
@@ -38,19 +39,27 @@ export component Forecast inherits Rectangle {
             SunCloud { }
         }
 
-        Rectangle { height: 1px; background: #ffffff94; }
+        Rectangle { height: 1px; background: Theme.divider; }
 
         HorizontalLayout {
             height: 78px;
             alignment: space-around;
             HorizontalLayout {
                 spacing: 12px;
-                Image { source: @image-url("../icons/drop.svg"); width: 34px; }
+                Image {
+                    source: @image-url("../icons/drop.svg");
+                    width: 34px;
+                    colorize: Theme.foreground;
+                }
                 Label { text: root.humidity; font-size: 32px; }
             }
             HorizontalLayout {
                 spacing: 12px;
-                Image { source: @image-url("../icons/wind.svg"); width: 40px; }
+                Image {
+                    source: @image-url("../icons/wind.svg");
+                    width: 40px;
+                    colorize: Theme.foreground;
+                }
                 Label { text: root.wind; font-size: 32px; }
             }
         }

@@ -1,6 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
+import { BasicPalettes, BasicThemeProvider } from "@basic";
+import { Theme } from "components/theme.slint";
 import { SceneTile } from "components/scene-tile.slint";
 import { SettingsButton } from "components/settings-button.slint";
 
@@ -8,11 +10,15 @@ export component HomeScenes inherits Window {
     title: "Home scenes";
     width: 800px;
     height: 480px;
-    background: @linear-gradient(145deg, #f3efff, #e0daf9);
+    background: Theme.background;
 
     in-out property <string> scene: "Relax";
     in-out property <bool> show-settings: false;
     in-out property <bool> shadows: true;
+
+    BasicThemeProvider {
+        palette: Theme.dark ? BasicPalettes.dark : BasicPalettes.light;
+    }
 
     VerticalLayout {
         padding-left: 36px;
@@ -25,7 +31,7 @@ export component HomeScenes inherits Window {
             height: 66px;
             Text {
                 text: root.show-settings ? "Display settings" : "Scenes";
-                color: #30286c;
+                color: Theme.title;
                 font-size: 44px;
                 font-weight: 600;
             }

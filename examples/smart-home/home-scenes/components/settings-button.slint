@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
+import { Theme } from "theme.slint";
 import { Button } from "@basic";
 
 export component SettingsButton inherits Rectangle {
@@ -11,8 +12,8 @@ export component SettingsButton inherits Rectangle {
     width: 66px;
     height: 66px;
     border-radius: 33px;
-    background: @linear-gradient(145deg, #fff, #ddd5f9);
-    drop-shadow-color: #51438444;
+    background: Theme.settings;
+    drop-shadow-color: Theme.settings-shadow;
     drop-shadow-blur: 14px;
     drop-shadow-offset-y: 8px;
 
@@ -25,6 +26,8 @@ export component SettingsButton inherits Rectangle {
         accessible-label: root.open ? "Close settings" : "Display settings";
         icon: root.open ? @image-url("../icons/close.svg") : @image-url("../icons/gear.svg");
         icon-size: 36px;
+        colorize-icon: true;
+        icon-color: Theme.title;
         vertical-padding: 15px;
     }
 }

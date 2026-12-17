@@ -1,6 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
+import { BasicPalettes, BasicThemeProvider } from "@basic";
+import { Theme } from "components/theme.slint";
 import { BlindPreview } from "components/blind-preview.slint";
 import { MotionButton } from "components/motion-button.slint";
 
@@ -8,10 +10,14 @@ export component Blinds inherits Window {
     title: "Bedroom blinds";
     width: 800px;
     height: 480px;
-    background: @linear-gradient(145deg, #e6f5ee, #d2eae1);
+    background: Theme.background;
 
     in-out property <int> opening: 50;
     private property <int> direction: 0;
+
+    BasicThemeProvider {
+        palette: Theme.dark ? BasicPalettes.dark : BasicPalettes.light;
+    }
 
     // Move one percentage point per tick until stopped or fully open or closed.
     Timer {
@@ -37,13 +43,13 @@ export component Blinds inherits Window {
             text: "Bedroom blinds";
             font-size: 41px;
             font-weight: 600;
-            color: #104c43;
+            color: Theme.title;
         }
         Text {
             text: root.opening + "% open";
             font-size: 58px;
             font-weight: 600;
-            color: #06483d;
+            color: Theme.reading;
         }
         Rectangle { height: 14px; }
         HorizontalLayout {

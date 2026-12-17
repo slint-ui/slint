@@ -1,6 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
+import { Theme } from "theme.slint";
+
 export component ClockFace inherits Rectangle {
     in property <int> minutes;
 
@@ -15,12 +17,13 @@ export component ClockFace inherits Rectangle {
         spacing: 14px;
         Image {
             source: @image-url("../icons/moon.svg");
+            colorize: Theme.heading;
             width: 36px;
         }
         Text {
-            text: "Night mode";
+            text: "Night clock";
             font-size: 28px;
-            color: #e2daff;
+            color: Theme.heading;
         }
     }
     Text {
@@ -30,6 +33,6 @@ export component ClockFace inherits Rectangle {
         font-size: 147px;
         font-weight: 300;
         vertical-alignment: center;
-        color: #fff;
+        color: Theme.foreground;
     }
 }

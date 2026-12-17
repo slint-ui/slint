@@ -1,0 +1,29 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+
+    out property <brush> sky: root.dark
+        ? @linear-gradient(180deg, #111b52, #423985 40%, #9c568e 76%, #fa9b87)
+        : @linear-gradient(180deg, #5073ff, #b299fa 40%, #ffb6b7 76%, #ffd1ac);
+    out property <brush> sun: root.dark
+        ? @linear-gradient(155deg, #ffcd8d, #f07972)
+        : @linear-gradient(155deg, #ffdb86, #ffad87);
+    out property <color> glow: root.dark ? #fd8b7866 : #ffc47494;
+    out property <brush> left-hill: root.dark
+        ? @linear-gradient(180deg, #483673, #191940 14%)
+        : @linear-gradient(180deg, #9966db, #44328e 14%);
+    out property <brush> right-hill: root.dark
+        ? @linear-gradient(180deg, #61468d, #32235e 10%)
+        : @linear-gradient(180deg, #af66e1, #7045c2 10%);
+    out property <brush> panel: root.dark
+        ? @linear-gradient(140deg, #162051aa, #261732a8)
+        : @linear-gradient(140deg, #ffffff93, #f8edff80);
+    out property <color> border: root.dark ? #e3dcff62 : #ffffffba;
+    out property <color> shadow: root.dark ? #110d3899 : #35215e40;
+    out property <color> foreground: root.dark ? #fffaff : #141839;
+    out property <color> divider: root.dark ? #ffffff52 : #ffffff94;
+}

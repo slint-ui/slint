@@ -1,0 +1,23 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+
+    out property <brush> background: root.dark
+        ? @linear-gradient(145deg, #292747, #131426)
+        : @linear-gradient(145deg, #f3efff, #e0daf9);
+    out property <color> title: root.dark ? #f4f0ff : #30286c;
+    out property <brush> tile: root.dark
+        ? @linear-gradient(145deg, #444069, #252443)
+        : @linear-gradient(145deg, #faf8ff, #e4defa);
+    out property <color> tile-text: root.dark ? #e6e1ff : #332867;
+    out property <color> tile-shadow: root.dark ? #050417a8 : #54469456;
+    out property <color> highlight: root.dark ? #dfd8ff32 : #ffffff85;
+    out property <brush> settings: root.dark
+        ? @linear-gradient(145deg, #514d7a, #2b294d)
+        : @linear-gradient(145deg, #fff, #ddd5f9);
+    out property <color> settings-shadow: root.dark ? #08071a96 : #51438444;
+}

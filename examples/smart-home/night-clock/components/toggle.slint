@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
+import { Theme } from "theme.slint";
 import { Switch, SwitchStateStyle, SwitchStateStyles, SwitchStyles } from "@basic";
 
 export component Toggle inherits Switch {
@@ -16,7 +17,7 @@ export component Toggle inherits Switch {
     checked-color: root.active-fill;
 
     private property <SwitchStateStyle> surface: {
-        track-color: #555978,
+        track-color: Theme.switch-off,
         thumb-color: @linear-gradient(145deg, #ffffff, #ede6e1),
         foreground-color: white,
         track-border-color: transparent,
@@ -32,6 +33,6 @@ export component Toggle inherits Switch {
     style: {
         checked: root.colors,
         unchecked: root.colors,
-        focus-color: #ede6ff,
+        focus-color: Theme.focus,
     };
 }

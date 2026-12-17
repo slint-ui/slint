@@ -1,6 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
+import { BasicPalettes, BasicThemeProvider } from "@basic";
+import { Theme } from "components/theme.slint";
 import { TemperatureDial } from "components/temperature-dial.slint";
 import { StepButton } from "components/step-button.slint";
 
@@ -8,17 +10,21 @@ export component Thermostat inherits Window {
     title: "Living room";
     width: 800px;
     height: 480px;
-    background: @linear-gradient(135deg, #fcf4ec, #ebdbcd);
+    background: Theme.background;
 
     in-out property <float> target: 21.5;
     in property <float> room: 20;
+
+    BasicThemeProvider {
+        palette: Theme.dark ? BasicPalettes.dark : BasicPalettes.light;
+    }
 
     VerticalLayout {
         padding: 18px;
         spacing: 16px;
         Text {
             text: "Living room";
-            color: #38332f;
+            color: Theme.title;
             font-size: 34px;
             font-weight: 600;
             horizontal-alignment: center;
@@ -42,7 +48,7 @@ export component Thermostat inherits Window {
         }
         Text {
             text: "Room " + root.room + "°C";
-            color: #60574f;
+            color: Theme.room;
             font-size: 26px;
             horizontal-alignment: center;
         }

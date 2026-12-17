@@ -1,6 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
+import { BasicPalettes, BasicThemeProvider } from "@basic";
+import { Theme } from "components/theme.slint";
 import { NightSky } from "components/night-sky.slint";
 import { ClockFace } from "components/clock-face.slint";
 import { Toggle } from "components/toggle.slint";
@@ -15,6 +17,10 @@ export component NightClock inherits Window {
     in property <bool> demo-clock: true;
     in-out property <bool> alarm-on: true;
 
+    BasicThemeProvider {
+        palette: Theme.dark ? BasicPalettes.dark : BasicPalettes.light;
+    }
+
     Timer {
         running: root.demo-clock;
         interval: 60s;
@@ -26,15 +32,15 @@ export component NightClock inherits Window {
     panel := Rectangle {
         width: 670px;
         height: 344px;
-        background: @linear-gradient(145deg, #707ada66, #25175880);
+        background: Theme.panel;
         border-width: 1px;
-        border-color: #abbaff66;
+        border-color: Theme.border;
         border-radius: 40px;
         backdrop-blur: 28px;
-        drop-shadow-color: #080e4f70;
+        drop-shadow-color: Theme.shadow;
         drop-shadow-blur: 28px;
         drop-shadow-offset-y: 20px;
-        inner-shadow-color: #eef0ff40;
+        inner-shadow-color: Theme.highlight;
         inner-shadow-blur: 6px;
         inner-shadow-offset-y: 2px;
 
@@ -42,19 +48,20 @@ export component NightClock inherits Window {
             padding-left: 46px;
             padding-right: 46px;
             ClockFace { minutes: root.minutes; }
-            Rectangle { height: 1px; background: #d3ccff44; }
+            Rectangle { height: 1px; background: Theme.divider; }
             HorizontalLayout {
                 height: 92px;
                 spacing: 16px;
                 cross-axis-alignment: center;
                 Image {
                     source: @image-url("icons/alarm.svg");
+                    colorize: Theme.foreground;
                     width: 44px;
                     height: 44px;
                 }
                 Text {
                     text: "07:00";
-                    color: root.alarm-on ? #ffffff : #b1b2ce;
+                    color: root.alarm-on ? Theme.foreground : Theme.muted;
                     font-size: 41px;
                 }
                 Rectangle { }

@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
+import { Theme } from "theme.slint";
 import { Button } from "@basic";
 
 export component SceneTile inherits Rectangle {
@@ -16,12 +17,12 @@ export component SceneTile inherits Rectangle {
     border-radius: 40px;
     background: root.selected
         ? @linear-gradient(145deg, #bdbbff, #7971f6 48%, #503be7)
-        : @linear-gradient(145deg, #faf8ff, #e4defa);
-    drop-shadow-color: root.shadows && !button.pressed ? #54469456 : transparent;
+        : Theme.tile;
+    drop-shadow-color: root.shadows && !button.pressed ? Theme.tile-shadow : transparent;
     drop-shadow-blur: 24px;
     drop-shadow-offset-x: 9px;
     drop-shadow-offset-y: 16px;
-    inner-shadow-color: root.shadows ? #ffffff85 : transparent;
+    inner-shadow-color: root.shadows ? Theme.highlight : transparent;
     inner-shadow-offset-y: 3px;
     inner-shadow-blur: 7px;
 
@@ -32,7 +33,7 @@ export component SceneTile inherits Rectangle {
         accessible-checkable: true;
         accessible-checked: root.selected;
         background-color: transparent;
-        foreground-color: root.selected ? white : #332867;
+        foreground-color: root.selected ? white : Theme.tile-text;
         border-width: 0px;
         border-radius: root.border-radius;
 

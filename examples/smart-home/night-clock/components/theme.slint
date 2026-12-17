@@ -1,0 +1,30 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+
+    out property <brush> sky: root.dark
+        ? @linear-gradient(150deg, #101950, #1d2370 58%, #1b1363)
+        : @linear-gradient(150deg, #b9d8ff, #dedbff 58%, #c1c5ff);
+    out property <brush> blue-orb: root.dark
+        ? @linear-gradient(145deg, #94d6ff, #2860ed 85%)
+        : @linear-gradient(145deg, #ecffff, #719eff 85%);
+    out property <brush> violet-orb: root.dark
+        ? @linear-gradient(135deg, #923de9, #4735d4 45%)
+        : @linear-gradient(135deg, #d6a8ff, #a295f8 45%);
+    out property <brush> panel: root.dark
+        ? @linear-gradient(145deg, #707ada66, #25175880)
+        : @linear-gradient(145deg, #ffffffb3, #f5f2ffa1);
+    out property <color> border: root.dark ? #abbaff66 : #ffffffca;
+    out property <color> shadow: root.dark ? #080e4f70 : #37348342;
+    out property <color> highlight: root.dark ? #eef0ff40 : #ffffffa8;
+    out property <color> divider: root.dark ? #d3ccff44 : #5a539b4d;
+    out property <color> heading: root.dark ? #e2daff : #423584;
+    out property <color> foreground: root.dark ? #fff : #211e52;
+    out property <color> muted: root.dark ? #b1b2ce : #605d82;
+    out property <color> switch-off: root.dark ? #555978 : #8683ab;
+    out property <color> focus: root.dark ? #ede6ff : #383592;
+}

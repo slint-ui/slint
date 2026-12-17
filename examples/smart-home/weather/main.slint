@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
+import { Theme } from "components/theme.slint";
 import { Sky } from "components/sky.slint";
 import { Forecast } from "components/forecast.slint";
 
@@ -15,13 +16,13 @@ export component Weather inherits Window {
         width: 660px;
         height: 376px;
         border-radius: 28px;
-        background: @linear-gradient(140deg, #ffffff93, #f8edff80);
+        background: Theme.panel;
         border-width: 1px;
-        border-color: #ffffffba;
+        border-color: Theme.border;
         backdrop-blur: 24px;
         drop-shadow-blur: 26px;
         drop-shadow-offset-y: 13px;
-        drop-shadow-color: #35215e40;
+        drop-shadow-color: Theme.shadow;
 
         Forecast {
             time: "08:30";

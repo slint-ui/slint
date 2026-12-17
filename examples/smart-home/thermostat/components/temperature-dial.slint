@@ -1,6 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
+import { Theme } from "theme.slint";
+
 export component TemperatureDial inherits Rectangle {
     in property <float> temperature;
     in property <bool> heating;
@@ -9,7 +11,7 @@ export component TemperatureDial inherits Rectangle {
     height: 320px;
     border-radius: 160px;
     background: @linear-gradient(145deg, #ffdb8d, #ff903a 47%, #eb4025);
-    drop-shadow-color: #82553560;
+    drop-shadow-color: Theme.dial-shadow;
     drop-shadow-offset-x: 10px;
     drop-shadow-offset-y: 16px;
     drop-shadow-blur: 26px;
@@ -21,8 +23,8 @@ export component TemperatureDial inherits Rectangle {
         width: 296px;
         height: 296px;
         border-radius: 148px;
-        background: @linear-gradient(145deg, #fff9f2, #e6d3c3);
-        inner-shadow-color: #ffffffcc;
+        background: Theme.face;
+        inner-shadow-color: Theme.dial-highlight;
         inner-shadow-blur: 9px;
         inner-shadow-offset-y: 5px;
         drop-shadow-color: #943a1f50;
@@ -33,7 +35,7 @@ export component TemperatureDial inherits Rectangle {
             text: root.temperature.to-fixed(1) + "°";
             font-size: 84px;
             font-weight: 600;
-            color: #32302e;
+            color: Theme.temperature;
             y: 78px;
         }
         HorizontalLayout {
@@ -48,7 +50,7 @@ export component TemperatureDial inherits Rectangle {
             Text {
                 text: root.heating ? "Heating" : "Idle";
                 font-size: 24px;
-                color: #403832;
+                color: Theme.status;
             }
         }
     }

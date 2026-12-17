@@ -11,6 +11,19 @@ Open any one of the six folders in Slint Visual Editor 1.20. Each project has it
 | [Home scenes](home-scenes/README.md) | Switch between raised and flat tiles. |
 | [Night clock](night-clock/README.md) | Toggle the alarm indicator. |
 
+## Preview light and dark themes
+
+Use the sun and moon buttons in the Visual Editor toolbar to switch the canvas between light and dark.
+Each project's `components/theme.slint` reads `Palette.color-scheme` and defines the colors and gradients for both modes.
+The five interactive projects also use `BasicThemeProvider` to match their Basic controls to the same scheme.
+
+To compare both themes in Slint Viewer, run these commands from this directory.
+
+```sh
+slint-viewer --style fluent-light thermostat
+slint-viewer --style fluent-dark thermostat
+```
+
 ## Editing a project
 
 Start with `main.slint` for the screen layout and demo state. Open a file in `components/` to change a control or illustration. The controls import `Button`, `Switch` and `Slider` from `@basic`. Basic supplies the interaction logic through Headless. Weather uses graphics and text only.

@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
+import { Theme } from "theme.slint";
 import { Button } from "@basic";
 
 export component StepButton inherits Rectangle {
@@ -11,12 +12,12 @@ export component StepButton inherits Rectangle {
     width: 122px;
     height: 122px;
     border-radius: 61px;
-    background: @linear-gradient(140deg, #fffaf3, #e3cfc0);
-    drop-shadow-color: button.pressed ? transparent : #86644866;
+    background: Theme.button;
+    drop-shadow-color: button.pressed ? transparent : Theme.button-shadow;
     drop-shadow-offset-x: 9px;
     drop-shadow-offset-y: 13px;
     drop-shadow-blur: 20px;
-    inner-shadow-color: button.pressed ? #a7826560 : #ffffffc0;
+    inner-shadow-color: button.pressed ? Theme.pressed-shadow : Theme.button-highlight;
     inner-shadow-offset-y: 4px;
     inner-shadow-blur: 8px;
 
@@ -30,6 +31,6 @@ export component StepButton inherits Rectangle {
         accessible-label: root.label == "+" ? "Increase temperature" : "Decrease temperature";
         font-size: 66px;
         font-weight: 600;
-        foreground-color: #3c352f;
+        foreground-color: Theme.button-text;
     }
 }
