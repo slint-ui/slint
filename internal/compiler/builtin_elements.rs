@@ -1507,6 +1507,38 @@ fn build(l: &mut Loader) {
         ///
         /// This property has no effect if the `enabled` property is set to false.
         in property <bool> focus-on-tab-navigation: true;
+                /// When true, this scope acts as an input method client.
+        /// Focusing it enables the IME, composition events arrive via
+        /// `composition-update`/`composition-commit`, and
+        /// `TextInputInterface.text-input-focused` becomes true while focused.
+        /// The `ime-*` properties are synchronized with the input method automatically.
+        /// This property only takes effect when focus changes; toggling it while
+        /// the scope already has focus has no effect until focus is lost and regained.
+        in property <bool> accepts-text-input;
+        /// The text surrounding the caret, without pre-edit text.
+        in property <string> ime-text;
+        /// The caret position in bytes within `ime-text`.
+        in property <int> ime-cursor-position;
+        /// The selection anchor in bytes, used when `ime-has-anchor` is true.
+        in property <int> ime-anchor-position;
+        /// Whether a selection anchor is set (see `ime-anchor-position`).
+        in property <bool> ime-has-anchor;
+        /// The pre-edit text, as reported by `composition-update`.
+        in property <string> ime-preedit-text;
+        /// The offset of the pre-edit text within `ime-text`, in bytes.
+        in property <int> ime-preedit-offset;
+        /// The caret rectangle in local coordinates, used to place the IME candidate window.
+        in property <length> ime-cursor-rect-x;
+        /// The y coordinate of the caret rectangle (see `ime-cursor-rect-x`).
+        in property <length> ime-cursor-rect-y;
+        /// The width of the caret rectangle (see `ime-cursor-rect-x`).
+        in property <length> ime-cursor-rect-width;
+        /// The height of the caret rectangle (see `ime-cursor-rect-x`).
+        in property <length> ime-cursor-rect-height;
+        /// The type of input (text, number, password, …) to show on the input method.
+        in property <InputType> ime-input-type;
+        /// Hints about the expected input, such as capitalization and auto-correction.
+        in property <InputMethodHints> ime-input-method-hints;
         /// This function is called during key event handling, *before* `key-pressed` is called. Use this to intercept key press events. The returned <Link type="EventResult" />
         /// indicates whether to accept or reject the event. Rejected events are forwarded to the parent element.
         callback capture-key-pressed(event: KeyEvent) -> EventResult;
@@ -1525,6 +1557,11 @@ fn build(l: &mut Loader) {
         callback focus-gained(reason: FocusReason);
         /// Invoked when the `FocusScope` loses focus. The argument is a a <Link type="FocusReason" /> enum containing the reason for focus loss.
         callback focus-lost(reason: FocusReason);
+        /// Called when the input method updates the pre-edit text. Return `accept` if handled.
+        callback composition-update(event: CompositionEvent) -> EventResult;
+        /// Called when the input method commits composed text. Return `accept` if handled.
+        callback composition-commit(event: CompositionEvent) -> EventResult;
+
         //! ## Functions
         //!
         //! ### focus()
