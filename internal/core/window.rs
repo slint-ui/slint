@@ -1931,6 +1931,10 @@ impl WindowInner {
             }
         }
 
+        self.dispatch_key_input(internal_key_event)
+    }
+
+    fn dispatch_key_input(&self, internal_key_event: InternalKeyEvent) -> KeyEventResult {
         // Emulate macOS menubar behavior: The OS consumes the event before it reaches any
         // Slint widgets. Therefore we process the menubar shortcuts here first and abort event
         // propagation if a shortcut matches.
