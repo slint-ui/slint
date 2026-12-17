@@ -3051,15 +3051,17 @@ impl WindowAdapterInternal for QtWindow {
         &self,
         window_kind: WindowKind,
     ) -> Option<Rc<dyn WindowAdapter>> {
-        let child_window = QtWindow::new();
-        let child_ptr = child_window.widget_ptr();
-        let parent_ptr = self.widget_ptr();
-
         let window_kind = match window_kind {
             WindowKind::Popup => Qt_WindowType_Popup,
             WindowKind::ToolTip => Qt_WindowType_ToolTip,
             WindowKind::Menu => Qt_WindowType_Popup,
+            WindowKind::Dialog => {
+                return WindowInner::from_pub(&self.window).context().create_window_adapter().ok();
+            }
         };
+        let child_window = QtWindow::new();
+        let child_ptr = child_window.widget_ptr();
+        let parent_ptr = self.widget_ptr();
         cpp! {unsafe [parent_ptr as "QWidget*", child_ptr as "QWidget*", window_kind as "Qt::WindowType"] {
             auto type = window_kind;
             // A Wayland popup grab needs the serial of a press. Without one, Qt's xdg-shell

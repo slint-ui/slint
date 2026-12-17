@@ -1835,7 +1835,7 @@ fn generate_sub_component_body(
         sub_component_types.push(sub_component_id);
     }
 
-    // A popup is tracked by its id in the window, a dialog by its own window adapter.
+    // A popup is tracked by its id in the window, a dialog by where it's shown.
     let (sub_window_field_names, sub_window_field_types): (Vec<_>, Vec<_>) = component
         .sub_windows
         .iter()
@@ -1847,7 +1847,7 @@ fn generate_sub_component_body(
             ),
             llr::SubWindowKind::Dialog => (
                 internal_dialog_window(i),
-                quote!(::core::cell::RefCell<sp::Option<sp::Weak<dyn sp::WindowAdapter>>>),
+                quote!(::core::cell::RefCell<sp::Option<sp::ShownDialog>>),
             ),
         })
         .unzip();
@@ -5113,16 +5113,18 @@ fn compile_builtin_function_call(
                     .sub_windows[*dialog_index as usize];
                 let dialog_id =
                     inner_component_id(&ctx.compilation_unit.sub_components[dialog.item_tree.root]);
-                component_access_tokens.then(|component_access_tokens| {
+                item_owner(owner_ref).then_named("owner", |owner| {
+                    let (_, owner_item) = native_item_from_owner(owner_ref, ctx, &owner);
+                    component_access_tokens.then(|component_access_tokens| {
                     let compo = quote!(#component_access_tokens #suffix);
                     quote!({
                         let shared_global = sp::unwrap(#compo.globals.get());
+                        let parent_window_adapter = shared_global.window_adapter_impl();
+                        let parent_window = sp::WindowInner::from_pub(parent_window_adapter.window());
                         let shown = #compo.#dialog_id_name.borrow().as_ref()
-                            .and_then(|w| w.upgrade())
-                            .is_some_and(|w| w.window().is_visible());
+                            .is_some_and(|dialog| parent_window.is_dialog_shown(dialog));
                         if !shown {
-                            if let sp::Ok(dialog_window_adapter) = shared_global.context().create_window_adapter() {
-                                let parent_window_adapter = shared_global.window_adapter_impl();
+                            if let sp::Some(dialog_window_adapter) = parent_window.create_child_window_adapter(sp::WindowKind::Dialog) {
                                 let globals = shared_global.clone_with_window_adapter(dialog_window_adapter.clone());
                                 let dialog_instance = #dialog_id::new(sp::unwrap(#compo.self_weak.get()).clone(), globals);
                                 let dialog_instance_vrc = sp::VRc::map(dialog_instance.clone(), |x| x);
@@ -5131,12 +5133,19 @@ fn compile_builtin_function_call(
                                 let dialog_item_tree: sp::ItemTreeRc = sp::VRc::into_dyn(dialog_instance.into());
                                 dialog_window.set_component(&dialog_item_tree);
                                 #dialog_id::user_init(dialog_instance_vrc);
-                                *#compo.#dialog_id_name.borrow_mut() = sp::Some(sp::Rc::downgrade(&dialog_window_adapter));
+                                *#compo.#dialog_id_name.borrow_mut() = sp::Some(sp::ShownDialog::Window(sp::Rc::downgrade(&dialog_window_adapter)));
                                 // While shown, the window keeps the dialog instance alive.
                                 #show
                                 drop(dialog_item_tree);
+                            } else {
+                                let dialog_instance = #dialog_id::new(sp::unwrap(#compo.self_weak.get()).clone(), shared_global.clone());
+                                let dialog_instance_vrc = sp::VRc::map(dialog_instance.clone(), |x| x);
+                                let popup_id = parent_window.show_dialog_in_window(&sp::VRc::into_dyn(dialog_instance.into()), &#owner_item);
+                                *#compo.#dialog_id_name.borrow_mut() = sp::Some(sp::ShownDialog::InWindow(popup_id));
+                                #dialog_id::user_init(dialog_instance_vrc);
                             }
                         }
+                    })
                     })
                 })
             })
@@ -5161,10 +5170,11 @@ fn compile_builtin_function_call(
             component_access_tokens.then(|component_access_tokens| {
                 let compo = quote!(#component_access_tokens #suffix);
                 quote!({
-                    let dialog_window_adapter = #compo.#dialog_id_name.take().and_then(|w| w.upgrade());
-                    if let sp::Some(dialog_window_adapter) = dialog_window_adapter {
-                        // Releases the dialog instance, which the window kept alive.
-                        let _ = dialog_window_adapter.window().hide();
+                    let dialog = #compo.#dialog_id_name.take();
+                    if let sp::Some(dialog) = dialog {
+                        let parent_window_adapter = sp::unwrap(#compo.globals.get()).window_adapter_impl();
+                        // Releases the dialog instance, which its window kept alive.
+                        sp::WindowInner::from_pub(parent_window_adapter.window()).hide_dialog(dialog);
                     }
                 })
             })

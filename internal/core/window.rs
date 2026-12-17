@@ -57,6 +57,8 @@ pub enum WindowKind {
     Popup,
     /// Popup Menu
     Menu,
+    /// A `Dialog` declared within another component and shown from Slint.
+    Dialog,
 }
 
 /// This trait represents the adaptation layer between the [`Window`] API and then
@@ -237,12 +239,14 @@ pub trait WindowAdapterInternal: core::any::Any {
     ) {
     }
 
-    /// Create a window for a popup.
+    /// Create a window for a popup or a dialog.
     /// This function will create only the window adapter but does not show the popup it self
     /// Use this window adapter to create a new popup window and show it with `show_popup()`
     ///
     /// If this function return None (the default implementation), then the
     /// popup will be rendered within the window itself.
+    /// For [`WindowKind::Dialog`], return a top-level window, such as from
+    /// [`crate::SlintContext::create_window_adapter`]: Slint shows it with this window as parent.
     fn create_child_window_adapter(
         &self,
         _window_kind: WindowKind,
@@ -617,6 +621,14 @@ impl WindowRole {
     }
 }
 
+/// Where a `Dialog` declared within another component is shown.
+pub enum ShownDialog {
+    /// In a window of its own.
+    Window(Weak<dyn WindowAdapter>),
+    /// Inside the window of the component that declares it, as the popup with this ID.
+    InWindow(NonZeroU32),
+}
+
 /// The state of a popup shown with [`WindowInner::show_popup`].
 pub struct PopupData {
     /// The ID of the popup.
@@ -723,6 +735,19 @@ fn collect_native_children(
             WindowType::NonNative(window) => collect_native_children(&window.children, natives),
         }
     }
+}
+
+/// Returns the preferred size of the root of `component`, within its minimum and maximum size.
+fn preferred_size(component: &ItemTreeRc) -> crate::lengths::LogicalSize {
+    let component = ItemTreeRc::borrow_pin(component);
+    let size = |orientation| {
+        let info = component.as_ref().layout_info(orientation);
+        info.preferred.max(info.min).min(info.max)
+    };
+    crate::lengths::LogicalSize::new(
+        size(crate::layout::Orientation::Horizontal),
+        size(crate::layout::Orientation::Vertical),
+    )
 }
 
 /// Removes the entry for which `predicate` returns true from `children` or the in-window popups
@@ -1873,13 +1898,18 @@ impl WindowInner {
             let adapter = self.popups_window_adapter();
             let window = WindowInner::from_pub(adapter.window());
 
-            let close_on_escape = window.active_popups().last().is_some_and(|popup| {
+            let top_popup = window.active_popups().pop();
+            let close_on_escape = top_popup.as_ref().is_some_and(|popup| {
                 popup.close_policy == PopupClosePolicy::CloseOnClick
                     || popup.close_policy == PopupClosePolicy::CloseOnClickOutside
             });
 
             if close_on_escape {
                 window.close_top_popup();
+            } else if let Some(dialog) =
+                top_popup.filter(|popup| popup.window_kind == WindowKind::Dialog)
+            {
+                window.reject_dialog_in_window(&dialog);
             } else if !self.is_popup()
                 && self.window_item().is_some_and(|w| w.as_pin_ref().rejected.has_handler())
                 && self.request_close()
@@ -2739,12 +2769,18 @@ impl WindowInner {
         let parent_window_adapter_weak = Rc::downgrade(&self.window_adapter());
 
         // Close active popups before creating a new one.
-        let siblings: Vec<_> = self
-            .active_popups()
-            .iter()
-            .filter(|p| p.parent_item == parent_item.downgrade())
-            .map(|p| p.popup_id)
-            .collect();
+        // A dialog shares its parent item with the other dialogs and popups of its component.
+        let siblings: Vec<_> = if window_kind == WindowKind::Dialog {
+            Vec::new()
+        } else {
+            self.active_popups()
+                .iter()
+                .filter(|p| {
+                    p.parent_item == parent_item.downgrade() && p.window_kind != WindowKind::Dialog
+                })
+                .map(|p| p.popup_id)
+                .collect()
+        };
 
         for sibling in siblings {
             self.close_popup(sibling);
@@ -3073,6 +3109,101 @@ impl WindowInner {
     pub fn close_top_popup(&self) {
         if let Some(popup) = self.active_popups().pop() {
             self.close_popup(popup.popup_id);
+        }
+    }
+
+    /// Shows `component`, the item tree of a `Dialog` that uses this window, centered inside
+    /// this window and above its content, which it blocks input to.
+    /// `parent_item` is the root item of the component that declares the dialog.
+    /// Close the dialog with [`Self::close_popup`] and the returned ID.
+    pub fn show_dialog_in_window(
+        &self,
+        component: &ItemTreeRc,
+        parent_item: &ItemRc,
+    ) -> NonZeroU32 {
+        let window_adapter = self.window_adapter_weak.clone();
+        let dialog = ItemTreeRc::downgrade(component);
+        let parent = parent_item.downgrade();
+        let position = Box::new(move || {
+            let (Some(window_adapter), Some(dialog), Some(parent)) =
+                (window_adapter.upgrade(), dialog.upgrade(), parent.upgrade())
+            else {
+                return LogicalPosition::default();
+            };
+            let window_size =
+                WindowInner::from_pub(window_adapter.window()).window_item().map_or_else(
+                    || {
+                        window_adapter
+                            .size()
+                            .to_logical(window_adapter.window().scale_factor())
+                            .to_euclid()
+                    },
+                    |window_item| {
+                        let window_item = window_item.as_pin_ref();
+                        crate::lengths::LogicalSize::from_lengths(
+                            window_item.width(),
+                            window_item.height(),
+                        )
+                    },
+                );
+            let dialog_size = preferred_size(&dialog);
+            let centered = LogicalPoint::new(
+                (window_size.width - dialog_size.width) / 2 as crate::Coord,
+                (window_size.height - dialog_size.height) / 2 as crate::Coord,
+            );
+            let parent_origin = parent.map_to_native_window(parent.geometry().origin);
+            LogicalPosition::from_euclid((centered - parent_origin).to_point())
+        });
+        self.show_popup(
+            component,
+            position,
+            PopupClosePolicy::NoAutoClose,
+            parent_item,
+            WindowKind::Dialog,
+            Box::new(|_| {}),
+        )
+    }
+
+    /// Returns whether `dialog`, shown from this window, is still shown.
+    pub fn is_dialog_shown(&self, dialog: &ShownDialog) -> bool {
+        match dialog {
+            ShownDialog::Window(window_adapter) => {
+                window_adapter.upgrade().is_some_and(|w| w.window().is_visible())
+            }
+            ShownDialog::InWindow(popup_id) => self.find_popup_window(*popup_id).is_some(),
+        }
+    }
+
+    /// Hides `dialog`, shown from this window.
+    pub fn hide_dialog(&self, dialog: ShownDialog) {
+        match dialog {
+            ShownDialog::Window(window_adapter) => {
+                if let Some(window_adapter) = window_adapter.upgrade() {
+                    let _ = window_adapter.window().hide();
+                }
+            }
+            ShownDialog::InWindow(popup_id) => self.close_popup(popup_id),
+        }
+    }
+
+    /// Returns the popup ID of the dialog shown inside this window whose item tree is `item_tree`.
+    pub fn dialog_in_window(&self, item_tree: &ItemTreeRc) -> Option<NonZeroU32> {
+        self.active_popups()
+            .into_iter()
+            .find(|p| {
+                p.window_kind == WindowKind::Dialog && ItemTreeRc::ptr_eq(&p.component, item_tree)
+            })
+            .map(|p| p.popup_id)
+    }
+
+    /// Calls the `rejected` callback of the in-window dialog `dialog` and closes it,
+    /// if the callback has a handler.
+    fn reject_dialog_in_window(&self, dialog: &ActivePopup) {
+        let window_item = ItemRc::new_root(dialog.component.clone());
+        let Some(window_item) = window_item.downcast::<crate::items::WindowItem>() else { return };
+        if window_item.as_pin_ref().rejected.has_handler() {
+            window_item.as_pin_ref().rejected.call(&());
+            self.close_popup(dialog.popup_id);
         }
     }
 

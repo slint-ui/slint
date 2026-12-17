@@ -148,6 +148,16 @@ impl WindowAdapter for AndroidWindowAdapter {
 }
 
 impl i_slint_core::window::WindowAdapterInternal for AndroidWindowAdapter {
+    fn create_child_window_adapter(
+        &self,
+        window_kind: i_slint_core::window::WindowKind,
+    ) -> Option<Rc<dyn WindowAdapter>> {
+        if window_kind != i_slint_core::window::WindowKind::Dialog {
+            return None;
+        }
+        WindowInner::from_pub(&self.window).context().create_window_adapter().ok()
+    }
+
     #[cfg(feature = "native-activity")]
     fn input_method_request(&self, request: InputMethodRequest) {
         match request {

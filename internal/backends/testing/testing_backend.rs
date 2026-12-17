@@ -238,6 +238,7 @@ impl i_slint_core::platform::Platform for TestingBackend {
             open_url: self.open_url.clone(),
             debug_logs: self.debug_logs.clone(),
             native_popup: Cell::new(false),
+            native_dialog: Cell::new(true),
             simulate_native_drag: Cell::new(false),
             native_drag: Default::default(),
             window_move_requests: Default::default(),
@@ -344,6 +345,7 @@ pub struct TestingWindow {
     pub open_url: Rc<RefCell<Option<SharedString>>>,
     pub debug_logs: Rc<RefCell<Vec<String>>>,
     native_popup: Cell<bool>,
+    native_dialog: Cell<bool>,
     simulate_native_drag: Cell<bool>,
     /// Payload and allowed actions recorded by `start_drag` while simulating a native drag,
     /// so the receive-side helpers can build the drop they deliver to a target window.
@@ -374,6 +376,12 @@ impl Drop for TestingWindow {
 impl TestingWindow {
     pub fn use_native_popup(&self, native: bool) {
         self.native_popup.set(native);
+    }
+
+    /// Whether a `Dialog` shown from Slint opens in a window of its own, which is the default,
+    /// or inside this window.
+    pub fn use_native_dialog(&self, native: bool) {
+        self.native_dialog.set(native);
     }
 
     pub fn ime_requests(&self) -> Vec<InputMethodRequest> {
@@ -521,7 +529,14 @@ impl WindowAdapterInternal for TestingWindow {
         self.all_item_trees.0.borrow_mut().remove(&item_tree.as_ptr());
     }
 
-    fn create_child_window_adapter(&self, _kind: WindowKind) -> Option<Rc<dyn WindowAdapter>> {
+    fn create_child_window_adapter(&self, kind: WindowKind) -> Option<Rc<dyn WindowAdapter>> {
+        if kind == WindowKind::Dialog {
+            return self
+                .native_dialog
+                .get()
+                .then(|| WindowInner::from_pub(&self.window).context().create_window_adapter().ok())
+                .flatten();
+        }
         if self.native_popup.get() {
             #[cfg(supports_headless)]
             let renderer = self
@@ -539,6 +554,7 @@ impl WindowAdapterInternal for TestingWindow {
                 open_url: self.open_url.clone(),
                 debug_logs: self.debug_logs.clone(),
                 native_popup: self.native_popup.clone(),
+                native_dialog: self.native_dialog.clone(),
                 simulate_native_drag: self.simulate_native_drag.clone(),
                 native_drag: Default::default(),
                 window_move_requests: Default::default(),

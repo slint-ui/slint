@@ -2916,6 +2916,13 @@ impl WindowAdapterInternal for WinitWindowAdapter {
         &self,
         window_kind: WindowKind,
     ) -> Option<Rc<dyn WindowAdapter>> {
+        if window_kind == WindowKind::Dialog {
+            // A browser page shows a single canvas.
+            if cfg!(target_arch = "wasm32") {
+                return None;
+            }
+            return WindowInner::from_pub(self.window()).context().create_window_adapter().ok();
+        }
         if !self.support_native_popup.get() {
             return None;
         }

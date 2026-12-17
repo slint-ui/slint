@@ -1512,10 +1512,14 @@ impl WindowItem {
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
     ) -> bool {
-        if !is_root_window_item(window_adapter, self_rc) {
-            return false;
-        }
         let inner = WindowInner::from_pub(window_adapter.window());
+        if !is_root_window_item(window_adapter, self_rc) {
+            // Like closing its window, closing a dialog shown inside a window rejects it.
+            let Some(popup_id) = inner.dialog_in_window(self_rc.item_tree()) else { return false };
+            self.rejected.call(&());
+            inner.close_popup(popup_id);
+            return true;
+        }
         let accepted = inner.request_close();
         if accepted && let Err(err) = inner.hide() {
             crate::debug_log!("Slint: Failed to hide window after close request: {err}");
@@ -1524,10 +1528,12 @@ impl WindowItem {
     }
 
     pub fn hide(self: Pin<&Self>, window_adapter: &Rc<dyn WindowAdapter>, self_rc: &ItemRc) {
-        if !is_root_window_item(window_adapter, self_rc) {
-            return;
+        let inner = WindowInner::from_pub(window_adapter.window());
+        if is_root_window_item(window_adapter, self_rc) {
+            let _ = inner.hide();
+        } else if let Some(popup_id) = inner.dialog_in_window(self_rc.item_tree()) {
+            inner.close_popup(popup_id);
         }
-        let _ = WindowInner::from_pub(window_adapter.window()).hide();
     }
 }
 

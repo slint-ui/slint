@@ -35,7 +35,7 @@ export component TestCase inherits Window {
 ```rust
 // Native popup windows.
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
-use slint_testing::{PopupWindowLocation, WindowInner};
+use slint_testing::WindowInner;
 
 fn click(window: &slint::Window, x: f32, y: f32) {
     let position = LogicalPosition::new(x, y);
@@ -49,7 +49,7 @@ fn click(window: &slint::Window, x: f32, y: f32) {
 fn popup_count(window: &slint::Window) -> usize {
     let inner = WindowInner::from_pub(window);
     for p in inner.active_popups().iter() {
-        assert!(matches!(p.location, PopupWindowLocation::TopLevel(_)), "the popup should be a native popup window");
+        assert!(p.native_adapter().is_some(), "the popup should be a native popup window");
     }
     inner.active_popups().len()
 }
@@ -78,7 +78,7 @@ assert_eq!(popup_count(dialog.window()), 0, "a click in the dialog's parent wind
 ```rust
 // Non-native popups, shown inside the dialog.
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
-use slint_testing::{PopupWindowLocation, WindowInner};
+use slint_testing::WindowInner;
 
 fn click(window: &slint::Window, x: f32, y: f32) {
     let position = LogicalPosition::new(x, y);
@@ -92,7 +92,7 @@ fn click(window: &slint::Window, x: f32, y: f32) {
 fn popup_count(window: &slint::Window) -> usize {
     let inner = WindowInner::from_pub(window);
     for p in inner.active_popups().iter() {
-        assert!(matches!(p.location, PopupWindowLocation::ChildWindow(_)), "the popup should be shown inside the dialog");
+        assert!(p.non_native_position().is_some(), "the popup should be shown inside the dialog");
     }
     inner.active_popups().len()
 }

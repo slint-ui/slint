@@ -3916,6 +3916,10 @@ fn build(l: &mut Loader) {
         /// when calling `show()` or `show-modal(modality)`, and destroyed when calling `hide()` or when the user closes its window.
         /// It isn't allowed to access properties of elements within the dialog from outside of the `Dialog`.
         ///
+        /// On platforms with a single window, such as microcontrollers, LinuxKMS, and the web,
+        /// the dialog is shown centered inside the window that declares it instead.
+        /// It then blocks input to the rest of that window until it's hidden, also with `show()`.
+        ///
         /// Before <Link type="Editions" label="edition"/> 1.20, a `Dialog` within another component that nothing shows
         /// is laid out in place instead, which is deprecated.
         /// To lay out content and buttons in place, for example within a <Link type="PopupWindow"/>, use <Link type="DialogLayout"/>.
