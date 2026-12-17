@@ -56,9 +56,9 @@ assert_eq!(instance.get_popup_open(), false);
 instance.invoke_show_popup();
 
 assert_eq!(instance.get_popup_open(), true);
-assert_eq!(inner.active_popups().len(), 1, "We have one open popup");
+assert_eq!(inner.sub_windows().len(), 1, "We have one open popup");
 
-let popups = inner.active_popups();
+let popups = inner.sub_windows();
 if let Some(loc) = popups.first().unwrap().non_native_position() {
     assert_eq!(loc.x, 0.);
     assert_eq!(loc.y, 500. - 200., "The popup was moved up because otherwise it would clip");

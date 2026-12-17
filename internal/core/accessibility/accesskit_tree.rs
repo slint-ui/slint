@@ -636,7 +636,7 @@ impl AccessKitTree {
         let root_item = ItemRc::new_root(component);
 
         let popups = window_inner
-            .active_popups()
+            .sub_windows()
             .iter()
             .filter_map(|popup| {
                 let location = popup.non_native_position()?;

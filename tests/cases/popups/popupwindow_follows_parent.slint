@@ -41,7 +41,7 @@ let window = instance.window();
 window.set_size(slint::PhysicalSize::new(600, 400));
 let inner = slint_testing::WindowInner::from_pub(&window);
 let location = || {
-    inner.active_popups().first().unwrap().non_native_position().expect("expected a popup in the window")
+    inner.sub_windows().first().unwrap().non_native_position().expect("expected a popup in the window")
 };
 
 instance.invoke_show_popup();

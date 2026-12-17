@@ -730,8 +730,8 @@ impl ItemRc {
         // If the component is in a popup of type ChildWindow we have to consider the location of that as well
         if let Some(window_adapter) = self.window_adapter() {
             let window_inner = crate::window::WindowInner::from_pub(window_adapter.window());
-            let active_popups = window_inner.active_popups();
-            for popup in active_popups.iter() {
+            let sub_windows = window_inner.sub_windows();
+            for popup in sub_windows.iter() {
                 if let Some(location) = popup.non_native_position() {
                     let popup_item = ItemRc::new_root(popup.component.clone());
 
@@ -3204,9 +3204,9 @@ mod tests {
         let first_child_of_first_child = first_child.first_child().unwrap();
 
         // Check that we have a ChildWindow popup
-        let active_popups = window_adapter.window.0.active_popups();
-        assert_eq!(active_popups.len(), 1);
-        let popup = active_popups.first().unwrap();
+        let sub_windows = window_adapter.window.0.sub_windows();
+        assert_eq!(sub_windows.len(), 1);
+        let popup = sub_windows.first().unwrap();
         assert!(popup.non_native_position().is_some());
 
         // The popup is not a real window and therefore it does not have it's own coordinate system
@@ -3257,7 +3257,7 @@ mod tests {
         assert_eq!(overlay_window.as_pin_ref().width().0, resized.width);
         assert_eq!(overlay_window.as_pin_ref().height().0, resized.height);
 
-        assert_eq!(window_adapter.window.0.active_popups().len(), 1);
+        assert_eq!(window_adapter.window.0.sub_windows().len(), 1);
         let rendered_components = || {
             window_adapter
                 .window
@@ -3275,7 +3275,7 @@ mod tests {
         }
 
         window_adapter.window.0.close_top_popup();
-        assert!(window_adapter.window.0.active_popups().is_empty());
+        assert!(window_adapter.window.0.sub_windows().is_empty());
         let components_without_popup = rendered_components();
         assert_eq!(components_without_popup.len(), 2);
         assert!(VRc::ptr_eq(&components_without_popup[1], &overlay));
@@ -3309,9 +3309,9 @@ mod tests {
         let first_child_of_first_child = first_child.first_child().unwrap();
 
         // Check that we have a ChildWindow popup
-        let active_popups = window_adapter.window.0.active_popups();
-        assert_eq!(active_popups.len(), 1);
-        let popup = active_popups.first().unwrap();
+        let sub_windows = window_adapter.window.0.sub_windows();
+        assert_eq!(sub_windows.len(), 1);
+        let popup = sub_windows.first().unwrap();
         assert!(popup.non_native_position().is_some());
 
         // The popup is not a real window and therefore it does not have it's own coordinate system
@@ -3324,11 +3324,11 @@ mod tests {
     }
 
     #[test]
-    fn test_showing_and_closing_popups_bumps_popups_generation() {
+    fn test_showing_and_closing_popups_bumps_sub_windows_generation() {
         let (window_adapter, item_tree) = create_subsubtree_items(None);
         let window = &window_adapter.window.0;
         let tracker = Box::pin(crate::properties::PropertyTracker::<false>::default());
-        let observe = || tracker.as_ref().evaluate(|| window.popups_generation());
+        let observe = || tracker.as_ref().evaluate(|| window.sub_windows_generation());
         let show = || {
             window.show_popup(
                 &item_tree,
@@ -3449,9 +3449,9 @@ mod tests {
         );
 
         // Check that we have a ChildWindow popup, otherwise the popup has its own coordinate system
-        let active_popups = window_adapter.window.0.active_popups();
-        assert_eq!(active_popups.len(), 1);
-        let popup = active_popups.first().unwrap();
+        let sub_windows = window_adapter.window.0.sub_windows();
+        assert_eq!(sub_windows.len(), 1);
+        let popup = sub_windows.first().unwrap();
         assert!(popup.non_native_position().is_some());
 
         let root = ItemRc::new_root(popup_component);

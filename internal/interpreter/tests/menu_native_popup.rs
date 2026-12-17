@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 fn popup_windows(window: &i_slint_core::api::Window) -> Vec<Rc<dyn WindowAdapter>> {
     WindowInner::from_pub(window)
-        .active_popups()
+        .sub_windows()
         .iter()
         .map(|p| p.native_adapter().expect("the menu should be a native popup"))
         .collect()

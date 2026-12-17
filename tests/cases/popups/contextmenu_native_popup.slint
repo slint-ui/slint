@@ -57,7 +57,7 @@ fn key(window: &slint::Window, key: Key) {
 // The windows of all open popups, the ones opened from a popup listed after it.
 fn popup_windows(window: &slint::Window) -> Vec<Adapter> {
     let inner = WindowInner::from_pub(window);
-    let locations: Vec<_> = inner.active_popups().iter().map(|p| {
+    let locations: Vec<_> = inner.sub_windows().iter().map(|p| {
         p.native_adapter().expect("the menu should be a native popup window")
     }).collect();
     locations.into_iter().flat_map(|a| {
@@ -125,7 +125,7 @@ assert_eq!(popup_windows(instance.window()).len(), 0);
 let (menu, _) = open_sub_menu(instance.window());
 click(instance.window(), 250.0, 250.0, PointerEventButton::Left);
 assert_eq!(popup_windows(instance.window()).len(), 0);
-assert!(WindowInner::from_pub(menu.window()).active_popups().is_empty());
+assert!(WindowInner::from_pub(menu.window()).sub_windows().is_empty());
 ```
 
 ```cpp
