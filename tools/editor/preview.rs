@@ -1698,7 +1698,11 @@ fn persist_selected_element_geometry() -> bool {
         return false;
     };
 
-    workspace_edit::send(label, edit, true)
+    let sent = workspace_edit::send(label, edit, true);
+    if !sent {
+        PREVIEW_STATE.with_borrow_mut(|state| state.reset_preview_overrides());
+    }
+    sent
 }
 
 fn rotate_selected_element(angle: f32) {
