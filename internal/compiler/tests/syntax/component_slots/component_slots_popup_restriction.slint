@@ -10,6 +10,14 @@ export component PopupSlotHost inherits Rectangle {
     }
 }
 
+component PopupPlacement {
+    slot <[Rectangle]> pages;
+    PopupWindow {
+        for page in pages: page { }
+//                         >      <error{Collection slot 'pages' cannot appear in a PopupWindow}
+    }
+}
+
 component PopupViews {
     slot <[Rectangle]> pages;
     PopupWindow {
@@ -63,6 +71,7 @@ component ClearedSlotHost {
 }
 
 export component FailSlotInPopup inherits Rectangle {
+    PopupPlacement { pages << [Rectangle { }] }
     PopupViews { pages << [Rectangle { }] }
     ReplacedPopupViews { pages << [Rectangle { }] }
     ClearedPopupViews { pages << [] }
