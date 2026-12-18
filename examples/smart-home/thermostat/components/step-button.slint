@@ -1,0 +1,45 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+export component StepButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> description;
+    callback clicked();
+
+    width: 122px;
+    height: 122px;
+    border-radius: 61px;
+    background: @linear-gradient(140deg, #fffaf3, #e3cfc0);
+    drop-shadow-color: #86644866;
+    drop-shadow-offset-x: 9px;
+    drop-shadow-offset-y: 13px;
+    drop-shadow-blur: 20px;
+    inner-shadow-color: #ffffffc0;
+    inner-shadow-offset-y: 4px;
+    inner-shadow-blur: 8px;
+
+    accessible-role: button;
+    accessible-label: root.description;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    states [
+        pressed when touch.pressed: {
+            drop-shadow-color: transparent;
+            inner-shadow-color: #a7826560;
+        }
+    ]
+
+    Image {
+        source: root.icon;
+        width: 44px;
+        colorize: #3c352f;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}

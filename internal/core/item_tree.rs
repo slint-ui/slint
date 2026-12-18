@@ -248,9 +248,7 @@ pub fn unregister_item_tree<Base>(
         window_adapter: &WindowAdapterRc,
     ) {
         items_to_deinit.for_each(|item| item.as_ref().deinit(window_adapter));
-        window_adapter.renderer().free_graphics_resources(item_tree, items_to_free).expect(
-            "Fatal error encountered when freeing graphics resources while destroying Slint component",
-        );
+        window_adapter.renderer().free_graphics_resources(item_tree, items_to_free);
 
         if let Some(w) = window_adapter.internal(crate::InternalToken) {
             w.unregister_item_tree(item_tree, items_to_unregister);
@@ -284,7 +282,7 @@ fn find_sibling_outside_repeater(
             current_sibling,
             &item_tree,
             subtree_child,
-            &core::convert::identity,
+            None,
         ) {
             return Some(node);
         }
@@ -297,20 +295,29 @@ fn step_into_node(
     node_index: u32,
     item_tree: &crate::item_tree::ItemTreeNodeArray,
     subtree_child: &dyn Fn(usize, usize) -> usize,
-    wrap_around: &dyn Fn(ItemRc) -> ItemRc,
+    focus_step_in: Option<&dyn Fn(ItemRc) -> ItemRc>,
 ) -> Option<ItemRc> {
     match item_tree.get(node_index).expect("Invalid index passed to item tree") {
         crate::item_tree::ItemTreeNode::Item { .. } => {
             Some(ItemRc::new(component.clone(), node_index))
         }
-        crate::item_tree::ItemTreeNode::DynamicTree { index, .. } => {
+        crate::item_tree::ItemTreeNode::DynamicTree { index, parent_index } => {
+            // A ComponentContainer embeds its component as a dynamic child. Treat it as
+            // empty during Tab traversal so neither direction enters the embedded tree.
+            if focus_step_in.is_some()
+                && ItemRef::downcast_pin::<crate::items::ComponentContainer>(
+                    comp_ref_pin.as_ref().get_item_ref(*parent_index),
+                )
+                .is_some_and(|container| container.skip_tab_navigation())
+            {
+                return None;
+            }
             let range = comp_ref_pin.as_ref().get_subtree_range(*index);
             let component_index = subtree_child(range.start, range.end);
             let mut child_instance = Default::default();
             comp_ref_pin.as_ref().get_subtree(*index, component_index, &mut child_instance);
-            child_instance
-                .upgrade()
-                .map(|child_instance| wrap_around(ItemRc::new_root(child_instance)))
+            let root = ItemRc::new_root(child_instance.upgrade()?);
+            Some(focus_step_in.unwrap_or(&core::convert::identity)(root))
         }
     }
 }
@@ -823,6 +830,7 @@ impl ItemRc {
         child_access: &dyn Fn(&crate::item_tree::ItemTreeNodeArray, u32) -> Option<u32>,
         child_step: &dyn Fn(&crate::item_tree::ItemTreeNodeArray, u32) -> Option<u32>,
         subtree_child: &dyn Fn(usize, usize) -> usize,
+        focus_step_in: Option<&dyn Fn(ItemRc) -> ItemRc>,
     ) -> Option<Self> {
         let comp_ref_pin = vtable::VRc::borrow_pin(&self.item_tree);
         let item_tree = crate::item_tree::ItemTreeNodeArray::new(&comp_ref_pin);
@@ -835,7 +843,7 @@ impl ItemRc {
                 current_child_index,
                 &item_tree,
                 subtree_child,
-                &core::convert::identity,
+                focus_step_in,
             ) {
                 return Some(item);
             }
@@ -849,15 +857,21 @@ impl ItemRc {
             &|item_tree, index| item_tree.first_child(index),
             &|item_tree, index| item_tree.next_sibling(index),
             &|start, _| start,
+            None,
         )
     }
 
     /// The last child Item of this Item
     pub fn last_child(&self) -> Option<Self> {
+        self.last_child_impl(None)
+    }
+
+    fn last_child_impl(&self, focus_step_in: Option<&dyn Fn(ItemRc) -> ItemRc>) -> Option<Self> {
         self.find_child(
             &|item_tree, index| item_tree.last_child(index),
             &|item_tree, index| item_tree.previous_sibling(index),
             &|_, end| end.wrapping_sub(1),
+            focus_step_in,
         )
     }
 
@@ -961,12 +975,12 @@ impl ItemRc {
                     next,
                     &item_tree,
                     subtree_child,
-                    step_in,
+                    Some(step_in),
                 ) {
                     return item;
                 }
                 to_focus = next;
-                // Loop: We stepped into an empty repeater!
+                // Continue past an empty repeater or a skipped component.
             } else {
                 // Step out of this component:
                 let mut root = ItemRc::new_root(component);
@@ -1001,7 +1015,7 @@ impl ItemRc {
                             next,
                             &item_tree,
                             subtree_child,
-                            step_in,
+                            Some(step_in),
                         ) {
                             // Step into a dynamic node
                             return item;
@@ -1038,15 +1052,11 @@ impl ItemRc {
             },
             &|root| root.previous_sibling(),
             &|_, end| end.wrapping_sub(1),
-            &|root| {
-                let mut current = root;
-                loop {
-                    if let Some(next) = current.last_child() {
-                        current = next;
-                    } else {
-                        return current;
-                    }
+            &|mut current| {
+                while let Some(next) = current.last_child_impl(Some(&core::convert::identity)) {
+                    current = next;
                 }
+                current
             },
             &|item_tree, index| item_tree.parent(index),
         )
@@ -2227,7 +2237,7 @@ mod tests {
             subtree_index: usize::MAX,
 
             window_adapter: Rc::downgrade(&WindowAdapter::new()) as _,
-            window_item: None,
+            window_item: Some(WindowItem::default()),
         });
         vtable::VRc::into_dyn(component)
     }
@@ -2304,7 +2314,7 @@ mod tests {
             subtree_index: usize::MAX,
 
             window_adapter: weak_adapter.clone(),
-            window_item: None,
+            window_item: Some(WindowItem::default()),
         });
 
         component.as_pin_ref().subtrees.replace(vec![vec![VRc::new(TestItemTree {
@@ -2448,7 +2458,7 @@ mod tests {
             subtree_index: usize::MAX,
 
             window_adapter: weak_adapter.clone(),
-            window_item: None,
+            window_item: Some(WindowItem::default()),
         });
 
         let sub_component1 = VRc::new(TestItemTree {
@@ -2470,7 +2480,7 @@ mod tests {
             subtree_index: usize::MAX,
 
             window_adapter: weak_adapter.clone(),
-            window_item: None,
+            window_item: Some(WindowItem::default()),
         });
         let sub_component2 = VRc::new(TestItemTree {
             parent_component: Some(VRc::downgrade(&VRc::into_dyn(sub_component1.clone()))),
@@ -3517,8 +3527,7 @@ mod tests {
             &self,
             _component: ItemTreeRef,
             _items: &mut dyn Iterator<Item = Pin<crate::items::ItemRef<'_>>>,
-        ) -> Result<(), crate::platform::PlatformError> {
-            Ok(())
+        ) {
         }
 
         fn mark_dirty_region(&self, _region: crate::partial_renderer::DirtyRegion) {

@@ -276,6 +276,7 @@ pub struct PreviewState {
     property_range_declarations: Option<ui::PropertyDeclarations>,
     /// The handle to the previewed component instance
     handle: Rc<RefCell<Option<slint_interpreter::ComponentInstance>>>,
+    preview_factory_generation: Rc<()>,
     document_cache: Rc<RefCell<Option<Rc<i_slint_editor_preview::DocumentCache>>>>,
     debug_hook_overrides: Rc<DebugHookOverrides>,
     selected: Option<element_selection::ElementSelection>,
@@ -332,7 +333,7 @@ impl PreviewState {
                             .is_none_or(|instance| instance.definition().name() != *name)
                 })
         }) {
-            self.clear_preview();
+            self.replace_preview();
             self.dependencies.clear();
         }
         self.dependencies.insert(component.url.clone());
@@ -356,10 +357,35 @@ impl PreviewState {
     }
 
     fn clear_preview(&mut self) {
+        self.reset_previewed_component();
+        self.debug_hook_overrides.clear();
+        if let Some(api) = self.api.upgrade() {
+            api.set_preview_area(Default::default());
+            ui::ui_set_project_components(&api, &[]);
+            api.set_outline(Default::default());
+        }
+        self.set_preview_availability(ui::PreviewAvailability::Unavailable);
+    }
+
+    fn replace_preview(&mut self) {
+        let shows_preview = self.component_instance().is_some()
+            || self.editor_ui.as_ref().is_some_and(|editor_ui| {
+                editor_ui.global::<ui::Diagnostics>().get_preview_availability()
+                    == ui::PreviewAvailability::Stale
+            });
+        if !shows_preview {
+            self.clear_preview();
+            return;
+        }
+        self.reset_previewed_component();
+        self.preview_factory_generation = Rc::default();
+        self.set_preview_availability(ui::PreviewAvailability::Stale);
+    }
+
+    fn reset_previewed_component(&mut self) {
         self.property_range_declarations = None;
         self.handle.replace(None);
         self.document_cache.replace(None);
-        self.debug_hook_overrides.clear();
         self.selected = None;
         self.notify_editor_about_selection_after_update = false;
         self.known_components.clear();
@@ -369,19 +395,15 @@ impl PreviewState {
         self.resources.clear();
         if let Some(api) = self.api.upgrade() {
             let properties_api = self.properties.upgrade().unwrap();
-            api.set_preview_area(Default::default());
             api.set_current_element(Default::default());
             properties_api.set_properties(Default::default());
             api.set_selection(ui::Selection { highlight_index: -1, ..Default::default() });
-            ui::ui_set_project_components(&api, &[]);
             ui::ui_set_preview_data(&api, Default::default(), None);
-            outline::reset_outline(&api, None);
         }
         if let Some(editor_ui) = &self.editor_ui {
             let hover = editor_ui.global::<ui::Hover>();
             hover.set_preview_generation(hover.get_preview_generation().wrapping_add(1));
         }
-        self.set_preview_availability(ui::PreviewAvailability::Unavailable);
     }
 
     pub fn rename_current_component(&mut self, url: &Url, old_name: &str, new_name: &str) {
@@ -1500,11 +1522,16 @@ fn drop_image(path: &Path, image: &slint::Image, position: LogicalPoint) {
     }
 }
 
-fn image_in_project(image: &Path, slint_file: &Path) -> Option<std::path::PathBuf> {
-    let project_root = PREVIEW_STATE
-        .with_borrow(|preview_state| preview_state.current_project_root.clone())
+fn project_directory(project_root: Option<&Url>, slint_file: &Path) -> Option<std::path::PathBuf> {
+    project_root
         .and_then(|root| root.to_file_path().ok())
-        .or_else(|| slint_file.parent().map(Path::to_path_buf))?;
+        .or_else(|| slint_file.parent().map(Path::to_path_buf))
+}
+
+fn image_in_project(image: &Path, slint_file: &Path) -> Option<std::path::PathBuf> {
+    let project_root = PREVIEW_STATE.with_borrow(|preview_state| {
+        project_directory(preview_state.current_project_root.as_ref(), slint_file)
+    })?;
     project_image(image, &project_root)
 }
 
@@ -2308,7 +2335,15 @@ fn previewed_component_changed() {
                 ui::ui_set_project_components(&api, &preview_state.known_components);
                 let component =
                     document_cache.component(&previewed_url, preview_component.as_deref());
-                outline::reset_outline(&api, component);
+                let project_directory = previewed_url.to_file_path().ok().and_then(|file| {
+                    project_directory(preview_state.current_project_root.as_ref(), &file)
+                });
+                outline::reset_outline(
+                    &api,
+                    component,
+                    document_cache.clone(),
+                    project_directory.as_deref(),
+                );
                 ui::ui_set_preview_data(&api, preview_data, preview_component.clone());
             }
         });
@@ -2831,6 +2866,7 @@ fn set_preview_factory(
     compiled: ComponentDefinition,
     callback: Box<dyn Fn(ComponentInstance)>,
     behavior: LoadBehavior,
+    generation: std::rc::Weak<()>,
 ) {
     if behavior != LoadBehavior::Reload || !editor_ui.global::<ui::Displays>().get_picker_open() {
         i_slint_core::window::WindowInner::from_pub(editor_ui.window()).close_all_popups();
@@ -2879,6 +2915,7 @@ fn set_preview_factory(
 
     let editor_ui_weak = editor_ui.as_weak();
     let factory = slint::ComponentFactory::new(move |ctx: FactoryContext| {
+        generation.upgrade()?;
         if let Some(editor_ui) = editor_ui_weak.upgrade() {
             let hover = editor_ui.global::<ui::Hover>();
             hover.set_preview_generation(hover.get_preview_generation().wrapping_add(1));
@@ -3244,6 +3281,7 @@ fn update_preview_area(
         let shared_document_cache = preview_state.document_cache.clone();
         let shared_overrides = preview_state.debug_hook_overrides.clone();
         let weak_api = preview_state.api.clone();
+        let generation = Rc::downgrade(&preview_state.preview_factory_generation);
 
         if let Some(Compiled { definition, raw_type_loader, resources }) = compiled {
             preview_state.resources = resources;
@@ -3275,6 +3313,7 @@ fn update_preview_area(
                     previewed_component_changed();
                 }),
                 behavior,
+                generation,
             );
         }
 
@@ -3934,7 +3973,7 @@ mod tests {
     }
 
     #[test]
-    fn switching_preview_targets_clears_only_unrelated_instances() {
+    fn switching_preview_targets_keeps_the_canvas_until_the_next_load() {
         let editor = availability_test_editor();
         let global = editor.global::<ui::Diagnostics>();
         let main = i_slint_editor_preview::test::main_test_file_name().to_url().unwrap();
@@ -3974,20 +4013,40 @@ mod tests {
                 assert_eq!(state.document_cache.borrow().is_some(), retain);
                 assert_eq!(state.selected.is_some(), retain);
             });
-            assert_eq!(editor.global::<ui::Api>().get_preview_area() != Default::default(), retain,);
+            assert_ne!(editor.global::<ui::Api>().get_preview_area(), Default::default());
+            assert!(editor.global::<ui::Api>().get_outline().row_count() > 0);
             assert_eq!(
                 global.get_preview_availability(),
                 if retain {
                     ui::PreviewAvailability::Current
                 } else {
-                    ui::PreviewAvailability::Unavailable
+                    ui::PreviewAvailability::Stale
                 },
             );
+            assert!(global.get_preview_usable());
             assert_eq!(editor.global::<ui::Hover>().get_preview_generation() == generation, retain);
             if !retain {
+                let api = editor.global::<ui::Api>();
+                let window = i_slint_core::window::WindowInner::from_pub(editor.window());
+                api.set_editor_surface_mode(ui::EditorSurfaceMode::Image);
+                window.draw_contents(|_, _| ());
+                api.set_editor_surface_mode(ui::EditorSurfaceMode::Component);
+                window.draw_contents(|_, _| ());
+                assert!(component_instance().is_none());
+                assert_eq!(global.get_preview_availability(), ui::PreviewAvailability::Stale);
+                PREVIEW_STATE.with_borrow_mut(|state| {
+                    state.set_current_component(PreviewComponent {
+                        url: main.join("third.slint").unwrap(),
+                        component: None,
+                    });
+                });
+                assert_ne!(api.get_preview_area(), Default::default());
+                assert_eq!(global.get_preview_availability(), ui::PreviewAvailability::Stale);
                 apply_availability_test_source(&editor, "export component Main { invalid }", true);
                 assert!(component_instance().is_none());
                 assert_eq!(global.get_preview_availability(), ui::PreviewAvailability::Unavailable);
+                assert_eq!(editor.global::<ui::Api>().get_preview_area(), Default::default());
+                assert_eq!(editor.global::<ui::Api>().get_outline().row_count(), 0);
             }
         }
         reset_preview_state(Default::default());

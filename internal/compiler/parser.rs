@@ -602,8 +602,8 @@ mod parser_trait {
         fn consume(&mut self);
         fn error(&mut self, e: impl Into<String>);
         fn warning(&mut self, e: impl Into<String>);
-        /// The edition of the file being parsed, if any.
-        fn edition(&self) -> Option<crate::project_file::SlintEdition>;
+        /// Returns whether the file being parsed has `edition` or a newer one.
+        fn edition_from(&self, edition: crate::project_file::SlintEdition) -> bool;
 
         /// Consume the token if it has the right kind, otherwise report a syntax error.
         /// Returns true if the token was consumed.
@@ -819,8 +819,8 @@ impl Parser for DefaultParser<'_> {
         self.diags.push_warning_with_span(e.into(), location);
     }
 
-    fn edition(&self) -> Option<crate::project_file::SlintEdition> {
-        self.edition
+    fn edition_from(&self, edition: crate::project_file::SlintEdition) -> bool {
+        self.edition >= Some(edition)
     }
 
     type Checkpoint = rowan::Checkpoint;

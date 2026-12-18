@@ -522,7 +522,7 @@ fn lower_grid_layout(
             let row_children = std::mem::take(&mut layout_child.borrow_mut().children);
             for row_child in row_children {
                 if let Some(binding) = row_child.borrow().binding("row") {
-                    if row_child.borrow().edition() >= Some(SlintEdition::V1_20) {
+                    if row_child.borrow().edition_from(SlintEdition::V1_20) {
                         diag.push_error(
                             "The 'row' property cannot be used for elements inside a Row. Remove it, or move the element out of the Row".to_string(),
                             &*binding,
@@ -778,7 +778,7 @@ impl GridLayout {
                     Some(b) => b,
                     None => &*element_ref,
                 };
-                if is_error || element_ref.edition() >= Some(SlintEdition::V1_20) {
+                if is_error || element_ref.edition_from(SlintEdition::V1_20) {
                     diag.push_error(
                         format!("Cannot mix auto-numbering and runtime expressions for the '{prop_name}' property"),
                         span,
