@@ -71,6 +71,23 @@ instance.hide().unwrap();
 ```
 
 ```rust
+// Opening a native child takes focus from its native parent, which closes itself.
+let instance = TestCase::new().unwrap();
+instance.show().unwrap();
+slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(true));
+instance.invoke_show_outer();
+let [outer] = &slint_testing::native_popup_windows(instance.window()).unwrap()[..] else { panic!("the outer popup") };
+let outer = outer.clone();
+instance.set_close_on_focus_loss(true);
+slint_testing::testing_backend::send_mouse_click(20., 20., &outer);
+assert!(!instance.get_outer_open(), "showing the inner popup took the focus, so the outer popup closed itself");
+assert!(slint_testing::WindowInner::from_pub(outer.window()).sub_windows().is_empty(), "the closed parent shows no child");
+slint_testing::mock_elapsed_time(20);
+assert!(!instance.get_inner_timer_fired(), "the native child outlived its closed parent");
+instance.hide().unwrap();
+```
+
+```rust
 // A focus-gained handler tries to reopen the same popup while its parent is hiding.
 let instance = TestCase::new().unwrap();
 instance.show().unwrap();
