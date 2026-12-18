@@ -173,69 +173,30 @@ pub(super) fn selection_changed(
 }
 
 pub(super) fn refresh() {
-    let ready =
-        PREVIEW_STATE.with_borrow(|state| state.loading_state == PreviewFutureState::Pending);
-    if !ready {
-        let (editor, active, pending) = PREVIEW_STATE.with_borrow(|state| {
-            (
-                state.editor_ui.as_ref().map(|editor| editor.clone_strong()),
-                state.text_edit_session.is_some(),
-                state.text_edit_session.as_ref().is_some_and(|session| session.submitted),
-            )
-        });
-        if let Some(editor) = editor {
-            let global = editor.global::<ui::InlineTextEdit>();
-            global.set_active(active);
-            global.set_commit_pending(pending);
-        }
-        return;
-    }
-    if PREVIEW_STATE.with_borrow(|state| {
-        state.pending_documents.is_empty()
-            && state.text_edit_session.as_ref().is_some_and(|session| session.submitted)
-    }) {
-        finish(true);
-        return;
-    }
-    let target = target();
-    let start = PREVIEW_STATE.with_borrow(|state| {
-        state.text_edit_session.is_none()
-            && state.selected.as_ref().is_some_and(|selection| selection.editing_text)
-            && !undo_redo::edit_pending(state)
-    });
-    if start {
-        if let Some(target) = &target {
-            start_session(target);
-        } else {
-            PREVIEW_STATE.with_borrow_mut(|state| {
-                if let Some(selection) = state.selected.as_mut() {
-                    selection.editing_text = false;
-                }
-            });
-        }
-    }
-    let (editor, pending, active, obsolete_override) = PREVIEW_STATE.with_borrow_mut(|state| {
-        let pending = state.text_edit_session.as_ref().is_some_and(|session| session.submitted);
-        let obsolete_override = if target.is_none() && !pending && !undo_redo::edit_pending(state) {
-            if let Some(selection) = state.selected.as_mut() {
-                selection.editing_text = false;
-            }
-            state.text_edit_session.take().map(|session| masked_properties(&session.target))
-        } else {
-            None
-        };
+    let (editor, ready, submitted) = PREVIEW_STATE.with_borrow(|state| {
         (
             state.editor_ui.as_ref().map(|editor| editor.clone_strong()),
-            pending,
-            state.text_edit_session.is_some(),
-            obsolete_override,
+            state.loading_state == PreviewFutureState::Pending,
+            state.text_edit_session.as_ref().is_some_and(|session| session.submitted),
         )
     });
-    if let Some(obsolete_override) = &obsolete_override {
-        for override_id in obsolete_override {
-            set_override(override_id, None);
+    let target = ready.then(target).flatten();
+    if ready && !submitted && !file_edit_pending() {
+        if let Some(target) = &target {
+            if PREVIEW_STATE.with_borrow(|state| {
+                state.text_edit_session.is_none() && target.selection.editing_text
+            }) {
+                start_session(target);
+            }
+        } else if PREVIEW_STATE.with_borrow(|state| {
+            state.text_edit_session.is_some()
+                || state.selected.as_ref().is_some_and(|selection| selection.editing_text)
+        }) {
+            discard();
+            return;
         }
     }
+    let active = PREVIEW_STATE.with_borrow(|state| state.text_edit_session.is_some());
     if active && let Some(target) = &target {
         for override_id in masked_properties(&target.selection) {
             set_override(
@@ -246,13 +207,12 @@ pub(super) fn refresh() {
     }
     if let Some(editor) = editor {
         let global = editor.global::<ui::InlineTextEdit>();
-        global.set_can_edit(target.is_some());
-        global.set_scale(target.as_ref().map(|target| target.scale).unwrap_or(1.0));
+        if ready {
+            global.set_can_edit(target.is_some());
+            global.set_scale(target.as_ref().map(|target| target.scale).unwrap_or(1.0));
+        }
         global.set_active(active);
-        global.set_commit_pending(pending);
-    }
-    if obsolete_override.is_some() {
-        notify_finished(false);
+        global.set_commit_pending(submitted);
     }
 }
 
@@ -293,18 +253,12 @@ fn begin() -> ui::InlineTextEditStart {
 }
 
 fn commit(text: SharedString) -> bool {
-    let session = PREVIEW_STATE.with_borrow(|state| {
-        state
-            .text_edit_session
-            .as_ref()
-            .map(|session| (session.target.clone(), session.initial_text.clone()))
-    });
-    let Some((selection, initial_text)) = session else { return true };
-    if PREVIEW_STATE.with_borrow(|state| {
-        state.text_edit_session.as_ref().is_some_and(|session| session.submitted)
-    }) {
+    let Some((selection, initial_text)) = PREVIEW_STATE.with_borrow(|state| {
+        let session = state.text_edit_session.as_ref()?;
+        (!session.submitted).then(|| (session.target.clone(), session.initial_text.clone()))
+    }) else {
         return true;
-    }
+    };
     if text == initial_text {
         finish(true);
         return true;
@@ -347,7 +301,8 @@ fn commit(text: SharedString) -> bool {
             ui::convert_simple_string(text).to_string(),
         )],
     );
-    let submitted = send_workspace_edit("Edit text".into(), edit, true);
+    let submitted =
+        send_workspace_edit_with_callback("Edit text".into(), edit, true, edit_finished);
     if submitted {
         PREVIEW_STATE.with_borrow_mut(|state| {
             if let Some(session) = state.text_edit_session.as_mut() {
@@ -359,14 +314,19 @@ fn commit(text: SharedString) -> bool {
     submitted
 }
 
-pub(super) fn release_for_retry() {
+fn edit_finished(outcome: EditOutcome) {
     let was_submitted = PREVIEW_STATE.with_borrow_mut(|state| {
         state
             .text_edit_session
             .as_mut()
             .is_some_and(|session| std::mem::take(&mut session.submitted))
     });
-    if was_submitted {
+    if !was_submitted {
+        return;
+    }
+    if matches!(outcome, EditOutcome::Applied) {
+        finish(true);
+    } else {
         refresh();
         notify_finished(false);
     }
@@ -391,10 +351,14 @@ mod tests {
     }
 
     fn finish_test_reload(path: &SourcePath, source: String) {
-        set_contents(&VersionedUrl::new(path.to_url().unwrap(), None), source);
+        let url = path.to_url().unwrap();
+        set_contents(&VersionedUrl::new(url.clone(), None), source);
         // This fixture installs the component directly, bypassing the asynchronous reload.
-        PREVIEW_STATE.with_borrow_mut(|state| state.loading_state = PreviewFutureState::Pending);
-        refresh();
+        PREVIEW_STATE.with_borrow_mut(|state| {
+            state.history.record(&url, state.source_code[&url].code.clone(), true);
+            state.loading_state = PreviewFutureState::Pending;
+        });
+        preview_instance_ready();
     }
 
     #[test]
@@ -539,12 +503,6 @@ export component Win inherits Window {
             "fluent",
             HashMap::from([(path.clone(), reloaded_source.clone())]),
         );
-        PREVIEW_STATE.with_borrow_mut(|state| {
-            state.source_code.insert(
-                path.to_url().unwrap(),
-                SourceCodeCacheEntry { version: Some(24), code: reloaded_source.clone().into() },
-            );
-        });
         let overrides = PREVIEW_STATE.with_borrow(|state| state.debug_hook_overrides.clone());
         overrides.clear();
         overrides.install_debug_hook_callback(&reloaded);
@@ -557,7 +515,7 @@ export component Win inherits Window {
             Some(slint_interpreter::Value::Brush(slint::Brush::default()).into())
         );
         PREVIEW_STATE.with_borrow(|state| state.handle.replace(Some(reloaded.clone_strong())));
-        refresh();
+        finish_test_reload(&path, reloaded_source.clone());
         assert_eq!(begin().text, "Source");
         assert_eq!(begin().color, original_color);
         let item = reloaded
