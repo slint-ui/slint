@@ -6,7 +6,7 @@ The dial shows Heating while the setpoint is above the room temperature.
 
 ## Files
 
-- `main.slint` lays out the screen and holds the setpoint.
+- `main.slint` places the elements on the screen and holds the setpoint.
 - `components/temperature-dial.slint` draws the dial and the heating status.
 - `components/step-button.slint` draws a round button with an icon.
 
