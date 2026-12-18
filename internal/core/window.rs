@@ -701,8 +701,9 @@ pub enum SubWindowRole {
     },
 }
 
-/// A sub-window in the list that [`WindowInner::sub_windows`] returns.
-/// It doesn't keep the sub-window open.
+/// A snapshot of a sub-window in the list that [`WindowInner::sub_windows`] returns.
+/// The sub-window can close while the snapshot exists,
+/// but the snapshot keeps its component alive until it's dropped.
 #[derive(Clone)]
 pub struct SubWindow {
     /// The ID of the sub-window.
