@@ -141,6 +141,7 @@ fn builtin_function_cost(function: &BuiltinFunction) -> isize {
         | BuiltinFunction::TextInputUndo
         | BuiltinFunction::TextInputRedo
         | BuiltinFunction::StyledTextSetSelectionOffsets
+        | BuiltinFunction::StyledTextSelectBetween
         | BuiltinFunction::StyledTextSelectAll
         | BuiltinFunction::StyledTextClearSelection
         | BuiltinFunction::StyledTextCopy
@@ -152,6 +153,7 @@ fn builtin_function_cost(function: &BuiltinFunction) -> isize {
         | BuiltinFunction::StyledTextHasSelection
         | BuiltinFunction::ContextMenuIsOpen => PROPERTY_ACCESS_COST,
         BuiltinFunction::ItemFontMetrics => PROPERTY_ACCESS_COST,
+        BuiltinFunction::StyledTextSelectedText => ALLOC_COST,
         BuiltinFunction::StringToFloat => 50,
         BuiltinFunction::StringIsFloat => 50,
         BuiltinFunction::StringIsEmpty => 50,

@@ -1,0 +1,98 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// `select-between()` and `selected-text()` carry one selection over several `StyledText`.
+export component TestCase inherits Window {
+    width: 400px;
+    height: 200px;
+
+    first := StyledText {
+        x: 0;
+        y: 0;
+        width: 400px;
+        height: 80px;
+        text: @markdown("first **paragraph**");
+    }
+
+    second := StyledText {
+        x: 0;
+        y: 100px;
+        width: 400px;
+        height: 80px;
+        text: @markdown("second");
+    }
+
+    // The two points are in the window's coordinates.
+    public function select(x1: length, y1: length, x2: length, y2: length) {
+        first.select-between(x1 - first.x, y1 - first.y, x2 - first.x, y2 - first.y);
+        second.select-between(x1 - second.x, y1 - second.y, x2 - second.x, y2 - second.y);
+    }
+
+    public function select-offsets(anchor: int, focus: int) {
+        first.set-selection-offsets(anchor, focus);
+    }
+    public function select-everything() {
+        first.select-all();
+    }
+
+    out property <string> first_selected: first.selected-text();
+    out property <string> second_selected: second.selected-text();
+    out property <bool> test: first_selected == "" && second_selected == "";
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert!(instance.get_test());
+
+// From the start of the first text to the end of the second one's line.
+instance.invoke_select(0.0, 5.0, 399.0, 105.0);
+assert_eq!(instance.get_first_selected(), "first paragraph");
+assert_eq!(instance.get_second_selected(), "second");
+
+// Backwards gives the same selection.
+instance.invoke_select(399.0, 105.0, 0.0, 5.0);
+assert_eq!(instance.get_first_selected(), "first paragraph");
+assert_eq!(instance.get_second_selected(), "second");
+
+// Between the two texts: the second one is left out.
+instance.invoke_select(0.0, 5.0, 399.0, 90.0);
+assert_eq!(instance.get_first_selected(), "first paragraph");
+assert_eq!(instance.get_second_selected(), "");
+
+// A point above a text is its start, one below it its end.
+instance.invoke_select(200.0, -50.0, 200.0, 190.0);
+assert_eq!(instance.get_first_selected(), "first paragraph");
+assert_eq!(instance.get_second_selected(), "second");
+
+// A point inside the text selects part of it.
+instance.invoke_select(0.0, 5.0, 30.0, 5.0);
+let part = instance.get_first_selected();
+assert!(!part.is_empty() && part.len() < "first paragraph".len(), "{part}");
+assert!("first paragraph".starts_with(part.as_str()), "{part}");
+
+// `selected-text()` also follows the other ways to select, without markup.
+instance.invoke_select_offsets(6, 15);
+assert_eq!(instance.get_first_selected(), "paragraph");
+instance.invoke_select_everything();
+assert_eq!(instance.get_first_selected(), "first paragraph");
+
+// The same point twice selects nothing.
+instance.invoke_select(0.0, 5.0, 0.0, 5.0);
+assert_eq!(instance.get_first_selected(), "");
+assert_eq!(instance.get_second_selected(), "");
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert(instance.get_test());
+
+instance.invoke_select(0, 5, 399, 105);
+assert_eq(instance.get_first_selected(), slint::SharedString("first paragraph"));
+assert_eq(instance.get_second_selected(), slint::SharedString("second"));
+
+instance.invoke_select(0, 5, 0, 5);
+assert_eq(instance.get_first_selected(), slint::SharedString(""));
+```
+*/

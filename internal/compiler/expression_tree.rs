@@ -94,6 +94,7 @@ fn builtin_function_is_const(
         | BuiltinFunction::TextInputUndo
         | BuiltinFunction::TextInputRedo
         | BuiltinFunction::StyledTextSetSelectionOffsets
+        | BuiltinFunction::StyledTextSelectBetween
         | BuiltinFunction::StyledTextSelectAll
         | BuiltinFunction::StyledTextClearSelection
         | BuiltinFunction::StyledTextCopy
@@ -103,6 +104,7 @@ fn builtin_function_is_const(
         | BuiltinFunction::WindowHide => false,
         BuiltinFunction::HasSelection
         | BuiltinFunction::StyledTextHasSelection
+        | BuiltinFunction::StyledTextSelectedText
         | BuiltinFunction::ContextMenuIsOpen => false,
         BuiltinFunction::ItemFontMetrics => false, // depends also on Window's font properties
         BuiltinFunction::StringIsEmpty

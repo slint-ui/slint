@@ -118,6 +118,14 @@ macro_rules! for_each_builtin_function {
             StyledTextSetSelectionOffsets: impure fn styled_text_set_selection_offsets(styled_text: ItemArg<StyledTextItem> => ElementReference, anchor: i32, focus: i32) -> () {
                 styled_text.item.set_selection_offsets(anchor, focus)
             }
+            StyledTextSelectBetween: impure fn styled_text_select_between(styled_text: ItemArg<StyledTextItem> => ElementReference, x1: f32 => Coord, y1: f32 => Coord, x2: f32 => Coord, y2: f32 => Coord) -> () {
+                with_window_adapter(&styled_text.rc, |w| styled_text.item.select_between(
+                    crate::lengths::LogicalPoint::new(x1 as crate::Coord, y1 as crate::Coord),
+                    crate::lengths::LogicalPoint::new(x2 as crate::Coord, y2 as crate::Coord), w, &styled_text.rc))
+            }
+            StyledTextSelectedText: pure fn styled_text_selected_text(styled_text: ItemArg<StyledTextItem> => ElementReference) -> SharedString {
+                styled_text.item.selected_text()
+            }
             StyledTextSelectAll: impure fn styled_text_select_all(styled_text: ItemArg<StyledTextItem> => ElementReference) -> () {
                 styled_text.item.select_all()
             }

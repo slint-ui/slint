@@ -1308,6 +1308,12 @@ fn build(l: &mut Loader) {
         /// so `focus` may precede `anchor` to select backwards.
         /// Pass the same value for both to clear the selection.
         function set-selection-offsets(anchor: int, focus: int) { BuiltinFunction.StyledTextSetSelectionOffsets }
+        /// Selects from one point to another, in the element's coordinates.
+        /// A point above the text is its start, one below it its end.
+        /// When the renderer can't measure the text (such as the software renderer with a bitmap font), this selects all of it.
+        function select-between(x1: length, y1: length, x2: length, y2: length) { BuiltinFunction.StyledTextSelectBetween }
+        /// Returns the selected text, without markup.
+        @pure function selected-text() -> string { BuiltinFunction.StyledTextSelectedText }
         /// Selects all text.
         function select-all() { BuiltinFunction.StyledTextSelectAll }
         /// Clears the selection.
