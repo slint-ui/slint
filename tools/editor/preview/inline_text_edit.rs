@@ -301,8 +301,12 @@ fn commit(text: SharedString) -> bool {
             ui::convert_simple_string(text).to_string(),
         )],
     );
-    let submitted =
-        send_workspace_edit_with_callback("Edit text".into(), edit, true, edit_finished);
+    let submitted = send_workspace_edit_with_post_edit(
+        "Edit text".into(),
+        edit,
+        true,
+        PostEdit { callback: Some(Box::new(edit_finished)), ..Default::default() },
+    );
     if submitted {
         PREVIEW_STATE.with_borrow_mut(|state| {
             if let Some(session) = state.text_edit_session.as_mut() {

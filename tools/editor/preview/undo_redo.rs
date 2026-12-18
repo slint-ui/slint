@@ -30,9 +30,7 @@
 //!   old the snapshot is. To undo a whole Restore or a multi-file edit such as extracting a
 //!   component, we'd need to remember which changes belonged to the same action.
 
-use super::{
-    Compiled, EditCallback, EditOutcome, PREVIEW_STATE, PreviewState, SourceCodeCache, ui,
-};
+use super::{Compiled, EditOutcome, PREVIEW_STATE, PostEdit, PreviewState, SourceCodeCache, ui};
 use i_slint_compiler::source_path::SourcePath;
 use i_slint_live_preview::protocol::PreviewToLspMessage;
 use lsp_types::Url;
@@ -187,10 +185,15 @@ impl Timeline {
     }
 }
 
+struct PendingEdit {
+    post_edit: PostEdit,
+    outcome: Option<EditOutcome>,
+}
+
 #[derive(Default)]
 pub(super) struct History {
     timelines: HashMap<Url, Timeline>,
-    edit_callback: Option<(EditCallback, Option<EditOutcome>)>,
+    pending_edit: Option<PendingEdit>,
     snapshots: HashMap<Url, Snapshot>,
     assets: HashMap<Url, Weak<[u8]>>,
     restore: Option<(Url, RestoreFiles)>,
@@ -215,7 +218,7 @@ impl History {
         let timeline = self.timelines.entry(url.clone()).or_default();
         // After a match, expected points to the confirmed entry. A later compile
         // can still supersede it before the preview is ready.
-        if let Some((_, outcome)) = &mut self.edit_callback
+        if let Some(PendingEdit { outcome, .. }) = &mut self.pending_edit
             && matches!(outcome, None | Some(EditOutcome::Applied))
         {
             *outcome = Some(if !timeline.matches_expected(&contents) {
@@ -252,19 +255,29 @@ impl History {
         }
     }
 
-    pub(super) fn stage(&mut self, url: &Url, contents: Rc<str>, callback: Option<EditCallback>) {
+    pub(super) fn component_to_show(&self, url: &Url, contents: &str) -> Option<String> {
+        let edit = self.pending_edit.as_ref()?;
+        let timeline = self.timelines.get(url)?;
+        if timeline.staged && timeline.matches_expected(contents) {
+            edit.post_edit.component_to_show.clone()
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn stage(&mut self, url: &Url, contents: Rc<str>, post_edit: PostEdit) {
         if let Some(timeline) = self.timelines.get_mut(url)
             && timeline.entries[timeline.current].contents != contents
         {
             timeline.staged = true;
-            self.edit_callback = callback.map(|callback| (callback, None));
+            self.pending_edit = Some(PendingEdit { post_edit, outcome: None });
             timeline.expected = timeline.entries.len();
             timeline.entries.push_back(Entry { contents, compilation: self.compilation });
         }
     }
 
     pub(super) fn cancel(&mut self) {
-        if let Some((_, outcome)) = &mut self.edit_callback {
+        if let Some(PendingEdit { outcome, .. }) = &mut self.pending_edit {
             *outcome = Some(EditOutcome::Failed);
         }
         for timeline in self.timelines.values_mut() {
@@ -274,16 +287,17 @@ impl History {
 
     pub(super) fn reset(&mut self) {
         self.cancel();
-        *self = Self { edit_callback: self.edit_callback.take(), ..Self::default() };
+        *self = Self { pending_edit: self.pending_edit.take(), ..Self::default() };
     }
 }
 
 pub(super) fn finish_edit() {
     // The callback can change the selection, which borrows the preview state again.
-    let completion = PREVIEW_STATE.with_borrow_mut(|state| {
-        state.history.edit_callback.take_if(|(_, outcome)| outcome.is_some())
-    });
-    if let Some((callback, Some(outcome))) = completion {
+    let completion = PREVIEW_STATE
+        .with_borrow_mut(|state| state.history.pending_edit.take_if(|edit| edit.outcome.is_some()));
+    if let Some(PendingEdit { post_edit, outcome: Some(outcome) }) = completion
+        && let Some(callback) = post_edit.callback
+    {
         callback(outcome);
     }
 }

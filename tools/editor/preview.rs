@@ -423,17 +423,6 @@ impl PreviewState {
         }
     }
 
-    pub fn rename_current_component(&mut self, url: &Url, old_name: &str, new_name: &str) {
-        use i_slint_compiler::parser::normalize_identifier;
-        if let Some(pc) = &mut self.current_previewed_component
-            && pc.url == *url
-            && pc.component.as_deref().map(normalize_identifier)
-                == Some(normalize_identifier(old_name))
-        {
-            pc.component = Some(normalize_identifier(new_name).to_string());
-        }
-    }
-
     fn received_document(&mut self, url: &Url) -> bool {
         if !self.pending_documents.remove(url) {
             return false;
@@ -981,22 +970,16 @@ fn add_new_component() {
 
     if let Some((edit, inserted)) =
         drop_location::add_new_component(&document_cache, &component_name, document)
-        && send_workspace_edit_with_callback(
+    {
+        send_workspace_edit_with_post_edit(
             format!("Add {component_name}"),
             edit,
             true,
-            select_after_edit(inserted, false),
-        )
-    {
-        PREVIEW_STATE.with_borrow_mut(|preview_state| {
-            preview_state.set_current_component(PreviewComponent {
-                url: preview_state
-                    .current_component()
-                    .map(|target| target.url)
-                    .unwrap_or_else(|| preview_component.url.clone()),
-                component: Some(component_name),
-            });
-        });
+            PostEdit {
+                component_to_show: Some(component_name),
+                callback: Some(select_after_edit(inserted, false)),
+            },
+        );
     }
 }
 
@@ -1060,11 +1043,19 @@ fn rename_component(
         return;
     };
 
-    if send_workspace_edit(format!("Rename component {old_name} to {new_name}"), edit, true) {
-        PREVIEW_STATE.with_borrow_mut(|preview_state| {
-            preview_state.rename_current_component(&old_url, &old_name, &new_name);
-        });
-    }
+    let component_to_show = PREVIEW_STATE.with_borrow(|state| {
+        let current = state.current_previewed_component.as_ref()?;
+        (current.url == old_url
+            && i_slint_compiler::parser::normalize_identifier(current.component.as_deref()?)
+                == old_name)
+            .then(|| i_slint_compiler::parser::normalize_identifier(&new_name).to_string())
+    });
+    send_workspace_edit_with_post_edit(
+        format!("Rename component {old_name} to {new_name}"),
+        edit,
+        true,
+        PostEdit { component_to_show, ..Default::default() },
+    );
 }
 
 fn evaluate_bindings(
@@ -1576,15 +1567,15 @@ fn project_image(image: &Path, project_root: &Path) -> Option<std::path::PathBuf
     })?
 }
 
-fn select_after_edit(location: ElementLocation, editing_text: bool) -> impl FnOnce(EditOutcome) {
-    move |outcome| {
+fn select_after_edit(location: ElementLocation, editing_text: bool) -> EditCallback {
+    Box::new(move |outcome| {
         if matches!(outcome, EditOutcome::Applied) {
             set_selected_element(
                 Some(ElementSelection { location, instance_index: 0, editing_text }),
                 SelectionNotification::Now,
             );
         }
-    }
+    })
 }
 
 fn submit_component_drop(
@@ -1593,11 +1584,14 @@ fn submit_component_drop(
     component_name: String,
     kind: ui::ElementKind,
 ) {
-    send_workspace_edit_with_callback(
+    send_workspace_edit_with_post_edit(
         format!("Add element {component_name}"),
         edit,
         false,
-        select_after_edit(inserted, kind == ui::ElementKind::Text),
+        PostEdit {
+            callback: Some(select_after_edit(inserted, kind == ui::ElementKind::Text)),
+            ..Default::default()
+        },
     );
 }
 
@@ -1666,11 +1660,11 @@ fn wrap_selected_element_in_layout(layout: SharedString) {
         return;
     };
 
-    send_workspace_edit_with_callback(
+    send_workspace_edit_with_post_edit(
         format!("Wrap in {layout}"),
         edit,
         true,
-        select_after_edit(inserted, false),
+        PostEdit { callback: Some(select_after_edit(inserted, false)), ..Default::default() },
     );
 }
 
@@ -1729,11 +1723,11 @@ fn paste_element(at_pointer: bool, x: f32, y: f32) {
         return;
     }
 
-    send_workspace_edit_with_callback(
+    send_workspace_edit_with_post_edit(
         "Paste element".to_string(),
         edit,
         false,
-        select_after_edit(inserted, false),
+        PostEdit { callback: Some(select_after_edit(inserted, false)), ..Default::default() },
     );
 }
 
@@ -2198,26 +2192,24 @@ enum EditOutcome {
 
 type EditCallback = Box<dyn FnOnce(EditOutcome)>;
 
-fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit: bool) -> bool {
-    send_workspace_edit_impl(label, edit, test_edit, None)
-}
-
-/// Run the callback once the preview has processed the staged edit or the edit fails.
-/// Only changes to the previewed file enter its history and get a callback.
-fn send_workspace_edit_with_callback(
-    label: String,
-    edit: lsp_types::WorkspaceEdit,
-    test_edit: bool,
-    callback: impl FnOnce(EditOutcome) + 'static,
-) -> bool {
-    send_workspace_edit_impl(label, edit, test_edit, Some(Box::new(callback)))
-}
-
-fn send_workspace_edit_impl(
-    label: String,
-    edit: lsp_types::WorkspaceEdit,
-    test_edit: bool,
+#[derive(Default)]
+struct PostEdit {
+    /// Select this component before compiling the expected source.
+    component_to_show: Option<String>,
+    /// Run once the preview has processed the edit or the edit fails.
     callback: Option<EditCallback>,
+}
+
+fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit: bool) -> bool {
+    send_workspace_edit_with_post_edit(label, edit, test_edit, PostEdit::default())
+}
+
+/// Only edits to the previewed file enter its history and support post-edit actions.
+fn send_workspace_edit_with_post_edit(
+    label: String,
+    edit: lsp_types::WorkspaceEdit,
+    test_edit: bool,
+    post_edit: PostEdit,
 ) -> bool {
     let Some(document_cache) = document_cache() else {
         return false;
@@ -2265,13 +2257,13 @@ fn send_workspace_edit_impl(
             return false;
         }
         if let Some((url, contents)) = proposed {
-            preview_state.history.stage(&url, contents, callback);
-        } else if callback.is_some() {
+            preview_state.history.stage(&url, contents, post_edit);
+        } else if post_edit.callback.is_some() || post_edit.component_to_show.is_some() {
             tracing::warn!(
                 %label,
                 preview = ?preview_state.current_component().map(|c| c.url),
                 ?documents,
-                "Skipping edit callback because the edit doesn't touch the previewed file"
+                "Skipping post-edit actions because the edit doesn't touch the previewed file"
             );
         }
         preview_state.wait_for_documents(documents.iter());
@@ -2843,6 +2835,13 @@ async fn reload_preview_impl(
         i_slint_editor_preview::ByteFormat::Utf16
     };
 
+    let target = source
+        .as_deref()
+        .and_then(|contents| {
+            PREVIEW_STATE
+                .with_borrow(|state| state.history.component_to_show(&component.url, contents))
+        })
+        .or_else(|| component.component.clone());
     let compile_inputs = Rc::downgrade(&inputs);
     let (mut diagnostics, compiled, open_import_callback, source_file_versions, no_component) =
         parse_source(
@@ -2851,7 +2850,7 @@ async fn reload_preview_impl(
             version,
             source,
             style,
-            component.component.clone(),
+            target,
             move |path| {
                 let inputs = compile_inputs.upgrade();
                 Box::pin(async move {
@@ -4292,7 +4291,7 @@ mod tests {
     }
 
     #[test]
-    fn adding_component_sends_the_edit_before_clearing_and_reloads_its_source() {
+    fn adding_component_keeps_the_current_preview_until_its_source_arrives() {
         let editor = availability_test_editor();
         apply_availability_test_source(
             &editor,
@@ -4307,6 +4306,7 @@ mod tests {
                 Some(Rc::new(CapturePreviewToLsp { messages: messages.clone() }));
         });
 
+        let original_selection = selected_element().unwrap();
         add_new_component();
 
         let messages = messages.borrow();
@@ -4318,13 +4318,15 @@ mod tests {
             panic!("Expected one edited file");
         };
         PREVIEW_STATE.with_borrow(|state| {
-            assert!(state.component_instance().is_none());
+            assert!(state.component_instance().is_some());
             assert!(state.dependencies.contains(&url));
+            assert_eq!(state.current_component().unwrap().component.as_deref(), Some("Main"));
             assert_eq!(
-                state.current_component().unwrap().component.as_deref(),
+                state.history.component_to_show(&url, &edited.contents).as_deref(),
                 Some("MyComponent")
             );
-            assert!(state.selected.is_none());
+            assert!(state.history.component_to_show(&url, "export component Other {}").is_none());
+            assert_eq!(state.selected.as_ref(), Some(&original_selection));
         });
         set_contents(&VersionedUrl::new(url, Some(25)), edited.contents.clone());
         assert_eq!(

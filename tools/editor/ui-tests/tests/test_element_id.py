@@ -178,10 +178,17 @@ def test_rename_component_from_outline(
     canvas_name: str,
 ) -> None:
     source_file = fixture_project / OUTLINE_SOURCE
-    baseline = source_file.read_bytes()
+    baseline = (
+        source_file.read_bytes() + b"\nexport component Other inherits Window {}\n"
+    )
+    source_file.write_bytes(baseline)
     snapshot = SourceSnapshot.capture(fixture_project)
 
-    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+    with launch_editor(
+        editor_binary,
+        editor_environment,
+        extra_arguments=[str(source_file), "OutlineCases"],
+    ) as editor:
         wait_for_source(source_file, baseline)
         window = first_window(editor)
         begin_component_rename(window, start)
