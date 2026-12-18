@@ -135,13 +135,7 @@ pub fn color_field_data(property: ui::PropertyValue) -> ui::ColorFieldData {
         ui::BrushKind::Conic => "Conic Gradient",
         ui::BrushKind::Solid => "",
     };
-    ui::ColorFieldData {
-        mode,
-        fill: property.fill,
-        label: label.into(),
-        unsupported: !property.value_resolved,
-        allow_gradient,
-    }
+    ui::ColorFieldData { mode, fill: property.fill, label: label.into(), allow_gradient }
 }
 
 fn color_field_expression(text: &str) -> Option<(String, slint::Color)> {
@@ -545,7 +539,6 @@ mod tests {
         )));
         assert_eq!(solid.mode, ui::ColorFieldMode::Solid);
         assert_eq!(solid.label, "");
-        assert!(!solid.unsupported);
         assert!(!solid.allow_gradient);
 
         for (kind, label) in [

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { BrushKind } from "../../properties.slint";
-import { Style, Metrics, Colors, Typography, FillPickerStyle } from "../../style.slint";
+import { Style, FillPickerStyle } from "../../style.slint";
 import { FillSession } from "fill-session.slint";
 import { InspectorColorControls } from "components/color-controls.slint";
 import { InspectorGradientGeometry } from "components/gradient-geometry.slint";
@@ -45,7 +45,7 @@ export component InspectorFillPicker inherits Rectangle {
             style: root.style;
             parent-origin: picker-focus.absolute-position;
             title: @tr("Fill");
-            show-fill-modes: FillSession.field-data.allow-gradient && FillSession.editable;
+            show-fill-modes: FillSession.field-data.allow-gradient && FillSession.open;
             gradient: FillSession.working-fill.kind != BrushKind.solid;
             mode-selected(gradient) => {
                 picker-focus.focus();
@@ -57,23 +57,7 @@ export component InspectorFillPicker inherits Rectangle {
                 picker-focus.focus();
             }
             closed => { FillSession.close-picker(true, true); }
-            if FillSession.field-data.unsupported: VerticalLayout {
-                spacing: Metrics.space-compact;
-                Text {
-                    text: FillSession.value.code;
-                    color: Colors.foreground;
-                    font-size: Typography.control.size;
-                    overflow: elide;
-                }
-                Text {
-                    text: @tr("This expression cannot be edited as a fill.");
-                    color: Colors.muted;
-                    font-size: Typography.caption.size;
-                    wrap: word-wrap;
-                }
-            }
-
-            if FillSession.editable && FillSession.working-fill.kind != BrushKind.solid: InspectorGradientGeometry {
+            if FillSession.open && FillSession.working-fill.kind != BrushKind.solid: InspectorGradientGeometry {
                 value: FillSession.working-fill;
                 canvas-active: FillSession.canvas-active;
                 session-key: FillSession.request.target.session-key;
@@ -94,19 +78,19 @@ export component InspectorFillPicker inherits Rectangle {
                 }
             }
 
-            if FillSession.editable && FillSession.working-fill.kind != BrushKind.solid: InspectorGradientStops { }
-            if !FillSession.field-data.unsupported && FillSession.working-fill.kind == BrushKind.solid: InspectorColorControls {
+            if FillSession.open && FillSession.working-fill.kind != BrushKind.solid: InspectorGradientStops { }
+            if FillSession.working-fill.kind == BrushKind.solid: InspectorColorControls {
                 value: FillSession.working-color;
-                editable: FillSession.editable;
+                editable: FillSession.open;
                 session-key: FillSession.request.target.session-key + ":" + FillSession.selected-stop;
                 preview(c) => {
                     return FillSession.preview-color(c);
                 }
             }
 
-            if !FillSession.field-data.unsupported: InspectorRecentFills {
+            InspectorRecentFills {
                 allow-gradient: FillSession.field-data.allow-gradient;
-                editable: FillSession.editable;
+                editable: FillSession.open;
                 chosen(fill) => {
                     picker-focus.focus();
                     FillSession.select-recent(fill);
@@ -130,14 +114,14 @@ export component InspectorFillPicker inherits Rectangle {
             }
             InspectorColorControls {
                 value: FillSession.working-color;
-                editable: FillSession.editable && FillSession.stop-panel-open;
+                editable: FillSession.open && FillSession.stop-panel-open;
                 session-key: FillSession.request.target.session-key + ":" + FillSession.selected-stop + ":" + (FillSession.stop-panel-open ? "open" : "closed");
                 preview(c) => {
                     return FillSession.preview-color(c);
                 }
             }
-            if !FillSession.field-data.unsupported: InspectorRecentFills {
-                editable: FillSession.editable;
+            InspectorRecentFills {
+                editable: FillSession.open;
                 chosen(fill) => {
                     FillSession.preview-color(fill.color);
                 }
