@@ -4,5 +4,6 @@
 {
     "edition": "1.20",
     "main": "gallery.slint",
-    "experimental-features": ["interfaces", "shadowable", "closures", "named-slots", "custom-mouse-cursor", "component-container"]
+    "experimental-features": ["interfaces", "shadowable", "closures", "named-slots", "custom-mouse-cursor", "component-container"],
+    "fonts": ["../assets/Inter-VariableFont.ttf"]
 }
