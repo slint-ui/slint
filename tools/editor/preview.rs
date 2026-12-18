@@ -4410,16 +4410,43 @@ mod tests {
         }
 
         #[test]
-        fn a_source_position_outside_the_preview_selects_nothing() {
+        fn a_source_position_outside_the_preview_keeps_the_selection() {
             let editor = availability_test_editor();
             apply_availability_test_source(&editor, SOURCE_POSITION_TEST, true);
             let other = Url::from_file_path(std::env::temp_dir().join("outside.slint")).unwrap();
+            let selected = selected_element();
 
             show_source_position(other, INSIDE_TEXT);
 
-            assert_eq!(selected_element(), None);
+            assert_eq!(selected_element(), selected);
             reset_preview_state(Default::default());
         }
+    }
+
+    #[test]
+    fn loading_a_preview_selects_its_root_element() {
+        let editor = availability_test_editor();
+        let source = "export component Main inherits Rectangle {\n    Rectangle { width: 10px; height: 10px; }\n}";
+        apply_availability_test_source(&editor, source, true);
+
+        assert_eq!(
+            selected_element().map(|selection| u32::from(selection.location.offset)),
+            source.find("Rectangle {").map(|offset| offset as u32)
+        );
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
+    fn reloading_a_preview_keeps_an_empty_selection() {
+        let editor = availability_test_editor();
+        let source = "export component Main inherits Rectangle {\n    Rectangle { width: 10px; height: 10px; }\n}";
+        apply_availability_test_source(&editor, source, true);
+        element_selection::unselect_element(SelectionNotification::Never);
+
+        apply_availability_test_source(&editor, source, true);
+
+        assert_eq!(selected_element(), None);
+        reset_preview_state(Default::default());
     }
 
     #[test]
