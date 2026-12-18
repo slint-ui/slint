@@ -208,6 +208,24 @@ pub struct ProjectFile {
 
 pub const FILE_NAME: &str = "slint-project.json";
 
+/// An entry of `fonts` in a project file.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FontEntry {
+    /// A font file, resolved against the directory of the project file.
+    File(SourcePath),
+    /// The path of a font file in a library, without the leading `@`.
+    Library(String),
+}
+
+impl core::fmt::Display for FontEntry {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::File(path) => path.fmt(f),
+            Self::Library(path) => write!(f, "@{path}"),
+        }
+    }
+}
+
 /// Returns whether `path` names a project file.
 pub fn is_project_file(path: &Path) -> bool {
     path.file_name().is_some_and(|name| name == FILE_NAME)
@@ -548,13 +566,10 @@ impl ProjectFile {
         self.data.include_paths.as_ref()
     }
 
-    pub fn fonts(&self) -> Option<&Vec<PathBuf>> {
-        self.data.fonts.as_ref()
-    }
-
-    /// Where each entry of `fonts` is, for diagnostics about it.
-    pub fn font_locations(&self) -> Vec<SourceLocation> {
+    /// The entries of `fonts`, each with where it is in the file, for diagnostics about it.
+    pub fn fonts(&self) -> Vec<(FontEntry, SourceLocation)> {
         let fonts = self.data.fonts.as_deref().unwrap_or_default();
+        let project_directory = self.source_path.parent();
         let (source_file, spans) = match &self.font_spans {
             Some((text, spans)) => (
                 std::sync::Arc::new(SourceFileInner::new(self.source_path.clone(), text.clone())),
@@ -562,14 +577,26 @@ impl ProjectFile {
             ),
             None => (SourceFileInner::from_path_only(self.source_path.clone()), &[][..]),
         };
-        (0..fonts.len())
-            .map(|index| SourceLocation {
-                source_file: Some(source_file.clone()),
-                span: spans
-                    .get(index)
-                    .cloned()
-                    .flatten()
-                    .map_or(Span::new(0, 0), |span| Span::new(span.start, span.len())),
+        fonts
+            .iter()
+            .enumerate()
+            .map(|(index, font)| {
+                let font = font.to_string_lossy();
+                let entry = match font.strip_prefix('@') {
+                    Some(library_path) => FontEntry::Library(library_path.into()),
+                    None => FontEntry::File(
+                        project_directory.join(&font).unwrap_or_else(|| SourcePath::new(&*font)),
+                    ),
+                };
+                let location = SourceLocation {
+                    source_file: Some(source_file.clone()),
+                    span: spans
+                        .get(index)
+                        .cloned()
+                        .flatten()
+                        .map_or(Span::new(0, 0), |span| Span::new(span.start, span.len())),
+                };
+                (entry, location)
             })
             .collect()
     }
@@ -640,12 +667,8 @@ impl ProjectFile {
     /// leaving the settings the project file doesn't specify untouched.
     /// Its experimental features add to the ones `compiler_config` already enables.
     pub fn apply_to(&self, compiler_config: &mut crate::CompilerConfiguration) {
-        let data = self.resolved_data();
-        data.apply_to(compiler_config);
+        self.resolved_data().apply_to(compiler_config);
         compiler_config.edition_location = Some(self.edition_location());
-        if let Some(fonts) = data.fonts {
-            compiler_config.font_locations = fonts.into_iter().zip(self.font_locations()).collect();
-        }
         compiler_config.project_roots = vec![normalize_project_root(self.source_path.clone())];
         compiler_config.project_files = match self.rust_macro_edition {
             None => vec![self.source_path.clone()],
@@ -666,11 +689,6 @@ impl ProjectFile {
                 *path = resolve_source_relative_path(&project_directory, path.clone());
             }
         }
-        if let Some(fonts) = &mut data.fonts {
-            for path in fonts.iter_mut().filter(|path| !path.to_string_lossy().starts_with('@')) {
-                *path = resolve_source_relative_path(&project_directory, path.clone());
-            }
-        }
         #[expect(deprecated)]
         {
             data.main = self.main().map(|entry| entry.to_legacy_path());
@@ -679,11 +697,11 @@ impl ProjectFile {
     }
 }
 
-/// Appends the `paths` that `existing` doesn't contain yet.
-pub fn append_paths(existing: &mut Vec<PathBuf>, paths: Vec<PathBuf>) {
+/// Appends the `paths` that `include_paths` doesn't contain yet.
+pub fn append_include_paths(include_paths: &mut Vec<PathBuf>, paths: Vec<PathBuf>) {
     for path in paths {
-        if !existing.contains(&path) {
-            existing.push(path);
+        if !include_paths.contains(&path) {
+            include_paths.push(path);
         }
     }
 }
@@ -694,10 +712,7 @@ impl ProjectFileData {
         if let (Some(include_paths), Some(project_paths)) =
             (&mut merged.include_paths, project.include_paths)
         {
-            append_paths(include_paths, project_paths);
-        }
-        if let (Some(fonts), Some(project_fonts)) = (&mut merged.fonts, project.fonts) {
-            append_paths(fonts, project_fonts);
+            append_include_paths(include_paths, project_paths);
         }
         if let (Some(library_paths), Some(project_paths)) =
             (&mut merged.library_paths, project.library_paths)
@@ -714,7 +729,7 @@ impl ProjectFileData {
             schema: _,
             library_paths,
             include_paths,
-            fonts,
+            fonts: _,
             experimental_features,
             main: _,
             edition,
@@ -722,9 +737,6 @@ impl ProjectFileData {
         } = self;
         if let Some(include_paths) = include_paths {
             compiler_config.include_paths = include_paths.clone();
-        }
-        if let Some(fonts) = fonts {
-            compiler_config.fonts = fonts.clone();
         }
         if let Some(library_paths) = library_paths {
             compiler_config.library_paths = library_paths.clone();
@@ -773,8 +785,8 @@ fn deserialize_supported_enum<'de, D: serde::Deserializer<'de>, T: serde::de::De
 impl Overrides {
     /// Applies `project_file` to `config`, then these overrides.
     /// Experimental features set here replace the project file's.
-    /// Include paths, fonts, and library paths add to those of the project file.
-    /// An include path or a font comes before the project file's,
+    /// Include paths and library paths add to those of the project file.
+    /// An include path comes before the project file's,
     /// and a library path replaces the project file's library of the same name.
     pub fn apply(
         &self,
@@ -991,9 +1003,9 @@ pub fn resolve_relative_path(directory: &Path, path: PathBuf) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::{
-        FILE_NAME, Overrides, ProjectFile, ProjectFileData, SlintEdition, is_project_file,
-        normalize_project_root, project_root, resolve_input, resolve_relative_path,
-        resolve_source_relative_path,
+        FILE_NAME, FontEntry, Overrides, ProjectFile, ProjectFileData, SlintEdition,
+        is_project_file, normalize_project_root, project_root, resolve_input,
+        resolve_relative_path, resolve_source_relative_path,
     };
     use crate::{ExperimentalFeature, ExperimentalFeatures};
     use crate::{generator::OutputFormat, source_path::SourcePath};
@@ -1060,7 +1072,7 @@ mod tests {
     #[test]
     fn override_paths_add_to_the_project_paths() {
         with_project_file_contents(
-            r#"{"edition":"1.20","include-paths":["include","shared"],"library-paths":{"widgets":"lib","icons":"icons"},"fonts":["Inter.ttf","Noto.otf"]}"#,
+            r#"{"edition":"1.20","include-paths":["include","shared"],"library-paths":{"widgets":"lib","icons":"icons"}}"#,
             |path| {
                 let project = ProjectFile::load(path).unwrap();
                 let project_directory = project.source_path().parent();
@@ -1071,7 +1083,6 @@ mod tests {
                     project: super::ProjectFileData {
                         include_paths: Some(vec![PathBuf::from("/api"), resolve("shared")]),
                         library_paths: Some(HashMap::from([("widgets".into(), "/api-lib".into())])),
-                        fonts: Some(vec![PathBuf::from("/api.ttf"), resolve("Noto.otf")]),
                         ..Default::default()
                     },
                     ..Default::default()
@@ -1087,10 +1098,6 @@ mod tests {
                         ("widgets".into(), PathBuf::from("/api-lib")),
                         ("icons".into(), resolve("icons")),
                     ])
-                );
-                assert_eq!(
-                    config.fonts,
-                    vec![PathBuf::from("/api.ttf"), resolve("Noto.otf"), resolve("Inter.ttf")]
                 );
             },
         );
@@ -1450,9 +1457,9 @@ mod tests {
         }"#;
         let project = load_project_file(source).unwrap();
         let entries: Vec<_> = project
-            .font_locations()
+            .fonts()
             .iter()
-            .map(|location| &source[location.span.offset..][..location.span.length])
+            .map(|(_, location)| &source[location.span.offset..][..location.span.length])
             .collect();
         assert_eq!(entries, [r#""a.ttf""#, r#""with \"quote\".ttf""#]);
     }
@@ -1462,9 +1469,9 @@ mod tests {
         let source = r#"{ "edition": "1.20", "fonts": ["a\/b.ttf", "c.ttf"] }"#;
         let project = load_project_file(source).unwrap();
         let entries: Vec<_> = project
-            .font_locations()
+            .fonts()
             .iter()
-            .map(|location| &source[location.span.offset..][..location.span.length])
+            .map(|(_, location)| &source[location.span.offset..][..location.span.length])
             .collect();
         assert_eq!(entries, ["", r#""c.ttf""#]);
     }
@@ -1482,12 +1489,12 @@ mod tests {
             br#"{ "edition": "1.20", "fonts": ["fonts/Font.ttf"] }"#.to_vec(),
         )
         .unwrap();
-        let config = project.into_compiler_configuration(OutputFormat::Interpreter);
+        let fonts: Vec<_> = project.fonts().into_iter().map(|(font, _)| font).collect();
         assert_eq!(
-            config.fonts.iter().map(SourcePath::new).collect::<Vec<_>>(),
-            [SourcePath::new("https://example.com/app/fonts/Font.ttf")]
+            fonts,
+            [FontEntry::File(SourcePath::new("https://example.com/app/fonts/Font.ttf"))]
         );
-        assert!(matches!(SourcePath::new(&config.fonts[0]), SourcePath::Url(_)));
+        assert!(matches!(&fonts[0], FontEntry::File(SourcePath::Url(_))));
     }
 
     #[test]
@@ -1499,16 +1506,16 @@ mod tests {
             }"#,
             |path| {
                 let project = ProjectFile::load(path).unwrap();
-                let compiler_config =
-                    project.into_compiler_configuration(OutputFormat::Interpreter);
                 let project_directory = path.parent().unwrap();
 
                 assert_eq!(
-                    compiler_config.fonts,
-                    vec![
-                        project_directory.join("fonts/Inter.ttf"),
-                        project_directory.parent().unwrap().join("shared/Noto.otf"),
-                        PathBuf::from("@material/Roboto.ttf"),
+                    project.fonts().into_iter().map(|(font, _)| font).collect::<Vec<_>>(),
+                    [
+                        FontEntry::File(SourcePath::new(project_directory.join("fonts/Inter.ttf"))),
+                        FontEntry::File(SourcePath::new(
+                            project_directory.parent().unwrap().join("shared/Noto.otf")
+                        )),
+                        FontEntry::Library("material/Roboto.ttf".into()),
                     ]
                 );
             },
@@ -1524,7 +1531,6 @@ mod tests {
 
             assert_eq!(compiler_config.include_paths, default_config.include_paths);
             assert_eq!(compiler_config.library_paths, default_config.library_paths);
-            assert_eq!(compiler_config.fonts, default_config.fonts);
             assert_eq!(compiler_config.style, default_config.style);
             assert_eq!(compiler_config.experimental_features, default_config.experimental_features);
         });
