@@ -962,11 +962,7 @@ pub fn create_swap_element_workspace_edit(
     let doc = document_cache.get_document_by_path(&path)?;
     let source_file = doc.node.as_ref().unwrap().source_file.clone();
 
-    let mut selection_offset = drop_info.insert_info.insertion_position.offset()
-        + TextSize::new(
-            new_text.chars().take_while(|c| c.is_whitespace()).map(|c| c.len_utf8()).sum::<usize>()
-                as u32,
-        );
+    let mut selection_offset = drop_info.insert_info.insertion_position.offset();
 
     let mut edits = Vec::with_capacity(3);
 
@@ -1011,6 +1007,9 @@ pub fn create_swap_element_workspace_edit(
                 )
             }),
     );
+
+    // The edits above use the original file's offsets. Add the new indentation afterward.
+    selection_offset += TextSize::new((new_text.len() - new_text.trim_start().len()) as u32);
 
     let start_pos = util::text_size_to_lsp_position(
         &source_file,
