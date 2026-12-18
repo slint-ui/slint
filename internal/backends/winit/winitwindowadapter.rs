@@ -1546,6 +1546,20 @@ impl WinitWindowAdapter {
         self.window().dispatch_event(WindowEvent::internal(event));
     }
 
+    #[cfg(muda)]
+    fn release_buttons_consumed_by_native_menu(&self) {
+        if self.pressed_buttons.replace(0) == 0 {
+            return;
+        }
+        self.pointer_grab_target.take();
+        let self_weak = self.self_weak.clone();
+        i_slint_core::timers::Timer::single_shot(Default::default(), move || {
+            if let Some(this) = self_weak.upgrade() {
+                this.dispatch_internal_event(BackendMouseEvent::Exit);
+            }
+        });
+    }
+
     /// Yields this window and its parent windows, each with `position` in its own logical
     /// coordinates. Stops at a popup whose position the platform doesn't report.
     fn ancestors(&self, position: LogicalPoint) -> impl Iterator<Item = (Rc<Self>, LogicalPoint)> {
@@ -3021,6 +3035,7 @@ impl WindowAdapterInternal for WinitWindowAdapter {
                 &self.shared_backend_data.event_queue,
             ) {
                 context_menu_muda_adapter.replace(Some(new_adapter));
+                self.release_buttons_consumed_by_native_menu();
                 return true;
             }
         }
