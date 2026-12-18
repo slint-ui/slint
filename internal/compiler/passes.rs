@@ -138,7 +138,7 @@ pub async fn run_passes(
             .any(|diagnostic| diagnostic.level() == crate::diagnostics::DiagnosticLevel::Error)
     };
     let diagnostics_before_slot_collections = diag.iter().count();
-    lower_slot_collections::lower_slot_collections(
+    let has_slot_collections = lower_slot_collections::lower_slot_collections(
         doc,
         &symbol_counters,
         &mut forwarded_references,
@@ -197,7 +197,7 @@ pub async fn run_passes(
         }
     });
 
-    if has_widget_errors {
+    if has_widget_errors && has_slot_collections {
         return raw_type_loader;
     }
     inlining::inline(doc, inlining::InlineSelection::InlineOnlyRequiredComponents, diag);

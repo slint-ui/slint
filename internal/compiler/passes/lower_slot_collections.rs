@@ -67,7 +67,7 @@ pub(super) fn lower_slot_collections(
     symbols: &SymbolCounters,
     forwarded_references: &mut ForwardedReferenceCache,
     diag: &mut BuildDiagnostics,
-) {
+) -> bool {
     let mut contracts = Vec::new();
     let mut seen_components = HashSet::new();
     doc.visit_all_used_components(|component| {
@@ -121,7 +121,7 @@ pub(super) fn lower_slot_collections(
         }
     });
     if contracts.is_empty() {
-        return;
+        return false;
     }
     let mut groups = Vec::new();
     let mut seen = HashSet::new();
@@ -321,6 +321,7 @@ pub(super) fn lower_slot_collections(
             }
         });
     });
+    true
 }
 
 fn collection_children(contract: &Contract, group: &ElementRc) -> Vec<ElementRc> {
