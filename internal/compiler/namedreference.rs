@@ -209,13 +209,7 @@ impl NamedReferenceInner {
     }
 
     pub(crate) fn snapshot(&self, snapshotter: &mut crate::typeloader::Snapshotter) -> Self {
-        let element = if let Some(el) = self.element.upgrade() {
-            Rc::downgrade(&snapshotter.use_element(&el))
-        } else {
-            std::rc::Weak::default()
-        };
-
-        Self { element, name: self.name.clone() }
+        Self { element: snapshotter.use_element_weak(&self.element), name: self.name.clone() }
     }
 }
 
