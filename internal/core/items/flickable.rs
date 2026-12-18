@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-// cSpell: ignore tmax tmin untimed
+// cSpell: ignore tmax tmin
 //! The implementation details behind the Flickable
 
 //! The `Flickable` item
@@ -1741,7 +1741,7 @@ mod velocity_history_tests {
     }
 
     #[test]
-    fn untimed_event_in_timed_gesture_uses_previous_sample_time() {
+    fn event_without_time_in_timed_gesture_uses_previous_sample_time() {
         let start = crate::animations::current_tick();
         let mut inner = FlickableDataInner {
             pressed_mouse_state: Some((start, LogicalPoint::new(50., 100.))),
@@ -1783,7 +1783,7 @@ mod velocity_history_tests {
     }
 
     #[test]
-    fn untimed_gesture_ignores_platform_times() {
+    fn gesture_without_times_ignores_platform_times() {
         let start = crate::animations::current_tick();
         let mut inner = FlickableDataInner {
             pressed_mouse_state: Some((start, LogicalPoint::new(50., 100.))),
