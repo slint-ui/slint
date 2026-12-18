@@ -141,21 +141,16 @@ pub mod cpp_ast {
         pub fn split_off_cpp_files(&mut self, header_file_name: String, count: usize) -> Vec<File> {
             let mut cpp_files = Vec::with_capacity(count);
             if count > 0 {
-                let mut definitions = Vec::new();
-
-                let mut i = 0;
-                while i < self.definitions.len() {
-                    if matches!(
-                        &self.definitions[i],
-                        Declaration::Function(Function { template_parameters: Some(..), .. })
-                            | Declaration::TypeAlias(..)
-                    ) {
-                        i += 1;
-                        continue;
-                    }
-
-                    definitions.push(self.definitions.remove(i));
-                }
+                let mut definitions = self
+                    .definitions
+                    .extract_if(.., |definition| {
+                        !matches!(
+                            definition,
+                            Declaration::Function(Function { template_parameters: Some(..), .. })
+                                | Declaration::TypeAlias(..)
+                        )
+                    })
+                    .collect::<Vec<_>>();
 
                 let mut cpp_resources = self
                     .resources
@@ -605,6 +600,40 @@ fn remove_parentheses(expr: &str) -> &str {
     } else {
         expr
     }
+}
+
+#[test]
+fn split_cpp_files_preserves_definition_order() {
+    let function =
+        |name: &str| Declaration::Function(Function { name: name.into(), ..Default::default() });
+    let mut header = File {
+        definitions: vec![
+            function("first"),
+            Declaration::Function(Function {
+                template_parameters: Some("typename T".into()),
+                ..Default::default()
+            }),
+            function("second"),
+            Declaration::TypeAlias(TypeAlias::default()),
+            function("third"),
+        ],
+        ..Default::default()
+    };
+
+    let files = header.split_off_cpp_files("example.h".into(), 2);
+
+    let [Declaration::Function(template), Declaration::TypeAlias(_)] =
+        header.definitions.as_slice()
+    else {
+        panic!("expected the template and alias in the header");
+    };
+    assert!(template.template_parameters.is_some());
+    let names =
+        files.iter().flat_map(|file| &file.definitions).map(|definition| match definition {
+            Declaration::Function(f) => f.name.as_str(),
+            _ => panic!("expected a function"),
+        });
+    assert_eq!(names.collect::<Vec<_>>(), ["first", "second", "third"]);
 }
 
 #[test]
