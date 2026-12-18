@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-// cSpell: ignore ADDFB CRTC crtcs htotal LCDIF modeset NONBLOCK virtio vrefresh vtotal
+// cSpell: ignore ADDFB CRTC crtcs htotal EBUSY LCDIF modeset nonblocking NONBLOCK virtio vrefresh vtotal
 use std::cell::{Cell, RefCell};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::rc::Rc;
@@ -819,7 +819,10 @@ impl DrmOutput {
         let first_frame =
             matches!(*self.page_flip_state.borrow(), PageFlipState::NoFrameBufferPosted);
         if let Some(atomic) = self.atomic_output() {
-            match self.commit(&atomic, framebuffer_handle, None, first_frame) {
+            match retry_while_busy(
+                || self.commit(&atomic, framebuffer_handle, None, first_frame),
+                std::thread::sleep,
+            ) {
                 Ok(()) => {
                     *self.page_flip_state.borrow_mut() = if first_frame {
                         PageFlipState::InitialBufferPosted
@@ -843,9 +846,18 @@ impl DrmOutput {
         }
 
         if !first_frame {
-            self.drm_device
-                .page_flip(self.crtc, framebuffer_handle, drm::control::PageFlipFlags::EVENT, None)
-                .map_err(|e| format!("Error presenting framebuffer on screen: {e}"))?;
+            retry_while_busy(
+                || {
+                    self.drm_device.page_flip(
+                        self.crtc,
+                        framebuffer_handle,
+                        drm::control::PageFlipFlags::EVENT,
+                        None,
+                    )
+                },
+                std::thread::sleep,
+            )
+            .map_err(|e| format!("Error presenting framebuffer on screen: {e}"))?;
 
             *self.page_flip_state.borrow_mut() = PageFlipState::WaitingForPageFlip {
                 _buffer_to_keep_alive_until_flip: buffer_to_keep_alive,
@@ -1139,6 +1151,35 @@ fn select_requested_mode(
         })
 }
 
+/// How long [`retry_while_busy`] waits between attempts.
+const BUSY_RETRY_INTERVAL: std::time::Duration = std::time::Duration::from_millis(10);
+/// How long [`retry_while_busy`] keeps trying before it returns `EBUSY`.
+const BUSY_RETRY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Calls `send` until it returns anything other than `EBUSY`,
+/// calling `sleep` between attempts, for up to [`BUSY_RETRY_TIMEOUT`].
+/// A page flip or nonblocking atomic commit fails with `EBUSY` while the display still applies an
+/// earlier commit.
+/// After an HDMI hotplug, meson keeps the CRTC off for about 1.4 s (#15660).
+fn retry_while_busy(
+    mut send: impl FnMut() -> std::io::Result<()>,
+    mut sleep: impl FnMut(std::time::Duration),
+) -> std::io::Result<()> {
+    let mut waited = std::time::Duration::ZERO;
+    loop {
+        match send() {
+            Err(error)
+                if error.raw_os_error() == Some(nix::errno::Errno::EBUSY as i32)
+                    && waited < BUSY_RETRY_TIMEOUT =>
+            {
+                sleep(BUSY_RETRY_INTERVAL);
+                waited += BUSY_RETRY_INTERVAL;
+            }
+            result => return result,
+        }
+    }
+}
+
 impl crate::fullscreenwindowadapter::CursorPlane for DrmOutput {
     fn set_image(&self, image: Option<(&[u32], (u32, u32))>) -> bool {
         self.set_cursor_image(image)
@@ -1159,3 +1200,5 @@ impl crate::fullscreenwindowadapter::CursorPlane for DrmOutput {
 
 #[cfg(test)]
 mod mode_tests;
+#[cfg(test)]
+mod retry_tests;
