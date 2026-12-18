@@ -14,13 +14,14 @@ export component ViewerPopup inherits PopupWindow {
     out property <length> panel-width: Style.dialog.width;
     in property <string> label;
     close-policy: close-on-click-outside;
-    x: root.anchor-width - self.width + Metrics.space-large;
+    x: root.anchor-width - self.width;
     y: root.anchor-height + Metrics.space-small;
-    width: root.panel-width + 2 * Metrics.space-large;
-    height: panel.y + panel.height + Metrics.space-large;
+    width: root.panel-width;
+    height: panel.y + panel.height;
     panel := FloatingSurface {
-        x: Metrics.space-large; y: Metrics.space-regular;
+        x: 0px; y: Metrics.space-regular;
         width: root.panel-width; height: root.panel-height;
+        in-popup: true;
         accessible-role: groupbox; accessible-label: root.label;
         border-radius: Style.floating-surface.radius;
         background: ViewerStyle.popup;
@@ -31,7 +32,7 @@ export component ViewerPopup inherits PopupWindow {
         x: root.anchor-width / 2 - root.x - self.width / 2; y: 0px;
         width: Metrics.space-section; height: Metrics.space-regular;
         commands: "M 0 10 L 14 -4 L 28 10";
-        fill: ViewerStyle.arrow; stroke: ViewerStyle.border; stroke-width: Metrics.border-width;
+        fill: ViewerStyle.arrow;
     }
     TooltipOverlay { in-popup: true; }
 }
