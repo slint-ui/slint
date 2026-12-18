@@ -7,7 +7,6 @@ import { EditorCursors } from "cursors/index.slint";
 import { Icons } from "icons/index.slint";
 import { Properties } from "properties.slint";
 import { Style, Metrics, Typography, Colors } from "style.slint";
-import "./assets/Inter-VariableFont.ttf";
 import { Api, CoordinateSpace, EditorSurfaceMode, ElementKind, Hover, InlineTextEdit, InlineTextEditStart } from "api.slint";
 import { Project } from "project.slint";
 export { Displays, Display, DisplayId } from "display.slint";
@@ -15,6 +14,7 @@ import { Snapping } from "snapping.slint";
 import { Diagnostics } from "diagnostics.slint";
 export { Diagnostics, Diagnostic, DiagnosticLevel, FileDiagnosticSummary, PreviewAvailability } from "diagnostics.slint";
 import { Preview } from "preview.slint";
+import { ProjectSetupDialog } from "views/project-setup/index.slint";
 import { StartupWizard } from "startup-wizard.slint";
 import { CanvasView, ZoomLevel } from "canvas-view.slint";
 import { ElementVisuals } from "element-visuals.slint";
@@ -32,7 +32,7 @@ import { FloatingSurface, SidebarToggleButton, TooltipOverlay, VerticalResizeDiv
 import { ShadowSession, ShadowGesture, ShadowValues, InspectorShadowPicker, ShadowOverlay } from "views/shadow-picker/index.slint";
 import { FillSession, FillSessionRequest, FillSessionTarget, InspectorFillPicker, GradientOverlay } from "views/color-picker/index.slint";
 import { CanvasContextMenu, CanvasPanArea, EditorCanvas } from "views/canvas/index.slint";
-import { DragPreview, FileActionPopup, RestoreWarningPopup, UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "views/shell/index.slint";
+import { DragPreview, FileActionPopup, RestoreWarningPopup, UpdateStatus, UpdateStatusBar } from "views/shell/index.slint";
 import { ImageAssetEditor } from "views/image-editor/index.slint";
 import { InspectorPane } from "views/inspector/index.slint";
 import { LeftPane } from "views/left-pane/index.slint";
@@ -174,7 +174,7 @@ export component EditorUi inherits Window {
             }
             MenuSeparator { }
             MenuItem {
-                title: @tr("Open...");
+                title: @tr("Open Project...");
                 shortcut: @keys(Control + "o");
                 activated => { Project.open-existing-project(); }
             }
@@ -790,7 +790,24 @@ export component EditorUi inherits Window {
             }
         }
 
-        if UpdateStatus.shows-bar(): UpdateStatusBar { }
+        if UpdateStatus.has-news(): UpdateStatusBar { }
+    }
+
+    if Project.setup-visible: FocusScope {
+        init => { self.focus(); }
+        KeyBinding {
+            keys: @keys(Escape);
+            activated => { Project.setup-visible = false; }
+        }
+        Rectangle { background: #00000059; TouchArea { } }
+        ProjectSetupDialog {
+            main-file <=> Project.setup-main-file;
+            error: Project.setup-error;
+            pending: Diagnostics.workspace-edit-pending;
+            choose-main-file => { Project.choose-main-file(); }
+            cancelled => { Project.setup-visible = false; }
+            confirmed(file) => { Project.save-project-file(file); }
+        }
     }
 
     if Api.restore-warning != "": RestoreWarningPopup {}
@@ -813,11 +830,6 @@ export component EditorUi inherits Window {
         confirm-label: @tr("Delete");
         confirmed => { Project.delete-file(root.delete-path); Project.delete-target = { }; }
         dismissed => { Project.delete-target = { }; }
-    }
-
-    if UpdateStatus.in-titlebar() && UpdateStatus.has-news(): UpdateStatusPill {
-        x: Style.titlebar-safe-left;
-        y: Metrics.space-large;
     }
 
     TooltipOverlay { }

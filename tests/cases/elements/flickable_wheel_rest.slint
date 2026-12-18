@@ -1,0 +1,55 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// A horizontal Flickable inside a vertical one, like a row of cards in a scrolling page.
+export component TestCase inherits Window {
+    width: 100px;
+    height: 100px;
+
+    out property <bool> hovered: card.has-hover;
+    out property <int> clicks;
+
+    Flickable {
+        content-height: 1000px;
+        Flickable {
+            y: 0;
+            height: 50px;
+            content-width: 1000px;
+            card := TouchArea {
+                x: 0;
+                width: 50px;
+                clicked => {
+                    root.clicks += 1;
+                }
+            }
+        }
+    }
+}
+
+/*
+```rust
+// Fingers resting on a trackpad send a wheel gesture that starts and ends without moving.
+// It must not leave the inner Flickable holding on to the pointer.
+use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
+use slint_testing::{BackendMouseEvent, LogicalPoint, TouchPhase};
+let instance = TestCase::new().unwrap();
+
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(60.0, 20.0) });
+for phase in [TouchPhase::Started, TouchPhase::Ended] {
+    instance.window().dispatch_event(WindowEvent::internal(BackendMouseEvent::Wheel {
+        position: LogicalPoint::new(60.0, 20.0),
+        delta_x: 0.,
+        delta_y: 0.,
+        phase,
+    }));
+}
+
+let card = LogicalPosition::new(20.0, 20.0);
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: card });
+assert!(instance.get_hovered());
+instance.window().dispatch_event(WindowEvent::PointerPressed { position: card, button: PointerEventButton::Left });
+slint_testing::mock_elapsed_time(30);
+instance.window().dispatch_event(WindowEvent::PointerReleased { position: card, button: PointerEventButton::Left });
+assert_eq!(instance.get_clicks(), 1);
+```
+*/

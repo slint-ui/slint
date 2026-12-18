@@ -1083,7 +1083,7 @@ pub fn fixed_cell_width<'a>(
     constraints: &'a LayoutConstraints,
 ) -> Option<&'a NamedReference> {
     fixed_size_property(constraints, Orientation::Horizontal)
-        .filter(|_| elem.borrow().edition() >= Some(crate::project_file::SlintEdition::V1_19))
+        .filter(|_| elem.borrow().edition_from(crate::project_file::SlintEdition::V1_19))
 }
 
 /// The stretch factor of elements based on text or image items, which never

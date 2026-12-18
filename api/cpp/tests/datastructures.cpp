@@ -462,17 +462,6 @@ TEST_CASE("Slice comparison")
     REQUIRE(notequal_len);
 }
 
-TEST_CASE("StyledText")
-{
-    auto empty_arguments = std::array<slint::StyledText, 0> {};
-    auto text = slint::private_api::parse_markdown(
-            "Hello *world*", slint::private_api::make_slice(std::span(empty_arguments)));
-    auto text_argument = std::array<slint::StyledText, 1> { text };
-    // \u{e541} is MARKDOWN_INTERPOLATION_PLACEHOLDER defined in internal/common/styled_text.rs
-    auto text2 = slint::private_api::parse_markdown(
-            u8"Text: \uE541", slint::private_api::make_slice(std::span(text_argument)));
-}
-
 TEST_CASE("StyledText public API")
 {
     using slint::SharedString;

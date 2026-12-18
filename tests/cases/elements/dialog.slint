@@ -51,4 +51,11 @@ instance.on_help_clicked([] { });
 instance.on_cancel_clicked([] { });
 ```
 
+The `test` property needs the Windows button order, which only the interpreter driver forces.
+Python can't force it, so this block only instantiates the component,
+instead of letting the Python driver check `test`.
+```python
+instance = TestCase()
+```
+
 */

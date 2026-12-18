@@ -55,7 +55,7 @@ export component TestCase inherits Window {
 }
 
 /*
-```rust
+```rust delayed_press_clears_sibling_hover
 // Resolving the delayed press must clear hover on an abandoned sibling.
 use slint::{platform::{WindowEvent, PointerEventButton}, LogicalPosition};
 let instance = TestCase::new().unwrap();
@@ -70,7 +70,7 @@ assert!(instance.get_first_hover());
 assert!(!instance.get_second_hover(), "the first TouchArea now owns the grab");
 ```
 
-```rust
+```rust no_tooltip_after_pan_claim
 // A tooltip entered during the delay must not appear after the Flickable claims the pan.
 use slint::{platform::{WindowEvent, PointerEventButton}, LogicalPosition};
 let instance = TestCase::new().unwrap();
@@ -82,7 +82,7 @@ slint_testing::mock_elapsed_time(600);
 assert_eq!(instance.get_tooltip_created(), 0, "the pan must cancel the tooltip timer");
 ```
 
-```rust
+```rust revisited_observer_keeps_tooltip_timer
 // An observer reached again by the delayed press must keep its tooltip timer.
 use slint::{platform::{WindowEvent, PointerEventButton}, LogicalPosition};
 let instance = TestCase::new().unwrap();
@@ -93,7 +93,7 @@ slint_testing::mock_elapsed_time(600);
 assert_eq!(instance.get_tooltip_created(), 1);
 ```
 
-```rust
+```rust sibling_visit_keeps_click_target
 // A speculative sibling visit must not replace the delayed click target.
 use slint::{platform::{WindowEvent, PointerEventButton}, LogicalPosition};
 let instance = TestCase::new().unwrap();

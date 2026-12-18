@@ -36,6 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("example_vector_as_grid", "examples/layouts/vector-as-grid.slint"),
         ("example_vlayout", "examples/layouts/vertical-layout-with-model.slint"),
         ("example_flexbox_interactive", "examples/layouts/flexbox-interactive.slint"),
+        ("example_thermostat", "examples/smart-home/thermostat/main.slint"),
     ];
 
     let filter = std::env::var("SLINT_TEST_FILTER").ok();

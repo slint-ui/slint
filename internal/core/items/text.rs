@@ -2127,6 +2127,16 @@ impl TextInput {
         (self.enabled() && !self.read_only()).then_some(TextEditAccess(()))
     }
 
+    /// Whether the blinking cursor is drawn now.
+    /// Like native read-only text on Android,
+    /// a read-only input there shows only its selection.
+    fn draws_cursor(self: Pin<&Self>) -> bool {
+        let android =
+            crate::detect_operating_system() == crate::items::OperatingSystemType::Android;
+        // Checked before `cursor_visible`, so the blink doesn't redraw an input without a cursor.
+        !(self.read_only() && android) && self.cursor_visible() && self.enabled()
+    }
+
     /// Called by the change handler when the public `text` property changes. If the new text
     /// differs from our `internal_text` mirror, the change came from outside (the application
     /// assigned `text` directly), so realign all derived state to the new text: clamp the
@@ -2731,7 +2741,7 @@ impl TextInput {
             let (selection_anchor_pos, selection_cursor_pos) = self.selection_anchor_and_cursor();
             let selection_range = selection_anchor_pos..selection_cursor_pos;
             let cursor_position = self.cursor_position(&text);
-            let cursor_visible = self.cursor_visible() && self.enabled();
+            let cursor_visible = self.draws_cursor();
             let cursor_position = if cursor_visible && selection_range.is_empty() {
                 Some(cursor_position)
             } else {
@@ -2783,7 +2793,7 @@ impl TextInput {
     }
 
     /// The caret's rectangle at its current position and affinity.
-    fn cursor_rect(
+    pub(crate) fn cursor_rect(
         self: Pin<&Self>,
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
@@ -3218,5 +3228,24 @@ mod edit_access_tests {
         assert!(!access(true, true));
         assert!(!access(false, false));
         assert!(!access(false, true));
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn a_read_only_input_draws_no_cursor_on_android() {
+        use crate::items::OperatingSystemType::{Android, Linux};
+        let text_input = alloc::boxed::Box::pin(TextInput::default());
+        let text_input = text_input.as_ref();
+        text_input.enabled.set(true);
+        text_input.cursor_visible.set(true);
+        let draws_cursor = |os, read_only| {
+            crate::OPERATING_SYSTEM_OVERRIDE.set(Some(os));
+            text_input.read_only.set(read_only);
+            text_input.draws_cursor()
+        };
+        assert!(!draws_cursor(Android, true));
+        assert!(draws_cursor(Linux, true));
+        assert!(draws_cursor(Android, false));
+        crate::OPERATING_SYSTEM_OVERRIDE.set(None);
     }
 }

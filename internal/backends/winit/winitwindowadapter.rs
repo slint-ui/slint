@@ -576,9 +576,12 @@ pub struct WinitWindowAdapter {
 
     /// Last seen cursor position.
     cursor_pos: Cell<LogicalPoint>,
-    /// Whether a *mouse* button is currently pressed. Touch input is handled
-    /// separately via `process_touch_input` and does not affect this flag.
-    pressed: Cell<bool>,
+    /// The *mouse* buttons currently pressed, one bit per `PointerEventButton`.
+    /// Touch input is handled separately via `process_touch_input` and does not affect this.
+    pressed_buttons: Cell<u8>,
+    /// The window that received the first press of the held mouse buttons,
+    /// and receives the moves and the releases until the last button is released.
+    pointer_grab_target: RefCell<Weak<Self>>,
     current_resize_direction: Cell<Option<ResizeDirection>>,
     /// Allocates small i32 finger ids for winit's per-device u64 touch ids.
     touch_finger_ids: RefCell<crate::touch_finger_id::TouchFingerIdAllocator>,
@@ -636,7 +639,8 @@ impl WinitWindowAdapter {
             window_icon: Default::default(),
             custom_cursor_source: Cell::new(None),
             cursor_pos: Default::default(),
-            pressed: Default::default(),
+            pressed_buttons: Default::default(),
+            pointer_grab_target: Default::default(),
             current_resize_direction: Default::default(),
             touch_finger_ids: Default::default(),
         });
@@ -1535,8 +1539,78 @@ impl WinitWindowAdapter {
         Ok(())
     }
 
-    fn dispatch_internal_event(&self, event: impl Into<corelib::platform::InternalEvent>) {
+    pub(crate) fn dispatch_internal_event(
+        &self,
+        event: impl Into<corelib::platform::InternalEvent>,
+    ) {
         self.window().dispatch_event(WindowEvent::internal(event));
+    }
+
+    #[cfg(muda)]
+    fn release_buttons_consumed_by_native_menu(&self) {
+        if self.pressed_buttons.replace(0) == 0 {
+            return;
+        }
+        self.pointer_grab_target.take();
+        let self_weak = self.self_weak.clone();
+        i_slint_core::timers::Timer::single_shot(Default::default(), move || {
+            if let Some(this) = self_weak.upgrade() {
+                this.dispatch_internal_event(BackendMouseEvent::Exit);
+            }
+        });
+    }
+
+    /// Yields this window and its parent windows, each with `position` in its own logical
+    /// coordinates. Stops at a popup whose position the platform doesn't report.
+    fn ancestors(&self, position: LogicalPoint) -> impl Iterator<Item = (Rc<Self>, LogicalPoint)> {
+        let mut first = self.self_weak.upgrade().map(|this| (this, position));
+        let mut previous: Option<(Rc<Self>, LogicalPoint)> = None;
+        // Unlike `std::iter::successors`, this steps to the parent only when asked for it,
+        // because `outer_position()` can be a round trip to the X server.
+        std::iter::from_fn(move || {
+            let current = match previous.take() {
+                None => first.take()?,
+                Some((window, position)) => {
+                    let parent = window.parent.upgrade()?;
+                    // winit reports a popup's outer position relative to its parent's content area.
+                    let origin = window.winit_window()?.outer_position().ok()?.cast();
+                    let origin = physical_position_to_slint(origin, window.window().scale_factor());
+                    (parent, position + origin.to_vector())
+                }
+            };
+            previous = Some(current.clone());
+            Some(current)
+        })
+    }
+
+    /// Returns whether this window is `other` or one of its parents.
+    pub(crate) fn is_ancestor_of(&self, other: &Rc<Self>) -> bool {
+        std::iter::successors(Some(other.clone()), |window| window.parent.upgrade())
+            .any(|window| core::ptr::eq(&*window, self))
+    }
+
+    /// Returns the window that should receive a mouse event at `position`, and the position
+    /// in that window: the window that received the press while a button is held,
+    /// otherwise the innermost window under the pointer.
+    /// While a popup grabs the pointer, the platform delivers the events over the parent windows
+    /// to the popup.
+    fn pointer_target(&self, position: LogicalPoint) -> (Rc<Self>, LogicalPoint) {
+        let grab = self.pointer_grab_target.borrow().upgrade();
+        if let Some(grab) = grab
+            && let Some(target) =
+                self.ancestors(position).find(|(window, _)| Rc::ptr_eq(window, &grab))
+        {
+            return target;
+        }
+        let mut target = None;
+        for (window, position) in self.ancestors(position) {
+            let size = window.size.get().to_logical(window.window().scale_factor());
+            if LogicalRect::from_size(logical_size_from_api(size)).contains(position) {
+                return (window, position);
+            }
+            target = Some((window, position));
+        }
+        target.expect("adapter is alive while handling its events")
     }
 
     /// Handles a winit window event for this window: applies the window event filter, feeds
@@ -1790,9 +1864,10 @@ impl WinitWindowAdapter {
                 if let winit::event::PointerSource::Touch { finger_id, .. } = source {
                     self.dispatch_touch_event((*device_id, *finger_id), logical, TouchPhase::Moved);
                 } else {
+                    let (target, position) = self.pointer_target(logical);
                     // winit sends this event at a very high frequency, so coalesce the moves.
-                    self.shared_backend_data.buffer_mouse_move(&self.self_weak, logical);
-                    if self.pressed.get() {
+                    self.shared_backend_data.buffer_mouse_move(&target, position);
+                    if self.pressed_buttons.get() != 0 {
                         // A held-button move may cross a DragArea's threshold and start a
                         // native drag. That must happen while the platform's pointer grab is
                         // still active, so flush it right away instead of leaving it buffered
@@ -1808,9 +1883,12 @@ impl WinitWindowAdapter {
                         self.cursor_pos.get(),
                         TouchPhase::Cancelled,
                     );
-                } else if *primary && (cfg!(target_arch = "wasm32") || !self.pressed.get()) {
+                } else if *primary
+                    && (cfg!(target_arch = "wasm32") || self.pressed_buttons.get() == 0)
+                {
                     // On the html canvas, we don't get the mouse move or release event when outside the canvas. So we have no choice but canceling the event
-                    self.pressed.set(false);
+                    self.pressed_buttons.set(0);
+                    self.pointer_grab_target.take();
                     self.dispatch_internal_event(BackendMouseEvent::Exit);
                 }
             }
@@ -1858,35 +1936,46 @@ impl WinitWindowAdapter {
 
                 // For the events that carry no position of their own.
                 self.cursor_pos.set(logical);
+                let button_bit = 1 << button as u8;
 
-                let ev = match state {
-                    winit::event::ElementState::Pressed => {
-                        if button == PointerEventButton::Left
-                            && self.current_resize_direction.get().is_some()
-                        {
-                            handle_resize(winit_window, self.current_resize_direction.get());
-                            return Ok(());
-                        }
+                let pressed = state.is_pressed();
+                if pressed
+                    && button == PointerEventButton::Left
+                    && self.current_resize_direction.get().is_some()
+                {
+                    handle_resize(winit_window, self.current_resize_direction.get());
+                    return Ok(());
+                }
 
-                        self.pressed.set(true);
-                        BackendMouseEvent::Pressed {
-                            position: logical,
-                            button,
-                            click_count: 0,
-                            touch_finger_id: 0,
-                        }
+                let previously_held = self.pressed_buttons.get();
+                let held = if pressed {
+                    previously_held | button_bit
+                } else {
+                    previously_held & !button_bit
+                };
+                self.pressed_buttons.set(held);
+                let (target, position) = self.pointer_target(logical);
+                if held == 0 {
+                    self.pointer_grab_target.take();
+                } else if previously_held == 0 {
+                    self.pointer_grab_target.replace(Rc::downgrade(&target));
+                }
+                let ev = if pressed {
+                    BackendMouseEvent::Pressed {
+                        position,
+                        button,
+                        click_count: 0,
+                        touch_finger_id: 0,
                     }
-                    winit::event::ElementState::Released => {
-                        self.pressed.set(false);
-                        BackendMouseEvent::Released {
-                            position: logical,
-                            button,
-                            click_count: 0,
-                            touch_finger_id: 0,
-                        }
+                } else {
+                    BackendMouseEvent::Released {
+                        position,
+                        button,
+                        click_count: 0,
+                        touch_finger_id: 0,
                     }
                 };
-                self.dispatch_internal_event(ev);
+                target.dispatch_internal_event(ev);
             }
             WinitWindowEvent::ScaleFactorChanged { scale_factor, surface_size_writer } => {
                 if std::env::var("SLINT_SCALE_FACTOR").is_err() {
@@ -2202,6 +2291,12 @@ impl WinitWindowAdapter {
             }
 
             winit_window.set_visible(true);
+
+            // X11 window managers ignore a `_NET_WM_STATE` change for an unmapped window,
+            // which is where winit applies the level the window was created with.
+            if self.window_level.get() != winit::window::WindowLevel::Normal {
+                winit_window.set_window_level(self.window_level.get());
+            }
 
             // X11 and Windows discard what is drawn into a window that isn't mapped,
             // which the buffer age a software surface reports doesn't account for.
@@ -2946,6 +3041,7 @@ impl WindowAdapterInternal for WinitWindowAdapter {
                 &self.shared_backend_data.event_queue,
             ) {
                 context_menu_muda_adapter.replace(Some(new_adapter));
+                self.release_buttons_consumed_by_native_menu();
                 return true;
             }
         }

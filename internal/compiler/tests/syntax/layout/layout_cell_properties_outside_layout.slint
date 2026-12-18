@@ -1,7 +1,11 @@
 // Copyright © Klarälvdalens Datakonsult AB, a KDAB Group company, info@kdab.com, author David Faure <david.faure@kdab.com>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+//experimental: none
+
+// The per-item properties and `CrossAxisAlignment` are stable API.
 export component X inherits Rectangle {
+    in property <CrossAxisAlignment> alignment: CrossAxisAlignment.center;
 
     FlexboxLayout {
         Text {
@@ -27,6 +31,11 @@ export component X inherits Rectangle {
     }
 
     GridLayout {
+        // A repeated or conditional cell reports the error once.
+        for i in 3: Rectangle { layout-order: 1; }
+//                                            ><error{layout-order used outside of a FlexboxLayout, HorizontalLayout, or VerticalLayout}
+        if true: Rectangle { layout-order: 1; }
+//                                         ><error{layout-order used outside of a FlexboxLayout, HorizontalLayout, or VerticalLayout}
         Text {
             cross-axis-self-alignment: center;
 //                                     >     <error{cross-axis-self-alignment used outside of a FlexboxLayout, HorizontalLayout, or VerticalLayout}
@@ -47,7 +56,7 @@ export component X inherits Rectangle {
         Text {
             // valid in a box layout
             layout-order: -1;
-            cross-axis-self-alignment: end;
+            cross-axis-self-alignment: root.alignment;
         }
     }
 }

@@ -66,7 +66,8 @@ export struct ShellStyle {
     min-width: length = 1040px,
     min-height: length = 680px,
     top-bar-height: length = 54px,
-    status-bar-height: length = 26px,
+    status-bar-height: length = 24px,
+    status-pill-height: length = 18px,
     macos-titlebar-safe-left: length = 100px,
 }
 
@@ -148,13 +149,6 @@ export struct DialogStyle {
     footer-background: color,
     footer-border: color,
     error: ErrorNoticeStyle,
-}
-
-export struct UpdateStatusStyle {
-    width: length = 132px,
-    error-width: length = 260px,
-    height: length = 20px,
-    error: color,
 }
 
 export struct ImageTabsStyle {
@@ -271,14 +265,14 @@ export struct RecentProjectListStyle {
 }
 
 export struct RecentProjectRowStyle {
-    selected-background: color = #0878f8,
+    selected-background: color,
     height: length = 44px,
     radius: length,
     padding-right: length,
     gap: length,
     icon-size: length = 27px,
     text-gap: length,
-    selected-muted: color = #d7e7ff,
+    selected-muted: color,
     hover: brush,
     foreground: color,
     muted: color,
@@ -438,7 +432,7 @@ export struct TreeStyle {
     guide-width: length,
     drop-background: color,
     drop-border-width: length,
-    root-drop-height: length,
+    drop-line-width: length = 2px,
     rename: PaintStyle,
     asset-row-height: length,
     thumbnail-size: length,
@@ -576,7 +570,7 @@ export struct PaletteRowStyle {
     hover: brush,
     selected: brush,
     foreground: color,
-    selected-foreground: color,
+    selected-icon: color,
     disabled-opacity: float,
     text: TextStyle,
 }
@@ -724,6 +718,8 @@ export struct ColorPalette {
     focus-background: color,
     text-selection: color,
     on-accent: color,
+    accent-icon: color,
+    accent-fill: color,
     danger: color,
     warning: color,
 }
@@ -734,7 +730,6 @@ struct ShellTheme {
     palette-card: PaletteCardStyle,
     dialog: DialogStyle,
     error-notice: ErrorNoticeStyle,
-    status-error: color,
 }
 
 struct ImageTheme {
@@ -871,7 +866,7 @@ export global LightTheme {
         surface: #ffffff,
         subtle: #f6f8fa,
         foreground: #293442,
-        muted: #728093,
+        muted: #5f6b7d,
         border: #d0d7de,
         subtle-border: #eaeef2,
         accent: root.accent,
@@ -879,8 +874,10 @@ export global LightTheme {
         selection: LightTheme.surfaces.selected,
         subtle-selection: LightTheme.surfaces.hover,
         focus-background: root.accent.with-alpha(0.12),
-        text-selection: #bad6fb,
+        text-selection: #1e40af40,
         on-accent: #ffffff,
+        accent-icon: #0878f8,
+        accent-fill: #0070f3,
         danger: #cf222e,
         warning: #9a6700,
     };
@@ -908,8 +905,6 @@ export global LightTheme {
         background: #fff7f6,
         foreground: #7a2925,
     };
-
-    out property <color> status-error: #b42318;
 
     out property <ImageTabsStyle> image-tabs: {
         normal: { background: transparent, foreground: LightTheme.colors.muted, border: LightTheme.colors.border },
@@ -942,12 +937,14 @@ export global LightTheme {
         background: #ffffff,
         sidebar: #f5f5f6,
         foreground: #252527,
-        muted: #797a7d,
+        muted: #6b6c70,
         border: #98999d,
     };
 
     out property <RecentProjectRowStyle> recent-project-row: {
         hover: LightTheme.welcome-button.hover.background,
+        selected-background: LightTheme.colors.accent-fill,
+        selected-muted: LightTheme.colors.on-accent,
         foreground: LightTheme.welcome-shell.foreground,
         muted: LightTheme.welcome-shell.muted,
     };
@@ -969,7 +966,7 @@ export global LightTheme {
 
     out property <color> slice-label-border: #ffffff;
 
-    out property <PaintStyle> tooltip-paint: { background: LightTheme.colors.focus, foreground: LightTheme.colors.on-accent, border: LightTheme.colors.border };
+    out property <PaintStyle> tooltip-paint: { background: LightTheme.colors.accent-fill, foreground: LightTheme.colors.on-accent, border: LightTheme.colors.border };
 
     out property <DragPreviewStyle> drag-preview: {
         shadow: { color: #33415535, blur: 18px, offset-y: 8px },
@@ -1027,7 +1024,7 @@ export global LightTheme {
         hover: LightTheme.tree-row.hover-background,
         selected: LightTheme.colors.subtle-selection,
         foreground: LightTheme.colors.foreground,
-        selected-foreground: LightTheme.colors.focus,
+        selected-icon: LightTheme.colors.accent-icon,
     };
 
     out property <ButtonAppearance> welcome-button: {
@@ -1123,8 +1120,10 @@ export global DarkTheme {
         selection: DarkTheme.surfaces.selected,
         subtle-selection: DarkTheme.surfaces.hover,
         focus-background: root.accent.with-alpha(0.12),
-        text-selection: #406994,
+        text-selection: #8ab4f861,
         on-accent: #ffffff,
+        accent-icon: root.accent,
+        accent-fill: #0070f3,
         danger: #ff7b72,
         warning: #e3b341,
     };
@@ -1152,8 +1151,6 @@ export global DarkTheme {
         background: #342426,
         foreground: #f1b8b4,
     };
-
-    out property <color> status-error: #ff9a94;
 
     out property <ImageTabsStyle> image-tabs: {
         normal: { background: transparent, foreground: DarkTheme.colors.muted, border: DarkTheme.colors.border },
@@ -1192,6 +1189,8 @@ export global DarkTheme {
 
     out property <RecentProjectRowStyle> recent-project-row: {
         hover: DarkTheme.welcome-button.hover.background,
+        selected-background: DarkTheme.colors.accent-fill,
+        selected-muted: DarkTheme.colors.on-accent,
         foreground: DarkTheme.welcome-shell.foreground,
         muted: DarkTheme.welcome-shell.muted,
     };
@@ -1213,7 +1212,7 @@ export global DarkTheme {
 
     out property <color> slice-label-border: #111827;
 
-    out property <PaintStyle> tooltip-paint: { background: DarkTheme.colors.focus, foreground: DarkTheme.colors.on-accent, border: DarkTheme.colors.border };
+    out property <PaintStyle> tooltip-paint: { background: DarkTheme.colors.accent-fill, foreground: DarkTheme.colors.on-accent, border: DarkTheme.colors.border };
 
     out property <DragPreviewStyle> drag-preview: {
         shadow: { color: #00000055, blur: 18px, offset-y: 8px },
@@ -1271,7 +1270,7 @@ export global DarkTheme {
         hover: root.neutral-700,
         selected: DarkTheme.colors.subtle-selection,
         foreground: DarkTheme.colors.foreground,
-        selected-foreground: DarkTheme.colors.focus,
+        selected-icon: DarkTheme.colors.accent-icon,
     };
 
     out property <ButtonAppearance> welcome-button: {
@@ -1334,12 +1333,10 @@ export global Theme {
         palette-card: DarkTheme.palette-card,
         dialog: DarkTheme.dialog,
         error-notice: DarkTheme.error-notice,
-        status-error: DarkTheme.status-error,
     } : {
         palette-card: LightTheme.palette-card,
         dialog: LightTheme.dialog,
         error-notice: LightTheme.error-notice,
-        status-error: LightTheme.status-error,
     };
 
     out property <ImageTheme> image: root.current == ThemeKind.dark ? {
@@ -1465,6 +1462,8 @@ export global Colors {
     out property <color> selection: Theme.colors.selection;
     out property <color> focus-background: Theme.colors.focus-background;
     out property <color> on-accent: Theme.colors.on-accent;
+    out property <color> accent-icon: Theme.colors.accent-icon;
+    out property <color> accent-fill: Theme.colors.accent-fill;
     out property <color> danger: Theme.colors.danger;
     out property <color> warning: Theme.colors.warning;
 }
@@ -1542,10 +1541,6 @@ export global Style {
         foreground: Theme.shell.error-notice.foreground,
     };
 
-    out property <UpdateStatusStyle> update-status: {
-        error: Theme.shell.status-error,
-    };
-
     out property <ImageTabsStyle> image-tabs: {
         height: Metrics.control-medium,
         group-height: Metrics.control-medium + 2 * Metrics.space-small,
@@ -1618,6 +1613,8 @@ export global Style {
         text-gap: Metrics.space-tight,
         padding-left: root.welcome-button.padding-inline,
         hover: Theme.welcome.recent-project-row.hover,
+        selected-background: Theme.welcome.recent-project-row.selected-background,
+        selected-muted: Theme.welcome.recent-project-row.selected-muted,
         foreground: Theme.welcome.recent-project-row.foreground,
         muted: Theme.welcome.recent-project-row.muted,
     };
@@ -1798,7 +1795,6 @@ export global Style {
         selected-guide: Theme.navigation.selected-guide,
         file-guide: Theme.navigation.file-guide,
         drop-border-width: Metrics.border-width,
-        root-drop-height: Metrics.space-regular,
         drop-background: Theme.navigation.drop-background,
         rename: { background: root.field.appearance.normal.background, border: root.field.appearance.normal.border },
         asset-row-height: 40px,
@@ -1815,7 +1811,7 @@ export global Style {
         hover: Theme.navigation.palette-row.hover,
         selected: Theme.navigation.palette-row.selected,
         foreground: Theme.navigation.palette-row.foreground,
-        selected-foreground: Theme.navigation.palette-row.selected-foreground,
+        selected-icon: Theme.navigation.palette-row.selected-icon,
     };
 
     out property <ButtonStyle> welcome-button: {

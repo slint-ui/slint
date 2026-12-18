@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+use crate::preview::workspace_edit;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs::OpenOptions;
@@ -88,11 +89,9 @@ pub fn setup(
 
     project.on_delete_file(|path| {
         if let Ok(uri) = Url::from_file_path(path.as_str())
-            && let Err(error) =
-                super::super::send_file_edit(lsp_types::ResourceOp::Delete(lsp_types::DeleteFile {
-                    uri,
-                    options: None,
-                }))
+            && let Err(error) = workspace_edit::send_file_edit(lsp_types::ResourceOp::Delete(
+                lsp_types::DeleteFile { uri, options: None },
+            ))
         {
             tracing::warn!("Failed to send file deletion: {error}");
         }
@@ -116,7 +115,7 @@ pub fn setup(
                     options: None,
                     annotation_id: None,
                 };
-                super::super::send_file_edit(lsp_types::ResourceOp::Rename(rename))?;
+                workspace_edit::send_file_edit(lsp_types::ResourceOp::Rename(rename))?;
                 if follow_image {
                     tree.pending_image_rename = destination_available.then_some(target);
                 }
@@ -132,7 +131,10 @@ pub fn setup(
 
     api.on_copy_nine_slice_expression(|value| copy_to_clipboard(&value, "nine-slice expression"));
     api.on_copy_file_path(|path| copy_to_clipboard(&path, "file path"));
-    api.on_open_file(|path| open_with_default_application(std::ffi::OsStr::new(path.as_str())));
+    api.on_open_file(|path| match Url::from_file_path(path.as_str()) {
+        Ok(url) => super::super::open_in_vscode(&url, None),
+        Err(()) => tracing::warn!("Cannot open {path} in VS Code: invalid file path"),
+    });
 
     controller
 }
@@ -542,6 +544,7 @@ fn deliver_scan(root: &Path, generation: u64, scan: ProjectScan) {
     }
     tree.apply_scan(scan);
     tree.publish(&editor.global::<Project>());
+    super::super::project_file::files_scanned();
 }
 
 pub(in crate::preview) fn refresh_parent(url: &Url) {

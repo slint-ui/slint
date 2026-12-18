@@ -39,6 +39,7 @@ pub struct ComponentContainer {
     pub width: Property<LogicalLength>,
     pub height: Property<LogicalLength>,
     pub component_factory: Property<ComponentFactory>,
+    pub skip_tab_navigation: Property<bool>,
     pub has_component: Property<bool>,
 
     pub cached_rendering_data: CachedRenderingData,

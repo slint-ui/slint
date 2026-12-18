@@ -12,6 +12,8 @@ from source_snapshot import SourceSnapshot
 from ui_assertions import expect
 from ui_driver import element, elements, first_window, launch_editor, wait_until
 
+pytestmark = pytest.mark.usefixtures("canvas_scene_directory")
+
 
 @pytest.mark.parametrize("suffix", ["slint", "svg"])
 def test_file_selection_preserves_scrolled_row_positions(

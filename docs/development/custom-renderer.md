@@ -262,7 +262,7 @@ Ignored cases run when the command includes `-- --ignored`.
 
 References live under `tests/screenshots/references/femtovg/`.
 The tests use bundled fonts and the Fluent style for consistent output across platforms.
-Separate shadow checks verify cache invalidation and corner geometry.
+Checks a reference image can't express, such as shadow cache invalidation, run once per renderer in `tests/renderers/`.
 
 ### Testing Backend
 

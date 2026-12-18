@@ -174,13 +174,13 @@ component SelectedCanvasFrame inherits Rectangle {
             root.radius-drag-active = true;
             Api.override-selected-element-border-radius(corner, radius, single-corner);
         }
-        resized-to(geometry, handle, square) => {
+        resized-to(geometry, handle, proportional) => {
             root.accept-preview(Snapping.preview-resize({
                 x: geometry.x / CanvasView.zoom,
                 y: geometry.y / CanvasView.zoom,
                 width: geometry.width / CanvasView.zoom,
                 height: geometry.height / CanvasView.zoom,
-            }, handle, square, root.geometry-identity));
+            }, handle, proportional, root.geometry-identity));
         }
         moved-to(position) => {
             root.accept-preview(Snapping.preview-move({

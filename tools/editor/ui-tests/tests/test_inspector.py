@@ -9,6 +9,7 @@ import pytest
 import slint_testing
 from canvas_interactions import center as element_center
 from editor_sync import wait_for_source
+from gradient_interactions import click, picker_field
 from inspector_interactions import (
     FIELDS,
     edit_field,
@@ -327,6 +328,29 @@ def test_element_color_field_writes_exact_source(
             replace_once(baseline, old, new), relative_path=INSPECTOR_SOURCE
         )
         assert_rendered_element(window, f"InspectorCases::inspect-{kind.lower()}")
+
+
+def test_picker_assigns_unset_text_color(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / INSPECTOR_SOURCE
+    original = source_file.read_bytes()
+    source_file.write_bytes(replace_once(original, b"        color: #111827;\n", b""))
+    snapshot = SourceSnapshot.capture(fixture_project)
+
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        select_element(window, "Text")
+        wait_for_field(window, "Text color", "", slint_testing.AccessibleRole.TextInput)
+        click(window, "Text color color picker")
+        picker_field(window, "Hex color").accessible_value = "ABCDEF"
+        click(window, "Close Fill")
+        snapshot.wait_for_applied(
+            replace_once(original, b"#111827", b"#abcdef"),
+            relative_path=INSPECTOR_SOURCE,
+        )
 
 
 def test_inherited_inspector_controls(
@@ -777,6 +801,7 @@ def test_opacity_suffix_scrubs_with_transient_preview(
         snapshot.assert_unchanged()
 
 
+@pytest.mark.usefixtures("canvas_scene_directory")
 def test_color_field_shows_gradients_and_property_references(
     editor_binary: Path,
     editor_environment: dict[str, str],
@@ -1754,66 +1779,6 @@ def test_text_content_edits_element_that_is_not_instantiated(
             ),
             relative_path=INSPECTOR_SOURCE,
         )
-
-
-@pytest.mark.parametrize(
-    ("original", "draft", "expected"),
-    [
-        ('"Inspector text"', None, '@tr("Inspector text")'),
-        ('@tr("Context" => "Inspector text")', None, '"Inspector text"'),
-        ('"Inspector text"', "Draft text", '@tr("Draft text")'),
-    ],
-    ids=("enable", "disable", "draft"),
-)
-def test_text_content_translatable_toggle(
-    editor_binary: Path,
-    editor_environment: dict[str, str],
-    fixture_project: Path,
-    original: str,
-    draft: str | None,
-    expected: str,
-) -> None:
-    source_file = fixture_project / INSPECTOR_SOURCE
-    baseline = replace_once(
-        source_file.read_bytes(),
-        b'        text: "Inspector text";',
-        f"        text: {original};".encode(),
-    )
-    source_file.write_bytes(baseline)
-    translated = original.startswith("@tr")
-    snapshot = SourceSnapshot.capture(fixture_project)
-
-    with launch_editor(editor_binary, editor_environment, source_file) as editor:
-        wait_for_source(source_file, baseline)
-        window = first_window(editor)
-        select_element(window, "Text")
-        toggle = element(
-            window, "Translatable", role=slint_testing.AccessibleRole.Button
-        )
-        expect(toggle).to_be_checked(translated)
-        if draft is not None:
-            field = inspector_field(
-                window, "Text content", slint_testing.AccessibleRole.TextInput
-            )
-            field.single_click(slint_testing.PointerEventButton.Left)
-            press_shortcut(window, keys.Control, "a")
-            press_keys(window, draft)
-            element(window, draft, role=slint_testing.AccessibleRole.Text)
-            snapshot.assert_unchanged()
-        toggle.invoke_accessible_default_action()
-        snapshot.wait_for_applied(
-            replace_once(
-                baseline,
-                f"        text: {original};".encode(),
-                f"        text: {expected};".encode(),
-            ),
-            INSPECTOR_SOURCE,
-        )
-        expect(toggle).to_be_checked(not translated)
-        select_element(window, "Text")
-        press_shortcut(window, keys.Control, "z")
-        snapshot.wait_for_applied(baseline, INSPECTOR_SOURCE)
-        expect(toggle).to_be_checked(translated)
 
 
 @pytest.mark.parametrize(

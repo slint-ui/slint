@@ -1,20 +1,12 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-import { Style, Colors, Metrics, Typography, UpdateStatusStyle } from "../../style.slint";
+import { Style, Colors, Metrics, Typography } from "../../style.slint";
 import { Api, UpdateState } from "../../api.slint";
+import { Icons } from "../../icons/index.slint";
 import { EditorTooltip } from "../../components/index.slint";
 
-// The updater says the same things whatever the platform; only where they are
-// said differs. macOS has a unified title bar with room beside the traffic
-// lights, so the pill goes there. Everywhere else there is no such room, and a
-// pill floating over the top bar reads as something the window dropped, so the
-// same state goes into a status bar along the bottom edge.
 export global UpdateStatus {
-    public pure function in-titlebar() -> bool {
-        return Platform.os == OperatingSystemType.macos;
-    }
-
     public pure function has-news() -> bool {
         return Api.update-state == UpdateState.Available
             || Api.update-state == UpdateState.Downloading
@@ -22,12 +14,6 @@ export global UpdateStatus {
             || Api.update-state == UpdateState.Installing
             || Api.update-state == UpdateState.RestartRequired
             || Api.update-state == UpdateState.Error;
-    }
-
-    // The bar is a row of the window rather than an overlay, so anything that
-    // measures the space left for the editor has to know when it is there.
-    public pure function shows-bar() -> bool {
-        return !root.in-titlebar() && root.has-news();
     }
 
     public pure function clickable() -> bool {
@@ -51,42 +37,69 @@ export global UpdateStatus {
             return @tr("Restart to update");
         }
         if Api.update-state == UpdateState.Error {
-            return Api.update-error != "" ? Api.update-error : @tr("Update failed");
+            return @tr("Update failed");
         }
         return "";
     }
 
-    public pure function foreground() -> color {
-        if Api.update-state == UpdateState.Error {
-            return Colors.foreground;
-        }
-        if Api.update-state == UpdateState.Available
-            || Api.update-state == UpdateState.ReadyToInstall
-            || Api.update-state == UpdateState.RestartRequired {
-            return Colors.accent;
-        }
-        return Colors.muted;
+    public pure function percent(progress: float) -> string {
+        return @tr("{}%", Math.round(progress * 100));
     }
 
-    // The bar behind the text, filling as the download runs.
-    public pure function progress-opacity() -> float {
-        return Api.update-state == UpdateState.Downloading
-            || Api.update-state == UpdateState.Installing ? 0.18 : 0;
+    public pure function shows-progress() -> bool {
+        return Api.update-state == UpdateState.Downloading && Api.update-progress-reported;
+    }
+
+    public pure function tone() -> color {
+        return Api.update-state == UpdateState.Error ? Colors.danger : Colors.accent;
+    }
+
+    public pure function icon() -> image {
+        if Api.update-state == UpdateState.RestartRequired {
+            return Icons.rotate-cw;
+        }
+        if Api.update-state == UpdateState.Error {
+            return Icons.triangle-alert;
+        }
+        return Icons.circle-arrow-down;
     }
 }
 
-// Sits in the macOS title bar, past the traffic lights.
-export component UpdateStatusPill inherits Rectangle {
-    in property <UpdateStatusStyle> style: Style.update-status;
-    width: Api.update-state == UpdateState.Error ? root.style.error-width : root.style.width;
-    height: root.style.height;
+component ProgressRing inherits Rectangle {
+    in property <float> progress;
+    in property <color> tone;
+    private property <float> clamped: clamp(root.progress, 0.001, 0.999);
+    private property <angle> sweep: root.clamped * 360deg;
+
+    Path {
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: root.tone.with-alpha(0.3);
+        stroke-width: 2.5px;
+        commands: "M 12 2 A 10 10 0 1 1 11.99 2";
+    }
+
+    Path {
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: root.tone;
+        stroke-width: 2.5px;
+        commands: "M 12 2 A 10 10 0 \{root.clamped > 0.5 ? 1 : 0} 1 \{12 + 10 * sin(root.sweep)} \{12 - 10 * cos(root.sweep)}";
+    }
+}
+
+component UpdateStatusPill inherits Rectangle {
+    private property <length> inset: Metrics.space-regular;
+    private property <length> gap: Metrics.space-small;
+
+    width: row.preferred-width;
+    height: Style.shell.status-pill-height;
     border-radius: self.height / 2;
-    border-width: Metrics.border-width;
-    border-color: Colors.border;
-    background: Colors.surface;
-    clip: true;
+    background: UpdateStatus.tone().with-alpha(touch.has-hover ? 0.24 : 0.14);
     accessible-role: button;
-    accessible-label: label.text;
+    accessible-label: UpdateStatus.label();
+    accessible-value: UpdateStatus.shows-progress() ? UpdateStatus.percent(Api.update-download-progress) : "";
+    accessible-description: Api.update-state == UpdateState.Error ? Api.update-error : "";
     accessible-enabled: touch.enabled;
     accessible-action-default => {
         if touch.enabled {
@@ -94,50 +107,70 @@ export component UpdateStatusPill inherits Rectangle {
         }
     }
 
-    Rectangle {
-        x: 0px;
-        background: Colors.accent;
-        opacity: UpdateStatus.progress-opacity();
-        width: parent.width * Api.update-download-progress;
-    }
-
-    label := Text {
-        x: Metrics.space-regular;
-        width: parent.width - 2 * Metrics.space-regular;
-        text: UpdateStatus.label();
-        color: UpdateStatus.foreground();
+    percent-slot := Text {
+        visible: false;
+        text: UpdateStatus.percent(1.0);
         font-size: Typography.caption.size;
         font-weight: FontWeight.medium;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        overflow: elide;
+    }
+
+    row := HorizontalLayout {
+        padding-left: root.inset;
+        padding-right: root.inset;
+        spacing: root.gap;
+        alignment: center;
+        cross-axis-alignment: center;
+
+        if UpdateStatus.shows-progress(): ProgressRing {
+            width: Metrics.icon-small;
+            height: Metrics.icon-small;
+            progress: Api.update-download-progress;
+            tone: UpdateStatus.tone();
+        }
+
+        if !UpdateStatus.shows-progress(): Image {
+            width: Metrics.icon-small;
+            height: Metrics.icon-small;
+            source: UpdateStatus.icon();
+            colorize: UpdateStatus.tone();
+        }
+
+        Text {
+            text: UpdateStatus.label();
+            color: UpdateStatus.tone();
+            font-size: Typography.caption.size;
+            font-weight: FontWeight.medium;
+            vertical-alignment: center;
+        }
+
+        if UpdateStatus.shows-progress(): Text {
+            width: percent-slot.preferred-width;
+            text: UpdateStatus.percent(Api.update-download-progress);
+            color: UpdateStatus.tone();
+            font-size: Typography.caption.size;
+            font-weight: FontWeight.medium;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
     }
 
     touch := TouchArea {
         EditorTooltip {
-            hovered: touch.has-hover && Api.update-state == UpdateState.Error;
+            hovered: touch.has-hover && Api.update-state == UpdateState.Error && Api.update-error != "";
             text: UpdateStatus.label();
+            detail: Api.update-error;
         }
         enabled: UpdateStatus.clickable();
+        mouse-cursor: pointer;
         clicked => {
             Api.check-for-update();
         }
     }
 }
 
-// The window's bottom edge everywhere else. It is part of the layout rather
-// than an overlay, so the canvas gives up the height instead of being covered.
 export component UpdateStatusBar inherits Rectangle {
     height: Style.shell.status-bar-height;
     background: Colors.surface;
-    clip: true;
-
-    Rectangle {
-        x: 0px;
-        background: Colors.accent;
-        opacity: UpdateStatus.progress-opacity();
-        width: parent.width * Api.update-download-progress;
-    }
 
     Rectangle {
         y: 0px;
@@ -147,42 +180,13 @@ export component UpdateStatusBar inherits Rectangle {
 
     HorizontalLayout {
         alignment: end;
-        padding-left: Metrics.space-medium;
+        cross-axis-alignment: center;
         padding-right: Metrics.space-medium;
 
-        // Only the label is the button. The bar runs the width of the window,
+        // Only the pill is the button. The bar runs the width of the window,
         // so a TouchArea filling it would make the whole bottom edge mean
         // "install an update" - and the portal remembers its consent, so after
         // the first yes there is no dialog left to catch a stray click.
-        Rectangle {
-            accessible-role: button;
-            accessible-label: label.text;
-            accessible-enabled: touch.enabled;
-            accessible-action-default => {
-                if touch.enabled {
-                    touch.clicked();
-                }
-            }
-
-            label := Text {
-                text: UpdateStatus.label();
-                color: UpdateStatus.foreground();
-                font-size: Typography.caption.size;
-                font-weight: FontWeight.medium;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-
-            touch := TouchArea {
-                EditorTooltip {
-                    hovered: touch.has-hover && Api.update-state == UpdateState.Error;
-                    text: UpdateStatus.label();
-                }
-                enabled: UpdateStatus.clickable();
-                clicked => {
-                    Api.check-for-update();
-                }
-            }
-        }
+        UpdateStatusPill { }
     }
 }

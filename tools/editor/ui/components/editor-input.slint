@@ -145,7 +145,7 @@ export component EditorInput inherits InputSurface {
                     wrap: root.multiline ? word-wrap : no-wrap;
                     selection-background-color: root.style.appearance.selection;
                     selection-foreground-color: root.style.appearance.selection-foreground;
-                    text-cursor-width: 1phx;
+                    text-cursor-width: 1px;
                     input-type: root.input-type;
                     key-pressed(event) => { return root.keyboard(event); }
                     cursor-position-changed(position) => {

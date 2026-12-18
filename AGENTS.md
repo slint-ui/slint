@@ -2,7 +2,8 @@
 
 - Follow [the writing style guide](docs/internal/writing-style-guide.md) for new comments, documentation, Markdown, and commit messages.
 - The default branch is `master`.
-  During review, add follow-up commits; squash or rebase when review is complete.
+  Keep each commit to one concern; see [atomic commits](CONTRIBUTING.md#atomic-commits).
+  During human review, add follow-up commits; squash or rebase when review is complete.
 - For new API, look at how other toolkits solve the problem.
   For `.slint` syntax, follow CSS unless it's overly complicated or a Slint concept fits better.
 
@@ -17,7 +18,7 @@
 - CI runs `test-driver-rust` with `--all-features`, which enables `build-time` mode.
   To reproduce a CI-only failure or a lint in generated code, add `--features build-time`.
   The live-preview job also sets `SLINT_LIVE_PREVIEW=1` and enables `slint/live-preview`.
-- Where it fits, prefer `tests/cases`, which checks every code generator, over a Rust `#[test]`.
+- Place tests per [Where to Put a Test](docs/testing.md#where-to-put-a-test).
   Extend an existing case when it makes sense, since each one adds compile time.
   A case can hold several `rust`, `cpp`, `js`, and `python` blocks.
   Declare the `test` property `out`, or the drivers won't check it.

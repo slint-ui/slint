@@ -1,0 +1,15 @@
+{
+    "edition": "1.20",
+    "main": "main.slint",
+    "metadata": {
+        "visual-editor": {
+            "canvas-presets": [
+                {
+                    "name": "Home display",
+                    "width": 800,
+                    "height": 480
+                }
+            ]
+        }
+    }
+}

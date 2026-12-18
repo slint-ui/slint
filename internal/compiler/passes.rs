@@ -161,13 +161,11 @@ pub async fn run_passes(
             &palette,
             diag,
         );
-        let edition = component.root_element.borrow().edition();
         lower_states::lower_states(
             component,
             &doc.local_registry,
             &symbol_counters,
             &mut forwarded_references,
-            edition,
             diag,
         );
         lower_text_input_interface::lower_text_input_interface(component);
@@ -225,11 +223,11 @@ pub async fn run_passes(
         focus_handling::call_focus_on_init(popup_menu_impl);
     }
 
+    border_radius::handle_border_radius(doc, diag);
     doc.visit_all_used_components(|component| {
         // After inlining, so that path elements added through `@children` or to a
         // component inheriting `Path` are direct children of the `Path` element
         compile_paths::compile_paths(component, &doc.local_registry, diag);
-        border_radius::handle_border_radius(component, diag);
         check_drag_area::check_drag_area(component, diag);
         deprecated_rotation_origin::handle_rotation_origin(component, diag);
         flickable::handle_flickable(component, &global_type_registry.borrow());
@@ -317,6 +315,8 @@ pub async fn run_passes(
     remove_aliases::remove_aliases(doc, diag);
     remove_return::remove_return(doc, &symbol_counters);
 
+    embed_images::read_image_headers(doc, &type_loader.compiler_config, diag);
+
     doc.visit_all_used_components(|component| {
         if !diag.has_errors() {
             // binding loop causes panics in const_propagation
@@ -356,10 +356,9 @@ pub async fn run_passes(
     let font_collection = (type_loader.compiler_config.embed_resources
         == crate::EmbedResourcesKind::EmbedTextures)
         .then(|| {
-            let custom = embed_glyphs::read_custom_fonts(
-                std::iter::once(&*doc).chain(type_loader.all_documents()),
-                diag,
-            );
+            let font_files = type_loader
+                .font_files(std::iter::once(&*doc).chain(type_loader.all_documents()), diag);
+            let custom = embed_glyphs::read_custom_fonts(&font_files, diag);
             embed_glyphs::shared_font_collection(custom)
         });
     #[cfg(not(feature = "renderer-software"))]
@@ -430,9 +429,11 @@ pub async fn run_passes(
         }
         _ => {
             // Create font registration calls for custom fonts, unless we're embedding pre-rendered glyphs
+            let font_files = type_loader
+                .font_files(std::iter::once(&*doc).chain(type_loader.all_documents()), diag);
             collect_custom_fonts::collect_custom_fonts(
                 doc,
-                std::iter::once(&*doc).chain(type_loader.all_documents()),
+                font_files.iter().map(|(path, _)| path),
                 type_loader.compiler_config.embed_resources
                     == crate::EmbedResourcesKind::EmbedAllResources,
             );

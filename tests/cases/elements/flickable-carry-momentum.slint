@@ -25,7 +25,7 @@ export component TestCase inherits Window {
 /*
 /// Check that carry momentum is working as expected
 // Testcase 1. Carry momentum is off
-```rust
+```rust mouse_flick_without_carry
 use slint_testing::AutoBool;
 
 /// Simulate a mouse press at `(pressed_x, pressed_y)` and release at `(released_x, released_y)`
@@ -89,7 +89,7 @@ assert!((velocity - first_velocity).abs() < 1., "Received: {velocity}, first fli
 ```
 
 // Testcase 2. Carry momentum is on
-```rust
+```rust mouse_flick_carries_momentum
 use slint_testing::AutoBool;
 
 /// Simulate a mouse press at `(pressed_x, pressed_y)` and release at `(released_x, released_y)`
@@ -152,7 +152,7 @@ assert!(velocity.abs() > (2_f32 * FLICK_DISTANCE / 10e-3).abs(), "Received: {vel
 ```
 
 Testcase 3. Carry momentum is on, driven by wheel/trackpad events instead of a mouse drag.
-```rust
+```rust touchpad_flick_carries_momentum
 use slint_testing::AutoBool;
 
 /// Simulate a trackpad scroll gesture at `(x, y)` covering `(delta_x, delta_y)` in total.
@@ -245,7 +245,7 @@ for i in 0..4 {
 // still carry momentum, even with an unremarkable ~25ms gap between two tracked move
 // samples (slower than an idealized 60Hz, but a plausible real cadence once dispatch and
 // processing delay are accounted for).
-```rust
+```rust second_flick_travels_farther
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 use slint_testing::AutoBool;
 

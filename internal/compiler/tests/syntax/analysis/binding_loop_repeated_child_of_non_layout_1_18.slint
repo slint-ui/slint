@@ -1,0 +1,25 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+//edition: 1.18
+// config:generate_all_exported_windows
+
+// Before 1.19, a repeated child of a non-layout parent is left out of the parent's constraints,
+// so only the static child loops (#13972).
+
+export component StaticChild inherits Window {
+    out property <length> win-height: root.height;
+//                                    >          <warning{The binding for the property 'win-height' is part of a binding loop (Text.text -> Text -> Rectangle -> root -> root.win-height -> Text.text)↵Compute 'win-height' without depending on a size or a position the layout produces, or set an 'x' or a 'y' on 'Text', so its parent stops sizing itself from it↵This was allowed in previous version of Slint, but is deprecated and may cause panic at runtime}
+    Rectangle {
+        Text { text: root.win-height / 1px; }
+//      >   <note{setting an 'x' or a 'y' here takes 'Text' out of its parent's size, one way out of the binding loop reported for 'win-height' at line 11}
+//                   >                    <^note{'text' is part of the binding loop reported for 'win-height' at line 11}
+    }
+}
+
+export component RepeatedChild inherits Window {
+    out property <length> win-height: root.height;
+    Rectangle {
+        if true: Text { text: root.win-height / 1px; }
+    }
+}

@@ -111,6 +111,11 @@ SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
 SPDX-License-Identifier = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0"
 
 [[annotations]]
+path = ["examples/smart-home/thermostat/icons/*.svg"]
+SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
 path = [
   "**/.eslintrc.yml",
   "**/.gitignore",
@@ -156,7 +161,8 @@ path = [
   ".github/pull_request_template.md",
 
   "api/cpp/tests/redpixel.png",
-  "api/rs/slint/tests/image_source_change/*.png",
+
+  "internal/renderers/software/tests/image_source_change/*.png",
 
   "demos/**.md",
   "demos/**.json",
@@ -764,6 +770,7 @@ path = [
   "tools/editor/ui/icons/lucide/moon.svg",
   "tools/editor/ui/icons/lucide/check.svg",
   "tools/editor/ui/icons/lucide/chevron-down.svg",
+  "tools/editor/ui/icons/lucide/circle-arrow-down.svg",
   "tools/editor/ui/icons/lucide/monitor.svg",
   "tools/editor/ui/icons/lucide/move.svg",
   "tools/editor/ui/icons/lucide/plus.svg",
@@ -772,6 +779,7 @@ path = [
   "tools/editor/ui/icons/lucide/square.svg",
   "tools/editor/ui/icons/lucide/square-filled.svg",
   "tools/editor/ui/icons/lucide/trash.svg",
+  "tools/editor/ui/icons/lucide/triangle-alert.svg",
   "tools/editor/ui/icons/lucide/type.svg",
   "tools/editor/ui/icons/lucide/x.svg",
 ]
