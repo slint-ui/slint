@@ -1365,10 +1365,17 @@ impl Item for WindowItem {
         self_rc: &ItemRc,
         size: LogicalSize,
     ) -> RenderingResult {
-        if self_rc.parent_item(crate::item_tree::ParentItemTraversalMode::StopAtPopups).is_none() {
+        let is_window_root = self_rc
+            .parent_item(crate::item_tree::ParentItemTraversalMode::StopAtPopups)
+            .is_none()
+            && backend
+                .window()
+                .try_component()
+                .is_some_and(|component| ItemTreeRc::ptr_eq(&component, self_rc.item_tree()));
+        if is_window_root {
             backend.draw_window_background(self, self_rc, size, &self.cached_rendering_data);
         } else {
-            // Dialogs and other nested Window items
+            // Dialogs drawn inside another window, and other nested Window items
             backend.draw_rectangle(self, self_rc, size, &self.cached_rendering_data);
         }
         RenderingResult::ContinueRenderingChildren
