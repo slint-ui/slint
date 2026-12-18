@@ -808,6 +808,7 @@ export component EditorUi inherits Window {
             choose-main-file => { Project.choose-main-file(); }
             cancelled => { Project.setup-visible = false; }
             confirmed(file) => { Project.save-project-file(file); }
+            trimmed(text) => { Project.trimmed(text) }
         }
     }
 

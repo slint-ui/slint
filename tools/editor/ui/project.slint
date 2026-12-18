@@ -29,6 +29,7 @@ export global Project {
     in-out property <string> setup-error;
     callback choose-main-file();
     callback save-project-file(main-file: string);
+    pure callback trimmed(text: string) -> string;
     callback create-new-project() -> bool;
     callback create-new-slint-file() -> string;
     callback open-existing-project() -> bool;
