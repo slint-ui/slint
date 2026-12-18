@@ -7,13 +7,13 @@ use crate::editor_preview::{
 };
 use crate::util;
 use i_slint_compiler::element_type::{BuiltinElement, ElementDocEntry, ElementType};
-use i_slint_compiler::expression_tree::Expression;
-use i_slint_compiler::langtype::{ConstantExpression, Struct, StructName, Type};
-use i_slint_compiler::names::to_kebab_case;
+use i_slint_compiler::expression_tree::{Expression, pretty_print};
+use i_slint_compiler::langtype::{Struct, StructName, Type};
 use i_slint_compiler::object_tree::ElementRc;
 use i_slint_compiler::parser::{SyntaxKind, SyntaxNode, SyntaxToken};
 use itertools::Itertools as _;
 use lsp_types::{Hover, HoverContents, MarkupContent};
+use std::fmt::Write as _;
 use std::rc::Rc;
 
 pub fn get_tooltip(
@@ -168,35 +168,30 @@ fn extract_documentation(declaration: &SyntaxNode) -> Option<String> {
 fn builtin_type_doc(token_info: &TokenInfo) -> Option<String> {
     let doc = match token_info {
         TokenInfo::Type(Type::Enumeration(e)) if e.node.is_none() => {
-            let (description, values) = builtin_enum_docs(&e.name)?;
-            let values =
-                values.iter().map(|(value, doc)| markdown_list_item(&format!("`{value}`"), doc));
+            let (description, docs) = builtin_enum_docs(&e.name)?;
+            let values = e
+                .values
+                .iter()
+                .zip(&docs)
+                .map(|(value, doc)| markdown_list_item(&format!("`{value}`"), doc));
             make_header_followed_by_list(description, values)
         }
         TokenInfo::EnumerationValue(v) if v.enumeration.node.is_none() => {
-            let value = &v.enumeration.values[v.value];
-            builtin_enum_docs(&v.enumeration.name)?.1.into_iter().find(|(n, _)| n == value)?.1
+            builtin_enum_docs(&v.enumeration.name)?.1.into_iter().nth(v.value)?
         }
         TokenInfo::Type(Type::Struct(s)) => {
             let (description, fields) = builtin_struct_docs(s)?;
             let fields = fields.iter().map(|(field, doc)| {
-                let ty =
-                    s.fields.get(field.as_str()).map(|ty| format!(": {ty}")).unwrap_or_default();
-                let constant_to_string = |c: &ConstantExpression| match c {
-                    ConstantExpression::NumberLiteral(n, unit) => Some(format!("{n}{unit}")),
-                    ConstantExpression::BoolLiteral(b) => Some(b.to_string()),
-                    ConstantExpression::EnumerationValue(v) => {
-                        Some(format!("{}.{v}", v.enumeration.name))
-                    }
-                    _ => None,
-                };
-                let default = s
-                    .field_defaults
-                    .get(field.as_str())
-                    .and_then(constant_to_string)
-                    .map(|d| format!(" = {d}"))
-                    .unwrap_or_default();
-                markdown_list_item(&format!("`{field}{ty}{default}`"), doc)
+                let mut label = format!("`{field}");
+                if let Some(ty) = s.fields.get(field.as_str()) {
+                    write!(label, ": {ty}").unwrap();
+                }
+                if let Some(c) = s.field_defaults.get(field.as_str()) {
+                    label += " = ";
+                    pretty_print(&mut label, &Expression::from_constant(c)).unwrap();
+                }
+                label.push('`');
+                markdown_list_item(&label, doc)
             });
             make_header_followed_by_list(description, fields)
         }
@@ -221,22 +216,30 @@ fn markdown_list_item(label: &str, doc: &str) -> String {
     }
 }
 
-fn join_doc_lines(lines: &[&str]) -> String {
-    clean_builtin_doc(&lines.iter().map(|l| l.strip_prefix(' ').unwrap_or(l)).join("\n"))
+fn join_doc_lines(lines: &[Option<&str>]) -> String {
+    clean_builtin_doc(&lines.iter().flatten().map(|l| l.strip_prefix(' ').unwrap_or(l)).join("\n"))
+}
+
+macro_rules! doc_line {
+    (doc = $line:literal) => {
+        Some($line)
+    };
+    ($($other:tt)*) => {
+        None
+    };
 }
 
 /// If there is a builtin enum with the given enum_name, return its description and the
-/// name (in kebab-case) and the documentation of each of its values
-fn builtin_enum_docs(enum_name: &str) -> Option<(String, Vec<(String, String)>)> {
+/// documentation of each of its values, in the order of `Enumeration::values`
+fn builtin_enum_docs(enum_name: &str) -> Option<(String, Vec<String>)> {
     macro_rules! find_doc {
-        ($( $(#[doc = $enum_doc:literal])* $(#[non_exhaustive])? $vis:vis enum $Name:ident { $( $(#[doc = $value_doc:literal])* $Value:ident,)* })*) => {{
+        ($( $(#[$enum_attr:ident $($enum_attr_args:tt)*])* $vis:vis enum $Name:ident { $( $(#[$value_attr:ident $($value_attr_args:tt)*])* $Value:ident,)* })*) => {{
             $(
                 if stringify!($Name) == enum_name {
-                    let values = vec![$((
-                        to_kebab_case(stringify!($Value).trim_start_matches("r#")),
-                        join_doc_lines(&[$($value_doc),*]),
-                    )),*];
-                    return Some((join_doc_lines(&[$($enum_doc),*]), values));
+                    let values = vec![$(
+                        join_doc_lines(&[$(doc_line!($value_attr $($value_attr_args)*)),*]),
+                    )*];
+                    return Some((join_doc_lines(&[$(doc_line!($enum_attr $($enum_attr_args)*)),*]), values));
                 }
             )*
             None
@@ -252,20 +255,18 @@ fn builtin_struct_docs(s: &Struct) -> Option<(String, Vec<(String, String)>)> {
     let struct_name = builtin.slint_name()?;
     macro_rules! find_doc {
         ($(
-            $(#[doc = $struct_doc:literal])*
-            $(#[non_exhaustive])?
-            $(#[derive(Copy, Eq)])?
+            $(#[$struct_attr:ident $($struct_attr_args:tt)*])*
             $vis:vis struct $Name:ident {
-                $( $(#[doc = $field_doc:literal])* $field:ident : $field_type:ty $(= $field_default:tt)?, )*
+                $( $(#[$field_attr:ident $($field_attr_args:tt)*])* $field:ident : $field_type:ty $(= $field_default:tt)?, )*
             }
         )*) => {{
             $(
                 if stringify!($Name) == struct_name {
                     let fields = vec![$((
                         stringify!($field).replace('_', "-"),
-                        join_doc_lines(&[$($field_doc),*]),
+                        join_doc_lines(&[$(doc_line!($field_attr $($field_attr_args)*)),*]),
                     )),*];
-                    return Some((join_doc_lines(&[$($struct_doc),*]), fields));
+                    return Some((join_doc_lines(&[$(doc_line!($struct_attr $($struct_attr_args)*)),*]), fields));
                 }
             )*
             None
@@ -752,10 +753,12 @@ export component Test {
         assert_tooltip_contains(struct_type.clone(), "\n- `shift: bool`: Indicates the Shift key");
         assert_tooltip_contains(struct_type, "```slint\nstruct KeyboardModifiers\n```");
 
-        // struct field with a default value
+        // struct fields with a default value
+        let hints = tooltip_at_pattern("<InputMethodHints>", 1);
+        assert_tooltip_contains(hints.clone(), "\n- `auto-correct: bool = true`: ");
         assert_tooltip_contains(
-            tooltip_at_pattern("<InputMethodHints>", 1),
-            "\n- `auto-correct: bool = true`: ",
+            hints,
+            "\n- `capitalization: CapitalizationMode = CapitalizationMode.sentences`: ",
         );
 
         let struct_field = tooltip_at_pattern("mods.shift", 5);
