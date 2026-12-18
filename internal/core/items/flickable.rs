@@ -32,6 +32,8 @@ use crate::items::ScrollBehavior;
     target_os = "macos"
 )))]
 use crate::items::flickable::velocity_tracker::GeneralVelocityTracker;
+#[cfg(target_os = "linux")]
+use crate::items::flickable::velocity_tracker::GtkVelocityTracker;
 #[cfg(any(target_os = "ios", target_os = "linux", target_os = "none"))]
 use crate::items::flickable::velocity_tracker::IOsVelocityTracker;
 #[cfg(target_os = "macos")]
@@ -549,6 +551,9 @@ struct FlickableDataInner {
     /// Ringbuffer to store the last move deltas. From those data the velocity can be
     /// calculated required for the animation after the release event
     velocity_rb: VelocityTracker,
+    /// Tracks touchpad swipes as GTK does, boxed so that only Flickables that get swiped allocate it.
+    #[cfg(target_os = "linux")]
+    swipe_velocity: Option<Box<GtkVelocityTracker>>,
 
     /// The animation details of the currently running animation for smooth mouse wheel, touchpad and touch screen scrolling.
     /// This allows us to add the missing delta of the animation to the next scroll event if the user scrolls again
@@ -659,6 +664,24 @@ impl FlickableDataInner {
         self.velocity_rb.estimate_velocity(release_time).map(|v| v.velocity)
     }
 
+    fn track_swipe(&mut self, event_time: Instant, delta: LogicalVector) {
+        #[cfg(target_os = "linux")]
+        {
+            self.maybe_lose_momentum(&event_time);
+            self.swipe_velocity.get_or_insert_with(Default::default).push(event_time, delta);
+        }
+        #[cfg(not(target_os = "linux"))]
+        self.track_delta(event_time, delta);
+    }
+
+    /// The velocity of a touchpad swipe, released at `release_time` on the clock of its samples.
+    fn swipe_release_velocity(&self, release_time: Instant) -> Option<Velocity> {
+        #[cfg(target_os = "linux")]
+        return self.swipe_velocity.as_ref()?.velocity(release_time);
+        #[cfg(not(target_os = "linux"))]
+        self.release_velocity(release_time)
+    }
+
     /// Execute a scroll move
     fn scroll_move(
         &mut self,
@@ -751,6 +774,10 @@ impl FlickableDataInner {
             }
             TouchPhase::Started => {
                 self.velocity_rb = VelocityTracker::default();
+                #[cfg(target_os = "linux")]
+                if let Some(tracker) = &mut self.swipe_velocity {
+                    **tracker = Default::default();
+                }
                 self.capture_events = Some(CaptureEvents::WheelStart);
                 self.last_scroll_event = Some((crate::animations::current_tick(), position));
             }
@@ -764,7 +791,7 @@ impl FlickableDataInner {
                         delta.y = Self::subtract_distance_threshold(delta.y);
                     }
 
-                    self.track_delta(event_time, delta);
+                    self.track_swipe(event_time, delta);
                     // Touchpad case with different phases
                     flicked =
                         self.scroll_move(flick, flick_rc, position, delta, &content_x, &content_y);
@@ -812,7 +839,7 @@ impl FlickableDataInner {
                 let moved =
                     self.capture_events.is_some_and(|capture| capture == CaptureEvents::WheelMove);
                 if moved {
-                    let velocity = self.release_velocity(event_time);
+                    let velocity = self.swipe_release_velocity(event_time);
                     self.animate(flick, flick_rc, velocity);
                 }
                 self.capture_events = None;

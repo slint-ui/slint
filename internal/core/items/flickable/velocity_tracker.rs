@@ -18,6 +18,8 @@ mod fling;
     not(any(target_os = "ios", target_os = "linux", target_os = "none", target_os = "macos"))
 ))]
 mod general;
+#[cfg(any(test, target_os = "linux"))]
+mod gtk;
 #[cfg(any(target_os = "ios", target_os = "linux", target_os = "none"))]
 mod ios;
 #[cfg(any(
@@ -36,6 +38,8 @@ mod ring_buffer;
     target_os = "macos"
 )))]
 pub(crate) use general::GeneralVelocityTracker;
+#[cfg(target_os = "linux")]
+pub(crate) use gtk::GtkVelocityTracker;
 #[cfg(any(target_os = "ios", target_os = "linux", target_os = "none"))]
 pub(crate) use ios::IOsVelocityTracker;
 #[cfg(target_os = "macos")]

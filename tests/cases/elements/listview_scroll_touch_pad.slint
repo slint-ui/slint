@@ -154,4 +154,42 @@ slint_testing::mock_elapsed_time(1000);
 assert!(instance.get_content_y() < released_y - 100., "Received: {}, released at: {}", instance.get_content_y(), released_y);
 ```
 
+```rust
+// On Linux, a touchpad swipe flings as GTK measures it:
+// all the motion of its last 150 ms over the time to the release,
+// so batched events fling as far as evenly spread ones.
+#[cfg(target_os = "linux")]
+{
+use slint::platform::WindowEvent;
+use slint_testing::{BackendMouseEvent, InternalEvent, LogicalPoint, TouchPhase};
+
+let instance = TestCase::new().unwrap();
+let window = instance.window();
+
+let fling = |sampled_after_ms: [u64; 3]| {
+    instance.set_content_y(-5000.);
+    let start = slint_testing::get_mocked_time();
+    let wheel = |delta_y: f32, phase: TouchPhase, sampled_after_ms: u64| {
+        WindowEvent::internal(InternalEvent::Mouse {
+            event: BackendMouseEvent::Wheel { position: LogicalPoint::new(0., 0.), delta_x: 0., delta_y, phase },
+            event_time: Some(std::time::Duration::from_millis(start + sampled_after_ms).into()),
+        })
+    };
+    window.dispatch_event(wheel(0., TouchPhase::Started, 0));
+    for (delta_y, sampled_after_ms) in [-18., -20., -30.].into_iter().zip(sampled_after_ms) {
+        window.dispatch_event(wheel(delta_y, TouchPhase::Moved, sampled_after_ms));
+    }
+    window.dispatch_event(wheel(0., TouchPhase::Ended, 60));
+    let released_y = instance.get_content_y();
+    slint_testing::mock_elapsed_time(10000);
+    released_y - instance.get_content_y()
+};
+
+let evenly_spread = fling([20, 40, 60]);
+let batched = fling([20, 59, 60]);
+assert!(evenly_spread > 0.);
+assert_eq!(batched, evenly_spread);
+}
+```
+
 */

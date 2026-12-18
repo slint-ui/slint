@@ -152,7 +152,10 @@ assert!(velocity.abs() > (2_f32 * FLICK_DISTANCE / 10e-3).abs(), "Received: {vel
 ```
 
 Testcase 3. Carry momentum is on, driven by wheel/trackpad events instead of a mouse drag.
+On Linux, touchpad swipes follow GTK's physics instead, which `listview_scroll_touch_pad.slint` tests.
 ```rust touchpad_flick_carries_momentum
+#[cfg(not(target_os = "linux"))]
+{
 use slint_testing::AutoBool;
 
 /// Simulate a trackpad scroll gesture at `(x, y)` covering `(delta_x, delta_y)` in total.
@@ -238,6 +241,7 @@ for i in 0..4 {
     let velocity = (content_y - instance.get_fli_content_y()) / 0.001;
     assert!(velocity.abs() >= previous_velocity.abs(), "Iteration {i}. Received: {velocity}, previous: {previous_velocity}. Repeating the flick must not lose the carried momentum");
     previous_velocity = velocity;
+}
 }
 ```
 
