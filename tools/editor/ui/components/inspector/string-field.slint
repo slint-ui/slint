@@ -133,6 +133,7 @@ export component InspectorStringField inherits Rectangle {
             border-radius: Metrics.radius-large;
 
             FocusScope {
+                focus-on-tab-navigation: false;
                 capture-key-pressed(event) => {
                     if event.text == Key.Escape {
                         expanded.close();

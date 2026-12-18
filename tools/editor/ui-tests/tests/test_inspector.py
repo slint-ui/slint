@@ -94,6 +94,34 @@ def image_alignment_button(
     )
 
 
+def test_geometry_tab_focus_moves_directly_between_inputs(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    with launch_editor(
+        editor_binary, editor_environment, fixture_project / INSPECTOR_SOURCE
+    ) as editor:
+        window = first_window(editor)
+        select_element(window, "Rectangle")
+        role = slint_testing.AccessibleRole.TextInput
+        x = inspector_field(window, "Position X", role)
+        y = inspector_field(window, "Position Y", role)
+
+        x.invoke_accessible_default_action()
+        press_key(window, keys.Tab)
+        press_key(window, "7")
+        expect(y).to_have_value("7")
+        expect(x).to_have_value("32")
+
+        press_shortcut(window, keys.Control, "a")
+        press_keys(window, "32")
+        press_shortcut(window, keys.Shift, keys.Tab)
+        press_key(window, "7")
+        expect(x).to_have_value("7")
+        expect(y).to_have_value("32")
+
+
 @pytest.mark.parametrize(
     ("property_name", "original_value", "value", "old", "new"),
     [
@@ -1564,6 +1592,29 @@ def test_font_size_stepper_uses_current_value_and_undo(
         snapshot.wait_for_applied(baseline, INSPECTOR_SOURCE)
 
 
+def test_font_size_tab_focus_moves_from_weight_to_input(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    with launch_editor(
+        editor_binary, editor_environment, fixture_project / INSPECTOR_SOURCE
+    ) as editor:
+        window = first_window(editor)
+        select_element(window, "Text")
+        size = inspector_field(
+            window, "Font size", slint_testing.AccessibleRole.TextInput
+        )
+        size.invoke_accessible_default_action()
+        press_shortcut(window, keys.Shift, keys.Tab)
+        press_key(window, keys.Return)
+        expect(query(window, id="InspectorComboBox::options-content")).to_be_visible()
+        press_key(window, keys.Escape)
+        press_key(window, keys.Tab)
+        press_key(window, "7")
+        expect(size).to_have_value("7")
+
+
 @pytest.mark.parametrize(
     ("initial", "key", "shift", "expected_size"),
     [
@@ -2008,9 +2059,8 @@ def test_expanded_text_edit(
         snapshot.assert_unchanged()
 
         if outcome == "apply":
-            element(
-                window, "Apply", role=slint_testing.AccessibleRole.Button
-            ).single_click(slint_testing.PointerEventButton.Left)
+            press_shortcut(window, keys.Shift, keys.Tab)
+            press_key(window, keys.Space)
             expected = replace_once(
                 baseline,
                 b'        text: "Inspector text";',

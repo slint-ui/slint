@@ -105,6 +105,13 @@ def test_shadow_handles_keep_focus_for_consecutive_edits(
         window = first_window(editor)
         open_shadow(window, shadow_family)
         move_shadow_panel(window, shadow_family)
+        blur = center(element(window, "Shadow blur handle"))
+        gesture(window, blur, blur)
+        ring = query(window, id="ShadowHandle::handle-focus-ring")
+        expect(ring).to_be_hidden()
+        press_key(window, keys.Tab)
+        expect(ring).to_be_visible()
+
         expected = baseline
         for name, dx, dy, old, dragged, keyed, key in (
             ("spread", 20, 12, 10, 30, 31, keys.RightArrow),
@@ -121,6 +128,7 @@ def test_shadow_handles_keep_focus_for_consecutive_edits(
                     0,
                 ),
             )
+            expect(ring).to_be_hidden()
             expected = expected.replace(
                 f"{shadow_family.prefix}{name}: {old}px;".encode(),
                 f"{shadow_family.prefix}{name}: {dragged}px;".encode(),
