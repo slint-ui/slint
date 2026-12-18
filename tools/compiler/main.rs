@@ -16,24 +16,22 @@ use std::io::Write;
 
 #[cfg(all(
     feature = "jemalloc",
-    not(any(
-        target_os = "openbsd",
-        target_os = "windows",
-        all(target_arch = "aarch64", target_os = "linux")
-    ))
-))]
-use tikv_jemallocator::Jemalloc;
-
-#[cfg(all(
-    feature = "jemalloc",
-    not(any(
-        target_os = "openbsd",
-        target_os = "windows",
-        all(target_arch = "aarch64", target_os = "linux")
-    ))
+    any(
+        target_os = "macos",
+        all(
+            target_os = "linux",
+            any(target_env = "gnu", target_env = "musl"),
+            any(
+                target_arch = "x86_64",
+                target_arch = "x86",
+                target_arch = "arm",
+                target_arch = "powerpc64"
+            )
+        )
+    )
 ))]
 #[global_allocator]
-static GLOBAL: Jemalloc = Jemalloc;
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
 enum Embedding {
