@@ -12,6 +12,8 @@ use super::{
 };
 use crate::animations::Instant;
 use crate::animations::simulations::ease_in_out_sine::EaseInOutSine;
+#[cfg(target_os = "linux")]
+use crate::animations::simulations::gtk::GtkFlick;
 use crate::animations::simulations::rubber_band;
 use crate::animations::simulations::spring::SpringPhysicalParameters;
 use crate::animations::simulations::spring_flick::SpringFlick;
@@ -1111,6 +1113,8 @@ impl FlickableDataInner {
                 &geo,
             );
             let reduced_motion = Flickable::reduced_motion(flick_rc);
+            #[cfg(target_os = "linux")]
+            let touchpad_swipe = self.capture_events == Some(CaptureEvents::WheelMove);
 
             // The release simulation generic over the Dimension
             let release_simulation = |dimension: Dimension,
@@ -1148,11 +1152,27 @@ impl FlickableDataInner {
                     flick.carry_momentum(),
                 );
                 let limit = Self::flick_limits(flick_rc, velocity, dimension);
+                let bounce = effective_bounce(flick, &geo, dimension);
+                #[cfg(target_os = "linux")]
+                if touchpad_swipe && !FlickAnimation::use_bounce(bounce) {
+                    let scale_factor =
+                        flick_rc.window_adapter().map_or(1., |w| w.window().scale_factor());
+                    let simulation = Self::set_simulation(
+                        &content,
+                        GtkFlick::new(
+                            limit,
+                            velocity + carried_velocity,
+                            scale_factor,
+                            crate::animations::current_tick(),
+                        ),
+                    );
+                    return Some(simulation as Rc<RefCell<dyn PositionSimulation>>);
+                }
                 let simulation = Self::set_simulation(
                     &content,
                     FlickAnimation::create_animation(
                         FlickAnimationParameter::Velocity { velocity: velocity + carried_velocity },
-                        effective_bounce(flick, &geo, dimension),
+                        bounce,
                         content.get().0 as f32,
                         limit,
                     ),
