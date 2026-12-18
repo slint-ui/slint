@@ -12,16 +12,24 @@ component MenuPages {
     Rectangle { for page in pages: page { } }
 }
 
+component MenuViewPages {
+    slot <[Page]> pages << [Page { title: "Default"; }]
+    ContextMenuArea { for page in pages: Menu { MenuItem { title: page.title; } } }
+//                                       >   <error{Declare the 'Menu' directly in the 'ContextMenuArea'; it can't be the default content of slot 'pages'}
+    Rectangle { for page in pages: page { } }
+}
+
 component TabPages {
     slot <[Page]> pages << [Page { title: "Default"; }]
     TabWidget { for page in pages: Tab { title: page.title; } }
 //                                 >                        <error{Collection slot 'pages' is not allowed as a child of 'TabWidget'}
-//                                 >  <^error{Declare the 'Tab' directly in the 'TabWidget'; it can't be the default content of slot '$projection-pages-0'}
+//                                 >  <^error{Declare the 'Tab' directly in the 'TabWidget'; it can't be the default content of slot 'pages'}
     Rectangle { for page in pages: page { } }
 }
 
 export component Test inherits Window {
     MenuPages { pages << [Page { title: "A"; }] }
     MenuPages { pages << [] }
+    MenuViewPages { pages << [Page { title: "A"; }] }
     TabPages { pages << [Page { title: "A"; }] }
 }

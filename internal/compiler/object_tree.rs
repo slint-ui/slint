@@ -484,6 +484,14 @@ pub fn base_chain_declares_children(
 pub fn error_on_slot_default(element: &ElementRc, container: &str, diag: &mut BuildDiagnostics) {
     let element = element.borrow();
     if let Some(slot) = &element.slot_default {
+        let slot = element
+            .enclosing_component
+            .upgrade()
+            .and_then(|component| {
+                let points = component.child_insertion_points.borrow();
+                points.get(slot.as_str())?.node.collection_slot_name().cloned()
+            })
+            .unwrap_or_else(|| slot.clone());
         diag.push_error(
             format!(
                 "Declare the '{}' directly in the '{container}'; it can't be the default content of slot '{slot}'",
@@ -517,13 +525,18 @@ impl ChildInsertionPointNode {
         }
     }
 
-    pub fn error_subject(&self, name: &str) -> String {
+    pub fn collection_slot_name(&self) -> Option<&SmolStr> {
         match self {
             Self::CollectionExpansion { slot_name, .. }
-            | Self::CollectionProjection { slot_name, .. } => {
-                format!("Collection slot '{slot_name}'")
-            }
-            _ => slot_error_subject(name),
+            | Self::CollectionProjection { slot_name, .. } => Some(slot_name),
+            _ => None,
+        }
+    }
+
+    pub fn error_subject(&self, name: &str) -> String {
+        match self.collection_slot_name() {
+            Some(slot_name) => format!("Collection slot '{slot_name}'"),
+            None => slot_error_subject(name),
         }
     }
 }
