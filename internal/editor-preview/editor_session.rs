@@ -982,6 +982,21 @@ impl EditorSession {
     }
 
     #[cfg(any(feature = "preview-builtin", feature = "preview-external"))]
+    pub fn select_component_in_current_file(
+        &mut self,
+        preview_index: usize,
+        component: &PreviewComponent,
+    ) -> bool {
+        let Some(preview) = self.preview_mut(preview_index) else { return false };
+        if preview.to_show.as_ref().is_none_or(|current| current.url != component.url) {
+            return false;
+        }
+        preview.to_show = Some(component.clone());
+        preview.to_preview.send(&LspToPreviewMessage::ShowPreview(component.clone()));
+        true
+    }
+
+    #[cfg(any(feature = "preview-builtin", feature = "preview-external"))]
     pub fn show_preview(
         &mut self,
         preview_index: usize,

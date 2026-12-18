@@ -157,6 +157,19 @@ pub fn lsp_to_preview(message: LspToPreviewMessage) {
             set_user_settings(name, contents);
         }
         M::ShowPreview(preview_component) => {
+            // The session echoes RequestPreview when we report the resolved component.
+            if PREVIEW_STATE.with_borrow(|state| {
+                state.current_previewed_component.as_ref() == Some(&preview_component)
+                    && state.component_instance().is_some_and(|instance| {
+                        preview_component.component.as_deref() == Some(instance.definition().name())
+                    })
+                    && state.editor_ui.as_ref().is_some_and(|editor| {
+                        editor.global::<ui::Diagnostics>().get_preview_availability()
+                            == ui::PreviewAvailability::Current
+                    })
+            }) {
+                return;
+            }
             tracing::debug!(
                 "Preview: opening url={}, component={:?}",
                 preview_component.url,
@@ -2900,11 +2913,17 @@ async fn reload_preview_impl(
             if current != &component {
                 return false;
             }
-            current.component = Some(loaded_component_name);
+            current.component = Some(loaded_component_name.clone());
             true
         });
         if current_preview_loaded {
             record_current_project();
+            if component.component.as_ref() != Some(&loaded_component_name) {
+                request_preview(PreviewComponent {
+                    url: component.url,
+                    component: Some(loaded_component_name),
+                });
+            }
         }
     }
 
