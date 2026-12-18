@@ -38,6 +38,9 @@ export component TestCase inherits Window {
 use slint::{platform::WindowEvent, LogicalPosition, platform::PointerEventButton};
 use slint::private_unstable_api::re_exports::{MouseCursorInner, BuiltInMouseCursor};
 
+// A double click on Windows also selects the spaces after the word.
+i_slint_core::OPERATING_SYSTEM_OVERRIDE.set(Some(i_slint_core::items::OperatingSystemType::Linux));
+
 let instance = TestCase::new().unwrap();
 let cursor = || slint_testing::access_testing_window(instance.window(), |window| window.mouse_cursor());
 
