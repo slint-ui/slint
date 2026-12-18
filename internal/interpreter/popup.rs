@@ -6,8 +6,8 @@
 //! register it with the window, and wire the menu callbacks.
 
 use crate::eval::{
-    EvalContext, eval_expression, find_window_adapter, resolve_item_rc_from_ref, store_property,
-    try_walk_to,
+    EvalContext, eval_expression, find_root_instance, find_window_adapter,
+    resolve_item_rc_from_ref, store_property, try_walk_to,
 };
 use crate::instance::SubComponentInstance;
 use crate::prelude::*;
@@ -204,18 +204,21 @@ pub(crate) fn setup_menubar(ctx: &mut EvalContext, arguments: &[Expression]) -> 
             bool_binding(&current, visible),
         ));
 
-    let Some(adapter) = find_window_adapter(ctx) else { return Value::Void };
+    let Some(root) = find_root_instance(ctx) else { return Value::Void };
+    let Some(adapter) = root.window_adapter_or_default() else { return Value::Void };
     let window_inner = i_slint_core::window::WindowInner::from_pub(adapter.window());
     let menubar = VRc::into_dyn(VRc::clone(&menu_item_tree));
-    window_inner.setup_menubar_shortcuts(VRc::clone(&menubar));
 
-    // Keep the menubar alive on the owning sub-component: the native menu bar only holds a weak
-    // reference to it.
     *current.menubar.borrow_mut() = Some(VRc::clone(&menubar));
 
-    if !no_native && window_inner.supports_native_menu_bar() {
-        window_inner.setup_menubar(menubar);
-        return Value::Void;
+    if root.embedded_in.get().is_some() {
+        window_inner.setup_embedded_menubar_shortcuts(menubar);
+    } else {
+        window_inner.setup_menubar_shortcuts(VRc::clone(&menubar));
+        if !no_native && window_inner.supports_native_menu_bar() {
+            window_inner.setup_menubar(menubar);
+            return Value::Void;
+        }
     }
 
     // Wire up entries/sub_menu/activated for the fallback menu bar widget.

@@ -611,8 +611,6 @@ struct WindowPinnedFields {
     #[pin]
     text_input_focused: Property<bool>,
     #[pin]
-    menubar_shortcuts: Property<SharedVector<MenuEntry>>,
-    #[pin]
     popups_generation: Property<u32>,
 }
 
@@ -698,6 +696,73 @@ impl ImageOverlay {
     }
 }
 
+/// A menubar registered with a window, with the shortcuts of its enabled entries.
+struct MenubarShortcuts {
+    menubar: vtable::VWeak<MenuVTable>,
+    shortcuts: Pin<Box<Property<SharedVector<MenuEntry>>>>,
+}
+
+impl MenubarShortcuts {
+    fn new(menubar: &VRc<MenuVTable>) -> Self {
+        let shortcuts = Box::pin(Property::new_named(
+            SharedVector::default(),
+            "i_slint_core::Window::menubar_shortcuts",
+        ));
+        let weak = VRc::downgrade(menubar);
+        let binding_weak = weak.clone();
+        shortcuts.set_binding(move || {
+            fn flatten_menu(
+                root: vtable::VRef<'_, MenuVTable>,
+                parent: Option<&MenuEntry>,
+            ) -> SharedVector<MenuEntry> {
+                let mut menu_entries = Default::default();
+                root.sub_menu(parent, &mut menu_entries);
+
+                let mut result = menu_entries.clone();
+
+                for entry in menu_entries {
+                    result.extend(flatten_menu(root, Some(&entry)));
+                }
+                result
+            }
+
+            let Some(menubar) = binding_weak.upgrade() else {
+                return SharedVector::default();
+            };
+            flatten_menu(VRc::borrow(&menubar), None)
+                .into_iter()
+                .filter(|entry| {
+                    entry.enabled
+                        && entry.shortcut != Keys::default()
+                        && !entry.role.is_application_menu_role()
+                })
+                .collect()
+        });
+        Self { menubar: weak, shortcuts }
+    }
+
+    /// Activates the entry whose shortcut matches a key press, and accepts the events of that key.
+    fn process(&self, internal_key_event: &InternalKeyEvent) -> crate::input::KeyEventResult {
+        let Some(menubar) = self.menubar.upgrade() else {
+            return crate::input::KeyEventResult::EventIgnored;
+        };
+        let shortcuts = self.shortcuts.as_ref().get();
+        let mut matches = shortcuts
+            .into_iter()
+            .filter(|entry| entry.shortcut.matches(&internal_key_event.key_event));
+        let Some(entry) = matches.next() else {
+            return crate::input::KeyEventResult::EventIgnored;
+        };
+        if internal_key_event.event_type == KeyEventType::KeyPressed {
+            VRc::borrow(&menubar).activate(&entry);
+            if matches.next().is_some() {
+                crate::debug_log!("Warning: Ambiguous menubar shortcut: {}", entry.shortcut);
+            }
+        }
+        crate::input::KeyEventResult::EventAccepted
+    }
+}
+
 /// Inner datastructure for the [`crate::api::Window`]
 pub struct WindowInner {
     window_adapter_weak: Weak<dyn WindowAdapter>,
@@ -735,7 +800,8 @@ pub struct WindowInner {
 
     pinned_fields: Pin<Box<WindowPinnedFields>>,
 
-    menubar: RefCell<Option<vtable::VWeak<MenuVTable>>>,
+    menubar: RefCell<Option<Rc<MenubarShortcuts>>>,
+    embedded_menubars: RefCell<Vec<Rc<MenubarShortcuts>>>,
 
     /// Stack of currently active popups
     active_popups: RefCell<Vec<PopupWindow>>,
@@ -832,10 +898,6 @@ impl WindowInner {
                     false,
                     "i_slint_core::Window::text_input_focused",
                 ),
-                menubar_shortcuts: Property::new_named(
-                    SharedVector::default(),
-                    "i_slint_core::Window::menubar_shortcuts",
-                ),
                 popups_generation: Property::new_named(
                     0,
                     "i_slint_core::Window::popups_generation",
@@ -860,6 +922,7 @@ impl WindowInner {
             prevent_focus_change: Default::default(),
             ctx: Default::default(),
             menubar: Default::default(),
+            embedded_menubars: Default::default(),
             native_drag: Default::default(),
             parent: Default::default(),
             children: Default::default(),
@@ -1690,25 +1753,19 @@ impl WindowInner {
         internal_key_event: &InternalKeyEvent,
     ) -> crate::input::KeyEventResult {
         let event_type = internal_key_event.event_type;
-        let menubar = self.menubar.borrow().as_ref().and_then(vtable::VWeak::upgrade);
-
-        if (event_type == KeyEventType::KeyReleased || event_type == KeyEventType::KeyPressed)
-            && let Some(menubar) = menubar
-        {
-            let shortcuts = self.pinned_fields.as_ref().project_ref().menubar_shortcuts.get();
-            let mut matches = shortcuts
-                .into_iter()
-                .filter(|entry| entry.shortcut.matches(&internal_key_event.key_event));
-            if let Some(entry) = matches.next() {
-                if internal_key_event.event_type == KeyEventType::KeyPressed {
-                    VRc::borrow(&menubar).activate(&entry);
-                    if matches.next().is_some() {
-                        crate::debug_log!(
-                            "Warning: Ambiguous menubar shortcut: {}",
-                            entry.shortcut
-                        );
-                    }
-                }
+        if event_type != KeyEventType::KeyReleased && event_type != KeyEventType::KeyPressed {
+            return crate::input::KeyEventResult::EventIgnored;
+        }
+        // Activating an entry may register a menu bar, so don't hold the borrows meanwhile.
+        let menubars: Vec<_> = self
+            .menubar
+            .borrow()
+            .iter()
+            .chain(self.embedded_menubars.borrow().iter())
+            .cloned()
+            .collect();
+        for menubar in menubars {
+            if menubar.process(internal_key_event) == crate::input::KeyEventResult::EventAccepted {
                 return crate::input::KeyEventResult::EventAccepted;
             }
         }
@@ -2441,36 +2498,15 @@ impl WindowInner {
     /// Generally, the native menubar should capture the shortcuts first,
     /// but in case it doesn't, the window can still match them manually.
     pub fn setup_menubar_shortcuts(&self, menubar: VRc<MenuVTable>) {
-        *self.menubar.borrow_mut() = Some(VRc::downgrade(&menubar));
-        let weak = VRc::downgrade(&menubar);
-        self.pinned_fields.menubar_shortcuts.set_binding(move || {
-            fn flatten_menu(
-                root: vtable::VRef<'_, MenuVTable>,
-                parent: Option<&MenuEntry>,
-            ) -> SharedVector<MenuEntry> {
-                let mut menu_entries = Default::default();
-                root.sub_menu(parent, &mut menu_entries);
+        *self.menubar.borrow_mut() = Some(Rc::new(MenubarShortcuts::new(&menubar)));
+    }
 
-                let mut result = menu_entries.clone();
-
-                for entry in menu_entries {
-                    result.extend(flatten_menu(root, Some(&entry)));
-                }
-                result
-            }
-
-            let Some(menubar) = weak.upgrade() else {
-                return SharedVector::default();
-            };
-            flatten_menu(VRc::borrow(&menubar), None)
-                .into_iter()
-                .filter(|entry| {
-                    entry.enabled
-                        && entry.shortcut != Keys::default()
-                        && !entry.role.is_application_menu_role()
-                })
-                .collect()
-        });
+    /// Setup the shortcuts for the menubar of a component embedded in this window.
+    /// They apply to the key events that the window's own menubar doesn't handle.
+    pub fn setup_embedded_menubar_shortcuts(&self, menubar: VRc<MenuVTable>) {
+        let mut embedded = self.embedded_menubars.borrow_mut();
+        embedded.retain(|registered| registered.menubar.upgrade().is_some());
+        embedded.push(Rc::new(MenubarShortcuts::new(&menubar)));
     }
     /// Create a new popup window adapter
     /// This window adapter can be used on a popup component and shown with show_popup()

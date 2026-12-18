@@ -2332,9 +2332,13 @@ fn call_builtin_function(
             component_context(ctx).color_scheme(root.as_ref()).into()
         })(),
         BuiltinFunction::SupportsNativeMenuBar => (|| {
-            let supports = find_window_adapter(ctx).is_some_and(|a| {
-                a.internal(i_slint_core::InternalToken)
-                    .is_some_and(|x| x.supports_native_menu_bar())
+            // An embedded component doesn't get the native menu bar, which belongs to its host.
+            let supports = find_root_instance(ctx).is_some_and(|root| {
+                root.embedded_in.get().is_none()
+                    && root.window_adapter_or_default().is_some_and(|a| {
+                        a.internal(i_slint_core::InternalToken)
+                            .is_some_and(|x| x.supports_native_menu_bar())
+                    })
             });
             Value::Bool(supports)
         })(),

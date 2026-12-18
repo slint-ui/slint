@@ -222,6 +222,7 @@ impl i_slint_core::platform::Platform for TestingBackend {
             debug_logs: self.debug_logs.clone(),
             native_popup: Cell::new(false),
             simulate_native_drag: Cell::new(false),
+            simulate_native_menu_bar: Cell::new(false),
             native_drag: Default::default(),
             window_move_requests: Default::default(),
             #[cfg(supports_headless)]
@@ -327,6 +328,7 @@ pub struct TestingWindow {
     pub debug_logs: Rc<RefCell<Vec<String>>>,
     native_popup: Cell<bool>,
     simulate_native_drag: Cell<bool>,
+    simulate_native_menu_bar: Cell<bool>,
     /// Payload and allowed actions recorded by `start_drag` while simulating a native drag,
     /// so the receive-side helpers can build the drop they deliver to a target window.
     native_drag: RefCell<Option<(i_slint_core::data_transfer::DataTransfer, AllowedDragActions)>>,
@@ -393,6 +395,11 @@ impl TestingWindow {
         self.simulate_native_drag.set(enabled);
     }
 
+    /// Enable simulating a native menu bar, so a `MenuBar` doesn't get the in-window fallback.
+    pub fn set_simulate_native_menu_bar(&self, enabled: bool) {
+        self.simulate_native_menu_bar.set(enabled);
+    }
+
     /// Move the in-flight simulated native drag over `target` at `position`, as a backend does
     /// when the OS drags across a window. Returns the action the target's `DropArea` proposes.
     pub fn simulate_native_drag_move(
@@ -439,6 +446,10 @@ impl TestingWindow {
 }
 
 impl WindowAdapterInternal for TestingWindow {
+    fn supports_native_menu_bar(&self) -> bool {
+        self.simulate_native_menu_bar.get()
+    }
+
     fn input_method_request(&self, request: i_slint_core::window::InputMethodRequest) {
         self.ime_requests.borrow_mut().push(request)
     }
@@ -500,6 +511,7 @@ impl WindowAdapterInternal for TestingWindow {
                 debug_logs: self.debug_logs.clone(),
                 native_popup: self.native_popup.clone(),
                 simulate_native_drag: self.simulate_native_drag.clone(),
+                simulate_native_menu_bar: Cell::new(false),
                 native_drag: Default::default(),
                 window_move_requests: Default::default(),
                 #[cfg(supports_headless)]

@@ -1,0 +1,127 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+//ignore: cpp,js,pyi
+
+export component TestCase inherits Window {
+    in property <component-factory> cc <=> cont.component-factory;
+    out property <int> opened;
+    out property <length> container-y: cont.absolute-position.y;
+
+    width: 400px;
+    height: 400px;
+
+    MenuBar {
+        Menu {
+            title: "File";
+            MenuItem {
+                title: "Open";
+                shortcut: @keys(Control + "o");
+                activated => { root.opened += 1; }
+            }
+        }
+    }
+
+    cont := ComponentContainer { }
+}
+
+/*
+```rust
+use slint::ComponentHandle;
+use slint::platform::{Key, WindowEvent};
+use slint_interpreter::{ComponentInstance, Value};
+
+// The host's MenuBar handles its shortcuts first, and an embedded MenuBar handles the others.
+let inner: std::rc::Rc<core::cell::RefCell<Option<ComponentInstance>>> = Default::default();
+let inner_clone = inner.clone();
+let factory = slint::ComponentFactory::new(move |ctx| {
+    let compiler = slint_interpreter::Compiler::new();
+    let definition = pollster::block_on(compiler.build_from_source(
+        r#"export component Inner inherits Window {
+            out property <int> opened;
+            out property <int> cut;
+            MenuBar {
+                Menu {
+                    title: "Edit";
+                    MenuItem {
+                        title: "Open";
+                        shortcut: @keys(Control + "o");
+                        activated => { root.opened += 1; }
+                    }
+                    MenuItem {
+                        title: "Cut";
+                        shortcut: @keys(Control + "x");
+                        activated => { root.cut += 1; }
+                    }
+                }
+            }
+        }"#.into(),
+        std::path::PathBuf::from("embedded.slint"),
+    )).component("Inner").unwrap();
+    let instance = definition.create_embedded(ctx).ok();
+    inner_clone.replace(instance.as_ref().map(|i| i.clone_strong()));
+    instance
+});
+
+let instance = TestCase::new().unwrap();
+let press_ctrl = |key: &str| {
+    instance.window().dispatch_event(WindowEvent::KeyPressed { text: Key::Control.into() });
+    instance.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+    instance.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    instance.window().dispatch_event(WindowEvent::KeyReleased { text: Key::Control.into() });
+};
+
+// GIVEN
+instance.set_cc(factory);
+
+// WHEN
+press_ctrl("o");
+press_ctrl("x");
+
+// THEN
+assert_eq!(instance.get_opened(), 1);
+let inner = inner.borrow();
+let inner = inner.as_ref().expect("embedded instance should exist");
+assert_eq!(inner.get_property("opened").unwrap(), Value::Number(0.));
+assert_eq!(inner.get_property("cut").unwrap(), Value::Number(1.));
+```
+
+```rust
+use slint::ComponentHandle;
+use slint_interpreter::{ComponentInstance, Value};
+
+// The window's native menu bar belongs to the host, so an embedded MenuBar shows in the window.
+let inner: std::rc::Rc<core::cell::RefCell<Option<ComponentInstance>>> = Default::default();
+let inner_clone = inner.clone();
+let factory = slint::ComponentFactory::new(move |ctx| {
+    let compiler = slint_interpreter::Compiler::new();
+    let definition = pollster::block_on(compiler.build_from_source(
+        r#"export component Inner inherits Window {
+            out property <length> content-y: content.absolute-position.y;
+            MenuBar {
+                Menu { title: "Edit"; }
+            }
+            content := Rectangle { }
+        }"#.into(),
+        std::path::PathBuf::from("embedded.slint"),
+    )).component("Inner").unwrap();
+    let instance = definition.create_embedded(ctx).ok();
+    inner_clone.replace(instance.as_ref().map(|i| i.clone_strong()));
+    instance
+});
+
+// GIVEN
+let instance = TestCase::new().unwrap();
+slint_testing::access_testing_window(instance.window(), |w| w.set_simulate_native_menu_bar(true));
+
+// WHEN
+instance.set_cc(factory);
+slint_testing::mock_elapsed_time(0);
+
+// THEN
+let inner = inner.borrow();
+let inner = inner.as_ref().expect("embedded instance should exist");
+let Value::Number(content_y) = inner.get_property("content-y").unwrap() else { unreachable!() };
+assert!(content_y as f32 > instance.get_container_y());
+```
+*/
