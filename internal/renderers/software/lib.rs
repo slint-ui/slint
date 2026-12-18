@@ -2388,7 +2388,7 @@ impl ScanlineRasterCommands {
         let texture = target_pixel_buffer::DrawTextureArgs {
             data: target_pixel_buffer::TextureDataContainer::Shared {
                 buffer: SharedBufferData::AlphaMap {
-                    data: fonts::GlyphAlphaMap::Rendered(mask.into()),
+                    data: fonts::GlyphAlphaMap::Rendered(mask),
                     width: width as u16,
                     sdf: false,
                 },

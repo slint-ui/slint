@@ -11,6 +11,7 @@ use super::target_pixel::{PremultipliedRgbaColor, TargetPixel};
 use super::{Paint, PhysicalLength, PhysicalRegion, RoundedClip, ShapeClip, shape_clips};
 use alloc::vec;
 use alloc::vec::Vec;
+use i_slint_core::shared_pointer::SharedPtr;
 use zeno::{Cap, Fill, Join, Mask, Stroke, Style};
 
 pub use zeno::Command;
@@ -102,12 +103,12 @@ fn render_path_with_style<T: TargetPixel>(
 ///
 /// The mask is always rendered at the full path size: rasterizing a translated or cropped
 /// path rounds differently, so a partial repaint would differ from a full one.
-pub fn mask(commands: &[Command], width: usize, height: usize, style: Style) -> Vec<u8> {
-    let mut mask_buffer = vec![0u8; width * height];
+pub fn mask(commands: &[Command], width: usize, height: usize, style: Style) -> SharedPtr<[u8]> {
+    let mut mask_buffer: SharedPtr<[u8]> = core::iter::repeat_n(0, width * height).collect();
     Mask::new(commands)
         .size(width as u32, height as u32)
         .style(style)
-        .render_into(&mut mask_buffer, None);
+        .render_into(SharedPtr::get_mut(&mut mask_buffer).unwrap(), None);
     mask_buffer
 }
 
