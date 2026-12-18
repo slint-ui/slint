@@ -18,7 +18,7 @@ export component ComboBox {
     accessible-expanded: base.popup-has-focus;
     accessible-value <=> root.current-value;
     accessible-action-expand => {
-        base.show-popup();
+        base.open-popup();
     }
     forward-focus: base;
 

@@ -185,8 +185,14 @@ assert_eq!(instance.get_output(), "");
 assert_eq!(instance.get_has_focus(), true);
 assert_eq!(combobox.accessible_expanded(), Some(false));
 
-// The accessible default action, which is a click for a screen reader, opens the popup
-// and, on a row of the popup, selects it. The native Qt style does not offer these.
+// The accessible actions of a disabled ComboBox leave it collapsed.
+instance.set_enabled(false);
+combobox.invoke_accessible_expand_action();
+assert_eq!(combobox.accessible_expanded(), Some(false));
+instance.set_enabled(true);
+
+// The accessible default action opens the popup and, on a row of the popup, selects it.
+// The native Qt style does not offer these.
 if !module_path!().contains("qt") {
     instance.set_enabled(false);
     combobox.invoke_accessible_default_action();
@@ -209,7 +215,12 @@ if !module_path!().contains("qt") {
     assert_eq!(combobox.accessible_expanded(), Some(true));
     slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(Key::Escape));
     assert_eq!(combobox.accessible_expanded(), Some(false));
-    instance.set_output(Default::default());
+    // On an open ComboBox, the default action closes the popup and keeps the selection.
+    combobox.invoke_accessible_default_action();
+    assert_eq!(combobox.accessible_expanded(), Some(true));
+    combobox.invoke_accessible_default_action();
+    assert_eq!(combobox.accessible_expanded(), Some(false));
+    assert_selection(1, "Bbb");
 }
 
 // Scroll with the wheel
