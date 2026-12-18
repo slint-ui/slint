@@ -554,6 +554,45 @@ fn reshaping_reuses_unchanged_paragraphs() {
 }
 
 #[test]
+fn moving_plain_formatting_reshapes_only_the_paragraphs_it_leaves_and_enters() {
+    use i_slint_common::styled_text::{FormattedSpan, Style};
+    let builder = super::shaping::wrap_builder_for_tests();
+    let mut font_ctx = test_font_context();
+    let text = "one\ntwo\nthree\nfour";
+    let underlined = |range: Range<usize>| {
+        plain_source(text, &builder)
+            .with_plain_formatting(alloc::vec![FormattedSpan { range, style: Style::Underline }])
+    };
+    let reshape = |font_ctx: &mut FontContext, previous, source: &TextSource| {
+        let paragraphs = create_text_paragraphs(source, font_ctx, previous);
+        let reused: Vec<bool> = paragraphs.iter().map(|p| p.broken_for.is_some()).collect();
+        let laid_out = layout(
+            &builder,
+            font_ctx,
+            paragraphs,
+            ScaleFactor::new(1.0),
+            LayoutOptions::default(),
+            None,
+        );
+        (laid_out.dismantle().0, reused)
+    };
+
+    // "two" is underlined.
+    let source = underlined(4..7);
+    let (paragraphs, _) = reshape(&mut font_ctx, None, &source);
+
+    // The underline moves to "three".
+    let moved = underlined(8..13);
+    let (paragraphs, reused) = reshape(&mut font_ctx, Some((paragraphs, source)), &moved);
+    assert_eq!(reused, [true, false, false, true]);
+
+    // The underline is removed.
+    let removed = plain_source(text, &builder);
+    let (_, reused) = reshape(&mut font_ctx, Some((paragraphs, moved)), &removed);
+    assert_eq!(reused, [true, true, false, true]);
+}
+
+#[test]
 fn reshaping_reuses_unchanged_styled_paragraphs() {
     let builder = super::shaping::wrap_builder_for_tests();
     let mut font_ctx = test_font_context();
