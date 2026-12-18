@@ -1,6 +1,8 @@
 // Copyright © Klarälvdalens Datakonsult AB, a KDAB Group company, info@kdab.com, author David Faure <david.faure@kdab.com>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+// cSpell: ignore Cyrl Grek
+
 //! Regression tests that drive a source file all the way through the LLR back-end,
 //! the way the native (Rust/C++) code generators do. These run with `debug_info`
 //! left at its default (false), which is what real `slint-build` / `slint!` users
@@ -214,4 +216,67 @@ fn unused_embedded_textures_are_omitted_from_pre_rendered_resources() {
     assert_eq!(textures.len(), 1);
     assert_eq!(textures[0].original_size.width, 4);
     assert_eq!(textures[0].original_size.height, 4);
+}
+
+/// Compiles a file that imports Inter, which supports Cyrillic, Greek, and Latin,
+/// and returns the generated code with the compile diagnostics.
+#[cfg(any(feature = "rust", feature = "cpp"))]
+fn generate_with_imported_font(
+    format: OutputFormat,
+    embed_resources: i_slint_compiler::EmbedResourcesKind,
+) -> (String, BuildDiagnostics) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/font-import.slint");
+    let source = r#"
+import "../../common/sharedfontique/Inter-VariableFont.ttf";
+export component Example inherits Window { }
+"#;
+    let mut diagnostics = BuildDiagnostics::default();
+    let path = i_slint_compiler::source_path::SourcePath::File(path);
+    let syntax_node = parse(source.into(), Some(path), None, &mut diagnostics);
+    let mut config = CompilerConfiguration::new(format.clone());
+    config.embed_resources = embed_resources;
+    let (doc, diagnostics, loader) =
+        i_slint_compiler::poll_ready(compile_syntax_node(syntax_node, diagnostics, config));
+    assert!(!diagnostics.has_errors(), "{:?}", diagnostics.to_string_vec());
+    let mut output = Vec::new();
+    generator::generate(format, &mut output, None, &doc, &loader.compiler_config).unwrap();
+    (String::from_utf8(output).unwrap(), diagnostics)
+}
+
+#[cfg(feature = "rust")]
+#[test]
+fn embedded_fonts_are_registered_with_their_writing_systems() {
+    // The generated code passes the writing systems that the compiler detected in the font file,
+    // so that the application doesn't detect them at run time.
+    let (generated, _) = generate_with_imported_font(
+        OutputFormat::Rust,
+        i_slint_compiler::EmbedResourcesKind::EmbedAllResources,
+    );
+    let registration = generated
+        .lines()
+        .find(|line| line.contains("register_font_from_memory"))
+        .unwrap_or_else(|| panic!("{generated}"));
+    let registration: String = registration.split_whitespace().collect();
+    assert!(registration.contains(r#"&[&[*b"Cyrl",*b"Grek",*b"Latn"]]"#), "{registration}");
+}
+
+#[cfg(feature = "cpp")]
+#[test]
+fn fonts_loaded_at_run_time_are_registered_with_their_writing_systems() {
+    // A font that the application loads from its path at run time is registered with the
+    // writing systems detected when compiling, so the generated code depends on the font file.
+    let (generated, diagnostics) = generate_with_imported_font(
+        OutputFormat::Cpp(Default::default()),
+        i_slint_compiler::EmbedResourcesKind::OnlyBuiltinResources,
+    );
+    assert!(generated.contains(r#"register_font_from_path("#), "{generated}");
+    assert!(generated.contains(r#""Cyrl Grek Latn");"#), "{generated}");
+    assert!(
+        diagnostics
+            .all_loaded_files
+            .iter()
+            .any(|path| path.to_string().ends_with("Inter-VariableFont.ttf")),
+        "{:?}",
+        diagnostics.all_loaded_files
+    );
 }

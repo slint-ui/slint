@@ -810,7 +810,7 @@ fn registered_font_follows_existing_fallbacks() {
     let existing = fontique::FamilyId::new();
     font_ctx.collection.set_fallbacks(fallback_key(b"Latn"), [existing].into_iter());
 
-    let noto = font_ctx.register_fonts(noto_sans())[0].0;
+    let noto = font_ctx.detect_and_register_fonts(noto_sans())[0].0;
     let latin: Vec<_> = font_ctx.collection.fallback_families(fallback_key(b"Latn")).collect();
     assert_eq!(latin, [existing, noto]);
     assert!(!font_ctx.collection.fallback_families(fallback_key(b"Hebr")).any(|f| f == noto));
@@ -819,7 +819,7 @@ fn registered_font_follows_existing_fallbacks() {
     let italic = fontique::Blob::new(Arc::new(include_bytes!(
         "../../../../tests/screenshots/fonts/NotoSans-Italic.ttf"
     )));
-    assert_eq!(font_ctx.register_fonts(italic)[0].0, noto);
+    assert_eq!(font_ctx.detect_and_register_fonts(italic)[0].0, noto);
     let latin: Vec<_> = font_ctx.collection.fallback_families(fallback_key(b"Latn")).collect();
     assert_eq!(latin, [existing, noto]);
 }
@@ -860,7 +860,7 @@ fn registered_font_renders_script_the_default_font_lacks() {
     );
     let mut font_ctx = FontContext::new(font_ctx);
     let latin = noto_sans();
-    font_ctx.register_fonts(latin.clone());
+    font_ctx.detect_and_register_fonts(latin.clone());
 
     let builder = super::shaping::plain_builder_for_tests();
     let layout = layout_text_in_context(&mut font_ctx, "abc", &builder, LayoutOptions::default());

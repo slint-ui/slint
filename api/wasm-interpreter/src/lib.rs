@@ -337,7 +337,7 @@ pub fn register_font_from_memory(data: Vec<u8>) -> Result<(), JsValue> {
     let blob = fontique::Blob::new(std::sync::Arc::new(data));
 
     let registered = i_slint_core::with_existing_context(|ctx| {
-        let registered = ctx.font_context().borrow_mut().register_fonts(blob);
+        let registered = ctx.font_context().borrow_mut().detect_and_register_fonts(blob);
         ctx.mark_fonts_dirty();
         registered
     })?;

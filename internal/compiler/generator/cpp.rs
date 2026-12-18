@@ -5718,9 +5718,17 @@ fn compile_builtin_function_call(
             })
         })(),
         BuiltinFunction::RegisterCustomFontByPath => (|| {
-            if let [llr::Expression::StringLiteral(path)] = arguments {
+            if let [
+                llr::Expression::StringLiteral(path),
+                llr::Expression::StringLiteral(writing_systems),
+            ] = arguments
+            {
                 let window = access_window_field(ctx);
-                format!("{window}.register_font_from_path(\"{}\");", escape_string(path))
+                format!(
+                    "{window}.register_font_from_path(\"{}\", \"{}\");",
+                    escape_string(path),
+                    escape_string(writing_systems)
+                )
             } else {
                 panic!(
                     "internal error: argument to RegisterCustomFontByPath must be a string literal"
@@ -5728,11 +5736,18 @@ fn compile_builtin_function_call(
             }
         })(),
         BuiltinFunction::RegisterCustomFontByMemory => (|| {
-            if let [llr::Expression::NumberLiteral(resource_id)] = &arguments {
+            if let [
+                llr::Expression::NumberLiteral(resource_id),
+                llr::Expression::StringLiteral(writing_systems),
+            ] = &arguments
+            {
                 let window = access_window_field(ctx);
                 let resource_id: usize = *resource_id as _;
                 let symbol = format!("slint_embedded_resource_{resource_id}");
-                format!("{window}.register_font_from_data({symbol}, std::size({symbol}));")
+                let writing_systems = escape_string(writing_systems);
+                format!(
+                    "{window}.register_font_from_data({symbol}, std::size({symbol}), \"{writing_systems}\");"
+                )
             } else {
                 panic!("internal error: invalid args to RegisterCustomFontByMemory {arguments:?}")
             }

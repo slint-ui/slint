@@ -147,22 +147,35 @@ impl FontContext {
     /// Registers the fonts in `data`.
     /// They also become fallbacks for the scripts of the writing systems they support,
     /// after the fallbacks that were there before, such as the system's.
+    /// `writing_systems` holds the writing systems of each font in `data` by face index,
+    /// as [`font_coverage::font_file_writing_systems`] returns them.
     pub fn register_fonts(
         &mut self,
         data: fontique::Blob<u8>,
+        writing_systems: &[&[WritingSystem]],
     ) -> Vec<(fontique::FamilyId, Vec<fontique::FontInfo>)> {
         self.resolved_fonts.clear();
-        let writing_systems = font_coverage::font_file_writing_systems(data.data());
         let families = self.inner.collection.register_fonts(data, None);
         for (family, infos) in &families {
             let supported = infos
                 .iter()
                 .filter_map(|info| writing_systems.get(info.index() as usize))
-                .flatten()
+                .flat_map(|writing_systems| writing_systems.iter())
                 .copied();
             self.add_fallback_family(*family, supported);
         }
         families
+    }
+
+    /// Registers the fonts in `data` like [`Self::register_fonts`],
+    /// with the writing systems detected from the font data.
+    pub fn detect_and_register_fonts(
+        &mut self,
+        data: fontique::Blob<u8>,
+    ) -> Vec<(fontique::FamilyId, Vec<fontique::FontInfo>)> {
+        let writing_systems = font_coverage::font_file_writing_systems(data.data());
+        let writing_systems: Vec<_> = writing_systems.iter().map(Vec::as_slice).collect();
+        self.register_fonts(data, &writing_systems)
     }
 
     fn add_fallback_family(
@@ -222,10 +235,14 @@ impl FontContext {
         self.inner.collection.set_fallbacks(key, families.into_iter());
     }
 
-    pub fn register_static_font(&mut self, data: &'static [u8]) {
+    pub fn register_static_font(
+        &mut self,
+        data: &'static [u8],
+        writing_systems: &[&[WritingSystem]],
+    ) {
         let key = (data.as_ptr() as usize, data.len());
         if self.registered_static_fonts.insert(key) {
-            self.register_fonts(fontique::Blob::new(Arc::new(data)));
+            self.register_fonts(fontique::Blob::new(Arc::new(data)), writing_systems);
         }
     }
 
