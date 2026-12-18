@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-use crate::preview::{self, DragItem, ui};
+use crate::preview::{self, DragItem, ui, workspace_edit};
 use core::cell::RefCell;
 use core::num::NonZeroUsize;
 use i_slint_compiler::element_type::ElementType;
@@ -352,15 +352,15 @@ pub fn setup(api: &ui::Api<'_>, api_weak: slint::Weak<ui::Api<'static>>) {
     });
     api.on_outline_drop(|data, target_uri, target_offset, location| {
         let Ok(drag_item) = DragItem::try_from(data) else { return };
-        let is_new = matches!(drag_item, DragItem::NewComponent { .. });
-        if let Some((edit, inserted)) = drop_edit(drag_item, target_uri, target_offset, location)
-            && preview::send_workspace_edit("Drop element".to_string(), edit, true)
-            && is_new
-        {
-            super::element_selection::select_element_at_source_code_position(
-                inserted,
-                None,
-                preview::SelectionNotification::AfterUpdate,
+        if let Some((edit, inserted)) = drop_edit(drag_item, target_uri, target_offset, location) {
+            workspace_edit::send_with_post_edit(
+                "Drop element".to_string(),
+                edit,
+                true,
+                workspace_edit::PostEdit {
+                    callback: Some(preview::select_after_edit(inserted, false)),
+                    ..Default::default()
+                },
             );
         }
     });
@@ -519,8 +519,8 @@ fn can_drop(
                 target_offset,
                 location,
             ) {
-                preview::drop_location::workspace_edit_compiles(&document_cache, &edit)
-                    == preview::CompilationResult::ChangeCompiles
+                workspace_edit::compiles(&document_cache, &edit)
+                    == workspace_edit::CompilationResult::ChangeCompiles
             } else {
                 false
             };

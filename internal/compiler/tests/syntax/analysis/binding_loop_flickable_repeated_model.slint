@@ -1,0 +1,40 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// config:generate_all_exported_windows
+
+// Merging a Flickable's repeated children into its geometry (#407) tracks the repeater's
+// row count, not its model, so a model that reads an enclosing size is no binding loop.
+
+export component OwnWidth inherits Window {
+    VerticalLayout {
+        f := Flickable {
+            for i in (f.width > 100px ? [1, 2] : [1]): HorizontalLayout {
+                Rectangle { height: 20px; }
+            }
+        }
+        Rectangle { }
+    }
+}
+
+export component EnclosingSize inherits Window {
+    VerticalLayout {
+        Flickable {
+            for i in (root.width > 100px ? [1, 2] : [1]): HorizontalLayout {
+                Rectangle { height: 20px; }
+            }
+        }
+        Rectangle { }
+    }
+}
+
+export component ConditionOnEnclosingSize inherits Window {
+    VerticalLayout {
+        Flickable {
+            if root.width > 100px: HorizontalLayout {
+                Rectangle { height: 20px; }
+            }
+        }
+        Rectangle { }
+    }
+}

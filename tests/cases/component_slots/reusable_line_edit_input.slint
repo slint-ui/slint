@@ -94,7 +94,7 @@ export component TestCase inherits Window {
 }
 
 /*
-```rust
+```rust selection_on_unicode_text
 let instance = TestCase::new().unwrap();
 instance.show().unwrap();
 assert!(instance.get_test());
@@ -133,7 +133,7 @@ instance.invoke_paste();
 assert_eq!(instance.get_text(), "é🦀");
 ```
 
-```rust
+```rust placeholder_and_composed_input
 use i_slint_core::input::{InternalKeyEvent, KeyEventType};
 let instance = TestCase::new().unwrap();
 instance.show().unwrap();
@@ -167,7 +167,7 @@ instance.set_text("".into());
 assert!(placeholder_visible());
 ```
 
-```rust
+```rust viewport_layout_and_scroll
 let instance = TestCase::new().unwrap();
 instance.show().unwrap();
 instance.invoke_focus_field();
@@ -206,7 +206,7 @@ for alignment in [i_slint_core::items::TextHorizontalAlignment::Left, i_slint_co
 }
 ```
 
-```rust
+```rust password_input
 let instance = TestCase::new().unwrap();
 instance.show().unwrap();
 assert!(instance.get_test());

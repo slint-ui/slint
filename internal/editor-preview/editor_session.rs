@@ -167,6 +167,8 @@ impl ProjectFileState {
 /// needs to follow along.
 pub struct EditorSession {
     pub document_cache: crate::DocumentCache,
+    /// Let each preview follow the last export if its component disappears on reload.
+    pub fallback_to_last_exported: bool,
     pub preview_config: PreviewConfig,
     /// File currently open in the editor
     pub open_urls: HashSet<lsp_types::Url>,
@@ -286,6 +288,7 @@ impl EditorSession {
             previews: Default::default(),
             preview_destinations,
             pending_recompile: Default::default(),
+            fallback_to_last_exported: false,
             compiler_config_defaults,
             startup_config_overrides: Default::default(),
             workspace_config_overrides: Default::default(),
@@ -982,6 +985,21 @@ impl EditorSession {
     }
 
     #[cfg(any(feature = "preview-builtin", feature = "preview-external"))]
+    pub fn select_component_in_current_file(
+        &mut self,
+        preview_index: usize,
+        component: &PreviewComponent,
+    ) -> bool {
+        let Some(preview) = self.preview_mut(preview_index) else { return false };
+        if preview.to_show.as_ref().is_none_or(|current| current.url != component.url) {
+            return false;
+        }
+        preview.to_show = Some(component.clone());
+        preview.to_preview.send(&LspToPreviewMessage::ShowPreview(component.clone()));
+        true
+    }
+
+    #[cfg(any(feature = "preview-builtin", feature = "preview-external"))]
     pub fn show_preview(
         &mut self,
         preview_index: usize,
@@ -1041,10 +1059,6 @@ impl EditorSession {
 
         let dependencies = match action {
             FileAction::ProcessContent(content) => {
-                self.send_to_previews(&LspToPreviewMessage::SetContents {
-                    url: VersionedUrl::new(url.clone(), version),
-                    contents: content.clone().into(),
-                });
                 // Fonts imported before this edit were pushed to the remote viewer
                 // already; seed the sent set with them so only fonts added by this
                 // edit are transferred.
@@ -1055,7 +1069,31 @@ impl EditorSession {
                     .map(|doc| doc.custom_fonts.iter().map(|(p, _)| p.clone()).collect())
                     .unwrap_or_default();
                 let dependencies: HashSet<Url> = self.document_cache.invalidate_url(&url);
-                let _ = self.document_cache.load_url(&url, version, content, &mut diag).await;
+                let _ =
+                    self.document_cache.load_url(&url, version, content.clone(), &mut diag).await;
+                // SetContents schedules a reload, so choose the target before sending the source.
+                #[cfg(any(feature = "preview-external", feature = "preview-engine"))]
+                if self.fallback_to_last_exported
+                    && !diag.has_errors()
+                    && self.document_cache.component(&url, None).is_some()
+                {
+                    for preview in &mut self.previews {
+                        if let Some(target) = &mut preview.to_show
+                            && target.url == url
+                            && let Some(name) = target.component.as_deref()
+                            && self.document_cache.component(&url, Some(name)).is_none()
+                        {
+                            target.component = None;
+                            preview
+                                .to_preview
+                                .send(&LspToPreviewMessage::ShowPreview(target.clone()));
+                        }
+                    }
+                }
+                self.send_to_previews(&LspToPreviewMessage::SetContents {
+                    url: VersionedUrl::new(url.clone(), version),
+                    contents: content.into(),
+                });
                 #[cfg(all(not(target_arch = "wasm32"), feature = "preview-remote"))]
                 for preview in &self.previews {
                     let mut fonts_sent_to_preview = fonts_sent.clone();
@@ -1941,6 +1979,31 @@ mod preview_tests {
         poll_ready(session.trigger_file_watcher(url, FileChangeKind::Deleted)).unwrap();
         assert!(!session.active_projects.contains_key(&SourcePath::new(&path)));
         assert!(session.active_project_file_paths().next().is_none());
+    }
+
+    #[test]
+    fn only_previews_whose_component_disappeared_fall_back_before_reloading() {
+        let (mut session, messages) = session_with_recording_previews();
+        session.fallback_to_last_exported = true;
+        let url = crate::test::main_test_file_name().to_url().unwrap();
+        for (index, name) in ["First", "Second"].into_iter().enumerate() {
+            let target = PreviewComponent { url: url.clone(), component: Some(name.into()) };
+            session.show_preview(index, target, None);
+            messages[index].borrow_mut().clear();
+        }
+
+        poll_ready(session.load_document_impl(
+            "export component First {} export component Renamed {}".into(),
+            url.clone(),
+            None,
+        ));
+
+        assert_matches!(messages[0].borrow().as_slice(), [LspToPreviewMessage::SetContents { .. }]);
+        let fallback = PreviewComponent { url, component: None };
+        assert_matches!(messages[1].borrow().as_slice(),
+            [LspToPreviewMessage::ShowPreview(target), LspToPreviewMessage::SetContents { .. }]
+                if target == &fallback);
+        assert_eq!(session.preview(1).unwrap().component(), Some(&fallback));
     }
 
     #[test]

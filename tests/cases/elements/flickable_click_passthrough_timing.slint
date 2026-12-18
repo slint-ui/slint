@@ -102,7 +102,7 @@ export component TestCaseSwipeGestureHandler inherits Window {
 }
 
 /*
-```rust
+```rust click_after_hover
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 let instance = TestCaseAfterHover::new().unwrap();
 
@@ -112,7 +112,7 @@ instance.window().dispatch_event(WindowEvent::PointerReleased { position: Logica
 assert_eq!(instance.get_counter(), 1);
 ```
 
-```rust
+```rust delayed_drag_pans_without_click
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 let instance = TestCaseDelayedStartDrag::new().unwrap();
 
@@ -125,7 +125,7 @@ assert_eq!(instance.get_content_y(), -40.);
 assert_eq!(instance.get_counter(), 0);
 ```
 
-```rust
+```rust second_finger_cancels_click
 use slint_testing::{InternalEvent, LogicalPoint, TouchPhase};
 use slint::platform::WindowEvent;
 let instance = TestCaseSecondFinger::new().unwrap();
@@ -137,7 +137,7 @@ instance.window().dispatch_event(WindowEvent::internal(InternalEvent::Touch { id
 assert_eq!(instance.get_counter(), 0);
 ```
 
-```rust
+```rust click_through_swipe_handler
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 let instance = TestCaseSwipeGestureHandler::new().unwrap();
 
@@ -155,7 +155,7 @@ instance.window().dispatch_event(WindowEvent::PointerReleased { position: Logica
 assert_eq!(instance.get_sibling_counter(), 0);
 ```
 
-```rust
+```rust small_move_still_clicks
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 let instance = TestCaseDelayedStartDrag::new().unwrap();
 

@@ -164,6 +164,28 @@ def renamed_component(baseline: bytes, new_name: str) -> bytes:
     )
 
 
+def test_external_component_rename(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / OUTLINE_SOURCE
+    baseline = source_file.read_bytes()
+    renamed = renamed_component(baseline, "Renamed")
+    snapshot = SourceSnapshot.capture(fixture_project)
+
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        wait_for_source(source_file, baseline)
+        window = first_window(editor)
+        element(window, id="OutlineCases::sibling-a")
+        source_file.write_bytes(renamed + b"\nbroken")
+        element(window, "Stale preview", role=slint_testing.AccessibleRole.Region)
+        source_file.write_bytes(renamed)
+        snapshot.wait_for_applied(renamed, relative_path=OUTLINE_SOURCE)
+        outline_row(window, "Renamed")
+        element(window, id="Renamed::sibling-a")
+
+
 @pytest.mark.parametrize(
     ("start", "new_name", "canvas_name"),
     [("f2", "Renamed", "Renamed"), ("double-click", "My_Cases", "My-Cases")],
@@ -178,10 +200,17 @@ def test_rename_component_from_outline(
     canvas_name: str,
 ) -> None:
     source_file = fixture_project / OUTLINE_SOURCE
-    baseline = source_file.read_bytes()
+    baseline = (
+        source_file.read_bytes() + b"\nexport component Other inherits Window {}\n"
+    )
+    source_file.write_bytes(baseline)
     snapshot = SourceSnapshot.capture(fixture_project)
 
-    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+    with launch_editor(
+        editor_binary,
+        editor_environment,
+        extra_arguments=[str(source_file), "OutlineCases"],
+    ) as editor:
         wait_for_source(source_file, baseline)
         window = first_window(editor)
         begin_component_rename(window, start)

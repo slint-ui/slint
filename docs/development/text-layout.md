@@ -230,12 +230,12 @@ cargo test -p i-slint-core textlayout::sharedparley
 cargo test -p i-slint-core textlayout
 
 # Cache invalidation and reuse through the software renderer
-cargo test -p slint --test text_layout_cache
+cargo test -p i-slint-renderer-software --test text_layout_cache
 
 # Markdown and styled paragraph parsing
 cargo test -p i-slint-common --features markdown styled_text
 ```
 
 Parley unit tests live in `internal/core/textlayout/sharedparley/tests.rs`.
-Cache integration tests live in `api/rs/slint/tests/text_layout_cache.rs`.
+Cache integration tests live in `internal/renderers/software/tests/text_layout_cache.rs`.
 For behavior shared by generated code and the interpreter, extend the relevant cases under `tests/cases/elements/`.

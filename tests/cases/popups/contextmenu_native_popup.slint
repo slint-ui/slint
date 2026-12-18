@@ -74,6 +74,8 @@ fn open_sub_menu(window: &slint::Window) -> (Adapter, Adapter) {
     key(menu.window(), Key::RightArrow);
     let windows = popup_windows(window);
     assert_eq!(windows.len(), 2);
+    let parent = WindowInner::from_pub(windows[1].window()).parent_window_adapter();
+    assert!(parent.is_some_and(|p| std::rc::Rc::ptr_eq(&p, &menu)), "the menu is the sub-menu's parent");
     (menu, windows[1].clone())
 }
 
@@ -126,6 +128,25 @@ let (menu, _) = open_sub_menu(instance.window());
 click(instance.window(), 250.0, 250.0, PointerEventButton::Left);
 assert_eq!(popup_windows(instance.window()).len(), 0);
 assert!(WindowInner::from_pub(menu.window()).sub_windows().is_empty());
+```
+
+```rust dropping_hidden_parent_releases_native_popup
+// Dropping a component that was never shown releases its window and the native popups open in it.
+use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
+let instance = TestCase::new().unwrap();
+slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(true));
+let position = LogicalPosition::new(15.0, 15.0);
+let button = PointerEventButton::Right;
+instance.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+instance.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+let menus = slint_testing::native_popup_windows(instance.window()).unwrap();
+assert_eq!(menus.len(), 1, "one menu");
+let menu = std::rc::Rc::downgrade(&menus[0]);
+drop(menus);
+let parent = std::rc::Rc::downgrade(&slint_testing::WindowInner::from_pub(instance.window()).window_adapter());
+drop(instance);
+assert!(parent.upgrade().is_none(), "the parent window is released");
+assert!(menu.upgrade().is_none(), "the menu is released");
 ```
 
 ```cpp

@@ -18,7 +18,7 @@
 - CI runs `test-driver-rust` with `--all-features`, which enables `build-time` mode.
   To reproduce a CI-only failure or a lint in generated code, add `--features build-time`.
   The live-preview job also sets `SLINT_LIVE_PREVIEW=1` and enables `slint/live-preview`.
-- Where it fits, prefer `tests/cases`, which checks every code generator, over a Rust `#[test]`.
+- Place tests per [Where to Put a Test](docs/testing.md#where-to-put-a-test).
   Extend an existing case when it makes sense, since each one adds compile time.
   A case can hold several `rust`, `cpp`, `js`, and `python` blocks.
   Declare the `test` property `out`, or the drivers won't check it.

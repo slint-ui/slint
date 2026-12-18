@@ -12,6 +12,8 @@ export component TestCase inherits Window {
     public function close-inner() -> bool { return inner.close(); }
 
     inner := Window { }
+    popup := PopupWindow { width: 20px; height: 20px; }
+    public function show-popup() { popup.show(); }
 
     MenuBar {
         Menu {
@@ -253,6 +255,35 @@ let parent = TestCase::new().unwrap();
 child.window().show_with_options(WindowOptions::default().with_parent(parent.window())).unwrap();
 drop(parent);
 assert!(!child.window().is_visible(), "The parent was dropped so the child must be as well");
+```
+
+```rust escape_keeps_parents_popup_open
+// Escape in a window closes its own popups, not the popups of its parent.
+let parent = TestCase::new().unwrap();
+parent.show().unwrap();
+parent.invoke_show_popup();
+let child = TestCase::new().unwrap();
+child.window().show_with_options(slint::WindowOptions::default().with_parent(parent.window())).unwrap();
+
+let text = slint::platform::Key::Escape.into();
+child.window().dispatch_event(slint::platform::WindowEvent::KeyPressed { text });
+assert_eq!(slint_testing::WindowInner::from_pub(parent.window()).sub_windows().len(), 1);
+```
+
+```rust hiding_native_popup_hides_its_child_window
+// A window shown with a native popup as its parent is hidden with the popup.
+let main = TestCase::new().unwrap();
+main.show().unwrap();
+slint_testing::access_testing_window(main.window(), |w| w.use_native_popup(true));
+main.invoke_show_popup();
+let [popup] = &slint_testing::native_popup_windows(main.window()).unwrap()[..] else {
+    panic!("expected one native popup");
+};
+let child = TestCase::new().unwrap();
+child.window().show_with_options(slint::WindowOptions::default().with_parent(popup.window())).unwrap();
+assert!(child.window().is_visible());
+popup.window().hide().unwrap();
+assert!(!child.window().is_visible(), "hiding the popup left its child window visible");
 ```
 
 ```cpp

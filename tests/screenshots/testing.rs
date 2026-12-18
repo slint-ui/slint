@@ -18,26 +18,6 @@ pub enum RenderingRotation {
     Rotate270,
 }
 
-/// Polls a future once, returning its output if it was already ready.
-///
-/// The compiler and interpreter calls in these tests never actually await anything, so one poll
-/// always suffices.
-pub fn poll_once<F: std::future::Future>(future: F) -> Option<F::Output> {
-    let mut ctx = std::task::Context::from_waker(std::task::Waker::noop());
-    let future = std::pin::pin!(future);
-    match future.poll(&mut ctx) {
-        std::task::Poll::Ready(result) => Some(result),
-        std::task::Poll::Pending => None,
-    }
-}
-
-/// Force a cross-platform OS so OS-dependent rendering (e.g. the text cursor color) matches the
-/// references regardless of the host OS.
-pub fn force_reference_os() {
-    i_slint_core::OPERATING_SYSTEM_OVERRIDE
-        .set(Some(i_slint_core::items::OperatingSystemType::Linux));
-}
-
 pub fn image_buffer(path: &str) -> Result<SharedPixelBuffer<Rgba8Pixel>, image::ImageError> {
     image::open(path).map(|image| {
         let image = image.into_rgba8();
@@ -49,12 +29,19 @@ pub fn image_buffer(path: &str) -> Result<SharedPixelBuffer<Rgba8Pixel>, image::
     })
 }
 
+/// Returns how much two straight-alpha pixels differ once composited:
+/// the distance between their premultiplied colors.
 fn color_difference(lhs: &Rgba8Pixel, rhs: &Rgba8Pixel) -> f32 {
-    ((rhs.r as f32 - lhs.r as f32).powf(2.)
-        + (rhs.g as f32 - lhs.g as f32).powf(2.)
-        + (rhs.b as f32 - lhs.b as f32).powf(2.)
-        + (rhs.a as f32 - lhs.a as f32).powf(2.))
-    .sqrt()
+    let premultiplied = |p: &Rgba8Pixel| {
+        let a = p.a as f32 / 255.;
+        [p.r as f32 * a, p.g as f32 * a, p.b as f32 * a, p.a as f32]
+    };
+    premultiplied(lhs)
+        .iter()
+        .zip(premultiplied(rhs))
+        .map(|(l, r)| (r - l).powi(2))
+        .sum::<f32>()
+        .sqrt()
 }
 
 #[derive(Default, Clone)]

@@ -476,7 +476,9 @@ fn new_editor_session() -> editor_preview::EditorSession {
     let compiler_config =
         CompilerConfiguration { format: editor_preview::ByteFormat::Utf8, ..Default::default() };
 
-    editor_preview::EditorSession::new(compiler_config)
+    let mut session = editor_preview::EditorSession::new(compiler_config);
+    session.fallback_to_last_exported = true;
+    session
 }
 
 async fn trigger_editor_file_watcher(
@@ -575,6 +577,9 @@ async fn handle_preview_message(
                 tracing::warn!("Ignoring preview request with an invalid path: {}", component.url);
                 return;
             };
+            if session.select_component_in_current_file(preview_index, &component) {
+                return;
+            }
             let root =
                 session.preview(preview_index).and_then(|preview| preview.project_root().cloned());
             open_preview(session, preview_index, component, root).await;
@@ -1755,8 +1760,24 @@ mod tests {
     #[test]
     fn run_preview_uses_the_primary_preview_target() {
         let (mut session, messages) = session_with_recording_previews();
-        let primary_component = component("primary.slint", "Primary");
-        session.show_preview(PRIMARY_PREVIEW_INDEX, primary_component.clone(), None);
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("primary.slint");
+        std::fs::write(&path, "export component Primary inherits Window {}").unwrap();
+        let url = Url::from_file_path(path.canonicalize().unwrap()).unwrap();
+        let initial = PreviewComponent { url: url.clone(), component: None };
+        poll_ready(open_preview(&mut session, PRIMARY_PREVIEW_INDEX, initial, None));
+        session.pending_recompile.clear();
+        clear_messages(&messages);
+
+        let primary_component = PreviewComponent { url, component: Some("Primary".into()) };
+        poll_ready(handle_preview_message(
+            PreviewToLspMessage::RequestPreview { component: primary_component.clone() },
+            PRIMARY_PREVIEW_INDEX,
+            &mut session,
+        ));
+        assert!(session.pending_recompile.is_empty());
+        assert_matches!(messages[PRIMARY_PREVIEW_INDEX].borrow().as_slice(),
+            [LspToPreviewMessage::ShowPreview(target)] if target == &primary_component);
         clear_messages(&messages);
 
         run_preview(&mut session);
