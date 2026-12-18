@@ -20,7 +20,7 @@ pub fn collect_custom_fonts<'a>(
     register_writing_systems: bool,
     all_loaded_files: &mut BTreeSet<SourcePath>,
 ) {
-    let all_fonts: BTreeSet<_> = font_files.collect();
+    let all_fonts: Vec<_> = font_files.collect();
 
     let embed_fonts = embed_resources == EmbedResourcesKind::EmbedAllResources;
     let registration_function = if embed_fonts {

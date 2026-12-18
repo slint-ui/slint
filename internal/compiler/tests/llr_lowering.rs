@@ -218,21 +218,26 @@ fn unused_embedded_textures_are_omitted_from_pre_rendered_resources() {
     assert_eq!(textures[0].original_size.height, 4);
 }
 
-/// Compiles a file that imports Inter, which supports Cyrillic, Greek, and Latin,
-/// and returns the generated code with the compile diagnostics.
+/// Inter supports Cyrillic, Greek, and Latin.
 #[cfg(any(feature = "rust", feature = "cpp"))]
-fn generate_with_imported_font(
+const INTER: &str = "../../common/sharedfontique/Inter-VariableFont.ttf";
+#[cfg(feature = "cpp")]
+const NOTO_SANS: &str = "../../../tests/screenshots/fonts/NotoSans-Regular.ttf";
+
+/// Compiles a file that imports `fonts`, and returns the generated code with the compile
+/// diagnostics.
+#[cfg(any(feature = "rust", feature = "cpp"))]
+fn generate_with_imported_fonts(
     format: OutputFormat,
     embed_resources: i_slint_compiler::EmbedResourcesKind,
+    fonts: &[&str],
 ) -> (String, BuildDiagnostics) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/font-import.slint");
-    let source = r#"
-import "../../common/sharedfontique/Inter-VariableFont.ttf";
-export component Example inherits Window { }
-"#;
+    let imports: String = fonts.iter().map(|font| format!("import \"{font}\";\n")).collect();
+    let source = format!("{imports}export component Example inherits Window {{ }}\n");
     let mut diagnostics = BuildDiagnostics::default();
     let path = i_slint_compiler::source_path::SourcePath::File(path);
-    let syntax_node = parse(source.into(), Some(path), None, &mut diagnostics);
+    let syntax_node = parse(source, Some(path), None, &mut diagnostics);
     let mut config = CompilerConfiguration::new(format.clone());
     config.embed_resources = embed_resources;
     let (doc, diagnostics, loader) =
@@ -248,9 +253,10 @@ export component Example inherits Window { }
 fn embedded_fonts_are_registered_with_their_writing_systems() {
     // The generated code passes the writing systems that the compiler detected in the font file,
     // so that the application doesn't detect them at run time.
-    let (generated, _) = generate_with_imported_font(
+    let (generated, _) = generate_with_imported_fonts(
         OutputFormat::Rust,
         i_slint_compiler::EmbedResourcesKind::EmbedAllResources,
+        &[INTER],
     );
     let registration = generated
         .lines()
@@ -265,9 +271,10 @@ fn embedded_fonts_are_registered_with_their_writing_systems() {
 fn fonts_loaded_at_run_time_are_registered_with_their_writing_systems() {
     // A font that the application loads from its path at run time is registered with the
     // writing systems detected when compiling, so the generated code depends on the font file.
-    let (generated, diagnostics) = generate_with_imported_font(
+    let (generated, diagnostics) = generate_with_imported_fonts(
         OutputFormat::Cpp(Default::default()),
         i_slint_compiler::EmbedResourcesKind::OnlyBuiltinResources,
+        &[INTER],
     );
     assert!(generated.contains(r#"register_font_from_path("#), "{generated}");
     assert!(generated.contains(r#""Cyrl Grek Latn");"#), "{generated}");
@@ -279,4 +286,23 @@ fn fonts_loaded_at_run_time_are_registered_with_their_writing_systems() {
         "{:?}",
         diagnostics.all_loaded_files
     );
+}
+
+#[cfg(feature = "cpp")]
+#[test]
+fn fonts_are_registered_in_import_order() {
+    // The registration order decides which font comes first among the fallbacks for a script,
+    // so it follows the imports, whichever way their paths sort.
+    for fonts in [[INTER, NOTO_SANS], [NOTO_SANS, INTER]] {
+        let (generated, _) = generate_with_imported_fonts(
+            OutputFormat::Cpp(Default::default()),
+            i_slint_compiler::EmbedResourcesKind::OnlyBuiltinResources,
+            &fonts,
+        );
+        let position = |font: &str| {
+            let file = font.rsplit('/').next().unwrap();
+            generated.find(&format!("{file}\"")).unwrap_or_else(|| panic!("{generated}"))
+        };
+        assert!(position(fonts[0]) < position(fonts[1]), "{fonts:?}");
+    }
 }
