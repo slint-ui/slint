@@ -51,14 +51,14 @@ impl FrameThrottle for TimerBasedFrameThrottle {
             return;
         }
         winit_window.request_redraw();
-        let refresh_interval_millihertz = winit_window
+        let refresh_rate_millihertz = winit_window
             .current_monitor()
             .and_then(|monitor| monitor.current_video_mode())
             .and_then(|mode| mode.refresh_rate_millihertz())
             .map_or(60000, |rate| rate.get());
         let window_adapter = self.window_adapter.clone();
         let timer = Rc::downgrade(&self.timer);
-        let interval = refresh_interval(refresh_interval_millihertz);
+        let interval = refresh_interval(refresh_rate_millihertz);
         self.timer.start(TimerMode::Repeated, next_frame(interval), move || {
             let Some(adapter) = window_adapter.upgrade() else { return };
             if adapter.pending_redraw()
@@ -84,7 +84,7 @@ impl FrameThrottle for TimerBasedFrameThrottle {
 }
 
 fn refresh_interval(millihertz: u32) -> std::time::Duration {
-    std::time::Duration::from_nanos(1_000_000_000_000 / u64::from(millihertz))
+    std::time::Duration::from_secs(1000) / millihertz
 }
 
 fn next_frame(interval: std::time::Duration) -> std::time::Duration {
@@ -111,15 +111,13 @@ fn until_next_tick(
     if frequency <= 0 || period <= 0 {
         return None;
     }
-    let duration = |count: i64| {
-        let nanos = count.max(0) as u128 * 1_000_000_000 / frequency as u128;
-        std::time::Duration::from_nanos(nanos as u64)
+    let ticks = |count: i64| {
+        std::time::Duration::from_nanos((count as u128 * 1_000_000_000 / frequency as u128) as u64)
     };
-    let ratio = duration(period).as_secs_f64() / interval.as_secs_f64();
-    if !(0.9..1.1).contains(&ratio) {
+    if ticks(period).abs_diff(interval) > interval / 10 {
         return None;
     }
-    Some(duration(period - (now - last).rem_euclid(period)))
+    Some(ticks(period - (now - last).rem_euclid(period)))
 }
 
 #[cfg(target_os = "windows")]
@@ -140,8 +138,8 @@ mod compositor_clock {
         unsafe { QueryPerformanceFrequency(&mut frequency) }.ok()?;
         super::until_next_tick(
             now,
-            i64::try_from(info.qpcVBlank).ok()?,
-            i64::try_from(info.qpcRefreshPeriod).ok()?,
+            info.qpcVBlank as i64,
+            info.qpcRefreshPeriod as i64,
             frequency,
             interval,
         )
