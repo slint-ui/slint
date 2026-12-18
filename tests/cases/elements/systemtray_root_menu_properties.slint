@@ -57,5 +57,7 @@ handle->set_shared("changed");
 assert_eq(instance.get_label(), "changed");
 slint_testing::mock_elapsed_time(1);
 assert_eq(instance.get_changes(), 1);
+// Element search compiles for a root without 'window()'.
+slint::testing::ElementHandle::visit_elements(handle, [](const auto &) { });
 ```
 */
