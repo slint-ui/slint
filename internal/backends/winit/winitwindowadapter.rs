@@ -2285,15 +2285,16 @@ impl WinitWindowAdapter {
             // Pre-render the first frame before mapping the window to avoid a flash of
             // uninitialized VRAM on X11 (no background_pixmap). Skipped on Wayland, where
             // rendering before the initial configure makes the compositor mis-size the window.
+            #[cfg(not(target_os = "macos"))]
             if !self.has_presentable_frame.get() && !self.shared_backend_data.is_wayland {
                 let _ = self.draw();
-                #[cfg(target_os = "macos")]
-                if !self.has_presentable_frame.get()
-                    && self.reveal_on_first_frame.borrow().is_none()
-                {
-                    *self.reveal_on_first_frame.borrow_mut() =
-                        crate::macos::RevealOnFirstFrame::new(&*winit_window);
-                }
+            }
+            // Apple's software OpenGL renderer can write past the backing store of a window
+            // that isn't on screen yet, so macOS hides the window until its first frame instead.
+            #[cfg(target_os = "macos")]
+            if !self.has_presentable_frame.get() && self.reveal_on_first_frame.borrow().is_none() {
+                *self.reveal_on_first_frame.borrow_mut() =
+                    crate::macos::RevealOnFirstFrame::new(&*winit_window);
             }
 
             winit_window.set_visible(true);
