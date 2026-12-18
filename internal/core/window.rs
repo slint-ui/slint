@@ -1733,6 +1733,11 @@ impl WindowInner {
     /// do while a text selection handle is held.
     pub fn set_cursor_blink_suspended(&self, suspended: bool) {
         self.cursor_blink_suspended.set(suspended);
+        self.restart_cursor_blink();
+    }
+
+    /// Shows the text cursor and starts its blinking over, as after an edit or a cursor move.
+    pub(crate) fn restart_cursor_blink(&self) {
         if let Some(blinker) = self.cursor_blinker.borrow().upgrade() {
             blinker.show(self.context(), self.cursor_flash_cycle());
         }
