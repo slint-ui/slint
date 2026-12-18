@@ -1415,11 +1415,7 @@ fn listed_sub_windows(window: &WindowInner) -> Vec<(ItemRc, ItemTreeRc, Option<L
         .sub_windows()
         .iter()
         .filter_map(|popup| {
-            Some((
-                popup.parent_item.upgrade()?,
-                popup.component.clone(),
-                popup.non_native_position(),
-            ))
+            Some((popup.parent_item.upgrade()?, popup.component.clone(), popup.embedded_position()))
         })
         .collect()
 }

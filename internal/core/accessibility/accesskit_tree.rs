@@ -647,7 +647,7 @@ impl AccessKitTree {
             .sub_windows()
             .iter()
             .filter_map(|popup| {
-                let location = popup.non_native_position()?;
+                let location = popup.embedded_position()?;
 
                 let parent_item = nearest_accessible_item(popup.parent_item.upgrade()?);
                 let parent_node = self.encode_item_node_id(if parent_item.is_accessible() {
@@ -1038,7 +1038,7 @@ struct ModalPopups {
 fn modal_popups(window: &WindowInner, root_item: &ItemRc) -> Option<ModalPopups> {
     let mut modal = ModalPopups { trees: Vec::new(), ancestors: Vec::new() };
     for popup in window.sub_windows().iter() {
-        if popup.non_native_position().is_none() {
+        if popup.embedded_position().is_none() {
             continue;
         }
         let parent = popup.parent_item.upgrade();

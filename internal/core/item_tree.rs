@@ -730,16 +730,16 @@ impl ItemRc {
     }
 
     /// Similar to `map_to_window` but considers also the popup location if the popup
-    /// is not a dedicated window but of type ChildWindow
+    /// is not a dedicated window but embedded in its parent window
     /// Use this function if you wanna have the real absolute position
     pub fn map_to_native_window(&self, p: LogicalPoint) -> LogicalPoint {
         let mut pos = self.map_to_item_tree_impl(p, |_| false);
-        // If the component is in a popup of type ChildWindow we have to consider the location of that as well
+        // If the component is in an embedded popup we have to consider the location of that as well
         if let Some(window_adapter) = self.window_adapter() {
             let window_inner = crate::window::WindowInner::from_pub(window_adapter.window());
             let sub_windows = window_inner.sub_windows();
             for popup in sub_windows.iter() {
-                if let Some(location) = popup.non_native_position() {
+                if let Some(location) = popup.embedded_position() {
                     let popup_item = ItemRc::new_root(popup.component.clone());
 
                     // Check if component is in a popup
@@ -3213,11 +3213,11 @@ mod tests {
         let first_child = root.first_child().unwrap();
         let first_child_of_first_child = first_child.first_child().unwrap();
 
-        // Check that we have a ChildWindow popup
+        // Check that we have an embedded popup
         let sub_windows = window_adapter.window.0.sub_windows();
         assert_eq!(sub_windows.len(), 1);
         let popup = sub_windows.first().unwrap();
-        assert!(popup.non_native_position().is_some());
+        assert!(popup.embedded_position().is_some());
 
         // The popup is not a real window and therefore it does not have it's own coordinate system
         // So map_to_window is really absolute to the window not to the popup window
@@ -3318,11 +3318,11 @@ mod tests {
         let first_child = root.first_child().unwrap();
         let first_child_of_first_child = first_child.first_child().unwrap();
 
-        // Check that we have a ChildWindow popup
+        // Check that we have an embedded popup
         let sub_windows = window_adapter.window.0.sub_windows();
         assert_eq!(sub_windows.len(), 1);
         let popup = sub_windows.first().unwrap();
-        assert!(popup.non_native_position().is_some());
+        assert!(popup.embedded_position().is_some());
 
         // The popup is not a real window and therefore it does not have it's own coordinate system
         // So map_to_window is really absolute to the window not to the popup window
@@ -3458,11 +3458,11 @@ mod tests {
             alloc::boxed::Box::new(|_| {}),
         );
 
-        // Check that we have a ChildWindow popup, otherwise the popup has its own coordinate system
+        // Check that we have an embedded popup, otherwise the popup has its own coordinate system
         let sub_windows = window_adapter.window.0.sub_windows();
         assert_eq!(sub_windows.len(), 1);
         let popup = sub_windows.first().unwrap();
-        assert!(popup.non_native_position().is_some());
+        assert!(popup.embedded_position().is_some());
 
         let root = ItemRc::new_root(popup_component);
         let first_child = root.first_child().unwrap();

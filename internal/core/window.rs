@@ -533,42 +533,42 @@ impl crate::properties::PropertyDirtyHandler for WindowRedrawTracker {
 
 /// A child of a window in the window tree.
 #[derive(Clone)]
-pub enum WindowType {
+pub enum ChildWindow {
     /// A window that is known to the windowing system, such as a native popup or a window
     /// shown with a parent. It owns itself while it's shown.
     Native(Weak<dyn WindowAdapter>),
     /// A popup that is drawn inside the nearest native window.
-    NonNative(Rc<NonNativeWindow>),
+    Embedded(Rc<EmbeddedWindow>),
 }
 
-impl WindowType {
+impl ChildWindow {
     /// Returns the window adapter of a native window that still exists.
     pub fn native_adapter(&self) -> Option<WindowAdapterRc> {
         match self {
-            WindowType::Native(adapter) => adapter.upgrade(),
-            WindowType::NonNative(_) => None,
+            ChildWindow::Native(adapter) => adapter.upgrade(),
+            ChildWindow::Embedded(_) => None,
         }
     }
 
     /// Returns true if this is the native window of `window_adapter`.
     pub fn is_native_window(&self, window_adapter: &WindowAdapterRc) -> bool {
-        matches!(self, WindowType::Native(wa) if core::ptr::addr_eq(wa.as_ptr(), Rc::as_ptr(window_adapter)))
+        matches!(self, ChildWindow::Native(wa) if core::ptr::addr_eq(wa.as_ptr(), Rc::as_ptr(window_adapter)))
     }
 
-    /// Returns the position of a non-native window within the native window that draws it.
-    pub fn non_native_position(&self) -> Option<LogicalPoint> {
+    /// Returns the position of an embedded window within the native window that draws it.
+    pub fn embedded_position(&self) -> Option<LogicalPoint> {
         match self {
-            WindowType::Native(_) => None,
-            WindowType::NonNative(window) => Some(window.position.get()),
+            ChildWindow::Native(_) => None,
+            ChildWindow::Embedded(window) => Some(window.position.get()),
         }
     }
 
     fn role(&self) -> Option<WindowRole> {
         match self {
-            WindowType::Native(adapter) => {
+            ChildWindow::Native(adapter) => {
                 Some(WindowInner::from_pub(adapter.upgrade()?.window()).role.borrow().clone())
             }
-            WindowType::NonNative(window) => Some(window.role.clone()),
+            ChildWindow::Embedded(window) => Some(window.role.clone()),
         }
     }
 
@@ -579,20 +579,20 @@ impl WindowType {
 
     fn component(&self) -> Option<ItemTreeRc> {
         match self {
-            WindowType::Native(adapter) => {
+            ChildWindow::Native(adapter) => {
                 WindowInner::from_pub(adapter.upgrade()?.window()).try_component()
             }
-            WindowType::NonNative(window) => Some(window.component.clone()),
+            ChildWindow::Embedded(window) => Some(window.component.clone()),
         }
     }
 }
 
 /// A popup that is drawn inside the nearest native window, in the tree of its window.
-pub struct NonNativeWindow {
+pub struct EmbeddedWindow {
     component: ItemTreeRc,
     role: WindowRole,
     position: Cell<LogicalPoint>,
-    children: RefCell<Vec<WindowType>>,
+    children: RefCell<Vec<ChildWindow>>,
 }
 
 /// What a window in the window tree is used for.
@@ -714,11 +714,11 @@ pub struct SubWindow {
     /// The component that provides the sub-window content.
     pub component: ItemTreeRc,
     native_adapter: Option<Weak<dyn WindowAdapter>>,
-    non_native_position: Option<LogicalPoint>,
+    embedded_position: Option<LogicalPoint>,
 }
 
 impl SubWindow {
-    fn new(window: &WindowType) -> Option<Self> {
+    fn new(window: &ChildWindow) -> Option<Self> {
         let role = window.role()?;
         let data = role.sub_window()?;
         Some(Self {
@@ -727,10 +727,10 @@ impl SubWindow {
             parent_item: data.parent_item.clone(),
             component: window.component()?,
             native_adapter: match window {
-                WindowType::Native(adapter) => Some(adapter.clone()),
-                WindowType::NonNative(_) => None,
+                ChildWindow::Native(adapter) => Some(adapter.clone()),
+                ChildWindow::Embedded(_) => None,
             },
-            non_native_position: window.non_native_position(),
+            embedded_position: window.embedded_position(),
         })
     }
 
@@ -760,22 +760,22 @@ impl SubWindow {
             .is_some_and(|wa| core::ptr::addr_eq(wa.as_ptr(), Rc::as_ptr(window_adapter)))
     }
 
-    /// Returns the position of a non-native sub-window within the native window that draws it,
+    /// Returns the position of an embedded sub-window within the native window that draws it,
     /// when the list was made.
-    pub fn non_native_position(&self) -> Option<LogicalPoint> {
-        self.non_native_position
+    pub fn embedded_position(&self) -> Option<LogicalPoint> {
+        self.embedded_position
     }
 }
 
 /// Appends the sub-windows in `children` and the in-window sub-windows below them to
 /// `sub_windows`, in z-order.
-fn collect_sub_windows(children: &RefCell<Vec<WindowType>>, sub_windows: &mut Vec<WindowType>) {
+fn collect_sub_windows(children: &RefCell<Vec<ChildWindow>>, sub_windows: &mut Vec<ChildWindow>) {
     let children = children.borrow().clone();
     for child in children {
         if child.sub_window_id().is_some() {
             sub_windows.push(child.clone());
         }
-        if let WindowType::NonNative(window) = &child {
+        if let ChildWindow::Embedded(window) = &child {
             collect_sub_windows(&window.children, sub_windows);
         }
     }
@@ -783,14 +783,14 @@ fn collect_sub_windows(children: &RefCell<Vec<WindowType>>, sub_windows: &mut Ve
 
 /// Appends the native windows in `children` and below its in-window popups to `natives`.
 fn collect_native_children(
-    children: &RefCell<Vec<WindowType>>,
+    children: &RefCell<Vec<ChildWindow>>,
     natives: &mut Vec<WindowAdapterRc>,
 ) {
     let children = children.borrow().clone();
     for child in children {
         match &child {
-            WindowType::Native(adapter) => natives.extend(adapter.upgrade()),
-            WindowType::NonNative(window) => collect_native_children(&window.children, natives),
+            ChildWindow::Native(adapter) => natives.extend(adapter.upgrade()),
+            ChildWindow::Embedded(window) => collect_native_children(&window.children, natives),
         }
     }
 }
@@ -798,9 +798,9 @@ fn collect_native_children(
 /// Removes the entry for which `predicate` returns true from `children` or the in-window popups
 /// below them, and returns it.
 fn remove_child(
-    children: &RefCell<Vec<WindowType>>,
-    predicate: &dyn Fn(&WindowType) -> bool,
-) -> Option<WindowType> {
+    children: &RefCell<Vec<ChildWindow>>,
+    predicate: &dyn Fn(&ChildWindow) -> bool,
+) -> Option<ChildWindow> {
     let position = children.borrow().iter().position(predicate);
     if let Some(position) = position {
         return Some(children.borrow_mut().remove(position));
@@ -809,8 +809,8 @@ fn remove_child(
         .borrow()
         .iter()
         .filter_map(|c| match c {
-            WindowType::NonNative(window) => Some(window.clone()),
-            WindowType::Native(_) => None,
+            ChildWindow::Embedded(window) => Some(window.clone()),
+            ChildWindow::Native(_) => None,
         })
         .collect();
     nested.iter().find_map(|window| remove_child(&window.children, predicate))
@@ -977,7 +977,7 @@ pub struct WindowInner {
 
     parent: RefCell<Option<WindowAdapterRc>>,
     /// The popups and windows shown from this window, in z-order.
-    children: RefCell<Vec<WindowType>>,
+    children: RefCell<Vec<ChildWindow>>,
 }
 
 impl Drop for WindowInner {
@@ -1228,19 +1228,19 @@ impl WindowInner {
     }
 
     /// Like [`Self::sub_windows`], but the entries of the window tree, which keep the sub-windows.
-    fn sub_window_entries(&self) -> Vec<WindowType> {
+    fn sub_window_entries(&self) -> Vec<ChildWindow> {
         let mut sub_windows = Vec::new();
         collect_sub_windows(&self.children, &mut sub_windows);
         // A sub-window is above every one opened before it, also in other branches of the tree.
-        sub_windows.sort_by_key(WindowType::sub_window_id);
+        sub_windows.sort_by_key(ChildWindow::sub_window_id);
         sub_windows
     }
 
-    fn find_sub_window_entry(&self, id: NonZeroU32) -> Option<WindowType> {
+    fn find_sub_window_entry(&self, id: NonZeroU32) -> Option<ChildWindow> {
         self.sub_window_entries().into_iter().find(|w| w.sub_window_id() == Some(id))
     }
 
-    fn find_sub_window_entry_by_item_tree(&self, item_tree: &ItemTreeRc) -> Option<WindowType> {
+    fn find_sub_window_entry_by_item_tree(&self, item_tree: &ItemTreeRc) -> Option<ChildWindow> {
         self.sub_window_entries()
             .into_iter()
             .find(|w| w.component().is_some_and(|c| ItemTreeRc::ptr_eq(&c, item_tree)))
@@ -1422,7 +1422,7 @@ impl WindowInner {
 
         let mut popup_to_close = sub_windows.last().and_then(|popup| {
             let mouse_inside_popup = || {
-                if let Some(coordinates) = popup.non_native_position() {
+                if let Some(coordinates) = popup.embedded_position() {
                     event.position().is_none_or(|pos| {
                         ItemTreeRc::borrow_pin(&popup.component)
                             .as_ref()
@@ -1457,7 +1457,7 @@ impl WindowInner {
         let mut popups_to_close = Vec::new();
         if pressed_event {
             let top_is_native = {
-                let outside_in_window_popup = |p: &&SubWindow| match p.non_native_position() {
+                let outside_in_window_popup = |p: &&SubWindow| match p.embedded_position() {
                     Some(coordinates) => event.position().is_some_and(|pos| {
                         !ItemTreeRc::borrow_pin(&p.component)
                             .as_ref()
@@ -1474,7 +1474,7 @@ impl WindowInner {
                         .take_while(|p| p.close_policy() != PopupClosePolicy::NoAutoClose)
                         .map(|p| (to_check_window_adapter.clone(), p.id)),
                 );
-                sub_windows.last().is_some_and(|p| p.non_native_position().is_none())
+                sub_windows.last().is_some_and(|p| p.embedded_position().is_none())
             };
             if !is_native_popup || !top_is_native {
                 popup_to_close = None;
@@ -1510,7 +1510,7 @@ impl WindowInner {
                 item_tree = None;
                 menubar_item = None;
                 blocked_by_menu = false;
-                if let Some(coordinates) = popup.non_native_position() {
+                if let Some(coordinates) = popup.embedded_position() {
                     let geom = ItemTreeRc::borrow_pin(&popup.component).as_ref().item_geometry(0);
                     let mouse_inside_popup = event
                         .position()
@@ -2295,7 +2295,7 @@ impl WindowInner {
             }
         };
         match &window {
-            WindowType::NonNative(window) => {
+            ChildWindow::Embedded(window) => {
                 let old_location = window.position.get();
                 let (old_popup_region, new_popup_region) =
                     sub_window.properties_tracker.as_ref().evaluate_as_dependency_root(|| {
@@ -2371,7 +2371,7 @@ impl WindowInner {
                     adapter.request_redraw();
                 }
             }
-            WindowType::Native(adapter) => {
+            ChildWindow::Native(adapter) => {
                 // The size is already tracked in the windowadapter
                 let mut new_position: Option<LogicalPosition> = None;
                 sub_window.properties_tracker.as_ref().evaluate_as_dependency_root(|| {
@@ -2416,7 +2416,7 @@ impl WindowInner {
         };
         let render = || {
             let has_child_popup =
-                self.children.borrow().iter().any(|c| matches!(c, WindowType::NonNative(_)));
+                self.children.borrow().iter().any(|c| matches!(c, ChildWindow::Embedded(_)));
             let has_overlay = !self.overlays.borrow().is_empty();
             if !has_child_popup && !has_overlay {
                 render_components(&[(component_weak, LogicalPoint::default())], &post_render)
@@ -2427,7 +2427,7 @@ impl WindowInner {
                 item_trees.push((component_weak, LogicalPoint::default()));
                 for popup in sub_windows.iter() {
                     // A popup drawn inside this window is drawn at its position in the window.
-                    if let Some(location) = popup.non_native_position() {
+                    if let Some(location) = popup.embedded_position() {
                         item_trees.push((ItemTreeRc::downgrade(&popup.component), location));
                     }
                 }
@@ -2578,7 +2578,7 @@ impl WindowInner {
             WindowInner::from_pub(parent.window())
                 .children
                 .borrow_mut()
-                .push(WindowType::Native(self.window_adapter_weak.clone()));
+                .push(ChildWindow::Native(self.window_adapter_weak.clone()));
         }
         Ok(())
     }
@@ -2787,7 +2787,7 @@ impl WindowInner {
         let parent_popup = self.find_sub_window_entry_by_item_tree(&parent_root_item_tree);
         // A popup opened from an in-window popup is a child of that popup in the window tree.
         let parent_window = match &parent_popup {
-            Some(WindowType::NonNative(window)) => Some(window.clone()),
+            Some(ChildWindow::Embedded(window)) => Some(window.clone()),
             _ => None,
         };
         let parent_window_adapter =
@@ -2880,7 +2880,7 @@ impl WindowInner {
             && !self
                 .sub_window_entries()
                 .iter()
-                .any(|w| matches!(w, WindowType::NonNative(w) if Rc::ptr_eq(w, parent_window)))
+                .any(|w| matches!(w, ChildWindow::Embedded(w) if Rc::ptr_eq(w, parent_window)))
         {
             if is_native {
                 let popup_window = WindowInner::from_pub(popup_window_adapter.window());
@@ -2902,7 +2902,7 @@ impl WindowInner {
                 &clip_region,
             );
             self.window_adapter().request_redraw();
-            WindowType::NonNative(Rc::new(NonNativeWindow {
+            ChildWindow::Embedded(Rc::new(EmbeddedWindow {
                 component: popup_componentrc.clone(),
                 role: WindowRole::Popup(popup.clone()),
                 position: Cell::new(rect.origin),
@@ -2920,7 +2920,7 @@ impl WindowInner {
                 .replace(Some((popup_componentrc.clone(), None)));
 
             popup_window_adapter.set_visible(true).expect("unable to show popup window");
-            WindowType::Native(Rc::downgrade(&popup_window_adapter))
+            ChildWindow::Native(Rc::downgrade(&popup_window_adapter))
         };
 
         // Called before the popup is stored so we do not hold a borrow on the window tree while
@@ -2962,28 +2962,28 @@ impl WindowInner {
 
     /// Closes `window`, a sub-window that is already removed from the window tree, and the
     /// sub-windows shown from it, innermost first.
-    fn close_sub_window_entry(&self, window: WindowType) {
+    fn close_sub_window_entry(&self, window: ChildWindow) {
         let role = match &window {
-            WindowType::NonNative(non_native) => {
-                let children = non_native.children.take();
+            ChildWindow::Embedded(embedded) => {
+                let children = embedded.children.take();
                 for child in children.into_iter().rev() {
                     self.close_sub_window_entry(child);
                 }
                 // Refresh the area that was previously covered by the popup.
                 let popup_region = crate::properties::evaluate_no_tracking(|| {
-                    let popup_component = ItemTreeRc::borrow_pin(&non_native.component);
+                    let popup_component = ItemTreeRc::borrow_pin(&embedded.component);
                     popup_component.as_ref().item_geometry(0)
                 })
-                .translate(non_native.position.get().to_vector());
+                .translate(embedded.position.get().to_vector());
 
                 if !popup_region.is_empty() {
                     let window_adapter = self.window_adapter();
                     window_adapter.renderer().mark_dirty_region(popup_region.into());
                     window_adapter.request_redraw();
                 }
-                non_native.role.clone()
+                embedded.role.clone()
             }
-            WindowType::Native(adapter) => {
+            ChildWindow::Native(adapter) => {
                 let Some(adapter) = adapter.upgrade() else { return };
                 let popup_window = WindowInner::from_pub(adapter.window());
                 popup_window.hide_child_windows();

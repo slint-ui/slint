@@ -187,11 +187,11 @@ geometry. See `internal/core/window.rs`.
 ### Window Tree
 
 The windows and popups shown from a window form a tree, defined in `internal/core/window.rs`.
-`WindowInner::children` lists them in z-order as `WindowType`s:
+`WindowInner::children` lists them in z-order as `ChildWindow`s:
 
 - `Native` is a window known to the windowing system, such as a native popup,
   or a window shown with a parent through `show_with_options`.
-- `NonNative` is a `NonNativeWindow`: a popup drawn at a position inside the nearest native window.
+- `Embedded` is an `EmbeddedWindow`: a popup drawn at a position inside the nearest native window.
   It has its own children, such as a popup opened from it.
 
 A native window's children belong to its own `WindowInner`.
@@ -207,7 +207,7 @@ Ownership follows these rules:
   That includes native popups.
   Hiding or closing the window releases the reference.
 - The `children` of a window hold a weak reference to a native window,
-  and own a `NonNativeWindow`.
+  and own a `EmbeddedWindow`.
 - A native window holds a strong reference to its parent window,
   so a parent exists at least as long as its children.
 

@@ -137,7 +137,7 @@ for i in 1..11 {
 
     assert_eq!(inner.sub_windows().len(), 1);
     let popups = inner.sub_windows();
-    if let Some(position) = popups.first().unwrap().non_native_position() {
+    if let Some(position) = popups.first().unwrap().embedded_position() {
         assert_eq!(position, slint_testing::LogicalPoint::new(i as f32 * 10., i as f32 * 20.))
     } else {
         assert!(false);
