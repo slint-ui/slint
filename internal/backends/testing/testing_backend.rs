@@ -317,6 +317,14 @@ impl Drop for CheckAllItemTreesUnregistered {
     }
 }
 
+#[derive(Clone)]
+struct SimulatedDrag {
+    data: i_slint_core::data_transfer::DataTransfer,
+    allowed: AllowedDragActions,
+    /// The actions that the target window last reported, preferred first.
+    target_actions: &'static [DragAction],
+}
+
 pub struct TestingWindow {
     window: i_slint_core::api::Window,
     size: Cell<PhysicalSize>,
@@ -327,9 +335,9 @@ pub struct TestingWindow {
     pub debug_logs: Rc<RefCell<Vec<String>>>,
     native_popup: Cell<bool>,
     simulate_native_drag: Cell<bool>,
-    /// Payload and allowed actions recorded by `start_drag` while simulating a native drag,
-    /// so the receive-side helpers can build the drop they deliver to a target window.
-    native_drag: RefCell<Option<(i_slint_core::data_transfer::DataTransfer, AllowedDragActions)>>,
+    /// Recorded by `start_drag` while simulating a native drag, so the receive-side helpers
+    /// can build the drop they deliver to a target window.
+    native_drag: RefCell<Option<SimulatedDrag>>,
     window_move_requests: Cell<usize>,
     /// Remembered for child popups, so they pick the same rasterizer.
     #[cfg(supports_headless)]
@@ -422,19 +430,28 @@ impl TestingWindow {
         position: LogicalPosition,
         drop: bool,
     ) -> DragAction {
-        let (data, allowed) =
+        let SimulatedDrag { data, allowed, target_actions } =
             self.native_drag.borrow().clone().expect("no simulated native drag in flight");
         let mut event = DropEvent::default();
         event.data = data;
         event.position = position;
-        event.proposed_action =
-            i_slint_core::items::compute_proposed_action(Default::default(), allowed);
+        // As the OS does: the first action that the target reported and the source allows.
+        event.proposed_action = target_actions
+            .iter()
+            .copied()
+            .find(|action| allowed.allows(*action))
+            .unwrap_or(DragAction::Copy);
         let event = if drop {
             BackendDragEvent::Drop { event, allowed }
         } else {
             BackendDragEvent::Move { event, allowed }
         };
-        WindowInner::from_pub(target).process_drag_event(event).unwrap_or(DragAction::None)
+        let target = WindowInner::from_pub(target);
+        let action = target.process_drag_event(event).unwrap_or(DragAction::None);
+        if let Some(drag) = self.native_drag.borrow_mut().as_mut() {
+            drag.target_actions = target.drop_target_actions();
+        }
+        action
     }
 }
 
@@ -447,7 +464,11 @@ impl WindowAdapterInternal for TestingWindow {
         if !self.simulate_native_drag.get() {
             return false;
         }
-        *self.native_drag.borrow_mut() = Some((request.data().clone(), request.allowed_actions()));
+        *self.native_drag.borrow_mut() = Some(SimulatedDrag {
+            data: request.data().clone(),
+            allowed: request.allowed_actions(),
+            target_actions: &[],
+        });
         true
     }
 

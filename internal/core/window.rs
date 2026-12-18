@@ -182,7 +182,7 @@ pub trait WindowAdapter {
     }
 }
 
-/// What a `DragArea` offers to start a native (OS-level) drag, passed to
+/// What a drag source offers to start a native (OS-level) drag, passed to
 /// [`WindowAdapterInternal::start_drag`].
 ///
 /// A read-only view: the backend reads the payload, allowed actions, and drag image; the source
@@ -215,13 +215,13 @@ impl DragRequest {
     }
 }
 
-/// A drag a `DragArea` started, tracked by the core while in flight.
+/// A drag that an item started, tracked by the core while in flight.
 /// The backend sees only the [`DragRequest`]; the source and seed position stay here to report
 /// completion and to arm the in-window fallback.
 #[derive(Clone)]
 pub(crate) struct NativePendingDrag {
     pub(crate) request: DragRequest,
-    /// The `DragArea` that initiated the drag.
+    /// The item that initiated the drag.
     pub(crate) source: ItemWeak,
     /// The pointer position that crossed the drag threshold, used to seed the in-window drag.
     pub(crate) seed_position: LogicalPosition,
@@ -684,7 +684,7 @@ pub fn default_window_title() -> SharedString {
 }
 
 /// An image the window draws on top of its contents, outside any item tree:
-/// the mouse cursor, or the image dragged from a `DragArea`.
+/// the mouse cursor, or the image of a drag.
 #[derive(Clone, PartialEq)]
 struct ImageOverlay {
     image: crate::graphics::Image,
@@ -1386,7 +1386,7 @@ impl WindowInner {
         }
         if let Some((source_weak, target_weak)) = pending_drag_finished
             && let Some(source) = source_weak.upgrade()
-            && let Some(drag_area) = source.downcast::<crate::items::DragArea>()
+            && let Some(drag_source) = crate::items::DragSource::new(&source)
         {
             // The action the drop returned is now the target's action.
             // For a cancelled drag (no target) we just report None.
@@ -1394,7 +1394,7 @@ impl WindowInner {
             let action = target
                 .as_ref()
                 .map_or(crate::items::DragAction::None, crate::items::drop_target_action);
-            drag_area.as_pin_ref().finish_drag(action);
+            drag_source.finish(action, &source);
             // The drag is over: reset the target's `current_action` so it matches
             // `has_drag` and the docstring ("none when no drag is hovering").
             if let Some(target) = target {
@@ -1435,6 +1435,17 @@ impl WindowInner {
         self.process_mouse_input(event.into()).and_then(|result| result.drag_action)
     }
 
+    /// The actions that the drop target under the drag takes it with, preferred first.
+    /// Backends report them to the OS, which picks the first that the drag source and the
+    /// pressed modifiers allow.
+    pub fn drop_target_actions(&self) -> &'static [crate::items::DragAction] {
+        let state = self.mouse_input_state.take();
+        let target = state.drop_target.as_ref().and_then(|t| t.upgrade());
+        let from_this_window = state.drag_source.is_some() || self.native_drag.borrow().is_some();
+        self.mouse_input_state.set(state);
+        target.map_or(&[], |t| crate::items::drop_target_actions(&t, from_this_window))
+    }
+
     /// Remember (or clear) the in-flight native drag, so a backend can report completion or fall
     /// back, and a drop back onto this window can restore the data. Set by `offer_native_drag`.
     pub(crate) fn set_native_drag(&self, drag: Option<NativePendingDrag>) {
@@ -1444,15 +1455,15 @@ impl WindowInner {
     /// Report that the in-flight native drag finished with `action`.
     ///
     /// Backends call this when the OS drag completes (`DragAction::None` if cancelled); the
-    /// source `DragArea` clears `dragging` and fires `drag-finished`.
+    /// drag source finishes the drag.
     pub fn report_drag_finished(&self, action: crate::items::DragAction) {
         let Some(pending) = self.native_drag.borrow_mut().take() else {
             return;
         };
-        if let Some(drag_area) =
-            pending.source.upgrade().and_then(|i| i.downcast::<crate::items::DragArea>())
+        if let Some(source) = pending.source.upgrade()
+            && let Some(drag_source) = crate::items::DragSource::new(&source)
         {
-            drag_area.as_pin_ref().finish_drag(action);
+            drag_source.finish(action, &source);
         }
     }
 
@@ -1461,19 +1472,13 @@ impl WindowInner {
     /// Backends call this when a native start fails after taking the drag over; subsequent mouse
     /// moves then drive `DragMove`/`Drop` and the drag-image overlay, in-process.
     pub fn start_in_window_drag(&self) {
-        let (source, seed_position) = {
-            let native_drag = self.native_drag.borrow();
-            let Some(drag) = native_drag.as_ref() else {
-                return;
-            };
-            (drag.source.clone(), drag.seed_position)
-        };
-        let Some(drag_area) = source.upgrade().and_then(|i| i.downcast::<crate::items::DragArea>())
+        let Some(NativePendingDrag { request, source, seed_position }) =
+            self.native_drag.borrow().clone()
         else {
             return;
         };
         let mut state = self.mouse_input_state.take();
-        state.arm_in_window_drag(drag_area.as_pin_ref(), source, seed_position);
+        state.arm_in_window_drag(request, source, seed_position);
         self.mouse_input_state.set(state);
         self.set_image_overlay(&self.drag_image_overlay, self.drag_image_at_pointer());
     }
@@ -2266,7 +2271,7 @@ impl WindowInner {
         item_renderer.restore_state();
     }
 
-    /// The source `DragArea`'s `drag-image` under the pointer, while a drag is in flight and
+    /// The drag source's image under the pointer, while a drag is in flight and
     /// the source has an image.
     fn drag_image_at_pointer(&self) -> Option<ImageOverlay> {
         let state = self.mouse_input_state.take();
@@ -2274,16 +2279,11 @@ impl WindowInner {
         let source = state.drag_source.as_ref().and_then(|w| w.upgrade());
         self.mouse_input_state.set(state);
 
-        let drag_area = source?.downcast::<crate::items::DragArea>()?;
-        let drag_area = drag_area.as_pin_ref();
-        let image = drag_area.drag_image();
+        let (image, offset) = crate::items::DragSource::new(&source?)?.drag_image();
         if image.size().is_empty() {
             return None;
         }
-        let offset = LogicalVector::new(
-            drag_area.drag_image_offset_x() as Coord,
-            drag_area.drag_image_offset_y() as Coord,
-        );
+        let offset = LogicalVector::from_untyped(offset.cast());
         Some(ImageOverlay::new(image, crate::lengths::logical_point_from_api(position?) - offset))
     }
 

@@ -43,6 +43,8 @@ export component TestCase inherits Window {
 use slint::{platform::WindowEvent, LogicalPosition, platform::PointerEventButton};
 use slint::private_unstable_api::re_exports::{DragAction, Key};
 
+// The modifier keys differ on macOS
+i_slint_core::OPERATING_SYSTEM_OVERRIDE.set(Some(i_slint_core::items::OperatingSystemType::Linux));
 let instance = TestCase::new().unwrap();
 instance.on_make_data(|| slint::SharedString::from("payload").into());
 
