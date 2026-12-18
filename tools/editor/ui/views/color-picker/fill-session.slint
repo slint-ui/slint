@@ -37,7 +37,7 @@ export global FillSession {
     private property <FillData> draft;
     out property <PropertyValue> value: Properties.editor-property-value-data(request.target.property-name);
     out property <ColorFieldData> field-data: Properties.color-field-data(value);
-    out property <FillData> working-fill: value.fill;
+    out property <FillData> working-fill: value.value-resolved ? value.fill : { kind: BrushKind.solid, color: #000000 };
     out property <float> element-rotation: Properties.hooked-property-value-data(
         "transform-rotation", { value-float: request.target.element-rotation }).value-float;
     private property <angle> initial-selection-angle;
@@ -48,10 +48,9 @@ export global FillSession {
 
     out property <color> working-color: FillSession.working-fill.kind == BrushKind.solid ? FillSession.working-fill.color : FillSession.working-fill.stops[FillSession.selected-stop].color;
     private property <bool> has-preview;
-    out property <bool> editable: open && !field-data.unsupported;
     out property <int> focus-generation;
     out property <int> anchor-focus-generation;
-    private property <bool> canvas-editable: editable && request.target.canvas
+    private property <bool> canvas-editable: open && request.target.canvas
         && Api.current-element.builtin-type-name == "Rectangle"
         && Api.selection.highlight-index >= 0;
     out property <bool> radial-active: canvas-editable && working-fill.kind == BrushKind.radial;
@@ -140,7 +139,7 @@ export global FillSession {
         FillSession.preview-fill(FillSession.draft);
     }
     public function edit-stop-color(index: int) {
-        if !FillSession.editable || FillSession.working-fill.kind == BrushKind.solid || index < 0 || index >= FillSession.working-fill.stops.length {
+        if !FillSession.open || FillSession.working-fill.kind == BrushKind.solid || index < 0 || index >= FillSession.working-fill.stops.length {
             return;
         }
         FillSession.selected-stop = index;
@@ -166,7 +165,7 @@ export global FillSession {
     }
 
     function preview-fill-with-rotation(fill: FillData, rotation: float) -> bool {
-        if !FillSession.editable {
+        if !FillSession.open {
             return false;
         }
         if FillSession.request.target.session-key != "" && FillSession.request.target.session-key != FillSession.current-session-key {
