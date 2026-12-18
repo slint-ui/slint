@@ -56,51 +56,20 @@ use i_slint_live_preview::{
 };
 
 #[cfg(any(
+    target_os = "macos",
     all(
-        target_arch = "x86_64",
-        target_env = "gnu",
         target_os = "linux",
-        target_vendor = "unknown"
-    ),
-    all(
-        target_arch = "powerpc64",
-        target_env = "gnu",
-        target_os = "linux",
-        target_vendor = "unknown"
-    ),
-    all(
-        target_arch = "aarch64",
-        target_env = "gnu",
-        target_os = "linux",
-        target_vendor = "unknown"
-    ),
-    all(target_arch = "aarch64", target_os = "macos", target_vendor = "unknown")
-))]
-use tikv_jemallocator::Jemalloc;
-
-#[cfg(any(
-    all(
-        target_arch = "x86_64",
-        target_env = "gnu",
-        target_os = "linux",
-        target_vendor = "unknown"
-    ),
-    all(
-        target_arch = "powerpc64",
-        target_env = "gnu",
-        target_os = "linux",
-        target_vendor = "unknown"
-    ),
-    all(
-        target_arch = "aarch64",
-        target_env = "gnu",
-        target_os = "linux",
-        target_vendor = "unknown"
-    ),
-    all(target_arch = "aarch64", target_os = "macos", target_vendor = "unknown")
+        any(target_env = "gnu", target_env = "musl"),
+        any(
+            target_arch = "x86_64",
+            target_arch = "x86",
+            target_arch = "arm",
+            target_arch = "powerpc64"
+        )
+    )
 ))]
 #[global_allocator]
-static GLOBAL: Jemalloc = Jemalloc;
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 const RECOMPILE_IDLE_TIMEOUT: Duration = Duration::from_millis(50);
 

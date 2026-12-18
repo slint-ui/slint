@@ -14,12 +14,24 @@ use itertools::Itertools;
 use std::io::Cursor;
 use std::io::Write;
 
-#[cfg(feature = "jemalloc")]
-use tikv_jemallocator::Jemalloc;
-
-#[cfg(feature = "jemalloc")]
+#[cfg(all(
+    feature = "jemalloc",
+    any(
+        target_os = "macos",
+        all(
+            target_os = "linux",
+            any(target_env = "gnu", target_env = "musl"),
+            any(
+                target_arch = "x86_64",
+                target_arch = "x86",
+                target_arch = "arm",
+                target_arch = "powerpc64"
+            )
+        )
+    )
+))]
 #[global_allocator]
-static GLOBAL: Jemalloc = Jemalloc;
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
 enum Embedding {
