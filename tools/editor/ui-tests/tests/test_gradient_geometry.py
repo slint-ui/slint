@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import math
 from pathlib import Path
@@ -19,6 +19,7 @@ from gradient_interactions import (
     shifted,
 )
 from gradient_interactions import click as click_picker_button
+from inspector_interactions import inspector_field
 from slint_testing import keys
 from source_snapshot import SourceSnapshot, replace_once, wait_for_source_change
 from ui_assertions import expect
@@ -128,7 +129,9 @@ def test_non_canvas_gradient_keeps_numeric_geometry(
             if target == "text"
             else "Root background color picker"
         )
-        click_picker_button(window, picker)
+        inspector_field(
+            window, picker, slint_testing.AccessibleRole.Button
+        ).invoke_accessible_default_action()
         assert not elements(window, "Gradient center handle")
         assert not elements(window, "Gradient start")
         assert not elements(window, "Gradient angle degrees")
@@ -197,7 +200,9 @@ def test_non_canvas_ellipse_radii_can_be_edited(
         wait_for_source(file, file.read_bytes())
         window = first_window(editor)
         select_outline_row(window, "label")
-        click_picker_button(window, "Text color color picker")
+        inspector_field(
+            window, "Text color color picker", slint_testing.AccessibleRole.Button
+        ).invoke_accessible_default_action()
         assert not elements(window, "Gradient shape")
         picker_field(window, "Gradient radius X").accessible_value = "120"
         picker_field(window, "Gradient radius Y").accessible_value = "55"
@@ -461,15 +466,13 @@ def test_gradient_session_cancel_undo_redo_and_reopen(
 ):
     from ui_driver import press_key, press_shortcut
 
-    file = gradient_document(tmp_path, "root.paint")
-    source = file.read_text().replace(
-        "    width: 400px;",
-        "    private property <brush> paint: @radial-gradient(circle 90px at 40px 60px, red 0%, blue 100%);\n    width: 400px;",
+    file = gradient_document(
+        tmp_path, "@radial-gradient(circle 90px at 40px 60px, red 0%, blue 100%)"
     )
-    file.write_text(source)
+    source = file.read_bytes()
     original = SourceSnapshot.capture(tmp_path)
     with launch_editor(editor_binary, editor_environment, file) as editor:
-        wait_for_source(file, file.read_bytes())
+        wait_for_source(file, source)
         window = first_window(editor)
         select_outline_row(window, "fill")
         for cancel in [True, False]:
@@ -496,11 +499,11 @@ def test_gradient_session_cancel_undo_redo_and_reopen(
                 original.assert_unchanged()
             else:
                 click_picker_button(window, "Close Fill")
-        saved = wait_for_source_change(file, source.encode())
+        saved = wait_for_source_change(file, source)
         original.wait_for_applied(saved, file.name)
         assert b"#12345680 50%" in saved
         press_shortcut(window, keys.Control, "z")
-        original.wait_for_applied(source.encode(), file.name)
+        original.wait_for_applied(source, file.name)
         press_shortcut(window, keys.Control, keys.Shift, "z")
         original.wait_for_applied(saved, file.name)
         select_outline_row(window, "fill")

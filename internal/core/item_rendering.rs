@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 #![warn(missing_docs)]
 //! module for rendering the tree of items
@@ -134,9 +134,13 @@ impl<T> ItemCache<T> {
         }
     }
 
-    /// free the whole cache
+    /// Removes every entry, and marks dirty whatever read one,
+    /// so that it reads the cache again.
     pub fn clear_all(&self) {
-        self.map.borrow_mut().clear();
+        let map = core::mem::take(&mut *self.map.borrow_mut());
+        map.values()
+            .flat_map(|per_component| per_component.values())
+            .for_each(Self::mark_readers_dirty);
     }
 
     /// Function that must be called when a component is destroyed.
@@ -153,23 +157,30 @@ impl<T> ItemCache<T> {
         self.map.borrow_mut().remove(&component_ptr);
     }
 
-    /// free the cache for a given item
+    /// Removes the entry of `item_rc`, and marks dirty whatever read it,
+    /// so that it reads the cache again.
     pub fn release(&self, item_rc: &ItemRc) {
         let component = &(**item_rc.item_tree()) as *const _;
-        if let Some(sub) = self.map.borrow_mut().get_mut(&component) {
-            sub.remove(&item_rc.index());
+        let entry = self
+            .map
+            .borrow_mut()
+            .get_mut(&component)
+            .and_then(|per_component| per_component.remove(&item_rc.index()));
+        if let Some(entry) = entry {
+            Self::mark_readers_dirty(&entry);
         }
     }
 
-    /// Returns true if there are no entries in the cache; false otherwise.
-    pub fn is_empty(&self) -> bool {
-        self.map.borrow().is_empty()
+    fn mark_readers_dirty(entry: &crate::graphics::CachedGraphicsData<T>) {
+        if let Some(tracker) = &entry.dependency_tracker {
+            tracker.mark_dependents_dirty();
+        }
     }
 
     /// Calls `f` on every cached value.
     ///
-    /// Use this to shrink values in place rather than removing their entries:
-    /// whatever depends on an entry is only notified of later changes while the entry exists.
+    /// Use this to shrink values in place, such as to free memory,
+    /// without marking dirty whatever read them, as removing their entries would.
     pub fn for_each_mut(&self, mut f: impl FnMut(&mut T)) {
         for per_component in self.map.borrow_mut().values_mut() {
             for entry in per_component.values_mut() {
@@ -508,6 +519,7 @@ pub fn clip_content_box(
 #[allow(missing_docs)]
 pub trait RenderImage {
     fn target_size(self: Pin<&Self>) -> LogicalSize;
+    /// Returns the image to draw now. For an animation, that's its current frame.
     fn source(self: Pin<&Self>) -> Image;
     fn source_clip(self: Pin<&Self>) -> Option<IntRect>;
     fn image_fit(self: Pin<&Self>) -> ImageFit;

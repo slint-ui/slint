@@ -1,0 +1,62 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+import { TemperatureDial } from "components/temperature-dial.slint";
+import { StepButton } from "components/step-button.slint";
+
+export component Thermostat inherits Window {
+    in-out property <float> target: 21.5;
+    in property <float> room: 20;
+
+    title: "Living room";
+    width: 800px;
+    height: 480px;
+    background: @linear-gradient(135deg, #fcf4ec, #ebdbcd);
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 16px;
+
+        Text {
+            text: "Living room";
+            color: #38332f;
+            font-size: 34px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            cross-axis-alignment: center;
+            spacing: 44px;
+
+            StepButton {
+                icon: @image-url("icons/minus.svg");
+                description: "Decrease temperature";
+                clicked => {
+                    root.target = max(10, root.target - 0.5);
+                }
+            }
+
+            TemperatureDial {
+                temperature: root.target;
+                heating: root.target > root.room;
+            }
+
+            StepButton {
+                icon: @image-url("icons/plus.svg");
+                description: "Increase temperature";
+                clicked => {
+                    root.target = min(30, root.target + 0.5);
+                }
+            }
+        }
+
+        Text {
+            text: "Room \{root.room}°C";
+            color: #60574f;
+            font-size: 26px;
+            horizontal-alignment: center;
+        }
+    }
+}

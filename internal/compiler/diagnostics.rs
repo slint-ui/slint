@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use crate::source_path::SourcePath;
 use std::io::Read;
@@ -41,6 +41,10 @@ pub trait Spanned {
     fn to_source_location(&self) -> SourceLocation {
         SourceLocation { source_file: self.source_file().cloned(), span: self.span() }
     }
+    /// Returns whether this item is compiled with `edition` or a newer one.
+    fn edition_from(&self, edition: crate::project_file::SlintEdition) -> bool {
+        self.source_file().is_some_and(|file| file.edition_from(edition))
+    }
 }
 
 #[derive(Default)]
@@ -74,6 +78,12 @@ impl SourceFileInner {
     /// The edition that the file is compiled with.
     pub fn edition(&self) -> Option<crate::project_file::SlintEdition> {
         self.edition.get().copied()
+    }
+
+    /// Returns whether the file is compiled with `edition` or a newer one.
+    /// A file without an edition counts as older than every edition.
+    pub fn edition_from(&self, edition: crate::project_file::SlintEdition) -> bool {
+        self.edition() >= Some(edition)
     }
 
     /// Sets the edition of the file, unless it's already set.

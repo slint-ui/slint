@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! This test is trying to compile all the *.slint files in the sub directories and check that compilation
 //! errors are properly reported.
@@ -39,6 +39,8 @@
 //! The newlines are replaced by `↵` in the error message and in the replacement. Also the manifest dir (CARGO_MANIFEST_DIR) is replaced by `📂`.
 //!
 //! A `//edition: 1.18` line compiles the file with that edition instead of the current one.
+//!
+//! A `//experimental: none` line disables the experimental features, which are all enabled otherwise.
 //!
 //! When the env variable `SLINT_SYNTAX_TEST_UPDATE` is set to `1`, the source code will be modified to add the comments
 //! The env variable `SLINT_TEST_FILTER` accepts a regexp and will filter out tests not matching that pattern
@@ -350,7 +352,7 @@ fn process_diagnostics(
 
     let diags = compile_diagnostics
         .iter()
-        // Every test enables all experimental features.
+        // The warning that lists the enabled experimental features isn't checked.
         .filter(|d| !d.message().starts_with("Using experimental features"))
         .filter(|d| {
             canonical(
@@ -675,7 +677,12 @@ fn process_file_source(
     if path.parent().and_then(|p| p.file_name()).is_some_and(|n| n == "renderer-software") {
         compiler_config.embed_resources = i_slint_compiler::EmbedResourcesKind::EmbedTextures;
     }
-    compiler_config.experimental_features = i_slint_compiler::ExperimentalFeatures::all();
+    let experimental_none = regex::Regex::new(r"\n//experimental:\s*none\s*\n").unwrap();
+    compiler_config.experimental_features = if experimental_none.is_match(&source) {
+        i_slint_compiler::ExperimentalFeatures::default()
+    } else {
+        i_slint_compiler::ExperimentalFeatures::all()
+    };
     compiler_config.edition = edition;
     compiler_config.style = Some("fluent".into());
     // The interpreter inlines every component, which merges an instance into

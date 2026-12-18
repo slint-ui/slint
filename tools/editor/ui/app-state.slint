@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { ElementVisuals } from "element-visuals.slint";
 import { ElementKind } from "api.slint";
@@ -19,7 +19,8 @@ export global AppState {
     in-out property <bool> palette-drag-cancelled: false;
     in-out property <bool> outline-drag-active: false;
     in-out property <bool> outline-drag-cancelled: false;
-    in-out property <string> outline-drag-label: "";
+    in-out property <string> outline-drag-id: "";
+    in-out property <string> outline-drag-type: "";
     in-out property <image> outline-drag-icon;
     in-out property <Point> outline-drag-grab-offset;
     in-out property <Point> outline-drag-pointer-position;
@@ -84,10 +85,11 @@ export global AppState {
         self.outline-drag-pointer-position = window-position;
     }
 
-    public function start-outline-drag(label: string, icon: image, window-position: Point) {
+    public function start-outline-drag(id: string, type: string, icon: image, window-position: Point) {
         self.outline-drag-cancelled = false;
         self.outline-drag-active = true;
-        self.outline-drag-label = label;
+        self.outline-drag-id = id;
+        self.outline-drag-type = type;
         self.outline-drag-icon = icon;
         self.update-outline-drag-position(window-position);
     }

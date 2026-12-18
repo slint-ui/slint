@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cspell:ignore zenity
 
@@ -50,7 +50,7 @@ def test_startup_page_shows_project_actions_without_editor_panes(
         )
         assert create.accessible_enabled
         open_existing = element(
-            window, "Open Existing Project...", role=slint_testing.AccessibleRole.Button
+            window, "Open Project...", role=slint_testing.AccessibleRole.Button
         )
         assert open_existing.accessible_enabled
 
@@ -79,7 +79,7 @@ def test_create_new_project_reports_conflicts_then_writes_manifest(
         )
         for name, next_action in [
             ("main.slint", "Create New Project..."),
-            ("slint-project.json", "Open Existing Project..."),
+            ("slint-project.json", "Open Project..."),
         ]:
             conflict = project / name
             conflict.write_text("existing project")
@@ -101,8 +101,37 @@ def test_create_new_project_reports_conflicts_then_writes_manifest(
         create.invoke_accessible_default_action()
         file_row(window, main)
         manifest = json.loads((project / "slint-project.json").read_text())
-        assert manifest.keys() == {"edition", "main"}
+        assert manifest.keys() == {"edition", "main", "metadata"}
         assert manifest["main"] == "main.slint"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Uses the Linux file dialog")
+def test_open_project_selects_a_folder(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+    tmp_path: Path,
+) -> None:
+    (fixture_project / "slint-project.json").write_text(project_file("Main.slint"))
+    editor_environment["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={tmp_path}/no-bus"
+    chooser = tmp_path / "zenity"
+    arguments = tmp_path / "chooser-arguments"
+    chooser.write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$@" > {shlex.quote(str(arguments))}\n'
+        f"echo {shlex.quote(str(fixture_project))}\n"
+    )
+    chooser.chmod(0o755)
+    editor_environment["PATH"] = f"{tmp_path}:{editor_environment['PATH']}"
+    with launch_editor(editor_binary, editor_environment) as editor:
+        window = first_window(editor)
+        element(
+            window, "Open Project...", role=slint_testing.AccessibleRole.Button
+        ).invoke_accessible_default_action()
+        file_row(window, fixture_project / "Main.slint")
+        flags = arguments.read_text().splitlines()
+        assert "--directory" in flags
+        assert "--save" not in flags
 
 
 def cancel_startup_action(
@@ -214,7 +243,7 @@ def expect_fixture_project_open(window: slint_testing.Window) -> None:
     [
         ("manifest", "{", "EOF while parsing"),
         ("manifest", project_file(), "has no 'main'"),
-        ("directory", None, "slint-project.json"),
+        ("manifest", None, "slint-project.json"),
         ("directory", "{", "EOF while parsing"),
         ("directory", project_file(), "has no 'main'"),
     ],
@@ -399,6 +428,6 @@ def expect_broken_project_open(
     window: slint_testing.Window, root: Path, tmp_path: Path
 ) -> None:
     element(window, "Preview unavailable", role=slint_testing.AccessibleRole.Region)
-    file_row(window, root)
+    file_row(window, root / "Recovery.slint")
     screenshot(window).save(tmp_path / "switched-broken-project.png")
     assert not elements(window, "Fixture text", role=slint_testing.AccessibleRole.Text)

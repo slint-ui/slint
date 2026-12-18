@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore unshareable
 pub use parley;
@@ -264,7 +264,8 @@ fn unconstrained_text_size(
 
     let mut guard = shape_cached(cache, Some(item_rc), text, layout_builder, window, ctx);
     let mut paragraphs = guard.take();
-    let (size, broke_lines) = layout::unconstrained_size(&mut paragraphs);
+    let (size, broke_lines) =
+        layout::unconstrained_size(&mut paragraphs, layout_builder.quote_step());
     let line_breaking = guard.take_line_breaking().filter(|_| !broke_lines);
     guard.restore(paragraphs, line_breaking);
     Some(size)
@@ -416,8 +417,8 @@ pub fn link_under_cursor(
     .flatten()
 }
 
-/// The byte offset into the raw text of the character under `cursor`,
-/// or of the nearest one on that line.
+/// The byte offset into the raw text of the character boundary nearest to `cursor` on that line,
+/// with the affinity towards the character under it.
 /// `None` when nothing is laid out there.
 #[cfg(feature = "std")]
 pub fn byte_offset_under_cursor(
@@ -428,9 +429,9 @@ pub fn byte_offset_under_cursor(
     cursor: PhysicalPoint,
     window: &crate::api::Window,
     cache: Option<&TextLayoutCache>,
-) -> Option<usize> {
+) -> Option<(usize, crate::items::TextCursorAffinity)> {
     with_render_text_layout(scale_factor, text, Some(item_rc), size, window, cache, |layout| {
-        layout.byte_offset_from_point(cursor).0
+        layout.byte_offset_from_point(cursor)
     })
 }
 
@@ -470,6 +471,7 @@ fn draw_selection_background<'a, R: GlyphRenderer>(
 
 fn link_in_layout(layout: &Layout, cursor: PhysicalPoint) -> Option<std::string::String> {
     layout.paragraph_by_y(cursor.y_length()).and_then(|paragraph| {
+        let paragraph_x: f64 = paragraph.x(layout.quote_step).cast::<f64>().get();
         // Where the paragraph is drawn: `y_offset` carries the vertical alignment.
         let paragraph_y: f64 = (layout.y_offset + paragraph.y).cast::<f64>().get();
 
@@ -490,6 +492,8 @@ fn link_in_layout(layout: &Layout, cursor: PhysicalPoint) -> Option<std::string:
                 let mut clicked = false;
                 let link_range = parley::Selection::new(start, end);
                 link_range.geometry_with(&paragraph.layout, |mut bounding_box, _line| {
+                    bounding_box.x0 += paragraph_x;
+                    bounding_box.x1 += paragraph_x;
                     bounding_box.y0 += paragraph_y;
                     bounding_box.y1 += paragraph_y;
                     clicked |= bounding_box.union(parley::BoundingBox::new(

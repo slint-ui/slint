@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore RAII
 
@@ -69,7 +69,8 @@ pub struct TextLayoutCache {
     generation: std::cell::Cell<u32>,
     /// Approximate entry count; a stale-high value just triggers one extra sweep.
     entry_count_estimate: std::cell::Cell<usize>,
-    /// Estimate above which the next sweep runs; raised when the active set exceeds the limit.
+    /// Estimate above which the next sweep runs; the active set plus half of it, or plus half the
+    /// limit when that is more.
     sweep_threshold: std::cell::Cell<usize>,
     #[cfg(feature = "testing")]
     cache_miss_count: std::cell::Cell<u64>,
@@ -77,6 +78,8 @@ pub struct TextLayoutCache {
     layout_miss_count: std::cell::Cell<u64>,
     #[cfg(feature = "testing")]
     content_widths_miss_count: std::cell::Cell<u64>,
+    #[cfg(feature = "testing")]
+    swept_entry_count: std::cell::Cell<u64>,
 }
 
 #[allow(clippy::derivable_impls)] // clippy doesn't see the feature = "testing" code
@@ -94,6 +97,8 @@ impl Default for TextLayoutCache {
             layout_miss_count: std::cell::Cell::new(0),
             #[cfg(feature = "testing")]
             content_widths_miss_count: std::cell::Cell::new(0),
+            #[cfg(feature = "testing")]
+            swept_entry_count: std::cell::Cell::new(0),
         }
     }
 }
@@ -157,6 +162,8 @@ impl TextLayoutCache {
         let generation = self.generation.get();
         let mut kept = 0;
         self.inner.for_each_mut(|entry| {
+            #[cfg(feature = "testing")]
+            self.swept_entry_count.set(self.swept_entry_count.get() + 1);
             let keep = generation.wrapping_sub(entry.last_used) <= 1;
             kept += keep as usize;
             if !keep {
@@ -166,7 +173,11 @@ impl TextLayoutCache {
             }
         });
         self.entry_count_estimate.set(kept);
-        self.sweep_threshold.set(ENTRY_LIMIT.max(kept + ENTRY_LIMIT / 2));
+        // Each sweep visits every entry. A margin that grows with the active set keeps the visits
+        // proportional to the entries added, also while one frame adds many more than the limit,
+        // and lets at most half as many unused entries as active ones pile up.
+        let margin = (ENTRY_LIMIT / 2).max(kept / 2);
+        self.sweep_threshold.set(ENTRY_LIMIT.max(kept + margin));
     }
 }
 
@@ -193,6 +204,10 @@ impl TextLayoutCache {
     }
     pub fn reset_content_widths_miss_count(&self) {
         self.content_widths_miss_count.set(0);
+    }
+    /// How many entries the sweeps that drop unused shaped text have visited.
+    pub fn swept_entry_count(&self) -> u64 {
+        self.swept_entry_count.get()
     }
     pub(super) fn count_layout_miss(&self) {
         self.layout_miss_count.set(self.layout_miss_count.get() + 1);

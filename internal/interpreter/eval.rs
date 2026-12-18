@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Tree-walking evaluator for [`llr::Expression`].
 //!
@@ -1872,7 +1872,7 @@ fn load_image_reference(
     use i_slint_compiler::expression_types::ImageReference as Ref;
     #[cfg(feature = "std")]
     if i_slint_core::IMAGE_DECODERS_ENABLED
-        && let Ref::Source(path) = resource_ref
+        && let Ref::Source { path, .. } = resource_ref
         && let Some(globals) = ctx.globals.upgrade()
         && let Some(image) = globals.resources.images.get(path)
     {
@@ -1888,7 +1888,7 @@ fn load_image_reference(
             })
             .ok_or_else(Default::default),
         #[cfg(feature = "std")]
-        Ref::Source(path @ SourcePath::Builtin(builtin_path)) => {
+        Ref::Source { path: path @ SourcePath::Builtin(builtin_path), .. } => {
             // Style-bundled resources (e.g. cosmic/material widget icons) are
             // baked into the compiler's builtin library.
             i_slint_compiler::fileaccess::builtin_contents(builtin_path)
@@ -1897,14 +1897,17 @@ fn load_image_reference(
                     i_slint_core::graphics::load_image_from_embedded_data(
                         i_slint_core::slice::Slice::from_slice(contents),
                         i_slint_core::slice::Slice::from_slice(extension.as_bytes()),
+                        None,
                     )
                 })
                 .ok_or_else(Default::default)
         }
         #[cfg(feature = "std")]
-        Ref::Source(SourcePath::File(path)) => i_slint_core::graphics::Image::load_from_path(path),
+        Ref::Source { path: SourcePath::File(path), .. } => {
+            i_slint_core::graphics::Image::load_from_path(path)
+        }
         #[cfg(feature = "std")]
-        Ref::Source(url) => {
+        Ref::Source { path: url, .. } => {
             #[cfg(target_arch = "wasm32")]
             {
                 i_slint_core::graphics::load_as_html_image(&url.to_string())
@@ -1926,7 +1929,7 @@ fn load_image_reference(
         Ref::EmbeddedTexture { .. } => Ok(Default::default()),
         // Without the compiler, only the images it embedded in the unit show
         #[cfg(not(feature = "std"))]
-        Ref::DataUri(_) | Ref::Source(_) => Err(Default::default()),
+        Ref::DataUri(_) | Ref::Source { .. } => Err(Default::default()),
         Ref::EmbeddedData { .. } => Ok(Default::default()),
     };
     image.unwrap_or_else(|_| {
@@ -2553,10 +2556,13 @@ fn call_builtin_function(
         BuiltinFunction::SetFocusItem => (|| {
             if let Some(Expression::PropertyReference(mr)) = arguments.first()
                 && let Some((inst, flat_idx)) = resolve_item_rc_from_ref(ctx, mr)
-                && let Some(adapter) = find_window_adapter(ctx)
             {
                 let dyn_rc = VRc::into_dyn(inst);
                 let item_rc = i_slint_core::items::ItemRc::new(dyn_rc, flat_idx as u32);
+                let Some(adapter) = item_rc.window_adapter().or_else(|| find_window_adapter(ctx))
+                else {
+                    return Value::Void;
+                };
                 i_slint_core::window::WindowInner::from_pub(adapter.window()).set_focus_item(
                     &item_rc,
                     true,
@@ -2568,10 +2574,13 @@ fn call_builtin_function(
         BuiltinFunction::ClearFocusItem => (|| {
             if let Some(Expression::PropertyReference(mr)) = arguments.first()
                 && let Some((inst, flat_idx)) = resolve_item_rc_from_ref(ctx, mr)
-                && let Some(adapter) = find_window_adapter(ctx)
             {
                 let dyn_rc = VRc::into_dyn(inst);
                 let item_rc = i_slint_core::items::ItemRc::new(dyn_rc, flat_idx as u32);
+                let Some(adapter) = item_rc.window_adapter().or_else(|| find_window_adapter(ctx))
+                else {
+                    return Value::Void;
+                };
                 i_slint_core::window::WindowInner::from_pub(adapter.window()).set_focus_item(
                     &item_rc,
                     false,

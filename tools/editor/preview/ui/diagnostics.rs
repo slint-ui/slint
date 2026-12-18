@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -212,14 +212,12 @@ pub(in crate::preview) fn set_compilation_diagnostics(
             preview_state.clear_preview();
             preview_state.set_preview_availability(ui::PreviewAvailability::NoComponent);
         } else if !has_component {
-            preview_state.reset_preview_overrides();
-            preview_state.set_preview_availability(
-                if preview_state.component_instance().is_some() {
-                    ui::PreviewAvailability::Stale
-                } else {
-                    ui::PreviewAvailability::Unavailable
-                },
-            );
+            if preview_state.component_instance().is_some() {
+                preview_state.reset_preview_overrides();
+                preview_state.set_preview_availability(ui::PreviewAvailability::Stale);
+            } else {
+                preview_state.clear_preview();
+            }
         }
         if let Some(editor_ui) = preview_state.editor_ui.as_ref() {
             clear_diagnostics(&editor_ui.global::<ui::Diagnostics>());

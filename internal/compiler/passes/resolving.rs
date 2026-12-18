@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore depr descr idents shiftbehavior unaryop Unshiftable uppercased
 //! This pass resolves the property binding expressions.
@@ -23,6 +23,7 @@ use crate::object_tree::*;
 use crate::parser::{
     NodeOrToken, SyntaxKind, SyntaxNode, TextRange, identifier_text, syntax_nodes,
 };
+use crate::project_file::SlintEdition;
 use crate::source_path::SourcePath;
 use crate::symbol_counters::SymbolCounters;
 use crate::typeregister::TypeRegister;
@@ -35,6 +36,7 @@ use std::sync::Arc;
 use strum::IntoEnumIterator;
 use unicode_segmentation::UnicodeSegmentation;
 
+mod from_json;
 mod remove_noop;
 
 /// This represents a scope for the Component, where Component is the repeated component, but
@@ -417,7 +419,7 @@ pub fn resolve_expressions(
         visit_all_expressions(component, |expression, _| {
             expression.visit_recursive(&mut |expression| {
                 if let Expression::ImageReference {
-                    resource_ref: ImageReference::Source(path),
+                    resource_ref: ImageReference::Source { path, .. },
                     ..
                 } = expression
                 {
@@ -730,6 +732,11 @@ impl Expression {
                         ctx.diag.slint_sc_error("@keys() expressions are", &node);
                         return Self::from_at_keys_node(node.into(), ctx);
                     }
+                    SyntaxKind::AtFromJson
+                    | SyntaxKind::MemberAccess
+                    | SyntaxKind::IndexExpression => {
+                        return from_json::resolve(node, ctx);
+                    }
                     SyntaxKind::QualifiedName => {
                         return Self::from_qualified_name_node(node.into(), ctx);
                     }
@@ -752,14 +759,6 @@ impl Expression {
                             ctx.diag.slint_sc_error("Function calls are", &node);
                         }
                         return expr;
-                    }
-                    SyntaxKind::MemberAccess => {
-                        return Self::from_member_access_node(node.into(), ctx);
-                    }
-                    SyntaxKind::IndexExpression => {
-                        #[cfg(feature = "slint-sc")]
-                        ctx.diag.slint_sc_error("Index expressions are", &node);
-                        return Self::from_index_expression_node(node.into(), ctx);
                     }
                     SyntaxKind::SelfAssignment => {
                         #[cfg(feature = "slint-sc")]
@@ -905,7 +904,7 @@ impl Expression {
                     node.source_file.path().parent().join(&s).unwrap_or_else(|| SourcePath::new(&s))
                 }
             };
-            ImageReference::Source(path)
+            ImageReference::Source { path, header: None }
         };
 
         // Slint SC decodes the image at compile time, so only a file on disk
@@ -915,7 +914,7 @@ impl Expression {
             ImageReference::DataUri(_) => {
                 ctx.diag.slint_sc_error("Data URIs in @image-url() are", &node)
             }
-            ImageReference::Source(path) if path.as_native_path().is_none() => {
+            ImageReference::Source { path, .. } if path.as_native_path().is_none() => {
                 ctx.diag.slint_sc_error("URLs in @image-url() are", &node)
             }
             _ => {}
@@ -2102,10 +2101,14 @@ impl Expression {
         }
 
         if matches!(&function, Callable::Callback(nr) if nr.name() == "init") {
-            ctx.diag.push_warning(
-                "Calling 'init' explicitly does nothing and is deprecated".into(),
-                &node,
-            );
+            if node.edition_from(SlintEdition::V1_20) {
+                ctx.diag.push_error("Calling 'init' explicitly isn't allowed".into(), &node);
+            } else {
+                ctx.diag.push_warning(
+                    "Calling 'init' explicitly does nothing and is deprecated".into(),
+                    &node,
+                );
+            }
         }
 
         let arguments = match function.ty() {
@@ -3090,7 +3093,9 @@ fn continue_lookup_within_element(
                 "The function '{}' is private. Annotate it with 'public' to make it accessible from other components",
                 second.text()
             );
-            if !lookup_result.is_local_to_component {
+            let is_error =
+                !lookup_result.is_local_to_component || second.edition_from(SlintEdition::V1_20);
+            if is_error {
                 ctx.diag.push_error(message, &second);
             } else {
                 ctx.diag.push_warning(message+". Note: this used to be allowed in previous version, but this should be considered an error", &second);
@@ -3417,14 +3422,26 @@ fn resolve_two_way_bindings_for_element(
                             );
                         }
                     } else if rhs_lookup.property_visibility == PropertyVisibility::InOut {
-                        diag.push_warning(
-                            format!(
-                                "Linking '{}' properties to '{}' properties is deprecated",
-                                PropertyVisibility::Input,
-                                PropertyVisibility::InOut
-                            ),
-                            &node,
-                        );
+                        if node.edition_from(SlintEdition::V1_20) {
+                            diag.push_error(
+                                format!(
+                                    "Cannot link an '{}' property to an '{}' property. Declare it '{}'",
+                                    PropertyVisibility::Input,
+                                    PropertyVisibility::InOut,
+                                    PropertyVisibility::InOut
+                                ),
+                                &node,
+                            );
+                        } else {
+                            diag.push_warning(
+                                format!(
+                                    "Linking '{}' properties to '{}' properties is deprecated",
+                                    PropertyVisibility::Input,
+                                    PropertyVisibility::InOut
+                                ),
+                                &node,
+                            );
+                        }
                         marked_linked_read_only(&nr.element(), nr.name());
                     } else {
                         // This is allowed, but then the rhs must also become read only.

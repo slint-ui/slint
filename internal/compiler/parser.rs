@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore nodekind
 /*! The Slint Language Parser
@@ -420,11 +420,13 @@ declare_syntax! {
         Expression-> [ ?Expression, ?FunctionCallExpression, ?IndexExpression, ?SelfAssignment,
                        ?ConditionalExpression, ?QualifiedName, ?BinaryExpression, ?Array, ?ObjectLiteral,
                        ?UnaryOpExpression, ?CodeBlock, ?StringTemplate, ?AtImageUrl, ?AtGradient, ?AtTr,
-                       ?MemberAccess, ?AtKeys, ?Closure ],
+                       ?MemberAccess, ?AtKeys, ?AtFromJson, ?Closure ],
         /// Concatenate the children Expressions and StringLiteral to make a string
         StringTemplate -> [*Expression],
         /// `@image-url("foo.png")`
         AtImageUrl -> [],
+        /// `@from-json("data.json")`
+        AtFromJson -> [],
         /// `@linear-gradient(...)` or `@radial-gradient(...)`
         AtGradient -> [*Expression, *ColorInterpolation],
         /// `in oklch` inside an `AtGradient`; the second Identifier is the color space
@@ -543,6 +545,12 @@ impl Token {
     pub fn kind(&self) -> SyntaxKind {
         self.kind
     }
+
+    pub fn is_plain_string_literal(&self) -> bool {
+        self.kind() == SyntaxKind::StringLiteral
+            && self.as_str().starts_with('"')
+            && self.as_str().ends_with('"')
+    }
 }
 
 mod parser_trait {
@@ -594,8 +602,8 @@ mod parser_trait {
         fn consume(&mut self);
         fn error(&mut self, e: impl Into<String>);
         fn warning(&mut self, e: impl Into<String>);
-        /// The edition of the file being parsed, if any.
-        fn edition(&self) -> Option<crate::project_file::SlintEdition>;
+        /// Returns whether the file being parsed has `edition` or a newer one.
+        fn edition_from(&self, edition: crate::project_file::SlintEdition) -> bool;
 
         /// Consume the token if it has the right kind, otherwise report a syntax error.
         /// Returns true if the token was consumed.
@@ -811,8 +819,8 @@ impl Parser for DefaultParser<'_> {
         self.diags.push_warning_with_span(e.into(), location);
     }
 
-    fn edition(&self) -> Option<crate::project_file::SlintEdition> {
-        self.edition
+    fn edition_from(&self, edition: crate::project_file::SlintEdition) -> bool {
+        self.edition >= Some(edition)
     }
 
     type Checkpoint = rowan::Checkpoint;

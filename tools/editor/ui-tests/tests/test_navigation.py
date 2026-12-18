@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import sys
 from pathlib import Path
@@ -56,6 +56,52 @@ def test_recompilation_preserves_inspector_focus_after_file_tree_navigation(
         press_key(window, keys.Return)
         snapshot.wait_for_applied(expected.replace(b"x: 99px;", b"x: 997px;", 1))
         expect(query(window, "Rename Main.slint")).to_be_hidden()
+
+
+def test_tab_navigation_skips_the_embedded_preview(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source = fixture_project / "PreviewTabOrder.slint"
+    source.write_text("""import { Button, LineEdit } from "std-widgets.slint";
+
+export component PreviewTabOrder inherits Window {
+    width: 320px;
+    height: 240px;
+
+    focus-indicator := Text {
+        accessible-label: self.text;
+        text: button.has-focus ? "Preview button focused" :
+            input.has-focus ? "Preview input focused" : "Preview unfocused";
+    }
+    button := Button { x: 20px; y: 40px; text: "Preview button"; }
+    input := LineEdit { x: 20px; y: 90px; width: 200px; }
+    marker := Rectangle { x: 20px; y: 140px; width: 80px; height: 40px; }
+}
+""")
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, source.read_bytes())
+        window = first_window(editor)
+        select_outline_row(window, "marker")
+        position = element(
+            window, "Position X", role=slint_testing.AccessibleRole.TextInput
+        )
+        indicator = element(window, id="PreviewTabOrder::focus-indicator")
+        position.invoke_accessible_default_action()
+
+        # Step across the canvas in both directions from the first Inspector field.
+        for shortcut in (
+            (keys.Shift, keys.Tab),
+            (keys.Shift, keys.Tab),
+            (keys.Tab,),
+            (keys.Tab,),
+        ):
+            press_shortcut(window, *shortcut)
+            assert indicator.accessible_label == "Preview unfocused"
+
+        press_key(window, "7")
+        expect(position).to_have_value("7")
 
 
 def test_file_tree_creates_and_deletes_file(
@@ -206,26 +252,40 @@ def test_file_tree_limits_rename_error_to_edited_row(
     fixture_project: Path,
 ) -> None:
     source = fixture_project / "Main.slint"
+    target = fixture_project / "zzzz-rename.slint"
+    target.write_bytes(source.read_bytes())
     with launch_editor(editor_binary, editor_environment, source) as editor:
         wait_for_source(source, source.read_bytes())
         window = first_window(editor)
         file_row(window, source).invoke_accessible_default_action()
+        press_key(window, keys.End)
         press_key(window, keys.Return if sys.platform == "darwin" else keys.F2)
-        input = element(
-            window, "Rename Main.slint", role=slint_testing.AccessibleRole.TextInput
+        tree = element(window, "Files", role=slint_testing.AccessibleRole.Tree)
+        row = element(tree, str(target), role=slint_testing.AccessibleRole.ListItem)
+        rename_input = element(
+            window, f"Rename {target.name}", role=slint_testing.AccessibleRole.TextInput
         )
-        input_y = input.absolute_position.y
-        row_height = file_row(window, source).size.height
+        input_offset = rename_input.absolute_position.y - row.absolute_position.y
+        row_height = row.size.height
 
         press_key(window, keys.Backspace)
         press_keys(window, "bad/name")
         press_key(window, keys.Return)
 
-        expect(query(window, "Enter a valid file name")).to_be_visible()
         message = element(window, "Enter a valid file name")
-        assert input.absolute_position.y == input_y
-        assert file_row(window, source).size.height > row_height
-        assert message.absolute_position.y >= input_y + input.size.height
+        assert (
+            rename_input.absolute_position.y - row.absolute_position.y == input_offset
+        )
+        assert row.size.height > row_height
+        assert (
+            message.absolute_position.y
+            >= rename_input.absolute_position.y + rename_input.size.height
+        )
+        assert row.absolute_rect.y >= tree.absolute_rect.y - 1
+        assert (
+            row.absolute_rect.y + row.absolute_rect.height
+            <= tree.absolute_rect.y + tree.absolute_rect.height + 1
+        )
 
 
 def test_file_tree_opens_sibling_component(
@@ -258,9 +318,8 @@ def test_file_tree_highlights_only_new_slint_file(
         wait_for_source(source, source.read_bytes())
         window = first_window(editor)
         file_row(window, source).single_click(slint_testing.PointerEventButton.Left)
-        element(
-            window, "New Slint file", role=slint_testing.AccessibleRole.Button
-        ).single_click(slint_testing.PointerEventButton.Left)
+        press_shortcut(window, keys.Shift, keys.Tab)
+        press_key(window, keys.Space)
         created = wait_until(lambda: set(fixture_project.glob("*.slint")) - existing)
         assert len(created) == 1
         (created,) = created
@@ -288,6 +347,10 @@ def test_file_tree_highlights_only_new_slint_file(
         assert selected != row_background(sibling)
         assert row_background(source) != selected
         assert not file_row(window, source).accessible_item_selected
+
+        press_key(window, keys.Tab)
+        press_key(window, keys.Return if sys.platform == "darwin" else keys.F2)
+        expect(query(window, f"Rename {created.name}")).to_be_visible()
 
 
 def test_file_tree_follows_unused_image_rename_and_delete(
@@ -348,8 +411,11 @@ def test_file_tree_switches_image_and_component_surfaces(
         window = first_window(editor)
         element(window, "Editor canvas", role=slint_testing.AccessibleRole.Main)
         assert not elements(window, str(image))
+        select_outline_row(window, "root-rectangle")
         file_row(window, assets).invoke_accessible_default_action()
-        file_row(window, image).invoke_accessible_default_action()
+        press_key(window, keys.RightArrow)
+        press_key(window, keys.DownArrow)
+        press_key(window, keys.Space)
         image_editor = element(
             window, "Image asset editor", role=slint_testing.AccessibleRole.Main
         )

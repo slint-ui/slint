@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 export component TestCase inherits Window {
     width: 100phx;
@@ -10,10 +10,13 @@ export component TestCase inherits Window {
     }
 
     out property <bool> input-focused: ti.has-focus;
+    public function select(anchor: int, focus: int) {
+        ti.set-selection-offsets(anchor, focus);
+    }
 }
 
 /*
-```rust
+```rust hold_keeps_cursor_visible
 use slint::platform::Key;
 use slint::SharedString;
 
@@ -64,5 +67,25 @@ instance.window().dispatch_event(slint::platform::WindowEvent::WindowActiveChang
 window.set_cursor_blink_suspended(false);
 instance.window().dispatch_event(slint::platform::WindowEvent::WindowActiveChanged(true));
 assert!(!visible_throughout(1000), "the cursor blinks after the focus came back");
+```
+
+```rust set_selection_offsets_restarts_blink
+// Like the arrow keys, set-selection-offsets shows a cursor that was blinked off at once.
+let instance = TestCase::new().unwrap();
+let window = i_slint_core::window::WindowInner::from_pub(instance.window());
+let cursor_visible = || {
+    let item = window.focus_item.borrow().upgrade().unwrap();
+    let text_input = item.downcast::<i_slint_core::items::TextInput>().unwrap();
+    let visible = text_input.as_pin_ref().cursor_visible();
+    visible
+};
+slint_testing::send_mouse_click(&instance, 50., 50.);
+assert!(cursor_visible());
+// Half of the default 1000 ms cycle, plus a little: the cursor is blinked off.
+slint_testing::mock_elapsed_time(600);
+assert!(!cursor_visible());
+
+instance.invoke_select(2, 4);
+assert!(cursor_visible());
 ```
 */

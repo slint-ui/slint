@@ -1,8 +1,9 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 packages:
   - api/node
+  - editors/grammar
   - editors/vscode
   - tools/figma-inspector
   - tools/slintpad
@@ -62,20 +63,20 @@ catalog:
   '@biomejs/biome': 2.6.10
   '@expressive-code/plugin-line-numbers': 0.44.4
   '@pagefind/default-ui': 1.6.0
-  '@playwright/test': 1.65.2
+  '@playwright/test': 1.66.0
   '@vitest/browser-playwright': 5.1.2
   '@types/node': 24.12.0
-  astro: 7.4.14
+  astro: 7.5.0
   astro-embed: 0.14.0
   cspell: 10.7.0
-  playwright: 1.65.2
+  playwright: 1.66.0
   playwright-ctrf-json-reporter: 0.4.0
   rehype-external-links: 3.0.0
   sharp: 0.35.6
-  starlight-links-validator: 0.27.1
+  starlight-links-validator: 0.27.2
   remark-parse: 11.0.0
   typescript: 6.0.3
   unified: 11.0.5
   unist-util-visit: 5.2.0
-  vite: 8.4.1
+  vite: 8.4.2
   vitest: 5.1.2

@@ -1,10 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { AppState } from "../../app-state.slint";
 import { Style, Metrics, Typography, TreeRowStyle, DragPreviewStyle } from "../../style.slint";
 import { Api, ElementKind } from "../../api.slint";
 import { ElementPresentation, ElementVisuals } from "../../element-visuals.slint";
+import { ElementNameLabel } from "../../components/index.slint";
 
 component PalettePlaceholderDragPreview inherits Rectangle {
     in property <DragPreviewStyle> style: Style.drag-preview;
@@ -51,10 +52,8 @@ component PaletteTextDragPreview inherits Text {
     height: self.preferred-height;
 }
 
-export component OutlineDragRow inherits Rectangle {
-    in property <TreeRowStyle> style: Style.tree.row;
-    in property <length> content-inset: AppState.outline-drag-content-inset;
-    in property <brush> row-background: AppState.outline-drag-background;
+component OutlineDragRow inherits Rectangle {
+    property <TreeRowStyle> style: Style.tree.row;
     opacity: Style.drag-preview.ghost-opacity;
 
     Rectangle {
@@ -62,11 +61,11 @@ export component OutlineDragRow inherits Rectangle {
         width: parent.width - self.x;
         height: Metrics.outline-row-height;
         border-radius: root.style.radius;
-        background: root.row-background;
+        background: AppState.outline-drag-background;
     }
 
     HorizontalLayout {
-        padding-left: root.content-inset;
+        padding-left: AppState.outline-drag-content-inset;
         padding-right: root.style.padding-inline * 2;
         spacing: root.style.gap;
         cross-axis-alignment: center;
@@ -79,13 +78,13 @@ export component OutlineDragRow inherits Rectangle {
             opacity: AppState.outline-drag-icon-opacity;
         }
 
-        Text {
+        ElementNameLabel {
             horizontal-stretch: 1;
-            text: AppState.outline-drag-label;
-            color: root.style.foreground;
+            element-id: AppState.outline-drag-id;
+            element-type: AppState.outline-drag-type;
             font-size: root.style.font-size;
-            vertical-alignment: center;
-            overflow: elide;
+            foreground: root.style.foreground;
+            muted: root.style.muted;
         }
     }
 }

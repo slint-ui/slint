@@ -1,0 +1,62 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+export component TemperatureDial inherits Rectangle {
+    in property <float> temperature;
+    in property <bool> heating;
+
+    width: 320px;
+    height: 320px;
+    border-radius: 160px;
+    background: @linear-gradient(145deg, #ffdb8d, #ff903a 47%, #eb4025);
+    drop-shadow-color: #82553560;
+    drop-shadow-offset-x: 10px;
+    drop-shadow-offset-y: 16px;
+    drop-shadow-blur: 26px;
+    inner-shadow-color: #8d3e2d55;
+    inner-shadow-blur: 6px;
+    inner-shadow-offset-y: 3px;
+
+    Rectangle {
+        width: 296px;
+        height: 296px;
+        border-radius: 148px;
+        background: @linear-gradient(145deg, #fff9f2, #e6d3c3);
+        drop-shadow-color: #943a1f50;
+        drop-shadow-blur: 9px;
+        drop-shadow-offset-y: 4px;
+        inner-shadow-color: #ffffffcc;
+        inner-shadow-blur: 9px;
+        inner-shadow-offset-y: 5px;
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+
+            Text {
+                text: "\{root.temperature.to-fixed(1)}°";
+                font-size: 84px;
+                font-weight: 600;
+                color: #32302e;
+                horizontal-alignment: center;
+            }
+
+            HorizontalLayout {
+                height: 36px;
+                alignment: center;
+                spacing: 7px;
+
+                if root.heating: Image {
+                    source: @image-url("../icons/flame.svg");
+                    width: 24px;
+                }
+                Text {
+                    text: root.heating ? "Heating" : "Idle";
+                    font-size: 24px;
+                    color: #403832;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

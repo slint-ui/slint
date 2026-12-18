@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 #![allow(clippy::mutable_key_type)] // ByAddress<ElementRc> keys rely on Rc identity semantics
 
@@ -664,7 +664,7 @@ fn report_binding_loop(
         reportable
             .iter()
             .filter_map(|(_, span, _)| span.source_file.as_ref())
-            .all(|file| file.edition() >= Some(SlintEdition::V1_19))
+            .all(|file| file.edition_from(SlintEdition::V1_19))
     };
     if all_reported && !(is_error && all_bindings_of_edition_1_19()) {
         return;

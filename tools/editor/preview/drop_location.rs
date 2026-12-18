@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use std::cell::RefCell;
 use std::num::NonZeroUsize;
@@ -9,11 +9,11 @@ use i_slint_compiler::object_tree::{self, ElementLocation};
 use i_slint_compiler::parser::{
     SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize, syntax_nodes,
 };
-use i_slint_compiler::source_path::SourcePath;
+use i_slint_core::InternalToken;
 use i_slint_core::lengths::{LogicalPoint, LogicalRect, LogicalSize};
 use slint_interpreter::ComponentInstance;
 
-use crate::preview::{self, element_selection, ui};
+use crate::preview::{self, element_selection, ui, workspace_edit};
 use i_slint_editor_preview::editing::{import_edit, text_edit};
 use i_slint_editor_preview::util;
 use i_slint_live_preview::protocol::VersionedUrl;
@@ -31,7 +31,6 @@ pub fn placeholder() -> String {
 pub struct DropInformation {
     pub target_element_node: i_slint_editor_preview::ElementRcNode,
     pub insert_info: InsertInformation,
-    pub drop_mark: Option<DropMark>,
     /// Child to insert *before* (or usize::MAX)
     pub child_index: usize,
 }
@@ -43,268 +42,6 @@ pub struct InsertInformation {
     pub pre_indent: String,
     pub indent: String,
     pub post_indent: String,
-}
-
-#[derive(Clone, Debug)]
-enum DropAccept {
-    Yes,   // This element will definitely handle the drop event
-    Maybe, // This element can handle the drop event, but maybe someone else is better suited
-    No,
-}
-
-fn border_size(dimension: f32) -> f32 {
-    let bs = (dimension / 4.0).floor();
-    if bs > 8.0 { 8.0 } else { bs }
-}
-
-// We calculate the area where the drop event will be handled for certain and those where
-// we might want to delegate to something else.
-//
-// The idea is to delegate to lower elements when we hit a `Maybe`.
-// Changing the conditions of when to stop the delegation allows to fine-tune
-// the results. I expect this to happen based on the kind of layout seen in the
-// stack of `ElementRcNode`s.
-fn calculate_drop_acceptance(
-    geometry: &LogicalRect,
-    position: LogicalPoint,
-    layout_kind: &crate::preview::ui::LayoutKind,
-) -> DropAccept {
-    assert!(geometry.contains(position)); // Just checked that before calling this
-
-    let horizontal = border_size(geometry.size.width);
-    let vertical = border_size(geometry.size.height);
-
-    let certain_rect = match layout_kind {
-        ui::LayoutKind::None => LogicalRect::new(
-            LogicalPoint::new(geometry.origin.x + horizontal, geometry.origin.y + vertical),
-            LogicalSize::new(
-                geometry.size.width - (2.0 * horizontal),
-                geometry.size.height - (2.0 * vertical),
-            ),
-        ),
-        ui::LayoutKind::Horizontal => LogicalRect::new(
-            LogicalPoint::new(geometry.origin.x, geometry.origin.y + vertical),
-            LogicalSize::new(geometry.size.width, geometry.size.height - (2.0 * vertical)),
-        ),
-        ui::LayoutKind::Vertical => LogicalRect::new(
-            LogicalPoint::new(geometry.origin.x + horizontal, geometry.origin.y),
-            LogicalSize::new(geometry.size.width - (2.0 * horizontal), geometry.size.height),
-        ),
-        ui::LayoutKind::Grid | ui::LayoutKind::Flexbox => *geometry,
-    };
-
-    if certain_rect.contains(position) { DropAccept::Yes } else { DropAccept::Maybe }
-}
-
-#[derive(Debug)]
-struct Zone {
-    start: f32,
-    end: f32,
-}
-
-struct DropZoneIterator<'a> {
-    input: Box<dyn Iterator<Item = (usize, (bool, (f32, f32)))> + 'a>,
-    last_mid: f32,
-    last_end: f32,
-    start: f32,
-    end: f32,
-    state: DropZoneIteratorState,
-}
-
-#[derive(Debug)]
-enum DropZoneIteratorState {
-    NotStarted,
-    InProgress,
-    AtEnd,
-}
-impl<'a> DropZoneIterator<'a> {
-    fn new(start: f32, end: f32, input: impl Iterator<Item = (bool, (f32, f32))> + 'a) -> Self {
-        Self {
-            input: Box::new(input.enumerate()),
-            last_mid: start,
-            last_end: start,
-            start,
-            end,
-            state: DropZoneIteratorState::NotStarted,
-        }
-    }
-}
-
-impl Iterator for DropZoneIterator<'_> {
-    type Item = (usize, Zone, Zone);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if let Some((current_index, (is_selected, (cur_start, cur_end)))) = self.input.next() {
-            let cur_mid = cur_start + (cur_end - cur_start) / 2.0;
-
-            let last_mid = self.last_mid;
-            let last_end = self.last_end;
-
-            self.last_mid = cur_mid;
-            self.last_end = cur_end;
-
-            if is_selected {
-                if let Some((_, (next_is_selected, (next_start, next_end)))) = self.input.next() {
-                    assert!(!next_is_selected); // We can not handle the same element twice in the same layout:-)
-                    self.state = DropZoneIteratorState::InProgress;
-
-                    let next_mid = next_start + (next_end - next_start) / 2.0;
-
-                    self.last_mid = next_mid;
-                    self.last_end = next_end;
-
-                    return Some((
-                        current_index,
-                        Zone { start: last_mid, end: next_mid },
-                        Zone { start: cur_start, end: cur_end },
-                    ));
-                } else {
-                    self.state = DropZoneIteratorState::AtEnd;
-
-                    return Some((
-                        current_index,
-                        Zone { start: last_mid, end: self.end },
-                        Zone { start: cur_start, end: cur_end },
-                    ));
-                }
-            }
-
-            match self.state {
-                DropZoneIteratorState::NotStarted => {
-                    self.state = DropZoneIteratorState::InProgress;
-                    Some((
-                        current_index,
-                        Zone { start: self.start, end: cur_mid },
-                        Zone { start: self.start, end: self.start + 1.0 },
-                    ))
-                }
-                DropZoneIteratorState::InProgress => {
-                    self.state = DropZoneIteratorState::InProgress;
-                    let drop_loc = last_end + (cur_start - last_end) / 2.0;
-                    Some((
-                        current_index,
-                        Zone { start: last_mid, end: cur_mid },
-                        Zone { start: drop_loc, end: drop_loc + 1.0 },
-                    ))
-                }
-                DropZoneIteratorState::AtEnd => None,
-            }
-        } else {
-            match self.state {
-                DropZoneIteratorState::NotStarted => {
-                    self.state = DropZoneIteratorState::AtEnd;
-                    Some((
-                        usize::MAX,
-                        Zone { start: self.start, end: self.end },
-                        Zone {
-                            start: self.start + (self.end - self.start) / 2.0,
-                            end: self.start + 1.0 + (self.end - self.start) / 2.0,
-                        },
-                    ))
-                }
-                DropZoneIteratorState::InProgress => {
-                    self.state = DropZoneIteratorState::AtEnd;
-                    Some((
-                        usize::MAX,
-                        Zone { start: self.last_mid, end: self.end },
-                        Zone { start: self.end - 1.0, end: self.end },
-                    ))
-                }
-                DropZoneIteratorState::AtEnd => None,
-            }
-        }
-    }
-}
-
-// calculate where to draw the `DropMark`
-fn calculate_drop_information_for_layout(
-    geometry: &LogicalRect,
-    position: LogicalPoint,
-    layout_kind: &crate::preview::ui::LayoutKind,
-    children_geometries: &[(bool, LogicalRect)],
-) -> (Option<DropMark>, usize) {
-    match layout_kind {
-        ui::LayoutKind::None => unreachable!("We are in a layout"),
-        ui::LayoutKind::Horizontal => {
-            for (index, hit_zone, drop_zone) in DropZoneIterator::new(
-                geometry.origin.x,
-                geometry.origin.x + geometry.size.width,
-                children_geometries
-                    .iter()
-                    .map(|(is_sel, g)| (*is_sel, (g.origin.x, g.origin.x + g.size.width))),
-            ) {
-                let hit_rect = LogicalRect::new(
-                    LogicalPoint::new(hit_zone.start, geometry.origin.y),
-                    LogicalSize::new(hit_zone.end - hit_zone.start, geometry.size.height),
-                );
-                if hit_rect.contains(position) {
-                    return (
-                        Some(DropMark {
-                            start: LogicalPoint::new(drop_zone.start, geometry.origin.y),
-                            end: LogicalPoint::new(
-                                drop_zone.end,
-                                geometry.origin.y + geometry.size.height,
-                            ),
-                        }),
-                        index,
-                    );
-                }
-            }
-            unreachable!("We missed the target layout")
-        }
-        ui::LayoutKind::Vertical => {
-            for (index, hit_zone, drop_zone) in DropZoneIterator::new(
-                geometry.origin.y,
-                geometry.origin.y + geometry.size.height,
-                children_geometries
-                    .iter()
-                    .map(|(is_sel, g)| (*is_sel, (g.origin.y, g.origin.y + g.size.height))),
-            ) {
-                let hit_rect = LogicalRect::new(
-                    LogicalPoint::new(geometry.origin.x, hit_zone.start),
-                    LogicalSize::new(geometry.size.width, hit_zone.end - hit_zone.start),
-                );
-                if hit_rect.contains(position) {
-                    return (
-                        Some(DropMark {
-                            start: LogicalPoint::new(geometry.origin.x, drop_zone.start),
-                            end: LogicalPoint::new(
-                                geometry.origin.x + geometry.size.width,
-                                drop_zone.end,
-                            ),
-                        }),
-                        index,
-                    );
-                }
-            }
-            unreachable!("We missed the target layout")
-        }
-        ui::LayoutKind::Grid | ui::LayoutKind::Flexbox => {
-            // TODO: Do something here
-            (None, usize::MAX)
-        }
-    }
-}
-
-fn accept_drop_at(
-    element_node: &i_slint_editor_preview::ElementRcNode,
-    component_instance: &ComponentInstance,
-    position: LogicalPoint,
-) -> DropAccept {
-    let layout_kind = element_node.layout_kind();
-    let Some(geometry) = element_node.geometry_at(component_instance, position) else {
-        return DropAccept::No;
-    };
-    if geometry.angle != 0.0 {
-        return DropAccept::No;
-    }
-    calculate_drop_acceptance(&geometry.rect, position, &layout_kind)
-}
-
-#[derive(Clone, Debug)]
-pub struct DropMark {
-    pub start: i_slint_core::lengths::LogicalPoint,
-    pub end: i_slint_core::lengths::LogicalPoint,
 }
 
 pub fn insert_position_at_end(
@@ -346,7 +83,7 @@ pub fn insert_position_at_end(
         };
 
         let url = node.source_file.path().to_url()?;
-        let (version, _) = preview::get_url_from_cache(&url).ok()?;
+        let version = preview::get_url_from_cache(&url).ok()?.version;
 
         Some(InsertInformation {
             insertion_position: i_slint_editor_preview::editing::VersionedPosition::new(
@@ -404,7 +141,7 @@ pub fn insert_position_before_child(
             };
 
             let url = child_node.source_file.path().to_url()?;
-            let (version, _) = preview::get_url_from_cache(&url).ok()?;
+            let version = preview::get_url_from_cache(&url).ok()?.version;
 
             return Some(InsertInformation {
                 insertion_position: i_slint_editor_preview::editing::VersionedPosition::new(
@@ -583,33 +320,6 @@ pub fn add_new_component(
     ))
 }
 
-// find all elements covering the given `position`.
-fn drop_target_element_nodes(
-    component_instance: &ComponentInstance,
-    position: LogicalPoint,
-    filter: Box<dyn Fn(&i_slint_editor_preview::ElementRcNode) -> bool>,
-) -> Vec<i_slint_editor_preview::ElementRcNode> {
-    let mut result = Vec::with_capacity(3);
-
-    for sc in &element_selection::collect_all_element_nodes_covering(position, component_instance) {
-        let Some(en) = sc.selection.as_element_node() else {
-            continue;
-        };
-
-        if en.with_element_node(i_slint_editor_preview::is_element_node_ignored) {
-            continue;
-        }
-
-        if (filter)(&en) {
-            continue;
-        }
-
-        result.push(en);
-    }
-
-    result
-}
-
 fn is_recursive_inclusion(
     root_node: &Option<&i_slint_editor_preview::ElementRcNode>,
     component_type: &str,
@@ -627,133 +337,41 @@ fn is_recursive_inclusion(
     declared_identifier == component_type
 }
 
-fn find_element_to_drop_into(
+fn root_drop_location(
     component_instance: &ComponentInstance,
     position: LogicalPoint,
-    filter: Box<dyn Fn(&i_slint_editor_preview::ElementRcNode) -> bool>,
     component_type: &str,
-) -> Option<i_slint_editor_preview::ElementRcNode> {
-    let all_element_nodes = drop_target_element_nodes(component_instance, position, filter);
-    if is_recursive_inclusion(&all_element_nodes.last(), component_type) {
+) -> Option<DropInformation> {
+    let root_item =
+        i_slint_core::items::ItemRc::new_root(component_instance.as_item_tree(InternalToken));
+    if !component_instance.item_position(&root_item, InternalToken)?.contains(position) {
         return None;
     }
 
-    let mut tmp = None;
-    for element_node in &all_element_nodes {
-        let drop_at = accept_drop_at(element_node, component_instance, position);
-        match drop_at {
-            DropAccept::Yes => {
-                return Some(element_node.clone());
-            }
-            DropAccept::Maybe => {
-                tmp = tmp.or(Some(element_node.clone()));
-            }
-            DropAccept::No => continue,
-        }
+    let root_node = i_slint_editor_preview::ElementRcNode::new(
+        element_selection::root_element(component_instance)?,
+        0,
+    )?;
+    if is_recursive_inclusion(&Some(&root_node), component_type) {
+        return None;
     }
 
-    tmp
+    Some(DropInformation {
+        insert_info: insert_position_at_end(&root_node)?,
+        target_element_node: root_node,
+        child_index: usize::MAX,
+    })
 }
 
-fn find_drop_location(
-    component_instance: &ComponentInstance,
-    position: LogicalPoint,
-    component_type: &str,
-) -> Option<DropInformation> {
-    let root_node_path = element_selection::root_element(component_instance)?
-        .borrow()
-        .debug
-        .first()
-        .map(|info| info.node.source_file.path().clone());
-    let filter = Box::new(move |e: &i_slint_editor_preview::ElementRcNode| {
-        e.with_element_node(|n| Some(n.source_file.path()) != root_node_path.as_ref())
-    });
-    let mark = Box::new(move |_: &i_slint_editor_preview::ElementRcNode| false);
-    find_filtered_location(component_instance, position, filter, mark, component_type)
-}
-
-fn find_filtered_location(
-    component_instance: &ComponentInstance,
-    position: LogicalPoint,
-    filter: Box<dyn Fn(&i_slint_editor_preview::ElementRcNode) -> bool>,
-    mark: Box<dyn Fn(&i_slint_editor_preview::ElementRcNode) -> bool>,
-    component_type: &str,
-) -> Option<DropInformation> {
-    let drop_target_node =
-        find_element_to_drop_into(component_instance, position, filter, component_type)?;
-
-    let layout_kind = drop_target_node.layout_kind();
-    if layout_kind != ui::LayoutKind::None {
-        let geometry = drop_target_node.geometry_at(component_instance, position)?;
-        let children_geometries: Vec<_> = drop_target_node
-            .children()
-            .iter()
-            .filter(|c| !c.with_element_node(i_slint_editor_preview::is_element_node_ignored))
-            .filter_map(|c| {
-                c.geometry_in(component_instance, &geometry.rect).map(|g| ((mark)(c), g.rect))
-            })
-            .collect();
-
-        let (drop_mark, child_index) = calculate_drop_information_for_layout(
-            &geometry.rect,
-            position,
-            &layout_kind,
-            &children_geometries,
-        );
-
-        let insert_info = {
-            if child_index == usize::MAX {
-                insert_position_at_end(&drop_target_node)
-            } else {
-                insert_position_before_child(&drop_target_node, child_index)
-            }
-        }?;
-
-        Some(DropInformation {
-            target_element_node: drop_target_node,
-            insert_info,
-            drop_mark,
-            child_index,
-        })
-    } else {
-        let insert_info = insert_position_at_end(&drop_target_node)?;
-        Some(DropInformation {
-            target_element_node: drop_target_node,
-            insert_info,
-            drop_mark: None,
-            child_index: usize::MAX,
-        })
-    }
-}
-
-/// Find the Element to insert into. None means we can not insert at this point.
+/// Whether a drop of `component` at `position` would add it as the last child of the root element.
 pub fn can_drop_at(
     document_cache: &i_slint_editor_preview::DocumentCache,
+    component_instance: &ComponentInstance,
     position: LogicalPoint,
     component: &i_slint_editor_preview::component_catalog::ComponentInformation,
 ) -> bool {
-    // let dm = &preview::component_instance()
-    //     .and_then(|ci| find_drop_location(&ci, position, component_type));
-
-    // preview::set_drop_mark(&dm.as_ref().and_then(|dm| dm.drop_mark.clone()));
-    // dm.is_some()
-
-    let Some(component_instance) = preview::component_instance() else {
-        return false;
-    };
-
-    let dm = find_drop_location(&component_instance, position, &component.name);
-
-    let can_drop =
-        if let Some(dm) = &dm { check_can_drop(document_cache, component, dm) } else { false };
-
-    if can_drop {
-        preview::set_drop_mark(&dm.unwrap().drop_mark);
-    } else {
-        preview::set_drop_mark(&None);
-    }
-
-    can_drop
+    root_drop_location(component_instance, position, &component.name)
+        .is_some_and(|dm| check_can_drop(document_cache, component, &dm))
 }
 
 /// Do a compilation to figure out if the drop is allowed
@@ -785,8 +403,8 @@ fn check_can_drop(
             let does_compile = if let Some((edit, _)) =
                 create_drop_element_workspace_edit(document_cache, component, dm)
             {
-                workspace_edit_compiles(document_cache, &edit)
-                    == preview::CompilationResult::ChangeCompiles
+                workspace_edit::compiles(document_cache, &edit)
+                    == workspace_edit::CompilationResult::ChangeCompiles
             } else {
                 false
             };
@@ -808,58 +426,10 @@ fn check_can_drop_with_properties(
         drop_information,
         extra_properties,
     ) {
-        workspace_edit_compiles(document_cache, &edit) == preview::CompilationResult::ChangeCompiles
+        workspace_edit::compiles(document_cache, &edit)
+            == workspace_edit::CompilationResult::ChangeCompiles
     } else {
         false
-    }
-}
-
-pub fn workspace_edit_compiles(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    workspace_edit: &lsp_types::WorkspaceEdit,
-) -> preview::CompilationResult {
-    let Ok(result) = text_edit::apply_workspace_edit(document_cache, workspace_edit) else {
-        return preview::CompilationResult::ChangeFails;
-    };
-    edited_text_compiles(document_cache, result)
-}
-
-pub fn edited_text_compiles(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    mut result: Vec<text_edit::EditedText>,
-) -> preview::CompilationResult {
-    if result.is_empty() {
-        return preview::CompilationResult::NoChange;
-    }
-
-    // TODO: Apply project-file changes during trial compilation once DocumentCache supports them;
-    // they can affect the compilation outcome.
-    result.retain(|edited| {
-        !SourcePath::from_url(&edited.url)
-            .as_native_path()
-            .is_some_and(i_slint_compiler::project_file::is_project_file)
-    });
-
-    let mut diag = BuildDiagnostics::default();
-
-    let mut document_cache = document_cache.snapshot().expect("This is not loading anything!");
-
-    // Fill in changed sources:
-    for (u, c) in result.drain(..).map(|mut r| {
-        let contents = std::mem::take(&mut r.contents);
-        (r.url.clone(), contents)
-    }) {
-        diag = BuildDiagnostics::default(); // reset errors that might be due to missing changes elsewhere
-
-        let _ = i_slint_editor_preview::util::poll_once(
-            document_cache.load_url(&u, None, c, &mut diag),
-        );
-    }
-
-    if diag.has_errors() {
-        preview::CompilationResult::ChangeFails
-    } else {
-        preview::CompilationResult::ChangeCompiles
     }
 }
 
@@ -914,7 +484,8 @@ fn drop_ignored_elements_from_node(
     })
 }
 
-/// Find a location in a file that would be a good place to insert the new component at
+/// Creates the edit that adds `component` as the last child of the root element,
+/// if `position` is inside the root element.
 ///
 /// Return a WorkspaceEdit to send to the editor,
 /// and the location of the element for the live preview to select.
@@ -925,7 +496,7 @@ pub fn drop_at(
 ) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
     let component_instance = preview::component_instance()?;
 
-    let drop_info = find_drop_location(&component_instance, position, &component.name)?;
+    let drop_info = root_drop_location(&component_instance, position, &component.name)?;
 
     if !check_can_drop(document_cache, component, &drop_info) {
         return None;
@@ -941,43 +512,12 @@ pub fn image_drop_geometry(
     image_size: LogicalSize,
 ) -> Option<LogicalRect> {
     let component_instance = preview::component_instance()?;
-    let drop_info = root_drop_location(&component_instance)?;
+    let drop_info = root_drop_location(&component_instance, position, &component.name)?;
     if !check_can_drop(document_cache, component, &drop_info) {
         return None;
     }
     let root = drop_info.target_element_node.geometry_at(&component_instance, position)?.rect;
     Some(image_rect_in_parent(position, image_size, root))
-}
-
-pub fn drop_image_into_root(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    position: LogicalPoint,
-    component: &i_slint_editor_preview::component_catalog::ComponentInformation,
-    geometry: LogicalRect,
-) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
-    let component_instance = preview::component_instance()?;
-    let drop_info = root_drop_location(&component_instance)?;
-    drop_with_geometry(
-        document_cache,
-        &component_instance,
-        position,
-        component,
-        geometry,
-        &drop_info,
-    )
-}
-
-fn root_drop_location(component_instance: &ComponentInstance) -> Option<DropInformation> {
-    let target_element_node = i_slint_editor_preview::ElementRcNode::new(
-        element_selection::root_element(component_instance)?,
-        0,
-    )?;
-    Some(DropInformation {
-        insert_info: insert_position_at_end(&target_element_node)?,
-        target_element_node,
-        drop_mark: None,
-        child_index: usize::MAX,
-    })
 }
 
 fn image_rect_in_parent(
@@ -998,7 +538,7 @@ pub fn drop_at_with_geometry(
     geometry: LogicalRect,
 ) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
     let component_instance = preview::component_instance()?;
-    let drop_info = find_drop_location(&component_instance, position, &component.name)?;
+    let drop_info = root_drop_location(&component_instance, position, &component.name)?;
     drop_with_geometry(
         document_cache,
         &component_instance,
@@ -1373,11 +913,7 @@ pub fn create_swap_element_workspace_edit(
     let doc = document_cache.get_document_by_path(&path)?;
     let source_file = doc.node.as_ref().unwrap().source_file.clone();
 
-    let mut selection_offset = drop_info.insert_info.insertion_position.offset()
-        + TextSize::new(
-            new_text.chars().take_while(|c| c.is_whitespace()).map(|c| c.len_utf8()).sum::<usize>()
-                as u32,
-        );
+    let mut selection_offset = drop_info.insert_info.insertion_position.offset();
 
     let mut edits = Vec::with_capacity(3);
 
@@ -1422,6 +958,9 @@ pub fn create_swap_element_workspace_edit(
                 )
             }),
     );
+
+    // The edits above use the original file's offsets. Add the new indentation afterward.
+    selection_offset += TextSize::new((new_text.len() - new_text.trim_start().len()) as u32);
 
     let start_pos = util::text_size_to_lsp_position(
         &source_file,
@@ -1670,9 +1209,10 @@ pub fn create_paste_element_workspace_edit(
     )
 }
 
-/// Creates the edit that pastes the element source `text` where a drop at `position` would go.
+/// Creates the edit that pastes the element source `text` as the last child of the root element,
+/// if `position` is inside the root element.
 ///
-/// Outside of layouts, the element's top-left corner goes to `position`.
+/// Unless the root is a layout, the element's top-left corner goes to `position`.
 /// Ids that clash with ids of the target component get a numeric suffix.
 pub fn create_paste_element_at_workspace_edit(
     document_cache: &i_slint_editor_preview::DocumentCache,
@@ -1682,7 +1222,7 @@ pub fn create_paste_element_at_workspace_edit(
 ) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
     let component_instance = preview::component_instance()?;
     let type_name = PastedElement::parse(text, &Default::default())?.type_names.first()?.clone();
-    let drop_info = find_drop_location(&component_instance, position, &type_name)?;
+    let drop_info = root_drop_location(&component_instance, position, &type_name)?;
     let target = &drop_info.target_element_node;
 
     let element_position = if target.layout_kind() == ui::LayoutKind::None {
@@ -1841,13 +1381,14 @@ pub fn create_wrap_in_layout_workspace_edit(
 
 #[cfg(test)]
 mod tests {
-    use i_slint_compiler::parser::{TextRange, TextSize};
+    use crate::preview::workspace_edit;
+    use i_slint_compiler::parser::TextSize;
     use i_slint_compiler::source_path::SourcePath;
 
     use std::collections::HashMap;
 
     use i_slint_core::lengths::{LogicalPoint, LogicalRect, LogicalSize};
-    use i_slint_editor_preview::{editing::text_edit, test, util};
+    use i_slint_editor_preview::{component_catalog, editing::text_edit, test};
 
     #[test]
     fn dropped_image_is_centered_on_the_pointer_at_its_natural_size() {
@@ -1870,177 +1411,6 @@ mod tests {
                 LogicalRect::new(LogicalPoint::new(0.0, 0.0), LogicalSize::new(400.0, 300.0)),
             ),
             LogicalRect::new(LogicalPoint::new(0.0, 50.0), LogicalSize::new(400.0, 200.0)),
-        );
-    }
-
-    pub const DEMO_CODE: &str = r#"import { Button } from "std-widgets.slint";
-
-component SomeComponent { // 69
-    @children
-}
-
-component Main { // 109
-    width: 200px;
-    height: 200px;
-
-    HorizontalLayout { // 160
-        Rectangle { // 194
-            SomeComponent { // 225
-                property <length> button-width: 80px;
-                Button { // 318
-                    width: parent.button-width;
-                    text: "Press me";
-                }
-            }
-        }
-        Rectangle { // 470
-            background: Colors.blue;
-        }
-    }
-}
-
-export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
-"#;
-
-    fn workspace_edit_setup(
-        edits: Vec<(usize, usize, &str)>,
-    ) -> (i_slint_editor_preview::DocumentCache, lsp_types::WorkspaceEdit) {
-        let document_cache = test::compile_test_with_sources(
-            "fluent",
-            HashMap::from([(test::main_test_file_name().to_url().unwrap(), DEMO_CODE.to_string())]),
-            false,
-        );
-        let doc = document_cache.get_document_by_path(&test::main_test_file_name()).unwrap();
-        let source_file = &doc.node.as_ref().unwrap().source_file;
-
-        let edits = edits
-            .iter()
-            .filter_map(|(so, eo, t)| {
-                let range = util::text_range_to_lsp_range(
-                    source_file,
-                    TextRange::new(TextSize::new(*so as u32), TextSize::new(*eo as u32)),
-                    document_cache.format,
-                );
-                i_slint_editor_preview::editing::SingleTextEdit::from_path(
-                    &document_cache,
-                    source_file.path(),
-                    lsp_types::TextEdit { range, new_text: t.to_string() },
-                )
-            })
-            .collect();
-
-        let workspace_edit =
-            i_slint_editor_preview::editing::create_workspace_edit_from_single_text_edits(edits);
-
-        (document_cache, workspace_edit)
-    }
-
-    #[test]
-    fn workspace_edit_trial_compilation_filters_project_files_after_detecting_no_change() {
-        use super::preview::CompilationResult;
-        let (document_cache, _) = workspace_edit_setup(Vec::new());
-        for (source, project_file, expected) in [
-            (None, false, CompilationResult::NoChange),
-            (None, true, CompilationResult::ChangeCompiles),
-            (Some(DEMO_CODE), true, CompilationResult::ChangeCompiles),
-            (Some("export component Broken { invalid }"), true, CompilationResult::ChangeFails),
-        ] {
-            let mut edits = source
-                .into_iter()
-                .map(|contents| text_edit::EditedText {
-                    url: test::main_test_file_name().to_url().unwrap(),
-                    contents: contents.into(),
-                })
-                .collect::<Vec<_>>();
-            if project_file {
-                edits.push(text_edit::EditedText {
-                    url: test::test_file_name("slint-project.json").to_url().unwrap(),
-                    contents: r#"{"include-paths":["changed"]}"#.into(),
-                });
-            }
-            assert_eq!(super::edited_text_compiles(&document_cache, edits), expected);
-        }
-    }
-
-    #[test]
-    fn test_workspace_edit_compiles_ok() {
-        let (document_cache, workspace_edit) = workspace_edit_setup(vec![(194, 194, "foo := ")]);
-
-        assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
-            super::preview::CompilationResult::ChangeCompiles
-        );
-    }
-
-    #[test]
-    fn test_workspace_edit_compiles_parse_fails() {
-        let (document_cache, workspace_edit) = workspace_edit_setup(vec![(194, 194, "FOOBAR ")]);
-
-        assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
-            super::preview::CompilationResult::ChangeFails
-        );
-    }
-
-    #[test]
-    fn test_workspace_edit_compiles_passes_fail() {
-        let (document_cache, workspace_edit) = workspace_edit_setup(vec![(
-            194,
-            194,
-            "property <bool> foobar: root.foobar;\n        ",
-        )]);
-
-        assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
-            super::preview::CompilationResult::ChangeFails
-        );
-    }
-
-    #[test]
-    fn test_workspace_edit_compiles_move_element_fail() {
-        let (document_cache, workspace_edit) = workspace_edit_setup(vec![
-            (314, 450, ""),
-            (
-                460,
-                461,
-                "    Button { // 318\n                width: parent.button_width;\n                text: \"Press me\";\n            }\n        ",
-            ),
-        ]);
-
-        assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
-            super::preview::CompilationResult::ChangeFails
-        );
-    }
-
-    #[test]
-    fn test_workspace_edit_compiles_move_element_ok() {
-        let (document_cache, workspace_edit) = workspace_edit_setup(vec![
-            (466, 540, ""),
-            (
-                194,
-                194,
-                "Rectangle { // 470\n              background: Colors.blue;\n        }\n        ",
-            ),
-        ]);
-
-        assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
-            super::preview::CompilationResult::ChangeCompiles
-        );
-    }
-
-    #[test]
-    fn test_workspace_edit_compiles_no_change() {
-        let (document_cache, workspace_edit) = workspace_edit_setup(vec![(
-            466,
-            540,
-            "Rectangle { // 470\n              background: Colors.blue;\n        }\n        ",
-        )]);
-
-        assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
-            super::preview::CompilationResult::ChangeCompiles
         );
     }
 
@@ -2083,33 +1453,6 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         );
     }
 
-    #[test]
-    fn test_workspace_edit_compiles_move_element_inside_component_ok() {
-        let (document_cache, workspace_edit) = workspace_edit_setup(vec![
-            (314, 450, ""),
-            (
-                264,
-                264,
-                "Button { // 318\n                    width: parent.button-width;\n                    text: \"Press me\";\n                }",
-            ),
-        ]);
-
-        assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
-            super::preview::CompilationResult::ChangeCompiles
-        );
-    }
-
-    #[test]
-    fn test_workspace_edit_compiles_edit_button_text_ok() {
-        let (document_cache, workspace_edit) = workspace_edit_setup(vec![(409, 417, "xxx")]);
-
-        assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
-            super::preview::CompilationResult::ChangeCompiles
-        );
-    }
-
     // #[track_caller]
     fn add_component_test(input: &str, output: &str, selection_offset: u32) {
         let document_cache = test::compile_test_with_sources(
@@ -2132,8 +1475,8 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
         assert_eq!(inserted.offset, selection_offset.into());
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
-            super::preview::CompilationResult::ChangeCompiles
+            workspace_edit::compiles(&document_cache, &workspace_edit),
+            workspace_edit::CompilationResult::ChangeCompiles
         );
     }
 
@@ -2309,8 +1652,8 @@ export component Main inherits Window {
         )?;
 
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
-            super::preview::CompilationResult::ChangeCompiles
+            workspace_edit::compiles(&document_cache, &workspace_edit),
+            workspace_edit::CompilationResult::ChangeCompiles
         );
         let result = text_edit::apply_workspace_edit(&document_cache, &workspace_edit).unwrap();
         assert_eq!(result.len(), 1);
@@ -2391,8 +1734,8 @@ export component Main inherits Window {
         assert_eq!(&result[0].contents, output);
         assert!(result[0].contents[usize::from(inserted.offset)..].starts_with("Text {"));
         assert_eq!(
-            super::workspace_edit_compiles(&document_cache, &workspace_edit),
-            super::preview::CompilationResult::ChangeCompiles
+            workspace_edit::compiles(&document_cache, &workspace_edit),
+            workspace_edit::CompilationResult::ChangeCompiles
         );
     }
 
@@ -2511,6 +1854,70 @@ export component Main inherits Window {
         assert_eq!(
             super::with_element_position("for i in 2: Text { x: 1px; }", None).as_deref(),
             Some("for i in 2: Text { }")
+        );
+    }
+
+    #[track_caller]
+    fn assert_can_drop_at(source: &str, cases: &[((f32, f32), &str, bool)]) {
+        let component_instance = crate::preview::test::interpret_test("fluent", source);
+        let document_cache = crate::preview::document_cache().unwrap();
+        super::preview::PREVIEW_STATE.with_borrow_mut(|state| {
+            state.source_code.insert(
+                test::main_test_file_name().to_url().unwrap(),
+                super::preview::SourceCodeCacheEntry { version: None, code: source.into() },
+            );
+        });
+        let mut components = Vec::new();
+        component_catalog::builtin_components(&document_cache, &mut components);
+        component_catalog::all_exported_components(&document_cache, &mut |_| true, &mut components);
+
+        for &((x, y), component_name, expected) in cases {
+            let component = components.iter().find(|c| c.name == component_name).unwrap();
+            assert_eq!(
+                super::can_drop_at(
+                    &document_cache,
+                    &component_instance,
+                    LogicalPoint::new(x, y),
+                    component,
+                ),
+                expected,
+                "{component_name} at ({x}, {y})"
+            );
+        }
+    }
+
+    #[test]
+    fn test_can_drop_at_accepts_only_the_root() {
+        assert_can_drop_at(
+            r#"
+export component Test inherits Window {
+    width: 200px;
+    height: 100px;
+    Text { text: "Hello"; }
+}
+"#,
+            &[
+                ((5.0, 5.0), "Rectangle", true),
+                ((150.0, 80.0), "Text", true),
+                ((250.0, 50.0), "Rectangle", false),
+                ((50.0, 150.0), "Rectangle", false),
+                ((50.0, 50.0), "Test", false),
+            ],
+        );
+    }
+
+    #[test]
+    fn test_can_drop_at_refuses_root_without_children() {
+        assert_can_drop_at(
+            r#"
+component Leaf {
+    width: 200px;
+    height: 100px;
+}
+
+export component Test inherits Leaf {}
+"#,
+            &[((50.0, 50.0), "Rectangle", false)],
         );
     }
 

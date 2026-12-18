@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use anyhow::Context;
 use std::io::{BufWriter, Write};
@@ -519,6 +519,7 @@ fn gen_corelib(
         "ItemTreeVTable",
         "Slice",
         "WindowAdapterRcOpaque",
+        "WindowOptions",
         "PropertyAnimation",
         "AnimationDirection",
         "EasingCurve",
@@ -574,6 +575,7 @@ fn gen_corelib(
         "SharedVector",
         "ImageInner",
         "ImageCacheKey",
+        "ImageHeader",
         "Image",
         "Color",
         "PathData",
@@ -717,6 +719,7 @@ fn gen_corelib(
                 "ImageInner",
                 "Image",
                 "ImageCacheKey",
+                "ImageHeader",
                 "Size",
                 "slint_image_size",
                 "slint_image_path",
@@ -737,7 +740,7 @@ fn gen_corelib(
                 "PHYSICAL_REGION_MAX_SIZE",
             ],
             "slint_image_internal.h",
-            "#include \"private/slint_color.h\"\nnamespace slint::cbindgen_private { struct ParsedSVG{}; struct HTMLImage{}; struct AnimatedImage{}; struct PhysicalPx; struct StaticStorage; using namespace vtable; namespace types{ struct NineSliceImage{}; using slint::Rgb565Pixel; using slint::Gray8Pixel; } }",
+            "#include \"private/slint_color.h\"\nnamespace slint::cbindgen_private { struct PhysicalPx; struct StaticStorage; template<typename T> using ByAddress = T; using namespace vtable; namespace types{ struct NineSliceImage{}; using ImageFormat = uint8_t; using slint::Rgb565Pixel; using slint::Gray8Pixel; } }",
         ),
         (
             vec!["Color", "slint_color_brighter", "slint_color_darker",
@@ -840,6 +843,7 @@ fn gen_corelib(
             "slint_windowrc_clone",
             "slint_windowrc_ensure_tree_instantiated",
             "slint_windowrc_show",
+            "slint_windowrc_show_with_options",
             "slint_windowrc_hide",
             "slint_windowrc_is_visible",
             "slint_windowrc_get_scale_factor",
@@ -931,7 +935,7 @@ fn gen_corelib(
             .with_src(crate_dir.join("graphics/path.rs"))
             .with_src(crate_dir.join("graphics/brush.rs"))
             .with_src(crate_dir.join("graphics/image.rs"))
-            .with_src(crate_dir.join("graphics/image/cache.rs"))
+            .with_src(crate_dir.join("graphics/image/encoded.rs"))
             .with_src(crate_dir.join("../common/pre_rendered.rs"))
             .with_src(crate_dir.join("../common/gradient_color_space.rs"))
             .with_src(crate_dir.join("data_transfer/ffi.rs"))

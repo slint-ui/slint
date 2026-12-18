@@ -1,5 +1,5 @@
 // Copyright © Klarälvdalens Datakonsult AB, a KDAB Group company, info@kdab.com, author Robin Cramer <robin.cramer@kdab.com>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Subscriptions that push changes of an element's properties, or of its children,
 //! once per event-loop pass, when the change handlers run.
@@ -424,6 +424,7 @@ mod tests {
     };
     use crate::systest::Disconnected;
     use slint::{Model, VecModel};
+    use std::assert_matches;
 
     slint::slint! {
         #[edition = "1.20"]
@@ -528,7 +529,7 @@ mod tests {
     }
 
     fn assert_ended(notifications: &[Notification]) {
-        assert!(matches!(notifications, [Notification::Ended(_)]), "got: {notifications:?}");
+        assert_matches!(notifications, [Notification::Ended(_)]);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 /*!
 This crate serves as a companion crate of the slint crate.
@@ -1019,6 +1019,38 @@ fn output_path_compilation_tracks_project_file_dependency() {
             dependencies.iter().any(|dependency| dependency == &project_file),
             "expected: {:?}\ndeps: {dependencies:#?}",
             project_file
+        );
+    });
+}
+
+#[test]
+fn output_path_compilation_tracks_project_file_fonts() {
+    use std::fs;
+
+    with_temp_test_dir("font-deps", |test_root| {
+        let project_file = project_file_path_in(test_root);
+        let output_file = test_root.join("main.rs");
+        let font = test_root.join("Font.ttf");
+
+        fs::write(
+            &project_file,
+            r#"{"edition": "1.20", "main":"main.slint","fonts":["Font.ttf"]}"#,
+        )
+        .unwrap();
+        fs::write(test_root.join("main.slint"), "export component Test inherits Window {}")
+            .unwrap();
+        fs::write(&font, "").unwrap();
+
+        let dependencies =
+            compile_with_output_path(test_root, &output_file, CompilerConfiguration::new())
+                .unwrap();
+
+        let font = i_slint_compiler::source_path::clean_path(&font);
+        assert!(
+            dependencies
+                .iter()
+                .any(|dependency| i_slint_compiler::source_path::clean_path(dependency) == font),
+            "expected: {font:?}\ndeps: {dependencies:#?}"
         );
     });
 }

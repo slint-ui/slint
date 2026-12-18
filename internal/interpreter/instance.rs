@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Runtime component tree: a hierarchy of [`SubComponentInstance`]s rooted
 //! in an [`Instance`].
@@ -281,8 +281,7 @@ impl Drop for Instance {
         for item in &items {
             item.as_ref().deinit(&adapter);
         }
-        let _ =
-            adapter.renderer().free_graphics_resources(item_tree_ref, &mut items.iter().copied());
+        adapter.renderer().free_graphics_resources(item_tree_ref, &mut items.iter().copied());
         if let Some(internal) = adapter.internal(i_slint_core::InternalToken) {
             internal.unregister_item_tree(item_tree_ref, &mut items.iter().copied());
         }

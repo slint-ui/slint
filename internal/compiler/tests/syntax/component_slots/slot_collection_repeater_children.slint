@@ -1,0 +1,50 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+component Group {
+    default slot <[*]> entries;
+    for entry in entries: entry { }
+}
+
+component StaticGroup inherits Group {
+    Rectangle { }
+//  >        <note{The first conflicting collection entry is here}
+}
+
+component ModelGroup inherits Group {
+    for value in [1, 2]: Rectangle { }
+//  > <note{The first 'for' loop is here}
+}
+
+export component Test inherits Window {
+    Group {
+        if true: Rectangle { }
+//      ><error{Conditional children are not supported in collection slots yet. Use a 'for' loop over a model with zero or one row}
+    }
+    Group {
+        Text { text: "Static"; }
+//      >   <note{The first conflicting collection entry is here}
+        for value in [1, 2]: Rectangle { }
+//      > <error{A 'for' loop must be the only child in a collection slot. Move the static entries into the loop's model}
+    }
+    Group {
+        for value in [1, 2]: Rectangle { }
+//      > <note{The first 'for' loop is here}
+        for value in [3, 4]: Rectangle { }
+//      > <error{A 'for' loop must be the only child in a collection slot. Combine both loops' entries into a single model}
+    }
+    Group {
+        for value in [1, 2]: Rectangle { }
+//      > <note{The first 'for' loop is here}
+        Rectangle { }
+//      >        <error{A 'for' loop must be the only child in a collection slot. Move the static entries into the loop's model}
+    }
+    StaticGroup {
+        for value in [3, 4]: Rectangle { }
+//      > <error{A 'for' loop must be the only child in a collection slot. Move the static entries into the loop's model}
+    }
+    ModelGroup {
+        Rectangle { }
+//      >        <error{A 'for' loop must be the only child in a collection slot. Move the static entries into the loop's model}
+    }
+}
