@@ -109,7 +109,7 @@ slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(Key:
 slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(Key::DownArrow));
 slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from(Key::DownArrow));
 slint_testing::send_keyboard_string_sequence(&instance, &SharedString::from("\n"));
-assert!(instance.get_checkable_menu_item_checked());
+assert!(instance.get_checkable_menu_item_checked(), "The checkable menu entry `Entry 3` was triggered by pressing return. So now it is checked");
 
 // Test that right-click release immediately after opening does not activate (issue #11824).
 // Advance mock time so animation-tick() is not zero.
