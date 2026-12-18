@@ -60,6 +60,8 @@ The fonts used for rendering are automatically picked up from the operating syst
 the application. On embedded or bare-metal targets that use the software renderer and have no
 operating system, no system fonts are available. On these targets, you must embed every font
 your application uses by listing it in `fonts`, as shown above.
+When a font lacks a character, the compiler embeds its glyph from another custom font that supports the character's writing system.
+If no custom font has it, the compiler takes the glyph from the fonts installed on the build machine.
 
 Embedding the fonts (and pre-rendering their glyphs) is enabled through the compiler's
 resource-embedding setting:
