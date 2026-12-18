@@ -255,6 +255,7 @@ impl Snapshotter {
             symbol_counters: type_loader.symbol_counters.clone(),
             json_files: type_loader.json_files.clone(),
             library_projects: type_loader.library_projects.clone(),
+            application_projects: type_loader.application_projects.clone(),
         })
     }
 
@@ -1048,8 +1049,10 @@ struct LibraryProject {
     edition: SlintEdition,
     include_paths: Vec<PathBuf>,
     library_paths: HashMap<String, PathBuf>,
-    fonts: Vec<(PathBuf, crate::diagnostics::SourceLocation)>,
+    fonts: ProjectFonts,
 }
+
+type ProjectFonts = Vec<(crate::project_file::FontEntry, crate::diagnostics::SourceLocation)>;
 
 impl LibraryProject {
     /// Compares the paths as text, since `file` may come from an editor URL.
@@ -1113,6 +1116,8 @@ pub struct TypeLoader {
     /// The library project files by path, or why one failed to load, reported when an import uses
     /// the library.
     library_projects: HashMap<SourcePath, Result<Rc<LibraryProject>, Diagnostic>>,
+    /// The fonts of each of the application's project files that loaded.
+    application_projects: HashMap<SourcePath, ProjectFonts>,
 }
 
 struct BorrowedTypeLoader<'a> {
@@ -1143,6 +1148,7 @@ impl TypeLoader {
             symbol_counters,
             json_files: Default::default(),
             library_projects: HashMap::new(),
+            application_projects: HashMap::new(),
         };
 
         let mut known_styles = fileaccess::styles();
@@ -1172,6 +1178,7 @@ impl TypeLoader {
         make_project_paths_absolute(&mut compiler_config);
         self.compiler_config = compiler_config;
         self.library_projects.clear();
+        self.application_projects.clear();
         self.invalidate_all_documents();
     }
 
@@ -1195,6 +1202,8 @@ impl TypeLoader {
         let dependencies = if self.library_projects.contains_key(path) {
             // The nested library projects of the changed one may have changed too
             self.library_projects.clear();
+            self.invalidate_all_documents()
+        } else if self.application_projects.remove(path).is_some() {
             self.invalidate_all_documents()
         } else {
             let dependencies = self.invalidate_document(path);
@@ -1715,16 +1724,12 @@ impl TypeLoader {
         documents: &[&Document],
         diag: &mut BuildDiagnostics,
     ) -> Vec<(SourcePath, crate::diagnostics::SourceLocation)> {
-        let application_fonts: Vec<_> = self
-            .compiler_config
-            .fonts
-            .iter()
-            .map(|font| {
-                let location = self.compiler_config.font_locations.get(font);
-                (font.clone(), location.cloned().unwrap_or_default())
-            })
-            .collect();
-        let mut fonts = self.resolve_fonts(&application_fonts, None, diag);
+        let mut fonts = Vec::new();
+        for project_file in &self.compiler_config.project_files {
+            if let Some(project_fonts) = self.application_projects.get(project_file) {
+                fonts.extend(self.resolve_fonts(project_fonts, None, diag));
+            }
+        }
         let mut libraries: Vec<&LibraryProject> = Vec::new();
         for document in documents {
             let Some(path) = document.node.as_ref().map(|node| node.source_file.path()) else {
@@ -1746,18 +1751,18 @@ impl TypeLoader {
     /// `referencing_file`.
     fn resolve_fonts(
         &self,
-        fonts: &[(PathBuf, crate::diagnostics::SourceLocation)],
+        fonts: &ProjectFonts,
         referencing_file: Option<&SourcePath>,
         diag: &mut BuildDiagnostics,
     ) -> Vec<(SourcePath, crate::diagnostics::SourceLocation)> {
+        use crate::project_file::FontEntry;
         let mut resolved = Vec::new();
         for (font, location) in fonts {
-            let font = font.to_string_lossy();
-            let path = match font.strip_prefix('@') {
-                Some(library_import) => {
+            let path = match font {
+                FontEntry::Library(library_import) => {
                     self.find_file_in_library_path(referencing_file, library_import)
                 }
-                None => Some(SourcePath::new(&*font)),
+                FontEntry::File(path) => Some(path.clone()),
             };
             let path = path.filter(|path| {
                 self.compiler_config.resource_url_mapper.is_some()
@@ -1922,8 +1927,34 @@ impl TypeLoader {
         }
     }
 
-    /// Loads the project files that the library paths name, including those of nested libraries.
+    /// Loads the fonts of the application's project files.
+    async fn load_application_projects<'a>(state: &'a RefCell<BorrowedTypeLoader<'a>>) {
+        let pending: Vec<_> = {
+            let tl = &state.borrow().tl;
+            tl.compiler_config
+                .project_files
+                .iter()
+                .filter(|path| !tl.application_projects.contains_key(path))
+                .cloned()
+                .collect()
+        };
+        for path in pending {
+            let file_loader = state.borrow().tl.compiler_config.open_import_callback.clone();
+            let fonts = crate::project_file::ProjectFile::load_with_file_loader(
+                path.clone(),
+                file_loader.as_ref(),
+            )
+            .await
+            .map(|project| project.fonts())
+            .unwrap_or_default();
+            state.borrow_mut().tl.application_projects.insert(path, fonts);
+        }
+    }
+
+    /// Loads the application's project files, and the project files that the library paths name,
+    /// including those of nested libraries.
     async fn load_library_projects<'a>(state: &'a RefCell<BorrowedTypeLoader<'a>>) {
+        Self::load_application_projects(state).await;
         loop {
             let pending = {
                 let tl = &state.borrow().tl;
@@ -1958,12 +1989,7 @@ impl TypeLoader {
                         edition: project.edition(),
                         include_paths: data.include_paths.unwrap_or_default(),
                         library_paths: data.library_paths.unwrap_or_default(),
-                        fonts: data
-                            .fonts
-                            .unwrap_or_default()
-                            .into_iter()
-                            .zip(project.font_locations())
-                            .collect(),
+                        fonts: project.fonts(),
                     })
                 });
                 state.borrow_mut().tl.library_projects.insert(path, project);
@@ -3591,15 +3617,13 @@ fn configured_fonts_are_registered_with_the_imported_ones() {
         compiler_config.library_paths = HashMap::from([("fonts".into(), fonts_dir.clone())]);
         compiler_config.style = Some("fluent".into());
         compiler_config.embed_resources = crate::EmbedResourcesKind::EmbedAllResources;
-        let location = crate::diagnostics::SourceLocation {
-            source_file: Some(crate::diagnostics::SourceFileInner::from_path_only(
-                project_file.clone(),
-            )),
-            span: Default::default(),
-        };
-        compiler_config.font_locations =
-            fonts.iter().map(|font| (font.clone(), location.clone())).collect();
-        compiler_config.fonts = fonts;
+        let project_source = serde_json::json!({ "edition": "1.20", "fonts": fonts }).to_string();
+        let served_project_file = project_file.clone();
+        compiler_config.open_import_callback = Some(Rc::new(move |path| {
+            let source = (path == served_project_file).then(|| Ok(project_source.clone()));
+            Box::pin(async move { source })
+        }));
+        compiler_config.project_files = vec![project_file.clone()];
 
         let mut test_diags = crate::diagnostics::BuildDiagnostics::default();
         let doc_node = crate::parser::parse(

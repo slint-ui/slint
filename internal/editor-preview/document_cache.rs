@@ -702,9 +702,16 @@ export component Foo2 inherits 🔺Window  {
     fn font_files_include_the_configured_fonts() {
         let fonts_dir =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../common/sharedfontique");
+        let directory = tempfile::tempdir().unwrap();
+        let project_file = directory.path().join(i_slint_compiler::project_file::FILE_NAME);
+        let fonts = [fonts_dir.join("Inter-VariableFont.ttf"), fonts_dir.join("Missing.ttf")];
+        std::fs::write(
+            &project_file,
+            serde_json::json!({ "edition": "1.20", "fonts": fonts }).to_string(),
+        )
+        .unwrap();
         let mut config = CompilerConfiguration::default();
-        config.compiler_config.fonts =
-            vec![fonts_dir.join("Inter-VariableFont.ttf"), fonts_dir.join("Missing.ttf")];
+        config.compiler_config.project_files = vec![SourcePath::new(&project_file)];
         let mut cache = DocumentCache::new(config);
         let url = crate::test::test_file_name("fonts.slint").to_url().unwrap();
         let mut diag = BuildDiagnostics::default();
