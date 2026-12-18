@@ -654,6 +654,11 @@ impl FlickableDataInner {
         self.velocity_rb.push(event_time, delta);
     }
 
+    /// The velocity of the tracked motion, released at `release_time` on the clock of its samples.
+    fn release_velocity(&self, release_time: Instant) -> Option<Velocity> {
+        self.velocity_rb.estimate_velocity(release_time).map(|v| v.velocity)
+    }
+
     /// Execute a scroll move
     fn scroll_move(
         &mut self,
@@ -807,7 +812,8 @@ impl FlickableDataInner {
                 let moved =
                     self.capture_events.is_some_and(|capture| capture == CaptureEvents::WheelMove);
                 if moved {
-                    self.animate(flick, flick_rc, event_time);
+                    let velocity = self.release_velocity(event_time);
+                    self.animate(flick, flick_rc, velocity);
                 }
                 self.capture_events = None;
                 if !moved {
@@ -1064,8 +1070,12 @@ impl FlickableDataInner {
         }
     }
 
-    /// `release_time` is when the pointer was released, on the clock of the tracked samples.
-    fn animate(&mut self, flick: Pin<&Flickable>, flick_rc: &ItemRc, release_time: Instant) {
+    fn animate(
+        &mut self,
+        flick: Pin<&Flickable>,
+        flick_rc: &ItemRc,
+        estimated_velocity: Option<Velocity>,
+    ) {
         if self.capture_events.is_some() {
             let geo = Flickable::geometry_without_virtual_keyboard(flick_rc);
             let (inside_bounds_x, inside_bounds_y) = inside_bounds(
@@ -1074,8 +1084,6 @@ impl FlickableDataInner {
                 &geo,
             );
             let reduced_motion = Flickable::reduced_motion(flick_rc);
-            let estimated_velocity =
-                self.velocity_rb.estimate_velocity(release_time).map(|v| v.velocity);
 
             // The release simulation generic over the Dimension
             let release_simulation = |dimension: Dimension,
@@ -1444,7 +1452,8 @@ impl FlickableData {
                             MouseEvent::Released { event_time: Some(time), .. } => *time,
                             _ => crate::animations::current_tick(),
                         };
-                        inner.animate(flick, flick_rc, release_time);
+                        let velocity = inner.release_velocity(release_time);
+                        inner.animate(flick, flick_rc, velocity);
                         inner.capture_events = None;
                         InputEventResult::EventAccepted
                     } else if c == CaptureEvents::MouseStart {
