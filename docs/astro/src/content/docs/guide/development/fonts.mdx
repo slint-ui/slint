@@ -37,6 +37,9 @@ export component Example inherits Window {
 }
 ```
 
+Custom fonts also render text in the writing systems they support, when the selected font lacks them.
+For such text, Slint tries the system's fonts first, then the custom fonts.
+
 To add fonts to a library, list them in the library's own project file.
 For more details, see [Libraries](../../tooling/project-file/#libraries).
 

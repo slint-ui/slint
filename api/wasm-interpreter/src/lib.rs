@@ -316,6 +316,8 @@ pub struct WrappedCompiledComp(slint_interpreter::ComponentDefinition);
 /// The families it declares become available to the components compiled afterwards,
 /// under the names the font itself carries,
 /// so a page that registers JetBrains Mono can then use `font-family: "JetBrains Mono"`.
+/// The font is also a fallback for the writing systems it supports,
+/// so a page that registers a Japanese font can show Japanese text with any `font-family`.
 ///
 /// The browser build has no system fonts to query,
 /// so this is the only way to draw a component in a font of the host page's choosing.

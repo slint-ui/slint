@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-// cSpell: ignore bidi
+// cSpell: ignore bidi Hani Hebr Jpan Kana Kore Latn
 
 use super::shaping::{create_text_paragraphs, paragraph_content_widths, paragraph_ranges};
 use super::*;
@@ -790,4 +790,109 @@ fn drawn_lines_skip_lines_clipped_off_the_top() {
     assert!(last >= 2);
     let everything = PhysicalLength::new(f32::MIN)..PhysicalLength::new(f32::MAX);
     assert_eq!(drawn_line_indices(&layout, &everything, last), [last]);
+}
+
+fn fallback_key(script: &[u8; 4]) -> fontique::FallbackKey {
+    fontique::FallbackKey::new(fontique::Script::from_bytes(*script), None)
+}
+
+fn noto_sans() -> fontique::Blob<u8> {
+    fontique::Blob::new(Arc::new(include_bytes!(
+        "../../../../tests/screenshots/fonts/NotoSans-Regular.ttf"
+    )))
+}
+
+#[test]
+fn registered_font_follows_existing_fallbacks() {
+    // A registered font becomes a fallback for the scripts it supports, after the fallbacks the
+    // collection had before, such as the system's.
+    let mut font_ctx = test_font_context();
+    let existing = fontique::FamilyId::new();
+    font_ctx.collection.set_fallbacks(fallback_key(b"Latn"), [existing].into_iter());
+
+    let noto = font_ctx.register_fonts(noto_sans())[0].0;
+    let latin: Vec<_> = font_ctx.collection.fallback_families(fallback_key(b"Latn")).collect();
+    assert_eq!(latin, [existing, noto]);
+    assert!(!font_ctx.collection.fallback_families(fallback_key(b"Hebr")).any(|f| f == noto));
+
+    // Registering another face of the family doesn't add it twice.
+    let italic = fontique::Blob::new(Arc::new(include_bytes!(
+        "../../../../tests/screenshots/fonts/NotoSans-Italic.ttf"
+    )));
+    assert_eq!(font_ctx.register_fonts(italic)[0].0, noto);
+    let latin: Vec<_> = font_ctx.collection.fallback_families(fallback_key(b"Latn")).collect();
+    assert_eq!(latin, [existing, noto]);
+}
+
+#[test]
+fn registering_keeps_fallback_order_set_by_the_app() {
+    // A registered family that the app moved in front of the other fallbacks keeps its place
+    // when another font for the same script is registered.
+    let mut font_ctx = test_font_context();
+    let existing = fontique::FamilyId::new();
+    let first = fontique::FamilyId::new();
+    let second = fontique::FamilyId::new();
+    font_ctx.collection.set_fallbacks(fallback_key(b"Latn"), [existing].into_iter());
+    font_ctx.add_fallback_family(first, [*b"Latn"].into_iter());
+    font_ctx.collection.set_fallbacks(fallback_key(b"Latn"), [first, existing].into_iter());
+
+    font_ctx.add_fallback_family(second, [*b"Latn"].into_iter());
+    let latin: Vec<_> = font_ctx.collection.fallback_families(fallback_key(b"Latn")).collect();
+    assert_eq!(latin, [first, existing, second]);
+}
+
+#[test]
+fn registered_font_renders_script_the_default_font_lacks() {
+    // Latin text renders with a registered Latin font when the default font has no Latin glyphs.
+    let mut font_ctx = parley::FontContext {
+        collection: fontique::Collection::new(fontique::CollectionOptions {
+            system_fonts: false,
+            ..Default::default()
+        }),
+        source_cache: Default::default(),
+    };
+    let symbols =
+        include_bytes!("../../../../tests/screenshots/fonts/NotoSansSymbols2-Regular.ttf");
+    let families = font_ctx.collection.register_fonts(fontique::Blob::new(Arc::new(symbols)), None);
+    font_ctx.collection.set_generic_families(
+        fontique::GenericFamily::SansSerif,
+        families.iter().map(|(id, _)| *id),
+    );
+    let mut font_ctx = FontContext::new(font_ctx);
+    let latin = noto_sans();
+    font_ctx.register_fonts(latin.clone());
+
+    let builder = super::shaping::plain_builder_for_tests();
+    let layout = layout_text_in_context(&mut font_ctx, "abc", &builder, LayoutOptions::default());
+    let fonts: Vec<_> = layout.paragraphs[0]
+        .layout
+        .lines()
+        .flat_map(|line| line.items().collect::<Vec<_>>())
+        .filter_map(|item| match item {
+            parley::PositionedLayoutItem::GlyphRun(run) => Some(run.run().font().data.id()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(fonts, [latin.id()]);
+}
+
+#[test]
+fn locale_orders_registered_han_fallbacks() {
+    // Among the registered fallbacks for Han characters, the fonts for the CJK writing system of
+    // the user's locale come first. The other scripts keep the registration order.
+    let mut font_ctx = test_font_context();
+    font_ctx.preferred_cjk_writing_system = Some(*b"Jpan");
+    let chinese = fontique::FamilyId::new();
+    let japanese = fontique::FamilyId::new();
+    let korean = fontique::FamilyId::new();
+    font_ctx.add_fallback_family(chinese, [*b"Hans", *b"Latn"].into_iter());
+    font_ctx.add_fallback_family(japanese, [*b"Jpan", *b"Latn"].into_iter());
+    font_ctx.add_fallback_family(korean, [*b"Kore"].into_iter());
+
+    let mut fallbacks =
+        |script| font_ctx.collection.fallback_families(fallback_key(script)).collect::<Vec<_>>();
+    assert_eq!(fallbacks(b"Hani"), [japanese, chinese, korean]);
+    assert_eq!(fallbacks(b"Kana"), [japanese]);
+    assert_eq!(fallbacks(b"Hang"), [korean]);
+    assert_eq!(fallbacks(b"Latn"), [chinese, japanese]);
 }

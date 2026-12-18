@@ -23,6 +23,7 @@ use alloc::vec::Vec;
 use core::ops::Range;
 use core::pin::Pin;
 use euclid::num::Zero;
+use i_slint_common::font_coverage::{self, WritingSystem};
 use i_slint_common::sharedfontique;
 use skrifa::MetadataProvider as _;
 use std::cell::RefCell;
@@ -41,6 +42,24 @@ pub struct FontContext {
     resolved_fonts: HashMap<FontQueryKey, Option<ResolvedFont>>,
     /// Bumped by [`Self::fonts_changed`].
     font_generation: u64,
+    /// The families that [`Self::register_fonts`] made fallbacks, in registration order,
+    /// with the writing systems they support.
+    fallback_families: Vec<(fontique::FamilyId, Vec<WritingSystem>)>,
+    /// The CJK writing system of the user's locale.
+    preferred_cjk_writing_system: Option<WritingSystem>,
+}
+
+fn system_locale() -> Option<alloc::string::String> {
+    // sys_locale panics in a JavaScript environment without `window` or `self`, such as Node.js.
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    {
+        let global = js_sys::global();
+        let has = |name: &str| js_sys::Reflect::has(&global, &name.into()).unwrap_or(false);
+        if !has("window") && !has("self") {
+            return None;
+        }
+    }
+    sys_locale::get_locale()
 }
 
 /// The fields of a [`FontRequest`] that [`FontRequest::query_fontique`] matches on.
@@ -91,6 +110,9 @@ impl FontContext {
             registered_static_fonts: HashSet::default(),
             font_generation: 0,
             resolved_fonts: HashMap::default(),
+            fallback_families: Vec::new(),
+            preferred_cjk_writing_system: system_locale()
+                .and_then(|locale| font_coverage::cjk_writing_system_for_locale(&locale)),
         }
     }
 
@@ -122,12 +144,82 @@ impl FontContext {
         self.resolved_fonts.clear();
     }
 
+    /// Registers the fonts in `data`.
+    /// They also become fallbacks for the scripts of the writing systems they support,
+    /// after the fallbacks that were there before, such as the system's.
     pub fn register_fonts(
         &mut self,
         data: fontique::Blob<u8>,
     ) -> Vec<(fontique::FamilyId, Vec<fontique::FontInfo>)> {
         self.resolved_fonts.clear();
-        self.inner.collection.register_fonts(data, None)
+        let writing_systems = font_coverage::font_file_writing_systems(data.data());
+        let families = self.inner.collection.register_fonts(data, None);
+        for (family, infos) in &families {
+            let supported = infos
+                .iter()
+                .filter_map(|info| writing_systems.get(info.index() as usize))
+                .flatten()
+                .copied();
+            self.add_fallback_family(*family, supported);
+        }
+        families
+    }
+
+    fn add_fallback_family(
+        &mut self,
+        family: fontique::FamilyId,
+        writing_systems: impl Iterator<Item = WritingSystem>,
+    ) {
+        let mut scripts = Vec::new();
+        for writing_system in writing_systems {
+            let index = match self.fallback_families.iter().position(|(f, _)| *f == family) {
+                Some(index) => index,
+                None => {
+                    self.fallback_families.push((family, Vec::new()));
+                    self.fallback_families.len() - 1
+                }
+            };
+            let supported = &mut self.fallback_families[index].1;
+            if !supported.contains(&writing_system) {
+                supported.push(writing_system);
+                scripts.extend_from_slice(font_coverage::scripts(&writing_system));
+            }
+        }
+        scripts.sort();
+        scripts.dedup();
+        for script in scripts {
+            self.update_fallbacks(script);
+        }
+    }
+
+    /// Puts the registered families that support `script` at the end of its fallbacks,
+    /// unless the app moved them elsewhere through `slint::fontique_013::shared_collection()`.
+    fn update_fallbacks(&mut self, script: WritingSystem) {
+        let key = fontique::FallbackKey::new(fontique::Script::from_bytes(script), None);
+        let registered = &self.fallback_families;
+        let mut families: Vec<_> = self.inner.collection.fallback_families(key).collect();
+        while families.last().is_some_and(|family| registered.iter().any(|(f, _)| f == family)) {
+            families.pop();
+        }
+        let supports_script = |writing_systems: &[WritingSystem]| {
+            writing_systems.iter().any(|ws| font_coverage::scripts(ws).contains(&script))
+        };
+        let mut supporting: Vec<_> = registered
+            .iter()
+            .filter(|(family, writing_systems)| {
+                supports_script(writing_systems) && !families.contains(family)
+            })
+            .collect();
+        // Chinese, Japanese, and Korean share the Han characters but draw them differently,
+        // so the fonts for the user's locale come first.
+        // Kana and Hangul belong to one language each.
+        if script == *b"Hani"
+            && let Some(preferred) = self.preferred_cjk_writing_system
+        {
+            supporting.sort_by_key(|(_, writing_systems)| !writing_systems.contains(&preferred));
+        }
+        families.extend(supporting.iter().map(|(family, _)| *family));
+        self.inner.collection.set_fallbacks(key, families.into_iter());
     }
 
     pub fn register_static_font(&mut self, data: &'static [u8]) {
@@ -142,6 +234,7 @@ impl FontContext {
     pub fn clear_registered_static_fonts(&mut self) {
         self.registered_static_fonts.clear();
         self.resolved_fonts.clear();
+        self.fallback_families.clear();
     }
 
     /// Forgets the memoized fonts and the text shaped with them.
