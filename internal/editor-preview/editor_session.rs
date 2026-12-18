@@ -183,6 +183,9 @@ pub struct EditorSession {
     /// The project files of the open documents, broadest first.
     /// A shared document cache has one configuration, so their settings are merged.
     project_file_paths: Vec<SourcePath>,
+    /// The project files of the compiler configuration, which the session sends to the previews
+    /// itself rather than when the compiler reads them.
+    project_files: Rc<std::cell::RefCell<Vec<SourcePath>>>,
     /// The `#[edition]` of the `slint!` macro of each loaded `.rs` file.
     /// They win over the project files, as they do for the build.
     rust_macro_editions: BTreeMap<Url, SlintEdition>,
@@ -241,9 +244,12 @@ impl EditorSession {
         let config = document_cache.configuration_with_import_callback();
         let original_callback = config.open_import_callback;
         let destinations = preview_destinations.clone();
+        let project_files = Rc::new(std::cell::RefCell::new(Vec::<SourcePath>::new()));
+        let compiled_project_files = project_files.clone();
         let callback: crate::document_cache::OpenImportCallback = Rc::new(move |path| {
             let original_callback = original_callback.clone();
             let destinations = destinations.clone();
+            let is_project_file = compiled_project_files.borrow().contains(&path);
             Box::pin(async move {
                 let contents = match original_callback {
                     Some(callback) => callback(path.clone()).await,
@@ -256,6 +262,7 @@ impl EditorSession {
                 };
                 if let Some(url) = path.to_url()
                     && !path.is_builtin()
+                    && !is_project_file
                     && let Some(contents) = &contents
                 {
                     let to_previews = destinations.borrow();
@@ -292,6 +299,7 @@ impl EditorSession {
             workspace_roots: Default::default(),
             active_projects: Default::default(),
             project_file_paths: Default::default(),
+            project_files,
             rust_macro_editions: Default::default(),
         }
     }
@@ -572,6 +580,7 @@ impl EditorSession {
     async fn reapply_effective_configuration(&mut self) -> crate::Result<VersionedDiagnostics> {
         let overrides = self.effective_config_overrides();
         let (compiler_config, project_diagnostics) = self.effective_compiler_configuration();
+        *self.project_files.borrow_mut() = compiler_config.compiler_config.project_files.clone();
         let mut diagnostics = BuildDiagnostics::default();
         let roots = self.document_roots();
         let (compiler_config, reloaded_files) =
