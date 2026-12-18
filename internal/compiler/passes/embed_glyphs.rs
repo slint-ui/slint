@@ -388,7 +388,8 @@ pub fn embed_glyphs(
                 register_embedded_font(path, embedded);
             }
         } else {
-            // Static font: embed once
+            // Static font: embed once, with glyphs from variable fallback fonts at its weight
+            let weight = skrifa::attribute::Attributes::new(&font_ref).weight.value();
             let embedded = embed_font(
                 family_name.to_owned(),
                 Font { font: font.clone() },
@@ -397,7 +398,7 @@ pub fn embed_glyphs(
                 &fallback_fonts,
                 compiler_config,
                 &[],
-                &[],
+                &[(skrifa::Tag::new(b"wght"), weight)],
                 None,
             );
             register_embedded_font(path, embedded);
@@ -445,11 +446,9 @@ fn embed_font(
     fallback_fonts: &FallbackFonts,
     _compiler_config: &CompilerConfiguration,
     normalized_coords: &[skrifa::instance::NormalizedCoord],
-    _variations: &[(skrifa::Tag, f32)],
+    variations: &[(skrifa::Tag, f32)],
     override_weight: Option<u16>,
 ) -> BitmapFont {
-    let coords_i16: Vec<i16> = normalized_coords.iter().map(|c| c.to_bits()).collect();
-
     // Each character that a font has, with its glyph in the first such font.
     let (character_map, mut glyph_sources): (Vec<char>, Vec<(&Font, u16)>) = character_coverage
         .filter(|code_point| !code_point.is_control())
@@ -468,12 +467,12 @@ fn embed_font(
 
     #[cfg(feature = "sdf-fonts")]
     let glyphs = if _compiler_config.use_sdf_fonts {
-        embed_sdf_glyphs(pixel_sizes, &glyph_sources, _variations)
+        embed_sdf_glyphs(pixel_sizes, &glyph_sources, variations)
     } else {
-        embed_alpha_map_glyphs(pixel_sizes, &glyph_sources, &coords_i16)
+        embed_alpha_map_glyphs(pixel_sizes, &glyph_sources, variations)
     };
     #[cfg(not(feature = "sdf-fonts"))]
-    let glyphs = embed_alpha_map_glyphs(pixel_sizes, &glyph_sources, &coords_i16);
+    let glyphs = embed_alpha_map_glyphs(pixel_sizes, &glyph_sources, variations);
 
     let font_ref = skrifa::FontRef::from_index(font.font.blob.data(), font.font.index).unwrap();
     let location = skrifa::instance::LocationRef::new(normalized_coords);
@@ -503,10 +502,21 @@ fn embed_font(
 fn embed_alpha_map_glyphs(
     pixel_sizes: &[i16],
     glyph_sources: &[(&Font, u16)],
-    normalized_coords: &[i16],
+    variations: &[(skrifa::Tag, f32)],
 ) -> Vec<BitmapGlyphs> {
     use rayon::prelude::*;
     use std::cell::RefCell;
+
+    // Each source font has its own axes, so it gets its own coordinates for `variations`.
+    let mut font_coords: Vec<(&Font, Vec<i16>)> = Vec::new();
+    for &(font, _) in glyph_sources {
+        if !font_coords.iter().any(|(known, _)| core::ptr::eq(*known, font)) {
+            let font_ref =
+                skrifa::FontRef::from_index(font.font.blob.data(), font.font.index).unwrap();
+            let location = font_ref.axes().location(variations.iter().copied());
+            font_coords.push((font, location.coords().iter().map(|c| c.to_bits()).collect()));
+        }
+    }
 
     thread_local! {
         static SCALE_CONTEXT: RefCell<swash::scale::ScaleContext> =
@@ -519,6 +529,10 @@ fn embed_alpha_map_glyphs(
             let glyph_data = glyph_sources
                 .par_iter()
                 .map(|&(font_to_use, glyph_id)| {
+                    let (_, normalized_coords) = font_coords
+                        .iter()
+                        .find(|(font, _)| core::ptr::eq(*font, font_to_use))
+                        .expect("every glyph source has coordinates");
                     let font_ref = swash_font_ref(font_to_use);
                     let gm = font_ref.glyph_metrics(normalized_coords);
                     let fm = font_ref.metrics(normalized_coords);
@@ -835,5 +849,33 @@ mod tests {
             None,
         );
         assert_eq!(embedded.character_map, ['a', 'α']);
+    }
+
+    #[test]
+    fn fallback_glyphs_follow_the_requested_weight() {
+        // A glyph from a variable fallback font is drawn at the requested weight,
+        // not at the coordinates of the primary font's axes.
+        let (noto_sans, _) =
+            font(include_bytes!("../../../tests/screenshots/fonts/NotoSans-Regular.ttf"));
+        let inter = font(include_bytes!("../../common/sharedfontique/Inter-VariableFont.ttf"));
+        let fallback_fonts = FallbackFonts { custom: vec![inter], system: Vec::new() };
+        let config = CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+        let ink = |weight: f32| {
+            let embedded = embed_font(
+                "Noto Sans".into(),
+                noto_sans.clone(),
+                &[24],
+                ['α'].into_iter(),
+                &fallback_fonts,
+                &config,
+                &[],
+                &[(skrifa::Tag::new(b"wght"), weight)],
+                None,
+            );
+            assert_eq!(embedded.character_map, ['α']);
+            // The first glyph is the font's `.notdef`.
+            embedded.glyphs[0].glyph_data[1].data.iter().map(|&alpha| u32::from(alpha)).sum::<u32>()
+        };
+        assert!(ink(700.) > ink(400.));
     }
 }
