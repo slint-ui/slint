@@ -109,12 +109,12 @@ assert!(std::rc::Rc::ptr_eq(&open[0], &outer));
 
 ```rust
 // Non-native popups, shown inside the main window.
-use slint_testing::{PopupWindowLocation, WindowInner};
+use slint_testing::WindowInner;
 
 fn open_popups(window: &slint::Window) -> usize {
-    let popups = WindowInner::from_pub(window).active_popups();
+    let popups = WindowInner::from_pub(window).sub_windows();
     assert!(
-        popups.iter().all(|p| matches!(p.location, PopupWindowLocation::ChildWindow(_))),
+        popups.iter().all(|p| p.embedded_position().is_some()),
         "the popups should be shown inside the main window"
     );
     popups.len()
