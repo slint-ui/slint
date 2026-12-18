@@ -21,6 +21,7 @@ members = [
   'driver/typescript',
   'screenshots',
   'backends',
+  'renderers',
   'manual/windowattributes',
   'manual/module-builds/blogica',
   'manual/module-builds/blogicb',

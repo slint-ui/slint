@@ -10,6 +10,35 @@ live in the separate `tests/` Cargo workspace, not the root workspace. Running t
 `--manifest-path tests/Cargo.toml`, as shown below. `tests/run_tests.sh` already passes
 this for you, so prefer it when it covers your driver (see the Rust driver section).
 
+## Where to Put a Test
+
+Place a test by the code it checks, not where it's easiest to write.
+Use the first place that fits:
+
+1. Diagnostics: `internal/compiler/tests/syntax/`.
+   Every diagnostic of the file is checked, so a missing warning is pinned too.
+   Use `//edition:` for edition-dependent behavior,
+   and `//experimental: none` to disable the experimental features.
+2. Language and runtime behavior, including core behavior on a compiled component: `tests/cases/`.
+   All generators and the interpreter run it on the testing backend.
+   Live-preview mode also runs the `rust` and `cpp` blocks on the interpreter.
+   A `rust` block can use internal APIs of `i_slint_core` and `slint_testing`,
+   and a custom `Platform` through `SlintContext::new` and `new_with_context`.
+   Add `rust`, `cpp`, and `js` blocks where the API allows.
+   Add a `python` block only to test values, models, or callbacks crossing the API.
+3. Rendering: `tests/screenshots/cases/`.
+   A check a reference image can't express, such as a change between frames: `tests/renderers/tests/cases/`.
+   When all renderers share the checked code, such as text layout, run the check on one renderer.
+4. Windowing behavior shared by all backends, such as windows, popups, menus, and the event loop:
+   `tests/backends/tests/cases/`.
+5. One crate's own code: its unit tests or `tests/`.
+   A test of another crate's code belongs to that crate.
+6. Public Rust API the places above can't reach, such as `slint!`, async runtimes, or a custom global `Platform`:
+   `api/rs/slint/tests/`.
+
+Extend an existing test before adding one.
+Add a `#[test]` to `tests/driver/` or `tests/screenshots/` only to test the driver itself.
+
 ## Syntax tests
 
 The syntax tests check that the compiler shows the right error messages in case of error.
@@ -102,6 +131,8 @@ For a layout case, see [Writing a layout test case](development/layout-system.md
 The rust driver will compile each snippet of code and put it in a `slint!` macro in its own module
 In addition, if there are ```` ```rust ```` blocks in a comment, they are extracted into a `#[test]`
 function in the same module. This is useful to test the rust api.
+A name after the language, as in ```` ```rust escape_closes_popup ````, names that function.
+The C++ and Node drivers print the name before running the block.
 The `SLINT_TEST_FILTER` environment variable can be set while building to only build the tests
 that matches the filter.
 Example: to run all the layout tests:
@@ -180,6 +211,7 @@ cargo test --manifest-path tests/Cargo.toml -p test-driver-typescript
 This is used to test the Python API. It compiles each `.slint` file with `OutputFormat::Python`,
 then runs the generated `.py` file as a subprocess via `uv run`, which loads the `slint` Python
 module and re-compiles the source using `slint-interpreter`.
+It runs the ```` ```python ```` blocks of the file, or checks the `test` property if there are none.
 
 ```
 cargo test -p test-driver-python
@@ -223,6 +255,25 @@ To start the tests run and compare images:
 
 ```
 cargo test --manifest-path tests/Cargo.toml -p test-driver-screenshots
+```
+
+## Backend Tests
+
+`tests/backends/tests/cases/` runs once per windowing backend, one process per test.
+Use it only for behavior the testing backend can't show.
+
+```
+cargo test --manifest-path tests/Cargo.toml -p test-backends
+```
+
+## Renderer Tests
+
+`tests/renderers/tests/cases/` runs once per renderer, in a window that renders offscreen.
+The FemtoVG cases pass without rendering on a machine without a WGPU adapter,
+unless `SLINT_TEST_REQUIRE_WGPU` is set.
+
+```
+cargo test --manifest-path tests/Cargo.toml -p test-renderers --all-features
 ```
 
 ## Embedded MCP Server

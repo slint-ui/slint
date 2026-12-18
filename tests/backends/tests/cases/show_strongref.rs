@@ -1,13 +1,9 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-use ::slint::slint;
-
-#[test]
+#[satchel::test]
 fn show_maintains_strong_reference() {
-    i_slint_backend_testing::init_integration_test_with_mock_time();
-
-    slint!(#[edition = "1.20"] export component TestWindow inherits Window {
+    slint::slint!(#[edition = "1.20"] export component TestWindow inherits Window {
         callback root-clicked();
         TouchArea {
             clicked => { root.root-clicked(); }

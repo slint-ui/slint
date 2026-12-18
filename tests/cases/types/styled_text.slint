@@ -127,7 +127,8 @@ assert_eq!(plain2, md2);
 assert_eq!(instance.get_foo_bar(), StyledText::from_plain_text("foo bar"));
 
 // Public API: from_markdown rejects unsupported syntax
-assert!(StyledText::from_markdown("# heading").is_err());
+let error = StyledText::from_markdown("# heading").unwrap_err().to_string();
+assert!(error.starts_with("Markdown headings are not supported"), "{error}");
 ```
 ```cpp
 auto handle = TestCase::create();

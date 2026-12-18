@@ -1,0 +1,10 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+//experimental: none
+
+// `@testable` needs the `testable` experimental feature.
+export component TestCase inherits Window {
+    @testable in-out property <int> a;
+//  >       <error{'@testable' is experimental. Add 'testable' to the SLINT_ENABLE_EXPERIMENTAL_FEATURES environment variable or to 'experimental-features' in the project file}
+}

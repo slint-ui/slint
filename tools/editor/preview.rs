@@ -281,6 +281,7 @@ pub struct PreviewState {
     debug_hook_overrides: Rc<DebugHookOverrides>,
     selected: Option<element_selection::ElementSelection>,
     notify_editor_about_selection_after_update: bool,
+    select_root_element: bool,
     history: undo_redo::History,
     pending_documents: HashSet<Url>,
     workspace_edit_timeout: slint::Timer,
@@ -388,6 +389,7 @@ impl PreviewState {
         self.document_cache.replace(None);
         self.selected = None;
         self.notify_editor_about_selection_after_update = false;
+        self.select_root_element = true;
         self.known_components.clear();
         self.initial_live_data.clear();
         self.current_live_data.clear();
@@ -2309,7 +2311,7 @@ fn previewed_component_changed() {
 
         apply_live_preview_data();
 
-        PREVIEW_STATE.with_borrow_mut(|preview_state| {
+        let root_element = PREVIEW_STATE.with_borrow_mut(|preview_state| {
             preview_state.known_components = components;
 
             let document_cache = Rc::new(document_cache);
@@ -2335,6 +2337,14 @@ fn previewed_component_changed() {
                 ui::ui_set_project_components(&api, &preview_state.known_components);
                 let component =
                     document_cache.component(&previewed_url, preview_component.as_deref());
+                let root_element = component
+                    .as_ref()
+                    .and_then(|component| component.node.as_ref())
+                    .map(|node| node.Element())
+                    .map(|element| ElementLocation {
+                        path: element.source_file.path().clone(),
+                        offset: element.text_range().start(),
+                    });
                 let project_directory = previewed_url.to_file_path().ok().and_then(|file| {
                     project_directory(preview_state.current_project_root.as_ref(), &file)
                 });
@@ -2345,8 +2355,25 @@ fn previewed_component_changed() {
                     project_directory.as_deref(),
                 );
                 ui::ui_set_preview_data(&api, preview_data, preview_component.clone());
+                return root_element;
             }
+            None
         });
+
+        let select_root_element = PREVIEW_STATE.with_borrow_mut(|preview_state| {
+            let select = preview_state.select_root_element
+                && preview_state.selected.is_none()
+                && preview_state.text_edit_session.is_none();
+            preview_state.select_root_element = false;
+            select
+        });
+        if select_root_element && let Some(root_element) = root_element {
+            element_selection::select_element_at_source_code_position(
+                root_element,
+                None,
+                SelectionNotification::Never,
+            );
+        }
     }
 }
 
@@ -4383,16 +4410,43 @@ mod tests {
         }
 
         #[test]
-        fn a_source_position_outside_the_preview_selects_nothing() {
+        fn a_source_position_outside_the_preview_keeps_the_selection() {
             let editor = availability_test_editor();
             apply_availability_test_source(&editor, SOURCE_POSITION_TEST, true);
             let other = Url::from_file_path(std::env::temp_dir().join("outside.slint")).unwrap();
+            let selected = selected_element();
 
             show_source_position(other, INSIDE_TEXT);
 
-            assert_eq!(selected_element(), None);
+            assert_eq!(selected_element(), selected);
             reset_preview_state(Default::default());
         }
+    }
+
+    #[test]
+    fn loading_a_preview_selects_its_root_element() {
+        let editor = availability_test_editor();
+        let source = "export component Main inherits Rectangle {\n    Rectangle { width: 10px; height: 10px; }\n}";
+        apply_availability_test_source(&editor, source, true);
+
+        assert_eq!(
+            selected_element().map(|selection| u32::from(selection.location.offset)),
+            source.find("Rectangle {").map(|offset| offset as u32)
+        );
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
+    fn reloading_a_preview_keeps_an_empty_selection() {
+        let editor = availability_test_editor();
+        let source = "export component Main inherits Rectangle {\n    Rectangle { width: 10px; height: 10px; }\n}";
+        apply_availability_test_source(&editor, source, true);
+        element_selection::unselect_element(SelectionNotification::Never);
+
+        apply_availability_test_source(&editor, source, true);
+
+        assert_eq!(selected_element(), None);
+        reset_preview_state(Default::default());
     }
 
     #[test]

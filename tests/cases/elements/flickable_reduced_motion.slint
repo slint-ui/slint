@@ -32,7 +32,7 @@ export component TestCase inherits Window {
 }
 
 /*
-```rust
+```rust wheel_step_lands_at_once
 // A wheel step lands at once instead of easing over 180ms.
 use slint::platform::WindowEvent;
 use slint_testing::{LogicalPoint, BackendMouseEvent, MotionPreference, TouchPhase};
@@ -64,7 +64,7 @@ assert_eq!(instance.get_offset_y(), 100.);
 slint_testing::set_motion_preference(MotionPreference::NoPreference);
 ```
 
-```rust
+```rust drag_pans_and_flings
 // Dragging pans as usual, and releasing the pointer right after a fast move flings.
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 use slint_testing::MotionPreference;
@@ -92,7 +92,7 @@ assert!(instance.get_offset_x() <= 2100. - 480., "it stays in bounds: {}", insta
 slint_testing::set_motion_preference(MotionPreference::NoPreference);
 ```
 
-```rust
+```rust fling_bounces_at_edge
 // A fling into an edge still bounces past it, then settles on it.
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 use slint_testing::{AutoBool, MotionPreference};
@@ -122,7 +122,7 @@ assert!((instance.get_offset_y() - end).abs() < 0.01, "it settles on the edge: {
 slint_testing::set_motion_preference(MotionPreference::NoPreference);
 ```
 
-```rust
+```rust smooth_scroll_to_lands_at_once
 // A smooth `scroll-to` lands at once.
 use slint::language::ScrollBehavior;
 use slint_testing::MotionPreference;
@@ -137,7 +137,7 @@ assert_eq!(instance.get_offset_y(), 400.);
 slint_testing::set_motion_preference(MotionPreference::NoPreference);
 ```
 
-```rust
+```rust release_past_edge_resets_at_once
 // Releasing the pointer beyond the edge sets the content back at once instead of springing.
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 use slint_testing::{AutoBool, MotionPreference};
@@ -162,7 +162,7 @@ assert_eq!(instance.get_flicked(), 1);
 slint_testing::set_motion_preference(MotionPreference::NoPreference);
 ```
 
-```rust
+```rust horizontal_reset_keeps_vertical_fling
 // Content pulled past its left edge goes back at once, and the vertical fling still runs.
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 use slint_testing::{AutoBool, MotionPreference};
@@ -191,7 +191,7 @@ assert_eq!(instance.get_offset_x(), 0.);
 slint_testing::set_motion_preference(MotionPreference::NoPreference);
 ```
 
-```rust
+```rust out_of_range_content_resets_at_once
 // Content that ends up beyond its limits without user interaction is set back at once.
 use slint_testing::{AutoBool, MotionPreference};
 let instance = TestCase::new().unwrap();
