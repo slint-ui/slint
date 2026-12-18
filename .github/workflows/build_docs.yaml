@@ -90,7 +90,8 @@ jobs:
             - uses: ./.github/actions/setup-rust
               with:
                   save_if: ${{ github.ref == 'refs/heads/master' }}
-                  toolchain: nightly
+                  # nightly-2026-12-18 fails to compile jni 0.22.5 (E0478, E0309 on `impl Deref + 'caller`).
+                  toolchain: nightly-2026-12-17
                   target: aarch64-linux-android
             - name: "Install Node dependencies"
               run: pnpm i --frozen-lockfile
