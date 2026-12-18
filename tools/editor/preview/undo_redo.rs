@@ -30,7 +30,9 @@
 //!   old the snapshot is. To undo a whole Restore or a multi-file edit such as extracting a
 //!   component, we'd need to remember which changes belonged to the same action.
 
-use super::{Compiled, PREVIEW_STATE, PreviewState, SourceCodeCache, ui};
+use super::{
+    Compiled, EditCallback, EditOutcome, PREVIEW_STATE, PreviewState, SourceCodeCache, ui,
+};
 use i_slint_compiler::source_path::SourcePath;
 use i_slint_live_preview::protocol::PreviewToLspMessage;
 use lsp_types::Url;
@@ -156,14 +158,24 @@ struct Timeline {
 }
 
 impl Timeline {
+    fn matches_expected(&self, contents: &str) -> bool {
+        self.entries.get(self.expected).is_some_and(|entry| &*entry.contents == contents)
+    }
+
+    fn cancel(&mut self) {
+        if self.staged {
+            self.entries.pop_back();
+            self.staged = false;
+        }
+        self.expected = self.current;
+    }
+
     fn record(&mut self, contents: Rc<str>, compilation: u64) {
         if self.entries.get(self.current).is_some_and(|entry| entry.contents == contents) {
+            self.cancel();
             return;
         }
-        if !self.staged
-            && self.current != self.expected
-            && self.entries[self.expected].contents == contents
-        {
+        if !self.staged && self.current != self.expected && self.matches_expected(&contents) {
             self.current = self.expected;
             return;
         }
@@ -178,6 +190,7 @@ impl Timeline {
 #[derive(Default)]
 pub(super) struct History {
     timelines: HashMap<Url, Timeline>,
+    edit_callback: Option<(EditCallback, Option<EditOutcome>)>,
     snapshots: HashMap<Url, Snapshot>,
     assets: HashMap<Url, Weak<[u8]>>,
     restore: Option<(Url, RestoreFiles)>,
@@ -197,9 +210,23 @@ impl History {
         }
     }
 
-    pub(super) fn record(&mut self, url: &Url, contents: Rc<str>) {
+    pub(super) fn record(&mut self, url: &Url, contents: Rc<str>, compiled: bool) {
         self.compilation = self.compilation.wrapping_add(1);
-        self.timelines.entry(url.clone()).or_default().record(contents, self.compilation);
+        let timeline = self.timelines.entry(url.clone()).or_default();
+        // After a match, expected points to the confirmed entry. A later compile
+        // can still supersede it before the preview is ready.
+        if let Some((_, outcome)) = &mut self.edit_callback
+            && matches!(outcome, None | Some(EditOutcome::Applied))
+        {
+            *outcome = Some(if !timeline.matches_expected(&contents) {
+                EditOutcome::Superseded
+            } else if compiled {
+                EditOutcome::Applied
+            } else {
+                EditOutcome::Failed
+            });
+        }
+        timeline.record(contents, self.compilation);
         self.cap_history_size();
     }
 
@@ -225,24 +252,39 @@ impl History {
         }
     }
 
-    pub(super) fn stage(&mut self, url: &Url, contents: Rc<str>) {
+    pub(super) fn stage(&mut self, url: &Url, contents: Rc<str>, callback: Option<EditCallback>) {
         if let Some(timeline) = self.timelines.get_mut(url)
             && timeline.entries[timeline.current].contents != contents
         {
             timeline.staged = true;
+            self.edit_callback = callback.map(|callback| (callback, None));
             timeline.expected = timeline.entries.len();
             timeline.entries.push_back(Entry { contents, compilation: self.compilation });
         }
     }
 
     pub(super) fn cancel(&mut self) {
-        for timeline in self.timelines.values_mut() {
-            if timeline.staged {
-                timeline.entries.pop_back();
-                timeline.staged = false;
-            }
-            timeline.expected = timeline.current;
+        if let Some((_, outcome)) = &mut self.edit_callback {
+            *outcome = Some(EditOutcome::Failed);
         }
+        for timeline in self.timelines.values_mut() {
+            timeline.cancel();
+        }
+    }
+
+    pub(super) fn reset(&mut self) {
+        self.cancel();
+        *self = Self { edit_callback: self.edit_callback.take(), ..Self::default() };
+    }
+}
+
+pub(super) fn finish_edit() {
+    // The callback can change the selection, which borrows the preview state again.
+    let completion = PREVIEW_STATE.with_borrow_mut(|state| {
+        state.history.edit_callback.take_if(|(_, outcome)| outcome.is_some())
+    });
+    if let Some((callback, Some(outcome))) = completion {
+        callback(outcome);
     }
 }
 
@@ -397,10 +439,10 @@ mod tests {
         let older_file = Url::parse("file:///older.slint").unwrap();
         let newer_file = Url::parse("file:///newer.slint").unwrap();
 
-        history.record(&older_file, "A1".into());
-        history.record(&older_file, "A2".into());
+        history.record(&older_file, "A1".into(), true);
+        history.record(&older_file, "A2".into(), true);
         for revision in 0..=MAX_UNDO_ENTRIES {
-            history.record(&newer_file, revision.to_string().into());
+            history.record(&newer_file, revision.to_string().into(), true);
         }
 
         assert_eq!(history.timelines[&older_file].current, 0);

@@ -334,6 +334,10 @@ impl PreviewState {
                             .is_none_or(|instance| instance.definition().name() != *name)
                 })
         }) {
+            if self.current_previewed_component.as_ref().is_some_and(|old| old.url != component.url)
+            {
+                self.history.cancel();
+            }
             self.replace_preview();
             self.dependencies.clear();
         }
@@ -445,6 +449,7 @@ impl PreviewState {
                     state.history.cancel();
                     undo_redo::update_controls(state);
                 });
+                undo_redo::finish_edit();
                 inline_text_edit::release_for_retry();
             },
         );
@@ -553,7 +558,7 @@ fn reset_project_state(root: Option<Url>) {
             "Preview: resetting project state"
         );
         state.clear_preview();
-        state.history = Default::default();
+        state.history.reset();
         state.pending_documents.clear();
         state.workspace_edit_timeout.stop();
         state.text_edit_session = None;
@@ -569,6 +574,7 @@ fn reset_project_state(root: Option<Url>) {
         state.project_generation = state.project_generation.wrapping_add(1);
         (state.api.upgrade(), state.editor_ui.as_ref().map(|editor_ui| editor_ui.clone_strong()))
     });
+    undo_redo::finish_edit();
     project_file::reset();
     inline_text_edit::refresh();
     inline_text_edit::notify_finished(false);
@@ -2168,7 +2174,24 @@ fn workspace_edit_source_file(
     }
 }
 
+enum EditOutcome {
+    Applied,
+    Superseded,
+    Failed,
+}
+
+type EditCallback = Box<dyn FnOnce(EditOutcome)>;
+
 fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit: bool) -> bool {
+    send_workspace_edit_impl(label, edit, test_edit, None)
+}
+
+fn send_workspace_edit_impl(
+    label: String,
+    edit: lsp_types::WorkspaceEdit,
+    test_edit: bool,
+    callback: Option<EditCallback>,
+) -> bool {
     let Some(document_cache) = document_cache() else {
         return false;
     };
@@ -2215,7 +2238,14 @@ fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit:
             return false;
         }
         if let Some((url, contents)) = proposed {
-            preview_state.history.stage(&url, contents);
+            preview_state.history.stage(&url, contents, callback);
+        } else if callback.is_some() {
+            tracing::warn!(
+                %label,
+                preview = ?preview_state.current_component().map(|c| c.url),
+                ?documents,
+                "Skipping edit callback because the edit doesn't touch the previewed file"
+            );
         }
         preview_state.wait_for_documents(documents.iter());
         preview_state
@@ -2544,6 +2574,7 @@ fn preview_instance_ready() {
     if notify_editor {
         notify_restored_selection();
     }
+    undo_redo::finish_edit();
 }
 
 fn notify_restored_selection() {
@@ -2755,7 +2786,15 @@ fn record_compilation(
             return;
         }
         if let Some(source) = inputs.get(&component.url) {
-            state.history.record(&component.url, source.code.clone());
+            // An unrelated reload can finish while the host is still writing the file.
+            if !state.pending_documents.contains(&component.url)
+                && state
+                    .source_code
+                    .get(&component.url)
+                    .is_some_and(|latest| latest.code == source.code)
+            {
+                state.history.record(&component.url, source.code.clone(), compiled.is_some());
+            }
             if let Some(compiled) = compiled {
                 state.history.save_snapshot(&component.url, compiled, inputs, source_file_versions);
             }
