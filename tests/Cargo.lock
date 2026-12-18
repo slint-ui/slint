@@ -4861,19 +4861,16 @@ dependencies = [
  "i-slint-compiler",
  "i-slint-core",
  "i-slint-renderer-anyrender",
- "i-slint-renderer-femtovg",
- "i-slint-renderer-skia",
  "i-slint-renderer-software",
  "image",
  "kurbo",
  "peniko",
- "raw-window-handle",
  "serde_json",
  "slint",
  "slint-interpreter",
+ "test-renderers",
  "test_driver_lib",
  "walkdir",
- "wgpu",
 ]
 
 [[package]]
@@ -4883,6 +4880,18 @@ dependencies = [
  "i-slint-compiler",
  "tempfile",
  "test_driver_lib",
+]
+
+[[package]]
+name = "test-renderers"
+version = "1.20.0"
+dependencies = [
+ "i-slint-backend-testing",
+ "i-slint-core",
+ "i-slint-renderer-femtovg",
+ "i-slint-renderer-skia",
+ "slint-interpreter",
+ "wgpu",
 ]
 
 [[package]]

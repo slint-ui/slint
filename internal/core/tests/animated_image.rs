@@ -1,8 +1,6 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-#![cfg(feature = "renderer-software")]
-
 use slint::ComponentHandle;
 
 slint::slint! {
@@ -18,21 +16,21 @@ slint::slint! {
             height: 8px;
             // Four frames: red for 100ms, green for 200ms, blue for 300ms, and white for 400ms.
             // The file plays twice.
-            source: @image-url("../../../core/graphics/image/testdata/twice.png");
+            source: @image-url("../graphics/image/testdata/twice.png");
         }
         Image {
             x: 8px;
             visible: root.shown;
             width: 8px;
             height: 8px;
-            source: @image-url("../../../core/graphics/image/testdata/twice.png", nine-slice(1));
+            source: @image-url("../graphics/image/testdata/twice.png", nine-slice(1));
         }
         Image {
             x: 16px;
             width: 8px;
             height: 8px;
             // A red GIF of one frame.
-            source: @image-url("../../../core/graphics/image/testdata/single.gif");
+            source: @image-url("../graphics/image/testdata/single.gif");
         }
     }
 }
