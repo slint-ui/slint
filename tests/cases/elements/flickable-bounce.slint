@@ -26,7 +26,7 @@ export component TestCase inherits Window {
 
 /*
 /// Check that bouncing is working as expected
-```rust
+```rust mouse_bounce
 use slint_testing::AutoBool;
 
 /// Simulate a mouse press at `(pressed_x, pressed_y)` and release at `(released_x, released_y)`
@@ -162,7 +162,7 @@ assert_eq!(instance.get_fli_content_y(), 0., "Bouncing is not possible, because 
 ```
 
 // Test also for the touch pad with touch phase
-```rust
+```rust touchpad_bounce
 use slint_testing::AutoBool;
 use slint::platform::WindowEvent;
 use slint_testing::{BackendMouseEvent, LogicalPoint, TouchPhase};
@@ -311,7 +311,7 @@ assert_eq!(instance.get_fli_content_y(), 0., "Bouncing is not possible, because 
 
 // Content beyond its limits without any user interaction is brought back into range.
 // With bounce on it bounces back, otherwise it is set back. Here the content shrinks.
-```rust
+```rust content_shrink_returns_in_range
 use slint_testing::AutoBool;
 
 const INFINITE_TIME_SPEND: u64 = 100000000;
@@ -349,7 +349,7 @@ for (bounce, name) in [(AutoBool::Off, "off"), (AutoBool::On, "on")] {
 ```
 
 // Same, but the flickable grows instead of the content shrinking
-```rust
+```rust flickable_grow_returns_in_range
 use slint_testing::AutoBool;
 
 const INFINITE_TIME_SPEND: u64 = 100000000;
@@ -388,7 +388,7 @@ for (bounce, name) in [(AutoBool::Off, "off"), (AutoBool::On, "on")] {
 
 // A mouse wheel notch (a wheel event without touch phases) scrolls by its own delta,
 // also with bounce on. Here the animation of the previous notch is finished.
-```rust
+```rust wheel_notch_after_animation_finished
 use slint_testing::AutoBool;
 use slint::platform::WindowEvent;
 use slint_testing::{BackendMouseEvent, LogicalPoint, TouchPhase};
@@ -419,7 +419,7 @@ for (bounce, name) in [(AutoBool::Off, "off"), (AutoBool::On, "on")] {
 
 // Same, but the next notch comes while the previous one is still animating.
 // The distance the previous one has left is added, so two notches scroll by 60 in total.
-```rust
+```rust wheel_notches_accumulate
 use slint_testing::AutoBool;
 use slint::platform::WindowEvent;
 use slint_testing::{BackendMouseEvent, LogicalPoint, TouchPhase};
@@ -449,7 +449,7 @@ for (bounce, name) in [(AutoBool::Off, "off"), (AutoBool::On, "on")] {
 ```
 
 // A tap while the content springs back stops the spring. The release starts it again.
-```rust
+```rust tap_stops_spring
 use slint_testing::AutoBool;
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 
@@ -486,7 +486,7 @@ assert_eq!(instance.get_fli_content_y(), 0., "Bounced back after the tap");
 ```
 
 // Same, but a touchpad gesture without any movement stops the spring.
-```rust
+```rust still_touchpad_gesture_stops_spring
 use slint_testing::AutoBool;
 use slint::platform::WindowEvent;
 use slint_testing::{BackendMouseEvent, LogicalPoint, TouchPhase};
@@ -524,7 +524,7 @@ assert_eq!(instance.get_fli_content_y(), 0., "Bounced back after the gesture");
 
 // Releasing past the edge while still dragging outward keeps the content moving outward first.
 // Holding still before the release starts the return without that outward motion.
-```rust
+```rust hold_before_release_skips_outward_motion
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::LogicalPosition;
 use slint_testing::AutoBool;
@@ -568,7 +568,7 @@ slint_testing::mock_elapsed_time(100000000);
 assert_eq!(instance.get_fli_content_y(), 0., "Bounced back");
 ```
 
-```rust
+```rust fling_settles_after_content_shrinks
 use slint::platform::WindowEvent;
 use slint_testing::{AutoBool, BackendMouseEvent, LogicalPoint, TouchPhase};
 
@@ -604,7 +604,7 @@ assert!(!instance.window().has_active_animations(), "The fling must settle withi
 assert!((settled_y + 100.).abs() < 0.01, "The fling must settle at the new lower limit (-100), received: {settled_y}");
 ```
 
-```rust
+```rust spring_settles_after_content_shrinks
 use slint_testing::AutoBool;
 
 let instance = TestCase::new().unwrap();

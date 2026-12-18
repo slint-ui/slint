@@ -92,6 +92,9 @@ namespace slint_testing = slint::private_api::testing;
     generated_cpp
         .write_all(b"    slint::cbindgen_private::slint_testing_configure_test_fonts();\n")?;
     for x in test_driver_lib::extract_test_functions(&source).filter(|x| x.language_id == "cpp") {
+        if let Some(name) = x.name {
+            writeln!(generated_cpp, "  std::cerr << \"test block: {name}\\n\";")?;
+        }
         write!(generated_cpp, "  {{\n    {}\n  }}\n", x.source.replace("\n", "\n    "))?;
     }
     generated_cpp.write_all(b"}\n")?;

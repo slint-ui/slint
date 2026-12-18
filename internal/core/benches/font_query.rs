@@ -7,15 +7,13 @@
 //! Run under callgrind, toggling collection on one phase at a time:
 //!
 //! ```sh
-//! cargo test -p i-slint-core --test font_query_bench --release --no-run
+//! cargo bench -p i-slint-core --features shared-parley --bench font_query --no-run
 //! valgrind --tool=callgrind --collect-atstart=no --toggle-collect='*phase_relayout*' \
-//!     <test binary> --test-threads=1
+//!     <bench binary>
 //! ```
 //!
 //! The scene is 500 `Text` items in a `VerticalLayout` with a handful of distinct font
 //! requests, mostly `no-wrap`, as in a list of chat messages.
-
-#![cfg(all(feature = "std", feature = "shared-parley"))]
 
 use slint::platform::software_renderer::{
     MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType, SoftwareRenderer, TargetPixel,
@@ -113,8 +111,7 @@ fn phase_retext(model: &slint::VecModel<SharedString>, window: &MinimalSoftwareW
     assert!(window.draw_if_needed(render));
 }
 
-#[test]
-fn font_query_bench() {
+fn main() {
     slint::platform::set_platform(Box::new(TestPlatform)).ok();
     i_slint_backend_testing::configure_test_fonts();
     let window = WINDOW.with(|w| w.clone());

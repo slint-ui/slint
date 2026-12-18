@@ -75,6 +75,8 @@ fn open_sub_menu(window: &slint::Window) -> (Adapter, Adapter) {
     key(menu.window(), Key::RightArrow);
     let windows = popup_windows(window);
     assert_eq!(windows.len(), 2);
+    let parent = WindowInner::from_pub(windows[1].window()).parent_window_adapter();
+    assert!(parent.is_some_and(|p| std::rc::Rc::ptr_eq(&p, &menu)), "the menu is the sub-menu's parent");
     (menu, windows[1].clone())
 }
 

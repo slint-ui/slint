@@ -110,6 +110,7 @@ cfg_aliases = { workspace = true }
 
 [dev-dependencies]
 slint = { path = "../../../api/rs/slint", default-features = false, features = ["std", "compat-1-2"] }
+i-slint-backend-testing = { path = "../../backends/testing", features = ["internal"] }
 
 [package.metadata.docs.rs]
 rustdoc-args = ["--generate-link-to-definition"]

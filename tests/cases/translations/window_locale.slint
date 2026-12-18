@@ -1,0 +1,45 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+//ignore: cpp,js,pyi
+// Number formatting and parsing follow the locale of the window's context.
+
+export struct DefaultedField {
+    // Folded to a string literal at compile time.
+    label: string = 42,
+}
+
+export component TestCase inherits Window {
+    in property <DefaultedField> defaulted;
+    out property <string> label: root.defaulted.label;
+    in property <float> value: 1.5;
+    in property <string> parsed-input: "2,5";
+    out property <string> as-string: root.value;
+    out property <string> fixed: root.value.to-fixed(2);
+    out property <string> precise: root.value.to-precision(3);
+    out property <float> parsed: root.parsed-input.to-float();
+    out property <bool> is-number: root.parsed-input.is-float();
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+let context = slint_testing::WindowInner::from_pub(instance.window()).context();
+
+context.set_locale("C");
+assert_eq!(instance.get_as_string(), "1.5");
+assert_eq!(instance.get_fixed(), "1.50");
+assert_eq!(instance.get_precise(), "1.50");
+assert!(!instance.get_is_number());
+assert_eq!(instance.get_parsed(), 0.0);
+assert_eq!(instance.get_label(), "42");
+
+context.set_locale("de_DE.UTF-8");
+assert_eq!(instance.get_as_string(), "1,5");
+assert_eq!(instance.get_fixed(), "1,50");
+assert_eq!(instance.get_precise(), "1,50");
+assert!(instance.get_is_number());
+assert_eq!(instance.get_parsed(), 2.5);
+assert_eq!(instance.get_label(), "42");
+```
+*/

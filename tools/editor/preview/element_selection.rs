@@ -439,10 +439,11 @@ fn hovered_element_at_impl(
     let is_selected =
         selected.is_some_and(|selection| selection.same_element(&candidate.selection));
     let is_over_selected_element = selected.is_some_and(|selection| {
-        component_instance
-            .component_positions(&selection.location)
-            .get(selection.instance_index)
-            .is_some_and(|geometry| geometry.contains(position))
+        !selection.as_element_node().is_some_and(|node| node.parent().is_none())
+            && component_instance
+                .component_positions(&selection.location)
+                .get(selection.instance_index)
+                .is_some_and(|geometry| geometry.contains(position))
     });
 
     ui::HoveredElement {
@@ -1267,5 +1268,40 @@ export component Demo inherits Window {{
         assert!(!selected_first.is_selected);
         assert!(selected_second.is_over_selected_element);
         assert!(!selected_first.is_over_selected_element);
+    }
+
+    #[test]
+    fn test_selected_root_does_not_cover_hovered_children() {
+        let source = r#"export component Main inherits Window {
+    width: 120px;
+    height: 60px;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 50px;
+        height: 50px;
+    }
+}
+"#;
+        let component_instance = crate::preview::test::interpret_test("fluent", source);
+        let root = super::ElementSelection {
+            location: ElementLocation {
+                path: i_slint_editor_preview::test::main_test_file_name(),
+                offset: TextSize::from(source.find("Window {").unwrap() as u32),
+            },
+            instance_index: 0,
+            editing_text: false,
+        };
+
+        let hovered = super::hovered_element_at_impl(
+            &component_instance,
+            LogicalPoint::new(10.0, 10.0),
+            false,
+            Some(&root),
+        );
+
+        assert!(hovered.valid && !hovered.is_selected);
+        assert!(!hovered.is_over_selected_element);
     }
 }

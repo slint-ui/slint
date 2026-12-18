@@ -86,6 +86,9 @@ pub fn test(testcase: &test_driver_lib::TestCase) -> Result<(), Box<dyn Error>> 
         })
         .collect::<Vec<_>>();
     for x in test_driver_lib::extract_test_functions(&source).filter(|x| x.language_id == "js") {
+        if let Some(name) = x.name {
+            writeln!(main_js, "console.error(\"test block: {name}\");")?;
+        }
         write!(main_js, "{{\n    {}\n}}\n", x.source.replace("\n", "\n    "))?;
     }
 

@@ -1,9 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-//! Pins the AccessKit node tree that `i_slint_core::accessibility::accesskit_tree` builds for an
-//! item tree: roles, properties, actions, NodeId stability, focus and action requests. The
-//! platform adapters on desktop and Android share this builder.
+//! The AccessKit node tree that `i_slint_core::accessibility::accesskit_tree` builds:
+//! roles, properties, actions, NodeId stability, focus and action requests.
+//! The platform adapters on desktop and Android share this builder.
+
+#![cfg(feature = "accessibility-text")]
 
 use accesskit::{
     Action, ActionData, ActionRequest, Node, NodeId, Role, Toggled, TreeId, TreeUpdate,
@@ -11,91 +13,10 @@ use accesskit::{
 use i_slint_core::accessibility::accesskit_tree::{
     AccessKitHost, AccessKitTree, DeferredAccessKitAction,
 };
-use i_slint_core::api::ComponentHandle;
 use i_slint_core::window::{WindowAdapter, WindowInner};
-use slint_interpreter::{Compiler, ComponentInstance, Value};
+use slint::ComponentHandle;
 use std::cell::Cell;
 use std::rc::Rc;
-
-const SOURCE: &str = r#"
-export component TestCase inherits Window {
-    width: 400px;
-    height: 300px;
-
-    in-out property <string> label: "Play";
-    in-out property <bool> checked: false;
-    in-out property <float> volume: 5;
-    in-out property <string> last-action;
-    callback activated();
-
-    VerticalLayout {
-        play := Rectangle {
-            height: 40px;
-            accessible-role: button;
-            accessible-label: root.label;
-            accessible-description: "Starts playback";
-            accessible-id: "play-button";
-            accessible-action-default => {
-                root.last-action = "default";
-                root.activated();
-            }
-        }
-
-        mute := Rectangle {
-            height: 40px;
-            accessible-role: checkbox;
-            accessible-label: "Mute";
-            accessible-checkable: true;
-            accessible-checked: root.checked;
-            accessible-action-default => { root.checked = !root.checked; }
-        }
-
-        shuffle := Rectangle {
-            height: 40px;
-            accessible-role: switch;
-            accessible-label: "Shuffle";
-            accessible-checkable: true;
-            accessible-checked: true;
-        }
-
-        repeat := Rectangle {
-            height: 40px;
-            accessible-role: radio-button;
-            accessible-label: "Repeat";
-            accessible-checkable: true;
-            accessible-checked: false;
-        }
-
-        volume-slider := Rectangle {
-            height: 40px;
-            accessible-role: slider;
-            accessible-label: "Volume";
-            accessible-value: root.volume;
-            accessible-value-minimum: 0;
-            accessible-value-maximum: 10;
-            accessible-value-step: 2;
-            accessible-action-increment => { root.volume += 2; }
-            accessible-action-decrement => { root.volume -= 2; }
-            accessible-action-set-value(v) => { root.volume = v.to-float(); }
-        }
-
-        disabled-button := Rectangle {
-            height: 40px;
-            accessible-role: button;
-            accessible-label: "Locked";
-            accessible-enabled: false;
-        }
-
-        field := TextInput {
-            height: 40px;
-            accessible-label: "Name";
-            single-line: true;
-            text: "Hello";
-        }
-    }
-}
-"#;
-
 #[derive(Default)]
 struct TestHost {
     focused: Cell<bool>,
@@ -115,26 +36,22 @@ impl AccessKitHost for TestHost {
     }
 }
 
-struct Fixture {
-    instance: ComponentInstance,
+struct Fixture<T> {
+    instance: T,
     /// Keeps the window adapter alive, the tree only holds a weak reference.
     _adapter: Rc<dyn WindowAdapter>,
     host: Rc<TestHost>,
     tree: AccessKitTree,
 }
 
-impl Fixture {
+impl Fixture<TestCase> {
     fn new() -> Self {
-        Self::with_source(SOURCE)
+        Self::of(TestCase::new().unwrap())
     }
+}
 
-    fn with_source(source: &str) -> Self {
-        i_slint_backend_testing::init_no_event_loop();
-        let result = i_slint_compiler::poll_ready(
-            Compiler::default().build_from_source(source.into(), Default::default()),
-        );
-        assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
-        let instance = result.component("TestCase").unwrap().create().unwrap();
+impl<T: ComponentHandle> Fixture<T> {
+    fn of(instance: T) -> Self {
         instance.show().unwrap();
         let adapter = WindowInner::from_pub(instance.window()).window_adapter();
         let host = Rc::new(TestHost::default());
@@ -156,8 +73,213 @@ fn request(action: Action, target_node: NodeId, data: Option<ActionData>) -> Act
     ActionRequest { action, target_tree: TreeId::ROOT, target_node, data }
 }
 
+fn hidden_labels(update: &TreeUpdate) -> Vec<String> {
+    let mut labels: Vec<String> = update
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.is_hidden())
+        .filter_map(|(_, node)| node.label().map(str::to_string))
+        .collect();
+    labels.sort();
+    labels
+}
+
+slint::slint! {
+    #[edition = "1.20"]
+    export component TestCase inherits Window {
+        width: 400px;
+        height: 300px;
+
+        in-out property <string> label: "Play";
+        in-out property <bool> checked: false;
+        in-out property <float> volume: 5;
+        in-out property <string> last-action;
+        callback activated();
+
+        VerticalLayout {
+            play := Rectangle {
+                height: 40px;
+                accessible-role: button;
+                accessible-label: root.label;
+                accessible-description: "Starts playback";
+                accessible-id: "play-button";
+                accessible-action-default => {
+                    root.last-action = "default";
+                    root.activated();
+                }
+            }
+
+            mute := Rectangle {
+                height: 40px;
+                accessible-role: checkbox;
+                accessible-label: "Mute";
+                accessible-checkable: true;
+                accessible-checked: root.checked;
+                accessible-action-default => { root.checked = !root.checked; }
+            }
+
+            shuffle := Rectangle {
+                height: 40px;
+                accessible-role: switch;
+                accessible-label: "Shuffle";
+                accessible-checkable: true;
+                accessible-checked: true;
+            }
+
+            repeat := Rectangle {
+                height: 40px;
+                accessible-role: radio-button;
+                accessible-label: "Repeat";
+                accessible-checkable: true;
+                accessible-checked: false;
+            }
+
+            volume-slider := Rectangle {
+                height: 40px;
+                accessible-role: slider;
+                accessible-label: "Volume";
+                accessible-value: root.volume;
+                accessible-value-minimum: 0;
+                accessible-value-maximum: 10;
+                accessible-value-step: 2;
+                accessible-action-increment => { root.volume += 2; }
+                accessible-action-decrement => { root.volume -= 2; }
+                accessible-action-set-value(v) => { root.volume = v.to-float(); }
+            }
+
+            disabled-button := Rectangle {
+                height: 40px;
+                accessible-role: button;
+                accessible-label: "Locked";
+                accessible-enabled: false;
+            }
+
+            field := TextInput {
+                height: 40px;
+                accessible-label: "Name";
+                single-line: true;
+                text: "Hello";
+            }
+        }
+    }
+
+    // An open popup blocks input to the rest of the window, which is hidden from the tree.
+    export component PopupTest inherits Window {
+        width: 400px;
+        height: 300px;
+
+        public function open-popup() { popup.show(); }
+        public function close-popup() { popup.close(); }
+        public function open-quiet-popup() { quiet.show(); }
+
+        Rectangle {
+            accessible-role: button;
+            accessible-label: "Background";
+        }
+
+        opener := Rectangle {
+            accessible-role: button;
+            accessible-label: "Opener";
+            height: 20px;
+            y: 0px;
+
+            popup := PopupWindow {
+                x: 0px;
+                y: 30px;
+                width: 100px;
+                height: 50px;
+                Rectangle {
+                    accessible-role: button;
+                    accessible-label: "In the popup";
+                }
+            }
+        }
+
+        Rectangle {
+            accessible-role: button;
+            accessible-label: "Beside";
+            y: 100px;
+        }
+
+        quiet := PopupWindow {
+            close-policy: no-auto-close;
+            Rectangle {
+                accessible-role: button;
+                accessible-label: "In the quiet popup";
+            }
+        }
+    }
+
+    export component RepeatedPopupTest inherits Window {
+        width: 400px;
+        height: 300px;
+
+        in property <[string]> items: ["First", "Second"];
+        in property <bool> show-extra: true;
+        public function open-popup() { popup.show(); }
+
+        Rectangle {
+            accessible-role: button;
+            accessible-label: "Background";
+        }
+
+        opener := Rectangle {
+            accessible-role: button;
+            accessible-label: "Opener";
+            height: 20px;
+
+            popup := PopupWindow {
+                y: 30px;
+                width: 100px;
+                height: 80px;
+                for item in root.items: Rectangle {
+                    accessible-role: button;
+                    accessible-label: item;
+                }
+                if root.show-extra: Rectangle {
+                    accessible-role: button;
+                    accessible-label: "Extra";
+                }
+            }
+        }
+    }
+
+    export component RepeatedTest inherits Window {
+        width: 400px;
+        height: 300px;
+        in-out property <bool> show: true;
+
+        VerticalLayout {
+            if root.show: Rectangle {
+                height: 40px;
+                accessible-role: button;
+                accessible-label: "Shown";
+            }
+        }
+    }
+
+    export component PopupPositionTest inherits Window {
+        width: 400px;
+        height: 300px;
+        in-out property <string> label: "Before";
+        public function open-popup() { popup.show(); }
+
+        popup := PopupWindow {
+            x: 20px;
+            y: 120px;
+            width: 100px;
+            height: 50px;
+            Rectangle {
+                accessible-role: button;
+                accessible-label: root.label;
+            }
+        }
+    }
+}
+
 #[test]
 fn new_tree_describes_the_item_tree() {
+    i_slint_backend_testing::init_no_event_loop();
     let mut f = Fixture::new();
     let update = f.tree.build_new_tree();
 
@@ -204,71 +326,13 @@ fn new_tree_describes_the_item_tree() {
     assert!(!volume.supports_action(Action::Click));
 }
 
-const POPUP_SOURCE: &str = r#"
-export component TestCase inherits Window {
-    width: 400px;
-    height: 300px;
-
-    public function open-popup() { popup.show(); }
-    public function close-popup() { popup.close(); }
-    public function open-quiet-popup() { quiet.show(); }
-
-    Rectangle {
-        accessible-role: button;
-        accessible-label: "Background";
-    }
-
-    opener := Rectangle {
-        accessible-role: button;
-        accessible-label: "Opener";
-        height: 20px;
-        y: 0px;
-
-        popup := PopupWindow {
-            x: 0px;
-            y: 30px;
-            width: 100px;
-            height: 50px;
-            Rectangle {
-                accessible-role: button;
-                accessible-label: "In the popup";
-            }
-        }
-    }
-
-    Rectangle {
-        accessible-role: button;
-        accessible-label: "Beside";
-        y: 100px;
-    }
-
-    quiet := PopupWindow {
-        close-policy: no-auto-close;
-        Rectangle {
-            accessible-role: button;
-            accessible-label: "In the quiet popup";
-        }
-    }
-}
-"#;
-
-fn hidden_labels(update: &TreeUpdate) -> Vec<String> {
-    let mut labels: Vec<String> = update
-        .nodes
-        .iter()
-        .filter(|(_, node)| node.is_hidden())
-        .filter_map(|(_, node)| node.label().map(str::to_string))
-        .collect();
-    labels.sort();
-    labels
-}
-
 #[test]
 fn an_open_popup_hides_the_rest_of_the_window() {
-    let mut f = Fixture::with_source(POPUP_SOURCE);
+    i_slint_backend_testing::init_no_event_loop();
+    let mut f = Fixture::of(PopupTest::new().unwrap());
     assert!(hidden_labels(&f.tree.build_new_tree()).is_empty());
 
-    f.instance.invoke("open-popup", &[]).unwrap();
+    f.instance.invoke_open_popup();
     let update = f.tree.build_new_tree();
     // The popup blocks input to the rest of the window, so that is hidden.
     // The button that opened the popup is what the popup is a child of.
@@ -277,50 +341,15 @@ fn an_open_popup_hides_the_rest_of_the_window() {
     assert!(!node_by_label(&update, "In the popup").1.is_hidden());
     assert!(!node_by_label(&update, "Opener").1.is_hidden());
 
-    f.instance.invoke("close-popup", &[]).unwrap();
+    f.instance.invoke_close_popup();
     assert!(hidden_labels(&f.tree.build_new_tree()).is_empty());
 }
 
-const REPEATED_POPUP_SOURCE: &str = r#"
-export component TestCase inherits Window {
-    width: 400px;
-    height: 300px;
-
-    in property <[string]> items: ["First", "Second"];
-    in property <bool> show-extra: true;
-    public function open-popup() { popup.show(); }
-
-    Rectangle {
-        accessible-role: button;
-        accessible-label: "Background";
-    }
-
-    opener := Rectangle {
-        accessible-role: button;
-        accessible-label: "Opener";
-        height: 20px;
-
-        popup := PopupWindow {
-            y: 30px;
-            width: 100px;
-            height: 80px;
-            for item in root.items: Rectangle {
-                accessible-role: button;
-                accessible-label: item;
-            }
-            if root.show-extra: Rectangle {
-                accessible-role: button;
-                accessible-label: "Extra";
-            }
-        }
-    }
-}
-"#;
-
 #[test]
 fn items_repeated_in_a_popup_are_not_hidden() {
-    let mut f = Fixture::with_source(REPEATED_POPUP_SOURCE);
-    f.instance.invoke("open-popup", &[]).unwrap();
+    i_slint_backend_testing::init_no_event_loop();
+    let mut f = Fixture::of(RepeatedPopupTest::new().unwrap());
+    f.instance.invoke_open_popup();
     let update = f.tree.build_new_tree();
     let hidden = hidden_labels(&update);
     assert_eq!(hidden, ["Background"], "{hidden:?}");
@@ -331,8 +360,9 @@ fn items_repeated_in_a_popup_are_not_hidden() {
 
 #[test]
 fn a_popup_that_does_not_close_itself_blocks_input_too() {
-    let mut f = Fixture::with_source(POPUP_SOURCE);
-    f.instance.invoke("open-quiet-popup", &[]).unwrap();
+    i_slint_backend_testing::init_no_event_loop();
+    let mut f = Fixture::of(PopupTest::new().unwrap());
+    f.instance.invoke_open_quiet_popup();
     // Input to the rest of the window is blocked here too.
     let hidden = hidden_labels(&f.tree.build_new_tree());
     assert_eq!(hidden, ["Background", "Beside", "Opener"], "{hidden:?}");
@@ -340,6 +370,7 @@ fn a_popup_that_does_not_close_itself_blocks_input_too() {
 
 #[test]
 fn node_bounds_are_physical_pixels() {
+    i_slint_backend_testing::init_no_event_loop();
     let mut f = Fixture::new();
     f.instance.window().dispatch_event(i_slint_core::platform::WindowEvent::ScaleFactorChanged {
         scale_factor: 2.,
@@ -358,6 +389,7 @@ fn node_bounds_are_physical_pixels() {
 
 #[test]
 fn physical_offset_moves_the_bounds() {
+    i_slint_backend_testing::init_no_event_loop();
     let mut f = Fixture::new();
     let before = f.tree.build_new_tree();
     f.tree.set_physical_offset(10., 24.);
@@ -372,9 +404,10 @@ fn physical_offset_moves_the_bounds() {
 
 #[test]
 fn node_ids_survive_a_rebuild() {
+    i_slint_backend_testing::init_no_event_loop();
     let mut f = Fixture::new();
     let first = f.tree.build_new_tree();
-    f.instance.set_property("label", Value::String("Pause".into())).unwrap();
+    f.instance.set_label("Pause".into());
     let second = f.tree.build_new_tree();
 
     let ids = |update: &TreeUpdate| {
@@ -385,30 +418,15 @@ fn node_ids_survive_a_rebuild() {
     assert_eq!(first.tree.as_ref().unwrap().root, second.tree.as_ref().unwrap().root);
 }
 
-const REPEATED_SOURCE: &str = r#"
-export component TestCase inherits Window {
-    width: 400px;
-    height: 300px;
-    in-out property <bool> show: true;
-
-    VerticalLayout {
-        if root.show: Rectangle {
-            height: 40px;
-            accessible-role: button;
-            accessible-label: "Shown";
-        }
-    }
-}
-"#;
-
 #[test]
 fn a_recreated_component_gets_new_node_ids() {
-    let mut f = Fixture::with_source(REPEATED_SOURCE);
+    i_slint_backend_testing::init_no_event_loop();
+    let mut f = Fixture::of(RepeatedTest::new().unwrap());
     let first = node_by_label(&f.tree.build_new_tree(), "Shown").0;
 
-    f.instance.set_property("show", Value::Bool(false)).unwrap();
+    f.instance.set_show(false);
     f.tree.build_new_tree();
-    f.instance.set_property("show", Value::Bool(true)).unwrap();
+    f.instance.set_show(true);
     let second = node_by_label(&f.tree.build_new_tree(), "Shown").0;
 
     assert_ne!(first, second);
@@ -416,6 +434,7 @@ fn a_recreated_component_gets_new_node_ids() {
 
 #[test]
 fn changed_property_rebuilds_only_its_node() {
+    i_slint_backend_testing::init_no_event_loop();
     let mut f = Fixture::new();
     let first = f.tree.build_new_tree();
     let (play_id, _) = node_by_label(&first, "Play");
@@ -423,7 +442,7 @@ fn changed_property_rebuilds_only_its_node() {
 
     assert_eq!(f.host.nodes_dirty.get(), 0);
 
-    f.instance.set_property("checked", Value::Bool(true)).unwrap();
+    f.instance.set_checked(true);
     assert_eq!(f.host.nodes_dirty.get(), 1, "the host is told once");
     assert!(f.tree.has_dirty_nodes());
 
@@ -440,6 +459,7 @@ fn changed_property_rebuilds_only_its_node() {
 
 #[test]
 fn set_dirty_rebuilds_the_focus() {
+    i_slint_backend_testing::init_no_event_loop();
     let mut f = Fixture::new();
     f.tree.build_new_tree();
     assert!(f.tree.rebuild_dirty_nodes().nodes.is_empty());
@@ -451,6 +471,7 @@ fn set_dirty_rebuilds_the_focus() {
 
 #[test]
 fn focus_follows_the_window_and_the_focused_item() {
+    i_slint_backend_testing::init_no_event_loop();
     let mut f = Fixture::new();
     let update = f.tree.build_new_tree();
     let root_id = update.tree.as_ref().unwrap().root;
@@ -477,6 +498,7 @@ fn focus_follows_the_window_and_the_focused_item() {
 
 #[test]
 fn requests_map_to_accessibility_actions() {
+    i_slint_backend_testing::init_no_event_loop();
     let mut f = Fixture::new();
     let update = f.tree.build_new_tree();
     let (play_id, _) = node_by_label(&update, "Play");
@@ -485,25 +507,19 @@ fn requests_map_to_accessibility_actions() {
 
     let activated = Rc::new(Cell::new(0));
     let counter = activated.clone();
-    f.instance
-        .set_callback("activated", move |_| {
-            counter.set(counter.get() + 1);
-            Value::Void
-        })
-        .unwrap();
+    f.instance.on_activated(move || counter.set(counter.get() + 1));
 
-    let invoke = |f: &Fixture, request: ActionRequest| {
+    let invoke = |f: &Fixture<TestCase>, request: ActionRequest| {
         f.tree.handle_request(request).expect("request is understood").invoke(f.instance.window());
     };
-    let volume =
-        |f: &Fixture| -> f64 { f.instance.get_property("volume").unwrap().try_into().unwrap() };
+    let volume = |f: &Fixture<TestCase>| f.instance.get_volume();
 
     invoke(&f, request(Action::Click, play_id, None));
     assert_eq!(activated.get(), 1);
-    assert_eq!(f.instance.get_property("last-action").unwrap(), Value::String("default".into()));
+    assert_eq!(f.instance.get_last_action(), "default");
 
     invoke(&f, request(Action::Click, mute_id, None));
-    assert_eq!(f.instance.get_property("checked").unwrap(), Value::Bool(true));
+    assert!(f.instance.get_checked());
 
     invoke(&f, request(Action::Increment, volume_id, None));
     assert_eq!(volume(&f), 7.);
@@ -524,6 +540,7 @@ fn requests_map_to_accessibility_actions() {
 
 #[test]
 fn text_input_has_a_value_and_text_runs() {
+    i_slint_backend_testing::init_no_event_loop();
     let mut f = Fixture::new();
     let first = f.tree.build_new_tree();
 
@@ -562,6 +579,7 @@ fn text_input_has_a_value_and_text_runs() {
 
 #[test]
 fn clearing_the_text_state_keeps_the_tree_usable() {
+    i_slint_backend_testing::init_no_event_loop();
     let mut f = Fixture::new();
     f.tree.build_new_tree();
     f.tree.clear_text_state();
@@ -571,33 +589,15 @@ fn clearing_the_text_state_keeps_the_tree_usable() {
 
 #[test]
 fn a_rebuilt_node_in_a_popup_keeps_the_position_of_the_popup() {
-    let source = r#"
-export component TestCase inherits Window {
-    width: 400px;
-    height: 300px;
-    in-out property <string> label: "Before";
-    public function open-popup() { popup.show(); }
-
-    popup := PopupWindow {
-        x: 20px;
-        y: 120px;
-        width: 100px;
-        height: 50px;
-        Rectangle {
-            accessible-role: button;
-            accessible-label: root.label;
-        }
-    }
-}
-"#;
-    let mut f = Fixture::with_source(source);
-    f.instance.invoke("open-popup", &[]).unwrap();
+    i_slint_backend_testing::init_no_event_loop();
+    let mut f = Fixture::of(PopupPositionTest::new().unwrap());
+    f.instance.invoke_open_popup();
     let full = f.tree.build_new_tree();
     let (id, node) = node_by_label(&full, "Before");
     let bounds = node.bounds().unwrap();
     assert_eq!((bounds.x0, bounds.y0), (20., 120.));
 
-    f.instance.set_property("label", Value::String("After".into())).unwrap();
+    f.instance.set_label("After".into());
     assert!(f.tree.has_dirty_nodes());
     let partial = f.tree.rebuild_dirty_nodes();
     let node = &partial.nodes.iter().find(|(n, _)| *n == id).expect("the node is rebuilt").1;

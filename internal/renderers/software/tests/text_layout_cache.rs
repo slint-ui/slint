@@ -106,8 +106,7 @@ fn font_registration_reshapes_cached_text() {
     ui.show().unwrap();
     let fallback_width = ui.get_cached_width();
 
-    static FONT: &[u8] =
-        include_bytes!("../../../../internal/common/sharedfontique/Inter-VariableFont.ttf");
+    static FONT: &[u8] = include_bytes!("../../../common/sharedfontique/Inter-VariableFont.ttf");
     let ctx = i_slint_core::window::WindowInner::from_pub(ui.window()).context();
     ctx.font_context().borrow_mut().register_static_font(FONT);
     ctx.mark_fonts_dirty();
@@ -1124,7 +1123,6 @@ fn cursor_movement_reuses_the_cached_layout() {
 
 /// Fonts and fallbacks registered through `shared_collection()` must reach text that was
 /// already shaped, for example a CJK font that's downloaded after the UI is shown.
-#[cfg(feature = "unstable-fontique-013")]
 #[test]
 fn shared_collection_change_invalidates_cache() {
     let window = setup();

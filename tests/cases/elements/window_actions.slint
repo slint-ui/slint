@@ -12,6 +12,8 @@ export component TestCase inherits Window {
     public function close-inner() -> bool { return inner.close(); }
 
     inner := Window { }
+    popup := PopupWindow { width: 20px; height: 20px; }
+    public function show-popup() { popup.show(); }
 
     MenuBar {
         Menu {
@@ -249,6 +251,19 @@ child.show().unwrap();
 parent.hide().unwrap();
 assert!(child.window().is_visible());
 child.hide().unwrap();
+```
+
+```rust escape_keeps_parents_popup_open
+// Escape in a window closes its own popups, not the popups of its parent.
+let parent = TestCase::new().unwrap();
+parent.show().unwrap();
+parent.invoke_show_popup();
+let child = TestCase::new().unwrap();
+child.window().show_with_options(slint::WindowOptions::default().with_parent(parent.window())).unwrap();
+
+let text = slint::platform::Key::Escape.into();
+child.window().dispatch_event(slint::platform::WindowEvent::KeyPressed { text });
+assert_eq!(slint_testing::WindowInner::from_pub(parent.window()).active_popups().len(), 1);
 ```
 
 ```cpp

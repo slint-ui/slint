@@ -1,9 +1,6 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-// Proving the wgpu types in `femtovg::shared_wgpu`'s static are `Sync` exceeds the default limit.
-#![recursion_limit = "256"]
-
 #[cfg(test)]
 pub mod testing;
 
@@ -22,19 +19,15 @@ pub mod anyrender;
 #[cfg(all(test, feature = "femtovg"))]
 mod femtovg;
 
-#[cfg(all(test, any(feature = "skia", feature = "femtovg")))]
-mod shadow;
-
 #[cfg(test)]
 include!(concat!(env!("OUT_DIR"), "/generated.rs"));
 
 // Cargo's `unused_dependencies` lint only sees the non-test build.
-#[cfg(feature = "software")]
-use slint as _;
-#[cfg(feature = "skia")]
-use i_slint_renderer_skia as _;
 #[cfg(feature = "anyrender")]
 use anyrender_serialize as _;
+#[cfg(feature = "software")]
+use slint as _;
+use test_renderers as _;
 
 fn main() {
     println!("Nothing to see here, please run me through cargo test :)");

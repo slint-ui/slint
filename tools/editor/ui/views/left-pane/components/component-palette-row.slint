@@ -64,14 +64,14 @@ export component ComponentPaletteRow inherits FocusScope {
                 width: Metrics.icon-large;
                 height: Metrics.icon-large;
                 source: ElementVisuals.for-kind(root.kind).icon;
-                colorize: root.active ? root.style.selected-foreground : root.style.foreground;
+                colorize: root.active ? root.style.selected-icon : root.style.foreground;
                 opacity: root.active ? 1 : root.style.icon-opacity;
             }
 
             Text {
                 text: root.label;
                 overflow: elide;
-                color: root.active ? root.style.selected-foreground : root.style.foreground;
+                color: root.style.foreground;
                 font-size: root.style.text.size;
                 font-weight: root.style.text.weight;
                 horizontal-stretch: 1;

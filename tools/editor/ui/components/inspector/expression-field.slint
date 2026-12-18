@@ -57,7 +57,7 @@ export component InspectorExpressionField inherits Rectangle {
         if root.swatch-slot <= 0 && root.prefix != "": Text {
             width: root.style.prefix-width;
             text: root.prefix;
-            color: Colors.accent;
+            color: Colors.muted;
             font-size: Typography.caption.size;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -66,7 +66,7 @@ export component InspectorExpressionField inherits Rectangle {
 
         Text {
             text: Style.expression-chip.marker;
-            color: Colors.accent;
+            color: Colors.accent-icon;
             font-size: Typography.caption.size;
             font-weight: FontWeight.bold;
             vertical-alignment: center;
@@ -78,7 +78,7 @@ export component InspectorExpressionField inherits Rectangle {
             min-width: 0px;
             visible: self.width >= self.preferred-width;
             text: @tr("Expression");
-            color: Colors.accent;
+            color: Colors.foreground;
             font-size: root.style.text.size;
             font-weight: FontWeight.medium;
             vertical-alignment: center;
@@ -90,7 +90,7 @@ export component InspectorExpressionField inherits Rectangle {
             height: self.width;
             source: Icons.arrow-up;
             transform-rotation: 45deg;
-            colorize: Colors.accent;
+            colorize: Colors.accent-icon;
         }
     }
 

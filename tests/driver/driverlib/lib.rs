@@ -124,7 +124,7 @@ pub fn collect_test_cases(sub_folders: &str) -> std::io::Result<Vec<TestCase>> {
 /// A test functions looks something like
 /// ````text
 /// /*
-///   ```cpp
+///   ```cpp optional_name
 ///   TestCase instance;
 ///   assert(instance.x.get() == 0);
 ///   ```
@@ -133,17 +133,31 @@ pub fn collect_test_cases(sub_folders: &str) -> std::io::Result<Vec<TestCase>> {
 pub struct TestFunction<'a> {
     /// In the example above: `cpp`
     pub language_id: &'a str,
+    /// In the example above: `optional_name`
+    pub name: Option<&'a str>,
     /// The content of the test function
     pub source: &'a str,
 }
 
-/// Extract the test functions from
+/// Extract the test functions from the source of a test case.
+///
+/// Panics if a fence line has anything other than an identifier after the language.
 pub fn extract_test_functions(source: &str) -> impl Iterator<Item = TestFunction<'_>> {
-    static RX: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?sU)\r?\n```([a-z][a-z.]*)\r?\n(.+)\r?\n```\r?\n").unwrap());
-    RX.captures_iter(source).map(|mat| TestFunction {
-        language_id: mat.get(1).unwrap().as_str(),
-        source: mat.get(2).unwrap().as_str(),
+    static RX: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?sU)\r?\n```([a-z][a-z.]*?)([^\r\n]*?)\r?\n(.+)\r?\n```\r?\n").unwrap()
+    });
+    static NAME_RX: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*$").unwrap());
+    RX.captures_iter(source).map(|mat| {
+        let language_id = mat.get(1).unwrap().as_str();
+        let info = mat.get(2).unwrap().as_str();
+        let name = (!info.trim().is_empty()).then(|| {
+            let name = NAME_RX.captures(info).unwrap_or_else(|| {
+                panic!("Invalid test block name after ```{language_id}: '{info}'")
+            });
+            name.get(1).unwrap().as_str()
+        });
+        TestFunction { language_id, name, source: mat.get(3).unwrap().as_str() }
     })
 }
 
@@ -156,7 +170,7 @@ auto xx = 0;
 auto yy = 0;
 ```
 
-```rust
+```rust some_name
 let xx = 0;
 let yy = 0;
 ```
@@ -166,11 +180,19 @@ let yy = 0;
 
     let r1 = r.next().unwrap();
     assert_eq!(r1.language_id, "cpp");
+    assert_eq!(r1.name, None);
     assert_eq!(r1.source, "auto xx = 0;\nauto yy = 0;");
 
     let r2 = r.next().unwrap();
     assert_eq!(r2.language_id, "rust");
+    assert_eq!(r2.name, Some("some_name"));
     assert_eq!(r2.source, "let xx = 0;\nlet yy = 0;");
+}
+
+#[test]
+#[should_panic(expected = "Invalid test block name")]
+fn test_extract_test_functions_invalid_name() {
+    extract_test_functions("/*\n```rust not-a-name\nfoo\n```\n*/\n").for_each(drop);
 }
 
 #[test]
