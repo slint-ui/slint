@@ -280,7 +280,6 @@ pub struct PreviewState {
     document_cache: Rc<RefCell<Option<Rc<i_slint_editor_preview::DocumentCache>>>>,
     debug_hook_overrides: Rc<DebugHookOverrides>,
     selected: Option<element_selection::ElementSelection>,
-    notify_editor_about_selection_after_update: bool,
     select_root_element: bool,
     history: undo_redo::History,
     pending_documents: HashSet<Url>,
@@ -392,7 +391,6 @@ impl PreviewState {
         self.handle.replace(None);
         self.document_cache.replace(None);
         self.selected = None;
-        self.notify_editor_about_selection_after_update = false;
         self.select_root_element = true;
         self.known_components.clear();
         self.initial_live_data.clear();
@@ -971,7 +969,12 @@ fn add_new_component() {
 
     if let Some((edit, inserted)) =
         drop_location::add_new_component(&document_cache, &component_name, document)
-        && send_workspace_edit(format!("Add {component_name}"), edit, true)
+        && send_workspace_edit_with_callback(
+            format!("Add {component_name}"),
+            edit,
+            true,
+            select_after_edit(inserted, false),
+        )
     {
         PREVIEW_STATE.with_borrow_mut(|preview_state| {
             preview_state.set_current_component(PreviewComponent {
@@ -981,12 +984,6 @@ fn add_new_component() {
                     .unwrap_or_else(|| preview_component.url.clone()),
                 component: Some(component_name),
             });
-            preview_state.selected = Some(ElementSelection {
-                location: inserted,
-                instance_index: 0,
-                editing_text: false,
-            });
-            preview_state.notify_editor_about_selection_after_update = true;
         });
     }
 }
@@ -1584,16 +1581,12 @@ fn submit_component_drop(
     component_name: String,
     kind: ui::ElementKind,
 ) {
-    if send_workspace_edit(format!("Add element {component_name}"), edit, false) {
-        set_selected_element(
-            Some(ElementSelection {
-                location: inserted,
-                instance_index: 0,
-                editing_text: kind == ui::ElementKind::Text,
-            }),
-            SelectionNotification::AfterUpdate,
-        );
-    }
+    send_workspace_edit_with_callback(
+        format!("Add element {component_name}"),
+        edit,
+        false,
+        select_after_edit(inserted, kind == ui::ElementKind::Text),
+    );
 }
 
 fn placeholder_node_text(selected: &i_slint_editor_preview::ElementRcNode) -> String {
@@ -1661,12 +1654,12 @@ fn wrap_selected_element_in_layout(layout: SharedString) {
         return;
     };
 
-    if send_workspace_edit(format!("Wrap in {layout}"), edit, true) {
-        set_selected_element(
-            Some(ElementSelection { location: inserted, instance_index: 0, editing_text: false }),
-            SelectionNotification::AfterUpdate,
-        );
-    }
+    send_workspace_edit_with_callback(
+        format!("Wrap in {layout}"),
+        edit,
+        true,
+        select_after_edit(inserted, false),
+    );
 }
 
 fn copy_selected_element() -> bool {
@@ -1724,12 +1717,12 @@ fn paste_element(at_pointer: bool, x: f32, y: f32) {
         return;
     }
 
-    element_selection::select_element_at_source_code_position(
-        inserted,
-        None,
-        SelectionNotification::AfterUpdate,
+    send_workspace_edit_with_callback(
+        "Paste element".to_string(),
+        edit,
+        false,
+        select_after_edit(inserted, false),
     );
-    send_workspace_edit("Paste element".to_string(), edit, false);
 }
 
 fn resize_selected_element(x: f32, y: f32, width: f32, height: f32) {
@@ -2579,45 +2572,18 @@ async fn reload_timer_function(project_generation: u64) {
 }
 
 fn preview_instance_ready() {
-    let (selection, notify_editor) = PREVIEW_STATE.with_borrow_mut(|state| {
-        (
-            state
-                .text_edit_session
-                .as_ref()
-                .map(|session| session.target.clone())
-                .or_else(|| state.selected.clone()),
-            std::mem::take(&mut state.notify_editor_about_selection_after_update),
-        )
+    let selection = PREVIEW_STATE.with_borrow(|state| {
+        state
+            .text_edit_session
+            .as_ref()
+            .map(|session| session.target.clone())
+            .or_else(|| state.selected.clone())
     });
     if let Some(selection) = selection {
         element_selection::restore_selection(selection, SelectionNotification::Never);
     }
     inline_text_edit::refresh();
-    if notify_editor {
-        notify_restored_selection();
-    }
     undo_redo::finish_edit();
-}
-
-fn notify_restored_selection() {
-    let lsp = PREVIEW_STATE.with_borrow(|state| state.to_lsp.borrow().clone());
-    let Some(lsp) = lsp else { return };
-    let Some(selection) = selected_element() else {
-        lsp.send(&PreviewToLspMessage::ClearHighlight).ok();
-        return;
-    };
-    let Some(element_node) = selection.as_element_node() else { return };
-    let format = PREVIEW_STATE.with_borrow(|state| state.format());
-    let (path, position) = element_node.with_element_node(|node| {
-        let source_file = &node.source_file;
-        (
-            source_file.path().to_url(),
-            util::text_size_to_lsp_position(source_file, selection.location.offset, format),
-        )
-    });
-    if let Some(url) = path {
-        lsp.ask_editor_to_show_document(url, lsp_types::Range::new(position, position), false).ok();
-    }
 }
 
 fn hovered_element_changed(source_uri: SharedString, offset: i32) {
@@ -3162,7 +3128,6 @@ fn set_drop_image(drop_image: Option<(slint::Image, LogicalRect)>) {
 pub enum SelectionNotification {
     Never,
     Now,
-    AfterUpdate,
 }
 
 fn set_selected_element(
@@ -3191,9 +3156,6 @@ fn set_selected_element(
     };
 
     let element_node = selection.as_ref().and_then(|s| s.as_element_node());
-    let notify_editor_about_selection_after_update =
-        editor_notification == SelectionNotification::AfterUpdate;
-
     let (lsp, format, selection_cleared) = PREVIEW_STATE.with_borrow_mut(move |preview_state| {
         let had_selection = preview_state.selected.is_some() || selection.is_some();
         let is_in_layout = parent_layout_kind != ui::LayoutKind::None;
@@ -3255,10 +3217,7 @@ fn set_selected_element(
                         properties::query_properties(&uri, version, &selection, in_layout).ok(),
                     ));
                 }
-            } else if selection.is_none()
-                || (!notify_editor_about_selection_after_update
-                    && preview_state.pending_documents.is_empty())
-            {
+            } else if selection.is_none() || preview_state.pending_documents.is_empty() {
                 api.set_current_element(Default::default());
                 properties_api.set_properties(Default::default());
                 api.set_selection(ui::Selection { highlight_index: -1, ..Default::default() });
@@ -3269,8 +3228,6 @@ fn set_selected_element(
 
         let selection_cleared = had_selection && selection.is_none();
         preview_state.selected = selection;
-        preview_state.notify_editor_about_selection_after_update =
-            notify_editor_about_selection_after_update;
 
         (preview_state.to_lsp.borrow().clone().unwrap(), preview_state.format(), selection_cleared)
     });
@@ -4349,8 +4306,7 @@ mod tests {
                 state.current_component().unwrap().component.as_deref(),
                 Some("MyComponent")
             );
-            assert!(state.selected.is_some());
-            assert!(state.notify_editor_about_selection_after_update);
+            assert!(state.selected.is_none());
         });
         set_contents(&VersionedUrl::new(url, Some(25)), edited.contents.clone());
         assert_eq!(
@@ -4390,13 +4346,8 @@ mod tests {
 
     #[test]
     fn unselect_respects_selection_notification() {
-        for notification in [
-            SelectionNotification::Never,
-            SelectionNotification::Now,
-            SelectionNotification::AfterUpdate,
-        ] {
+        for notification in [SelectionNotification::Never, SelectionNotification::Now] {
             let notify_now = notification == SelectionNotification::Now;
-            let notify_after_update = notification == SelectionNotification::AfterUpdate;
             let messages = Rc::new(RefCell::new(Vec::new()));
             reset_preview_state(messages.clone());
             PREVIEW_STATE.with_borrow_mut(|state| {
@@ -4414,7 +4365,6 @@ mod tests {
 
             PREVIEW_STATE.with_borrow(|state| {
                 assert!(state.selected.is_none());
-                assert_eq!(state.notify_editor_about_selection_after_update, notify_after_update);
             });
             if notify_now {
                 assert_matches!(
