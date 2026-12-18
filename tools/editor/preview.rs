@@ -1567,6 +1567,17 @@ fn project_image(image: &Path, project_root: &Path) -> Option<std::path::PathBuf
     })?
 }
 
+fn select_after_edit(location: ElementLocation, editing_text: bool) -> impl FnOnce(EditOutcome) {
+    move |outcome| {
+        if matches!(outcome, EditOutcome::Applied) {
+            set_selected_element(
+                Some(ElementSelection { location, instance_index: 0, editing_text }),
+                SelectionNotification::Now,
+            );
+        }
+    }
+}
+
 fn submit_component_drop(
     edit: lsp_types::WorkspaceEdit,
     inserted: ElementLocation,
@@ -2184,6 +2195,17 @@ type EditCallback = Box<dyn FnOnce(EditOutcome)>;
 
 fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit: bool) -> bool {
     send_workspace_edit_impl(label, edit, test_edit, None)
+}
+
+/// Run the callback once the preview has processed the staged edit or the edit fails.
+/// Only changes to the previewed file enter its history and get a callback.
+fn send_workspace_edit_with_callback(
+    label: String,
+    edit: lsp_types::WorkspaceEdit,
+    test_edit: bool,
+    callback: impl FnOnce(EditOutcome) + 'static,
+) -> bool {
+    send_workspace_edit_impl(label, edit, test_edit, Some(Box::new(callback)))
 }
 
 fn send_workspace_edit_impl(
