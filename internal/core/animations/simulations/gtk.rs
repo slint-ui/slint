@@ -8,6 +8,7 @@
 
 use crate::animations::Instant;
 use crate::animations::simulations::{PositionSimulation, Simulation};
+use core::time::Duration;
 #[cfg(not(feature = "std"))]
 use num_traits::Float;
 
@@ -42,6 +43,23 @@ impl GtkFlick {
             stop_speed: SETTLE_DISTANCE * FRICTION / scale_factor,
             finished: false,
         }
+    }
+
+    /// The speed that a new fling at `velocity` adds from a glide stopped at `stopped_velocity`
+    /// `elapsed` ago, as GTK's `gtk_scrolled_window_accumulate_velocity` does:
+    /// the speed the glide would have slowed to by now,
+    /// scaled by how fast the new fling is compared to it.
+    pub fn carried_velocity(velocity: f32, stopped_velocity: f32, elapsed: Duration) -> f32 {
+        // GTK's `VELOCITY_ACCUMULATION_FLOOR`, `_CEIL` and `_MAX`.
+        const FLOOR: f32 = 0.33;
+        const CEIL: f32 = 1.;
+        const MAX: f32 = 6.;
+        let remaining = stopped_velocity * (-FRICTION * elapsed.as_secs_f32()).exp();
+        if remaining == 0. {
+            return 0.;
+        }
+        let multiplier = (velocity / remaining - FLOOR) / (CEIL - FLOOR);
+        remaining * multiplier.clamp(0., MAX)
     }
 
     /// The distance traveled and the speed at `now`.
@@ -89,7 +107,6 @@ impl PositionSimulation for GtkFlick {
 mod tests {
     use super::*;
     use crate::animations::simulations::test_limit_property;
-    use core::time::Duration;
 
     fn glide(velocity: f32, limit: f32, scale_factor: f32) -> (f32, Duration) {
         let start = Instant::default();
@@ -127,5 +144,24 @@ mod tests {
     #[test]
     fn stops_at_its_limit() {
         assert_eq!(glide(-8000., -300., 1.).0, -300.);
+    }
+
+    #[test]
+    fn carries_by_the_direction_and_speed_of_the_new_fling() {
+        let carry = |velocity| GtkFlick::carried_velocity(velocity, 500., Duration::ZERO);
+        // A reversed fling, or one under a third of the glide's speed, adds nothing.
+        assert_eq!(carry(-500.), 0.);
+        assert_eq!(carry(100.), 0.);
+        // A fling as fast as the glide adds the glide's speed, and a faster one up to six times it.
+        assert_eq!(carry(500.), 500.);
+        assert_eq!(carry(5000.), 3000.);
+    }
+
+    #[test]
+    fn carries_what_the_glide_would_have_slowed_to() {
+        let carried = GtkFlick::carried_velocity(1000., 1000., Duration::from_millis(250));
+        let remaining = 1000. * (-1f32).exp();
+        let expected = remaining * ((1000. / remaining - 0.33) / 0.67).min(6.);
+        assert!((carried - expected).abs() < 0.01, "{carried} != {expected}");
     }
 }

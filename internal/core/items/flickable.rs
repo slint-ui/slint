@@ -529,6 +529,9 @@ enum SimulationSource {
     InputEvent,
     /// A call such as `scroll-to()`; a following wheel scroll or fling replaces its motion.
     Synthetic,
+    /// A touchpad fling with GTK's physics; a following swipe carries its momentum as GTK does.
+    #[cfg(target_os = "linux")]
+    TouchpadGlide,
 }
 
 #[derive(Default)]
@@ -563,6 +566,9 @@ struct FlickableDataInner {
     running_animation: Option<RunningSimulation>,
 
     retained_velocity: Velocity,
+    /// When a swipe stopped a [`SimulationSource::TouchpadGlide`], whose speed is the retained velocity.
+    #[cfg(target_os = "linux")]
+    stopped_glide: Option<Instant>,
 
     pending_flicked: bool,
 }
@@ -739,12 +745,9 @@ impl FlickableDataInner {
 
         if self.capture_events.is_none()
             && matches!(phase, TouchPhase::Moved)
-            && let Some(RunningSimulation {
-                x_simulation,
-                y_simulation,
-                source: SimulationSource::InputEvent,
-                ..
-            }) = &self.running_animation
+            && let Some(RunningSimulation { x_simulation, y_simulation, source, .. }) =
+                &self.running_animation
+            && *source != SimulationSource::Synthetic
         {
             // If the animation is not finished, we add the remaining animations delta.
             let now = crate::animations::current_tick();
@@ -874,12 +877,16 @@ impl FlickableDataInner {
     }
 
     fn capture_momentum(&mut self) {
-        self.retained_velocity = self
-            .running_animation
-            .as_ref()
-            .filter(|sim| sim.source == SimulationSource::InputEvent)
+        let now = crate::animations::current_tick();
+        let running =
+            self.running_animation.as_ref().filter(|sim| sim.source != SimulationSource::Synthetic);
+        #[cfg(target_os = "linux")]
+        {
+            self.stopped_glide =
+                running.filter(|sim| sim.source == SimulationSource::TouchpadGlide).map(|_| now);
+        }
+        self.retained_velocity = running
             .map(|sim| {
-                let now = crate::animations::current_tick();
                 Velocity::new(
                     sim.x_simulation
                         .as_ref()
@@ -1155,16 +1162,18 @@ impl FlickableDataInner {
                 let bounce = effective_bounce(flick, &geo, dimension);
                 #[cfg(target_os = "linux")]
                 if touchpad_swipe && !FlickAnimation::use_bounce(bounce) {
+                    let now = crate::animations::current_tick();
+                    let carried_velocity = self
+                        .stopped_glide
+                        .filter(|_| flick.carry_momentum() != AutoBool::Off)
+                        .map_or(0., |stopped| {
+                            GtkFlick::carried_velocity(velocity, retained_velocity, now - stopped)
+                        });
                     let scale_factor =
                         flick_rc.window_adapter().map_or(1., |w| w.window().scale_factor());
                     let simulation = Self::set_simulation(
                         &content,
-                        GtkFlick::new(
-                            limit,
-                            velocity + carried_velocity,
-                            scale_factor,
-                            crate::animations::current_tick(),
-                        ),
+                        GtkFlick::new(limit, velocity + carried_velocity, scale_factor, now),
                     );
                     return Some(simulation as Rc<RefCell<dyn PositionSimulation>>);
                 }
@@ -1196,11 +1205,19 @@ impl FlickableDataInner {
                 self.pending_flicked = true;
             }
 
+            #[cfg(target_os = "linux")]
+            let source = if touchpad_swipe {
+                SimulationSource::TouchpadGlide
+            } else {
+                SimulationSource::InputEvent
+            };
+            #[cfg(not(target_os = "linux"))]
+            let source = SimulationSource::InputEvent;
             self.running_animation = Some(RunningSimulation {
                 weak: flick_rc.downgrade(),
                 x_simulation,
                 y_simulation,
-                source: SimulationSource::InputEvent,
+                source,
             });
         }
     }
