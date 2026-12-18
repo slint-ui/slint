@@ -2804,6 +2804,8 @@ impl WindowInner {
 
         let is_native = !Rc::ptr_eq(&parent_window_adapter, &popup_window_adapter);
 
+        // A popup opened from a native popup is shown from that popup's own window.
+        let shown_from_popup = self.is_popup();
         let focus_item = if matches!(window_kind, WindowKind::ToolTip) {
             Default::default()
         } else {
@@ -2877,12 +2879,14 @@ impl WindowInner {
         };
 
         // A `focus-lost` or `init` handler run above may have closed the parent popup.
-        if let Some(parent_window) = &parent_window
-            && !self
+        let parent_closed = match &parent_window {
+            Some(parent_window) => !self
                 .sub_window_entries()
                 .iter()
-                .any(|w| matches!(w, ChildWindow::Embedded(w) if Rc::ptr_eq(w, parent_window)))
-        {
+                .any(|w| matches!(w, ChildWindow::Embedded(w) if Rc::ptr_eq(w, parent_window))),
+            None => shown_from_popup && !self.is_popup(),
+        };
+        if parent_closed {
             if is_native {
                 let popup_window = WindowInner::from_pub(popup_window_adapter.window());
                 popup_window.component.replace(Default::default());
