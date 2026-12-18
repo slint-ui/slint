@@ -4,6 +4,7 @@
 use super::{
     displays,
     ui::{self, Display},
+    workspace_edit,
 };
 use i_slint_compiler::diagnostics::SourceFile;
 use i_slint_editor_preview::{ByteFormat, util};
@@ -422,7 +423,7 @@ fn save_project_file(main: &str) -> Result<(), String> {
     let edit = setup_edit(source.as_ref().map(|(file, _)| file), &main, format)?;
     if let Some((_, version)) = source {
         let edit = editing::create_workspace_edit(url, version, vec![edit]);
-        if !super::send_workspace_edit("Update project file".into(), edit, true) {
+        if !workspace_edit::send("Update project file".into(), edit, true) {
             return Err(tr::tr!("Could not submit project file changes."));
         }
     } else {
@@ -448,7 +449,7 @@ fn save_project_file(main: &str) -> Result<(), String> {
             operations.push(DocumentChangeOperation::Op(ResourceOp::Create(create)));
             operations.push(DocumentChangeOperation::Edit(document));
         }
-        super::send_file_operations(operations)?;
+        workspace_edit::send_file_operations(operations)?;
         super::PREVIEW_STATE
             .with_borrow_mut(|state| state.wait_for_documents(std::iter::once(&url)));
     }
@@ -549,7 +550,7 @@ pub(super) fn update(displays: &[Display]) -> Result<(), String> {
     if edited.iter().all(|edited| source_file.source() == Some(edited.contents.as_str())) {
         return Ok(());
     }
-    if !super::send_workspace_edit("Update displays".into(), edit, true) {
+    if !workspace_edit::send("Update displays".into(), edit, true) {
         return Err("Could not submit display changes".into());
     }
     Ok(())

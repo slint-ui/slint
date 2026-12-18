@@ -247,7 +247,7 @@ pub(super) fn preview_property(name: SharedString, value: ui::PropertyEditValue)
         return false;
     }
     let Some((expression, runtime)) = edit_value(&node, &name, &value) else { return false };
-    if file_edit_pending() {
+    if workspace_edit::is_pending() {
         return false;
     }
     let override_id = node.property(&name);
@@ -382,7 +382,7 @@ pub(super) fn commit_properties() -> bool {
         cancel();
         return false;
     };
-    if file_edit_pending() || changes.is_empty() {
+    if workspace_edit::is_pending() || changes.is_empty() {
         cancel();
         return false;
     }
@@ -392,8 +392,8 @@ pub(super) fn commit_properties() -> bool {
         return true;
     }
     let accepted = property_edit(node, url, version, changes)
-        .is_some_and(|edit| send_workspace_edit("Editing properties".into(), edit, true));
-    if accepted && file_edit_pending() {
+        .is_some_and(|edit| workspace_edit::send("Editing properties".into(), edit, true));
+    if accepted && workspace_edit::is_pending() {
         notify_property_changed();
         PREVIEW_STATE.with_borrow_mut(|state| {
             state.inspector_edit.take();

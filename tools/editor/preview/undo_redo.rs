@@ -30,7 +30,8 @@
 //!   old the snapshot is. To undo a whole Restore or a multi-file edit such as extracting a
 //!   component, we'd need to remember which changes belonged to the same action.
 
-use super::{Compiled, EditOutcome, PREVIEW_STATE, PostEdit, PreviewState, SourceCodeCache, ui};
+use super::workspace_edit::{EditOutcome, PostEdit, edit_pending, text_edit_ready};
+use super::{Compiled, PREVIEW_STATE, PreviewState, SourceCodeCache, ui};
 use i_slint_compiler::source_path::SourcePath;
 use i_slint_live_preview::protocol::PreviewToLspMessage;
 use lsp_types::Url;
@@ -432,14 +433,6 @@ fn move_cursor(redo: bool) {
             })
             .unwrap();
     });
-}
-
-pub(super) fn edit_pending(state: &super::PreviewState) -> bool {
-    !state.pending_documents.is_empty()
-}
-
-pub(super) fn text_edit_ready(state: &super::PreviewState) -> bool {
-    state.pending_documents.is_empty() && state.loading_state == super::PreviewFutureState::Pending
 }
 
 #[cfg(test)]
