@@ -352,15 +352,12 @@ pub fn setup(api: &ui::Api<'_>, api_weak: slint::Weak<ui::Api<'static>>) {
     });
     api.on_outline_drop(|data, target_uri, target_offset, location| {
         let Ok(drag_item) = DragItem::try_from(data) else { return };
-        let is_new = matches!(drag_item, DragItem::NewComponent { .. });
-        if let Some((edit, inserted)) = drop_edit(drag_item, target_uri, target_offset, location)
-            && preview::send_workspace_edit("Drop element".to_string(), edit, true)
-            && is_new
-        {
-            super::element_selection::select_element_at_source_code_position(
-                inserted,
-                None,
-                preview::SelectionNotification::AfterUpdate,
+        if let Some((edit, inserted)) = drop_edit(drag_item, target_uri, target_offset, location) {
+            preview::send_workspace_edit_with_callback(
+                "Drop element".to_string(),
+                edit,
+                true,
+                preview::select_after_edit(inserted, false),
             );
         }
     });

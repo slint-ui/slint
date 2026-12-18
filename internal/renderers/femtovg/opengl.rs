@@ -199,10 +199,7 @@ impl OpenGLBackend {
         width: u32,
         height: u32,
         render: &dyn Fn() -> Result<(), PlatformError>,
-    ) -> Result<
-        i_slint_core::graphics::SharedPixelBuffer<i_slint_core::graphics::Rgba8Pixel>,
-        PlatformError,
-    > {
+    ) -> Result<i_slint_core::graphics::Image, PlatformError> {
         *self.snapshot_target.borrow_mut() = Some(image_id);
         let guard = SnapshotTargetGuard(&self.snapshot_target);
         let render_result = render();
@@ -231,10 +228,13 @@ impl OpenGLBackend {
         }
 
         use rgb::ComponentBytes;
-        Ok(i_slint_core::graphics::SharedPixelBuffer::clone_from_slice(
-            screenshot.buf().as_bytes(),
-            width,
-            height,
+        // FemtoVG renders premultiplied alpha.
+        Ok(i_slint_core::graphics::Image::from_rgba8_premultiplied(
+            i_slint_core::graphics::SharedPixelBuffer::clone_from_slice(
+                screenshot.buf().as_bytes(),
+                width,
+                height,
+            ),
         ))
     }
 }
@@ -348,12 +348,7 @@ impl GraphicsBackend for OpenGLBackend {
         width: u32,
         height: u32,
         render: &dyn Fn() -> Result<(), PlatformError>,
-    ) -> Option<
-        Result<
-            i_slint_core::graphics::SharedPixelBuffer<i_slint_core::graphics::Rgba8Pixel>,
-            PlatformError,
-        >,
-    > {
+    ) -> Option<Result<i_slint_core::graphics::Image, PlatformError>> {
         let canvas = canvas?;
         Some((|| {
             self.opengl_context
