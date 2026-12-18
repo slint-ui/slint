@@ -99,7 +99,8 @@ pub(super) fn send_with_post_edit(
     let documents: Vec<_> = result.iter().map(|edited| edited.url.clone()).collect();
 
     if test_edit {
-        let test_result = edited_text_compiles(&document_cache, result);
+        let test_result =
+            edited_text_compiles(&document_cache, result, previewed_document().as_ref());
         match test_result {
             CompilationResult::ChangeCompiles => {}
             CompilationResult::ChangeFails => return false,
@@ -145,12 +146,48 @@ pub(super) fn compiles(
     let Ok(result) = text_edit::apply_workspace_edit(document_cache, workspace_edit) else {
         return CompilationResult::ChangeFails;
     };
-    edited_text_compiles(document_cache, result)
+    edited_text_compiles(document_cache, result, previewed_document().as_ref())
+}
+
+fn previewed_document() -> Option<Url> {
+    PREVIEW_STATE.with_borrow(|state| state.current_component().map(|component| component.url))
+}
+
+fn source_text(
+    document_cache: &i_slint_editor_preview::DocumentCache,
+    path: &SourcePath,
+) -> Option<String> {
+    let node = document_cache.get_document_by_path(path)?.node.as_ref()?;
+    Some(node.source_file.source()?.to_string())
+}
+
+fn compiles_with_all_passes(
+    document_cache: i_slint_editor_preview::DocumentCache,
+    root: &Url,
+) -> bool {
+    let root = SourcePath::from_url(root);
+    let Some(source) = source_text(&document_cache, &root) else {
+        return true;
+    };
+    let mut config = document_cache.compiler_configuration().compiler_config;
+    config.open_import_callback = Some(Rc::new(move |path| {
+        let source = source_text(&document_cache, &path).map(Ok);
+        Box::pin(async move { source })
+    }));
+    i_slint_editor_preview::util::poll_once(i_slint_compiler::load_root_file(
+        &root,
+        source,
+        BuildDiagnostics::default(),
+        config,
+        false,
+    ))
+    .is_none_or(|(diagnostics, ..)| !diagnostics.has_errors())
 }
 
 fn edited_text_compiles(
     document_cache: &i_slint_editor_preview::DocumentCache,
     mut result: Vec<text_edit::EditedText>,
+    previewed: Option<&Url>,
 ) -> CompilationResult {
     if result.is_empty() {
         return CompilationResult::NoChange;
@@ -180,7 +217,9 @@ fn edited_text_compiles(
         );
     }
 
-    if diag.has_errors() {
+    if diag.has_errors()
+        || previewed.is_some_and(|root| !compiles_with_all_passes(document_cache, root))
+    {
         CompilationResult::ChangeFails
     } else {
         CompilationResult::ChangeCompiles
@@ -352,7 +391,58 @@ export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
                     contents: r#"{"include-paths":["changed"]}"#.into(),
                 });
             }
-            assert_eq!(super::edited_text_compiles(&document_cache, edits), expected);
+            assert_eq!(super::edited_text_compiles(&document_cache, edits, None), expected);
+        }
+    }
+
+    /// The trial compilation rejects edits whose errors only the passes after the import passes report.
+    /// An edit that only causes a warning still compiles.
+    #[test]
+    fn workspace_edit_trial_compilation_runs_all_passes() {
+        use super::CompilationResult;
+        let (document_cache, _) = workspace_edit_setup(Vec::new());
+        let url = test::main_test_file_name().to_url().unwrap();
+        for (body, expected) in [
+            ("VerticalLayout { Text { y: 5px; } }", CompilationResult::ChangeFails),
+            ("VerticalLayout { Text { x: 5px; } }", CompilationResult::ChangeCompiles),
+            (
+                "r := Rectangle { width: r.height; height: r.width; }",
+                CompilationResult::ChangeFails,
+            ),
+            ("Rectangle { row: 1; }", CompilationResult::ChangeFails),
+        ] {
+            let contents = format!("export component Main inherits Window {{ {body} }}");
+            let edits = vec![text_edit::EditedText { url: url.clone(), contents }];
+            let result = super::edited_text_compiles(&document_cache, edits, Some(&url));
+            assert_eq!(result, expected, "{body}");
+        }
+    }
+
+    /// The trial compilation compiles the previewed file,
+    /// so it rejects an edit to an imported file that breaks the previewed one.
+    #[test]
+    fn workspace_edit_trial_compilation_checks_previewed_file() {
+        use super::CompilationResult;
+        let main_url = test::main_test_file_name().to_url().unwrap();
+        let child_url = test::test_file_name("child.slint").to_url().unwrap();
+        let main = r#"import { Child } from "child.slint";
+export component Main inherits Window { Child { size: self.width; } }"#;
+        let child = |binding: &str| {
+            format!("export component Child {{ in property <length> size; {binding} }}")
+        };
+        let document_cache = test::compile_test_with_sources(
+            "fluent",
+            HashMap::from([(main_url.clone(), main.to_string()), (child_url.clone(), child(""))]),
+            false,
+        );
+        for (binding, expected) in [
+            ("width: root.size;", CompilationResult::ChangeFails),
+            ("height: root.size;", CompilationResult::ChangeCompiles),
+        ] {
+            let edits =
+                vec![text_edit::EditedText { url: child_url.clone(), contents: child(binding) }];
+            let result = super::edited_text_compiles(&document_cache, edits, Some(&main_url));
+            assert_eq!(result, expected, "{binding}");
         }
     }
 
