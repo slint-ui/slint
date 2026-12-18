@@ -24,7 +24,7 @@ use i_slint_core::platform::Clipboard;
 use i_slint_editor_preview::{
     ElementRcNode,
     component_catalog::{self, ComponentInformation},
-    editing::{rename_component, text_edit},
+    editing::rename_component,
     util,
 };
 use i_slint_live_preview::protocol::{
@@ -65,6 +65,8 @@ mod snapping;
 pub(super) mod test_sync;
 pub mod ui;
 mod undo_redo;
+mod workspace_edit;
+use workspace_edit::{CompilationResult, EditCallback, EditOutcome, PostEdit};
 
 use settings::{Project, SETTINGS_FILE, VisualEditorSettings};
 
@@ -157,6 +159,19 @@ pub fn lsp_to_preview(message: LspToPreviewMessage) {
             set_user_settings(name, contents);
         }
         M::ShowPreview(preview_component) => {
+            // The session echoes RequestPreview when we report the resolved component.
+            if PREVIEW_STATE.with_borrow(|state| {
+                state.current_previewed_component.as_ref() == Some(&preview_component)
+                    && state.component_instance().is_some_and(|instance| {
+                        preview_component.component.as_deref() == Some(instance.definition().name())
+                    })
+                    && state.editor_ui.as_ref().is_some_and(|editor| {
+                        editor.global::<ui::Diagnostics>().get_preview_availability()
+                            == ui::PreviewAvailability::Current
+                    })
+            }) {
+                return;
+            }
             tracing::debug!(
                 "Preview: opening url={}, component={:?}",
                 preview_component.url,
@@ -265,8 +280,6 @@ struct SourceCodeCacheEntry {
     code: Rc<str>,
 }
 type SourceCodeCache = HashMap<Url, SourceCodeCacheEntry>;
-
-const WORKSPACE_EDIT_TIMEOUT_MS: u64 = 5_000;
 
 #[derive(Default)]
 pub struct PreviewState {
@@ -410,48 +423,6 @@ impl PreviewState {
         }
     }
 
-    pub fn rename_current_component(&mut self, url: &Url, old_name: &str, new_name: &str) {
-        use i_slint_compiler::parser::normalize_identifier;
-        if let Some(pc) = &mut self.current_previewed_component
-            && pc.url == *url
-            && pc.component.as_deref().map(normalize_identifier)
-                == Some(normalize_identifier(old_name))
-        {
-            pc.component = Some(normalize_identifier(new_name).to_string());
-        }
-    }
-
-    fn received_document(&mut self, url: &Url) -> bool {
-        if !self.pending_documents.remove(url) {
-            return false;
-        }
-        if self.pending_documents.is_empty() {
-            self.workspace_edit_timeout.stop();
-        } else {
-            self.workspace_edit_timeout.restart();
-        }
-        undo_redo::update_controls(self);
-        true
-    }
-
-    fn wait_for_documents<'a>(&mut self, documents: impl Iterator<Item = &'a Url>) {
-        self.pending_documents.extend(documents.cloned());
-        undo_redo::update_controls(self);
-        self.workspace_edit_timeout.start(
-            slint::TimerMode::SingleShot,
-            std::time::Duration::from_millis(WORKSPACE_EDIT_TIMEOUT_MS),
-            || {
-                PREVIEW_STATE.with_borrow_mut(|state| {
-                    project_file::setup_timed_out(state);
-                    state.pending_documents.clear();
-                    state.history.cancel();
-                    undo_redo::update_controls(state);
-                });
-                undo_redo::finish_edit();
-            },
-        );
-    }
-
     pub fn format(&self) -> i_slint_editor_preview::ByteFormat {
         self.document_cache
             .borrow()
@@ -466,37 +437,6 @@ pub(in crate::preview) fn set_file_tree_controller(
     PREVIEW_STATE.with_borrow_mut(|preview_state| {
         preview_state.file_tree_controller = Some(controller);
     });
-}
-
-fn file_edit_pending() -> bool {
-    PREVIEW_STATE.with_borrow(undo_redo::edit_pending)
-}
-
-fn send_file_edit(operation: lsp_types::ResourceOp) -> Result<(), String> {
-    send_file_operations(vec![lsp_types::DocumentChangeOperation::Op(operation)])
-}
-
-fn send_file_operations(operations: Vec<lsp_types::DocumentChangeOperation>) -> Result<(), String> {
-    PREVIEW_STATE.with_borrow(|state| {
-        if undo_redo::edit_pending(state) {
-            return Err(tr::tr!("Wait for the pending edit to finish"));
-        }
-        let edit = lsp_types::WorkspaceEdit {
-            document_changes: Some(lsp_types::DocumentChanges::Operations(operations)),
-            ..Default::default()
-        };
-        state
-            .to_lsp
-            .borrow()
-            .as_ref()
-            .ok_or_else(|| tr::tr!("No editor available"))?
-            .send(&PreviewToLspMessage::SendWorkspaceEdit {
-                label: None,
-                edit,
-                fingerprints: Default::default(),
-            })
-            .map_err(|error| error.to_string())
-    })
 }
 
 thread_local! {pub static PREVIEW_STATE: std::cell::RefCell<PreviewState> = Default::default();}
@@ -968,22 +908,16 @@ fn add_new_component() {
 
     if let Some((edit, inserted)) =
         drop_location::add_new_component(&document_cache, &component_name, document)
-        && send_workspace_edit_with_callback(
+    {
+        workspace_edit::send_with_post_edit(
             format!("Add {component_name}"),
             edit,
             true,
-            select_after_edit(inserted, false),
-        )
-    {
-        PREVIEW_STATE.with_borrow_mut(|preview_state| {
-            preview_state.set_current_component(PreviewComponent {
-                url: preview_state
-                    .current_component()
-                    .map(|target| target.url)
-                    .unwrap_or_else(|| preview_component.url.clone()),
-                component: Some(component_name),
-            });
-        });
+            PostEdit {
+                component_to_show: Some(component_name),
+                callback: Some(select_after_edit(inserted, false)),
+            },
+        );
     }
 }
 
@@ -1047,11 +981,19 @@ fn rename_component(
         return;
     };
 
-    if send_workspace_edit(format!("Rename component {old_name} to {new_name}"), edit, true) {
-        PREVIEW_STATE.with_borrow_mut(|preview_state| {
-            preview_state.rename_current_component(&old_url, &old_name, &new_name);
-        });
-    }
+    let component_to_show = PREVIEW_STATE.with_borrow(|state| {
+        let current = state.current_previewed_component.as_ref()?;
+        (current.url == old_url
+            && i_slint_compiler::parser::normalize_identifier(current.component.as_deref()?)
+                == old_name)
+            .then(|| i_slint_compiler::parser::normalize_identifier(&new_name).to_string())
+    });
+    workspace_edit::send_with_post_edit(
+        format!("Rename component {old_name} to {new_name}"),
+        edit,
+        true,
+        PostEdit { component_to_show, ..Default::default() },
+    );
 }
 
 fn evaluate_bindings(
@@ -1103,7 +1045,7 @@ fn test_code_binding(
         return false;
     };
 
-    drop_location::workspace_edit_compiles(&document_cache, &edit) != CompilationResult::ChangeFails
+    workspace_edit::compiles(&document_cache, &edit) != CompilationResult::ChangeFails
 }
 
 fn set_code_binding(
@@ -1142,7 +1084,7 @@ fn set_code_bindings(
     else {
         return false;
     };
-    send_workspace_edit("Edit properties".to_string(), edit, true)
+    workspace_edit::send("Edit properties".to_string(), edit, true)
 }
 
 /// Turns whitespace into `-` and drops every character that would make the text an invalid Slint identifier.
@@ -1196,7 +1138,7 @@ fn set_element_id(
     }) else {
         return;
     };
-    send_workspace_edit(
+    workspace_edit::send(
         "Rename element".to_string(),
         i_slint_editor_preview::editing::create_workspace_edit(element_url, element_version, edits),
         true,
@@ -1563,15 +1505,15 @@ fn project_image(image: &Path, project_root: &Path) -> Option<std::path::PathBuf
     })?
 }
 
-fn select_after_edit(location: ElementLocation, editing_text: bool) -> impl FnOnce(EditOutcome) {
-    move |outcome| {
+fn select_after_edit(location: ElementLocation, editing_text: bool) -> EditCallback {
+    Box::new(move |outcome| {
         if matches!(outcome, EditOutcome::Applied) {
             set_selected_element(
                 Some(ElementSelection { location, instance_index: 0, editing_text }),
                 SelectionNotification::Now,
             );
         }
-    }
+    })
 }
 
 fn submit_component_drop(
@@ -1580,11 +1522,14 @@ fn submit_component_drop(
     component_name: String,
     kind: ui::ElementKind,
 ) {
-    send_workspace_edit_with_callback(
+    workspace_edit::send_with_post_edit(
         format!("Add element {component_name}"),
         edit,
         false,
-        select_after_edit(inserted, kind == ui::ElementKind::Text),
+        PostEdit {
+            callback: Some(select_after_edit(inserted, kind == ui::ElementKind::Text)),
+            ..Default::default()
+        },
     );
 }
 
@@ -1630,7 +1575,7 @@ fn delete_selected_element() {
         vec![lsp_types::TextEdit { range, new_text }],
     );
 
-    send_workspace_edit("Delete element".to_string(), edit, true);
+    workspace_edit::send("Delete element".to_string(), edit, true);
 }
 
 fn wrap_selected_element_in_layout(layout: SharedString) {
@@ -1653,11 +1598,11 @@ fn wrap_selected_element_in_layout(layout: SharedString) {
         return;
     };
 
-    send_workspace_edit_with_callback(
+    workspace_edit::send_with_post_edit(
         format!("Wrap in {layout}"),
         edit,
         true,
-        select_after_edit(inserted, false),
+        PostEdit { callback: Some(select_after_edit(inserted, false)), ..Default::default() },
     );
 }
 
@@ -1710,17 +1655,15 @@ fn paste_element(at_pointer: bool, x: f32, y: f32) {
     let Some((edit, inserted)) = paste_edit else {
         return;
     };
-    if drop_location::workspace_edit_compiles(&document_cache, &edit)
-        != CompilationResult::ChangeCompiles
-    {
+    if workspace_edit::compiles(&document_cache, &edit) != CompilationResult::ChangeCompiles {
         return;
     }
 
-    send_workspace_edit_with_callback(
+    workspace_edit::send_with_post_edit(
         "Paste element".to_string(),
         edit,
         false,
-        select_after_edit(inserted, false),
+        PostEdit { callback: Some(select_after_edit(inserted, false)), ..Default::default() },
     );
 }
 
@@ -1740,7 +1683,7 @@ fn resize_selected_element(x: f32, y: f32, width: f32, height: f32) {
         return;
     };
 
-    send_workspace_edit(label, edit, true);
+    workspace_edit::send(label, edit, true);
 }
 
 fn persist_selected_element_geometry() -> bool {
@@ -1755,7 +1698,7 @@ fn persist_selected_element_geometry() -> bool {
         return false;
     };
 
-    send_workspace_edit(label, edit, true)
+    workspace_edit::send(label, edit, true)
 }
 
 fn rotate_selected_element(angle: f32) {
@@ -1768,7 +1711,7 @@ fn rotate_selected_element(angle: f32) {
         return;
     };
 
-    send_workspace_edit(label, edit, true);
+    workspace_edit::send(label, edit, true);
 }
 
 fn rotate_selected_element_impl(
@@ -2092,7 +2035,7 @@ fn persist_selected_element_border_radius() {
         return;
     };
 
-    send_workspace_edit("Changing border radius".to_string(), updates, false);
+    workspace_edit::send("Changing border radius".to_string(), updates, false);
 }
 
 fn resize_selected_element_impl(
@@ -2151,130 +2094,6 @@ fn persist_selected_element_geometry_impl(
         geometry_changes,
     )
     .map(|edit| (edit, "Repositioning element".to_owned()))
-}
-
-#[derive(Debug, Clone, Eq, PartialEq)]
-enum CompilationResult {
-    ChangeCompiles,
-    ChangeFails,
-    NoChange,
-}
-
-fn workspace_edit_source_file(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    source_code: &SourceCodeCache,
-    url: &lsp_types::Url,
-) -> Option<i_slint_compiler::diagnostics::SourceFile> {
-    let path = SourcePath::from_url(url);
-    if path.as_native_path().is_some_and(i_slint_compiler::project_file::is_project_file) {
-        let source = source_code.get(url)?;
-        Some(std::sync::Arc::new(i_slint_compiler::diagnostics::SourceFileInner::new(
-            path,
-            source.code.to_string(),
-        )))
-    } else {
-        Some(document_cache.get_document(url)?.node.as_ref()?.source_file.clone())
-    }
-}
-
-enum EditOutcome {
-    Applied,
-    Superseded,
-    Failed,
-}
-
-type EditCallback = Box<dyn FnOnce(EditOutcome)>;
-
-fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit: bool) -> bool {
-    send_workspace_edit_impl(label, edit, test_edit, None)
-}
-
-/// Run the callback once the preview has processed the staged edit or the edit fails.
-/// Only changes to the previewed file enter its history and get a callback.
-fn send_workspace_edit_with_callback(
-    label: String,
-    edit: lsp_types::WorkspaceEdit,
-    test_edit: bool,
-    callback: impl FnOnce(EditOutcome) + 'static,
-) -> bool {
-    send_workspace_edit_impl(label, edit, test_edit, Some(Box::new(callback)))
-}
-
-fn send_workspace_edit_impl(
-    label: String,
-    edit: lsp_types::WorkspaceEdit,
-    test_edit: bool,
-    callback: Option<EditCallback>,
-) -> bool {
-    let Some(document_cache) = document_cache() else {
-        return false;
-    };
-    let mut fingerprints = std::collections::BTreeMap::new();
-    let result = PREVIEW_STATE.with_borrow(|state| {
-        let sources = text_edit::EditIterator::new(&edit)
-            .map(|(document, _)| document.uri)
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .map(|url| {
-                let source = workspace_edit_source_file(&document_cache, &state.source_code, &url)?;
-                fingerprints.insert(url.clone(), crate::fingerprint(source.source()?.as_bytes()));
-                Some((url, source))
-            })
-            .collect::<Option<HashMap<_, _>>>()?;
-        text_edit::apply_workspace_edit_with_source(&edit, document_cache.format, |url| {
-            sources.get(url).cloned()
-        })
-        .ok()
-    });
-    let Some(result) = result else { return false };
-    if result.is_empty() {
-        return false;
-    }
-    let proposed = PREVIEW_STATE.with_borrow(|state| {
-        let url = state.current_component()?.url;
-        let edited = result.iter().find(|edited| edited.url == url)?;
-        Some((url, Rc::<str>::from(edited.contents.as_str())))
-    });
-    let documents: Vec<_> = result.iter().map(|edited| edited.url.clone()).collect();
-
-    if test_edit {
-        let test_result = drop_location::edited_text_compiles(&document_cache, result);
-        match test_result {
-            CompilationResult::ChangeCompiles => {}
-            CompilationResult::ChangeFails => return false,
-            CompilationResult::NoChange => return true,
-        }
-    }
-
-    PREVIEW_STATE.with_borrow_mut(|preview_state| {
-        if !undo_redo::text_edit_ready(preview_state) {
-            tracing::debug!(%label, "Preview: waiting for current source before editing");
-            return false;
-        }
-        if let Some((url, contents)) = proposed {
-            preview_state.history.stage(&url, contents, callback);
-        } else if callback.is_some() {
-            tracing::warn!(
-                %label,
-                preview = ?preview_state.current_component().map(|c| c.url),
-                ?documents,
-                "Skipping edit callback because the edit doesn't touch the previewed file"
-            );
-        }
-        preview_state.wait_for_documents(documents.iter());
-        preview_state
-            .to_lsp
-            .borrow()
-            .as_ref()
-            .unwrap()
-            .send(&PreviewToLspMessage::SendWorkspaceEdit {
-                label: Some(label),
-                edit,
-                fingerprints,
-            })
-            .unwrap();
-        true
-    })
 }
 
 fn change_style() {
@@ -2830,6 +2649,13 @@ async fn reload_preview_impl(
         i_slint_editor_preview::ByteFormat::Utf16
     };
 
+    let target = source
+        .as_deref()
+        .and_then(|contents| {
+            PREVIEW_STATE
+                .with_borrow(|state| state.history.component_to_show(&component.url, contents))
+        })
+        .or_else(|| component.component.clone());
     let compile_inputs = Rc::downgrade(&inputs);
     let (mut diagnostics, compiled, open_import_callback, source_file_versions, no_component) =
         parse_source(
@@ -2838,7 +2664,7 @@ async fn reload_preview_impl(
             version,
             source,
             style,
-            component.component.clone(),
+            target,
             move |path| {
                 let inputs = compile_inputs.upgrade();
                 Box::pin(async move {
@@ -2900,11 +2726,17 @@ async fn reload_preview_impl(
             if current != &component {
                 return false;
             }
-            current.component = Some(loaded_component_name);
+            current.component = Some(loaded_component_name.clone());
             true
         });
         if current_preview_loaded {
             record_current_project();
+            if component.component.as_ref() != Some(&loaded_component_name) {
+                request_preview(PreviewComponent {
+                    url: component.url,
+                    component: Some(loaded_component_name),
+                });
+            }
         }
     }
 
@@ -3479,7 +3311,7 @@ pub mod test {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use i_slint_editor_preview::PreviewToLsp;
+    use i_slint_editor_preview::{PreviewToLsp, editing::text_edit};
     use i_slint_live_preview::protocol::PreviewToLspMessage;
     use slint::Model;
     use std::assert_matches;
@@ -4227,53 +4059,7 @@ mod tests {
     }
 
     #[test]
-    fn project_display_edits_use_the_raw_manifest() {
-        let editor = availability_test_editor();
-        apply_availability_test_source(
-            &editor,
-            "export component Main inherits Rectangle {}",
-            true,
-        );
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("slint-project.json");
-        let url = Url::from_file_path(&path).unwrap();
-        let original = r#"{"edition":"1.20","main":"main.slint",/* keep */"metadata":{"visual-editor":{"old":"🦊"}}}"#;
-        std::fs::write(&path, original).unwrap();
-        set_contents(&VersionedUrl::new(url.clone(), Some(1)), original.into());
-        let messages = Rc::new(RefCell::new(Vec::new()));
-        PREVIEW_STATE.with_borrow_mut(|state| {
-            *state.to_lsp.borrow_mut() =
-                Some(Rc::new(CapturePreviewToLsp { messages: messages.clone() }));
-        });
-        let document_cache = document_cache().unwrap();
-        let source_file = PREVIEW_STATE.with_borrow(|state| {
-            workspace_edit_source_file(&document_cache, &state.source_code, &url).unwrap()
-        });
-        let edit = project_file::update_displays_edit(
-            &source_file,
-            Some(1),
-            &[ui::Display { width: 720, height: 1280, name: "Tablet".into() }],
-            document_cache.format,
-        )
-        .unwrap();
-        assert!(send_workspace_edit("Displays".into(), edit.clone(), true));
-        assert!(!send_workspace_edit("Successive displays".into(), edit.clone(), true));
-        let result =
-            text_edit::apply_workspace_edit_with_source(&edit, document_cache.format, |_| {
-                Some(source_file.clone())
-            })
-            .unwrap();
-        assert!(result[0].contents.contains("Tablet"));
-        assert!(result[0].contents.contains("/* keep */"));
-        assert_eq!(inspector_test_workspace_edit(&messages.borrow()), edit);
-        set_contents(&VersionedUrl::new(url, None), result[0].contents.clone());
-        preview_instance_ready();
-        assert!(!editor.global::<ui::Api>().get_undo_enabled());
-        reset_preview_state(Default::default());
-    }
-
-    #[test]
-    fn adding_component_sends_the_edit_before_clearing_and_reloads_its_source() {
+    fn adding_component_keeps_the_current_preview_until_its_source_arrives() {
         let editor = availability_test_editor();
         apply_availability_test_source(
             &editor,
@@ -4288,6 +4074,7 @@ mod tests {
                 Some(Rc::new(CapturePreviewToLsp { messages: messages.clone() }));
         });
 
+        let original_selection = selected_element().unwrap();
         add_new_component();
 
         let messages = messages.borrow();
@@ -4299,13 +4086,15 @@ mod tests {
             panic!("Expected one edited file");
         };
         PREVIEW_STATE.with_borrow(|state| {
-            assert!(state.component_instance().is_none());
+            assert!(state.component_instance().is_some());
             assert!(state.dependencies.contains(&url));
+            assert_eq!(state.current_component().unwrap().component.as_deref(), Some("Main"));
             assert_eq!(
-                state.current_component().unwrap().component.as_deref(),
+                state.history.component_to_show(&url, &edited.contents).as_deref(),
                 Some("MyComponent")
             );
-            assert!(state.selected.is_none());
+            assert!(state.history.component_to_show(&url, "export component Other {}").is_none());
+            assert_eq!(state.selected.as_ref(), Some(&original_selection));
         });
         set_contents(&VersionedUrl::new(url, Some(25)), edited.contents.clone());
         assert_eq!(
@@ -4934,7 +4723,7 @@ export component Main {
         let cache = document_cache().unwrap();
         PREVIEW_STATE.with_borrow(|state| {
             text_edit::apply_workspace_edit_with_source(edit, cache.format, |url| {
-                workspace_edit_source_file(&cache, &state.source_code, url)
+                workspace_edit::source_file(&cache, &state.source_code, url)
             })
             .unwrap()
         })
@@ -4992,7 +4781,7 @@ export component Main {
         assert!(inspector::commit_properties());
 
         set_contents(&VersionedUrl::new(url, None), ROTATED_SOURCE.into());
-        assert!(file_edit_pending());
+        assert!(workspace_edit::is_pending());
         reset_preview_state(Default::default());
     }
 
@@ -5124,7 +4913,7 @@ export component Main {
         }
         assert_eq!(properties_api.get_recent_fills().row_count(), 0);
         assert!(inspector::commit_properties());
-        assert!(file_edit_pending());
+        assert!(workspace_edit::is_pending());
         let undo_while_pending = api.get_undo_enabled();
         assert_eq!(properties_api.get_recent_fills().row_count(), 0);
         let edit = inspector_test_workspace_edit(&messages.as_ref().borrow());
@@ -5344,7 +5133,7 @@ export component Main {
             }
             assert_eq!(geometry_of(&instance, "inner").transform_rotation, previous);
             PREVIEW_STATE.with_borrow(|state| assert!(state.inspector_edit.is_none()));
-            assert!(!file_edit_pending());
+            assert!(!workspace_edit::is_pending());
             assert!(messages.as_ref().borrow().is_empty());
         }
         reset_preview_state(Default::default());
@@ -5361,7 +5150,7 @@ export component Main {
         let messages = inspector_test_messages();
         override_selected_element_border_radius(ui::CanvasCorner::TopRight, 12., true);
         persist_selected_element_border_radius();
-        assert!(!file_edit_pending());
+        assert!(!workspace_edit::is_pending());
         assert!(messages.as_ref().borrow().is_empty());
         reset_preview_state(Default::default());
     }
@@ -5378,7 +5167,7 @@ export component Main {
             ui::CoordinateSpace::Parent,
         );
         assert!(!persist_selected_element_geometry());
-        assert!(!file_edit_pending());
+        assert!(!workspace_edit::is_pending());
         assert!(messages.as_ref().borrow().is_empty());
         reset_preview_state(Default::default());
     }

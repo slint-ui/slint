@@ -181,7 +181,7 @@ pub(super) fn refresh() {
         )
     });
     let target = ready.then(target).flatten();
-    if ready && !submitted && !file_edit_pending() {
+    if ready && !submitted && !workspace_edit::is_pending() {
         if let Some(target) = &target {
             if PREVIEW_STATE.with_borrow(|state| {
                 state.text_edit_session.is_none() && target.selection.editing_text
@@ -241,7 +241,7 @@ fn begin() -> ui::InlineTextEditStart {
     }) {
         return ui::InlineTextEditStart { success: true, text, color };
     }
-    if file_edit_pending() {
+    if workspace_edit::is_pending() {
         return ui::InlineTextEditStart::default();
     }
     let Some(target) = target() else { return ui::InlineTextEditStart::default() };
@@ -301,8 +301,12 @@ fn commit(text: SharedString) -> bool {
             ui::convert_simple_string(text).to_string(),
         )],
     );
-    let submitted =
-        send_workspace_edit_with_callback("Edit text".into(), edit, true, edit_finished);
+    let submitted = workspace_edit::send_with_post_edit(
+        "Edit text".into(),
+        edit,
+        true,
+        PostEdit { callback: Some(Box::new(edit_finished)), ..Default::default() },
+    );
     if submitted {
         PREVIEW_STATE.with_borrow_mut(|state| {
             if let Some(session) = state.text_edit_session.as_mut() {
@@ -553,10 +557,10 @@ export component Win inherits Window {
         assert!(commit("Edited".into()));
         assert!(editor.global::<ui::InlineTextEdit>().get_active());
         assert!(editor.global::<ui::InlineTextEdit>().get_commit_pending());
-        i_slint_backend_testing::mock_elapsed_time(WORKSPACE_EDIT_TIMEOUT_MS - 1);
-        assert!(file_edit_pending());
+        i_slint_backend_testing::mock_elapsed_time(workspace_edit::WORKSPACE_EDIT_TIMEOUT_MS - 1);
+        assert!(workspace_edit::is_pending());
         i_slint_backend_testing::mock_elapsed_time(1);
-        assert!(!file_edit_pending());
+        assert!(!workspace_edit::is_pending());
         assert!(editor.global::<ui::InlineTextEdit>().get_active());
         assert!(!editor.global::<ui::InlineTextEdit>().get_commit_pending());
         assert_eq!(to_lsp.0.borrow().len(), 1);
