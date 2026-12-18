@@ -476,7 +476,9 @@ fn new_editor_session() -> editor_preview::EditorSession {
     let compiler_config =
         CompilerConfiguration { format: editor_preview::ByteFormat::Utf8, ..Default::default() };
 
-    editor_preview::EditorSession::new(compiler_config)
+    let mut session = editor_preview::EditorSession::new(compiler_config);
+    session.fallback_to_last_exported = true;
+    session
 }
 
 async fn trigger_editor_file_watcher(
