@@ -755,7 +755,7 @@ mod tests {
     #[test]
     fn identical_display_update_does_not_block_a_subsequent_edit() {
         let directory = tempfile::tempdir().unwrap();
-        project_editor(directory.path());
+        let editor = project_editor(directory.path());
         let displays = vec![display(390, 1080)];
         let json =
             serde_json::to_string(&VisualEditorSettings { displays: displays.clone() }).unwrap();
@@ -764,13 +764,15 @@ mod tests {
             format!(r#"{{"edition":"1.20","metadata":{{"visual-editor":{json}}}}}"#),
         );
         assert!(update(&displays).is_ok());
-        assert!(
-            crate::preview::PREVIEW_STATE.with_borrow(|state| state.pending_documents.is_empty())
-        );
+        assert!(!workspace_edit::is_pending());
+
         assert!(update(&[]).is_ok());
-        assert!(
-            crate::preview::PREVIEW_STATE.with_borrow(|state| !state.pending_documents.is_empty())
-        );
+        assert!(workspace_edit::is_pending());
+        assert!(update(&[]).is_err());
+
+        publish_file(directory.path(), contents(&[]));
+        assert!(!workspace_edit::is_pending());
+        assert!(!editor.global::<ui::Api>().get_undo_enabled());
     }
 
     #[test]

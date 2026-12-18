@@ -4059,52 +4059,6 @@ mod tests {
     }
 
     #[test]
-    fn project_display_edits_use_the_raw_manifest() {
-        let editor = availability_test_editor();
-        apply_availability_test_source(
-            &editor,
-            "export component Main inherits Rectangle {}",
-            true,
-        );
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("slint-project.json");
-        let url = Url::from_file_path(&path).unwrap();
-        let original = r#"{"edition":"1.20","main":"main.slint",/* keep */"metadata":{"visual-editor":{"old":"🦊"}}}"#;
-        std::fs::write(&path, original).unwrap();
-        set_contents(&VersionedUrl::new(url.clone(), Some(1)), original.into());
-        let messages = Rc::new(RefCell::new(Vec::new()));
-        PREVIEW_STATE.with_borrow_mut(|state| {
-            *state.to_lsp.borrow_mut() =
-                Some(Rc::new(CapturePreviewToLsp { messages: messages.clone() }));
-        });
-        let document_cache = document_cache().unwrap();
-        let source_file = PREVIEW_STATE.with_borrow(|state| {
-            workspace_edit::source_file(&document_cache, &state.source_code, &url).unwrap()
-        });
-        let edit = project_file::update_displays_edit(
-            &source_file,
-            Some(1),
-            &[ui::Display { width: 720, height: 1280, name: "Tablet".into() }],
-            document_cache.format,
-        )
-        .unwrap();
-        assert!(workspace_edit::send("Displays".into(), edit.clone(), true));
-        assert!(!workspace_edit::send("Successive displays".into(), edit.clone(), true));
-        let result =
-            text_edit::apply_workspace_edit_with_source(&edit, document_cache.format, |_| {
-                Some(source_file.clone())
-            })
-            .unwrap();
-        assert!(result[0].contents.contains("Tablet"));
-        assert!(result[0].contents.contains("/* keep */"));
-        assert_eq!(inspector_test_workspace_edit(&messages.borrow()), edit);
-        set_contents(&VersionedUrl::new(url, None), result[0].contents.clone());
-        preview_instance_ready();
-        assert!(!editor.global::<ui::Api>().get_undo_enabled());
-        reset_preview_state(Default::default());
-    }
-
-    #[test]
     fn adding_component_keeps_the_current_preview_until_its_source_arrives() {
         let editor = availability_test_editor();
         apply_availability_test_source(
