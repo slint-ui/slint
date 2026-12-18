@@ -2,113 +2,59 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { ListView } from "std-widgets.slint";
-import { ButtonBase } from "../../../../../headless/headless.slint";
 import { AppState } from "../../../app-state.slint";
-import { Style, Metrics, TreeStyle, TreeRowStyle } from "../../../style.slint";
+import { Style, Colors, Metrics, TreeStyle } from "../../../style.slint";
 import { Api, DropLocation, OutlineTreeNode } from "../../../api.slint";
+import { Diagnostics } from "../../../diagnostics.slint";
 import { ElementVisuals } from "../../../element-visuals.slint";
 import { Icons } from "../../../icons/index.slint";
 import { EditorScrollIndicators, EditorTooltip, ElementNameLabel } from "../../../components/index.slint";
-import { OutlineDragRow } from "../../shell/index.slint";
-
-component OutlineChildButton inherits ButtonBase {
-    in property <TreeRowStyle> style;
-
-    width: root.style.hit-size;
-    height: root.style.hit-size;
-    mouse-cursor: pointer;
-    focus-on-tab-navigation: false;
-
-    background << Rectangle {
-        border-radius: root.style.radius;
-        background: root.hovered ? root.style.hover-background : transparent;
-    }
-
-    content << Image {
-        width: Metrics.icon-small;
-        height: Metrics.icon-small;
-        source: root.icon;
-        colorize: root.style.foreground;
-    }
-
-    EditorTooltip {
-        hovered: root.hovered;
-        text: root.text;
-    }
-}
 
 component EditorTreeRow {
     in property <TreeStyle> style: Style.tree;
     in-out property <OutlineTreeNode> node;
     in property <string> current-source-uri;
     in property <int> current-offset;
-    in property <int> max-gutter-columns;
     in property <bool> tree-has-hover: false;
-    in property <bool> content-has-hover;
     in property <Point> tree-pointer;
     in property <int> row-index: -1;
     in property <string> hovered-source-uri;
     in property <int> hovered-offset: -1;
     in property <bool> editing-id;
+    in property <bool> keyboard-focused;
 
-    in property <bool> hide-drag-source;
-    in property <bool> gap-before;
-    in property <bool> gap-after;
-    in property <OutlineTreeNode> gap-target;
-    in property <int> gap-target-index;
-    in property <DropLocation> gap-location;
-    callback drop-target-changed(int, DropLocation, bool);
-
-    pure callback make-drag-data(string, int) -> data-transfer;
-    callback can-drop(DropEvent, string, int, DropLocation) -> DragAction;
-    callback dropped(DropEvent, string, int, DropLocation) -> DragAction;
     callback current-requested(string, int);
     callback drag-started();
     callback row-hover-changed(int, bool);
     callback expanded-changed(int, bool);
-    callback add-child-requested(string, int);
     callback id-edit-requested();
     callback id-edit-finished(string, int, string);
     callback id-edit-cancelled();
-    callback remove-child-requested();
+    callback context-menu-requested(Point);
 
     property <bool> current: node.uri == current-source-uri && node.offset == current-offset;
-    property <int> level-safe: max(1, node.indent-level + 1);
-    property <int> gutter-segments: max(0, level-safe - 1);
-    property <bool> row-has-hover: !AppState.has-active-drag() && root.content-has-hover
+    property <bool> row-has-hover: !AppState.has-active-drag() && root.tree-has-hover
         && root.tree-pointer.x >= root.absolute-position.x
         && root.tree-pointer.x < root.absolute-position.x + root.width
-        && root.tree-pointer.y >= root.absolute-position.y + root.content-y
-        && root.tree-pointer.y < root.absolute-position.y + root.content-y + Metrics.outline-row-height;
+        && root.tree-pointer.y >= root.absolute-position.y
+        && root.tree-pointer.y < root.absolute-position.y + root.height;
     property <bool> is-component: node.indent-level == 0;
     property <bool> has-name: !root.is-component && (node.element-id != "" || root.editing-id);
     property <string> row-label: node.element-id != "" ? node.element-id : node.element-type;
+    property <string> editable-name: root.is-component ? node.element-type : node.element-id;
     property <DropLocation> active-drop-location: DropLocation.onto;
-    property <bool> drop-allowed: false;
     property <Point> grab-offset;
-    property <bool> pointer-in-gap: false;
-    property <length> gap-height: root.gap-before || root.gap-after ? Metrics.outline-row-height : 0px;
-    property <length> content-y: root.gap-before ? root.gap-height : 0px;
     property <image> row-icon: ElementVisuals.for-kind(node.icon-kind).icon;
-    property <string> add-child-label: !root.current ? ""
-        : root.node.element-type == "TabWidget" ? @tr("Add Tab")
-        : root.node.element-type == "RadioGroup" ? @tr("Add Radio Button")
-        : "";
-    property <bool> show-add-child: root.add-child-label != "";
+    property <bool> drop-onto: row-drop.has-drag && root.active-drop-location == DropLocation.onto;
+    property <bool> drop-beside: row-drop.has-drag && root.active-drop-location != DropLocation.onto;
 
-    property <string> remove-child-label: !root.current ? ""
-        : root.node.element-type == "Tab" ? @tr("Remove Tab")
-        : root.node.element-type == "RadioButton" ? @tr("Remove Radio Button")
-        : "";
-    property <bool> show-remove-child: root.remove-child-label != "";
-
-    height: Metrics.outline-row-height + root.gap-height;
+    height: Metrics.outline-row-height;
     vertical-stretch: 0;
     horizontal-stretch: 1;
     accessible-role: AccessibleRole.list-item;
     accessible-label: root.row-label;
     accessible-item-index: root.row-index;
-    accessible-description: @tr("Hierarchy level {}", root.level-safe);
+    accessible-description: @tr("Hierarchy level {}", root.node.indent-level + 1);
     accessible-item-selectable: true;
     accessible-item-selected: root.current;
     accessible-expanded: root.node.has-children && root.node.is-expanded;
@@ -137,7 +83,7 @@ component EditorTreeRow {
         if !root.editing-id {
             return;
         }
-        if text == root.node.element-id {
+        if text == root.editable-name {
             root.id-edit-cancelled();
         } else {
             root.id-edit-finished(root.node.uri, root.node.offset, text);
@@ -150,30 +96,14 @@ component EditorTreeRow {
         }
     }
 
-    function drop-location-for-y(y: length) -> DropLocation {
-        if root.gap-before && y < root.gap-height {
-            return y > Metrics.outline-row-height * 2 / 3 ? DropLocation.after : root.gap-location;
-        }
-        if root.gap-after && y >= Metrics.outline-row-height - 4px {
-            return root.gap-location;
-        }
-        let content-y = y - root.content-y;
-        if content-y < Metrics.outline-row-height / 3 {
-            return DropLocation.before;
-        }
-        if content-y > Metrics.outline-row-height * 2 / 3 {
-            return DropLocation.after;
-        }
-        return DropLocation.onto;
-    }
-
-    function in-gap(y: length) -> bool {
-        return (root.gap-before && y < root.gap-height)
-            || (root.gap-after && y >= Metrics.outline-row-height - 4px);
-    }
-
-    function can-use-drop-location(location: DropLocation) -> bool {
-        return root.node.indent-level > 0 || location == DropLocation.onto;
+    function update-drop-location(event: DropEvent) -> bool {
+        AppState.update-outline-drag-position(root.drop-event-window-position(event));
+        root.active-drop-location = event.position.y < root.height / 3
+            ? DropLocation.before
+            : event.position.y > root.height * 2 / 3
+            ? DropLocation.after
+            : DropLocation.onto;
+        return !root.is-component || root.active-drop-location == DropLocation.onto;
     }
 
     function pointer-window-position() -> Point {
@@ -190,313 +120,227 @@ component EditorTreeRow {
         };
     }
 
-    VerticalLayout {
-        alignment: start;
-        horizontal-stretch: 1;
+    row-highlight := Rectangle {
+        x: Style.sidebar-spacing.list-inset;
+        width: parent.width - self.x;
+        border-radius: root.style.row.radius;
+        border-width: root.drop-onto
+            ? root.style.drop-border-width
+            : root.keyboard-focused ? Metrics.focus-width : 0px;
+        border-color: root.keyboard-focused ? Colors.focus : root.style.row.accent;
+        background: root.current
+            ? root.style.row.selected-background
+            : root.drop-onto
+            ? root.style.drop-background
+            : root.row-has-hover
+                || (root.node.uri == root.hovered-source-uri && root.node.offset == root.hovered-offset)
+            ? root.style.row.hover-background
+            : transparent;
+    }
 
-        Rectangle {
-            height: root.height;
-            vertical-stretch: 0;
-            horizontal-stretch: 1;
+    row-drag := DragArea {
+        enabled: !root.editing-id;
+        data: Api.move-element-instance-data(root.node.uri, root.node.offset);
+        allow-move: true;
+        opacity: self.dragging ? root.style.row.drag-opacity : 1;
 
-            row-chrome := Rectangle {
-                opacity: root.hide-drag-source && row-drag.dragging ? 0 : 1;
-                horizontal-stretch: 1;
-                height: Metrics.outline-row-height + root.gap-height;
+        changed dragging => {
+            if self.dragging {
+                AppState.outline-drag-icon-opacity = root.current ? 1 : root.style.row.icon-opacity;
+                root.drag-started();
+                AppState.outline-drag-grab-offset = root.grab-offset;
+                AppState.outline-drag-preview-size = { width: root.width, height: Metrics.outline-row-height };
+                AppState.outline-drag-content-inset = row-content.absolute-position.x - root.absolute-position.x;
+                AppState.start-outline-drag(
+                    root.is-component ? "" : root.node.element-id,
+                    root.node.element-type,
+                    root.row-icon,
+                    root.pointer-window-position(),
+                );
+            } else {
+                AppState.finish-outline-drag();
+            }
+        }
 
-                row-highlight := Rectangle {
-                    x: Style.sidebar-spacing.list-inset;
-                    width: parent.width - self.x;
-                    y: root.content-y;
-                    height: Metrics.outline-row-height;
-                    border-radius: root.style.row.radius;
-                    border-width: row-drop.has-drag
-                        && root.drop-allowed
-                        && root.active-drop-location == DropLocation.onto
-                        && !root.pointer-in-gap
-                        ? root.style.drop-border-width
-                        : 0px;
-                    border-color: root.style.row.accent;
-                    background: root.current
-                        ? root.style.row.selected-background
-                        : row-drop.has-drag
-                        && root.drop-allowed
-                        && root.active-drop-location == DropLocation.onto
-                        && !root.pointer-in-gap
-                        ? root.style.drop-background
-                        : root.row-has-hover
-                            || (root.node.uri == root.hovered-source-uri && root.node.offset == root.hovered-offset)
-                        ? root.style.row.hover-background
-                        : transparent;
+        row-drop := DropArea {
+            can-drop(event) => {
+                return !AppState.drag-cancelled() && !row-drag.dragging && root.update-drop-location(event)
+                    && Api.outline-can-drop(event.data, root.node.uri, root.node.offset, root.active-drop-location)
+                    ? event.proposed-action
+                    : DragAction.none;
+            }
+            dropped(event) => {
+                if AppState.drag-cancelled() {
+                    AppState.finish-outline-drag();
+                    return DragAction.none;
+                }
+                if !root.update-drop-location(event) {
+                    return DragAction.none;
+                }
+                AppState.finish-outline-drag();
+                Api.outline-drop(event.data, root.node.uri, root.node.offset, root.active-drop-location);
+                return event.proposed-action;
+            }
+        }
+
+        row-touch := TouchArea {
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && (event.button == PointerEventButton.right
+                    || (Platform.os == OperatingSystemType.macos && event.button == PointerEventButton.left && event.modifiers.meta)) {
+                    root.select();
+                    root.context-menu-requested({
+                        x: self.absolute-position.x + self.mouse-x,
+                        y: self.absolute-position.y + self.mouse-y,
+                    });
+                    return;
+                }
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    AppState.outline-drag-background = row-highlight.background;
+                    let position = root.pointer-window-position();
+                    root.grab-offset = {
+                        x: position.x - root.absolute-position.x,
+                        y: position.y - root.absolute-position.y,
+                    };
+                }
+            }
+            clicked => {
+                root.select();
+            }
+            double-clicked => {
+                root.id-edit-requested();
+            }
+        }
+
+        HorizontalLayout {
+            alignment: LayoutAlignment.start;
+            cross-axis-alignment: center;
+            padding-left: root.style.row.padding-inline + root.node.indent-level * root.style.row.toggle-width;
+            padding-right: root.style.row.padding-inline;
+            min-height: Metrics.outline-row-height;
+
+            Rectangle {
+                width: root.style.row.hit-size;
+                height: Metrics.outline-row-height;
+
+                disclosure-touch := TouchArea {
+                    width: root.style.row.hit-size;
+                    height: root.style.row.hit-size;
+                    y: (parent.height - self.height) / 2;
+                    clicked => {
+                        root.toggle-expanded();
+                    }
                 }
 
-                row-drag := DragArea {
-                    enabled: !root.editing-id;
-                    data: root.make-drag-data(root.node.uri, root.node.offset);
-                    allow-move: true;
-                    opacity: self.dragging ? root.style.row.drag-opacity : 1;
+                Image {
+                    visible: root.node.has-children;
+                    opacity: root.tree-has-hover ? 1 : 0;
+                    width: Metrics.icon-small;
+                    height: Metrics.icon-small;
+                    x: 0px;
+                    y: (parent.height - self.height) / 2;
+                    source: root.node.is-expanded ? Icons.chevron-down : Icons.chevron-right;
+                    colorize: root.style.row.muted;
+                }
+            }
 
-                    changed dragging => {
-                        if self.dragging {
-                            AppState.outline-drag-icon-opacity = root.current ? 1 : root.style.row.icon-opacity;
-                            root.drag-started();
-                            AppState.outline-drag-grab-offset = root.grab-offset;
-                            AppState.outline-drag-preview-size = { width: root.width, height: Metrics.outline-row-height };
-                            AppState.outline-drag-content-inset = row-content.absolute-position.x - root.absolute-position.x;
-                            AppState.start-outline-drag(
-                                root.is-component ? "" : root.node.element-id,
-                                root.node.element-type,
-                                root.row-icon,
-                                root.pointer-window-position(),
-                            );
-                        } else {
-                            AppState.finish-outline-drag();
-                        }
-                    }
+            row-content := HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: root.style.row.gap;
+                alignment: LayoutAlignment.start;
+                cross-axis-alignment: center;
+                padding-right: root.style.row.padding-inline;
+                min-height: Metrics.outline-row-height;
 
-                    row-drop := DropArea {
-                        can-drop(event) => {
-                            if AppState.drag-cancelled() || row-drag.dragging {
-                                root.drop-allowed = false;
-                                root.drop-target-changed(root.row-index, root.active-drop-location, false);
-                                return DragAction.none;
-                            }
-                            AppState.update-outline-drag-position(root.drop-event-window-position(event));
-                            let gap = root.in-gap(event.position.y);
-                            root.pointer-in-gap = gap;
-                            let target = gap ? root.gap-target : root.node;
-                            let target-index = gap ? root.gap-target-index : root.row-index;
-                            root.active-drop-location = root.drop-location-for-y(event.position.y);
-                            if !root.can-use-drop-location(root.active-drop-location) {
-                                root.drop-allowed = false;
-                                root.drop-target-changed(root.row-index, root.active-drop-location, false);
-                                return DragAction.none;
-                            }
-                            let action = root.can-drop(
-                                event,
-                                target.uri,
-                                target.offset,
-                                root.active-drop-location,
-                            );
-                            root.drop-allowed = action != DragAction.none;
-                            root.drop-target-changed(target-index, root.active-drop-location, root.drop-allowed);
-                            return action;
-                        }
-                        dropped(event) => {
-                            if AppState.drag-cancelled() {
-                                root.drop-allowed = false;
-                                AppState.finish-outline-drag();
-                                return DragAction.none;
-                            }
-                            AppState.update-outline-drag-position(root.drop-event-window-position(event));
-                            let gap = root.in-gap(event.position.y);
-                            root.pointer-in-gap = gap;
-                            let target = gap ? root.gap-target : root.node;
-                            root.active-drop-location = root.drop-location-for-y(event.position.y);
-                            if !root.can-use-drop-location(root.active-drop-location) {
-                                root.drop-allowed = false;
-                                root.drop-target-changed(root.row-index, root.active-drop-location, false);
-                                return DragAction.none;
-                            }
-                            root.drop-allowed = false;
-                            AppState.finish-outline-drag();
-                            return root.dropped(
-                                event,
-                                target.uri,
-                                target.offset,
-                                root.active-drop-location,
-                            );
-                        }
-                    }
+                Image {
+                    width: root.style.row.icon-size;
+                    height: root.style.row.icon-size;
+                    source: root.row-icon;
+                    colorize: root.style.row.foreground;
+                    opacity: root.current ? 1 : root.style.row.icon-opacity;
+                }
 
-                    row-touch := TouchArea {
-                        width: parent.width;
-                        y: root.content-y;
-                        height: Metrics.outline-row-height;
-                        pointer-event(event) => {
-                            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
-                                AppState.outline-drag-background = row-highlight.background;
-                                let position = root.pointer-window-position();
-                                root.grab-offset = {
-                                    x: position.x - root.absolute-position.x,
-                                    y: position.y - root.absolute-position.y,
-                                };
-                            }
-                        }
-                        clicked => {
-                            root.select();
-                        }
-                        double-clicked => {
-                            if !root.is-component {
-                                root.id-edit-requested();
-                            }
-                        }
-                    }
+                ElementNameLabel {
+                    element-id: root.node.element-id;
+                    element-type: root.node.element-type;
+                    show-id: !root.is-component && !root.editing-id;
+                    show-type: !root.is-component || !root.editing-id;
+                    show-separator: root.has-name;
+                    strong-type: root.is-component;
+                    font-size: root.style.row.font-size;
+                    foreground: root.style.row.foreground;
+                    muted: root.style.row.muted;
 
-                    HorizontalLayout {
-                        x: 0px;
-                        y: root.content-y;
-                        width: parent.width;
-                        height: Metrics.outline-row-height;
-                        alignment: LayoutAlignment.start;
-                        cross-axis-alignment: center;
-                        padding-left: root.style.row.padding-inline;
-                        padding-right: root.style.row.padding-inline;
-                        min-height: Metrics.outline-row-height;
+                    if root.editing-id: Rectangle {
+                        min-width: root.style.row.id-editor-min-width;
+                        preferred-width: id-measure.preferred-width + 2 * root.style.row.padding-inline + 2 * Metrics.border-width;
+                        horizontal-stretch: 0;
+                        height: Metrics.outline-row-height - 4px;
+                        border-width: Metrics.border-width;
+                        border-color: root.style.row.accent;
+                        border-radius: root.style.row.radius;
+                        background: Style.field.appearance.focus.background;
 
-                        if root.gutter-segments > 0: Rectangle {
-                            width: min(root.gutter-segments, root.max-gutter-columns) * root.style.row.toggle-width;
-                            height: Metrics.outline-row-height;
-                        }
-
-                        Rectangle {
-                            width: root.style.row.hit-size;
-                            height: Metrics.outline-row-height;
-
-                            disclosure-touch := TouchArea {
-                                width: root.style.row.hit-size;
-                                height: root.style.row.hit-size;
-                                y: (parent.height - self.height) / 2;
-                                clicked => {
-                                    root.toggle-expanded();
-                                }
+                        FocusScope {
+                            KeyBinding {
+                                keys: @keys(Escape);
+                                activated => root.id-edit-cancelled();
                             }
 
-                            Image {
-                                visible: root.node.has-children;
-                                opacity: root.tree-has-hover ? 1 : 0;
-                                width: Metrics.icon-small;
-                                height: Metrics.icon-small;
-                                x: 0px;
-                                y: (parent.height - self.height) / 2;
-                                source: root.node.is-expanded ? Icons.chevron-down : Icons.chevron-right;
-                                colorize: root.style.row.muted;
-                            }
-                        }
-
-                        row-content := HorizontalLayout {
-                            horizontal-stretch: 1;
-                            spacing: root.style.row.gap;
-                            alignment: LayoutAlignment.start;
-                            cross-axis-alignment: center;
-                            padding-right: root.style.row.padding-inline;
-                            min-height: Metrics.outline-row-height;
-
-                            Image {
-                                width: root.style.row.icon-size;
-                                height: root.style.row.icon-size;
-                                source: root.row-icon;
-                                colorize: root.style.row.foreground;
-                                opacity: root.current ? 1 : root.style.row.icon-opacity;
-                            }
-
-                            ElementNameLabel {
-                                element-id: root.node.element-id;
-                                element-type: root.node.element-type;
-                                show-id: !root.is-component && !root.editing-id;
-                                show-separator: root.has-name;
-                                strong-type: root.is-component;
+                            id-input := TextInput {
+                                x: root.style.row.padding-inline;
+                                width: parent.width - 2 * self.x;
+                                height: parent.height;
+                                text: root.editable-name;
+                                vertical-alignment: center;
+                                color: root.style.row.foreground;
                                 font-size: root.style.row.font-size;
-                                foreground: root.style.row.foreground;
-                                muted: root.style.row.muted;
-
-                                if root.editing-id: Rectangle {
-                                    min-width: root.style.row.id-editor-min-width;
-                                    preferred-width: id-measure.preferred-width + 2 * root.style.row.padding-inline + 2 * Metrics.border-width;
-                                    horizontal-stretch: 0;
-                                    height: Metrics.outline-row-height - 4px;
-                                    border-width: Metrics.border-width;
-                                    border-color: root.style.row.accent;
-                                    border-radius: root.style.row.radius;
-                                    background: Style.field.appearance.focus.background;
-
-                                    FocusScope {
-                                        KeyBinding {
-                                            keys: @keys(Escape);
-                                            activated => root.id-edit-cancelled();
-                                        }
-
-                                        id-input := TextInput {
-                                            x: root.style.row.padding-inline;
-                                            width: parent.width - 2 * self.x;
-                                            height: parent.height;
-                                            text: root.node.element-id;
-                                            vertical-alignment: center;
-                                            color: root.style.row.foreground;
-                                            font-size: root.style.row.font-size;
-                                            selection-background-color: Style.field.appearance.selection;
-                                            selection-foreground-color: Style.field.appearance.selection-foreground;
-                                            accessible-label: @tr("Element id");
-                                            init => {
-                                                self.focus();
-                                                self.select-all();
-                                            }
-                                            edited => {
-                                                let normalized = Api.normalize-element-id(self.text);
-                                                if normalized != self.text {
-                                                    let cursor = Api.normalized-element-id-cursor(self.text, self.cursor-position-byte-offset);
-                                                    self.text = normalized;
-                                                    self.set-selection-offsets(cursor, cursor);
-                                                }
-                                            }
-                                            accepted => {
-                                                root.finish-id-edit(self.text);
-                                            }
-                                            changed has-focus => {
-                                                if !self.has-focus {
-                                                    root.finish-id-edit(self.text);
-                                                }
-                                            }
-
-                                        }
-                                    }
-
-                                    id-measure := Text {
-                                        visible: false;
-                                        text: id-input.text;
-                                        font-size: root.style.row.font-size;
+                                selection-background-color: Style.field.appearance.selection;
+                                selection-foreground-color: Style.field.appearance.selection-foreground;
+                                text-cursor-width: 1px;
+                                accessible-label: root.is-component ? @tr("Component name") : @tr("Element id");
+                                init => {
+                                    self.focus();
+                                    self.select-all();
+                                }
+                                edited => {
+                                    let normalized = Api.normalize-element-id(self.text);
+                                    if normalized != self.text {
+                                        let cursor = Api.normalized-element-id-cursor(self.text, self.cursor-position-byte-offset);
+                                        self.text = normalized;
+                                        self.set-selection-offsets(cursor, cursor);
                                     }
                                 }
+                                accepted => {
+                                    root.finish-id-edit(self.text);
+                                }
+                                changed has-focus => {
+                                    if !self.has-focus {
+                                        root.finish-id-edit(self.text);
+                                    }
+                                }
+
                             }
                         }
 
-                        if root.show-add-child || root.show-remove-child: Rectangle {
-                            width: root.style.row.hit-size;
+                        id-measure := Text {
+                            visible: false;
+                            text: id-input.text;
+                            font-size: root.style.row.font-size;
                         }
-                    }
-
-                    if root.show-add-child: OutlineChildButton {
-                        x: parent.width - self.width - root.style.row.padding-inline;
-                        y: root.content-y + (Metrics.outline-row-height - self.height) / 2;
-                        style: root.style.row;
-                        text: root.add-child-label;
-                        icon: Icons.plus;
-                        clicked => { root.add-child-requested(root.node.uri, root.node.offset); }
-                    }
-
-                    if root.show-remove-child: OutlineChildButton {
-                        x: parent.width - self.width - root.style.row.padding-inline;
-                        y: root.content-y + (Metrics.outline-row-height - self.height) / 2;
-                        style: root.style.row;
-                        text: root.remove-child-label;
-                        icon: Icons.trash;
-                        clicked => { root.remove-child-requested(); }
-                    }
-
-                    if root.gap-before || root.gap-after: OutlineDragRow {
-                        style: root.style.row;
-                        row-background: root.style.row.hover-background;
-                        y: root.gap-before ? 0px : Metrics.outline-row-height;
-                        width: parent.width;
-                        height: root.gap-height;
-                        content-inset: root.style.row.padding-inline
-                            + (root.gap-target.indent-level + (root.gap-location == DropLocation.onto ? 1 : 0)) * root.style.row.toggle-width
-                            + root.style.row.hit-size;
-                        accessible-role: AccessibleRole.region;
-                        accessible-label: @tr("Outline insertion preview");
                     }
                 }
             }
+        }
+
+        if root.drop-beside: Rectangle {
+            x: root.style.row.padding-inline + (root.node.indent-level - 1) * root.style.row.toggle-width + root.style.row.hit-size;
+            y: root.active-drop-location == DropLocation.before ? 0px : parent.height - self.height;
+            width: parent.width - self.x;
+            height: root.style.drop-line-width;
+            border-radius: self.height / 2;
+            background: root.style.row.accent;
+            accessible-role: AccessibleRole.region;
+            accessible-label: @tr("Outline drop line");
         }
     }
 }
@@ -507,61 +351,36 @@ export component EditorTreeView inherits FocusScope {
     in property <string> current-source-uri: "";
     in property <int> current-offset: -1;
     in property <string> accessible-name: "";
-    in property <int> max-gutter-columns: 12;
     in property <bool> content-has-hover: false;
     in property <Point> pointer-position;
     in property <string> hovered-source-uri;
     in property <int> hovered-offset: -1;
     callback row-hovered(string, int, string);
     callback row-element-id-changed(string, int, string);
-    private property <int> drop-row: -1;
-    private property <DropLocation> drop-location: DropLocation.onto;
-    private property <Point> drag-pointer: AppState.outline-drag-pointer-position;
-    private property <bool> show-gap: AppState.outline-drag-active
-        && !AppState.outline-drag-cancelled && root.drop-row >= 0
-        && root.drag-pointer.x >= tree.absolute-position.x
-        && root.drag-pointer.x < tree.absolute-position.x + tree.width
-        && root.drag-pointer.y >= tree.absolute-position.y
-        && root.drag-pointer.y < tree.absolute-position.y + tree.height;
+    callback row-component-renamed(string, string, string);
     private property <int> hovered-row-index: -1;
     private property <int> focused-row-index: 0;
+    private property <int> visible-focus-index: min(root.focused-row-index, root.rows.length - 1);
+    private property <bool> has-focused-row: root.has-focus && root.visible-focus-index >= 0;
+    private property <bool> keyboard-focus;
     private property <string> editing-uri;
     private property <int> editing-offset: -1;
+    private property <OutlineTreeNode> menu-node;
 
-    pure callback make-row-drag-data(string, int) -> data-transfer;
-    callback row-can-drop(DropEvent, string, int, DropLocation) -> DragAction;
-    callback row-dropped(DropEvent, string, int, DropLocation) -> DragAction;
     callback row-current-requested(string, int);
     callback drag-started();
+    pure callback row-parent(int) -> int;
     callback row-expanded-changed(int, bool);
-    callback row-add-child-requested(string, int);
-    callback row-remove-child-requested();
 
     horizontal-stretch: 1;
     accessible-role: AccessibleRole.list;
     accessible-label: root.accessible-name;
-    accessible-delegate-focus: root.focused-row-index;
+    accessible-delegate-focus: root.visible-focus-index;
     accessible-item-count: root.rows.length;
-
-    changed show-gap => {
-        if !root.show-gap {
-            root.drop-row = -1;
-        }
-    }
-
-    public function clear-drop-target() {
-        root.drop-row = -1;
-    }
 
     function focus-row(index: int) {
         root.focused-row-index = index;
-        let height = tree.content-height / root.rows.length;
-        let y = tree.content-y + index * height;
-        if y < 0px {
-            tree.content-y -= y;
-        } else if y + height > tree.visible-height {
-            tree.content-y -= y + height - tree.visible-height;
-        }
+        tree.ensure-row-visible(index, ScrollBehavior.instant);
     }
 
     function edit-id(index: int) {
@@ -576,28 +395,139 @@ export component EditorTreeView inherits FocusScope {
         root.focus();
     }
 
-    KeyBinding {
-        keys: @keys(F2);
-        enabled: root.focused-row-index >= 0 && root.focused-row-index < root.rows.length
-            && root.rows[root.focused-row-index].indent-level > 0;
-        activated => root.edit-id(root.focused-row-index);
+    function show-context-menu(index: int, position: Point) {
+        root.menu-node = root.rows[index];
+        context-menu.show(position);
     }
 
-    key-pressed(event) => {
-        if event.text == Key.Tab {
-            let next = root.focused-row-index + (event.modifiers.shift ? -1 : 1);
-            if next >= 0 && next < root.rows.length {
-                root.focus-row(next);
-                return accept;
+    for shortcut in [@keys(Menu), @keys(Shift + F10)]: KeyBinding {
+        keys: shortcut;
+        enabled: root.has-focused-row;
+        activated => {
+            let index = root.visible-focus-index;
+            root.row-current-requested(root.rows[index].uri, root.rows[index].offset);
+            root.show-context-menu(index, {
+                x: tree.x + root.style.row.padding-inline,
+                y: tree.y + tree.content-y + (index + 1) * Metrics.outline-row-height,
+            });
+        }
+    }
+
+    context-menu := ContextMenuArea {
+        enabled: false;
+
+        Menu {
+            MenuItem {
+                title: @tr("Cut");
+                enabled: Diagnostics.preview-editable && root.menu-node.indent-level > 0;
+                activated => { Api.selected-element-cut(); }
+            }
+
+            MenuItem {
+                title: @tr("Copy");
+                enabled: Diagnostics.preview-editable && root.menu-node.indent-level > 0;
+                activated => { Api.selected-element-copy(); }
+            }
+
+            MenuItem {
+                title: @tr("Paste");
+                enabled: Diagnostics.preview-editable;
+                activated => { Api.paste-element(false, 0px, 0px); }
+            }
+
+            if root.menu-node.definition-uri != "": MenuSeparator { }
+            if root.menu-node.definition-uri != "": MenuItem {
+                title: @tr("Open Definition");
+                activated => {
+                    Api.show-preview-for(root.menu-node.definition-name, root.menu-node.definition-uri);
+                }
             }
         }
-        if (event.text == Key.Return || event.text == Key.Space)
-            && root.focused-row-index >= 0 && root.focused-row-index < root.rows.length {
-            let node = root.rows[root.focused-row-index];
-            root.row-current-requested(node.uri, node.offset);
-            return accept;
+    }
+
+    KeyBinding {
+        keys: @keys(F2);
+        enabled: root.has-focused-row;
+        activated => root.edit-id(root.visible-focus-index);
+    }
+
+    focus-changed-event(reason) => {
+        root.keyboard-focus = root.has-focus && reason == FocusReason.tab-navigation;
+        if root.keyboard-focus && root.rows.length > 0 {
+            root.focus-row(root.visible-focus-index);
         }
-        return reject;
+    }
+
+    for binding in [
+        { shortcut: @keys(Shift? + UpArrow), delta: -1 },
+        { shortcut: @keys(Shift? + DownArrow), delta: 1 },
+    ]: KeyBinding {
+        keys: binding.shortcut;
+        enabled: root.has-focused-row;
+        activated => root.navigate-to-row(root.visible-focus-index + binding.delta);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + Home);
+        enabled: root.has-focused-row;
+        activated => root.navigate-to-row(0);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + End);
+        enabled: root.has-focused-row;
+        activated => root.navigate-to-row(root.rows.length - 1);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + RightArrow);
+        enabled: root.has-focused-row;
+        activated => root.navigate-right();
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + LeftArrow);
+        enabled: root.has-focused-row;
+        activated => root.navigate-left();
+    }
+
+    for shortcut in [@keys(Shift? + Return), @keys(Shift? + Space)]: KeyBinding {
+        keys: shortcut;
+        enabled: root.has-focused-row;
+        activated => {
+            let node = root.rows[root.visible-focus-index];
+            root.row-current-requested(node.uri, node.offset);
+            root.keyboard-focus = true;
+        }
+    }
+
+    function navigate-to-row(index: int) {
+        root.focus-row(clamp(index, 0, root.rows.length - 1));
+        root.keyboard-focus = true;
+    }
+
+    function navigate-right() {
+        let index = root.visible-focus-index;
+        let node = root.rows[index];
+        root.keyboard-focus = true;
+        if node.has-children && !node.is-expanded {
+            root.row-expanded-changed(index, true);
+        } else if node.has-children && index + 1 < root.rows.length
+            && root.rows[index + 1].indent-level > node.indent-level {
+            root.focus-row(index + 1);
+        }
+    }
+
+    function navigate-left() {
+        let index = root.visible-focus-index;
+        let node = root.rows[index];
+        root.keyboard-focus = true;
+        if node.has-children && node.is-expanded {
+            root.row-expanded-changed(index, false);
+        } else {
+            let parent-index = root.row-parent(index);
+            if parent-index >= 0 { root.focus-row(parent-index); }
+        }
     }
 
     tree := ListView {
@@ -608,43 +538,16 @@ export component EditorTreeView inherits FocusScope {
             width: tree.visible-width;
             node <=> row;
             row-index: i;
+            keyboard-focused: root.keyboard-focus && root.has-focus && i == root.visible-focus-index;
             hovered-source-uri: root.hovered-source-uri;
             hovered-offset: root.hovered-offset;
             editing-id: row.uri == root.editing-uri && row.offset == root.editing-offset;
-            hide-drag-source: root.show-gap;
-            gap-before: root.show-gap && root.drop-location == DropLocation.before && i == root.drop-row;
-            gap-after: root.show-gap
-                && root.drop-location != DropLocation.before
-                && i >= root.drop-row
-                && (i == root.drop-row || row.indent-level > root.rows[root.drop-row].indent-level)
-                && (i + 1 == root.rows.length || root.rows[i + 1].indent-level <= root.rows[root.drop-row].indent-level);
-            gap-target: root.drop-row >= 0 ? root.rows[root.drop-row] : row;
-            gap-target-index: root.drop-row;
-            gap-location: root.drop-location;
-            drop-target-changed(index, location, allowed) => {
-                if allowed {
-                    root.drop-row = index;
-                    root.drop-location = location;
-                } else {
-                    root.drop-row = -1;
-                }
-            }
             current-source-uri: root.current-source-uri;
             current-offset: root.current-offset;
-            max-gutter-columns: root.max-gutter-columns;
             tree-has-hover: root.content-has-hover;
-            content-has-hover: root.content-has-hover;
             tree-pointer: root.pointer-position;
-            make-drag-data(uri, offset) => {
-                return root.make-row-drag-data(uri, offset);
-            }
-            can-drop(event, uri, offset, location) => {
-                return root.row-can-drop(event, uri, offset, location);
-            }
-            dropped(event, uri, offset, location) => {
-                return root.row-dropped(event, uri, offset, location);
-            }
             current-requested(uri, offset) => {
+                root.keyboard-focus = false;
                 root.focus-row(i);
                 root.row-current-requested(uri, offset);
                 root.focus();
@@ -664,21 +567,27 @@ export component EditorTreeView inherits FocusScope {
             expanded-changed(row-index, expanded) => {
                 root.row-expanded-changed(row-index, expanded);
             }
-            add-child-requested(uri, offset) => {
-                root.row-add-child-requested(uri, offset);
-            }
             id-edit-requested => {
                 root.edit-id(i);
             }
             id-edit-finished(uri, offset, new-id) => {
                 root.end-id-edit();
-                root.row-element-id-changed(uri, offset, new-id);
+                if row.indent-level == 0 {
+                    if new-id != "" {
+                        root.row-component-renamed(row.element-type, uri, new-id);
+                    }
+                } else {
+                    root.row-element-id-changed(uri, offset, new-id);
+                }
             }
             id-edit-cancelled => {
                 root.end-id-edit();
             }
-            remove-child-requested => {
-                root.row-remove-child-requested();
+            context-menu-requested(position) => {
+                root.show-context-menu(i, {
+                    x: position.x - root.absolute-position.x,
+                    y: position.y - root.absolute-position.y,
+                });
             }
         }
     }

@@ -1001,7 +1001,7 @@ def test_each_edge_resizes_only_its_axis(
         )
 
 
-def test_shift_edge_resize_stays_single_axis(
+def test_shift_edge_resize_keeps_aspect_ratio_around_the_edge_center(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
@@ -1015,7 +1015,7 @@ def test_shift_edge_resize_stays_single_axis(
         manual_drag(
             window,
             element(window, "Rectangle resize right"),
-            20,
+            18,
             0,
             snapshot,
             shift=True,
@@ -1024,7 +1024,7 @@ def test_shift_edge_resize_stays_single_axis(
             replace_once(
                 baseline,
                 geometry_source((40, 40, 180, 120)),
-                geometry_source((40, 40, 200, 120)),
+                geometry_source((40, 34, 198, 132)),
             )
         )
 
@@ -1148,7 +1148,7 @@ def test_small_selection_keeps_corners_instead_of_short_edges(
         )
 
 
-def test_shift_resize_is_proportional(
+def test_shift_resize_keeps_aspect_ratio(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
@@ -1171,7 +1171,35 @@ def test_shift_resize_is_proportional(
             replace_once(
                 baseline,
                 b"        width: 180px;\n        height: 120px;",
-                b"        width: 200px;\n        height: 200px;",
+                b"        width: 204px;\n        height: 136px;",
+            ),
+        )
+
+
+def test_shift_corner_drag_along_one_axis_shrinks_proportionally(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / "Main.slint"
+    baseline = source_file.read_bytes()
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        select_fixture_element(window, "Rectangle")
+        snapshot = SourceSnapshot.capture(fixture_project)
+        manual_drag(
+            window,
+            element(window, "Rectangle resize bottom-right"),
+            -36,
+            0,
+            snapshot,
+            shift=True,
+        )
+        snapshot.wait_for_exact(
+            replace_once(
+                baseline,
+                b"        width: 180px;\n        height: 120px;",
+                b"        width: 144px;\n        height: 96px;",
             ),
         )
 
@@ -1198,7 +1226,7 @@ def test_resize_modifier_changes_during_drag(
             press_shift_during_drag=press_shift_during_drag,
         )
         geometry = (
-            b"        width: 200px;\n        height: 200px;"
+            b"        width: 204px;\n        height: 136px;"
             if press_shift_during_drag
             else b"        width: 200px;\n        height: 136px;"
         )

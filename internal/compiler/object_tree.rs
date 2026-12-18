@@ -1579,6 +1579,22 @@ impl Spanned for Element {
     fn source_file(&self) -> Option<&crate::diagnostics::SourceFile> {
         self.debug.first().map(|n| &n.node.source_file)
     }
+
+    /// Uses the edition of the component that declares the element, which inlining doesn't change.
+    /// An element that a pass created takes the edition of its component.
+    fn edition_from(&self, edition: crate::project_file::SlintEdition) -> bool {
+        if let Some(file) = self.source_file() {
+            return file.edition_from(edition);
+        }
+        let Some(component) = self.enclosing_component.upgrade() else { return false };
+        if let Some(node) = &component.node {
+            return node.source_file.edition_from(edition);
+        }
+        component
+            .root_element
+            .try_borrow()
+            .is_ok_and(|root| root.source_file().is_some_and(|f| f.edition_from(edition)))
+    }
 }
 
 impl core::fmt::Debug for Element {
@@ -1802,20 +1818,6 @@ impl Element {
         let g = GeometryProps::new(&r);
         r.borrow_mut().geometry_props = Some(g);
         r
-    }
-
-    /// The edition of the component that declares the element, which inlining doesn't change.
-    /// An element that a pass created takes the edition of its component.
-    pub fn edition(&self) -> Option<crate::project_file::SlintEdition> {
-        if let Some(file) = self.source_file() {
-            return file.edition();
-        }
-        let component = self.enclosing_component.upgrade()?;
-        if let Some(node) = &component.node {
-            return node.source_file.edition();
-        }
-        let root = component.root_element.try_borrow().ok()?;
-        root.source_file()?.edition()
     }
 
     pub fn from_node(

@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-// cSpell: ignore PYTHONPATH
+// cSpell: ignore issubclass PYTHONPATH
 use i_slint_compiler::{diagnostics::BuildDiagnostics, source_path::SourcePath, *};
 use std::error::Error;
 use std::io::Write;
@@ -131,21 +131,36 @@ pub fn test(testcase: &test_driver_lib::TestCase) -> Result<(), Box<dyn Error>> 
         }
     };
 
-    let mut python_test_functions =
-        test_driver_lib::extract_test_functions(&source).filter(|x| x.language_id == "python");
+    let python_test_functions = test_driver_lib::extract_test_functions(&source)
+        .filter(|x| x.language_id == "python")
+        .collect::<Vec<_>>();
 
-    if let Some(python_script) = python_test_functions.next().map(|f| f.source) {
-        assert!(python_test_functions.next().is_none());
-
-        // Append the python code to the bottom of the generated file and run it
-
-        let mut f = std::fs::File::options().append(true).open(&python_file).unwrap();
+    // Append the python code to the bottom of the generated file and run it
+    let mut f = std::fs::File::options().append(true).open(&python_file).unwrap();
+    f.write_all(
+        b"import sys as _sys\nif \"backend-testing\" in slint.native.build_features():\n    slint.native._configure_test_fonts()\n",
+    )
+    .unwrap();
+    if python_test_functions.is_empty() {
+        // Without a python block, every component's bool `test` property must be true.
         f.write_all(
-            b"if \"backend-testing\" in slint.native.build_features():\n    slint.native._configure_test_fonts()\n",
+            br#"for _name, _cls in list(globals().items()):
+    if isinstance(_cls, type) and issubclass(_cls, slint.Component) and _cls is not slint.Component and isinstance(getattr(_cls, "test", None), property):
+        _value = getattr(_cls(), "test")
+        if isinstance(_value, bool) and not _value:
+            print(f"{_name}.test is False", file=_sys.stderr)
+            _sys.exit(1)
+"#,
         )
         .unwrap();
-        f.write_all(python_script.as_bytes()).unwrap();
-    };
+    }
+    for x in python_test_functions {
+        if let Some(name) = x.name {
+            writeln!(f, "print(\"test block: {name}\", file=_sys.stderr)").unwrap();
+        }
+        writeln!(f, "{}", x.source).unwrap();
+    }
+    drop(f);
 
     let o = std::process::Command::new("uvx")
         .arg("--python")

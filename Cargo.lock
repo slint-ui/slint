@@ -3287,6 +3287,7 @@ dependencies = [
  "icu_normalizer",
  "icu_properties",
  "image",
+ "imagesize",
  "indexmap",
  "itertools 0.15.0",
  "lyon_extra",
@@ -3483,6 +3484,7 @@ dependencies = [
  "lyon_path",
  "peniko",
  "rgb",
+ "slint",
  "vello",
  "vtable",
 ]
@@ -3517,6 +3519,7 @@ dependencies = [
  "const-field-offset",
  "glow 0.18.0",
  "glutin",
+ "i-slint-backend-testing",
  "i-slint-common",
  "i-slint-core",
  "i-slint-core-macros",
@@ -3551,11 +3554,14 @@ dependencies = [
  "derive_more",
  "euclid",
  "fearless_simd",
+ "i-slint-backend-testing",
  "i-slint-common",
  "i-slint-core",
+ "i-slint-renderer-software",
  "lyon_path",
  "num-traits",
  "skrifa 0.50.0",
+ "slint",
  "swash",
  "zeno",
 ]
@@ -7201,7 +7207,6 @@ dependencies = [
 name = "slint-interpreter"
 version = "1.20.0"
 dependencies = [
- "accesskit",
  "derive_more",
  "document-features",
  "either",

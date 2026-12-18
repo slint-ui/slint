@@ -203,8 +203,9 @@ impl Menu for MenuFromItemTree {
     }
 
     fn activate(&self, entry: &MenuEntry) {
-        if let Some(menu_item) =
-            self.item_cache.borrow().get(entry.id.as_str()).and_then(|e| e.item.upgrade())
+        let menu_item =
+            self.item_cache.borrow().get(entry.id.as_str()).and_then(|e| e.item.upgrade());
+        if let Some(menu_item) = menu_item
             && let Some(menu_item) = menu_item.downcast::<MenuItem>()
         {
             if menu_item.as_pin_ref().checkable() {

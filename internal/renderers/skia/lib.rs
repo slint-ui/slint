@@ -1024,7 +1024,7 @@ impl i_slint_core::renderer::RendererSealed for SkiaRenderer {
         &self,
         component: i_slint_core::item_tree::ItemTreeRef,
         items: &mut dyn Iterator<Item = std::pin::Pin<i_slint_core::items::ItemRef<'_>>>,
-    ) -> Result<(), i_slint_core::platform::PlatformError> {
+    ) {
         self.image_cache.component_destroyed(component);
         self.layer_cache.component_destroyed(component);
         self.path_cache.component_destroyed(component);
@@ -1033,8 +1033,6 @@ impl i_slint_core::renderer::RendererSealed for SkiaRenderer {
         if let Some(partial_rendering_state) = self.partial_rendering_state() {
             partial_rendering_state.free_graphics_resources(component, items);
         }
-
-        Ok(())
     }
 
     fn set_window_adapter(&self, window_adapter: &Rc<dyn WindowAdapter>) {

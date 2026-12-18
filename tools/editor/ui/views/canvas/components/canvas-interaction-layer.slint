@@ -113,7 +113,7 @@ component SelectedCanvasFrame inherits Rectangle {
         show-resize-handles: root.primary;
         show-rotation-handles: root.primary && Api.current-element.id != "root" && !Properties.editor-property-value-data("transform-rotation").is-expression;
         show-outline-while-moving: root.show-outline-while-moving;
-        enable-border-radius-edits: root.primary && Api.current-element.type-name == "Rectangle"
+        enable-border-radius-edits: root.primary && Api.current-element.builtin-type-name == "Rectangle"
             && !Properties.editor-property-value-data("border-radius").is-expression
             && !Properties.editor-property-value-data("border-top-left-radius").is-expression && !Properties.editor-property-value-data("border-top-right-radius").is-expression
             && !Properties.editor-property-value-data("border-bottom-right-radius").is-expression && !Properties.editor-property-value-data("border-bottom-left-radius").is-expression;
@@ -174,13 +174,13 @@ component SelectedCanvasFrame inherits Rectangle {
             root.radius-drag-active = true;
             Api.override-selected-element-border-radius(corner, radius, single-corner);
         }
-        resized-to(geometry, handle, square) => {
+        resized-to(geometry, handle, proportional) => {
             root.accept-preview(Snapping.preview-resize({
                 x: geometry.x / CanvasView.zoom,
                 y: geometry.y / CanvasView.zoom,
                 width: geometry.width / CanvasView.zoom,
                 height: geometry.height / CanvasView.zoom,
-            }, handle, square, root.geometry-identity));
+            }, handle, proportional, root.geometry-identity));
         }
         moved-to(position) => {
             root.accept-preview(Snapping.preview-move({

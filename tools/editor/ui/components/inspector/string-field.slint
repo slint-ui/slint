@@ -14,7 +14,6 @@ import { InspectorIconButton } from "icon-button.slint";
 export component InspectorStringField inherits Rectangle {
     in property <string> accessible-name;
     in property <string> property-name;
-    in property <PropertyValue> source-value;
     in property <string> commit-key;
     in property <bool> expandable: false;
     in property <string> clear-label: @tr("Clear text");
@@ -36,16 +35,16 @@ export component InspectorStringField inherits Rectangle {
     changed commit-key => { expanded.close(); root.cancel-preview(); }
     changed expanded-open => { if !root.expanded-open { root.cancel-preview(); } }
 
-    function preview-string(value: string, translatable: bool) -> bool {
+    function preview-string(value: string) -> bool {
         return Properties.inspector-preview(root.property-name, {
             kind: PropertyEditKind.string,
             text: value,
-            code: Properties.string-to-code(value, translatable, root.source-value.tr-context, root.source-value.tr-plural, root.source-value.tr-plural-expression),
+            code: Properties.string-to-code(value),
         });
     }
 
     function preview-value(value: string) -> bool {
-        let previewed = root.preview-string(value, root.source-value.is-translatable);
+        let previewed = root.preview-string(value);
         if !previewed { root.cancel-preview(); }
         root.previewing = previewed;
         return previewed;
@@ -64,13 +63,6 @@ export component InspectorStringField inherits Rectangle {
             return accepted;
         }
         return false;
-    }
-
-    function toggle-translatable() {
-        root.cancel-preview();
-        if root.preview-string(field.take-draft(), !root.source-value.is-translatable) && !Properties.inspector-commit() {
-            Properties.inspector-cancel();
-        }
     }
 
     if root.is-expression: InspectorExpressionField {
@@ -112,21 +104,6 @@ export component InspectorStringField inherits Rectangle {
             }
         }
 
-        if !root.is-expression: InspectorIconButton {
-            icon: Icons.languages;
-            label: @tr("Translatable");
-            selected: root.source-value.is-translatable;
-            accessible-checkable: true;
-            focus-on-click: false;
-            clicked => { root.toggle-translatable(); }
-            EditorTooltip {
-                hovered: parent.hovered;
-                text: root.source-value.is-translatable
-                    ? @tr("Stop translating with '@tr()'")
-                    : @tr("Translate with '@tr()'");
-            }
-        }
-
         if root.expandable: InspectorIconButton {
             icon: Icons.maximize-2;
             label: @tr("Edit text");
@@ -150,6 +127,7 @@ export component InspectorStringField inherits Rectangle {
         close-policy: close-on-click-outside;
 
         FloatingSurface {
+            in-popup: true;
             background: Style.floating-surface.background;
             border-color: Style.floating-surface.border;
             border-width: Metrics.border-width;

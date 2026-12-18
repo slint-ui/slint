@@ -132,6 +132,7 @@ def project_displays(source: Path) -> list[dict]:
     return manifest["metadata"]["visual-editor"]["canvas-presets"]
 
 
+@pytest.mark.usefixtures("canvas_scene_directory")
 def test_color_scheme_changes_canvas_without_changing_files(
     open_project, tmp_path: Path
 ) -> None:

@@ -164,13 +164,11 @@ pub async fn run_passes(
             &palette,
             diag,
         );
-        let edition = component.root_element.borrow().edition();
         lower_states::lower_states(
             component,
             &doc.local_registry,
             &symbol_counters,
             &mut forwarded_references,
-            edition,
             diag,
         );
         lower_text_input_interface::lower_text_input_interface(component);
@@ -322,6 +320,8 @@ pub async fn run_passes(
 
     remove_aliases::remove_aliases(doc, diag);
     remove_return::remove_return(doc, &symbol_counters);
+
+    embed_images::read_image_headers(doc, &type_loader.compiler_config, diag);
 
     doc.visit_all_used_components(|component| {
         if !diag.has_errors() {

@@ -1,7 +1,6 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-import time
 from pathlib import Path
 
 import pytest
@@ -118,15 +117,6 @@ def test_rejected_element_id_edits(
             outline_row(window, "sibling-a")
 
 
-def assert_no_id_editor(window: slint_testing.Window, duration: float = 1) -> None:
-    deadline = time.monotonic() + duration
-    while time.monotonic() < deadline:
-        assert not elements(
-            window, "Element id", role=slint_testing.AccessibleRole.TextInput
-        )
-        time.sleep(0.05)
-
-
 def test_outline_row_shows_id_and_type(
     editor_binary: Path,
     editor_environment: dict[str, str],
@@ -147,7 +137,95 @@ def test_outline_row_shows_id_and_type(
         ]
 
 
-def test_component_root_has_no_id_editor(
+COMPONENT_DECLARATION = b"export component OutlineCases inherits Window {"
+
+
+def component_name_editor(window: slint_testing.Window) -> slint_testing.Element:
+    return element(
+        window, "Component name", role=slint_testing.AccessibleRole.TextInput
+    )
+
+
+def begin_component_rename(window: slint_testing.Window, start: str) -> None:
+    root_row = select_outline_row(window, "OutlineCases")
+    assert outline_rows(window)[0].accessible_label == "OutlineCases"
+    if start == "f2":
+        press_key(window, keys.F2)
+    else:
+        double_click_at(window, center(root_row))
+    expect(component_name_editor(window)).to_have_value("OutlineCases")
+
+
+def renamed_component(baseline: bytes, new_name: str) -> bytes:
+    return replace_once(
+        baseline,
+        COMPONENT_DECLARATION,
+        f"export component {new_name} inherits Window {{".encode(),
+    )
+
+
+def test_external_component_rename(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / OUTLINE_SOURCE
+    baseline = source_file.read_bytes()
+    renamed = renamed_component(baseline, "Renamed")
+    snapshot = SourceSnapshot.capture(fixture_project)
+
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        wait_for_source(source_file, baseline)
+        window = first_window(editor)
+        element(window, id="OutlineCases::sibling-a")
+        source_file.write_bytes(renamed + b"\nbroken")
+        element(window, "Stale preview", role=slint_testing.AccessibleRole.Region)
+        source_file.write_bytes(renamed)
+        snapshot.wait_for_applied(renamed, relative_path=OUTLINE_SOURCE)
+        outline_row(window, "Renamed")
+        element(window, id="Renamed::sibling-a")
+
+
+@pytest.mark.parametrize(
+    ("start", "new_name", "canvas_name"),
+    [("f2", "Renamed", "Renamed"), ("double-click", "My_Cases", "My-Cases")],
+    ids=("f2", "double-click"),
+)
+def test_rename_component_from_outline(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+    start: str,
+    new_name: str,
+    canvas_name: str,
+) -> None:
+    source_file = fixture_project / OUTLINE_SOURCE
+    baseline = (
+        source_file.read_bytes() + b"\nexport component Other inherits Window {}\n"
+    )
+    source_file.write_bytes(baseline)
+    snapshot = SourceSnapshot.capture(fixture_project)
+
+    with launch_editor(
+        editor_binary,
+        editor_environment,
+        extra_arguments=[str(source_file), "OutlineCases"],
+    ) as editor:
+        wait_for_source(source_file, baseline)
+        window = first_window(editor)
+        begin_component_rename(window, start)
+        press_key(window, keys.Backspace)
+        press_keys(window, new_name)
+        press_key(window, keys.Return)
+        snapshot.wait_for_applied(
+            renamed_component(baseline, new_name), relative_path=OUTLINE_SOURCE
+        )
+        expect(query(window, "Component name")).to_be_hidden()
+        outline_row(window, new_name)
+        element(window, id=f"{canvas_name}::sibling-a")
+
+
+def test_rejected_component_names(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
@@ -158,17 +236,47 @@ def test_component_root_has_no_id_editor(
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
         wait_for_source(source_file, source_file.read_bytes())
         window = first_window(editor)
-        root_row = select_outline_row(window, "OutlineCases")
-        assert outline_rows(window)[0].accessible_label == "OutlineCases"
-        expect(
-            query(window, "Name", role=slint_testing.AccessibleRole.TextInput)
-        ).to_be_hidden()
+        for typed, commit_key in (
+            ("Renamed", keys.Escape),
+            ("", keys.Return),
+            ("Rectangle", keys.Return),
+        ):
+            begin_component_rename(window, "f2")
+            press_key(window, keys.Backspace)
+            press_keys(window, typed)
+            press_key(window, commit_key)
+            expect(query(window, "Component name")).to_be_hidden()
+            snapshot.assert_unchanged()
+            outline_row(window, "OutlineCases")
+            element(window, id="OutlineCases::sibling-a")
 
-        press_key(window, keys.F2)
-        assert_no_id_editor(window)
-        double_click_at(window, center(root_row))
-        assert_no_id_editor(window)
-        snapshot.assert_unchanged()
+
+def test_inspector_renames_component(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / OUTLINE_SOURCE
+    baseline = source_file.read_bytes()
+    snapshot = SourceSnapshot.capture(fixture_project)
+    role = slint_testing.AccessibleRole.TextInput
+
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        wait_for_source(source_file, baseline)
+        window = first_window(editor)
+        select_outline_row(window, "OutlineCases")
+        wait_for_field(window, "Component Name", "OutlineCases", role)
+        inspector_field(
+            window, "Component Name", role
+        ).invoke_accessible_default_action()
+        press_keys(window, "Renamed")
+        press_key(window, keys.Return)
+        snapshot.wait_for_applied(
+            renamed_component(baseline, "Renamed"), relative_path=OUTLINE_SOURCE
+        )
+        wait_for_field(window, "Component Name", "Renamed", role)
+        outline_row(window, "Renamed")
+        element(window, id="Renamed::sibling-a")
 
 
 @pytest.mark.parametrize(

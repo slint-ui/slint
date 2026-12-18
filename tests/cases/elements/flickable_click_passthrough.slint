@@ -114,7 +114,7 @@ export component TestCaseWrappedMoved inherits Window {
 }
 
 /*
-```rust
+```rust non_scrollable_passes_click_through
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 let instance = TestCase::new().unwrap();
 
@@ -137,7 +137,7 @@ instance.window().dispatch_event(WindowEvent::PointerReleased { position: Logica
 assert_eq!(instance.get_scrollable_content_y(), -90.);
 ```
 
-```rust
+```rust click_in_wrapped_flickable
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 let instance = TestCaseWrapped::new().unwrap();
 
@@ -146,7 +146,7 @@ instance.window().dispatch_event(WindowEvent::PointerReleased { position: Logica
 assert_eq!(instance.get_counter(), 1);
 ```
 
-```rust
+```rust click_then_pan_in_pannable
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 let instance = TestCaseWrappedPannable::new().unwrap();
 
@@ -163,7 +163,7 @@ assert_eq!(instance.get_content_y(), -10.);
 assert_eq!(instance.get_counter(), 1);
 ```
 
-```rust
+```rust small_move_reaches_touch_area
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 let instance = TestCaseWrappedMoved::new().unwrap();
 
@@ -173,7 +173,7 @@ instance.window().dispatch_event(WindowEvent::PointerReleased { position: Logica
 assert_eq!(instance.get_counter(), 1, "The flickable didn't take it so the TouchArea can");
 ```
 
-```rust
+```rust slow_small_move_reaches_touch_area
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 let instance = TestCaseWrappedMoved::new().unwrap();
 
@@ -186,7 +186,7 @@ slint_testing::mock_elapsed_time(150);
 assert_eq!(instance.get_counter(), 1, "The flickable didn't take it so the TouchArea can");
 ```
 
-```rust
+```rust release_after_delay_reaches_touch_area
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 let instance = TestCaseWrappedMoved::new().unwrap();
 
@@ -198,7 +198,7 @@ slint_testing::mock_elapsed_time(150);
 assert_eq!(instance.get_counter(), 1, "The flickable didn't take it so the TouchArea can");
 ```
 
-```rust
+```rust long_press_reaches_touch_area
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 let instance = TestCaseWrappedMoved::new().unwrap();
 
