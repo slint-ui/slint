@@ -24,7 +24,6 @@
 
           libx11
           libxcursor
-          libxfixes
           libxi
           libxrandr
           vulkan-loader
