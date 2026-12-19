@@ -1,0 +1,35 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+import { TabWidget } from "std-widgets.slint";
+
+component Page { in property <string> title; }
+
+component MenuPages {
+    slot <[Page]> pages << [Page { title: "Default"; }]
+    ContextMenuArea { Menu { for page in pages: MenuItem { title: page.title; } } }
+//                                              >                             <error{Collection slot 'pages' is not allowed as a child of 'Menu'}
+    Rectangle { for page in pages: page { } }
+}
+
+component MenuViewPages {
+    slot <[Page]> pages << [Page { title: "Default"; }]
+    ContextMenuArea { for page in pages: Menu { MenuItem { title: page.title; } } }
+//                                       >   <error{Declare the 'Menu' directly in the 'ContextMenuArea'; it can't be the default content of slot 'pages'}
+    Rectangle { for page in pages: page { } }
+}
+
+component TabPages {
+    slot <[Page]> pages << [Page { title: "Default"; }]
+    TabWidget { for page in pages: Tab { title: page.title; } }
+//                                 >                        <error{Collection slot 'pages' is not allowed as a child of 'TabWidget'}
+//                                 >  <^error{Declare the 'Tab' directly in the 'TabWidget'; it can't be the default content of slot 'pages'}
+    Rectangle { for page in pages: page { } }
+}
+
+export component Test inherits Window {
+    MenuPages { pages << [Page { title: "A"; }] }
+    MenuPages { pages << [] }
+    MenuViewPages { pages << [Page { title: "A"; }] }
+    TabPages { pages << [Page { title: "A"; }] }
+}

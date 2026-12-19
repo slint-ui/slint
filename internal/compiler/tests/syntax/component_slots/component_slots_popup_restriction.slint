@@ -10,7 +10,74 @@ export component PopupSlotHost inherits Rectangle {
     }
 }
 
+component PopupPlacement {
+    slot <[Rectangle]> pages;
+    PopupWindow {
+        for page in pages: page { }
+//                         >      <error{Collection slot 'pages' cannot appear in a PopupWindow}
+    }
+}
+
+component PopupViews {
+    slot <[Rectangle]> pages;
+    PopupWindow {
+        for page in pages: Rectangle { }
+//                         >           <error{Collection slot 'pages' cannot appear in a PopupWindow}
+    }
+    for page in pages: page { }
+}
+
+component Popup { PopupWindow { @children } }
+
+component ReplacedPopupViews {
+    slot <[Rectangle]> pages << [Rectangle { }]
+    PopupWindow {
+        for page in pages: Rectangle { x: page.x; }
+//                         >                      <error{Collection slot 'pages' cannot appear in a PopupWindow}
+    }
+    for page in pages: page { }
+}
+
+component ClearedPopupViews {
+    slot <[Rectangle]> pages << [Rectangle { }]
+    PopupWindow {
+        for page in pages: Rectangle { x: page.x; }
+//                         >                      <error{Collection slot 'pages' cannot appear in a PopupWindow}
+    }
+    for page in pages: page { }
+}
+
+component WrappedPopupViews {
+    slot <[Rectangle]> pages << [Rectangle { }]
+    Popup {
+        for page in pages: Rectangle { x: page.x; }
+//                         >                      <error{Collection slot 'pages' cannot appear in a PopupWindow}
+    }
+    for page in pages: page { }
+}
+
+component KeptPopupViews {
+    slot <[Rectangle]> pages << [Rectangle { }]
+    Popup {
+        for page in pages: Rectangle { x: page.x; }
+    }
+    for page in pages: page { }
+}
+
+component ClearedSlotHost {
+    slot content << Rectangle { }
+    PopupWindow { content { } }
+//                >         <error{The slot 'content' cannot appear in a PopupWindow}
+}
+
 export component FailSlotInPopup inherits Rectangle {
+    PopupPlacement { pages << [Rectangle { }] }
+    PopupViews { pages << [Rectangle { }] }
+    ReplacedPopupViews { pages << [Rectangle { }] }
+    ClearedPopupViews { pages << [] }
+    WrappedPopupViews { pages << [Rectangle { }] }
+    KeptPopupViews { }
+    ClearedSlotHost { content << { } }
     PopupSlotHost {
         header << Rectangle { }
     }

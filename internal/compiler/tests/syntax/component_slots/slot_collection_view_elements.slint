@@ -1,0 +1,25 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+component Popup inherits PopupWindow { }
+
+component Pages {
+    slot <[Rectangle]> pages;
+    Rectangle {
+        for page in pages: PopupWindow { }
+//                         >          <error{PopupWindow cannot be directly repeated or conditional}
+        for page in pages: Popup { }
+//                         >    <error{PopupWindow cannot be directly repeated or conditional}
+        for page in pages: Tooltip { }
+//                         >      <error{Tooltip cannot be directly repeated or conditional}
+        for page in pages: Rectangle {
+            PopupWindow { }
+            Tooltip { }
+        }
+        for page in pages: page { }
+    }
+}
+
+export component Test inherits Window {
+    Pages { pages << [Rectangle { }] }
+}

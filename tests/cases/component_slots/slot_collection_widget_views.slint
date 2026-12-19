@@ -1,0 +1,67 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+import { RadioGroup, TabWidget } from "std-widgets.slint";
+
+component Page { in property <string> title; }
+
+component Pages {
+    slot <[Page]> pages << [Page { title: "Default"; }]
+    out property <int> count: pages.length;
+    HorizontalLayout {
+        for page in pages: ContextMenuArea {
+            Menu { MenuItem { title: page.title; } }
+        }
+        for page in pages: Rectangle {
+            ContextMenuArea {
+                Menu { MenuItem { title: page.title; } }
+            }
+        }
+        for page in pages: TabWidget {
+            Tab { title: page.title; }
+        }
+        for page in pages: RadioGroup {
+            RadioButton { text: page.title; }
+        }
+    }
+    Rectangle { for page in pages: page { } }
+}
+
+component WidgetEntries {
+    slot <[TabWidget]> widgets;
+    out property <int> count: widgets.length;
+    Rectangle { for widget in widgets: widget { } }
+}
+
+export component TestCase inherits Window {
+    width: 600px;
+    height: 300px;
+    defaults := Pages { }
+    replaced := Pages { pages << [Page { title: "A"; } Page { title: "B"; }] }
+    cleared := Pages { pages << [] }
+    entries := WidgetEntries { widgets << [TabWidget { Tab { title: "A"; } }] }
+    out property <bool> test: defaults.count == 1 && replaced.count == 2
+        && cleared.count == 0 && entries.count == 1;
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert!(instance.get_test());
+```
+
+```cpp
+auto handle = TestCase::create();
+assert(handle->get_test());
+```
+
+```js
+const instance = new slint.TestCase({});
+assert(instance.test);
+```
+
+```python
+instance = TestCase()
+assert instance.test
+```
+*/

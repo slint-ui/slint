@@ -132,19 +132,13 @@ pub async fn run_passes(
     doc.visit_all_used_components(|component| {
         lower_typed_slots::prepare(component, &doc.local_registry);
     });
-    lower_tooltips::lower_tooltips(doc, type_loader, diag).await;
-    lower_tabwidget::lower_tabwidget(doc, type_loader, diag).await;
-    lower_radiogroup::lower_radiogroup(doc, type_loader, diag).await;
-    lower_menus::lower_menus(doc, type_loader, diag).await;
-    lower_component_container::lower_component_container(doc, type_loader, diag);
-    collect_subcomponents::collect_subcomponents(doc);
     let has_new_errors = |diag: &crate::diagnostics::BuildDiagnostics, before: usize| {
         diag.iter()
             .skip(before)
             .any(|diagnostic| diagnostic.level() == crate::diagnostics::DiagnosticLevel::Error)
     };
     let diagnostics_before_slot_collections = diag.iter().count();
-    lower_slot_collections::lower_slot_collections(
+    let has_slot_collections = lower_slot_collections::lower_slot_collections(
         doc,
         &symbol_counters,
         &mut forwarded_references,
@@ -153,6 +147,15 @@ pub async fn run_passes(
     if has_new_errors(diag, diagnostics_before_slot_collections) {
         return raw_type_loader;
     }
+
+    let diagnostics_before_widgets = diag.iter().count();
+    lower_tooltips::lower_tooltips(doc, type_loader, diag).await;
+    lower_tabwidget::lower_tabwidget(doc, type_loader, diag).await;
+    lower_radiogroup::lower_radiogroup(doc, type_loader, diag).await;
+    lower_menus::lower_menus(doc, type_loader, diag).await;
+    lower_component_container::lower_component_container(doc, type_loader, diag);
+    let has_widget_errors = has_new_errors(diag, diagnostics_before_widgets);
+    collect_subcomponents::collect_subcomponents(doc);
 
     doc.visit_all_used_components(|component| {
         apply_default_properties_from_style::apply_default_properties_from_style(
@@ -194,6 +197,9 @@ pub async fn run_passes(
         }
     });
 
+    if has_widget_errors && has_slot_collections {
+        return raw_type_loader;
+    }
     inlining::inline(doc, inlining::InlineSelection::InlineOnlyRequiredComponents, diag);
     doc.visit_all_used_components(|component| {
         listview::lower_ensure_row_visible(component, diag);

@@ -485,6 +485,14 @@ pub fn base_chain_declares_children(
 pub fn error_on_slot_default(element: &ElementRc, container: &str, diag: &mut BuildDiagnostics) {
     let element = element.borrow();
     if let Some(slot) = &element.slot_default {
+        let slot = element
+            .enclosing_component
+            .upgrade()
+            .and_then(|component| {
+                let points = component.child_insertion_points.borrow();
+                points.get(slot.as_str())?.node.collection_slot_name().cloned()
+            })
+            .unwrap_or_else(|| slot.clone());
         diag.push_error(
             format!(
                 "Declare the '{}' directly in the '{container}'; it can't be the default content of slot '{slot}'",
@@ -502,6 +510,7 @@ pub enum ChildInsertionPointNode {
     SlotPlaceholder(syntax_nodes::SubElement),
     SlotForwarding(syntax_nodes::Expression),
     CollectionExpansion { slot_name: SmolStr, node: syntax_nodes::SubElement },
+    CollectionProjection { slot_name: SmolStr, node: syntax_nodes::SubElement },
 }
 
 impl ChildInsertionPointNode {
@@ -511,14 +520,24 @@ impl ChildInsertionPointNode {
             Self::ChildrenPlaceHolder(node) => node,
             Self::SlotPlaceholder(node) => node,
             Self::SlotForwarding(node) => node,
-            Self::CollectionExpansion { node, .. } => node,
+            Self::CollectionExpansion { node, .. } | Self::CollectionProjection { node, .. } => {
+                node
+            }
+        }
+    }
+
+    pub fn collection_slot_name(&self) -> Option<&SmolStr> {
+        match self {
+            Self::CollectionExpansion { slot_name, .. }
+            | Self::CollectionProjection { slot_name, .. } => Some(slot_name),
+            _ => None,
         }
     }
 
     pub fn error_subject(&self, name: &str) -> String {
-        match self {
-            Self::CollectionExpansion { slot_name, .. } => format!("Collection slot '{slot_name}'"),
-            _ => slot_error_subject(name),
+        match self.collection_slot_name() {
+            Some(slot_name) => format!("Collection slot '{slot_name}'"),
+            None => slot_error_subject(name),
         }
     }
 }
@@ -573,6 +592,22 @@ pub struct SlotExpansion {
     pub entry_id: SmolStr,
     pub index_id: SmolStr,
     pub index_property: SmolStr,
+    pub projection_slot: Option<SmolStr>,
+}
+
+impl SlotExpansion {
+    pub(crate) fn entry_element(&self, template: &ElementRc) -> ElementRc {
+        let Some(slot) = &self.projection_slot else {
+            return template.clone();
+        };
+        template
+            .borrow()
+            .children
+            .iter()
+            .find(|child| &child.borrow().id == slot)
+            .expect("collection view must have an entry placeholder")
+            .clone()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -877,12 +912,12 @@ impl Component {
                     .borrow()
                     .slot_expansion
                     .as_ref()
-                    .is_some_and(|e| e.slot_name == slot.name);
+                    .is_some_and(|e| e.slot_name == slot.name && e.projection_slot.is_none());
             });
             if !expanded && !slot.has_rejected_placeholder {
                 diagnostics.push_error(
                     format!(
-                        "Collection slot '{0}' is declared but not used. Expand it with a 'for' loop, such as 'for item in {0}: item {{ }}'",
+                        "Collection slot '{0}' is declared but not expanded. Expand it with a 'for' loop, such as 'for item in {0}: item {{ }}'",
                         slot.name
                     ),
                     &slot.name_node,
@@ -3619,7 +3654,7 @@ fn find_element_by_id(e: &ElementRc, name: &str) -> Option<ElementRc> {
         return Some(e.clone());
     }
     for x in &e.borrow().children {
-        if x.borrow().repeated.is_some() {
+        if x.borrow().repeated.is_some() || x.borrow().slot_expansion.is_some() {
             continue;
         }
         if let Some(x) = find_element_by_id(x, name) {

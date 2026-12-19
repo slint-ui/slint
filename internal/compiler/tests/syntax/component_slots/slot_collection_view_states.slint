@@ -1,0 +1,28 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+component Pages {
+    in property <bool> active;
+    slot <[Rectangle]> pages;
+    for page in pages: view := Rectangle {
+        inner := Rectangle { }
+        states [
+            active when root.active: {
+                inner.opacity: 0.5;
+            }
+        ]
+    }
+    for page in pages: page { }
+    states [
+        active when root.active: {
+            view.opacity: 0.5;
+//          >          <error{'view' is not a valid element id}
+            inner.opacity: 0.5;
+//          >           <error{'inner' is not a valid element id}
+        }
+    ]
+}
+
+export component Test inherits Window {
+    Pages { pages << [Rectangle { }] }
+}
