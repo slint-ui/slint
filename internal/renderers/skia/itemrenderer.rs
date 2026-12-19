@@ -51,6 +51,9 @@ pub struct SkiaItemRenderer<'a> {
     path_cache: &'a ItemCache<Option<(Vector2D<f32, PhysicalPx>, skia_safe::Path)>>,
     text_layout_cache: &'a sharedparley::TextLayoutCache,
     box_shadow_cache: &'a SkiaBoxShadowCache,
+    /// Scratch for the glyph ids and positions of the run being drawn, reused across runs.
+    glyph_ids: Vec<skia_safe::GlyphId>,
+    glyph_positions: Vec<skia_safe::Point>,
 }
 
 impl<'a> SkiaItemRenderer<'a> {
@@ -87,6 +90,8 @@ impl<'a> SkiaItemRenderer<'a> {
             path_cache,
             text_layout_cache,
             box_shadow_cache,
+            glyph_ids: Vec::new(),
+            glyph_positions: Vec::new(),
         }
     }
 
@@ -1217,6 +1222,8 @@ impl<'a> LayerRenderer<'a> for SkiaItemRenderer<'a> {
             self.text_layout_cache,
             self.box_shadow_cache,
         );
+        sub_renderer.glyph_ids = core::mem::take(&mut self.glyph_ids);
+        sub_renderer.glyph_positions = core::mem::take(&mut self.glyph_positions);
         sub_renderer.translate(-bounding_rect.origin.to_vector());
 
         i_slint_core::item_rendering::render_item_children(
@@ -1225,6 +1232,8 @@ impl<'a> LayerRenderer<'a> for SkiaItemRenderer<'a> {
             item_rc.index() as isize,
             &WindowInner::from_pub(self.window).window_adapter(),
         );
+        self.glyph_ids = sub_renderer.glyph_ids;
+        self.glyph_positions = sub_renderer.glyph_positions;
 
         surface.image_snapshot()
     }
@@ -1320,14 +1329,16 @@ impl GlyphRenderer for SkiaItemRenderer<'_> {
             font.set_skew_x(-skew_degrees.to_radians().tan());
         }
 
-        let (glyph_ids, glyph_positions): (Vec<_>, Vec<_>) = glyphs_it
-            .into_iter()
-            .map(|g| (g.id as skia_safe::GlyphId, skia_safe::Point::new(g.x, g.y + y_offset.get())))
-            .unzip();
+        self.glyph_ids.clear();
+        self.glyph_positions.clear();
+        for g in glyphs_it {
+            self.glyph_ids.push(g.id as skia_safe::GlyphId);
+            self.glyph_positions.push(skia_safe::Point::new(g.x, g.y + y_offset.get()));
+        }
 
         self.canvas.draw_glyphs_at(
-            &glyph_ids,
-            skia_safe::canvas::GlyphPositions::Points(&glyph_positions),
+            &self.glyph_ids,
+            skia_safe::canvas::GlyphPositions::Points(&self.glyph_positions),
             skia_safe::Point::default(),
             &font,
             &brush,
