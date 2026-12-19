@@ -28,10 +28,13 @@ def test_close_project_dismisses_setup(
 ) -> None:
     (fixture_project / "slint-project.json").unlink()
     editor_environment["SLINT_NO_MUDA"] = "1"
-    with launch_editor(editor_binary, editor_environment, fixture_project) as editor:
+    with launch_editor(
+        editor_binary, editor_environment, fixture_project / "Main.slint"
+    ) as editor:
         window = first_window(editor)
         setup = query(window, "Set Up Slint Project")
         expect(setup).to_be_visible()
+        element(window, "Fixture text", role=AccessibleRole.Text)
         element(window, "File").single_click(PointerEventButton.Left)
         element(window, "Close Project").single_click(PointerEventButton.Left)
         element(window, "Startup wizard", role=AccessibleRole.Region)
