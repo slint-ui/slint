@@ -1,0 +1,101 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// cSpell: ignore WLAN
+
+// Light text on black makes changes in glyph coverage visible at several sizes and weights.
+
+component StatusRow {
+    in property <string> label;
+    in property <string> value;
+    in property <string> detail;
+    in property <color> icon;
+    in property <color> value-color: white;
+
+    height: 39px;
+    Rectangle {
+        x: 9px;
+        y: 8px;
+        width: 24px;
+        height: 24px;
+        border-radius: 5px;
+        background: root.icon;
+    }
+    Text {
+        x: 43px;
+        text: root.label;
+        font-size: 20px;
+        color: white;
+    }
+    VerticalLayout {
+        padding-right: 9px;
+        alignment: center;
+        Text {
+            text: root.value;
+            horizontal-alignment: right;
+            font-size: 17px;
+            color: root.value-color;
+        }
+        if root.detail != "": Text {
+            text: root.detail;
+            horizontal-alignment: right;
+            font-size: 13px;
+            color: white;
+        }
+    }
+}
+
+component Separator {
+    height: 1px;
+    Rectangle { x: 42px; width: parent.width - self.x; background: grey; }
+}
+
+export component TestCase inherits Window {
+    width: 320px;
+    height: 240px;
+    background: black;
+
+    Rectangle {
+        x: 20px;
+        y: 20px;
+        width: 30px;
+        height: 30px;
+        border-radius: 7px;
+        background: #2379f4;
+    }
+    Text {
+        x: 60px;
+        y: 8px;
+        text: "Slint Test";
+        font-size: 21px;
+        font-weight: 600;
+        color: white;
+    }
+    Text { x: 172px; y: 11px; text: "V1.18.0"; font-size: 12px; color: white; }
+    Text { x: 60px; y: 34px; text: "https://slint.dev/"; font-size: 17px; color: lightskyblue; }
+
+    VerticalLayout {
+        padding-top: 58px;
+        padding-left: 20px;
+        padding-right: 20px;
+        alignment: start;
+        spacing: 2px;
+
+        StatusRow { label: "Ethernet"; value: "192.168.1.42"; icon: #3d5a80; }
+        Separator {}
+        StatusRow { label: "WLAN"; value: "10.0.0.17"; detail: "slint-guest"; icon: #40704a; }
+        Separator {}
+        StatusRow { label: "USB"; value: "Not Connected"; value-color: grey; icon: #4a4a4a; }
+        Separator {}
+        StatusRow { label: "Video"; value: "1920x1080"; detail: "60 Hz"; icon: #7a5230; }
+    }
+
+    for index in 2: Rectangle {
+        x: 150px + index * 15px;
+        y: parent.height - self.height;
+        width: index == 0 ? 10px : 5px;
+        height: 4px;
+        border-radius: self.width / 2;
+        background: index == 0 ? white : #5f5f5f;
+    }
+}

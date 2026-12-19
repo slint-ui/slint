@@ -69,6 +69,10 @@ software-renderer-systemfonts = ["renderer-software"]
 # `std` feature, but can be enabled without `std` if you want to use the software renderer in a `#![no_std]` environment and need support for Path elements.
 software-renderer-path = ["i-slint-renderer-software/path"]
 
+## Enable gamma correction for glyphs blended by the software renderer.
+## This adds 2 KiB of lookup tables and works with or without `std`.
+software-renderer-gamma-correction = ["renderer-software", "i-slint-renderer-software/gamma-correction"]
+
 ## Slint uses internally some `thread_local` state.
 ##
 ## When the `std` feature is enabled, Slint can use [`std::thread_local!`], but when in a `#![no_std]`

@@ -39,8 +39,14 @@ pub(super) fn draw_texture_line(
         data,
         format,
         pixel_stride,
-        extra: super::TextureExtra { colorize, alpha, rotation, dx, dy, off_x, off_y },
+        extra: super::TextureExtra { colorize, alpha, rotation, dx, dy, off_x, off_y, text_mask },
     } = *texture;
+
+    let coverage_lut = match text_mask {
+        #[cfg(feature = "gamma-correction")]
+        true => Some(super::mask_gamma::coverage_table(colorize)),
+        _ => None,
+    };
 
     let source_size = texture.source_size().cast::<i32>();
     let len = line_buffer.len();
@@ -121,6 +127,7 @@ pub(super) fn draw_texture_line(
                     data,
                     alpha,
                     colorize,
+                    coverage_lut,
                     (pixel_stride as usize, dy),
                     #[inline(always)]
                     |bpp| {
@@ -187,6 +194,7 @@ pub(super) fn draw_texture_line(
                 data,
                 alpha,
                 colorize,
+                coverage_lut,
                 (stride, dy),
                 #[inline(always)]
                 |_| {
@@ -268,9 +276,15 @@ pub(super) fn draw_texture_line(
         data: &[u8],
         alpha: u8,
         color: Color,
+        coverage_lut: Option<&[u8; 256]>,
         (stride, delta): (usize, Fixed<i32, 8>),
         mut pos: impl FnMut(usize) -> (usize, u8, u8),
     ) {
+        // Correct glyph coverage before applying opacity.
+        let mask_alpha = |coverage: u8| {
+            let coverage = coverage_lut.map_or(coverage, |lut| lut[coverage as usize]);
+            (coverage as u16 * alpha as u16 / 255) as u8
+        };
         match format {
             TexturePixelFormat::Rgb => {
                 let texel = || {
@@ -327,7 +341,7 @@ pub(super) fn draw_texture_line(
                 let opaque = TargetPixel::from_rgb(color.red(), color.green(), color.blue());
                 for pix in line_buffer {
                     let pos = pos(1).0;
-                    let coverage = ((data[pos] as u16 * alpha as u16) / 255) as u8;
+                    let coverage = mask_alpha(data[pos]);
                     blend_coverage(pix, opaque, color, coverage);
                 }
             }
@@ -366,8 +380,8 @@ pub(super) fn draw_texture_line(
                     } else {
                         debug_assert_eq!(row_f, 0);
                     }
-                    let a = ((((dist >> 8) * factor) >> 16) + 128).clamp(0, 255) * alpha as i32;
-                    blend_coverage(pix, opaque, color, (a / 255) as u8);
+                    let coverage = ((((dist >> 8) * factor) >> 16) + 128).clamp(0, 255) as u8;
+                    blend_coverage(pix, opaque, color, mask_alpha(coverage));
                 }
             }
         };
@@ -2162,6 +2176,43 @@ fn blend_stops_interpolates_like_float() {
 }
 
 #[test]
+fn glyph_gamma_correction() {
+    let draw = |format, data: &[u8], text_mask| {
+        let texture = super::Texture {
+            data,
+            format,
+            pixel_stride: 1,
+            extra: super::TextureExtra {
+                dx: Fixed::from_integer(1),
+                dy: Fixed::from_integer(1),
+                off_x: Fixed(0),
+                off_y: Fixed(0),
+                colorize: Color::from_rgb_u8(255, 255, 255),
+                alpha: 128,
+                rotation: Default::default(),
+                text_mask,
+            },
+        };
+        let mut line = [PremultipliedRgbaColor::default()];
+        draw_texture_line(
+            &PhysicalRect::from_size(euclid::size2(1, 1)),
+            PhysicalLength::new(0),
+            &texture,
+            &mut line,
+            0,
+            0,
+        );
+        line[0].alpha
+    };
+
+    // Both masks cover half the pixel. White text maps 128 to 188 before opacity.
+    let expected = if cfg!(feature = "gamma-correction") { 94 } else { 64 };
+    assert_eq!(draw(TexturePixelFormat::AlphaMap, &[128], false), 64);
+    assert_eq!(draw(TexturePixelFormat::AlphaMap, &[128], true), expected);
+    assert_eq!(draw(TexturePixelFormat::SignedDistanceField, &[0, 0], true), expected);
+}
+
+#[test]
 fn unscaled_texture_line_wraps_into_next_tile() {
     use super::{Texture, TextureExtra};
 
@@ -2181,6 +2232,7 @@ fn unscaled_texture_line_wraps_into_next_tile() {
                 colorize: Color::default(),
                 alpha: 0xff,
                 rotation: Default::default(),
+                text_mask: false,
             },
         };
         let mut line = [Rgb8Pixel::default(); 7];

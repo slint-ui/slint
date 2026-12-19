@@ -20,6 +20,8 @@ mod box_shadow;
 mod draw_functions;
 mod fixed;
 mod fonts;
+#[cfg(feature = "gamma-correction")]
+mod mask_gamma;
 mod minimal_software_window;
 #[cfg(feature = "path")]
 mod path;
@@ -2872,6 +2874,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                     dst_height: target_rect.size.height as _,
                     rotation: self.rotation.orientation,
                     tiling,
+                    text_mask: false,
                 };
 
                 self.raster_commands.push(
@@ -2947,6 +2950,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                         dst_height: target_rect.size.height as _,
                         rotation: self.rotation.orientation,
                         tiling,
+                        text_mask: false,
                     };
 
                     self.raster_commands.push(
@@ -3054,6 +3058,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                         let off_y = delta32 * off_y as i32 + fract_y;
                         let extra = TextureExtra {
                             colorize: color,
+                            text_mask: true,
                             // color already is mixed with global alpha
                             alpha: color.alpha(),
                             rotation: self.rotation.orientation,
@@ -3137,6 +3142,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                         dst_height: target_rect.size.height as _,
                         rotation: self.rotation.orientation,
                         tiling: None,
+                        text_mask: true,
                     };
 
                     self.raster_commands.push(
@@ -3856,6 +3862,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
                     dst_height: height as _,
                     rotation: self.rotation.orientation,
                     tiling: None,
+                    text_mask: false,
                 };
                 if let Some(clip) =
                     self.clip_to_rounded_clips(geometry.cast().transformed(self.rotation))
@@ -4161,6 +4168,7 @@ impl<T: RasterCommandSink> sharedparley::GlyphRenderer for SoftwareItemRenderer<
                 dst_height: target_rect.size.height as _,
                 rotation: self.rotation.orientation,
                 tiling: None,
+                text_mask: true,
             };
 
             self.raster_commands.push(
