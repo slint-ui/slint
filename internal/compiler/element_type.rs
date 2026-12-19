@@ -71,7 +71,7 @@ impl ElementType {
     ) -> PropertyLookupResult<'a> {
         match self {
             Self::Component(c) | Self::Interface(Some(c)) => {
-                c.root_element.borrow().lookup_property(name, mode)
+                c.root_element.borrow().lookup_property_without_anchors(name, mode)
             }
             Self::Builtin(b) => {
                 let resolved_name =

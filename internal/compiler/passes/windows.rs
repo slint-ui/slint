@@ -80,6 +80,7 @@ pub fn ensure_window(
 
         inline_depth: 0,
         is_legacy_syntax: false,
+        has_anchors: false,
         slot_target: None,
         from_rejected_slot_assignment: false,
         slot_default: None,
