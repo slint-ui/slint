@@ -176,10 +176,9 @@ fn builtin_function_cost(function: &BuiltinFunction) -> isize {
         BuiltinFunction::Rgb => 50,
         BuiltinFunction::Hsv => 50,
         BuiltinFunction::Oklch => 50,
-        // Between `INLINE_THRESHOLD` and `INLINE_SINGLE_THRESHOLD` because it can be expensive:
-        // a Text lays out its text to measure it, so the call isn't repeated in several readers,
-        // but it's inlined into a single one.
-        BuiltinFunction::ImplicitLayoutInfo(_) => 3 * PROPERTY_ACCESS_COST,
+        // A Text lays out its text to measure it,
+        // and even a single reader can run more often than the measurement needs.
+        BuiltinFunction::ImplicitLayoutInfo(_) => isize::MAX,
         BuiltinFunction::ItemAbsolutePosition => isize::MAX,
         BuiltinFunction::RegisterCustomFontByPath => isize::MAX,
         BuiltinFunction::RegisterCustomFontByMemory => isize::MAX,
@@ -557,19 +556,22 @@ export component Foo {
     }
 
     #[test]
-    fn inlines_an_item_layout_info_read_once() {
-        // With a fixed size and position, only the out properties read the text's layout info.
-        let names = |reads: &str| {
-            property_names(&format!(
-                "export component Foo {{ t := Text {{ text: \"x\"; x: 0; y: 0; width: 10px; height: 10px; }} {reads} }}"
-            ))
-        };
-        let once = names("out property <length> w: t.preferred-width;");
-        assert!(!once.iter().any(|n| n.contains("implicit-layoutinfo")), "{once:?}");
-        let twice = names(
-            "out property <length> w: t.preferred-width; out property <length> m: t.min-width;",
-        );
-        assert!(twice.iter().any(|n| n.contains("implicit-layoutinfo-h")), "{twice:?}");
+    fn keeps_an_item_layout_info_read_once_in_its_property() {
+        for reader in [
+            "out property <length> w: t.preferred-width;",
+            "in property <length> animated; out property <length> w: animated + t.preferred-width;",
+            "Rectangle { x: 0; y: 0; height: 1px; width: t.preferred-width; background: red; }",
+            "for i in 3: Rectangle { height: 1px; width: t.preferred-width; background: red; }",
+            "in-out property <length> v; TouchArea { moved => { root.v = t.preferred-width; } }",
+        ] {
+            let names = property_names(&format!(
+                "export component Foo {{ t := Text {{ text: \"x\"; x: 0; y: 0; width: 10px; height: 10px; }} {reader} }}"
+            ));
+            assert!(
+                names.iter().any(|n| n.contains("implicit-layoutinfo-h")),
+                "{reader}: {names:?}"
+            );
+        }
     }
 
     /// Without edition 1.19 or newer, a binding loop through the window layout is only
