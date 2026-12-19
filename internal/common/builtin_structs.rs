@@ -90,8 +90,8 @@ macro_rules! for_each_builtin_structs {
                 /// The unique ID of the touch point, indicating the finger ID. 0 means it's not a touch event (e.g., mouse).
                 #[since("1.17")]
                 touch_finger_id: i32,
-                /// True when this press or release belongs to the click that activated the window
-                /// (called "first mouse" on macOS). Always false on other platforms and for other event kinds.
+                /// `true` when this press or release belongs to the click that activated the window on macOS.
+                /// Always `false` with backends other than winit, on other platforms, and for other event kinds.
                 is_activation_click: bool,
             }
 

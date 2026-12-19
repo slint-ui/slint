@@ -75,13 +75,12 @@ The flag is always false on other platforms, and for events from the public `pla
 
 The items decide at delivery time:
 
-- `TouchArea` processes an activation click like any other click.
-  It always emits `pointer-event` with the `is-activation-click` field set.
+- `TouchArea` always emits `pointer-event` with the `is-activation-click` field set.
   With `accepts-activation-clicks` set to `false`, it suppresses the pressed state for activation clicks,
   and with it `clicked`, `double-clicked`, and `moved`, while keeping the grab.
   The suppressed click doesn't count toward that `TouchArea`'s `double-clicked` either,
   so the next click there is a single click.
-- Every other item processes an activation click like any other click.
+- Every other item, and a `TouchArea` that keeps the default, processes an activation click like any other click.
   It counts in `ClickState`, so a double-click into an inactive window is a double-click.
 
 ### Mouse Input State
