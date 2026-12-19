@@ -1618,6 +1618,7 @@ impl Item for TextInput {
                         self_rc,
                     );
                 }
+                WindowInner::from_pub(window_adapter.window()).restart_cursor_blink();
                 KeyEventResult::EventAccepted
             }
         }
@@ -2238,6 +2239,7 @@ impl TextInput {
                         cursor_rect.translate(self_rc.geometry().origin.to_vector()),
                         crate::items::ScrollBehavior::Instant,
                     );
+                    WindowInner::from_pub(window_adapter.window()).restart_cursor_blink();
                 }
                 self.update_ime(window_adapter, self_rc);
             }
