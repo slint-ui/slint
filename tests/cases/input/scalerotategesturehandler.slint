@@ -29,14 +29,14 @@ export component TestCase inherits Window {
 }
 
 /*
-```rust
+```rust pinch_lifecycle
 let instance = TestCase::new().unwrap();
 use slint_testing::TouchPhase;
 
 assert_eq!(instance.get_r(), "");
 assert_eq!(instance.get_active(), false);
 
-// === Test 1: Basic gesture lifecycle (Started → Moved → Ended) ===
+// Basic gesture lifecycle (Started → Moved → Ended)
 // delta=0.0 on start → scale=1.0
 slint_testing::send_pinch_gesture(&instance, 0.0, 300.0, 300.0, TouchPhase::Started);
 assert_eq!(instance.get_active(), true);
@@ -59,18 +59,18 @@ slint_testing::send_pinch_gesture(&instance, 0.0, 320.0, 280.0, TouchPhase::Ende
 assert_eq!(instance.get_active(), false);
 assert_eq!(instance.get_r(), "started;updated(1.5);updated(3);ended;");
 
-// === Test 2: Center position tracking ===
+// Center position tracking
 let center = instance.get_center();
 // Last center was set during Moved, not Ended
 assert!(center.x > 0.0);
 assert!(center.y > 0.0);
 ```
 
-```rust
+```rust cancellation
 let instance = TestCase::new().unwrap();
 use slint_testing::TouchPhase;
 
-// === Test 3: Cancellation ===
+// Cancellation
 slint_testing::send_pinch_gesture(&instance, 0.0, 300.0, 300.0, TouchPhase::Started);
 assert_eq!(instance.get_active(), true);
 assert_eq!(instance.get_r(), "started;");
@@ -83,18 +83,18 @@ slint_testing::send_pinch_gesture(&instance, 0.0, 300.0, 300.0, TouchPhase::Canc
 assert_eq!(instance.get_active(), false);
 assert_eq!(instance.get_r(), "started;updated(1.3);cancelled;");
 
-// === Test 4: Spurious cancel when not active does nothing ===
+// Spurious cancel when not active does nothing
 instance.set_r("".into());
 slint_testing::send_pinch_gesture(&instance, 0.0, 300.0, 300.0, TouchPhase::Cancelled);
 assert_eq!(instance.get_active(), false);
 assert_eq!(instance.get_r(), "");
 ```
 
-```rust
+```rust disabled_from_start
 let instance = TestCase::new().unwrap();
 use slint_testing::TouchPhase;
 
-// === Test 5: Disabled from start — no callbacks fire ===
+// Disabled from start — no callbacks fire
 instance.set_enabled(false);
 
 slint_testing::send_pinch_gesture(&instance, 0.0, 300.0, 300.0, TouchPhase::Started);
@@ -110,11 +110,11 @@ assert_eq!(instance.get_active(), false);
 assert_eq!(instance.get_r(), "");
 ```
 
-```rust
+```rust disable_while_active_cancels
 let instance = TestCase::new().unwrap();
 use slint_testing::TouchPhase;
 
-// === Test 6: Disable while active cancels the gesture ===
+// Disable while active cancels the gesture
 slint_testing::send_pinch_gesture(&instance, 0.0, 300.0, 300.0, TouchPhase::Started);
 assert_eq!(instance.get_active(), true);
 assert_eq!(instance.get_r(), "started;");
@@ -137,21 +137,21 @@ assert_eq!(instance.get_active(), false);
 assert_eq!(instance.get_r(), "started;ended;");
 ```
 
-```rust
+```rust outside_window_ignored
 let instance = TestCase::new().unwrap();
 use slint_testing::TouchPhase;
 
-// === Test 7: Gesture outside window bounds is ignored ===
+// Gesture outside window bounds is ignored
 slint_testing::send_pinch_gesture(&instance, 0.0, -50.0, -50.0, TouchPhase::Started);
 assert_eq!(instance.get_active(), false);
 assert_eq!(instance.get_r(), "");
 ```
 
-```rust
+```rust moved_or_ended_without_started_ignored
 let instance = TestCase::new().unwrap();
 use slint_testing::TouchPhase;
 
-// === Test 8: Moved/Ended without prior Started are ignored ===
+// Moved/Ended without prior Started are ignored
 slint_testing::send_pinch_gesture(&instance, 0.5, 300.0, 300.0, TouchPhase::Moved);
 assert_eq!(instance.get_active(), false);
 assert_eq!(instance.get_r(), "");
@@ -161,11 +161,11 @@ assert_eq!(instance.get_active(), false);
 assert_eq!(instance.get_r(), "");
 ```
 
-```rust
+```rust double_started_keeps_first
 let instance = TestCase::new().unwrap();
 use slint_testing::TouchPhase;
 
-// === Test 9: Double Started doesn't cancels the first gesture ===
+// Double Started doesn't cancels the first gesture
 slint_testing::send_pinch_gesture(&instance, 0.0, 300.0, 300.0, TouchPhase::Started);
 assert_eq!(instance.get_active(), true);
 assert_eq!(instance.get_r(), "started;");
@@ -188,11 +188,11 @@ assert_eq!(instance.get_active(), false);
 assert_eq!(instance.get_r(), "started;updated(1.5);updated(3);ended;");
 ```
 
-```rust
+```rust rotation_accumulates
 let instance = TestCase::new().unwrap();
 use slint_testing::TouchPhase;
 
-// === Test 10: Rotation gesture accumulates degrees ===
+// Rotation gesture accumulates degrees
 slint_testing::send_pinch_gesture(&instance, 0.0, 300.0, 300.0, TouchPhase::Started);
 assert_eq!(instance.get_active(), true);
 assert_eq!(instance.get_rotation(), 0.0);
@@ -212,11 +212,11 @@ slint_testing::send_pinch_gesture(&instance, 0.0, 300.0, 300.0, TouchPhase::Ende
 assert_eq!(instance.get_active(), false);
 ```
 
-```rust
+```rust rotation_resets_on_new_gesture
 let instance = TestCase::new().unwrap();
 use slint_testing::TouchPhase;
 
-// === Test 11: Rotation resets on new gesture start ===
+// Rotation resets on new gesture start
 slint_testing::send_pinch_gesture(&instance, 0.0, 300.0, 300.0, TouchPhase::Started);
 slint_testing::send_rotation_gesture(&instance, -45.0, 300.0, 300.0, TouchPhase::Moved);
 assert_eq!(instance.get_rotation(), -45.0);
@@ -231,11 +231,11 @@ slint_testing::send_pinch_gesture(&instance, 0.0, 300.0, 300.0, TouchPhase::Ende
 ```
 
 
-```rust
+```rust rotation_only_gesture
 let instance = TestCase::new().unwrap();
 use slint_testing::TouchPhase;
 
-// === Test 14: Rotation-only gesture (no pinch) starts and ends independently ===
+// Rotation-only gesture (no pinch) starts and ends independently
 slint_testing::send_rotation_gesture(&instance, 0.0, 300.0, 300.0, TouchPhase::Started);
 assert_eq!(instance.get_active(), true);
 assert_eq!(instance.get_scale(), 1.0);
@@ -251,11 +251,11 @@ slint_testing::send_rotation_gesture(&instance, 0.0, 300.0, 300.0, TouchPhase::E
 assert_eq!(instance.get_active(), false);
 ```
 
-```rust
+```rust pinch_and_rotation_combined
 let instance = TestCase::new().unwrap();
 use slint_testing::TouchPhase;
 
-// === Test 15: Combined pinch + rotation in same gesture ===
+// Combined pinch + rotation in same gesture
 slint_testing::send_pinch_gesture(&instance, 0.0, 300.0, 300.0, TouchPhase::Started);
 slint_testing::send_rotation_gesture(&instance, 0.0, 300.0, 300.0, TouchPhase::Started);
 
@@ -279,11 +279,11 @@ slint_testing::send_pinch_gesture(&instance, 0.0, 300.0, 300.0, TouchPhase::Ende
 assert_eq!(instance.get_active(), false);
 ```
 
-```rust
+```rust cancel_resets_scale_and_rotation
 let instance = TestCase::new().unwrap();
 use slint_testing::TouchPhase;
 
-// === Test 16: Cancellation resets scale and rotation ===
+// Cancellation resets scale and rotation
 slint_testing::send_pinch_gesture(&instance, 0.0, 300.0, 300.0, TouchPhase::Started);
 slint_testing::send_pinch_gesture(&instance, 0.5, 300.0, 300.0, TouchPhase::Moved);
 slint_testing::send_rotation_gesture(&instance, -45.0, 300.0, 300.0, TouchPhase::Moved);

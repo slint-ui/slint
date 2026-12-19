@@ -3,27 +3,14 @@
 
 //! A binding loop through the window layout is only a warning.
 //! Before edition 1.19, an error loop whose bindings are all part of such a warning
-//! loop stays unreported.
-//! A `.slint` syntax test can't see that case: those always use the current version.
+//! loop stays unreported, also when some of the bindings are in the widgets.
+//! Syntax tests can't check the notes those loops report in the widgets' files.
 
-use i_slint_compiler::diagnostics::{BuildDiagnostics, DiagnosticLevel};
+use i_slint_compiler::diagnostics::BuildDiagnostics;
 use i_slint_compiler::generator::OutputFormat;
 use i_slint_compiler::parser::parse;
 use i_slint_compiler::project_file::SlintEdition;
 use i_slint_compiler::{CompilerConfiguration, compile_syntax_node};
-
-/// The window layout's loop runs through the outer `Rectangle`; the inner loop doesn't.
-const SOURCE: &str = r#"
-export component TestCase inherits Window {
-    HorizontalLayout {
-        Rectangle {
-            VerticalLayout {
-                Rectangle { width: parent.width; }
-            }
-        }
-    }
-}
-"#;
 
 /// Some bindings of the inner loop are in the widgets.
 const WIDGET_SOURCE: &str = r#"
@@ -57,27 +44,11 @@ fn binding_loops(diag: &BuildDiagnostics) -> Vec<String> {
 }
 
 #[test]
-fn hidden_loop_is_an_error_from_1_19() {
-    let diag = compile(SOURCE, Some(SlintEdition::V1_19));
-    let loops = binding_loops(&diag);
-    assert_eq!(loops.len(), 2, "{loops:?}");
-    let errors = diag
-        .iter()
-        .filter(|d| d.level() == DiagnosticLevel::Error)
-        .map(|d| d.message())
-        .collect::<Vec<_>>();
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].contains("(Rectangle.width -> VerticalLayout.width"), "{errors:?}");
-}
-
-#[test]
-fn hidden_loop_is_not_reported_before_1_19() {
-    for source in [SOURCE, WIDGET_SOURCE] {
-        for edition in [None, Some("1.18".parse().unwrap())] {
-            let diag = compile(source, edition);
-            assert!(!diag.has_errors(), "{edition:?}: {:?}", binding_loops(&diag));
-            assert_eq!(binding_loops(&diag).len(), 1, "{edition:?}: {:?}", binding_loops(&diag));
-        }
+fn hidden_loop_through_a_widget_is_not_reported_before_1_19() {
+    for edition in [None, Some("1.18".parse().unwrap())] {
+        let diag = compile(WIDGET_SOURCE, edition);
+        assert!(!diag.has_errors(), "{edition:?}: {:?}", binding_loops(&diag));
+        assert_eq!(binding_loops(&diag).len(), 1, "{edition:?}: {:?}", binding_loops(&diag));
     }
 }
 

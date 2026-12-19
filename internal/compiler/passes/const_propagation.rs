@@ -9,7 +9,7 @@ use super::GlobalAnalysis;
 use crate::builtin_functions::BuiltinFunction;
 use crate::element_type::ElementType;
 use crate::expression_tree::*;
-use crate::expression_types::{MinMaxOp, Unit};
+use crate::expression_types::{ImageReference, MinMaxOp, Unit};
 use crate::langtype::{BuiltinStruct, StructName, Type};
 use crate::namedreference::NamedReference;
 use crate::object_tree::*;
@@ -551,6 +551,25 @@ fn try_inline_builtin_function(
                 _ => Expression::BoolLiteral(value.is_some()),
             })
         }
+        BuiltinFunction::ImageSize => {
+            let Some(Expression::ImageReference {
+                resource_ref:
+                    ImageReference::Source { header: Some(header), .. }
+                    | ImageReference::EmbeddedData { header: Some(header), .. },
+                ..
+            }) = args.first()
+            else {
+                return None;
+            };
+            let Type::Struct(ty) = b.ty().return_type.clone() else { unreachable!() };
+            let values = [("width", header.width), ("height", header.height)]
+                .into_iter()
+                .map(|(name, value)| {
+                    (name.into(), Expression::NumberLiteral(value.into(), Unit::None))
+                })
+                .collect();
+            Some(Expression::Struct { ty, values })
+        }
         _ => None,
     }
 }
@@ -829,6 +848,55 @@ export component Foo inherits Window {
 }
 
 #[test]
+fn test_const_image_size() {
+    let fold = |embed_resources, const_image_sizes| {
+        let source = format!(
+            r#"
+export component Foo {{
+    img := Image {{
+        source: @image-url("{}/../../demos/printerdemo/ui/images/cat.jpg");
+    }}
+    out property <int> source-width: img.source.width;
+    out property <int> source-height: img.source.height;
+}}"#,
+            env!("CARGO_MANIFEST_DIR").replace('\\', "/")
+        );
+        let mut test_diags = crate::diagnostics::BuildDiagnostics::default();
+        let doc_node =
+            crate::parser::parse(source, Some(SourcePath::new("HELLO")), None, &mut test_diags);
+        let mut compiler_config =
+            crate::CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+        compiler_config.style = Some("fluent".into());
+        compiler_config.embed_resources = embed_resources;
+        compiler_config.const_image_sizes = const_image_sizes;
+        let (doc, diag, _) =
+            crate::poll_ready(crate::compile_syntax_node(doc_node, test_diags, compiler_config));
+        assert!(!diag.has_errors(), "slint compile error {:#?}", diag.to_string_vec());
+        let root_element = doc.inner_components.last().unwrap().root_element.clone();
+        let binding = |name| {
+            let mut e = root_element.borrow().binding(name).unwrap().expression.clone();
+            while let Expression::Cast { from, .. } = e {
+                e = *from;
+            }
+            e
+        };
+        (binding("source-width"), binding("source-height"))
+    };
+
+    let check = |embed_resources, const_image_sizes| {
+        let (width, height) = fold(embed_resources, const_image_sizes);
+        assert!(matches!(width, Expression::NumberLiteral(v, _) if v == 320.), "{width:?}");
+        assert!(matches!(height, Expression::NumberLiteral(v, _) if v == 480.), "{height:?}");
+    };
+    check(crate::EmbedResourcesKind::EmbedAllResources, true);
+    check(crate::EmbedResourcesKind::Nothing, true);
+    // The `slint!` macro and C++, which don't know their target.
+    check(crate::EmbedResourcesKind::EmbedAllResources, false);
+    #[cfg(feature = "renderer-software")]
+    check(crate::EmbedResourcesKind::EmbedTextures, true);
+}
+
+#[test]
 fn test_unit_normalization() {
     // Compile `out property <ty> a: expr;` and return the folded binding of `a`.
     fn fold(ty: &str, expr: &str) -> Expression {
@@ -946,4 +1014,43 @@ fn test_fold_layout_info_merge() {
     };
     fold_const_expression(&mut expr);
     assert_matches!(expr, Expression::BinaryExpression { .. });
+}
+
+/// `lower_platform` must run before `binding_analysis` for a state condition to fold away.
+#[test]
+fn test_platform_uses_mock_data_in_state_condition_folds_away() {
+    let check = |config: crate::CompilerConfiguration, expected: &str| {
+        let source = r#"
+            component TestCase {
+                in-out property <string> greeting: "real";
+                states [
+                    mock when Platform.uses-mock-data: {
+                        greeting: "mock";
+                    }
+                ]
+            }
+        "#;
+        let mut diagnostics = crate::diagnostics::BuildDiagnostics::default();
+        let syntax_node = crate::parser::parse(source.into(), None, None, &mut diagnostics);
+        let (doc, diagnostics, _loader) =
+            pollster::block_on(crate::compile_syntax_node(syntax_node, diagnostics, config));
+        assert!(!diagnostics.has_errors(), "{:?}", diagnostics.to_string_vec());
+
+        let component = doc.inner_components.last().unwrap();
+        let root_element = component.root_element.borrow();
+        let binding = root_element.binding("greeting").unwrap();
+        let folded = binding.expression.ignore_debug_hooks();
+        assert!(
+            matches!(folded, Expression::StringLiteral(s) if s.as_str() == expected),
+            "the state's condition on Platform.uses-mock-data did not fully fold away \
+             (expected a bare StringLiteral({expected:?})), got {folded:?}"
+        );
+    };
+
+    check(crate::CompilerConfiguration::new(crate::generator::OutputFormat::Llr), "real");
+
+    let mut preview_config =
+        crate::CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+    preview_config.is_preview = true;
+    check(preview_config, "mock");
 }

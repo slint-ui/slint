@@ -41,6 +41,10 @@ pub trait Spanned {
     fn to_source_location(&self) -> SourceLocation {
         SourceLocation { source_file: self.source_file().cloned(), span: self.span() }
     }
+    /// Returns whether this item is compiled with `edition` or a newer one.
+    fn edition_from(&self, edition: crate::project_file::SlintEdition) -> bool {
+        self.source_file().is_some_and(|file| file.edition_from(edition))
+    }
 }
 
 #[derive(Default)]
@@ -74,6 +78,12 @@ impl SourceFileInner {
     /// The edition that the file is compiled with.
     pub fn edition(&self) -> Option<crate::project_file::SlintEdition> {
         self.edition.get().copied()
+    }
+
+    /// Returns whether the file is compiled with `edition` or a newer one.
+    /// A file without an edition counts as older than every edition.
+    pub fn edition_from(&self, edition: crate::project_file::SlintEdition) -> bool {
+        self.edition() >= Some(edition)
     }
 
     /// Sets the edition of the file, unless it's already set.
@@ -592,6 +602,32 @@ impl BuildDiagnostics {
         )
     }
 
+    /// Warns when `since` is newer than the edition of the file of `source`.
+    /// `builtin` returns the release that added the builtin and its name,
+    /// such as "The property 'stroke'".
+    /// It only runs when the edition is older than this release.
+    pub fn check_since(
+        &mut self,
+        builtin: impl FnOnce() -> Option<(crate::project_file::SlintEdition, String)>,
+        source: &dyn Spanned,
+    ) {
+        use crate::project_file::SlintEdition;
+        let Some(file) = source.source_file() else { return };
+        let edition = file.edition();
+        let effective = SlintEdition::effective(edition);
+        if file.path().is_builtin() || effective >= SlintEdition::current() {
+            return;
+        }
+        let Some((since, what)) = builtin().filter(|(since, _)| effective < *since) else {
+            return;
+        };
+        let fix = match edition {
+            Some(edition) => format!("the edition is {edition}: raise it to {since}"),
+            None => format!("no edition is set: set the edition to {since}"),
+        };
+        self.push_warning(format!("{} is new in Slint {since}, but {fix}", what), source);
+    }
+
     /// Return true if there is at least one compilation error for this file
     pub fn has_errors(&self) -> bool {
         self.inner.iter().any(|diag| diag.level == DiagnosticLevel::Error)
@@ -952,5 +988,38 @@ component MainWindow inherits Window {
             diagnostic.to_string(),
             "foo.slint:1: Unknown property with. Did you mean 'width'?"
         );
+    }
+
+    #[test]
+    fn since_without_edition() {
+        // A file without an edition warns about the builtins added after Slint 1.18.
+        let source = r#"
+            export component Test {
+                property <CapitalizationMode> mode;
+                property <ScrollBehavior> behavior;
+            }
+        "#;
+        let mut diagnostics = BuildDiagnostics::default();
+        let syntax_node = crate::parser::parse(
+            source.into(),
+            Some(SourcePath::new("since.slint")),
+            None,
+            &mut diagnostics,
+        );
+        let compiler_config =
+            crate::CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+        let (_, diagnostics, _) = crate::poll_ready(crate::compile_syntax_node(
+            syntax_node,
+            diagnostics,
+            compiler_config,
+        ));
+        let messages = diagnostics.to_string_vec();
+        assert!(
+            messages.iter().any(|m| m.contains(
+                "The type 'ScrollBehavior' is new in Slint 1.19, but no edition is set: set the edition to 1.19"
+            )),
+            "{messages:?}"
+        );
+        assert!(!messages.iter().any(|m| m.contains("CapitalizationMode")), "{messages:?}");
     }
 }

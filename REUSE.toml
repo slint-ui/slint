@@ -111,6 +111,11 @@ SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
 SPDX-License-Identifier = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0"
 
 [[annotations]]
+path = ["examples/smart-home/thermostat/icons/*.svg"]
+SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
 path = [
   "**/.eslintrc.yml",
   "**/.gitignore",
@@ -156,6 +161,8 @@ path = [
   ".github/pull_request_template.md",
 
   "api/cpp/tests/redpixel.png",
+
+  "internal/renderers/software/tests/image_source_change/*.png",
 
   "demos/**.md",
   "demos/**.json",
@@ -253,6 +260,8 @@ path = [
   "ai-plugins/mcp/.plugin/*.json",
   "ai-plugins/.cursor-plugin/*.json",
   "ai-plugins/**/*.md",
+
+  "editors/grammar/*.json",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
@@ -282,6 +291,7 @@ path = [
 
   "docs/astro/src/content/docs/reference/elements/animation.gif",
   "docs/astro/src/content/docs/reference/language/images/logo.png",
+  "docs/astro/src/content/docs/**/snippet-data/*.json",
 
   "tests/screenshots/**/**.png",
   "tests/screenshots/references/anyrender/**.json",
@@ -733,6 +743,12 @@ SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
+path = ["internal/compiler/tests/syntax/**.json", "tests/cases/**.json"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
+SPDX-License-Identifier = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0"
+
+[[annotations]]
 path = ["tools/editor/ui/icons/codicons/*.svg"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Codicon Icons <https://github.com/microsoft/vscode-codicons/>"
@@ -754,6 +770,7 @@ path = [
   "tools/editor/ui/icons/lucide/moon.svg",
   "tools/editor/ui/icons/lucide/check.svg",
   "tools/editor/ui/icons/lucide/chevron-down.svg",
+  "tools/editor/ui/icons/lucide/circle-arrow-down.svg",
   "tools/editor/ui/icons/lucide/monitor.svg",
   "tools/editor/ui/icons/lucide/move.svg",
   "tools/editor/ui/icons/lucide/plus.svg",
@@ -762,6 +779,7 @@ path = [
   "tools/editor/ui/icons/lucide/square.svg",
   "tools/editor/ui/icons/lucide/square-filled.svg",
   "tools/editor/ui/icons/lucide/trash.svg",
+  "tools/editor/ui/icons/lucide/triangle-alert.svg",
   "tools/editor/ui/icons/lucide/type.svg",
   "tools/editor/ui/icons/lucide/x.svg",
 ]

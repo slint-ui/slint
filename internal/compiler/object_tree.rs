@@ -17,6 +17,7 @@ use crate::layout::LayoutConstraints;
 use crate::namedreference::NamedReference;
 use crate::native_class::PropertyVisibility;
 use crate::parser::{SyntaxKind, SyntaxNode, TextSize, syntax_nodes};
+use crate::project_file::SlintEdition;
 use crate::property_analysis::PropertyAnalysis;
 use crate::source_path::SourcePath;
 use crate::typeloader::{ImportKind, ImportedTypes, LibraryInfo};
@@ -90,8 +91,7 @@ impl Document {
         reexports: Exports,
         diag: &mut BuildDiagnostics,
         parent_registry: &Rc<RefCell<TypeRegister>>,
-        ignore_missing_font_files: bool,
-        symbol_counters: &Rc<crate::symbol_counters::SymbolCounters>,
+        type_loader: &crate::typeloader::TypeLoader,
     ) -> Self {
         debug_assert_eq!(node.kind(), SyntaxKind::Document);
 
@@ -134,7 +134,7 @@ impl Document {
                 diag,
                 local_registry,
                 parser::identifier_text(&n.DeclaredIdentifier()),
-                Some(symbol_counters),
+                Some(type_loader),
             );
             assert!(matches!(ty, Type::Struct(_)));
             if !local_registry.insert_type(ty.clone()) {
@@ -249,7 +249,7 @@ impl Document {
                     // local paths we should try to verify the existence and let the developer know ASAP.
                     // When the resource URL mapper is set (e.g. remote viewer), fonts are
                     // delivered out-of-band; skip the local existence check.
-                    if ignore_missing_font_files
+                    if type_loader.compiler_config.resource_url_mapper.is_some()
                         || matches!(import_file_path, SourcePath::Url(_))
                         || crate::fileaccess::find_file(&import_file_path).is_some()
                     {
@@ -1558,6 +1558,10 @@ impl Spanned for Element {
     fn source_file(&self) -> Option<&crate::diagnostics::SourceFile> {
         self.debug.first().map(|n| &n.node.source_file)
     }
+
+    fn edition_from(&self, edition: SlintEdition) -> bool {
+        self.edition() >= Some(edition)
+    }
 }
 
 impl core::fmt::Debug for Element {
@@ -1785,7 +1789,7 @@ impl Element {
 
     /// The edition of the component that declares the element, which inlining doesn't change.
     /// An element that a pass created takes the edition of its component.
-    pub fn edition(&self) -> Option<crate::project_file::SlintEdition> {
+    pub fn edition(&self) -> Option<SlintEdition> {
         if let Some(file) = self.source_file() {
             return file.edition();
         }
@@ -2179,6 +2183,10 @@ impl Element {
                             &base_node,
                         );
                     }
+                    if let ElementType::Builtin(b) = &ty {
+                        let builtin = || Some((b.since?, format!("The element '{}'", b.name)));
+                        diag.check_since(builtin, &base_node);
+                    }
                     ty
                 }
                 Err(err) => {
@@ -2530,7 +2538,12 @@ impl Element {
         // surprise anyone. Anything else has to be opted into by the base declaration.
         let private =
             declared_in.is_some() && existing.property_visibility == PropertyVisibility::Private;
-        if !private && !existing.is_shadowable {
+        let shadowable = existing.is_shadowable
+            || existing.since.is_some_and(|since| {
+                let edition = SlintEdition::effective(self.edition());
+                (since >= SlintEdition::V1_17 && edition < SlintEdition::V1_20) || edition < since
+            });
+        if !private && !shadowable {
             return MemberDeclaration::Conflict {
                 existing_type: existing.property_type,
                 declared_in,
@@ -2603,6 +2616,7 @@ impl Element {
             is_shadowable: p.shadowable,
             builtin_function: None,
             is_slint_sc: true,
+            since: None,
             deprecated: p.deprecated.clone(),
             internal_name: None,
         }
@@ -2697,6 +2711,7 @@ impl Element {
                     &name_token,
                 );
             }
+            lookup_result.check_since(&unresolved_name, &name_token, diag);
 
             match self.bindings.0.entry(lookup_result.internal_or_resolved_name()) {
                 Entry::Occupied(_) => {
@@ -3270,6 +3285,16 @@ pub fn type_from_node(
 
         let prop_type = tr.lookup_qualified(&qualified_type.members);
 
+        let builtin = || {
+            let since = match &prop_type {
+                Type::Enumeration(e) => e.builtin_since(None),
+                Type::Struct(s) => s.builtin_since(None),
+                _ => None,
+            };
+            Some((since?, format!("The type '{qualified_type}'")))
+        };
+        diag.check_since(builtin, &qualified_type_node);
+
         #[cfg(feature = "slint-sc")]
         if !prop_type.is_slint_sc() {
             diag.slint_sc_error(&format!("The type '{qualified_type}' is"), &qualified_type_node);
@@ -3313,14 +3338,14 @@ pub fn type_from_node(
 
 /// Create a [`Type::Struct`] from a [`syntax_nodes::ObjectType`]
 ///
-/// `symbol_counters` is only available for named struct declarations,
+/// `type_loader` is only available for named struct declarations,
 /// where field default values (`struct Foo { bar: int = 42 }`) are supported.
 pub fn type_struct_from_node(
     object_node: syntax_nodes::ObjectType,
     diag: &mut BuildDiagnostics,
     tr: &TypeRegister,
     name: Option<SmolStr>,
-    symbol_counters: Option<&Rc<crate::symbol_counters::SymbolCounters>>,
+    type_loader: Option<&crate::typeloader::TypeLoader>,
 ) -> Type {
     let mut field_defaults = BTreeMap::default();
     let mut field_order = Vec::new();
@@ -3342,7 +3367,7 @@ pub fn type_struct_from_node(
                     &field_ty,
                     diag,
                     tr,
-                    symbol_counters.expect("named struct declarations have symbol counters"),
+                    type_loader.expect("named struct declarations have a type loader"),
                 ) {
                     field_defaults.insert(field_name.clone(), expr);
                 }
@@ -3375,13 +3400,16 @@ fn resolve_struct_field_default_value(
     field_ty: &Type,
     diag: &mut BuildDiagnostics,
     tr: &TypeRegister,
-    symbol_counters: &Rc<crate::symbol_counters::SymbolCounters>,
+    type_loader: &crate::typeloader::TypeLoader,
 ) -> Option<crate::langtype::ConstantExpression> {
     #[cfg(feature = "slint-sc")]
     diag.slint_sc_error("Struct field default values are", &node);
     let mut expr = {
-        let mut ctx = crate::lookup::LookupCtx::empty_context(tr, diag, symbol_counters.clone());
+        let mut ctx =
+            crate::lookup::LookupCtx::empty_context(tr, diag, type_loader.symbol_counters.clone());
+        ctx.type_loader = Some(type_loader);
         ctx.property_type = field_ty.clone();
+        ctx.expected_type = field_ty.clone();
         Expression::from_expression_node(node.clone(), &mut ctx).maybe_convert_to(
             field_ty.clone(),
             Some(&node.clone().into()),
@@ -3446,7 +3474,7 @@ fn constant_from_expression(expression: &Expression) -> Option<ConstantExpressio
     })
 }
 
-fn member_kind(ty: &Type) -> &'static str {
+pub(crate) fn member_kind(ty: &Type) -> &'static str {
     match ty {
         Type::Callback { .. } | Type::InferredCallback => DeclarationKind::Callback,
         Type::Function { .. } => DeclarationKind::Function,

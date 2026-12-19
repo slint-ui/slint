@@ -12,6 +12,8 @@ from source_snapshot import SourceSnapshot
 from ui_assertions import expect
 from ui_driver import element, elements, first_window, launch_editor, wait_until
 
+pytestmark = pytest.mark.usefixtures("canvas_scene_directory")
+
 
 @pytest.mark.parametrize("suffix", ["slint", "svg"])
 def test_file_selection_preserves_scrolled_row_positions(
@@ -29,7 +31,12 @@ def test_file_selection_preserves_scrolled_row_positions(
     with launch_editor(editor_binary, editor_environment, source) as editor:
         wait_for_source(source, source.read_bytes())
         window = first_window(editor)
-        tree = element(window, "Files", role=slint_testing.AccessibleRole.Tree)
+        view = "Files" if suffix == "slint" else "Assets"
+        if suffix != "slint":
+            element(
+                window, view, role=slint_testing.AccessibleRole.Tab
+            ).invoke_accessible_default_action()
+        tree = element(window, view, role=slint_testing.AccessibleRole.Tree)
 
         def row_frames():
             return {

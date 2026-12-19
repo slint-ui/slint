@@ -55,22 +55,21 @@ use i_slint_live_preview::{
     protocol::PreviewToLspMessage,
 };
 
-#[cfg(not(any(
-    target_os = "openbsd",
-    target_os = "windows",
-    target_arch = "wasm32",
-    all(target_arch = "aarch64", target_os = "linux")
-)))]
-use tikv_jemallocator::Jemalloc;
-
-#[cfg(not(any(
-    target_os = "openbsd",
-    target_os = "windows",
-    target_arch = "wasm32",
-    all(target_arch = "aarch64", target_os = "linux")
-)))]
+#[cfg(any(
+    target_os = "macos",
+    all(
+        target_os = "linux",
+        any(target_env = "gnu", target_env = "musl"),
+        any(
+            target_arch = "x86_64",
+            target_arch = "x86",
+            target_arch = "arm",
+            target_arch = "powerpc64"
+        )
+    )
+))]
 #[global_allocator]
-static GLOBAL: Jemalloc = Jemalloc;
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 const RECOMPILE_IDLE_TIMEOUT: Duration = Duration::from_millis(50);
 
@@ -884,9 +883,12 @@ async fn handle_preview_to_lsp_message(
         M::UpdateUserSettings { name, contents } => {
             crate::language::store_user_settings(&name, &contents);
         }
-        M::SendWorkspaceEdit { label, edit } => {
+        M::SendWorkspaceEdit { label, edit, fingerprints } if fingerprints.is_empty() => {
             let sn = ctx.server_notifier.clone();
             let _ = send_workspace_edit(sn, label, Ok(edit)).await;
+        }
+        M::SendWorkspaceEdit { .. } | M::RestoreFiles { .. } => {
+            tracing::warn!("Received a standalone Visual Editor write in the language server");
         }
         M::SendShowMessage { message } => {
             ctx.server_notifier

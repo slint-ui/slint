@@ -285,7 +285,7 @@ mod tests {
 
     #[test]
     fn primitives_resolve_and_insert_with_canvas_geometry() {
-        use crate::preview::drop_location;
+        use crate::preview::{drop_location, workspace_edit};
         use i_slint_editor_preview::{
             component_catalog::builtin_components,
             editing::{PropertyChange, text_edit},
@@ -316,7 +316,6 @@ mod tests {
         let drop = drop_location::DropInformation {
             insert_info: drop_location::insert_position_at_end(&target).unwrap(),
             target_element_node: target,
-            drop_mark: None,
             child_index: 0,
         };
         for entry in PRIMITIVES {
@@ -344,8 +343,8 @@ mod tests {
             .unwrap();
             let edited = text_edit::apply_workspace_edit(&document_cache, &edit).unwrap();
             assert_eq!(
-                drop_location::workspace_edit_compiles(&document_cache, &edit),
-                crate::preview::CompilationResult::ChangeCompiles,
+                workspace_edit::compiles(&document_cache, &edit),
+                workspace_edit::CompilationResult::ChangeCompiles,
                 "{}: {}",
                 entry.type_name,
                 edited[0].contents

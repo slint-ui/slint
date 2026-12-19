@@ -1,6 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+//edition: 1.19
+
 import { Button, Switch, ComboBox, LineEdit } from "../../../tools/headless/basic.slint";
 import { CheckBoxBase } from "../../../tools/headless/headless.slint";
 
@@ -88,7 +90,7 @@ export component TestCase inherits Window {
 }
 
 /*
-```rust
+```rust button_key_activation
 use slint::platform::{Key, WindowEvent};
 let instance = TestCase::new().unwrap();
 let key = |key: Key, down: bool| slint_testing::send_keyboard_char(&instance, key.into(), down);
@@ -135,7 +137,7 @@ for control in 0..3 {
 }
 ```
 
-```rust
+```rust combobox_opening_keys
 use slint::platform::{Key, WindowEvent};
 let instance = TestCase::new().unwrap();
 let key = |key: Key, down: bool| slint_testing::send_keyboard_char(&instance, key.into(), down);
@@ -166,7 +168,7 @@ for activation in [Key::Space, Key::Return, Key::F4, Key::DownArrow] {
 }
 ```
 
-```rust
+```rust combobox_index_and_value
 let instance = TestCase::new().unwrap();
 instance.show().unwrap();
 assert!(instance.get_test());
@@ -214,7 +216,7 @@ assert_eq!(instance.get_index(), -1);
 assert_eq!(instance.get_value(), "");
 ```
 
-```rust
+```rust combobox_arrow_layout
 let instance = TestCase::new().unwrap();
 instance.show().unwrap();
 let combo = slint_testing::ElementHandle::find_by_accessible_label(&instance, "Selection").next().unwrap();

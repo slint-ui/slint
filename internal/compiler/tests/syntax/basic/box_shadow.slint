@@ -16,4 +16,18 @@ export component SuperSimple inherits Window {
     }
 
     Foo {}
+
+    // Children don't paint the shadow of an unpainted container.
+    Rectangle {
+        drop-shadow-color: black;
+//                         >    <warning{Set a 'background' or border to cast a drop shadow; children don't contribute to it}
+        Rectangle { background: white; }
+    }
+
+    // Any paint of the Rectangle itself casts the shadow.
+    Rectangle { drop-shadow-color: black; background: white; }
+    Rectangle { drop-shadow-color: black; border-color: red; border-width: 1px; }
+    Rectangle { drop-shadow-color: black; states [ active when true: { background: white; } ] }
+    Rectangle { drop-shadow-color: black; color: white; }
+//                                        >   <warning{The property 'color' has been deprecated: Please use 'background' instead}
 }

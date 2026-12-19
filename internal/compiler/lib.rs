@@ -237,6 +237,11 @@ pub struct CompilerConfiguration {
     /// When it's empty, compiling a root file uses the directory of that file.
     pub project_roots: Vec<source_path::SourcePath>,
 
+    /// The `slint-project.json` files of the application, empty when it has none,
+    /// such as for the `slint!` macro.
+    /// The compiler registers the fonts that they list.
+    pub project_files: Vec<source_path::SourcePath>,
+
     /// The domain used as one of the parameter to the translate function
     pub translation_domain: Option<String>,
     /// When Some, this is the path where the translations are looked at to bundle the translations
@@ -399,6 +404,7 @@ impl CompilerConfiguration {
             edition: None,
             edition_location: None,
             project_roots: Vec::new(),
+            project_files: Vec::new(),
             translation_domain: None,
             default_translation_context: DefaultTranslationContext::ComponentName,
             no_native_menu: false,
@@ -531,15 +537,13 @@ async fn compile_document(
     let (foreign_imports, reexports) =
         loader.load_dependencies_recursively(&doc_node, &mut diagnostics, &type_registry).await;
 
-    let ignore_missing_font_files = loader.compiler_config.resource_url_mapper.is_some();
     let mut doc = crate::object_tree::Document::from_node(
         doc_node,
         foreign_imports,
         reexports,
         &mut diagnostics,
         &type_registry,
-        ignore_missing_font_files,
-        &loader.symbol_counters,
+        &loader,
     );
 
     if !diagnostics.has_errors() {

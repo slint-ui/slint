@@ -119,11 +119,9 @@ fn color_value_data(color: slint::Color) -> ui::ColorValueData {
 }
 
 pub fn color_field_data(property: ui::PropertyValue) -> ui::ColorFieldData {
-    let literal_resolved_value = property.value_resolved
-        && property.kind != ui::PropertyValueKind::Code
-        && property.value_string.is_empty();
-    let allow_gradient = property.kind == ui::PropertyValueKind::Brush
-        || property.value_kind == ui::PropertyValueKind::Brush;
+    let literal_resolved_value =
+        property.value_resolved && !property.is_expression && property.value_string.is_empty();
+    let allow_gradient = property.value_type == ui::PropertyValueType::Brush;
     let mode = if literal_resolved_value && property.fill.kind == ui::BrushKind::Solid {
         ui::ColorFieldMode::Solid
     } else if literal_resolved_value && allow_gradient {
@@ -137,13 +135,7 @@ pub fn color_field_data(property: ui::PropertyValue) -> ui::ColorFieldData {
         ui::BrushKind::Conic => "Conic Gradient",
         ui::BrushKind::Solid => "",
     };
-    ui::ColorFieldData {
-        mode,
-        fill: property.fill,
-        label: label.into(),
-        unsupported: !property.value_resolved,
-        allow_gradient,
-    }
+    ui::ColorFieldData { mode, fill: property.fill, label: label.into(), allow_gradient }
 }
 
 fn color_field_expression(text: &str) -> Option<(String, slint::Color)> {
@@ -534,8 +526,7 @@ mod tests {
         ui::PropertyValue {
             code: "#1a2dac".into(),
             value_resolved: true,
-            kind: ui::PropertyValueKind::Color,
-            value_kind: ui::PropertyValueKind::Color,
+            value_type: ui::PropertyValueType::Color,
             fill: ui::FillData { color, ..Default::default() },
             ..Default::default()
         }
@@ -548,7 +539,6 @@ mod tests {
         )));
         assert_eq!(solid.mode, ui::ColorFieldMode::Solid);
         assert_eq!(solid.label, "");
-        assert!(!solid.unsupported);
         assert!(!solid.allow_gradient);
 
         for (kind, label) in [
@@ -559,8 +549,7 @@ mod tests {
             let data = super::color_field_data(ui::PropertyValue {
                 code: "@gradient".into(),
                 value_resolved: true,
-                kind: ui::PropertyValueKind::Brush,
-                value_kind: ui::PropertyValueKind::Brush,
+                value_type: ui::PropertyValueType::Brush,
                 fill: ui::FillData { kind, ..Default::default() },
                 ..Default::default()
             });
@@ -579,8 +568,8 @@ mod tests {
         let source = super::color_field_data(ui::PropertyValue {
             code: "Colors.primary".into(),
             value_resolved: true,
-            kind: ui::PropertyValueKind::Code,
-            value_kind: ui::PropertyValueKind::Color,
+            is_expression: true,
+            value_type: ui::PropertyValueType::Color,
             ..Default::default()
         });
         assert_eq!(source.mode, ui::ColorFieldMode::Source);

@@ -353,6 +353,15 @@ pub trait WindowAdapterInternal: core::any::Any {
     /// This is called while the user holds a mouse button pressed.
     /// The default implementation does nothing; backends without support ignore the request.
     fn start_window_move(&self) {}
+
+    /// Re-implement this to provide an implementation of [`crate::api::Window::show_with_options`].
+    ///
+    /// Note that [`WindowAdapter::set_visible()`] is not called but this function should also make the window visible.
+    /// Return [`PlatformError::Unsupported`] if the windowing system can't show a window with these options:
+    /// Slint then shows the window with [`WindowAdapter::set_visible()`].
+    fn show_with_options(&self, _options: &crate::api::WindowOptions) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported)
+    }
 }
 
 /// This is the parameter from [`WindowAdapterInternal::input_method_request()`] which lets the editable text input field
@@ -361,6 +370,9 @@ pub trait WindowAdapterInternal: core::any::Any {
 #[derive(Debug, Clone)]
 pub enum InputMethodRequest {
     /// Enables the input method with the specified properties.
+    ///
+    /// Ends any composition in progress without committing it,
+    /// since the text input has committed it already.
     Enable(InputMethodProperties),
     /// Updates the input method with new properties.
     Update(InputMethodProperties),
@@ -720,8 +732,11 @@ pub struct WindowInner {
     /// init code for the component might have code that sets the focus, but we don't want that
     /// for the ComponentContainer
     pub(crate) prevent_focus_change: Cell<bool>,
+    /// True while the focus moves between items.
+    focus_changing: Cell<bool>,
     cursor_blinker: RefCell<pin_weak::rc::PinWeak<crate::input::TextCursorBlinker>>,
     cursor_blink_suspended: Cell<bool>,
+    pub(crate) text_input_pointer_selection: Cell<crate::items::PointerSelection>,
 
     pinned_fields: Pin<Box<WindowPinnedFields>>,
 
@@ -837,6 +852,7 @@ impl WindowInner {
             last_ime_text: Default::default(),
             cursor_blinker: Default::default(),
             cursor_blink_suspended: Default::default(),
+            text_input_pointer_selection: Default::default(),
             active_popups: Default::default(),
             next_popup_id: Cell::new(NonZeroU32::MIN),
             overlays: Default::default(),
@@ -847,6 +863,7 @@ impl WindowInner {
             close_requested: Default::default(),
             click_state: ClickState::default(),
             prevent_focus_change: Default::default(),
+            focus_changing: Default::default(),
             ctx: Default::default(),
             menubar: Default::default(),
             native_drag: Default::default(),
@@ -964,9 +981,20 @@ impl WindowInner {
         crate::debug_log!("Slint: long callback/instantiation chain detected");
     }
 
-    /// When this window is a native popup, the window that lists it in its active popups.
+    /// The window that lists this window in its active popups when it's a native popup,
+    /// or the parent passed to [`Self::show_with_options`].
     pub fn parent_window_adapter(&self) -> Option<WindowAdapterRc> {
         self.parent.borrow().as_ref()?.upgrade()
+    }
+
+    /// The window whose active popups include this window's popups.
+    fn popups_window_adapter(&self) -> WindowAdapterRc {
+        self.kind
+            .get()
+            .is_some_and(WindowKind::is_popup)
+            .then(|| self.parent_window_adapter())
+            .flatten()
+            .unwrap_or_else(|| self.window_adapter())
     }
 
     /// Returns a slice of the active popups.
@@ -1140,13 +1168,8 @@ impl WindowInner {
             }
         }
 
-        // Select correct window adapter. If this is not a popup we must not use the parent
-        // because this is already the parent of all its popups
         let is_native_popup = self.kind.get().is_some_and(WindowKind::is_popup);
-        let to_check_window_adapter = is_native_popup
-            .then(|| self.parent_window_adapter())
-            .flatten()
-            .unwrap_or_else(|| window_adapter.clone());
+        let to_check_window_adapter = self.popups_window_adapter();
         let active_popups = &WindowInner::from_pub(to_check_window_adapter.window()).active_popups;
         if pressed_event {
             self.had_popup_on_press.set(!active_popups.borrow().is_empty());
@@ -1647,7 +1670,7 @@ impl WindowInner {
             && internal_key_event.key_event.text.starts_with(key_codes::Escape)
         {
             // Closes top most popup on ESC key pressed when policy is not no-auto-close
-            let adapter = self.parent_window_adapter().unwrap_or_else(|| self.window_adapter());
+            let adapter = self.popups_window_adapter();
             let window = WindowInner::from_pub(adapter.window());
 
             let close_on_escape = if let Some(popup) = window.active_popups.borrow().last() {
@@ -1716,6 +1739,11 @@ impl WindowInner {
     /// do while a text selection handle is held.
     pub fn set_cursor_blink_suspended(&self, suspended: bool) {
         self.cursor_blink_suspended.set(suspended);
+        self.restart_cursor_blink();
+    }
+
+    /// Shows the text cursor and starts its blinking over, as after an edit or a cursor move.
+    pub(crate) fn restart_cursor_blink(&self) {
         if let Some(blinker) = self.cursor_blinker.borrow().upgrade() {
             blinker.show(self.context(), self.cursor_flash_cycle());
         }
@@ -1759,15 +1787,67 @@ impl WindowInner {
             }
         }
 
+        self.change_focus(reason, |old| {
+            let new = if set_focus {
+                self.move_focus(new_focus_item.clone(), next_focus_item, reason)
+            } else {
+                None
+            };
+            (old, new)
+        });
+    }
+
+    /// Takes the focus from the focus item, then calls `move_focus` with it.
+    /// `move_focus` gives the focus to another item and returns the start and new focus items.
+    /// It isn't called if a FocusOut handler has already set the focus, so the latest request wins.
+    ///
+    /// The input method is only disabled afterwards if the new focus item doesn't take text input.
+    /// Disabling and then enabling it would hide the virtual keyboard and show it again (#14968).
+    fn change_focus(
+        &self,
+        reason: FocusReason,
+        move_focus: impl FnOnce(Option<ItemRc>) -> (Option<ItemRc>, Option<ItemRc>),
+    ) {
+        let was_text_input_focused =
+            self.pinned_fields.as_ref().project_ref().text_input_focused.get_untracked();
+        let outermost = !self.focus_changing.replace(true);
         let old = self.take_focus_item(&FocusEvent::FocusOut(reason));
-        let new = if set_focus {
-            self.move_focus(new_focus_item.clone(), next_focus_item, reason)
-        } else {
-            None
-        };
-        let window_adapter = self.window_adapter();
-        if let Some(window_adapter) = window_adapter.internal(crate::InternalToken) {
+        let focus_set_during_focus_out = self.focus_item.borrow().upgrade().is_some();
+        let change = (!focus_set_during_focus_out).then(|| move_focus(old));
+        if outermost {
+            self.focus_changing.set(false);
+            let takes_text_input = || {
+                self.focus_item.borrow().upgrade().is_some_and(|item| {
+                    item.downcast::<crate::items::TextInput>().is_some_and(|text_input| {
+                        text_input.as_pin_ref().user_edit_access().is_some()
+                    })
+                })
+            };
+            if was_text_input_focused && !takes_text_input() {
+                self.disable_input_method();
+            }
+        }
+        if let Some((old, new)) = change
+            && let Some(window_adapter) = self.window_adapter().internal(crate::InternalToken)
+        {
             window_adapter.handle_focus_change(old, new);
+        }
+    }
+
+    /// The item where Tab navigation starts when nothing has the focus.
+    fn focus_chain_root(&self) -> ItemRc {
+        ItemRc::new(
+            self.active_popups
+                .borrow()
+                .last()
+                .map_or_else(|| self.component(), |p| p.component.clone()),
+            0,
+        )
+    }
+
+    fn disable_input_method(&self) {
+        if let Some(window_adapter) = self.window_adapter().internal(crate::InternalToken) {
+            window_adapter.input_method_request(InputMethodRequest::Disable);
         }
     }
 
@@ -1924,47 +2004,25 @@ impl WindowInner {
 
     /// Move keyboard focus to the next item
     pub fn focus_next_item(&self) {
-        let start_item = self
-            .take_focus_item(&FocusEvent::FocusOut(FocusReason::TabNavigation))
-            .map(next_focus_item)
-            .unwrap_or_else(|| {
-                ItemRc::new(
-                    self.active_popups
-                        .borrow()
-                        .last()
-                        .map_or_else(|| self.component(), |p| p.component.clone()),
-                    0,
-                )
-            });
-        let end_item =
-            self.move_focus(start_item.clone(), next_focus_item, FocusReason::TabNavigation);
-        let window_adapter = self.window_adapter();
-        if let Some(window_adapter) = window_adapter.internal(crate::InternalToken) {
-            window_adapter.handle_focus_change(Some(start_item), end_item);
-        }
+        self.change_focus(FocusReason::TabNavigation, |old| {
+            let start_item = old.map(next_focus_item).unwrap_or_else(|| self.focus_chain_root());
+            let end_item =
+                self.move_focus(start_item.clone(), next_focus_item, FocusReason::TabNavigation);
+            (Some(start_item), end_item)
+        });
     }
 
     /// Move keyboard focus to the previous item.
     pub fn focus_previous_item(&self) {
-        let start_item = previous_focus_item(
-            self.take_focus_item(&FocusEvent::FocusOut(FocusReason::TabNavigation)).unwrap_or_else(
-                || {
-                    ItemRc::new(
-                        self.active_popups
-                            .borrow()
-                            .last()
-                            .map_or_else(|| self.component(), |p| p.component.clone()),
-                        0,
-                    )
-                },
-            ),
-        );
-        let end_item =
-            self.move_focus(start_item.clone(), previous_focus_item, FocusReason::TabNavigation);
-        let window_adapter = self.window_adapter();
-        if let Some(window_adapter) = window_adapter.internal(crate::InternalToken) {
-            window_adapter.handle_focus_change(Some(start_item), end_item);
-        }
+        self.change_focus(FocusReason::TabNavigation, |old| {
+            let start_item = previous_focus_item(old.unwrap_or_else(|| self.focus_chain_root()));
+            let end_item = self.move_focus(
+                start_item.clone(),
+                previous_focus_item,
+                FocusReason::TabNavigation,
+            );
+            (Some(start_item), end_item)
+        });
     }
 
     /// Marks the window to be the active window. This typically coincides with the keyboard
@@ -2316,9 +2374,42 @@ impl WindowInner {
         self.set_image_overlay(&self.cursor_image_overlay, self.software_cursor_at_pointer());
     }
 
+    /// Shows the window with `options`, see [`crate::api::Window::show_with_options`].
+    pub fn show_with_options(
+        &self,
+        options: crate::api::WindowOptions,
+    ) -> Result<(), PlatformError> {
+        let parent = options.parent();
+        // Platforms decide the parent when the window is mapped.
+        if parent.is_some() && self.is_visible() {
+            return Err(PlatformError::Unsupported);
+        }
+        let adapter = self.window_adapter();
+        // Fall back to set_visible() within the same show_with() call, so that the window keeps
+        // its keep-alive and the event loop doesn't quit in between.
+        self.show_with(|| {
+            match adapter.internal(crate::InternalToken).map(|i| i.show_with_options(&options)) {
+                None | Some(Err(PlatformError::Unsupported)) => adapter.set_visible(true),
+                Some(result) => result,
+            }
+        })?;
+        if let Some(parent) = parent {
+            self.set_parent(Some(&parent));
+        }
+        Ok(())
+    }
+
     /// Registers the window with the windowing system, in order to render the component's items and react
     /// to input events once the event loop spins.
     pub fn show(&self) -> Result<(), PlatformError> {
+        self.show_with(|| self.window_adapter().set_visible(true))
+    }
+
+    fn show_with(
+        &self,
+        make_visible: impl FnOnce() -> Result<(), PlatformError>,
+    ) -> Result<(), PlatformError> {
+        let was_visible = self.is_visible();
         if let Some(component) = self.try_component() {
             let previous = self.strong_component_ref.take();
             let keepalive = match previous {
@@ -2330,7 +2421,12 @@ impl WindowInner {
 
         self.ensure_tree_instantiated();
         self.update_window_properties();
-        self.window_adapter().set_visible(true)?;
+        if let Err(err) = make_visible() {
+            if !was_visible {
+                self.strong_component_ref.take();
+            }
+            return Err(err);
+        }
         // Make sure that the window's inner size is in sync with the root window item's
         // width/height.
         let size = self.window_adapter().size();
@@ -2353,8 +2449,17 @@ impl WindowInner {
 
     /// De-registers the window with the windowing system.
     pub fn hide(&self) -> Result<(), PlatformError> {
+        for child in self.children() {
+            let child = WindowInner::from_pub(child.window());
+            if !child.kind.get().is_some_and(WindowKind::is_popup) {
+                let _ = child.hide();
+            }
+        }
         let result = self.window_adapter().set_visible(false);
         self.strong_component_ref.take();
+        if !self.kind.get().is_some_and(WindowKind::is_popup) {
+            self.set_parent(None);
+        }
         result
     }
 
@@ -2863,9 +2968,8 @@ impl WindowInner {
 
     /// Sets the global property `TextInputInterface.text-input-focused`
     pub fn set_text_input_focused(&self, value: bool) {
-        if !value && let Some(window_adapter) = self.window_adapter().internal(crate::InternalToken)
-        {
-            window_adapter.input_method_request(InputMethodRequest::Disable);
+        if !value && !self.focus_changing.get() {
+            self.disable_input_method();
         }
         self.pinned_fields.text_input_focused.set(value)
     }
@@ -3157,6 +3261,25 @@ pub mod ffi {
     #[repr(C)]
     pub struct WindowAdapterRcOpaque(*const c_void, *const c_void);
 
+    /// The fields of [`crate::api::WindowOptions`], for the duration of one call.
+    #[repr(C)]
+    pub struct WindowOptions {
+        /// Null when the window has no parent.
+        pub parent: *const WindowAdapterRcOpaque,
+    }
+
+    impl WindowOptions {
+        /// # Safety
+        /// `parent` must be null or point to a valid `WindowAdapterRcOpaque`.
+        unsafe fn to_window_options(&self) -> crate::api::WindowOptions {
+            let options = crate::api::WindowOptions::default();
+            match unsafe { (self.parent as *const Rc<dyn WindowAdapter>).as_ref() } {
+                Some(parent) => options.with_parent(parent.window()),
+                None => options,
+            }
+        }
+    }
+
     /// Releases the reference to the windowrc held by handle.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_windowrc_drop(handle: *mut WindowAdapterRcOpaque) {
@@ -3207,6 +3330,23 @@ pub mod ffi {
             let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
 
             window_adapter.window().show().unwrap();
+        }
+    }
+
+    /// Shows the window with the given options.
+    /// Returns false if the window is already shown and the options have a parent.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_show_with_options(
+        handle: *const WindowAdapterRcOpaque,
+        options: &WindowOptions,
+    ) -> bool {
+        unsafe {
+            let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
+            match window_adapter.window().show_with_options(options.to_window_options()) {
+                Ok(()) => true,
+                Err(PlatformError::Unsupported) => false,
+                Err(err) => panic!("{err}"),
+            }
         }
     }
 

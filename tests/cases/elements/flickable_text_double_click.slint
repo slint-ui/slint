@@ -34,9 +34,12 @@ export component TestCase inherits Window {
 }
 
 /*
-```rust
+```rust click_focuses_and_types
 use slint::{platform::WindowEvent, LogicalPosition, platform::PointerEventButton};
 use slint::private_unstable_api::re_exports::{MouseCursorInner, BuiltInMouseCursor};
+
+// A double click on Windows also selects the spaces after the word.
+i_slint_core::OPERATING_SYSTEM_OVERRIDE.set(Some(i_slint_core::items::OperatingSystemType::Linux));
 
 let instance = TestCase::new().unwrap();
 let cursor = || slint_testing::access_testing_window(instance.window(), |window| window.mouse_cursor());
@@ -82,7 +85,7 @@ assert_eq!(instance.get_test_cursor_pos(), 5, "Selection cursor should be at end
 assert_eq!(cursor(), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Text), "Cursor should be text after double-click");
 ```
 
-```rust
+```rust key_events_need_focus
 use slint::*;
 use i_slint_core::platform::WindowEventDispatchResult::*;
 
@@ -112,7 +115,7 @@ let res = window.dispatch_event_with_result(platform::WindowEvent::KeyReleased {
 assert_eq!(res.unwrap(), Rejected);
 ```
 
-```rust
+```rust touch_taps_through_delay
 // Touch (#5142): the Flickable delays every press, by its delay or until the finger lifts
 use slint::platform::WindowEvent;
 use slint_testing::{InternalEvent, LogicalPoint, TouchPhase};
@@ -146,7 +149,7 @@ tap(20.0, 150);
 assert_eq!(selection(), (0, 5));
 ```
 
-```rust
+```rust drag_does_not_count_as_click
 // A drag that the Flickable takes doesn't count as a click: click, drag, click is one click after
 // the drag
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};

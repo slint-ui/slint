@@ -23,6 +23,7 @@ use crate::object_tree::*;
 use crate::parser::{
     NodeOrToken, SyntaxKind, SyntaxNode, TextRange, identifier_text, syntax_nodes,
 };
+use crate::project_file::SlintEdition;
 use crate::source_path::SourcePath;
 use crate::symbol_counters::SymbolCounters;
 use crate::typeregister::TypeRegister;
@@ -35,6 +36,7 @@ use std::sync::Arc;
 use strum::IntoEnumIterator;
 use unicode_segmentation::UnicodeSegmentation;
 
+mod from_json;
 mod remove_noop;
 
 /// This represents a scope for the Component, where Component is the repeated component, but
@@ -417,7 +419,7 @@ pub fn resolve_expressions(
         visit_all_expressions(component, |expression, _| {
             expression.visit_recursive(&mut |expression| {
                 if let Expression::ImageReference {
-                    resource_ref: ImageReference::Source(path),
+                    resource_ref: ImageReference::Source { path, .. },
                     ..
                 } = expression
                 {
@@ -730,6 +732,11 @@ impl Expression {
                         ctx.diag.slint_sc_error("@keys() expressions are", &node);
                         return Self::from_at_keys_node(node.into(), ctx);
                     }
+                    SyntaxKind::AtFromJson
+                    | SyntaxKind::MemberAccess
+                    | SyntaxKind::IndexExpression => {
+                        return from_json::resolve(node, ctx);
+                    }
                     SyntaxKind::QualifiedName => {
                         return Self::from_qualified_name_node(node.into(), ctx);
                     }
@@ -752,14 +759,6 @@ impl Expression {
                             ctx.diag.slint_sc_error("Function calls are", &node);
                         }
                         return expr;
-                    }
-                    SyntaxKind::MemberAccess => {
-                        return Self::from_member_access_node(node.into(), ctx);
-                    }
-                    SyntaxKind::IndexExpression => {
-                        #[cfg(feature = "slint-sc")]
-                        ctx.diag.slint_sc_error("Index expressions are", &node);
-                        return Self::from_index_expression_node(node.into(), ctx);
                     }
                     SyntaxKind::SelfAssignment => {
                         #[cfg(feature = "slint-sc")]
@@ -905,7 +904,7 @@ impl Expression {
                     node.source_file.path().parent().join(&s).unwrap_or_else(|| SourcePath::new(&s))
                 }
             };
-            ImageReference::Source(path)
+            ImageReference::Source { path, header: None }
         };
 
         // Slint SC decodes the image at compile time, so only a file on disk
@@ -915,7 +914,7 @@ impl Expression {
             ImageReference::DataUri(_) => {
                 ctx.diag.slint_sc_error("Data URIs in @image-url() are", &node)
             }
-            ImageReference::Source(path) if path.as_native_path().is_none() => {
+            ImageReference::Source { path, .. } if path.as_native_path().is_none() => {
                 ctx.diag.slint_sc_error("URLs in @image-url() are", &node)
             }
             _ => {}
@@ -2102,10 +2101,14 @@ impl Expression {
         }
 
         if matches!(&function, Callable::Callback(nr) if nr.name() == "init") {
-            ctx.diag.push_warning(
-                "Calling 'init' explicitly does nothing and is deprecated".into(),
-                &node,
-            );
+            if node.edition_from(SlintEdition::V1_20) {
+                ctx.diag.push_error("Calling 'init' explicitly isn't allowed".into(), &node);
+            } else {
+                ctx.diag.push_warning(
+                    "Calling 'init' explicitly does nothing and is deprecated".into(),
+                    &node,
+                );
+            }
         }
 
         let arguments = match function.ty() {
@@ -2886,6 +2889,7 @@ fn lookup_qualified_name_node(
     if let Some(depr) = result.deprecated() {
         ctx.diag.push_member_deprecation_warning("property", &first_str, depr, &first);
     }
+    check_since(&result, &first_str, &first, ctx);
 
     match result {
         LookupResult::Expression { expression: Expression::ElementReference(e), .. } => {
@@ -3041,6 +3045,9 @@ fn continue_lookup_within_element(
     // A property or function whose type is outside the Slint SC subset
     // doesn't resolve; callbacks do, so a handler can invoke them.
     let sc_resolves = !ctx.diag.is_slint_sc() || lookup_result.property_type.is_slint_sc();
+    if !infers_alias_type(ctx) {
+        lookup_result.check_since(&prop_name, &second, ctx.diag);
+    }
 
     if sc_resolves && lookup_result.property_type.is_property_type() {
         if !local_to_component && lookup_result.property_visibility == PropertyVisibility::Private {
@@ -3090,7 +3097,9 @@ fn continue_lookup_within_element(
                 "The function '{}' is private. Annotate it with 'public' to make it accessible from other components",
                 second.text()
             );
-            if !lookup_result.is_local_to_component {
+            let is_error =
+                !lookup_result.is_local_to_component || second.edition_from(SlintEdition::V1_20);
+            if is_error {
                 ctx.diag.push_error(message, &second);
             } else {
                 ctx.diag.push_warning(message+". Note: this used to be allowed in previous version, but this should be considered an error", &second);
@@ -3175,6 +3184,65 @@ fn subtraction_help(token: &crate::parser::SyntaxToken) -> Help {
     )
 }
 
+/// Whether `ctx` resolves an alias to infer its type: the alias is resolved again afterwards.
+fn infers_alias_type(ctx: &LookupCtx) -> bool {
+    matches!(ctx.property_type, Type::InferredProperty | Type::InferredCallback)
+}
+
+/// Warns when the builtin global, member, enum, enum value or struct field that `result`
+/// refers to by `name` is newer than the edition of the file of `source`.
+fn check_since(result: &LookupResult, name: &str, source: &dyn Spanned, ctx: &mut LookupCtx) {
+    if infers_alias_type(ctx) {
+        return;
+    }
+    let diag = &mut *ctx.diag;
+    let member = match result {
+        LookupResult::Expression { expression: Expression::PropertyReference(nr), .. }
+        | LookupResult::Callable(LookupResultCallable::Callable(
+            Callable::Callback(nr) | Callable::Function(nr),
+        )) => Some(nr),
+        LookupResult::Callable(LookupResultCallable::MemberFunction { member, .. }) => {
+            match &**member {
+                LookupResultCallable::Callable(Callable::Function(nr)) => Some(nr),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    if let Some(nr) = member {
+        let element = nr.element();
+        let element = element.borrow();
+        let lookup = element.lookup_property(nr.name(), PropertyLookupMode::InternalName);
+        lookup.check_since(&name, source, diag);
+        return;
+    }
+    let builtin = || match result {
+        LookupResult::Enumeration(enumeration) => {
+            Some((enumeration.builtin_since(None)?, format!("The enum '{}'", enumeration.name)))
+        }
+        LookupResult::Expression { expression: Expression::EnumerationValue(value), .. } => {
+            let enumeration = &value.enumeration;
+            let since = enumeration.builtin_since(Some(value.value))?;
+            Some((since, format!("The enum value '{}.{name}'", enumeration.name)))
+        }
+        LookupResult::Expression { expression: Expression::ElementReference(element), .. } => {
+            let element = element.upgrade()?;
+            let global = element.borrow().builtin_type().filter(|b| b.is_global)?;
+            Some((global.since?, format!("The element '{}'", global.name)))
+        }
+        LookupResult::Expression {
+            expression: Expression::StructFieldAccess { base, name },
+            ..
+        } => {
+            let Type::Struct(s) = base.ty() else { return None };
+            let since = s.builtin_since(Some(name))?;
+            Some((since, format!("The field '{}.{name}'", s.name.slint_name().unwrap_or_default())))
+        }
+        _ => None,
+    };
+    diag.check_since(builtin, source);
+}
+
 fn maybe_lookup_object(
     mut base: LookupResult,
     it: impl Iterator<Item = crate::parser::SyntaxToken>,
@@ -3185,6 +3253,7 @@ fn maybe_lookup_object(
         ctx.current_token = Some(next.clone().into());
         match base.lookup(ctx, &next_str) {
             Some(r) => {
+                check_since(&r, &next_str, &next, ctx);
                 base = r;
             }
             None => {
@@ -3417,14 +3486,26 @@ fn resolve_two_way_bindings_for_element(
                             );
                         }
                     } else if rhs_lookup.property_visibility == PropertyVisibility::InOut {
-                        diag.push_warning(
-                            format!(
-                                "Linking '{}' properties to '{}' properties is deprecated",
-                                PropertyVisibility::Input,
-                                PropertyVisibility::InOut
-                            ),
-                            &node,
-                        );
+                        if node.edition_from(SlintEdition::V1_20) {
+                            diag.push_error(
+                                format!(
+                                    "Cannot link an '{}' property to an '{}' property. Declare it '{}'",
+                                    PropertyVisibility::Input,
+                                    PropertyVisibility::InOut,
+                                    PropertyVisibility::InOut
+                                ),
+                                &node,
+                            );
+                        } else {
+                            diag.push_warning(
+                                format!(
+                                    "Linking '{}' properties to '{}' properties is deprecated",
+                                    PropertyVisibility::Input,
+                                    PropertyVisibility::InOut
+                                ),
+                                &node,
+                            );
+                        }
                         marked_linked_read_only(&nr.element(), nr.name());
                     } else {
                         // This is allowed, but then the rhs must also become read only.

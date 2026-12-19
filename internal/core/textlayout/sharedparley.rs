@@ -264,7 +264,8 @@ fn unconstrained_text_size(
 
     let mut guard = shape_cached(cache, Some(item_rc), text, layout_builder, window, ctx);
     let mut paragraphs = guard.take();
-    let (size, broke_lines) = layout::unconstrained_size(&mut paragraphs);
+    let (size, broke_lines) =
+        layout::unconstrained_size(&mut paragraphs, layout_builder.quote_step());
     let line_breaking = guard.take_line_breaking().filter(|_| !broke_lines);
     guard.restore(paragraphs, line_breaking);
     Some(size)
@@ -470,6 +471,7 @@ fn draw_selection_background<'a, R: GlyphRenderer>(
 
 fn link_in_layout(layout: &Layout, cursor: PhysicalPoint) -> Option<std::string::String> {
     layout.paragraph_by_y(cursor.y_length()).and_then(|paragraph| {
+        let paragraph_x: f64 = paragraph.x(layout.quote_step).cast::<f64>().get();
         // Where the paragraph is drawn: `y_offset` carries the vertical alignment.
         let paragraph_y: f64 = (layout.y_offset + paragraph.y).cast::<f64>().get();
 
@@ -490,6 +492,8 @@ fn link_in_layout(layout: &Layout, cursor: PhysicalPoint) -> Option<std::string:
                 let mut clicked = false;
                 let link_range = parley::Selection::new(start, end);
                 link_range.geometry_with(&paragraph.layout, |mut bounding_box, _line| {
+                    bounding_box.x0 += paragraph_x;
+                    bounding_box.x1 += paragraph_x;
                     bounding_box.y0 += paragraph_y;
                     bounding_box.y1 += paragraph_y;
                     clicked |= bounding_box.union(parley::BoundingBox::new(

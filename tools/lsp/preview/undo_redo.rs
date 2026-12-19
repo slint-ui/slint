@@ -110,6 +110,7 @@ pub fn setup(api: &ui::Api<'_>) {
                 .as_ref()
                 .unwrap()
                 .send(&PreviewToLspMessage::SendWorkspaceEdit {
+                    fingerprints: Default::default(),
                     label: Some(format!("Undo \"{}\"", edit.title)),
                     edit: edit.edit,
                 })
@@ -140,6 +141,7 @@ pub fn setup(api: &ui::Api<'_>) {
                 .as_ref()
                 .unwrap()
                 .send(&PreviewToLspMessage::SendWorkspaceEdit {
+                    fingerprints: Default::default(),
                     label: Some(format!("Redo \"{}\"", edit.title)),
                     edit: edit.edit,
                 })

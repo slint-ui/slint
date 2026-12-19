@@ -113,7 +113,7 @@ tempfile = "3"
 #
 # That's why we chose zeroconf for Apple platforms and mdns-sd for the other platforms.
 [target.'cfg(not(any(target_vendor = "apple", target_arch = "wasm32")))'.dependencies]
-mdns-sd = { version = "0.22.0", default-features = false, optional = true }
+mdns-sd = { workspace = true, optional = true }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 zeroconf = { version = "0.18", optional = true }
@@ -125,9 +125,9 @@ block2 = { version = "0.6", optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 i-slint-backend-android-activity = { workspace = true, optional = true }
-jni = { version = "0.22", optional = true }
+jni = { workspace = true, optional = true }
 
-[target.'cfg(not(any(target_os = "openbsd", target_os = "windows", target_os = "ios", all(target_arch = "aarch64", target_os = "linux"))))'.dependencies]
+[target.'cfg(any(target_os = "macos", all(target_os = "linux", any(target_env = "gnu", target_env = "musl"), any(target_arch = "x86_64", target_arch = "x86", target_arch = "arm", target_arch = "powerpc64"))))'.dependencies]
 tikv-jemallocator = { workspace = true }
 
 [lib]

@@ -289,10 +289,12 @@ Hani
 hdmipi
 heapless
 hidpi
+highlightjs
 highp
 HINSTANCE
 Hira
 hkdf
+hljs
 hmac
 hlayout
 hmenu
@@ -393,6 +395,7 @@ libtest
 libx
 libxcb
 libxcursor
+libxfixes
 libxi
 libxkbcommon
 libxrandr

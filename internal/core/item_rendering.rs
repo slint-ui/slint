@@ -177,11 +177,6 @@ impl<T> ItemCache<T> {
         }
     }
 
-    /// Returns true if there are no entries in the cache; false otherwise.
-    pub fn is_empty(&self) -> bool {
-        self.map.borrow().is_empty()
-    }
-
     /// Calls `f` on every cached value.
     ///
     /// Use this to shrink values in place, such as to free memory,
@@ -524,6 +519,7 @@ pub fn clip_content_box(
 #[allow(missing_docs)]
 pub trait RenderImage {
     fn target_size(self: Pin<&Self>) -> LogicalSize;
+    /// Returns the image to draw now. For an animation, that's its current frame.
     fn source(self: Pin<&Self>) -> Image;
     fn source_clip(self: Pin<&Self>) -> Option<IntRect>;
     fn image_fit(self: Pin<&Self>) -> ImageFit;

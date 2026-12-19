@@ -52,6 +52,61 @@ test("Window show / hide", () => {
     expect(window.visible).toBe(false);
 });
 
+/// Yield to the event loop and run a full GC pass. V8 needs a microtask
+/// checkpoint before weak references are cleared.
+function gcAndYield(): Promise<void> {
+    return new Promise((resolve) => {
+        setTimeout(() => {
+            global.gc!({ type: "major", execution: "sync" });
+            resolve();
+        }, 0);
+    });
+}
+
+test("Window showWithOptions", async () => {
+    const App = (
+        loadSource(
+            "export component App inherits Window { width: 100px; height: 100px; }",
+            "",
+        ) as any
+    ).App;
+
+    const parentComponent = new App();
+    const childComponent = new App();
+    const parent: Window = parentComponent.window;
+    const child: Window = childComponent.window;
+    parent.show();
+    child.showWithOptions({ parent });
+    expect(child.visible).toBe(true);
+    parent.hide();
+    expect(child.visible).toBe(false);
+
+    // A window whose component was garbage-collected.
+    function windowOfCollectedComponent(): [Window, WeakRef<object>] {
+        const component = new App();
+        return [component.window, new WeakRef(component)];
+    }
+    const [orphan, orphanComponent] = windowOfCollectedComponent();
+    await gcAndYield();
+    expect(orphanComponent.deref()).toBeUndefined();
+    // The native component is finalized after the object is collected.
+    await gcAndYield();
+
+    expect(() => orphan.showWithOptions()).toThrow(
+        "The component of this window no longer exists",
+    );
+    expect(() => child.showWithOptions({ parent: orphan })).toThrow(
+        "The component of this window no longer exists",
+    );
+    expect(child.visible).toBe(false);
+
+    // Showing a window that's already shown with a parent reports the backend's error.
+    child.show();
+    expect(() => child.showWithOptions({ parent })).toThrow(
+        "The operation is not supported by the current platform",
+    );
+});
+
 test("Window logicalSize setter honors the scale factor", () => {
     const compiler = new private_api.ComponentCompiler();
     const definition = compiler.buildFromSource(

@@ -3,7 +3,7 @@
 
 //! This module contains the GraphicsWindow that used to be within corelib.
 
-// cspell:ignore accesskit borderless capslock corelib nesw webgl winit winsys xlib
+// cspell:ignore accesskit borderless capslock corelib metaclass nesw webgl winit winsys xlib
 
 use core::cell::{Cell, RefCell};
 #[cfg(target_os = "macos")]
@@ -529,11 +529,20 @@ pub struct WinitWindowAdapter {
 
     /// Indicate whether we've ever received a resize event from winit after showing the window.
     pending_resize_event_after_show: Cell<bool>,
+    /// The parent window passed to `show_with_options`, until the window is hidden.
+    /// The native parent is looked up when the native window is created.
+    parent_window: RefCell<Option<Weak<Self>>>,
+    /// The attributes the window was created with, including the ones from the
+    /// application's window attributes hook. Used when the native window is destroyed.
+    initial_attributes: WindowAttributes,
 
     has_presentable_frame: Cell<bool>,
 
     #[cfg(target_arch = "wasm32")]
     virtual_keyboard_helper: RefCell<Option<super::wasm_input_helper::WasmInputHelper>>,
+
+    /// Whether the input method has a composition in progress.
+    ime_composing: Cell<bool>,
 
     /// Set while a shown window waits for its first frame, see [`crate::macos::RevealOnFirstFrame`].
     #[cfg(target_os = "macos")]
@@ -570,9 +579,12 @@ pub struct WinitWindowAdapter {
 
     /// Last seen cursor position.
     cursor_pos: Cell<LogicalPoint>,
-    /// Whether a *mouse* button is currently pressed. Touch input is handled
-    /// separately via `process_touch_input` and does not affect this flag.
-    pressed: Cell<bool>,
+    /// The *mouse* buttons currently pressed, one bit per `PointerEventButton`.
+    /// Touch input is handled separately via `process_touch_input` and does not affect this.
+    pressed_buttons: Cell<u8>,
+    /// The window that received the first press of the held mouse buttons,
+    /// and receives the moves and the releases until the last button is released.
+    pointer_grab_target: RefCell<Weak<Self>>,
     current_resize_direction: Cell<Option<ResizeDirection>>,
     /// Allocates small i32 finger ids for winit's per-device u64 touch ids.
     touch_finger_ids: RefCell<crate::touch_finger_id::TouchFingerIdAllocator>,
@@ -592,6 +604,7 @@ impl WinitWindowAdapter {
             window: corelib::api::Window::new(self_weak.clone() as _),
             self_weak: self_weak.clone(),
             pending_redraw: Default::default(),
+            ime_composing: Default::default(),
             constraints: Default::default(),
             shown: Default::default(),
             window_level: Default::default(),
@@ -600,6 +613,7 @@ impl WinitWindowAdapter {
             fullscreen: Cell::default(),
             #[cfg(target_os = "macos")]
             transparent: Cell::default(),
+            initial_attributes: window_attributes.clone(),
             winit_window_or_none: RefCell::new(WinitWindowOrNone::None(window_attributes.into())),
             window_existence_wakers: RefCell::new(Vec::default()),
             size: Cell::default(),
@@ -607,6 +621,7 @@ impl WinitWindowAdapter {
             physical_size_before_scale_factor: Cell::new(None),
             has_explicit_size: Default::default(),
             pending_resize_event_after_show: Default::default(),
+            parent_window: Default::default(),
             has_presentable_frame: Default::default(),
             renderer,
             #[cfg(target_arch = "wasm32")]
@@ -628,7 +643,8 @@ impl WinitWindowAdapter {
             window_icon: Default::default(),
             custom_cursor_source: Cell::new(None),
             cursor_pos: Default::default(),
-            pressed: Default::default(),
+            pressed_buttons: Default::default(),
+            pointer_grab_target: Default::default(),
             current_resize_direction: Default::default(),
             touch_finger_ids: Default::default(),
         });
@@ -741,6 +757,9 @@ impl WinitWindowAdapter {
                 }
             }
         }
+
+        // Keeps the parent's native window alive until the window is created.
+        let _parent_window = self.apply_parent_window(active_event_loop, &mut window_attributes)?;
 
         if let Some(window_item) = WindowInner::from_pub(self.window()).window_item()
             && let Some(icon) = icon_to_winit(
@@ -941,6 +960,53 @@ impl WinitWindowAdapter {
         Ok(winit_window)
     }
 
+    /// Sets the native window of the parent passed to `show_with_options` as the parent in
+    /// `window_attributes`, creating it if the parent is shown but doesn't have one yet.
+    /// Returns the parent's native window, which must stay alive until the window is created.
+    fn apply_parent_window(
+        &self,
+        active_event_loop: &dyn ActiveEventLoop,
+        window_attributes: &mut WindowAttributes,
+    ) -> Result<Option<Arc<dyn winit::window::Window>>, PlatformError> {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Some(parent) = self.parent_window.borrow().as_ref().and_then(Weak::upgrade) else {
+            return Ok(None);
+        };
+        let parent_window = match parent.winit_window() {
+            Some(window) => window,
+            // A parent shown in the same event loop round has no native window yet.
+            None if parent.visibility() != WindowVisibility::Hidden => {
+                parent.ensure_window(active_event_loop)?
+            }
+            None => return Ok(None),
+        };
+        let Ok(parent_handle) = parent_window.window_handle().map(|handle| handle.as_raw()) else {
+            return Ok(None);
+        };
+        // On X11, winit embeds a window with a parent into the parent.
+        if matches!(parent_handle, RawWindowHandle::Xlib(..) | RawWindowHandle::Xcb(..)) {
+            return Ok(None);
+        }
+        // On Windows, a parent is a child window: use an owner window instead.
+        #[cfg(target_os = "windows")]
+        if let RawWindowHandle::Win32(handle) = parent_handle {
+            use winit::platform::windows::WindowAttributesWindows;
+            let mut attributes = std::mem::take(window_attributes);
+            let windows_attributes = attributes
+                .platform
+                .take()
+                .and_then(|platform| platform.cast::<WindowAttributesWindows>().ok())
+                .map_or_else(Default::default, |platform| *platform)
+                .with_owner_window(handle.hwnd.get() as _);
+            *window_attributes = attributes.with_platform_attributes(Box::new(windows_attributes));
+            return Ok(Some(parent_window));
+        }
+        // Safety: the caller keeps `parent_window` alive until the window is created.
+        let attributes = std::mem::take(window_attributes);
+        *window_attributes = unsafe { attributes.with_parent_window(Some(parent_handle)) };
+        Ok(Some(parent_window))
+    }
+
     pub(crate) fn suspend(&self) -> Result<(), PlatformError> {
         let last_window_rc = match &*self.winit_window_or_none.borrow() {
             WinitWindowOrNone::HasWindow { window, .. } => window.clone(),
@@ -954,10 +1020,17 @@ impl WinitWindowAdapter {
         // and the redraw that requests borrows `winit_window_or_none`.
         self.renderer().suspend()?;
 
-        let mut attributes = Self::window_attributes().unwrap_or_default();
+        let mut attributes = self.initial_attributes.clone();
         attributes.surface_size = Some(physical_size_to_winit(self.size.get()).into());
         attributes.position = last_window_rc.outer_position().ok().map(|pos| pos.into());
         *self.winit_window_or_none.borrow_mut() = WinitWindowOrNone::None(attributes.into());
+        // The new attributes don't have the window properties applied to the destroyed window,
+        // so forget them: the next update_window_properties() applies them again.
+        self.constraints.take();
+        self.window_level.take();
+        self.fullscreen.take();
+        self.maximized.take();
+        self.minimized.take();
 
         // Note: Don't register the window in inactive_windows for re-creation later, as creating the window
         // on wayland implies making it visible. Unfortunately, winit won't allow creating a window on wayland
@@ -1242,7 +1315,7 @@ impl WinitWindowAdapter {
                 // controlAccentColor is only available on macOS 10.14 and later.
                 // Probe for it so that older systems fall back to the default palette
                 // instead of aborting with an unrecognized-selector exception.
-                if !NSColor::class().responds_to(objc2::sel!(controlAccentColor)) {
+                if !NSColor::class().metaclass().responds_to(objc2::sel!(controlAccentColor)) {
                     return Color::default();
                 }
                 let color = NSColor::controlAccentColor();
@@ -1470,8 +1543,78 @@ impl WinitWindowAdapter {
         Ok(())
     }
 
-    fn dispatch_internal_event(&self, event: impl Into<corelib::platform::InternalEvent>) {
+    pub(crate) fn dispatch_internal_event(
+        &self,
+        event: impl Into<corelib::platform::InternalEvent>,
+    ) {
         self.window().dispatch_event(WindowEvent::internal(event));
+    }
+
+    #[cfg(muda)]
+    fn release_buttons_consumed_by_native_menu(&self) {
+        if self.pressed_buttons.replace(0) == 0 {
+            return;
+        }
+        self.pointer_grab_target.take();
+        let self_weak = self.self_weak.clone();
+        i_slint_core::timers::Timer::single_shot(Default::default(), move || {
+            if let Some(this) = self_weak.upgrade() {
+                this.dispatch_internal_event(BackendMouseEvent::Exit);
+            }
+        });
+    }
+
+    /// Yields this window and its parent windows, each with `position` in its own logical
+    /// coordinates. Stops at a popup whose position the platform doesn't report.
+    fn ancestors(&self, position: LogicalPoint) -> impl Iterator<Item = (Rc<Self>, LogicalPoint)> {
+        let mut first = self.self_weak.upgrade().map(|this| (this, position));
+        let mut previous: Option<(Rc<Self>, LogicalPoint)> = None;
+        // Unlike `std::iter::successors`, this steps to the parent only when asked for it,
+        // because `outer_position()` can be a round trip to the X server.
+        std::iter::from_fn(move || {
+            let current = match previous.take() {
+                None => first.take()?,
+                Some((window, position)) => {
+                    let parent = window.parent.upgrade()?;
+                    // winit reports a popup's outer position relative to its parent's content area.
+                    let origin = window.winit_window()?.outer_position().ok()?.cast();
+                    let origin = physical_position_to_slint(origin, window.window().scale_factor());
+                    (parent, position + origin.to_vector())
+                }
+            };
+            previous = Some(current.clone());
+            Some(current)
+        })
+    }
+
+    /// Returns whether this window is `other` or one of its parents.
+    pub(crate) fn is_ancestor_of(&self, other: &Rc<Self>) -> bool {
+        std::iter::successors(Some(other.clone()), |window| window.parent.upgrade())
+            .any(|window| core::ptr::eq(&*window, self))
+    }
+
+    /// Returns the window that should receive a mouse event at `position`, and the position
+    /// in that window: the window that received the press while a button is held,
+    /// otherwise the innermost window under the pointer.
+    /// While a popup grabs the pointer, the platform delivers the events over the parent windows
+    /// to the popup.
+    fn pointer_target(&self, position: LogicalPoint) -> (Rc<Self>, LogicalPoint) {
+        let grab = self.pointer_grab_target.borrow().upgrade();
+        if let Some(grab) = grab
+            && let Some(target) =
+                self.ancestors(position).find(|(window, _)| Rc::ptr_eq(window, &grab))
+        {
+            return target;
+        }
+        let mut target = None;
+        for (window, position) in self.ancestors(position) {
+            let size = window.size.get().to_logical(window.window().scale_factor());
+            if LogicalRect::from_size(logical_size_from_api(size)).contains(position) {
+                return (window, position);
+            }
+            target = Some((window, position));
+        }
+        target.expect("adapter is alive while handling its events")
     }
 
     /// Handles a winit window event for this window: applies the window event filter, feeds
@@ -1689,6 +1832,7 @@ impl WinitWindowAdapter {
                 WindowInner::from_pub(self.window()).release_modifiers_not_held(held);
             }
             WinitWindowEvent::Ime(winit::event::Ime::Preedit(string, preedit_selection)) => {
+                self.ime_composing.set(!string.is_empty());
                 let event = InternalKeyEvent {
                     event_type: KeyEventType::UpdateComposition,
                     preedit_text: string.into(),
@@ -1698,6 +1842,7 @@ impl WinitWindowAdapter {
                 self.dispatch_internal_event(event);
             }
             WinitWindowEvent::Ime(winit::event::Ime::Commit(string)) => {
+                self.ime_composing.set(false);
                 let mut key_event = KeyEvent::default();
                 key_event.text = string.into();
                 let event = InternalKeyEvent {
@@ -1725,9 +1870,10 @@ impl WinitWindowAdapter {
                 if let winit::event::PointerSource::Touch { finger_id, .. } = source {
                     self.dispatch_touch_event((*device_id, *finger_id), logical, TouchPhase::Moved);
                 } else {
+                    let (target, position) = self.pointer_target(logical);
                     // winit sends this event at a very high frequency, so coalesce the moves.
-                    self.shared_backend_data.buffer_mouse_move(&self.self_weak, logical);
-                    if self.pressed.get() {
+                    self.shared_backend_data.buffer_mouse_move(&target, position);
+                    if self.pressed_buttons.get() != 0 {
                         // A held-button move may cross a DragArea's threshold and start a
                         // native drag. That must happen while the platform's pointer grab is
                         // still active, so flush it right away instead of leaving it buffered
@@ -1743,9 +1889,12 @@ impl WinitWindowAdapter {
                         self.cursor_pos.get(),
                         TouchPhase::Cancelled,
                     );
-                } else if *primary && (cfg!(target_arch = "wasm32") || !self.pressed.get()) {
+                } else if *primary
+                    && (cfg!(target_arch = "wasm32") || self.pressed_buttons.get() == 0)
+                {
                     // On the html canvas, we don't get the mouse move or release event when outside the canvas. So we have no choice but canceling the event
-                    self.pressed.set(false);
+                    self.pressed_buttons.set(0);
+                    self.pointer_grab_target.take();
                     self.dispatch_internal_event(BackendMouseEvent::Exit);
                 }
             }
@@ -1793,35 +1942,46 @@ impl WinitWindowAdapter {
 
                 // For the events that carry no position of their own.
                 self.cursor_pos.set(logical);
+                let button_bit = 1 << button as u8;
 
-                let ev = match state {
-                    winit::event::ElementState::Pressed => {
-                        if button == PointerEventButton::Left
-                            && self.current_resize_direction.get().is_some()
-                        {
-                            handle_resize(winit_window, self.current_resize_direction.get());
-                            return Ok(());
-                        }
+                let pressed = state.is_pressed();
+                if pressed
+                    && button == PointerEventButton::Left
+                    && self.current_resize_direction.get().is_some()
+                {
+                    handle_resize(winit_window, self.current_resize_direction.get());
+                    return Ok(());
+                }
 
-                        self.pressed.set(true);
-                        BackendMouseEvent::Pressed {
-                            position: logical,
-                            button,
-                            click_count: 0,
-                            touch_finger_id: 0,
-                        }
+                let previously_held = self.pressed_buttons.get();
+                let held = if pressed {
+                    previously_held | button_bit
+                } else {
+                    previously_held & !button_bit
+                };
+                self.pressed_buttons.set(held);
+                let (target, position) = self.pointer_target(logical);
+                if held == 0 {
+                    self.pointer_grab_target.take();
+                } else if previously_held == 0 {
+                    self.pointer_grab_target.replace(Rc::downgrade(&target));
+                }
+                let ev = if pressed {
+                    BackendMouseEvent::Pressed {
+                        position,
+                        button,
+                        click_count: 0,
+                        touch_finger_id: 0,
                     }
-                    winit::event::ElementState::Released => {
-                        self.pressed.set(false);
-                        BackendMouseEvent::Released {
-                            position: logical,
-                            button,
-                            click_count: 0,
-                            touch_finger_id: 0,
-                        }
+                } else {
+                    BackendMouseEvent::Released {
+                        position,
+                        button,
+                        click_count: 0,
+                        touch_finger_id: 0,
                     }
                 };
-                self.dispatch_internal_event(ev);
+                target.dispatch_internal_event(ev);
             }
             WinitWindowEvent::ScaleFactorChanged { scale_factor, surface_size_writer } => {
                 if std::env::var("SLINT_SCALE_FACTOR").is_err() {
@@ -2125,16 +2285,25 @@ impl WinitWindowAdapter {
             // Pre-render the first frame before mapping the window to avoid a flash of
             // uninitialized VRAM on X11 (no background_pixmap). Skipped on Wayland, where
             // rendering before the initial configure makes the compositor mis-size the window.
+            #[cfg(not(target_os = "macos"))]
             if !self.has_presentable_frame.get() && !self.shared_backend_data.is_wayland {
                 let _ = self.draw();
-                #[cfg(target_os = "macos")]
-                if !self.has_presentable_frame.get() {
-                    *self.reveal_on_first_frame.borrow_mut() =
-                        crate::macos::RevealOnFirstFrame::new(&*winit_window);
-                }
+            }
+            // Apple's software OpenGL renderer can write past the backing store of a window
+            // that isn't on screen yet, so macOS hides the window until its first frame instead.
+            #[cfg(target_os = "macos")]
+            if !self.has_presentable_frame.get() && self.reveal_on_first_frame.borrow().is_none() {
+                *self.reveal_on_first_frame.borrow_mut() =
+                    crate::macos::RevealOnFirstFrame::new(&*winit_window);
             }
 
             winit_window.set_visible(true);
+
+            // X11 window managers ignore a `_NET_WM_STATE` change for an unmapped window,
+            // which is where winit applies the level the window was created with.
+            if self.window_level.get() != winit::window::WindowLevel::Normal {
+                winit_window.set_window_level(self.window_level.get());
+            }
 
             // X11 and Windows discard what is drawn into a window that isn't mapped,
             // which the buffer age a software surface reports doesn't account for.
@@ -2175,13 +2344,18 @@ impl WinitWindowAdapter {
             #[cfg(muda)]
             self.context_menu.take();
 
+            // The parent is fixed when the window is created, so a window shown again without
+            // a parent has to be created again.
+            let had_parent_window = self.parent_window.take().is_some();
             // Wayland doesn't support hiding a window, only destroying it entirely.
-            if self.winit_window_or_none.borrow().as_window().is_some_and(|winit_window| {
-                use raw_window_handle::HasWindowHandle;
-                winit_window.window_handle().is_ok_and(|h| {
-                    matches!(h.as_raw(), raw_window_handle::RawWindowHandle::Wayland(..))
-                }) || std::env::var_os("SLINT_DESTROY_WINDOW_ON_HIDE").is_some()
-            }) {
+            if had_parent_window
+                || self.winit_window_or_none.borrow().as_window().is_some_and(|winit_window| {
+                    use raw_window_handle::HasWindowHandle;
+                    winit_window.window_handle().is_ok_and(|h| {
+                        matches!(h.as_raw(), raw_window_handle::RawWindowHandle::Wayland(..))
+                    }) || std::env::var_os("SLINT_DESTROY_WINDOW_ON_HIDE").is_some()
+                })
+            {
                 self.suspend()?;
                 // Note: Don't register the window in inactive_windows for re-creation later, as creating the window
                 // on wayland implies making it visible. Unfortunately, winit won't allow creating a window on wayland
@@ -2513,6 +2687,24 @@ impl WindowAdapter for WinitWindowAdapter {
 }
 
 impl WindowAdapterInternal for WinitWindowAdapter {
+    fn show_with_options(
+        &self,
+        options: &corelib::api::WindowOptions,
+    ) -> Result<(), PlatformError> {
+        if let Some(parent) = options.parent() {
+            let parent = parent
+                .internal(corelib::InternalToken)
+                .and_then(|internal| (internal as &dyn core::any::Any).downcast_ref::<Self>())
+                .ok_or(PlatformError::Unsupported)?;
+            // The parent is a window attribute, so an existing native window has to be created again.
+            self.suspend()?;
+            *self.parent_window.borrow_mut() = Some(parent.self_weak.clone());
+            // Slint applied the window properties before this call, to the destroyed window.
+            WindowInner::from_pub(self.window()).update_window_properties();
+        }
+        self.set_visibility(WindowVisibility::Shown)
+    }
+
     fn start_window_move(&self) {
         if let Some(winit_window) = self.winit_window_or_none.borrow().as_window() {
             let _ = winit_window.drag_window();
@@ -2681,24 +2873,36 @@ impl WindowAdapterInternal for WinitWindowAdapter {
                         size_for_winit(logical_size_to_winit(props.cursor_rect_size).into()),
                     )
             };
-            let _ = winit_window.request_ime_update(match &request {
+            match &request {
                 corelib::window::InputMethodRequest::Enable(props) => {
-                    winit::window::ImeRequest::Enable(
-                        winit::window::ImeEnableRequest::new(
-                            winit::window::ImeCapabilities::new()
-                                .with_hint_and_purpose()
-                                .with_cursor_area(),
-                            ime_data(props),
-                        )
-                        .expect("capabilities must match ImeRequestData fields"),
+                    if self.ime_composing.take() {
+                        // winit has no other way to end a composition.
+                        let _ = winit_window.request_ime_update(winit::window::ImeRequest::Disable);
+                    }
+                    let enable = winit::window::ImeEnableRequest::new(
+                        winit::window::ImeCapabilities::new()
+                            .with_hint_and_purpose()
+                            .with_cursor_area(),
+                        ime_data(props),
                     )
+                    .expect("capabilities must match ImeRequestData fields");
+                    if let Err(winit::window::ImeRequestError::AlreadyEnabled) =
+                        winit_window.request_ime_update(winit::window::ImeRequest::Enable(enable))
+                    {
+                        let _ = winit_window
+                            .request_ime_update(winit::window::ImeRequest::Update(ime_data(props)));
+                    }
                 }
-                corelib::window::InputMethodRequest::Disable => winit::window::ImeRequest::Disable,
+                corelib::window::InputMethodRequest::Disable => {
+                    self.ime_composing.set(false);
+                    let _ = winit_window.request_ime_update(winit::window::ImeRequest::Disable);
+                }
                 corelib::window::InputMethodRequest::Update(props) => {
-                    winit::window::ImeRequest::Update(ime_data(props))
+                    let _ = winit_window
+                        .request_ime_update(winit::window::ImeRequest::Update(ime_data(props)));
                 }
-                _ => return,
-            });
+                _ => {}
+            }
         }
 
         #[cfg(target_arch = "wasm32")]
@@ -2856,6 +3060,7 @@ impl WindowAdapterInternal for WinitWindowAdapter {
                 &self.shared_backend_data.event_queue,
             ) {
                 context_menu_muda_adapter.replace(Some(new_adapter));
+                self.release_buttons_consumed_by_native_menu();
                 return true;
             }
         }
