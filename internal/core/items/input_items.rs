@@ -183,12 +183,14 @@ impl Item for TouchArea {
                 InputEventResult::EventAccepted
             }
             MouseEvent::Moved { touch_finger_id, .. } => {
-                Self::FIELD_OFFSETS.pointer_event().apply_pin(self).call(&(PointerEvent {
-                    button: PointerEventButton::Other,
-                    kind: PointerEventKind::Move,
-                    modifiers: window_adapter.window().0.context().modifiers().get().into(),
-                    touch_finger_id: *touch_finger_id,
-                },));
+                if !window_adapter.window().0.is_refreshing_hover() {
+                    Self::FIELD_OFFSETS.pointer_event().apply_pin(self).call(&(PointerEvent {
+                        button: PointerEventButton::Other,
+                        kind: PointerEventKind::Move,
+                        modifiers: window_adapter.window().0.context().modifiers().get().into(),
+                        touch_finger_id: *touch_finger_id,
+                    },));
+                }
                 if self.grabbed.get() {
                     Self::FIELD_OFFSETS.moved().apply_pin(self).call(&());
                     InputEventResult::GrabMouse

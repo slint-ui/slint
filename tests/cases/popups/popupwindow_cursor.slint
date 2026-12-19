@@ -17,6 +17,16 @@ export component TestCase {
             width: 50px;
             mouse-cursor: not-allowed;
         }
+        TouchArea {
+            y: 60px; x: 0px;
+            height: 50px;
+            width: 50px;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.move {
+                    popup.close();
+                }
+            }
+        }
     }
 
     TouchArea {
@@ -52,10 +62,16 @@ assert_eq!(slint_testing::access_testing_window(instance.window(), |window| wind
 
 // Close the popup
 
-slint_testing::send_mouse_click(&instance, 135., 35.);
-// FIXME: it takes two events to get that correctly
-// assert_eq!(slint_testing::access_testing_window(instance.window(), |window| window.mouse_cursor()), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Help));
 instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(135.0, 35.0) });
+assert_eq!(slint_testing::access_testing_window(instance.window(), |window| window.mouse_cursor()), MouseCursorInner::BuiltIn(BuiltInMouseCursor::NotAllowed));
+slint_testing::send_mouse_click(&instance, 135., 35.);
+slint_testing::mock_elapsed_time(0);
+assert_eq!(slint_testing::access_testing_window(instance.window(), |window| window.mouse_cursor()), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Help));
+
+// The popup closes while it handles a pointer move.
+slint_testing::send_mouse_click(&instance, 35., 35.);
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(135.0, 90.0) });
+slint_testing::mock_elapsed_time(0);
 assert_eq!(slint_testing::access_testing_window(instance.window(), |window| window.mouse_cursor()), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Help));
 ```
 

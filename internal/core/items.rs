@@ -2160,7 +2160,7 @@ impl Item for TooltipArea {
     fn input_event_filter_before_children(
         self: Pin<&Self>,
         event: &MouseEvent,
-        _window_adapter: &Rc<dyn WindowAdapter>,
+        window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
         _: &mut MouseCursorInner,
     ) -> InputEventFilterResult {
@@ -2179,7 +2179,11 @@ impl Item for TooltipArea {
         let next_hover = !matches!(event, MouseEvent::Exit);
         self.set_hover_state(next_hover, self_rc);
 
-        if next_hover && !self.popup_visible.get() && matches!(event, MouseEvent::Moved { .. }) {
+        if next_hover
+            && !self.popup_visible.get()
+            && matches!(event, MouseEvent::Moved { .. })
+            && !window_adapter.window().0.is_refreshing_hover()
+        {
             self.schedule_show(self_rc);
         }
 
@@ -2256,7 +2260,7 @@ impl TooltipArea {
         let delay_ms = self.delay().max(0) as u64;
         if delay_ms == 0 {
             if self.has_hover() {
-                self.show.call(&());
+                crate::properties::evaluate_no_tracking(|| self.show.call(&()));
                 self.popup_visible.set(true);
             }
             return;
@@ -2282,7 +2286,7 @@ impl TooltipArea {
     fn hide_now(self: Pin<&Self>) {
         self.timer.stop();
         if self.popup_visible.replace(false) {
-            self.hide.call(&());
+            crate::properties::evaluate_no_tracking(|| self.hide.call(&()));
         }
     }
 

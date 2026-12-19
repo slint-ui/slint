@@ -81,6 +81,8 @@ let assert_visible = |label: &str| {
     assert!(bottom <= viewport.absolute_position().y + viewport.size().height + 0.01);
     assert_eq!(item.size().height, instance.get_row_height());
 };
+// A pointer left over the list would highlight the row under it when the list scrolls.
+instance.window().dispatch_event(slint::platform::WindowEvent::PointerExited);
 instance.invoke_open_combo();
 key(Key::End);
 assert_eq!(instance.get_highlighted_index(), 7);
