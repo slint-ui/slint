@@ -970,14 +970,6 @@ fn lower_sub_component_tail(
             );
         }
         sub_component.layout_info_v_constrained_for_repeated = v_constrained.map(Into::into);
-        sub_component.layout_info_v_at_cross_width_for_repeated =
-            super::lower_layout_expression::get_layout_info_v_at_cross_width_for_repeated(
-                ctx,
-                root_elem,
-                &component.root_constraints.borrow(),
-                true,
-            )
-            .map(Into::into);
     } else if let Some(box_orientation) =
         component.root_element.borrow().parent_box_layout_orientation
     {
@@ -999,31 +991,19 @@ fn lower_sub_component_tail(
                 super::Expression::PropertyReference(ctx.map_property_reference(&nr)).into(),
             ));
         }
-        // The parent box layout measures a height-for-width instance at the
-        // width it lays it out at, through `layout_item_info_at_cross_width` —
-        // the plain `layout_info` measures at the instance's preferred width.
-        // A vertical layout queries it from its main-axis pass, a horizontal
-        // one from its ortho measure pass.
-        sub_component.layout_info_v_at_cross_width_for_repeated =
-            super::lower_layout_expression::get_layout_info_v_at_cross_width_for_repeated(
-                ctx,
-                &component.root_element,
-                &component.root_constraints.borrow(),
-                false,
-            )
-            .map(Into::into);
     }
 
-    if component.root_element.borrow().grid_layout_cell.is_some() {
-        // A GridLayout measures a height-for-width instance at the column width
-        // it assigns, through `layout_item_info_at_cross_width`; the plain
-        // `layout_info` measures at the instance's preferred width.
+    if root_elem.borrow().child_of_layout {
+        // A layout, or a plain container whose layout info merges the instances,
+        // measures a height-for-width instance at the width it gives it, through
+        // `layout_item_info_at_cross_width`.
+        // The plain `layout_info` measures at the instance's preferred width.
         sub_component.layout_info_v_at_cross_width_for_repeated =
             super::lower_layout_expression::get_layout_info_v_at_cross_width_for_repeated(
                 ctx,
-                &component.root_element,
+                root_elem,
                 &component.root_constraints.borrow(),
-                false,
+                root_elem.borrow().child_of_flexbox,
             )
             .map(Into::into);
     }
