@@ -23,10 +23,12 @@ import android.provider.Settings;
 import android.text.Editable;
 import android.text.Selection;
 import android.text.SpannableStringBuilder;
+import android.text.TextUtils;
 import android.util.Log;
 import android.view.ActionMode;
 import android.view.ContextThemeWrapper;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.MotionEvent;
@@ -445,6 +447,19 @@ class SlintInputView extends View {
             }
             endBatchEdit();
             return result;
+        }
+
+        // Input methods may commit Enter as "\n" text while composing, instead of sending a key event.
+        @Override
+        public boolean commitText(CharSequence text, int newCursorPosition) {
+            boolean multiLine = (mInputType & EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
+            if (!multiLine && TextUtils.equals(text, "\n")) {
+                finishComposingText();
+                sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER));
+                sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER));
+                return true;
+            }
+            return super.commitText(text, newCursorPosition);
         }
 
         // Returning null, as BaseInputConnection does, tells the input method that the editor can't
