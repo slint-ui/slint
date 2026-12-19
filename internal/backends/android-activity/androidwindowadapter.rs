@@ -4,7 +4,7 @@
 // cSpell:ignore Eisu Endcall Hankaku Headsethook Henkan luma Muhenkan Numpad Pictsymbols Sysrq teriary Thumbl Thumbr Zenkaku
 
 use super::*;
-use crate::javahelper::{JavaHelper, print_jni_error};
+use crate::javahelper::{JavaHelper, back_callback_enabled, print_jni_error};
 use android_activity::input::{
     Axis, ButtonState, InputEvent, KeyAction, KeyMapChar, Keycode, MotionAction, MotionEvent,
 };
@@ -366,6 +366,11 @@ impl AndroidWindowAdapter {
         loop {
             let mut result = Ok(());
             let read_input = iter.next(|event| match event {
+                InputEvent::KeyEvent(key_event)
+                    if key_event.key_code() == Keycode::Back && back_callback_enabled() =>
+                {
+                    InputStatus::Handled
+                }
                 InputEvent::KeyEvent(key_event) => match self.map_key_event(key_event) {
                     Some(ev) => match self.window.dispatch_event_with_result(ev) {
                         Ok(WindowEventDispatchResult::Accepted) => {
