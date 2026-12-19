@@ -170,12 +170,16 @@ pub extern "C" fn slint_quit_event_loop() {
 pub unsafe extern "C" fn slint_register_font_from_path(
     win: *const WindowAdapterRcOpaque,
     path: &SharedString,
+    writing_systems: &SharedString,
     error_str: &mut SharedString,
 ) {
     let window_adapter = unsafe { &*(win as *const Rc<dyn WindowAdapter>) };
+    let writing_systems = i_slint_common::font_coverage::parse(writing_systems);
+    let writing_systems: alloc::vec::Vec<_> =
+        writing_systems.iter().map(alloc::vec::Vec::as_slice).collect();
     *error_str = match window_adapter
         .renderer()
-        .register_font_from_path(std::path::Path::new(path.as_str()))
+        .register_font_from_path(std::path::Path::new(path.as_str()), &writing_systems)
     {
         Ok(()) => Default::default(),
         Err(err) => i_slint_core::string::ToSharedString::to_shared_string(&err),
@@ -187,10 +191,17 @@ pub unsafe extern "C" fn slint_register_font_from_path(
 pub unsafe extern "C" fn slint_register_font_from_data(
     win: *const WindowAdapterRcOpaque,
     data: i_slint_core::slice::Slice<'static, u8>,
+    writing_systems: &SharedString,
     error_str: &mut SharedString,
 ) {
     let window_adapter = unsafe { &*(win as *const Rc<dyn WindowAdapter>) };
-    *error_str = match window_adapter.renderer().register_font_from_memory(data.as_slice()) {
+    let writing_systems = i_slint_common::font_coverage::parse(writing_systems);
+    let writing_systems: alloc::vec::Vec<_> =
+        writing_systems.iter().map(alloc::vec::Vec::as_slice).collect();
+    *error_str = match window_adapter
+        .renderer()
+        .register_font_from_memory(data.as_slice(), &writing_systems)
+    {
         Ok(()) => Default::default(),
         Err(err) => i_slint_core::string::ToSharedString::to_shared_string(&err),
     };

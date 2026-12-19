@@ -77,9 +77,10 @@ pub fn fallbackfont(
 pub fn register_font_from_path(
     font_context: &mut FontContext,
     path: &std::path::Path,
+    writing_systems: &[&[i_slint_common::font_coverage::WritingSystem]],
 ) -> Result<(), alloc::boxed::Box<dyn std::error::Error>> {
     let requested_path = path.canonicalize().unwrap_or_else(|_| path.into());
     let contents = std::fs::read(requested_path)?;
-    font_context.register_fonts(contents.into());
+    font_context.register_fonts(contents.into(), writing_systems);
     Ok(())
 }

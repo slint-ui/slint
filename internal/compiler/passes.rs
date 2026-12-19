@@ -433,8 +433,9 @@ pub async fn run_passes(
             collect_custom_fonts::collect_custom_fonts(
                 doc,
                 font_files.iter().map(|(path, _)| path),
-                type_loader.compiler_config.embed_resources
-                    == crate::EmbedResourcesKind::EmbedAllResources,
+                type_loader.compiler_config.embed_resources,
+                type_loader.compiler_config.register_font_writing_systems,
+                &mut diag.all_loaded_files,
             );
         }
     };

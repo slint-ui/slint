@@ -5285,22 +5285,30 @@ fn compile_builtin_function_call(
             }
         })(),
         BuiltinFunction::RegisterCustomFontByPath => (|| {
-            if let [Expression::StringLiteral(path)] = arguments {
+            if let [Expression::StringLiteral(path), Expression::StringLiteral(writing_systems)] =
+                arguments
+            {
                 let global_access = &ctx.generator_state.global_access;
                 let path = path.as_str();
+                let writing_systems = writing_systems_tokens(writing_systems);
                 // The `?` requires the enclosing generated function to return `Result`: font
                 // registration is only emitted in `init()`, which does.
-                quote!(#global_access.window_adapter_ref()?.renderer().register_font_from_path(&std::path::PathBuf::from(#path)).unwrap())
+                quote!(#global_access.window_adapter_ref()?.renderer().register_font_from_path(&std::path::PathBuf::from(#path), #writing_systems).unwrap())
             } else {
                 panic!("internal error: invalid args to RegisterCustomFontByPath {arguments:?}")
             }
         })(),
         BuiltinFunction::RegisterCustomFontByMemory => (|| {
-            if let [Expression::NumberLiteral(resource_id)] = &arguments {
+            if let [
+                Expression::NumberLiteral(resource_id),
+                Expression::StringLiteral(writing_systems),
+            ] = &arguments
+            {
                 let global_access = &ctx.generator_state.global_access;
                 let resource_id: usize = *resource_id as _;
                 let symbol = format_ident!("SLINT_EMBEDDED_RESOURCE_{}", resource_id);
-                quote!(#global_access.window_adapter_ref()?.renderer().register_font_from_memory(#symbol.into()).unwrap())
+                let writing_systems = writing_systems_tokens(writing_systems);
+                quote!(#global_access.window_adapter_ref()?.renderer().register_font_from_memory(#symbol.into(), #writing_systems).unwrap())
             } else {
                 panic!("internal error: invalid args to RegisterCustomFontByMemory {arguments:?}")
             }
@@ -6254,6 +6262,17 @@ fn embedded_file_tokens(path: &SourcePath) -> TokenStream {
             quote!(#literal)
         }
     }
+}
+
+/// The writing systems of the fonts in a font file, by face index, as they're passed to
+/// `register_font_from_memory` and `register_font_from_path`.
+fn writing_systems_tokens(text: &str) -> TokenStream {
+    let fonts = i_slint_common::font_coverage::parse(text).into_iter().map(|writing_systems| {
+        let writing_systems =
+            writing_systems.iter().map(|ws| proc_macro2::Literal::byte_string(ws));
+        quote!(&[#(*#writing_systems),*])
+    });
+    quote!(&[#(#fonts),*])
 }
 
 fn generate_resources(llr: &llr::CompilationUnit) -> Vec<TokenStream> {
