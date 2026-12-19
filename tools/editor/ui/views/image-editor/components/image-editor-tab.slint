@@ -6,14 +6,14 @@ import { Style, Metrics, Typography, ImageTabsStyle } from "../../../style.slint
 
 export component ImageEditorTab inherits ButtonBase {
     in property <ImageTabsStyle> style: Style.image-tabs;
-    in property <string> label;
     in property <bool> selected;
     height: root.style.height;
     horizontal-stretch: 1;
-    text: root.label;
-    checked: root.selected;
-    accessible-checkable: true;
+    accessible-role: tab;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
     focus-on-click: true;
+    focus-on-tab-navigation: root.selected;
 
     background << Rectangle {
         border-radius: root.style.radius;
@@ -23,7 +23,7 @@ export component ImageEditorTab inherits ButtonBase {
     }
 
     content << Text {
-        text: root.label;
+        text: root.text;
         color: root.selected ? root.style.selected.foreground : root.style.normal.foreground;
         font-size: Typography.control.size;
         font-weight: root.selected ? FontWeight.extra-bold : FontWeight.semi-bold;
