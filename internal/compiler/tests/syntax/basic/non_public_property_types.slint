@@ -1,0 +1,8 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+export component Test inherits Window {
+    in property <easing> exposed: ease-in;
+//               >    <warning{Properties of type easing are not supported yet for public API. The property will not be exposed}
+    property <easing> internal: ease-out;
+}
