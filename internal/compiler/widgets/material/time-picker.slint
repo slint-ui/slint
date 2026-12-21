@@ -10,99 +10,6 @@ import { TimePickerPopupInterface } from "../common/std-widget-interfaces.slint"
 
 export { Time }
 
-component StyledTimePickerBase inherits TimePickerBase {
-    style: {
-        foreground: MaterialPalette.foreground,
-        vertical-spacing: 8px,
-        horizontal-spacing: 4px,
-        clock-style: {
-            background: MaterialPalette.surface-container-highest,
-            foreground: MaterialPalette.accent-background,
-            time-selector-style: {
-                foreground: MaterialPalette.foreground,
-                foreground-selected: MaterialPalette.accent-foreground,
-                font-size: MaterialFontSettings.body-large.font-size,
-                font-weight: MaterialFontSettings.body-large.font-weight
-            }
-        },
-        input-style: {
-            background: MaterialPalette.surface-container-highest,
-            background-selected: MaterialPalette.accent-container,
-            foreground: MaterialPalette.foreground,
-            foreground-selected: MaterialPalette.foreground,
-            border-radius: 8px,
-            font-size: 57pt * 1rem / 16pt,
-            font-weight: FontWeight.normal
-        },
-        period-selector-style: {
-            border-radius: 8px,
-            border-width: 1px,
-            border-brush: MaterialPalette.border,
-            item-style: {
-                font-size: MaterialFontSettings.body-large.font-size,
-                font-weight: MaterialFontSettings.body-large.font-weight,
-                foreground: MaterialPalette.foreground,
-                background-selected: MaterialPalette.tertiary-container,
-                foreground-selected: MaterialPalette.on-tertiary-container
-            }
-        },
-        title-style: {
-            font-size: MaterialFontSettings.label-medium.font-size,
-            font-weight: MaterialFontSettings.label-medium.font-weight,
-            foreground: MaterialPalette.foreground,
-        },
-    };
-}
-
-export component TimePickerDialog inherits Dialog {
-    implement TimePickerPopupInterface <=> self;
-
-    in property <bool> use-24-hour-format <=> base.use-24-hour-format;
-    title: @tr("Select time");
-    in property <Time> time <=> base.time;
-
-    callback canceled();
-    callback accepted(/* current-time */ Time);
-
-    padding: 8px;
-    no-frame: true;
-    background: MaterialPalette.surface-container-high;
-
-    base := StyledTimePickerBase {
-        title: root.title;
-    }
-
-    IconButton {
-        icon: base.selection-mode ? Icons.keyboard : Icons.clock;
-        accessible-label: @tr("Toggle input picker");
-        dialog-button-role: action;
-
-        clicked => {
-            base.selection-mode = !base.selection-mode;
-        }
-    }
-
-    TextButton {
-        text: @tr("Cancel");
-        dialog-button-role: reject;
-
-        clicked => {
-            root.canceled();
-            root.hide();
-        }
-    }
-
-    TextButton {
-        text: @tr("OK");
-        enabled: base.ok-enabled();
-        dialog-button-role: accept;
-
-        clicked => {
-            root.accepted(base.get-current-time());
-            root.hide();
-        }
-    }
-}
 
 export component TimePickerPopup inherits PopupWindow {
     implement TimePickerPopupInterface <=> self;
@@ -129,8 +36,49 @@ export component TimePickerPopup inherits PopupWindow {
     dialog := DialogLayout {
         padding: 8px;
 
-        base := StyledTimePickerBase {
+        base := TimePickerBase {
             title: root.title;
+            style: {
+                foreground: MaterialPalette.foreground,
+                vertical-spacing: 8px,
+                horizontal-spacing: 4px,
+                clock-style: {
+                    background: MaterialPalette.surface-container-highest,
+                    foreground: MaterialPalette.accent-background,
+                    time-selector-style: {
+                        foreground: MaterialPalette.foreground,
+                        foreground-selected: MaterialPalette.accent-foreground,
+                        font-size: MaterialFontSettings.body-large.font-size,
+                        font-weight: MaterialFontSettings.body-large.font-weight
+                    }
+                },
+                input-style: {
+                    background: MaterialPalette.surface-container-highest,
+                    background-selected: MaterialPalette.accent-container,
+                    foreground: MaterialPalette.foreground,
+                    foreground-selected: MaterialPalette.foreground,
+                    border-radius: 8px,
+                    font-size: 57pt * 1rem / 16pt,
+                    font-weight: FontWeight.normal
+                },
+                period-selector-style: {
+                    border-radius: 8px,
+                    border-width: 1px,
+                    border-brush: MaterialPalette.border,
+                    item-style: {
+                        font-size: MaterialFontSettings.body-large.font-size,
+                        font-weight: MaterialFontSettings.body-large.font-weight,
+                        foreground: MaterialPalette.foreground,
+                        background-selected: MaterialPalette.tertiary-container,
+                        foreground-selected: MaterialPalette.on-tertiary-container
+                    }
+                },
+                title-style: {
+                    font-size: MaterialFontSettings.label-medium.font-size,
+                    font-weight: MaterialFontSettings.label-medium.font-weight,
+                    foreground: MaterialPalette.foreground,
+                },
+            };
         }
 
         IconButton {

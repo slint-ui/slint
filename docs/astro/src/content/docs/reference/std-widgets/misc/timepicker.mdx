@@ -1,53 +1,15 @@
 ---
-title: TimePickerDialog and TimePickerPopup
-description: TimePickerDialog and TimePickerPopup api.
+title: TimePickerPopup
+description: TimePickerPopup api.
 ---
 
 import SlintProperty from '@slint/common-files/src/components/SlintProperty.astro';
 import CodeSnippetMD from '@slint/common-files/src/components/CodeSnippetMD.astro';
-import Link from '@slint/common-files/src/components/Link.astro';
 
 Use the time picker to select the time, in either 24-hour or 12-hour mode (AM/PM).
-It comes in two variants with the same properties and callbacks:
-
-- `TimePickerDialog` is a <Link type="Dialog"/>.
-  Call `show()` or `show-modal(modality)` to open it in its own window.
-- `TimePickerPopup` is a <Link type="PopupWindow"/>.
-  Call `show()` to open it, and position it with `x` and `y`.
-
-Clicking the ok or cancel button invokes the matching callback and closes the picker.
-
-:::tip
-Prefer `TimePickerDialog`.
-It opens in its own window, which can be modal.
-:::
+Clicking the ok or cancel button invokes the matching callback and closes the popup.
 
 <CodeSnippetMD imagePath="/src/assets/generated/std-widgets-timepicker.png"  imageWidth="200" imageHeight="200"  imageAlt='std-widgets timepicker example'>
-```slint
-import { TimePickerDialog, Button } from "std-widgets.slint";
-export component Example inherits Window {
-    width: 400px;
-    height: 600px;
-
-    time-picker-button := Button {
-        text: @tr("Open TimePicker");
-
-        clicked => {
-            time-picker.show-modal(WindowModality.window-modal);
-        }
-    }
-
-    time-picker := TimePickerDialog {
-        accepted(time) => {
-            debug("Selected time: ", time);
-        }
-    }
-}
-```
-</CodeSnippetMD>
-
-The same picker as a `TimePickerPopup`:
-
 ```slint
 import { TimePickerPopup, Button } from "std-widgets.slint";
 export component Example inherits Window {
@@ -74,6 +36,7 @@ export component Example inherits Window {
     }
 }
 ```
+</CodeSnippetMD>
 
 ## Properties
 
@@ -92,7 +55,7 @@ The text that is displayed at the top of the picker.
 Set the initial displayed time.
 
 ```slint "time: { hour: 12, minute: 24 };"
-TimePickerDialog {
+TimePickerPopup {
     time: { hour: 12, minute: 24 };
 }
 ```
@@ -104,7 +67,7 @@ TimePickerDialog {
 Invoked when the cancel button is clicked.
 
 ```slint {2-4}
-time-picker := TimePickerDialog {
+time-picker := TimePickerPopup {
     canceled() => {
         debug("No time selected");
     }
@@ -115,7 +78,7 @@ time-picker := TimePickerDialog {
 Invoked when the ok button is clicked.
 
 ```slint {2-4}
-time-picker := TimePickerDialog {
+time-picker := TimePickerPopup {
     accepted(time) => {
         debug("Selected time: ", time);
     }

@@ -1,50 +1,13 @@
 ---
-title: DatePickerDialog and DatePickerPopup
-description: DatePickerDialog and DatePickerPopup api.
+title: DatePickerPopup
+description: DatePickerPopup api.
 ---
 
 import SlintProperty from '@slint/common-files/src/components/SlintProperty.astro';
 import CodeSnippetMD from '@slint/common-files/src/components/CodeSnippetMD.astro';
-import Link from '@slint/common-files/src/components/Link.astro';
 
 Use a date picker to let the user select a date.
-It comes in two variants with the same properties and callbacks:
-
-- `DatePickerDialog` is a <Link type="Dialog"/>.
-  Call `show()` or `show-modal(modality)` to open it in its own window.
-- `DatePickerPopup` is a <Link type="PopupWindow"/>.
-  Call `show()` to open it, and position it with `x` and `y`.
-
-Clicking the ok or cancel button invokes the matching callback and closes the picker.
-
-:::tip
-Prefer `DatePickerDialog`.
-It opens in its own window, which can be modal.
-:::
-
-```slint playground
-import { DatePickerDialog, Button } from "std-widgets.slint";
-export component Example inherits Window {
-    width: 400px;
-    height: 600px;
-
-    date-picker-button := Button {
-        text: @tr("Open Date Picker");
-
-        clicked => {
-            date-picker.show-modal(WindowModality.window-modal);
-        }
-    }
-
-    date-picker := DatePickerDialog {
-        accepted(date) => {
-            debug("Selected date: ", date);
-        }
-    }
-}
-```
-
-The same picker as a `DatePickerPopup`:
+Clicking the ok or cancel button invokes the matching callback and closes the popup.
 
 ```slint playground
 import { DatePickerPopup, Button } from "std-widgets.slint";
@@ -82,7 +45,7 @@ The text that is displayed at the top of the picker.
 <SlintProperty propName="date" typeName="struct" structName="Date">
 Set the initial displayed date.
 ```slint "date: { year: 2024, month: 11 };"
-DatePickerDialog {
+DatePickerPopup {
     date: { year: 2024, month: 11 };
 }
 ```
@@ -94,7 +57,7 @@ DatePickerDialog {
 Invoked when the cancel button is clicked.
 
 ```slint {2-4}
-date-picker := DatePickerDialog {
+date-picker := DatePickerPopup {
     canceled() => {
         debug("No date selected");
     }
@@ -105,7 +68,7 @@ date-picker := DatePickerDialog {
 Invoked when the ok button is clicked.
 
 ```slint {2-4}
-date-picker := DatePickerDialog {
+date-picker := DatePickerPopup {
     accepted(date) => {
         debug("Selected date: ", date);
     }
