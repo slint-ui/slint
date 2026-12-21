@@ -54,26 +54,30 @@ fn init() -> Result<State, slint::PlatformError> {
         }
     });
 
+    let confirm_dialog = ConfirmDialog::new().unwrap();
+
     let weak_window = main_window.as_weak();
-    main_window.on_popup_confirmed(move || {
-        let window = weak_window.unwrap();
-        window.hide().unwrap();
+    confirm_dialog.on_yes_clicked(move || {
+        weak_window.unwrap().hide().unwrap();
     });
 
-    {
+    main_window.window().on_close_requested({
         let weak_window = main_window.as_weak();
         let todo_model = todo_model.clone();
-        main_window.window().on_close_requested(move || {
-            let window = weak_window.unwrap();
-
-            if todo_model.iter().any(|t| !t.checked) {
-                window.invoke_show_confirm_popup();
-                slint::CloseRequestResponse::KeepWindowShown
-            } else {
-                slint::CloseRequestResponse::HideWindow
+        move || {
+            if let Some(main_window) = weak_window.upgrade()
+                && todo_model.iter().any(|t| !t.checked)
+            {
+                let _ = confirm_dialog.window().show_with_options(
+                    slint::WindowOptions::default()
+                        .with_parent(main_window.window())
+                        .with_modality(slint::language::WindowModality::WindowModal),
+                );
+                return slint::CloseRequestResponse::KeepWindowShown;
             }
-        });
-    }
+            slint::CloseRequestResponse::HideWindow
+        }
+    });
 
     main_window.on_apply_sorting_and_filtering({
         let weak_window = main_window.as_weak();

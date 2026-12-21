@@ -394,9 +394,19 @@ struct WindowOptions
     /// The window always stays above its parent, even while the parent has focus.
     /// Unlike a window with `always-on-top`, it doesn't stay above other windows.
     /// Hiding the parent hides the window.
-    /// The window doesn't block input to its parent.
+    /// The window doesn't block input to its parent, unless it has a \a modality.
     /// If the platform doesn't support parent windows, Slint shows it as a normal window.
     const Window *parent = nullptr;
+
+    /// Makes the window modal: it blocks input to other windows until it's hidden.
+    ///
+    /// `WindowModality::WindowModal` blocks the \a parent.
+    /// Without a parent, the window is application modal.
+    /// `WindowModality::ApplicationModal` blocks all other windows of the application.
+    ///
+    /// If the platform doesn't support modal windows, Slint blocks input to the other windows
+    /// itself. The windowing system then doesn't keep the window above the windows it blocks.
+    std::optional<slint::language::WindowModality> modality = std::nullopt;
 };
 
 /// This class represents a window towards the windowing system, that's used to render the
@@ -437,12 +447,13 @@ public:
     /// Pass the options directly instead of keeping them:
     /// the windows they point to must exist during this call.
     ///
-    /// Returns false if the window is already shown and \a options have a parent.
+    /// Returns false if the window is already shown and \a options have a parent or a modality.
     bool show(const WindowOptions &options)
     {
         private_api::assert_main_thread();
         return inner.show_with_options(cbindgen_private::WindowOptions {
                 .parent = options.parent ? &options.parent->inner.handle() : nullptr,
+                .modality = options.modality ? &*options.modality : nullptr,
         });
     }
     /// Hides the window, so that it is not visible anymore. The additional strong

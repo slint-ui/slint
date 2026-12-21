@@ -145,6 +145,8 @@ pub fn lower_to_item_tree(
             let name = &names[0];
             let top_level_type = if component.inherits_system_tray_icon() {
                 TopLevelComponentType::SystemTrayIcon
+            } else if component.inherits_dialog() {
+                TopLevelComponentType::Dialog
             } else {
                 TopLevelComponentType::Window
             };
@@ -1454,6 +1456,7 @@ fn lower_sub_window(
             );
             SubWindowKind::Popup { position: position.into(), is_tooltip: popup.is_tooltip }
         }
+        object_tree::SubWindowKind::Dialog => SubWindowKind::Dialog,
     };
     let item_tree = ItemTree {
         tree: make_tree(ctx.state, &sub_window.component.root_element, &sc, &[]),

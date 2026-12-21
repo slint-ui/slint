@@ -957,6 +957,7 @@ impl WinitWindowAdapter {
 
     /// Sets the native window of the parent passed to `show_with_options` as the parent in
     /// `window_attributes`, creating it if the parent is shown but doesn't have one yet.
+    /// A dialog stays one only where winit supports it.
     /// Returns the parent's native window, which must stay alive until the window is created.
     fn apply_parent_window(
         &self,
@@ -964,6 +965,12 @@ impl WinitWindowAdapter {
         window_attributes: &mut WindowAttributes,
     ) -> Result<Option<Arc<dyn winit::window::Window>>, PlatformError> {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use winit::window::WindowType;
+        // winit creates a dialog only with a parent, and not on X11, Web, and Android.
+        let dialog = window_attributes.window_type == WindowType::Dialog;
+        if dialog {
+            window_attributes.window_type = WindowType::Window;
+        }
         let Some(parent) = self.parent_window.borrow().as_ref().and_then(Weak::upgrade) else {
             return Ok(None);
         };
@@ -982,9 +989,23 @@ impl WinitWindowAdapter {
         if matches!(parent_handle, RawWindowHandle::Xlib(..) | RawWindowHandle::Xcb(..)) {
             return Ok(None);
         }
+        if dialog
+            && matches!(
+                parent_handle,
+                RawWindowHandle::Win32(..)
+                    | RawWindowHandle::AppKit(..)
+                    | RawWindowHandle::UiKit(..)
+                    | RawWindowHandle::Wayland(..)
+            )
+        {
+            window_attributes.window_type = WindowType::Dialog;
+        }
         // On Windows, a parent is a child window: use an owner window instead.
+        // winit makes the parent of a dialog its owner itself.
         #[cfg(target_os = "windows")]
-        if let RawWindowHandle::Win32(handle) = parent_handle {
+        if let RawWindowHandle::Win32(handle) = parent_handle
+            && window_attributes.window_type != WindowType::Dialog
+        {
             use winit::platform::windows::WindowAttributesWindows;
             let mut attributes = std::mem::take(window_attributes);
             let windows_attributes = attributes
@@ -2691,6 +2712,13 @@ impl WindowAdapterInternal for WinitWindowAdapter {
             // The parent is a window attribute, so an existing native window has to be created again.
             self.suspend()?;
             *self.parent_window.borrow_mut() = Some(parent.self_weak.clone());
+            if options.modality().is_some()
+                && let WinitWindowOrNone::None(attributes) = &*self.winit_window_or_none.borrow()
+            {
+                let mut attributes = attributes.borrow_mut();
+                attributes.window_type = winit::window::WindowType::Dialog;
+                attributes.modal = true;
+            }
             // Slint applied the window properties before this call, to the destroyed window.
             WindowInner::from_pub(self.window()).update_window_properties();
         }
@@ -2955,6 +2983,13 @@ impl WindowAdapterInternal for WinitWindowAdapter {
         &self,
         window_kind: WindowKind,
     ) -> Option<Rc<dyn WindowAdapter>> {
+        if window_kind == WindowKind::Dialog {
+            // A browser page shows a single canvas.
+            if cfg!(target_arch = "wasm32") {
+                return None;
+            }
+            return WindowInner::from_pub(self.window()).context().create_window_adapter().ok();
+        }
         if !self.support_native_popup.get() {
             return None;
         }

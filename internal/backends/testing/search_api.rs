@@ -389,12 +389,12 @@ impl ElementHandle {
     ) -> Option<R> {
         let self_item = self.item.upgrade()?;
 
-        let visit_attached_popups =
+        let visit_attached_sub_windows =
             |item_rc: &ItemRc, visitor: &mut dyn FnMut(ElementHandle) -> ControlFlow<R>| {
-                for (popup_elem, popup_item_tree) in sub_windows {
-                    if popup_elem == item_rc
+                for (parent, item_tree) in sub_windows {
+                    if parent == item_rc
                         && let Some(result) = (ElementHandle {
-                            item: ItemRc::new_root(popup_item_tree.clone()).downgrade(),
+                            item: ItemRc::new_root(item_tree.clone()).downgrade(),
                             element_index: 0,
                         })
                         .visit_descendants_impl(visitor, sub_windows)
@@ -405,14 +405,14 @@ impl ElementHandle {
                 None
             };
 
-        visit_attached_popups(&self_item, visitor);
+        visit_attached_sub_windows(&self_item, visitor);
 
         self_item.visit_descendants(move |item_rc| {
             if !item_rc.is_visible() {
                 return ControlFlow::Continue(());
             }
 
-            if let Some(result) = visit_attached_popups(item_rc, visitor) {
+            if let Some(result) = visit_attached_sub_windows(item_rc, visitor) {
                 return ControlFlow::Break(result);
             }
 
@@ -460,9 +460,9 @@ impl ElementHandle {
                 visitor(ElementHandle { item: item.downgrade(), element_index: 0 })
             }
         };
-        for (popup_parent, popup) in sub_windows {
-            if popup_parent == item {
-                visit_item(&ItemRc::new_root(popup.clone()))?;
+        for (parent, item_tree) in sub_windows {
+            if parent == item {
+                visit_item(&ItemRc::new_root(item_tree.clone()))?;
             }
         }
         let mut child = item.first_child();
@@ -1393,8 +1393,11 @@ impl ElementHandle {
         window.dispatch_event(WindowEvent::PointerScrolled { position: center, delta_x, delta_y });
     }
 
+    /// The popups of this element's window, and the item trees shown in a window of their own,
+    /// each with the item it's attached to.
     fn sub_windows(&self) -> Vec<(ItemRc, ItemTreeRc)> {
-        self.item
+        let mut sub_windows: Vec<(ItemRc, ItemTreeRc)> = self
+            .item
             .upgrade()
             .and_then(|item| item.window_adapter())
             .map(|window_adapter| {
@@ -1403,7 +1406,14 @@ impl ElementHandle {
                     .map(|(popup_parent, popup, _)| (popup_parent, popup))
                     .collect()
             })
-            .unwrap_or_default()
+            .unwrap_or_default();
+        for (parent, item_tree) in crate::testing_backend::item_trees_with_parent_in_own_window() {
+            // A native popup is also in a window of its own
+            if !sub_windows.iter().any(|(_, t)| vtable::VRc::ptr_eq(t, &item_tree)) {
+                sub_windows.push((parent, item_tree));
+            }
+        }
+        sub_windows
     }
 }
 
