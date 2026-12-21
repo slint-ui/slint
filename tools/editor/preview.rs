@@ -286,7 +286,7 @@ pub struct PreviewState {
     pub editor_ui: Option<ui::EditorUi>,
     pub api: slint::Weak<ui::Api<'static>>,
     pub properties: slint::Weak<ui::Properties<'static>>,
-    property_range_declarations: Option<ui::PropertyDeclarations>,
+    inspector_selection: Option<inspector::Selection>,
     /// The handle to the previewed component instance
     handle: Rc<RefCell<Option<slint_interpreter::ComponentInstance>>>,
     preview_factory_generation: Rc<()>,
@@ -400,7 +400,7 @@ impl PreviewState {
     }
 
     fn reset_previewed_component(&mut self) {
-        self.property_range_declarations = None;
+        self.inspector_selection = None;
         self.handle.replace(None);
         self.document_cache.replace(None);
         self.selected = None;
@@ -853,13 +853,10 @@ fn request_preview(component: PreviewComponent) -> bool {
 }
 
 fn property_declaration_ranges(name: slint::SharedString) -> ui::PropertyDeclaration {
-    let name = name.to_string();
     PREVIEW_STATE
-        .with_borrow(|preview_state| {
-            preview_state
-                .property_range_declarations
-                .as_ref()
-                .and_then(|d| d.get(name.as_str()).cloned())
+        .with_borrow(|state| {
+            let selection = state.inspector_selection.as_ref()?;
+            Some(selection.properties.get(name.as_str())?.declaration.clone())
         })
         .unwrap_or_default()
 }
@@ -3003,19 +3000,23 @@ fn set_selected_element(
                     ui::LayoutKind::Flexbox => properties::LayoutKind::FlexboxLayout,
                 };
                 if let Some(editor_ui) = &preview_state.editor_ui {
-                    preview_state.property_range_declarations = Some(ui::ui_set_properties(
-                        &api,
-                        &properties_api,
-                        editor_ui.window(),
-                        &document_cache,
-                        properties::query_properties(&uri, version, &selection, in_layout).ok(),
-                    ));
+                    preview_state.inspector_selection = Some(inspector::Selection {
+                        location: selection.location(),
+                        version,
+                        properties: ui::ui_set_properties(
+                            &api,
+                            &properties_api,
+                            editor_ui.window(),
+                            &document_cache,
+                            properties::query_properties(&uri, version, &selection, in_layout).ok(),
+                        ),
+                    });
                 }
             } else if selection.is_none() || preview_state.pending_documents.is_empty() {
                 api.set_current_element(Default::default());
                 properties_api.set_properties(Default::default());
                 api.set_selection(ui::Selection { highlight_index: -1, ..Default::default() });
-                preview_state.property_range_declarations = None;
+                preview_state.inspector_selection = None;
                 selection = None;
             }
         }
@@ -4753,6 +4754,8 @@ export component Main {
         inspector_test_target(&editor, ROTATED_SOURCE);
         let url = PREVIEW_STATE.with_borrow(|state| state.current_component().unwrap().url);
         let messages = inspector_test_messages();
+        // A live edit needs the document cache only when it commits to source.
+        let cache = PREVIEW_STATE.with_borrow(|state| state.document_cache.take());
         for (name, value) in [
             ("transform-rotation", inspector_number(45., "deg")),
             ("border-width", inspector_number(3., "px")),
@@ -4760,6 +4763,7 @@ export component Main {
         ] {
             assert!(inspector::preview_property(name.into(), value));
         }
+        PREVIEW_STATE.with_borrow(|state| state.document_cache.replace(cache));
         let instance = component_instance().unwrap();
         assert_eq!(
             instance.component_positions(&ElementLocation {
