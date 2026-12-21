@@ -145,6 +145,19 @@ pub fn paragraph_from_plain_text(text: String) -> StyledTextParagraph {
 /// This is the character for private use that is used to make interpolation possible in markdown.
 pub const MARKDOWN_INTERPOLATION_PLACEHOLDER: char = '\u{e541}';
 
+/// The URL scheme of `src`, such as `https` or `data`.
+///
+/// A scheme is a letter followed by one or more letters, digits, `+`, `-` or `.`, then `:`.
+/// A single letter is not a scheme, so `C:\x.png` is a path.
+pub fn url_scheme(src: &str) -> Option<&str> {
+    let (scheme, _) = src.split_once(':')?;
+    let mut chars = scheme.chars();
+    let valid = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && scheme.len() > 1
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+    valid.then_some(scheme)
+}
+
 /// The bullets of unordered list items, by nesting level.
 pub const LIST_BULLETS: [char; 3] = ['•', '◦', '▪'];
 
@@ -1323,4 +1336,25 @@ fn markdown_block_quotes() {
         )),
         "{errors:?}"
     );
+}
+
+/// A scheme is a letter, then letters, digits, `+`, `-` or `.`, then a colon.
+#[test]
+fn url_scheme_grammar() {
+    assert_eq!(url_scheme("https://example.com/a.png"), Some("https"));
+    assert_eq!(url_scheme("data:image/png;base64,AAAA"), Some("data"));
+    assert_eq!(url_scheme("DATA:image/png"), Some("DATA"));
+    assert_eq!(url_scheme("my:file.png"), Some("my"));
+    assert_eq!(url_scheme("a+b-c.d1:x"), Some("a+b-c.d1"));
+    // A single letter is a drive, not a scheme.
+    assert_eq!(url_scheme(r"C:\x.png"), None);
+    assert_eq!(url_scheme("c:/x.png"), None);
+    assert_eq!(url_scheme("./my:file.png"), None);
+    assert_eq!(url_scheme("dir/my:file.png"), None);
+    assert_eq!(url_scheme("1ab:x"), None);
+    assert_eq!(url_scheme("+ab:x"), None);
+    assert_eq!(url_scheme("a_b:x"), None);
+    assert_eq!(url_scheme(":x"), None);
+    assert_eq!(url_scheme("file.png"), None);
+    assert_eq!(url_scheme(""), None);
 }
