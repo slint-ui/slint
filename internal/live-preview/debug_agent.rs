@@ -1,7 +1,12 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-use std::{collections::HashSet, path::PathBuf, rc::Weak, sync::Arc};
+use std::{
+    collections::HashSet,
+    path::PathBuf,
+    rc::{Rc, Weak},
+    sync::Arc,
+};
 
 use i_slint_compiler::object_tree::ElementLocation;
 use i_slint_compiler::source_path::SourcePath;
@@ -25,7 +30,7 @@ use crate::protocol::{
 /// Pass each [`PreviewSessionEvent`] to [`Self::handle_event()`],
 /// and call [`Self::show()`] for each component instance the preview puts on screen.
 pub struct DebugAgent {
-    inspector: Option<InspectorOverlay>,
+    inspector: Option<Rc<InspectorOverlay>>,
     editor_highlight: Option<ElementLocation>,
     debugger_highlight: Option<ItemWeak>,
     registered_fonts: HashSet<Url>,
@@ -149,7 +154,7 @@ impl DebugAgent {
         window: &i_slint_core::api::Window,
     ) -> anyhow::Result<()> {
         if self.inspector.is_none() {
-            self.inspector = Some(InspectorOverlay::new(window).await?);
+            self.inspector = Some(Rc::new(InspectorOverlay::new(window).await?));
         }
         Ok(())
     }
