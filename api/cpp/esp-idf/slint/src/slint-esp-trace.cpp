@@ -58,12 +58,6 @@ constexpr std::string_view MAGIC = "\x1e"
                                    "B";
 constexpr size_t HEADER_BYTES = MAGIC.size() + sizeof(uint32_t);
 
-uint8_t *buffer = nullptr;
-std::atomic<uint32_t> used { HEADER_BYTES };
-std::atomic<bool> recording { false };
-// The low 32 bits of the time that the capture started, which is all the records use.
-std::atomic<uint32_t> capture_start { 0 };
-
 // Without the driver, the console drops output while the host isn't reading fast enough.
 // The console switches to the driver as well, so its output doesn't bypass the driver's buffer.
 // The driver allocates internal RAM, which a running application can use up, so the capture
@@ -82,30 +76,65 @@ void install_console_driver()
     }
 }
 
-void capture_task(void *)
+struct Capture
 {
-    vTaskDelay(pdMS_TO_TICKS(DELAY_US / 1000));
-    install_console_driver();
-    capture_start.store(uint32_t(esp_timer_get_time()), std::memory_order_relaxed);
-    recording.store(true, std::memory_order_release);
-    while (uint32_t(esp_timer_get_time()) - capture_start.load(std::memory_order_relaxed)
-                   < DURATION_US
-           && recording.load(std::memory_order_relaxed)) {
-        vTaskDelay(pdMS_TO_TICKS(20));
-    }
-    recording = false;
-    // A core can still be writing a record that it started before.
-    vTaskDelay(pdMS_TO_TICKS(10));
+    uint8_t *buffer = nullptr;
+    std::atomic<uint32_t> used { HEADER_BYTES };
+    std::atomic<bool> recording { false };
+    // The low 32 bits of the time that the capture started, which is all the records use.
+    std::atomic<uint32_t> start { 0 };
 
-    const size_t total = used;
-    const uint32_t size = total - HEADER_BYTES;
-    std::memcpy(buffer, MAGIC.data(), MAGIC.size());
-    std::memcpy(buffer + MAGIC.size(), &size, sizeof(size));
-    if (usb_serial_jtag_write_bytes(buffer, total, portMAX_DELAY) == 0) {
-        ESP_LOGE("slint_trace", "The console didn't take the capture of %u bytes", unsigned(total));
+    // The body of the task that runs the capture and then sends it.
+    void run()
+    {
+        vTaskDelay(pdMS_TO_TICKS(DELAY_US / 1000));
+        install_console_driver();
+        start.store(uint32_t(esp_timer_get_time()), std::memory_order_relaxed);
+        recording.store(true, std::memory_order_release);
+        while (uint32_t(esp_timer_get_time()) - start.load(std::memory_order_relaxed) < DURATION_US
+               && recording.load(std::memory_order_relaxed)) {
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
+        recording = false;
+        // A core can still be writing a record that it started before.
+        vTaskDelay(pdMS_TO_TICKS(10));
+
+        const size_t total = used;
+        const uint32_t size = total - HEADER_BYTES;
+        std::memcpy(buffer, MAGIC.data(), MAGIC.size());
+        std::memcpy(buffer + MAGIC.size(), &size, sizeof(size));
+        if (usb_serial_jtag_write_bytes(buffer, total, portMAX_DELAY) == 0) {
+            ESP_LOGE("slint_trace", "The console didn't take the capture of %u bytes",
+                     unsigned(total));
+        }
+        vTaskDelete(nullptr);
     }
-    vTaskDelete(nullptr);
-}
+
+    // Returns false when the capture isn't recording, or when the record doesn't fit, which stops
+    // the capture.
+    bool write(const uint8_t *data, size_t length)
+    {
+        if (!recording.load(std::memory_order_relaxed)) {
+            return false;
+        }
+        // Claims `length` bytes at `at`. The exchange fails when the other core claimed bytes
+        // first, which refreshes `at`, and then the check and the claim run again. A record that
+        // doesn't fit leaves `used` alone, so the buffer has no gap at its end.
+        uint32_t at = used.load(std::memory_order_relaxed);
+        do {
+            if (at + length > TRACING_BUFFER) {
+                if (recording.exchange(false)) {
+                    ESP_LOGW("slint_trace", "The capture buffer is full, so the capture stops");
+                }
+                return false;
+            }
+        } while (!used.compare_exchange_weak(at, at + length));
+        std::memcpy(buffer + at, data, length);
+        return true;
+    }
+};
+
+Capture capture;
 
 }
 
@@ -114,10 +143,10 @@ extern "C" {
 
 void slint_trace_start()
 {
-    buffer = static_cast<uint8_t *>(heap_caps_malloc(TRACING_BUFFER, MALLOC_CAP_SPIRAM));
-    if (buffer) {
-        xTaskCreatePinnedToCore(capture_task, "slint_trace", SLINT_ESP_TRACING_STACK_BYTES, nullptr,
-                                1, nullptr, 0);
+    capture.buffer = static_cast<uint8_t *>(heap_caps_malloc(TRACING_BUFFER, MALLOC_CAP_SPIRAM));
+    if (capture.buffer) {
+        xTaskCreatePinnedToCore([](void *) { capture.run(); }, "slint_trace",
+                                SLINT_ESP_TRACING_STACK_BYTES, nullptr, 1, nullptr, 0);
     } else {
         ESP_LOGE("slint_trace",
                  "Can't allocate %u bytes of PSRAM for the capture, so nothing is recorded",
@@ -127,12 +156,12 @@ void slint_trace_start()
 
 bool slint_trace_connected()
 {
-    return recording.load(std::memory_order_acquire);
+    return capture.recording.load(std::memory_order_acquire);
 }
 
 uint64_t slint_trace_time()
 {
-    return uint32_t(esp_timer_get_time()) - capture_start.load(std::memory_order_relaxed);
+    return uint32_t(esp_timer_get_time()) - capture.start.load(std::memory_order_relaxed);
 }
 
 size_t slint_trace_track()
@@ -145,27 +174,9 @@ const char *slint_trace_track_name(size_t track)
     return pcTaskGetName(TaskHandle_t(track));
 }
 
-// Returns false when the capture isn't recording, or when the record doesn't fit, which stops
-// the capture.
 bool slint_trace_write(const uint8_t *data, size_t length)
 {
-    if (!recording.load(std::memory_order_relaxed)) {
-        return false;
-    }
-    // Claims `length` bytes at `at`. The exchange fails when the other core claimed bytes first,
-    // which refreshes `at`, and then the check and the claim run again. A record that doesn't fit
-    // leaves `used` alone, so the buffer has no gap at its end.
-    uint32_t at = used.load(std::memory_order_relaxed);
-    do {
-        if (at + length > TRACING_BUFFER) {
-            if (recording.exchange(false)) {
-                ESP_LOGW("slint_trace", "The capture buffer is full, so the capture stops");
-            }
-            return false;
-        }
-    } while (!used.compare_exchange_weak(at, at + length));
-    std::memcpy(buffer + at, data, length);
-    return true;
+    return capture.write(data, length);
 }
 }
 
