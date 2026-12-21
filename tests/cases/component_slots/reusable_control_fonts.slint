@@ -111,7 +111,7 @@ for (family, size, weight, italic) in [("", 17., 400, false), ("serif", 21., 700
 
 instance.invoke_open_popup();
 instance.invoke_highlight_second();
-let popup = WindowInner::from_pub(instance.window()).active_popups()[0].component.clone();
+let popup = WindowInner::from_pub(instance.window()).sub_windows()[0].component.clone();
 let popup_root = ItemRc::new_root(popup);
 for (family, size, weight, italic) in [("serif", 20., 700, true), ("monospace", 40., 500, false)] {
     instance.set_family(family.into());
