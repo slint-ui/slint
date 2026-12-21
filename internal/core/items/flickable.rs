@@ -467,10 +467,14 @@ impl Flickable {
         if let Some(keyboard_rect) = self_rc.window_adapter().and_then(|window_adapter| {
             window_adapter.window().virtual_keyboard(crate::InternalToken)
         }) {
-            let keyboard_pos = keyboard_rect.0;
+            let (keyboard_pos, keyboard_size) = keyboard_rect;
 
             let self_in_window_coordinates = self_rc.map_to_native_window(geometry.origin);
-            if (keyboard_pos.y as Coord) < (self_in_window_coordinates.y + geometry.height()) {
+            if (keyboard_pos.x as Coord) <= self_in_window_coordinates.x
+                && ((keyboard_pos.x + keyboard_size.width) as Coord)
+                    >= (self_in_window_coordinates.x + geometry.width())
+                && (keyboard_pos.y as Coord) < (self_in_window_coordinates.y + geometry.height())
+            {
                 // Keyboard is below the flickable and overlapping
                 geometry.size.height = keyboard_pos.y as Coord - self_in_window_coordinates.y;
             }
