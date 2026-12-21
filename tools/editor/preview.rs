@@ -2158,25 +2158,18 @@ fn previewed_component_changed() {
                 }
                 ui::ui_set_uses_widgets(&api, uses_widgets);
                 ui::ui_set_project_components(&api, &preview_state.known_components);
-                let component =
-                    document_cache.component(&previewed_url, preview_component.as_deref());
-                let root_element = component
-                    .as_ref()
-                    .and_then(|component| component.node.as_ref())
-                    .map(|node| node.Element())
-                    .map(|element| ElementLocation {
-                        path: element.source_file.path().clone(),
-                        offset: element.text_range().start(),
-                    });
+                let root = document_cache
+                    .component(&previewed_url, preview_component.as_deref())
+                    .and_then(|component| component.node.clone());
+                let root_element = root.as_ref().map(|node| ElementLocation::of(&node.Element()));
                 let project_directory = previewed_url.to_file_path().ok().and_then(|file| {
                     project_directory(preview_state.current_project_root.as_ref(), &file)
                 });
-                outline::reset_outline(
-                    &api,
-                    component,
-                    document_cache.clone(),
+                api.set_outline(outline::model(
+                    root,
+                    &document_cache,
                     project_directory.as_deref(),
-                );
+                ));
                 ui::ui_set_preview_data(&api, preview_data, preview_component.clone());
                 return root_element;
             }
