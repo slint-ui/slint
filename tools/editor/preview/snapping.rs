@@ -155,14 +155,8 @@ impl GeometryDirection {
 }
 
 fn selected_geometry() -> Option<slint_interpreter::highlight::HighlightedRect> {
-    let selection = super::selected_element()?;
-    let element = selection.as_element_node()?;
-    let instance = super::component_instance()?;
-    use super::ext::ElementRcNodeExt;
-    element
-        .geometries(&instance)
-        .get(selection.instance_index)
-        .copied()
+    super::selected_element()?
+        .geometry(&super::component_instance()?)
         .filter(|geometry| geometry.renders_as_rectangle)
 }
 

@@ -70,7 +70,12 @@ pub mod search_model;
 use slint_editor::component_support::{element_library, recent_fills};
 pub use slint_editor::ui::*;
 
-pub type PropertyDeclarations = HashMap<SmolStr, PropertyDeclaration>;
+pub struct InspectorProperty {
+    pub ty: langtype::Type,
+    pub declaration: PropertyDeclaration,
+}
+
+pub type InspectorProperties = HashMap<SmolStr, InspectorProperty>;
 
 pub fn create_ui() -> Result<EditorUi, PlatformError> {
     let ui = EditorUi::new()?;
@@ -1515,9 +1520,9 @@ pub fn ui_set_properties(
     window: &slint::Window,
     document_cache: &i_slint_editor_preview::DocumentCache,
     properties: Option<properties::QueryPropertyResponse>,
-) -> PropertyDeclarations {
+) -> InspectorProperties {
     let win = i_slint_core::window::WindowInner::from_pub(window).window_adapter();
-    let Some((next_element, declarations, next_model)) =
+    let Some((next_element, inspector_properties, next_model)) =
         property_view::map_properties_to_ui(document_cache, properties, &win)
     else {
         properties_api.set_properties(ModelRc::default());
@@ -1544,7 +1549,7 @@ pub fn ui_set_properties(
     }
     api.set_current_element(next_element);
 
-    declarations
+    inspector_properties
 }
 
 #[cfg(test)]

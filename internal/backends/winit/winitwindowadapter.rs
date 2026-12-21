@@ -538,6 +538,9 @@ pub struct WinitWindowAdapter {
     #[cfg(target_arch = "wasm32")]
     virtual_keyboard_helper: RefCell<Option<super::wasm_input_helper::WasmInputHelper>>,
 
+    /// Whether the input method has a composition in progress.
+    ime_composing: Cell<bool>,
+
     /// Set while a shown window waits for its first frame, see [`crate::macos::RevealOnFirstFrame`].
     #[cfg(target_os = "macos")]
     reveal_on_first_frame: RefCell<Option<crate::macos::RevealOnFirstFrame>>,
@@ -597,6 +600,7 @@ impl WinitWindowAdapter {
             window: corelib::api::Window::new(self_weak.clone() as _),
             self_weak: self_weak.clone(),
             pending_redraw: Default::default(),
+            ime_composing: Default::default(),
             constraints: Default::default(),
             shown: Default::default(),
             window_level: Default::default(),
@@ -1820,6 +1824,7 @@ impl WinitWindowAdapter {
                 WindowInner::from_pub(self.window()).release_modifiers_not_held(held);
             }
             WinitWindowEvent::Ime(winit::event::Ime::Preedit(string, preedit_selection)) => {
+                self.ime_composing.set(!string.is_empty());
                 let event = InternalKeyEvent {
                     event_type: KeyEventType::UpdateComposition,
                     preedit_text: string.into(),
@@ -1829,6 +1834,7 @@ impl WinitWindowAdapter {
                 self.dispatch_internal_event(event);
             }
             WinitWindowEvent::Ime(winit::event::Ime::Commit(string)) => {
+                self.ime_composing.set(false);
                 let mut key_event = KeyEvent::default();
                 key_event.text = string.into();
                 let event = InternalKeyEvent {
@@ -2271,18 +2277,25 @@ impl WinitWindowAdapter {
             // Pre-render the first frame before mapping the window to avoid a flash of
             // uninitialized VRAM on X11 (no background_pixmap). Skipped on Wayland, where
             // rendering before the initial configure makes the compositor mis-size the window.
+            #[cfg(not(target_os = "macos"))]
             if !self.has_presentable_frame.get() && !self.shared_backend_data.is_wayland {
                 let _ = self.draw();
-                #[cfg(target_os = "macos")]
-                if !self.has_presentable_frame.get()
-                    && self.reveal_on_first_frame.borrow().is_none()
-                {
-                    *self.reveal_on_first_frame.borrow_mut() =
-                        crate::macos::RevealOnFirstFrame::new(&*winit_window);
-                }
+            }
+            // Apple's software OpenGL renderer can write past the backing store of a window
+            // that isn't on screen yet, so macOS hides the window until its first frame instead.
+            #[cfg(target_os = "macos")]
+            if !self.has_presentable_frame.get() && self.reveal_on_first_frame.borrow().is_none() {
+                *self.reveal_on_first_frame.borrow_mut() =
+                    crate::macos::RevealOnFirstFrame::new(&*winit_window);
             }
 
             winit_window.set_visible(true);
+
+            // X11 window managers ignore a `_NET_WM_STATE` change for an unmapped window,
+            // which is where winit applies the level the window was created with.
+            if self.window_level.get() != winit::window::WindowLevel::Normal {
+                winit_window.set_window_level(self.window_level.get());
+            }
 
             // X11 and Windows discard what is drawn into a window that isn't mapped,
             // which the buffer age a software surface reports doesn't account for.
@@ -2852,24 +2865,36 @@ impl WindowAdapterInternal for WinitWindowAdapter {
                         size_for_winit(logical_size_to_winit(props.cursor_rect_size).into()),
                     )
             };
-            let _ = winit_window.request_ime_update(match &request {
+            match &request {
                 corelib::window::InputMethodRequest::Enable(props) => {
-                    winit::window::ImeRequest::Enable(
-                        winit::window::ImeEnableRequest::new(
-                            winit::window::ImeCapabilities::new()
-                                .with_hint_and_purpose()
-                                .with_cursor_area(),
-                            ime_data(props),
-                        )
-                        .expect("capabilities must match ImeRequestData fields"),
+                    if self.ime_composing.take() {
+                        // winit has no other way to end a composition.
+                        let _ = winit_window.request_ime_update(winit::window::ImeRequest::Disable);
+                    }
+                    let enable = winit::window::ImeEnableRequest::new(
+                        winit::window::ImeCapabilities::new()
+                            .with_hint_and_purpose()
+                            .with_cursor_area(),
+                        ime_data(props),
                     )
+                    .expect("capabilities must match ImeRequestData fields");
+                    if let Err(winit::window::ImeRequestError::AlreadyEnabled) =
+                        winit_window.request_ime_update(winit::window::ImeRequest::Enable(enable))
+                    {
+                        let _ = winit_window
+                            .request_ime_update(winit::window::ImeRequest::Update(ime_data(props)));
+                    }
                 }
-                corelib::window::InputMethodRequest::Disable => winit::window::ImeRequest::Disable,
+                corelib::window::InputMethodRequest::Disable => {
+                    self.ime_composing.set(false);
+                    let _ = winit_window.request_ime_update(winit::window::ImeRequest::Disable);
+                }
                 corelib::window::InputMethodRequest::Update(props) => {
-                    winit::window::ImeRequest::Update(ime_data(props))
+                    let _ = winit_window
+                        .request_ime_update(winit::window::ImeRequest::Update(ime_data(props)));
                 }
-                _ => return,
-            });
+                _ => {}
+            }
         }
 
         #[cfg(target_arch = "wasm32")]

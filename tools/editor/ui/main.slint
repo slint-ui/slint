@@ -7,7 +7,6 @@ import { EditorCursors } from "cursors/index.slint";
 import { Icons } from "icons/index.slint";
 import { Properties } from "properties.slint";
 import { Style, Metrics, Typography, Colors } from "style.slint";
-import "./assets/Inter-VariableFont.ttf";
 import { Api, CoordinateSpace, EditorSurfaceMode, ElementKind, Hover, InlineTextEdit, InlineTextEditStart } from "api.slint";
 import { Project } from "project.slint";
 export { Displays, Display, DisplayId } from "display.slint";
@@ -808,6 +807,7 @@ export component EditorUi inherits Window {
             choose-main-file => { Project.choose-main-file(); }
             cancelled => { Project.setup-visible = false; }
             confirmed(file) => { Project.save-project-file(file); }
+            trimmed(text) => { Project.trimmed(text) }
         }
     }
 

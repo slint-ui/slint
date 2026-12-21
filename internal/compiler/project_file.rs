@@ -21,6 +21,9 @@ pub struct ProjectFileData {
 
     pub include_paths: Option<Vec<PathBuf>>,
 
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fonts: Option<Vec<PathBuf>>,
+
     pub experimental_features: Option<crate::ExperimentalFeatures>,
 
     pub main: Option<PathBuf>,
@@ -46,10 +49,18 @@ pub struct SlintEdition {
 }
 
 impl SlintEdition {
+    /// The release that started letting a declaration shadow the builtin members added in it or later.
+    /// It's older than every edition.
+    pub const V1_17: Self = Self { major: 1, minor: 17 };
     /// The oldest edition, with the language behavior of Slint 1.18 and earlier.
     pub const FIRST: Self = Self { major: 1, minor: 18 };
     pub const V1_19: Self = Self { major: 1, minor: 19 };
     pub const V1_20: Self = Self { major: 1, minor: 20 };
+    /// The edition whose language a file with `edition` uses.
+    pub fn effective(edition: Option<Self>) -> Self {
+        edition.unwrap_or(Self::FIRST)
+    }
+
     /// The newest edition that changes the behavior of code that compiles without warnings.
     pub const LATEST_BEHAVIOR_CHANGE: Self = Self::V1_19;
 
@@ -128,12 +139,60 @@ impl SlintEdition {
         edition.check_supported("'edition'", |current| format!("set '#[edition = \"{current}\"]'"))
     }
 
-    /// The edition of this compiler's release.
-    pub fn current() -> Self {
-        Self {
-            major: env!("CARGO_PKG_VERSION_MAJOR").parse().unwrap(),
-            minor: env!("CARGO_PKG_VERSION_MINOR").parse().unwrap(),
+    /// Parses `major.minor`, such as `"1.20"`, where neither number has a leading zero.
+    const fn parse(text: &str) -> Option<Self> {
+        let bytes = text.as_bytes();
+        let mut numbers = [0u32; 2];
+        let mut part = 0;
+        let mut start = 0;
+        let mut i = 0;
+        while i <= bytes.len() {
+            if i == bytes.len() || bytes[i] == b'.' {
+                let len = i - start;
+                if len == 0 || (len > 1 && bytes[start] == b'0') {
+                    return None;
+                }
+                if i == bytes.len() {
+                    break;
+                }
+                if part == 1 {
+                    return None;
+                }
+                part = 1;
+                start = i + 1;
+            } else if bytes[i].is_ascii_digit() {
+                numbers[part] = match numbers[part].checked_mul(10) {
+                    Some(n) => match n.checked_add((bytes[i] - b'0') as u32) {
+                        Some(n) => n,
+                        None => return None,
+                    },
+                    None => return None,
+                };
+            } else {
+                return None;
+            }
+            i += 1;
         }
+        if part == 1 { Some(Self { major: numbers[0], minor: numbers[1] }) } else { None }
+    }
+
+    /// Parses a `major.minor` literal, such as `"1.20"`.
+    /// Panics on anything else, which fails the build when evaluated in a `const` block.
+    pub const fn from_literal(text: &str) -> Self {
+        match Self::parse(text) {
+            Some(edition) => edition,
+            None => panic!("a Slint edition is written as `major.minor`, such as \"1.20\""),
+        }
+    }
+
+    /// The edition of this compiler's release.
+    pub const fn current() -> Self {
+        const CURRENT: SlintEdition = SlintEdition::from_literal(concat!(
+            env!("CARGO_PKG_VERSION_MAJOR"),
+            ".",
+            env!("CARGO_PKG_VERSION_MINOR")
+        ));
+        CURRENT
     }
 }
 
@@ -153,20 +212,12 @@ impl std::str::FromStr for SlintEdition {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let number = |part: &str| {
-            let valid = !part.is_empty()
-                && part.bytes().all(|b| b.is_ascii_digit())
-                && (part == "0" || !part.starts_with('0'));
-            valid.then(|| part.parse().ok()).flatten()
-        };
-        s.split_once('.')
-            .and_then(|(major, minor)| Some(Self { major: number(major)?, minor: number(minor)? }))
-            .ok_or_else(|| {
-                format!(
-                    "'{s}' is not a Slint edition: write the major and minor version, such as \"{}\"",
-                    Self::current()
-                )
-            })
+        Self::parse(s).ok_or_else(|| {
+            format!(
+                "'{s}' is not a Slint edition: write the major and minor version, such as \"{}\"",
+                Self::current()
+            )
+        })
     }
 }
 
@@ -199,9 +250,29 @@ pub struct ProjectFile {
     edition: SlintEdition,
     /// The file and byte range of the `#[edition]` of a `slint!` macro that sets `edition`.
     rust_macro_edition: Option<(SourcePath, core::ops::Range<usize>)>,
+    /// The text of the file and the byte range of each entry of `fonts`, when it has any.
+    font_spans: Option<(String, Vec<Option<core::ops::Range<usize>>>)>,
 }
 
 pub const FILE_NAME: &str = "slint-project.json";
+
+/// An entry of `fonts` in a project file.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FontEntry {
+    /// A font file, resolved against the directory of the project file.
+    File(SourcePath),
+    /// The path of a font file in a library, without the leading `@`.
+    Library(String),
+}
+
+impl core::fmt::Display for FontEntry {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::File(path) => path.fmt(f),
+            Self::Library(path) => write!(f, "@{path}"),
+        }
+    }
+}
 
 /// Returns whether `path` names a project file.
 pub fn is_project_file(path: &Path) -> bool {
@@ -467,6 +538,7 @@ impl ProjectFile {
 
     /// Parses project-file contents without reading from disk.
     pub fn parse(source_path: SourcePath, mut source: Vec<u8>) -> Result<Self, Box<dyn Error>> {
+        let original = source.clone();
         blank_out_comments(&mut source);
         let current = SlintEdition::current();
         let missing = || format!("'edition' is missing: add \"edition\": \"{current}\"").into();
@@ -486,8 +558,12 @@ impl ProjectFile {
         }
         let data: ProjectFileData = serde_json::from_slice(&source)?;
         let Some(edition) = data.edition else { return Err(missing()) };
+        let font_spans = data.fonts.as_ref().and_then(|fonts| {
+            let spans = font_spans(core::str::from_utf8(&source).ok()?, fonts);
+            Some((String::from_utf8(original).ok()?, spans))
+        });
 
-        Ok(Self { source_path, data, edition, rust_macro_edition: None })
+        Ok(Self { source_path, data, edition, rust_macro_edition: None, font_spans })
     }
 
     pub async fn load_with_file_loader(
@@ -538,6 +614,41 @@ impl ProjectFile {
         self.data.include_paths.as_ref()
     }
 
+    /// The entries of `fonts`, each with where it is in the file, for diagnostics about it.
+    pub fn fonts(&self) -> Vec<(FontEntry, SourceLocation)> {
+        let fonts = self.data.fonts.as_deref().unwrap_or_default();
+        let project_directory = self.source_path.parent();
+        let (source_file, spans) = match &self.font_spans {
+            Some((text, spans)) => (
+                std::sync::Arc::new(SourceFileInner::new(self.source_path.clone(), text.clone())),
+                spans.as_slice(),
+            ),
+            None => (SourceFileInner::from_path_only(self.source_path.clone()), &[][..]),
+        };
+        fonts
+            .iter()
+            .enumerate()
+            .map(|(index, font)| {
+                let font = font.to_string_lossy();
+                let entry = match font.strip_prefix('@') {
+                    Some(library_path) => FontEntry::Library(library_path.into()),
+                    None => FontEntry::File(
+                        project_directory.join(&font).unwrap_or_else(|| SourcePath::new(&*font)),
+                    ),
+                };
+                let location = SourceLocation {
+                    source_file: Some(source_file.clone()),
+                    span: spans
+                        .get(index)
+                        .cloned()
+                        .flatten()
+                        .map_or(Span::new(0, 0), |span| Span::new(span.start, span.len())),
+                };
+                (entry, location)
+            })
+            .collect()
+    }
+
     pub fn experimental_features(&self) -> Option<crate::ExperimentalFeatures> {
         self.data.experimental_features
     }
@@ -571,6 +682,7 @@ impl ProjectFile {
             data: Default::default(),
             edition,
             rust_macro_edition: None,
+            font_spans: None,
         });
         project_file.data.edition = Some(edition);
         project_file.edition = edition;
@@ -606,6 +718,10 @@ impl ProjectFile {
         self.resolved_data().apply_to(compiler_config);
         compiler_config.edition_location = Some(self.edition_location());
         compiler_config.project_roots = vec![normalize_project_root(self.source_path.clone())];
+        compiler_config.project_files = match self.rust_macro_edition {
+            None => vec![self.source_path.clone()],
+            Some(_) => Vec::new(),
+        };
     }
 
     pub fn resolved_data(&self) -> ProjectFileData {
@@ -661,6 +777,7 @@ impl ProjectFileData {
             schema: _,
             library_paths,
             include_paths,
+            fonts: _,
             experimental_features,
             main: _,
             edition,
@@ -797,6 +914,7 @@ impl Overrides {
             schema,
             library_paths,
             include_paths,
+            fonts,
             experimental_features,
             main,
             edition,
@@ -805,6 +923,7 @@ impl Overrides {
         replace_if_supplied(&mut self.project.schema, schema);
         replace_if_supplied(&mut self.project.library_paths, library_paths);
         replace_if_supplied(&mut self.project.include_paths, include_paths);
+        replace_if_supplied(&mut self.project.fonts, fonts);
         replace_if_supplied(&mut self.style, style);
         replace_if_supplied(&mut self.project.experimental_features, experimental_features);
         replace_if_supplied(&mut self.project.main, main);
@@ -826,6 +945,25 @@ fn replace_if_supplied<T>(target: &mut Option<T>, supplied: Option<T>) {
     if supplied.is_some() {
         *target = supplied;
     }
+}
+
+/// The byte range of each entry of `fonts` in `source`, the project file without comments.
+/// An entry that `source` spells with other escapes than serde_json has none.
+fn font_spans(source: &str, fonts: &[PathBuf]) -> Vec<Option<core::ops::Range<usize>>> {
+    let array = source.match_indices("\"fonts\"").find_map(|(index, key)| {
+        let rest = source[index + key.len()..].trim_start().strip_prefix(':')?.trim_start();
+        rest.starts_with('[').then(|| source.len() - rest.len())
+    });
+    let Some(mut from) = array else { return Vec::new() };
+    fonts
+        .iter()
+        .map(|font| {
+            let entry = serde_json::to_string(&font.to_string_lossy()).ok()?;
+            let start = from + source[from..].find(&entry)?;
+            from = start + entry.len();
+            Some(start..from)
+        })
+        .collect()
 }
 
 /// Overwrites `//` and `/* */` comments with spaces, so that serde_json accepts the file.
@@ -913,9 +1051,9 @@ pub fn resolve_relative_path(directory: &Path, path: PathBuf) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::{
-        FILE_NAME, Overrides, ProjectFile, ProjectFileData, SlintEdition, is_project_file,
-        normalize_project_root, project_root, resolve_input, resolve_relative_path,
-        resolve_source_relative_path,
+        FILE_NAME, FontEntry, Overrides, ProjectFile, ProjectFileData, SlintEdition,
+        is_project_file, normalize_project_root, project_root, resolve_input,
+        resolve_relative_path, resolve_source_relative_path,
     };
     use crate::{ExperimentalFeature, ExperimentalFeatures};
     use crate::{generator::OutputFormat, source_path::SourcePath};
@@ -1019,6 +1157,7 @@ mod tests {
             project: super::ProjectFileData {
                 include_paths: Some(vec![PathBuf::from("startup")]),
                 library_paths: Some(HashMap::from([("startup".into(), PathBuf::from("lib"))])),
+                fonts: Some(vec![PathBuf::from("startup.ttf")]),
                 experimental_features: Some(ExperimentalFeatures::all()),
                 ..Default::default()
             },
@@ -1030,6 +1169,7 @@ mod tests {
             project: super::ProjectFileData {
                 include_paths: Some(vec![]),
                 library_paths: Some(HashMap::new()),
+                fonts: Some(vec![]),
                 experimental_features: Some(ExperimentalFeatures::default()),
                 ..Default::default()
             },
@@ -1038,6 +1178,7 @@ mod tests {
         });
         assert_eq!(overrides.project.include_paths, Some(vec![]));
         assert_eq!(overrides.project.library_paths, Some(HashMap::new()));
+        assert_eq!(overrides.project.fonts, Some(vec![]));
         assert_eq!(overrides.style.as_deref(), Some("fluent"));
         assert_eq!(overrides.project.experimental_features, Some(ExperimentalFeatures::default()));
         assert_eq!(overrides.debug_info, Some(false));
@@ -1349,6 +1490,81 @@ mod tests {
                 );
                 assert!(
                     compiler_config.experimental_features.contains(ExperimentalFeature::Closures)
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn font_locations_point_at_the_entries() {
+        let source = r#"{
+            // "fonts": ["commented.ttf"],
+            "library-paths": { "fonts": "nested" },
+            "edition": "1.20",
+            "fonts": ["a.ttf", "with \"quote\".ttf"]
+        }"#;
+        let project = load_project_file(source).unwrap();
+        let entries: Vec<_> = project
+            .fonts()
+            .iter()
+            .map(|(_, location)| &source[location.span.offset..][..location.span.length])
+            .collect();
+        assert_eq!(entries, [r#""a.ttf""#, r#""with \"quote\".ttf""#]);
+    }
+
+    #[test]
+    fn a_font_with_other_escapes_falls_back_to_the_file() {
+        let source = r#"{ "edition": "1.20", "fonts": ["a\/b.ttf", "c.ttf"] }"#;
+        let project = load_project_file(source).unwrap();
+        let entries: Vec<_> = project
+            .fonts()
+            .iter()
+            .map(|(_, location)| &source[location.span.offset..][..location.span.length])
+            .collect();
+        assert_eq!(entries, ["", r#""c.ttf""#]);
+    }
+
+    #[test]
+    fn unset_fonts_are_not_serialized() {
+        let json = serde_json::to_string(&super::ProjectFileData::default()).unwrap();
+        assert!(!json.contains("fonts"), "{json}");
+    }
+
+    #[test]
+    fn the_fonts_of_a_project_file_at_a_url_are_urls() {
+        let project = ProjectFile::parse(
+            SourcePath::new("https://example.com/app/slint-project.json"),
+            br#"{ "edition": "1.20", "fonts": ["fonts/Font.ttf"] }"#.to_vec(),
+        )
+        .unwrap();
+        let fonts: Vec<_> = project.fonts().into_iter().map(|(font, _)| font).collect();
+        assert_eq!(
+            fonts,
+            [FontEntry::File(SourcePath::new("https://example.com/app/fonts/Font.ttf"))]
+        );
+        assert!(matches!(&fonts[0], FontEntry::File(SourcePath::Url(_))));
+    }
+
+    #[test]
+    fn fonts_are_relative_to_the_project_file_except_in_a_library() {
+        with_project_file_contents(
+            r#"{
+                "edition": "1.20",
+                "fonts": ["fonts/Inter.ttf", "../shared/Noto.otf", "@material/Roboto.ttf"]
+            }"#,
+            |path| {
+                let project = ProjectFile::load(path).unwrap();
+                let project_directory = path.parent().unwrap();
+
+                assert_eq!(
+                    project.fonts().into_iter().map(|(font, _)| font).collect::<Vec<_>>(),
+                    [
+                        FontEntry::File(SourcePath::new(project_directory.join("fonts/Inter.ttf"))),
+                        FontEntry::File(SourcePath::new(
+                            project_directory.parent().unwrap().join("shared/Noto.otf")
+                        )),
+                        FontEntry::Library("material/Roboto.ttf".into()),
+                    ]
                 );
             },
         );
