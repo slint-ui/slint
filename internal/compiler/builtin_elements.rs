@@ -3499,7 +3499,7 @@ fn build(l: &mut Loader) {
         ///     height: 100px;
         ///
         ///     popup := PopupWindow {
-        ///         Rectangle { background: yellow; }
+        ///         background: yellow;
         ///         x: 20px; y: 20px; height: 50px; width: 50px;
         ///     }
         ///
@@ -3520,6 +3520,9 @@ fn build(l: &mut Loader) {
             //property <length> y;
             in property <length> width: computed;
             in property <length> height: computed;
+            /// The background brush of the popup. It's painted first and covers the whole popup.
+            /// \default transparent
+            @since("1.20") in property <brush> background;
             /*property <length> anchor_x;
             in property <length> anchor-y;
             in property <length> anchor-height;
