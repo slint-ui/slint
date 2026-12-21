@@ -1530,18 +1530,6 @@ fn submit_component_drop(
     );
 }
 
-fn placeholder_node_text(selected: &i_slint_editor_preview::ElementRcNode) -> String {
-    let Some(parent) = selected.parent() else {
-        return Default::default();
-    };
-
-    if parent.layout_kind() != ui::LayoutKind::None && parent.children().len() == 1 {
-        return format!("Rectangle {{ /* {} */ }}", i_slint_editor_preview::NODE_IGNORE_COMMENT);
-    }
-
-    Default::default()
-}
-
 fn delete_selected_element() {
     let Some(selected) = selected_element() else {
         return;
@@ -1563,13 +1551,10 @@ fn delete_selected_element() {
     let range =
         selected_node.with_decorated_node(|n| util::node_to_lsp_range(&n, document_cache.format));
 
-    // Insert a placeholder node into layouts if those end up empty:
-    let new_text = placeholder_node_text(&selected_node);
-
     let edit = i_slint_editor_preview::editing::create_workspace_edit(
         url,
         version,
-        vec![lsp_types::TextEdit { range, new_text }],
+        vec![lsp_types::TextEdit::new(range, String::new())],
     );
 
     workspace_edit::send("Delete element".to_string(), edit, true);

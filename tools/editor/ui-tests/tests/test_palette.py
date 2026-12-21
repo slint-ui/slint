@@ -69,6 +69,8 @@ def test_new_primitives_insert_and_undo(
         release_palette_drag(window, target)
         inserted = wait_for_source_change(source, baseline)
         assert f"{kind} {{".encode() in inserted
+        if kind in PRIMITIVE_GROUPS["Layouts"]:
+            assert b"Rectangle {" not in inserted
         snapshot.wait_for_applied(inserted, source.name)
         element(window, f"Selected {kind}", role=slint_testing.AccessibleRole.Region)
         press_shortcut(window, keys.Control, "z")
