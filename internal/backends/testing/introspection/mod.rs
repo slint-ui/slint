@@ -1023,6 +1023,20 @@ pub(crate) fn convert_pointer_event_button(
     }
 }
 
+#[cfg(feature = "system-testing")]
+pub(crate) fn checked_elements_at(
+    adapter: &Rc<dyn WindowAdapter>,
+    position: i_slint_core::api::LogicalPosition,
+) -> Result<Vec<ElementHandle>, String> {
+    let root = WindowInner::from_pub(adapter.window())
+        .try_component()
+        .ok_or_else(|| NO_COMPONENT_MESSAGE.to_string())?;
+    if !RootWrapper(&root).root_element().has_debug_info() {
+        return Err(crate::search_api::MISSING_DEBUG_INFO_MESSAGE.into());
+    }
+    Ok(ElementHandle::elements_at_position(adapter, position))
+}
+
 // ============================================================================
 // Index ↔ handle conversion
 // ============================================================================
@@ -1123,19 +1137,12 @@ pub(crate) mod dispatch {
         window: ArenaIndex,
         position: proto::LogicalPosition,
     ) -> Result<proto::ElementsAtPositionResponse, String> {
-        use super::{ElementHandle, ElementRoot, NO_COMPONENT_MESSAGE, RootWrapper, WindowInner};
         state.ensure_windows_instantiated();
         let adapter = state.window_adapter(window)?;
-        let root = WindowInner::from_pub(adapter.window())
-            .try_component()
-            .ok_or_else(|| NO_COMPONENT_MESSAGE.to_string())?;
-        if !RootWrapper(&root).root_element().has_debug_info() {
-            return Err(crate::search_api::MISSING_DEBUG_INFO_MESSAGE.into());
-        }
-        let elements = ElementHandle::elements_at_position(
+        let elements = super::checked_elements_at(
             &adapter,
             i_slint_core::api::LogicalPosition::new(position.x, position.y),
-        );
+        )?;
         let limit = state.handles_per_response();
         Ok(proto::ElementsAtPositionResponse {
             truncated: elements.len() > limit,
