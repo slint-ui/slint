@@ -88,6 +88,11 @@ pub extern "C" fn slint_testing_active_popup_count(window_adapter: &WindowAdapte
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn slint_testing_live_window_count() -> usize {
+    crate::testing_backend::live_window_count()
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn slint_testing_element_visit_elements(
     root: &ItemTreeRc,
     user_data: *mut c_void,

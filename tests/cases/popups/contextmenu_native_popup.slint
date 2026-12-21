@@ -163,4 +163,19 @@ instance.window().dispatch_pointer_release_event(slint::LogicalPosition({25.0, 2
 assert_eq(slint_testing::active_popup_count(&instance), 0);
 assert(std::string_view(instance.get_result()).find("Entry1") == std::string_view::npos);
 ```
+
+```cpp dropping_hidden_parent_releases_native_popup
+// Dropping a component that was never shown releases its window and the native popups open in it.
+auto windows_before = slint_testing::live_window_count();
+{
+    auto handle = TestCase::create();
+    const TestCase &instance = *handle;
+    slint_testing::set_use_native_popup(&instance, true);
+    instance.window().dispatch_pointer_press_event(slint::LogicalPosition({15.0, 15.0}), slint::PointerEventButton::Right);
+    instance.window().dispatch_pointer_release_event(slint::LogicalPosition({15.0, 15.0}), slint::PointerEventButton::Right);
+    assert_eq(slint_testing::active_popup_count(&instance), 1);
+    assert_eq(slint_testing::live_window_count(), windows_before + 2);
+}
+assert_eq(slint_testing::live_window_count(), windows_before);
+```
 */
