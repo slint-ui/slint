@@ -12,6 +12,8 @@ export component TestCase inherits Window {
 
     in property <bool> close-on-focus-loss;
     in-out property <bool> reopen-on-focus;
+    in-out property <bool> hide-on-focus;
+    callback hide-window();
     out property <bool> outer-open: outer.is-open;
     out property <bool> inner-timer-fired: PopupState.inner-timer-fired;
     out property <bool> test: anchor.has-focus;
@@ -20,6 +22,10 @@ export component TestCase inherits Window {
 
     anchor := FocusScope {
         focus-gained(reason) => {
+            if root.hide-on-focus {
+                root.hide-on-focus = false;
+                root.hide-window();
+            }
             if root.reopen-on-focus {
                 root.reopen-on-focus = false;
                 outer.show();
@@ -98,6 +104,22 @@ instance.set_reopen_on_focus(true);
 instance.hide().unwrap(); // Hide the MainWindow
 let remaining = slint_testing::native_popup_windows(instance.window()).unwrap();
 assert_eq!(remaining.len(), 0, "The popup will be destroyed");
+assert!(!instance.get_outer_open());
+```
+
+```rust
+// A focus-gained handler hides the window again, then reopens the popup while the outer hide is still closing popups.
+let instance = TestCase::new().unwrap();
+instance.show().unwrap();
+slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(true));
+instance.invoke_show_outer();
+let weak = instance.as_weak();
+instance.on_hide_window(move || weak.unwrap().hide().unwrap());
+instance.set_hide_on_focus(true);
+instance.set_reopen_on_focus(true);
+instance.hide().unwrap();
+assert!(!instance.get_hide_on_focus(), "the focus-gained handler ran");
+assert!(slint_testing::native_popup_windows(instance.window()).unwrap().is_empty(), "no popup opens while the window hides");
 assert!(!instance.get_outer_open());
 ```
 */

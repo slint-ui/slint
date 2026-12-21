@@ -986,6 +986,16 @@ impl Drop for WindowInner {
         if let Some(existing_blinker) = self.cursor_blinker.borrow().upgrade() {
             existing_blinker.stop();
         }
+        if let Some(parent) = self.parent.get_mut().take() {
+            let this = self.window_adapter_weak.as_ptr();
+            let parent = WindowInner::from_pub(parent.window());
+            let removed = remove_child(&parent.children, &|c| {
+                matches!(c, ChildWindow::Native(wa) if core::ptr::addr_eq(wa.as_ptr(), this))
+            });
+            if removed.is_some() && self.role.get_mut().sub_window().is_some() {
+                parent.bump_sub_windows_generation();
+            }
+        }
     }
 }
 
@@ -2637,10 +2647,10 @@ impl WindowInner {
         if self.close_as_popup() {
             return Ok(());
         }
-        self.hiding.set(true);
+        let was_hiding = self.hiding.replace(true);
         self.hide_child_windows();
         self.close_all_popups();
-        self.hiding.set(false);
+        self.hiding.set(was_hiding);
         let result = self.window_adapter().set_visible(false);
         self.strong_component_ref.take();
         self.set_parent(None);
