@@ -188,8 +188,8 @@ pub struct SubComponentInstance {
     /// the parent sub-component holding the `Repeater` this instance belongs to.
     /// Used by `ModelDataAssignment` to write back into the model.
     pub repeated_in: OnceCell<(Weak<SubComponentInstance>, RepeatedElementIdx)>,
-    /// Keeps the `MenuFromItemTree` alive so the weak reference stored by
-    /// `setup_menubar_shortcuts` in the window remains valid.
+    /// Keeps the `MenuFromItemTree` alive so the weak references the window
+    /// keeps to it remain valid.
     pub menubar: RefCell<Option<VRc<i_slint_core::menus::MenuVTable>>>,
 }
 
