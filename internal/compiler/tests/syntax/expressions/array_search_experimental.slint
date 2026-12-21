@@ -1,0 +1,18 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+//experimental: none
+
+// `index-of` and `find-index` need the `closures` experimental feature.
+// The ComboBox uses `index-of` internally, and the builtin widgets may use every experimental feature.
+import { ComboBox } from "std-widgets.slint";
+
+export component Test {
+    in property <[string]> model: ["A", "B"];
+    out property <int> idx: model.index-of("B");
+//                                >      <error{Cannot access the field 'index-of' of [string]}
+    out property <int> idx2: model.find-index((x) => x == "B");
+//                                 >        <error{Cannot access the field 'find-index' of [string]}
+//                                            >             <^error{'closures' is experimental. Add 'closures' to the SLINT_ENABLE_EXPERIMENTAL_FEATURES environment variable or to 'experimental-features' in the project file}
+    ComboBox { model: ["A", "B"]; current-value: "B"; }
+}

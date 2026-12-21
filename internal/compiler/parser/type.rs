@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Module containing the parsing functions for type names
 
@@ -90,7 +90,7 @@ pub fn parse_struct_declaration<P: Parser>(p: &mut P, checkpoint: Option<P::Chec
     }
 
     if p.peek().kind() == SyntaxKind::ColonEqual {
-        if p.edition() >= Some(crate::project_file::SlintEdition::V1_20) {
+        if p.edition_from(crate::project_file::SlintEdition::V1_20) {
             p.error("':=' to declare a struct isn't supported from edition 1.20. Remove the ':='");
         } else {
             p.warning("':=' to declare a struct is deprecated. Remove the ':='");

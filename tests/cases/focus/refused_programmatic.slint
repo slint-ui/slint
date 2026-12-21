@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // When the target of focus() refuses the focus, the focus moves on as with tabbing (issue #14893).
 
@@ -56,7 +56,7 @@ export component TestCase inherits Window {
     width: 200px;
     height: 200px;
 
-    in property <bool> all-disabled <=> FocusLog.all-disabled;
+    in-out property <bool> all-disabled <=> FocusLog.all-disabled;
     out property <FocusReason> reason: FocusLog.reason;
     out property <string> focused: edit.has-focus ? "edit"
         : hidden-edit.has-focus ? "hidden-edit"

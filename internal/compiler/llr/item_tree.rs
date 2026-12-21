@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use super::{EvaluationContext, EvaluationScope, Expression, ParentScope};
 use crate::langtype::Type;
@@ -875,6 +875,15 @@ pub struct CompilationUnit {
     #[cfg_attr(feature = "serde", serde(skip))]
     pub type_exports: Vec<TypeExport>,
     pub translations: Option<crate::translations::Translations>,
+    /// Embedded resources referenced by this compilation unit after LLR optimization passes prune
+    /// unused entries. Indices here are remapped and differ from
+    /// [`crate::object_tree::Document::embedded_file_resources`], which `slint-sc` and depfile
+    /// generation continue to use.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub embedded_file_resources: TiVec<
+        crate::embedded_resources::EmbeddedResourcesIdx,
+        crate::embedded_resources::EmbeddedResources,
+    >,
 }
 
 // The code generators may run on another thread, so the LLR must not reference the object tree.

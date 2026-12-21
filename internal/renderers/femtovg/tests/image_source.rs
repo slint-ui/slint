@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 #![cfg(feature = "wgpu-31")]
 
@@ -24,6 +24,15 @@ slint::slint! {
             width: 100%;
             height: 100%;
             source: root.source;
+        }
+    }
+
+    export component TranslucentCase inherits Window {
+        width: 40px;
+        height: 40px;
+        background: transparent;
+        Rectangle {
+            background: #ff000080;
         }
     }
 }
@@ -126,4 +135,16 @@ fn image_tracks_source() {
             .set_source(Image::from_rgba8_premultiplied(SharedPixelBuffer::new(width, height)));
         assert_eq!(sample(), (255, 255, 255), "{width}×{height}");
     }
+}
+
+/// A snapshot of a translucent window has straight, not premultiplied, alpha.
+#[test]
+fn snapshot_has_straight_alpha() {
+    if !init_offscreen_platform() {
+        return;
+    }
+    let component = TranslucentCase::new().unwrap();
+    component.show().unwrap();
+    let snapshot = component.window().take_snapshot().unwrap();
+    assert_eq!(snapshot.as_slice()[0], Rgba8Pixel::new(255, 0, 0, 0x80));
 }

@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-import { InspectorComboOption, Properties, PropertyValueKind } from "../../../properties.slint";
+import { InspectorComboOption, Properties, PropertyValueType } from "../../../properties.slint";
 
 // cspell:ignore nesw
 export global InspectorEnumOptions {
@@ -142,7 +142,7 @@ export global InspectorEnumOptions {
         let property = Properties.hooked-property-value-data(name, {});
         let value = property.visual-items.length > property.value-int && property.value-int >= 0
             ? property.visual-items[property.value-int]
-            : property.value-kind == PropertyValueKind.enum && property.value-string != "" ? property.value-string
+            : property.value-type == PropertyValueType.enum && property.value-string != "" ? property.value-string
             : Properties.source-property-value(name, default);
         return Properties.combo-option-index(value, options);
     }

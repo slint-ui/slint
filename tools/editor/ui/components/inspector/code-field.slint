@@ -1,10 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Style, Typography, FieldStyle } from "../../style.slint";
 import { Properties, PropertyEditKind, PropertyValue } from "../../properties.slint";
 import { Api } from "../../api.slint";
 import { EditorInput } from "../editor-input.slint";
+import { InspectorExpressionField } from "expression-field.slint";
 
 export component InspectorCodeField inherits Rectangle {
     in property <FieldStyle> style: Style.code-field;
@@ -20,7 +21,16 @@ export component InspectorCodeField inherits Rectangle {
     horizontal-stretch: 1;
     height: root.style.height;
 
-    field := EditorInput {
+    private property <bool> is-expression: root.property-name != "" && root.editor-value.is-expression;
+
+    if root.is-expression: InspectorExpressionField {
+        style: root.style;
+        width: root.width;
+        accessible-name: root.accessible-name;
+        property-name: root.property-name;
+    }
+
+    if !root.is-expression: field := EditorInput {
         style: root.style;
         accessible-name: root.accessible-name;
         width: parent.width;

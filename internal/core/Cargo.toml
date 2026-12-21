@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cSpell: ignore bitflags
 [package]
@@ -118,6 +118,7 @@ const-field-offset = { version = "0.2.1", path = "../../helper_crates/const-fiel
 vtable = { workspace = true }
 
 portable-atomic = { version = "1", features = ["critical-section"] }
+by_address = { workspace = true }
 bytemuck = { workspace = true, features = ["derive"] }
 derive_more = { workspace = true, features = ["error", "deref", "deref_mut"] }
 euclid = { workspace = true }
@@ -166,7 +167,7 @@ wgpu-31 = { workspace = true, optional = true }
 
 tr = { workspace = true, optional = true }
 
-taffy = { version = "0.15", default-features = false, features = ["flexbox", "taffy_tree", "alloc"] }
+taffy = { version = "0.16", default-features = false, features = ["flexbox", "taffy_tree", "alloc"] }
 
 [target.'cfg(target_family = "unix")'.dependencies]
 gettext-rs = { version = "0.9.0", optional = true, features = ["gettext-system"] }
@@ -187,10 +188,10 @@ async-channel = { version = "2", optional = true }
 # The complex-scripts line-breaking dictionaries cost several MB, so leave them out of
 # wasm binaries.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-parley = { version = "0.13.0", optional = true, features = ["bytemuck", "complex-scripts"] }
+parley = { version = "0.14.0", optional = true, features = ["bytemuck", "complex-scripts"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-parley = { version = "0.13.0", optional = true, features = ["bytemuck"] }
+parley = { version = "0.14.0", optional = true, features = ["bytemuck"] }
 web-time = { version = "1.0", optional = true }
 
 [target.'cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))'.dependencies]
@@ -200,8 +201,8 @@ web-sys = { workspace = true, features = ["HtmlImageElement", "Navigator", "Blob
 
 
 [dev-dependencies]
-slint = { path = "../../api/rs/slint", default-features = false, features = ["std", "compat-1-2", "renderer-software", "image-pixel-format-rgb565", "image-pixel-format-gray8"] }
-i-slint-backend-testing = { path = "../backends/testing", features = ["internal"] }
+slint = { path = "../../api/rs/slint", default-features = false, features = ["std", "compat-1-2", "image-default-formats", "renderer-software"] }
+i-slint-backend-testing = { path = "../backends/testing", features = ["internal", "renderer-software"] }
 rustybuzz = { workspace = true }
 ttf-parser = { workspace = true }
 serde_json = { workspace = true }
@@ -210,6 +211,11 @@ tokio = { version = "1.35", features = ["rt-multi-thread", "macros", "time", "ne
 async-compat = { version = "0.2.4" }
 tempfile = { version = "3.12.0" }
 fontique = { workspace = true }
+
+[[bench]]
+name = "font_query"
+harness = false
+required-features = ["std", "shared-parley"]
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(slint_debug_property)", "cfg(cbindgen)", "cfg(slint_int_coord)", "cfg(slint_nightly_test)"] }

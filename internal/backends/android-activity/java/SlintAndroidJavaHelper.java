@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell:ignore drawables javahelper Spannable tbstart tbend
 
@@ -407,6 +407,23 @@ class SlintInputView extends View {
             mBatchEditNestDepth -= 1;
             mConnectionEditable.endBatchEdit();
             return result;
+        }
+
+        @Override
+        public boolean sendKeyEvent(android.view.KeyEvent event) {
+            // System keys such as Back don't edit text, so they needn't stay ordered with the text
+            // updates. Android's dispatch lets them reach the activity when Slint ignores them.
+            if (event.isSystem()) {
+                return super.sendKeyEvent(event);
+            }
+            SlintInputView.this.didChangeEditingState(mConnectionEditable);
+            int unicodeChar = event.getUnicodeChar();
+            if ((unicodeChar & android.view.KeyCharacterMap.COMBINING_ACCENT) != 0) {
+                unicodeChar = 0;
+            }
+            SlintAndroidJavaHelper.inputMethodKeyEvent(event.getKeyCode(), unicodeChar, event.getAction(),
+                    event.getRepeatCount());
+            return true;
         }
 
         @Override
@@ -1004,6 +1021,8 @@ public class SlintAndroidJavaHelper {
 
     public static native void updateText(String text, int cursorPosition, int anchorPosition, int preeditStart,
             int preeditEnd);
+
+    public static native void inputMethodKeyEvent(int keyCode, int unicodeChar, int action, int repeatCount);
 
     public static native void setNightMode(int nightMode);
 

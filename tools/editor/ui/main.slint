@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Springboard } from "@springboard";
 import { AppState, EditorWindow } from "app-state.slint";
@@ -7,7 +7,6 @@ import { EditorCursors } from "cursors/index.slint";
 import { Icons } from "icons/index.slint";
 import { Properties } from "properties.slint";
 import { Style, Metrics, Typography, Colors } from "style.slint";
-import "./assets/Inter-VariableFont.ttf";
 import { Api, CoordinateSpace, EditorSurfaceMode, ElementKind, Hover, InlineTextEdit, InlineTextEditStart } from "api.slint";
 import { Project } from "project.slint";
 export { Displays, Display, DisplayId } from "display.slint";
@@ -15,6 +14,7 @@ import { Snapping } from "snapping.slint";
 import { Diagnostics } from "diagnostics.slint";
 export { Diagnostics, Diagnostic, DiagnosticLevel, FileDiagnosticSummary, PreviewAvailability } from "diagnostics.slint";
 import { Preview } from "preview.slint";
+import { ProjectSetupDialog } from "views/project-setup/index.slint";
 import { StartupWizard } from "startup-wizard.slint";
 import { CanvasView, ZoomLevel } from "canvas-view.slint";
 import { ElementVisuals } from "element-visuals.slint";
@@ -28,11 +28,11 @@ import {
     DebuggerPropertiesStatus,
     DebuggerTreeStatus,
 } from "debugger/debugger-window.slint";
-import { FloatingSurface, SidebarToggleButton, VerticalResizeDivider, ShellTitleBar } from "components/index.slint";
+import { FloatingSurface, SidebarToggleButton, TooltipOverlay, VerticalResizeDivider, ShellTitleBar } from "components/index.slint";
 import { ShadowSession, ShadowGesture, ShadowValues, InspectorShadowPicker, ShadowOverlay } from "views/shadow-picker/index.slint";
 import { FillSession, FillSessionRequest, FillSessionTarget, InspectorFillPicker, GradientOverlay } from "views/color-picker/index.slint";
-import { CanvasPanArea, EditorCanvas } from "views/canvas/index.slint";
-import { DragPreview, FileActionPopup, UpdateStatus, UpdateStatusBar, UpdateStatusPill } from "views/shell/index.slint";
+import { CanvasContextMenu, CanvasPanArea, EditorCanvas } from "views/canvas/index.slint";
+import { DragPreview, FileActionPopup, RestoreWarningPopup, UpdateStatus, UpdateStatusBar } from "views/shell/index.slint";
 import { ImageAssetEditor } from "views/image-editor/index.slint";
 import { InspectorPane } from "views/inspector/index.slint";
 import { LeftPane } from "views/left-pane/index.slint";
@@ -45,9 +45,9 @@ export {
 }
 
 export component EditorUi inherits Window {
-    private property <bool> preview-editable: Diagnostics.preview-editable;
-    changed preview-editable => {
-        if !root.preview-editable {
+    private property <bool> preview-current: Diagnostics.preview-current;
+    changed preview-current => {
+        if !root.preview-current {
             AppState.cancel-active-drags();
             FillSession.close-picker(false, false);
         }
@@ -127,6 +127,7 @@ export component EditorUi inherits Window {
     private property <bool> canvas-zoom-enabled: !Api.startup-wizard-visible
         && Api.editor-surface-mode == EditorSurfaceMode.component
         && CanvasView.navigation-enabled && !CanvasView.panning;
+    private property <bool> can-copy: root.preview-current && Api.selection.highlight-index >= 0;
     private property <bool> has-editable-selection: Diagnostics.preview-editable && Api.selection.highlight-index >= 0;
     private property <string> canvas-document: Api.current-element.source-uri;
     changed canvas-document => { CanvasView.manipulating = false; }
@@ -139,7 +140,6 @@ export component EditorUi inherits Window {
     }
 
     function apply-history(redo: bool) {
-        if !Diagnostics.preview-editable { return; }
         CanvasView.nudging = false;
         ShadowSession.cancel();
         FillSession.apply-history(redo);
@@ -169,12 +169,12 @@ export component EditorUi inherits Window {
             MenuItem {
                 title: @tr("New Slint File");
                 shortcut: @keys(Control + "n");
-                enabled: Project.file-tree.length > 0;
+                enabled: Project.root-path != "";
                 activated => { root.create-new-slint-file(); }
             }
             MenuSeparator { }
             MenuItem {
-                title: @tr("Open...");
+                title: @tr("Open Project...");
                 shortcut: @keys(Control + "o");
                 activated => { Project.open-existing-project(); }
             }
@@ -219,13 +219,18 @@ export component EditorUi inherits Window {
             }
             MenuSeparator { }
             MenuItem {
+                title: @tr("Restore Last Successful Compilation");
+                enabled: Api.restore-enabled;
+                activated => { Api.request-restore(); }
+            }
+            MenuItem {
                 title: @tr("Cut");
                 enabled: root.has-editable-selection;
                 activated => { Api.selected-element-cut(); }
             }
             MenuItem {
                 title: @tr("Copy");
-                enabled: root.has-editable-selection;
+                enabled: root.can-copy;
                 activated => { Api.selected-element-copy(); }
             }
             MenuItem {
@@ -328,6 +333,7 @@ export component EditorUi inherits Window {
             changed window-active => {
                 if !self.window-active {
                     self.shift-pressed = false;
+                    CanvasView.alt-pressed = false;
                     Snapping.disabled = false;
                 }
             }
@@ -401,6 +407,7 @@ export component EditorUi inherits Window {
             }
 
             capture-key-pressed(event) => {
+                CanvasView.alt-pressed = event.modifiers.alt;
                 Snapping.disabled = Platform.os == OperatingSystemType.macos ? event.modifiers.meta : event.modifiers.control;
                 if root.canvas-zoom-enabled && event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta && event.text == "=" {
                     CanvasView.set-zoom(CanvasView.next-zoom-level);
@@ -418,6 +425,7 @@ export component EditorUi inherits Window {
             }
 
             capture-key-released(event) => {
+                CanvasView.alt-pressed = event.modifiers.alt;
                 Snapping.disabled = Platform.os == OperatingSystemType.macos ? event.modifiers.meta : event.modifiers.control;
                 if event.text == Key.Space {
                     CanvasView.space-pressed = false;
@@ -450,6 +458,7 @@ export component EditorUi inherits Window {
                 }
                 if self.is-arrow-key(event.text) && Diagnostics.preview-editable
                     && Api.selection.highlight-index >= 0 && Api.selection.is-moveable
+                    && !Properties.editor-property-value-data("x").is-expression && !Properties.editor-property-value-data("y").is-expression
                     && CanvasView.selection.describes-element
                     && !event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt {
                     Hover.element = {};
@@ -479,7 +488,7 @@ export component EditorUi inherits Window {
 
             KeyBinding {
                 keys: @keys(Control + C);
-                enabled: root.has-editable-selection;
+                enabled: root.can-copy;
                 activated => Api.selected-element-copy();
             }
 
@@ -499,6 +508,7 @@ export component EditorUi inherits Window {
                 self.nudge-key-held = false;
                 self.write-nudge();
                 self.shift-pressed = false;
+                CanvasView.alt-pressed = false;
                 Snapping.disabled = false;
                 CanvasView.space-pressed = false;
                 CanvasView.panning = false;
@@ -549,9 +559,11 @@ export component EditorUi inherits Window {
                         canvas-viewport := Rectangle {
                             clip: true;
 
-                            if Api.editor-surface-mode == EditorSurfaceMode.component: EditorCanvas {
-                                shift-pressed: editor.shift-pressed;
-                                real-element-selected => { editor.focus(); }
+                            if Api.editor-surface-mode == EditorSurfaceMode.component: CanvasContextMenu {
+                                EditorCanvas {
+                                    shift-pressed: editor.shift-pressed;
+                                    real-element-selected => { editor.focus(); }
+                                }
                             }
 
                             if Api.editor-surface-mode == EditorSurfaceMode.image: ImageAssetEditor {
@@ -778,8 +790,28 @@ export component EditorUi inherits Window {
             }
         }
 
-        if UpdateStatus.shows-bar(): UpdateStatusBar { }
+        if UpdateStatus.has-news(): UpdateStatusBar { }
     }
+
+    if Project.setup-visible: FocusScope {
+        init => { self.focus(); }
+        KeyBinding {
+            keys: @keys(Escape);
+            activated => { Project.setup-visible = false; }
+        }
+        Rectangle { background: #00000059; TouchArea { } }
+        ProjectSetupDialog {
+            main-file <=> Project.setup-main-file;
+            error: Project.setup-error;
+            pending: Diagnostics.workspace-edit-pending;
+            choose-main-file => { Project.choose-main-file(); }
+            cancelled => { Project.setup-visible = false; }
+            confirmed(file) => { Project.save-project-file(file); }
+            trimmed(text) => { Project.trimmed(text) }
+        }
+    }
+
+    if Api.restore-warning != "": RestoreWarningPopup {}
 
     new-file-error-popup := FileActionPopup {
         x: (root.width - self.width) / 2;
@@ -801,8 +833,5 @@ export component EditorUi inherits Window {
         dismissed => { Project.delete-target = { }; }
     }
 
-    if UpdateStatus.in-titlebar() && UpdateStatus.has-news(): UpdateStatusPill {
-        x: Style.titlebar-safe-left;
-        y: Metrics.space-large;
-    }
+    TooltipOverlay { }
 }

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore RAII
 
@@ -11,7 +11,7 @@
 //! with the one shaping function every path must share.
 
 use super::layout::RetainedLineBreaking;
-use super::shaping::TextParagraph;
+use super::shaping::{TextParagraph, TextSource};
 use super::*;
 
 /// Shaped paragraphs together with the wrap mode and line-height factor they were shaped with.
@@ -27,6 +27,8 @@ use super::*;
 struct CachedParagraphs {
     wrap: TextWrap,
     line_height_factor: Option<f32>,
+    /// The [`FontContext::font_generation`] the paragraphs were shaped with.
+    font_generation: u64,
     /// What [`super::layout::layout`] derived when it last broke these paragraphs, so an
     /// unchanged-input call can skip the breaking. `None` after a reshape (fresh entries
     /// start without one) and while checked out through the guard.
@@ -36,8 +38,19 @@ struct CachedParagraphs {
     /// evicted them, or that the previous caller returned without handing them back, and the
     /// entry has to be reshaped rather than served empty.
     paragraphs: Option<Vec<TextParagraph>>,
+    /// What `paragraphs` were shaped from.
+    source: Option<TextSource>,
     /// The [`TextLayoutCache::generation`] at which this entry was last served.
     last_used: u32,
+}
+
+/// The content widths of a text, and those of its paragraphs to reuse when the text changes.
+pub(super) struct CachedContentWidths {
+    pub(super) widths: crate::renderer::ContentWidths,
+    pub(super) paragraphs: Vec<parley::ContentWidths>,
+    pub(super) source: TextSource,
+    /// The [`FontContext::font_generation`] the paragraphs were measured with.
+    pub(super) font_generation: u64,
 }
 
 type InnerTextLayoutCache = crate::item_rendering::ItemCache<CachedParagraphs>;
@@ -48,15 +61,16 @@ const ENTRY_LIMIT: usize = 1024;
 /// Cache for shaped text paragraphs (before line breaking), keyed by ItemRc.
 pub struct TextLayoutCache {
     inner: InnerTextLayoutCache,
-    /// Caches the result of [`super::text_content_widths`]. The widths are two scalars derived from
-    /// paragraphs that no other path can reuse, because they are shaped without
-    /// `OverflowWrap::Anywhere`, so the result is kept instead of the paragraphs.
-    content_widths: crate::item_rendering::ItemCache<crate::renderer::ContentWidths>,
+    /// Caches the result of [`super::text_content_widths`]. No other path can reuse the
+    /// paragraphs, because they are shaped without `OverflowWrap::Anywhere`, so only their widths
+    /// are kept.
+    content_widths: crate::item_rendering::ItemCache<CachedContentWidths>,
     /// Bumped once per rendered frame; entries are stamped with it when served.
     generation: std::cell::Cell<u32>,
     /// Approximate entry count; a stale-high value just triggers one extra sweep.
     entry_count_estimate: std::cell::Cell<usize>,
-    /// Estimate above which the next sweep runs; raised when the active set exceeds the limit.
+    /// Estimate above which the next sweep runs; the active set plus half of it, or plus half the
+    /// limit when that is more.
     sweep_threshold: std::cell::Cell<usize>,
     #[cfg(feature = "testing")]
     cache_miss_count: std::cell::Cell<u64>,
@@ -64,6 +78,8 @@ pub struct TextLayoutCache {
     layout_miss_count: std::cell::Cell<u64>,
     #[cfg(feature = "testing")]
     content_widths_miss_count: std::cell::Cell<u64>,
+    #[cfg(feature = "testing")]
+    swept_entry_count: std::cell::Cell<u64>,
 }
 
 #[allow(clippy::derivable_impls)] // clippy doesn't see the feature = "testing" code
@@ -81,6 +97,8 @@ impl Default for TextLayoutCache {
             layout_miss_count: std::cell::Cell::new(0),
             #[cfg(feature = "testing")]
             content_widths_miss_count: std::cell::Cell::new(0),
+            #[cfg(feature = "testing")]
+            swept_entry_count: std::cell::Cell::new(0),
         }
     }
 }
@@ -111,13 +129,24 @@ impl TextLayoutCache {
     pub(super) fn content_widths(
         &self,
         item_rc: &crate::item_tree::ItemRc,
-        compute: impl FnOnce() -> crate::renderer::ContentWidths,
+        font_generation: u64,
+        compute: impl FnOnce(Option<(Vec<parley::ContentWidths>, TextSource)>) -> CachedContentWidths,
     ) -> crate::renderer::ContentWidths {
-        self.content_widths.get_or_update_cache_entry(item_rc, || {
-            #[cfg(feature = "testing")]
-            self.content_widths_miss_count.set(self.content_widths_miss_count.get() + 1);
-            compute()
-        })
+        self.content_widths
+            .get_or_update_cache_entry_ref_unless(
+                item_rc,
+                |previous| {
+                    #[cfg(feature = "testing")]
+                    self.content_widths_miss_count.set(self.content_widths_miss_count.get() + 1);
+                    compute(
+                        previous
+                            .filter(|entry| entry.font_generation == font_generation)
+                            .map(|entry| (entry.paragraphs, entry.source)),
+                    )
+                },
+                |_| false,
+            )
+            .widths
     }
 
     /// Marks the beginning of a frame; called once per rendered frame.
@@ -133,15 +162,22 @@ impl TextLayoutCache {
         let generation = self.generation.get();
         let mut kept = 0;
         self.inner.for_each_mut(|entry| {
+            #[cfg(feature = "testing")]
+            self.swept_entry_count.set(self.swept_entry_count.get() + 1);
             let keep = generation.wrapping_sub(entry.last_used) <= 1;
             kept += keep as usize;
             if !keep {
                 entry.paragraphs = None;
+                entry.source = None;
                 entry.line_breaking = None;
             }
         });
         self.entry_count_estimate.set(kept);
-        self.sweep_threshold.set(ENTRY_LIMIT.max(kept + ENTRY_LIMIT / 2));
+        // Each sweep visits every entry. A margin that grows with the active set keeps the visits
+        // proportional to the entries added, also while one frame adds many more than the limit,
+        // and lets at most half as many unused entries as active ones pile up.
+        let margin = (ENTRY_LIMIT / 2).max(kept / 2);
+        self.sweep_threshold.set(ENTRY_LIMIT.max(kept + margin));
     }
 }
 
@@ -168,6 +204,10 @@ impl TextLayoutCache {
     }
     pub fn reset_content_widths_miss_count(&self) {
         self.content_widths_miss_count.set(0);
+    }
+    /// How many entries the sweeps that drop unused shaped text have visited.
+    pub fn swept_entry_count(&self) -> u64 {
+        self.swept_entry_count.get()
     }
     pub(super) fn count_layout_miss(&self) {
         self.layout_miss_count.set(self.layout_miss_count.get() + 1);
@@ -197,10 +237,10 @@ impl CachedParagraphsGuard<'_> {
     pub(super) fn restore(
         &mut self,
         paragraphs: Vec<TextParagraph>,
-        line_breaking: RetainedLineBreaking,
+        line_breaking: Option<RetainedLineBreaking>,
     ) {
         self.paragraphs = Some(paragraphs);
-        self.line_breaking = Some(line_breaking);
+        self.line_breaking = line_breaking;
     }
 }
 
@@ -232,17 +272,19 @@ pub(super) fn cached_paragraphs<'a>(
     line_height_factor: Option<f32>,
     width_only: bool,
     window: &crate::api::Window,
-    shape: &dyn Fn() -> Vec<TextParagraph>,
+    font_context: &std::cell::RefCell<FontContext>,
+    shape: &dyn Fn(Option<(Vec<TextParagraph>, TextSource)>) -> (Vec<TextParagraph>, TextSource),
 ) -> CachedParagraphsGuard<'a> {
     let Some((cache, item_rc)) = cache.zip(item_rc) else {
         return CachedParagraphsGuard {
-            paragraphs: Some(shape()),
+            paragraphs: Some(shape(None).0),
             line_breaking: None,
             container: None,
         };
     };
 
     cache.clear_if_scale_factor_changed(window);
+    let font_generation = font_context.borrow().font_generation;
 
     // Sweep before this item's entry is checked out and blocks `for_each_mut`'s access.
     if cache.entry_count_estimate.get() > cache.sweep_threshold.get() {
@@ -253,14 +295,19 @@ pub(super) fn cached_paragraphs<'a>(
     // entry only holds one of each at a time, so a mismatching one is reshaped.
     let mut entry = cache.inner.get_or_update_cache_entry_ref_unless(
         item_rc,
-        || {
+        |previous| {
             #[cfg(feature = "testing")]
             cache.cache_miss_count.set(cache.cache_miss_count.get() + 1);
             cache.entry_count_estimate.set(cache.entry_count_estimate.get() + 1);
+            let previous = previous.filter(|entry| entry.font_generation == font_generation);
+            let (paragraphs, source) =
+                shape(previous.and_then(|entry| entry.paragraphs.zip(entry.source)));
             CachedParagraphs {
                 wrap,
-                line_height_factor,
-                paragraphs: Some(shape()),
+                line_height_factor: source.line_height_factor(),
+                font_generation,
+                paragraphs: Some(paragraphs),
+                source: Some(source),
                 line_breaking: None,
                 last_used: 0, // stamped right below, for both a hit and this miss
             }
@@ -269,6 +316,7 @@ pub(super) fn cached_paragraphs<'a>(
             entry.wrap != wrap
                 || (!width_only && entry.line_height_factor != line_height_factor)
                 || entry.paragraphs.is_none()
+                || entry.font_generation != font_generation
         },
     );
     entry.last_used = cache.generation.get();

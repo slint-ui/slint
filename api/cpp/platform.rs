@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use alloc::rc::Rc;
 use alloc::{boxed::Box, string::String};
@@ -649,6 +649,24 @@ mod software_renderer {
             let buffer = core::slice::from_raw_parts_mut(buffer as *mut Rgb565Pixel, buffer_len);
             (*(recorded as *const RecordedRasterCommands)).rasterize(buffer)
         }
+    }
+
+    #[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_recorded_raster_commands_rasterize_accel_rgb8(
+        recorded: *const c_void,
+        buffer: &mut CppTargetPixelBuffer<Rgb8Pixel>,
+    ) -> PhysicalRegion {
+        unsafe { (*(recorded as *const RecordedRasterCommands)).rasterize_into_buffer(buffer) }
+    }
+
+    #[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_recorded_raster_commands_rasterize_accel_rgb565(
+        recorded: *const c_void,
+        buffer: &mut CppTargetPixelBuffer<Rgb565Pixel>,
+    ) -> PhysicalRegion {
+        unsafe { (*(recorded as *const RecordedRasterCommands)).rasterize_into_buffer(buffer) }
     }
 
     #[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]

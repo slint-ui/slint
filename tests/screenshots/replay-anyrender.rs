@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Replay a recorded anyrender command stream through the real
 //! `anyrender_vello_cpu` renderer and write the result as a PNG.
@@ -93,15 +93,6 @@ impl WindowAdapter for ReplayWindow {
     }
 }
 
-fn poll_once<F: std::future::Future>(future: F) -> Option<F::Output> {
-    let mut ctx = std::task::Context::from_waker(std::task::Waker::noop());
-    let future = std::pin::pin!(future);
-    match future.poll(&mut ctx) {
-        std::task::Poll::Ready(result) => Some(result),
-        std::task::Poll::Pending => None,
-    }
-}
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let case = args.next().ok_or(
@@ -135,8 +126,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut compiler = slint_interpreter::Compiler::default();
     compiler.set_style("fluent".into());
     compiler.set_edition(test_driver_lib::edition_version_or_current(&source));
-    let compiled =
-        poll_once(compiler.build_from_source(source, case_path.clone())).expect("compile");
+    let compiled = test_renderers::poll_once(compiler.build_from_source(source, case_path.clone()))
+        .expect("compile");
     if compiled.has_errors() {
         compiled.print_diagnostics();
         return Err("build error".into());

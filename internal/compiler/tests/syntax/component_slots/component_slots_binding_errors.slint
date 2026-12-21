@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 export component SlotHost inherits Rectangle {
     slot header;
@@ -27,9 +27,13 @@ export component FailDuplicateAssignment inherits Rectangle {
 
 export component FailUnknownSlot inherits Rectangle {
     SlotHost {
-        footer << Rectangle { }
+        footer << recovered := Rectangle {
 //      >    <error{Unknown slot 'footer' in 'SlotHost'}
+            no-such-property: true;
+//          >              <error{Unknown property no-such-property in Rectangle}
+        }
     }
+    out property <length> recovered-width: recovered.width;
 }
 
 export component ForwardTargetHost inherits Rectangle {

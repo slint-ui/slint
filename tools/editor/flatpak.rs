@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore bytestring bytestrings hexdigit unparented
 
@@ -485,6 +485,7 @@ pub fn apply(editor: &ui::EditorUi, event: Event) {
             api.set_update_state(ui::UpdateState::UpToDate);
         }
         Event::Downloading { progress } => {
+            api.set_update_progress_reported(true);
             api.set_update_download_progress(progress);
             api.set_update_state(ui::UpdateState::Downloading);
         }

@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-import { Properties, PropertyEditKind, PropertyValue, PropertyValueKind, FillData, BrushKind } from "../properties.slint";
+import { Properties, PropertyEditKind, PropertyValue, PropertyValueType, FillData, BrushKind } from "../properties.slint";
 import { Api, OutlineTreeNode, ElementKind, EditorSurfaceMode } from "../api.slint";
 import { Diagnostics, PreviewAvailability } from "../diagnostics.slint";
 import { FillSession } from "../views/color-picker/index.slint";
@@ -108,13 +108,13 @@ export global Gallery {
     out property <PropertyValue> preview-value;
     pure callback source-value <=> Properties.source-property-value-data;
     source-value(name, fallback) => {
-        return { kind: PropertyValueKind.brush, value-kind: PropertyValueKind.brush, value-resolved: Gallery.scenario != "Unsupported", fill: Gallery.fill, code: Properties.fill-expression(Gallery.fill) };
+        return { value-type: PropertyValueType.brush, value-resolved: Gallery.scenario != "Unsupported", fill: Gallery.fill, code: Properties.fill-expression(Gallery.fill) };
     }
     callback property-cancel <=> Properties.inspector-cancel;
     property-cancel() => { Gallery.preview-value = {}; }
     callback property-preview <=> Properties.inspector-preview;
     property-preview(name, value) => {
-        if value.kind == PropertyEditKind.fill { Gallery.preview-value = { kind: PropertyValueKind.brush, fill: value.fill, value-resolved: true }; }
+        if value.kind == PropertyEditKind.fill { Gallery.preview-value = { value-type: PropertyValueType.brush, fill: value.fill, value-resolved: true }; }
         return true;
     }
     callback property-commit <=> Properties.inspector-commit;

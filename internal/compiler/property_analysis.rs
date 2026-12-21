@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! How a property is used, as the passes find out and the LLR keeps it
 
@@ -33,6 +33,7 @@ impl PropertyAnalysis {
     pub fn merge_with_base(&mut self, other: &PropertyAnalysis) {
         self.is_set |= other.is_set;
         self.is_read |= other.is_read;
+        self.is_linked |= other.is_linked;
     }
 
     /// Merge the analysis

@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 from pathlib import Path
 from textwrap import indent
@@ -11,7 +11,6 @@ from slint_testing import keys
 from source_snapshot import SourceSnapshot
 from test_outline import drop_position, outline_row, outline_rows
 from test_palette import begin_palette_drag, canvas_drop_position, release_palette_drag
-from test_undo_redo import shortcut
 from ui_assertions import expect
 from ui_driver import (
     PALETTE_KINDS,
@@ -21,6 +20,8 @@ from ui_driver import (
     first_window,
     launch_editor,
     press_key,
+    redo_shortcut,
+    undo_shortcut,
     wait_until,
 )
 
@@ -85,7 +86,6 @@ def with_widget_import(source: str, kind: str) -> str:
             ("sibling-a", "before"),
             ("sibling-a", "after"),
             ("<component-root>", "onto"),
-            ("<outline-root>", "onto"),
         )
         if kind == "Rectangle" or target == "container"
     ],
@@ -145,9 +145,9 @@ def test_palette_outline_insertion(
             lambda: inserted.accessible_item_selected,
             message=f"inserted {kind} outline row is selected",
         ).to_equal(True)
-        shortcut(window, redo=False)
+        undo_shortcut(window)
         snapshot.wait_for_applied(baseline.encode(), source.name)
-        shortcut(window, redo=True)
+        redo_shortcut(window)
         snapshot.wait_for_applied(expected.encode(), source.name)
 
 

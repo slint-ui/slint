@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cSpell: ignore AFAICT ARGN endwhile GENEX REALPATH
 # Set up machinery to handle SLINT_EMBED_RESOURCES target property
@@ -76,6 +76,9 @@ function(SLINT_TARGET_SOURCES target)
     get_target_property(enabled_features Slint::Slint SLINT_ENABLED_FEATURES)
     if ("SYSTEM_TESTING" IN_LIST enabled_features)
         list(APPEND SLINT_COMPILER_ENV_VARS SLINT_EMIT_DEBUG_INFO=1)
+    endif()
+    if (SLINT_BGRA_TEXTURES)
+        list(APPEND SLINT_COMPILER_ENV_VARS SLINT_BGRA_TEXTURES=1)
     endif()
     if (DEFINED CMAKE_COLOR_DIAGNOSTICS)
         if (CMAKE_COLOR_DIAGNOSTICS)
