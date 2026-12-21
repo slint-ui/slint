@@ -217,8 +217,8 @@ fn decode_rgba_premultiplied(
             [r, g, b, a] => [r, g, b, a],
             _ => unreachable!(),
         };
-        let pixel = super::Image::rgba_to_premultiplied_rgba(super::Rgba8Pixel { r, g, b, a });
-        bytes[i * 4..(i + 1) * 4].copy_from_slice(&[pixel.r, pixel.g, pixel.b, pixel.a]);
+        bytes[i * 4..(i + 1) * 4]
+            .copy_from_slice(&i_slint_common::pre_rendered::premultiply([r, g, b, a]));
     }
     Ok(buffer)
 }
