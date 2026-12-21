@@ -37,6 +37,17 @@ class ElementHandle
 
     explicit ElementHandle(const cbindgen_private::ElementHandle *inner) : inner(*inner) { }
 
+    /// Returns the component's window adapter, or null for a SystemTrayIcon root.
+    template<typename T>
+    static auto window_adapter(const ComponentHandle<T> &component)
+    {
+        if constexpr (requires { component->window(); }) {
+            return &component->window().window_handle();
+        } else {
+            return static_cast<const private_api::WindowAdapterRc *>(nullptr);
+        }
+    }
+
 public:
     /// Visits visible elements within a component and calls the visitor for each of them.
     ///
@@ -66,7 +77,7 @@ public:
         auto vrc = component.into_dyn();
         if constexpr (std::is_void_v<R>) {
             cbindgen_private::slint_testing_element_visit_elements(
-                    &vrc, &visitor,
+                    &vrc, window_adapter(component), &visitor,
                     [](void *visitor, const cbindgen_private::ElementHandle *element) {
                         (*reinterpret_cast<Visitor *>(visitor))(ElementHandle(element));
                         return false;
@@ -79,7 +90,7 @@ public:
                 R result;
             } visitor_and_result { visitor, R {} };
             cbindgen_private::slint_testing_element_visit_elements(
-                    &vrc, &visitor_and_result,
+                    &vrc, window_adapter(component), &visitor_and_result,
                     [](void *user_data, const cbindgen_private::ElementHandle *element) {
                         auto visitor_and_result = reinterpret_cast<VisitorAndResult *>(user_data);
                         if (auto r = visitor_and_result->visitor(ElementHandle(element))) {
@@ -101,7 +112,7 @@ public:
         auto vrc = component.into_dyn();
         SharedVector<ElementHandle> result;
         cbindgen_private::slint_testing_element_find_by_accessible_label(
-                &vrc, &label_view,
+                &vrc, window_adapter(component), &label_view,
                 reinterpret_cast<SharedVector<cbindgen_private::ElementHandle> *>(&result));
         return result;
     }
@@ -115,7 +126,7 @@ public:
         auto vrc = component.into_dyn();
         SharedVector<ElementHandle> result;
         cbindgen_private::slint_testing_element_find_by_element_id(
-                &vrc, &element_id_view,
+                &vrc, window_adapter(component), &element_id_view,
                 reinterpret_cast<SharedVector<cbindgen_private::ElementHandle> *>(&result));
         return result;
     }
@@ -130,7 +141,7 @@ public:
         auto vrc = component.into_dyn();
         SharedVector<ElementHandle> result;
         cbindgen_private::slint_testing_element_find_by_element_type_name(
-                &vrc, &element_type_name_view,
+                &vrc, window_adapter(component), &element_type_name_view,
                 reinterpret_cast<SharedVector<cbindgen_private::ElementHandle> *>(&result));
         return result;
     }

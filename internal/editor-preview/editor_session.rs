@@ -185,6 +185,9 @@ pub struct EditorSession {
     /// The project files of the open documents, broadest first.
     /// A shared document cache has one configuration, so their settings are merged.
     project_file_paths: Vec<SourcePath>,
+    /// The project files of the compiler configuration, which the session sends to the previews
+    /// itself rather than when the compiler reads them.
+    project_files: Rc<std::cell::RefCell<Vec<SourcePath>>>,
     /// The `#[edition]` of the `slint!` macro of each loaded `.rs` file.
     /// They win over the project files, as they do for the build.
     rust_macro_editions: BTreeMap<Url, SlintEdition>,
@@ -243,9 +246,12 @@ impl EditorSession {
         let config = document_cache.configuration_with_import_callback();
         let original_callback = config.open_import_callback;
         let destinations = preview_destinations.clone();
+        let project_files = Rc::new(std::cell::RefCell::new(Vec::<SourcePath>::new()));
+        let compiled_project_files = project_files.clone();
         let callback: crate::document_cache::OpenImportCallback = Rc::new(move |path| {
             let original_callback = original_callback.clone();
             let destinations = destinations.clone();
+            let is_project_file = compiled_project_files.borrow().contains(&path);
             Box::pin(async move {
                 let contents = match original_callback {
                     Some(callback) => callback(path.clone()).await,
@@ -258,6 +264,7 @@ impl EditorSession {
                 };
                 if let Some(url) = path.to_url()
                     && !path.is_builtin()
+                    && !is_project_file
                     && let Some(contents) = &contents
                 {
                     let to_previews = destinations.borrow();
@@ -295,6 +302,7 @@ impl EditorSession {
             workspace_roots: Default::default(),
             active_projects: Default::default(),
             project_file_paths: Default::default(),
+            project_files,
             rust_macro_editions: Default::default(),
         }
     }
@@ -416,6 +424,7 @@ impl EditorSession {
         let ProjectFileData {
             mut include_paths,
             library_paths,
+            fonts: _,
             experimental_features,
             edition,
             schema: _,
@@ -474,6 +483,7 @@ impl EditorSession {
                 let ProjectFileData {
                     include_paths: project_include_paths,
                     library_paths: project_library_paths,
+                    fonts: _,
                     experimental_features: project_experimental_features,
                     edition: project_edition,
                     schema: _,
@@ -536,6 +546,7 @@ impl EditorSession {
                 include_paths,
                 library_paths: library_paths
                     .map(|paths| paths.into_iter().map(|(name, (path, _))| (name, path)).collect()),
+                fonts: None,
                 experimental_features: experimental_features.map(|(features, _)| features),
                 edition: edition.map(|(version, _)| version),
                 schema: None,
@@ -561,6 +572,7 @@ impl EditorSession {
             .iter()
             .map(|path| i_slint_compiler::project_file::normalize_project_root(path.clone()))
             .collect();
+        config.compiler_config.project_files = self.project_file_paths.clone();
         if config.compiler_config.project_roots.is_empty() {
             config.compiler_config.project_roots = self.workspace_roots.clone();
         }
@@ -571,6 +583,7 @@ impl EditorSession {
     async fn reapply_effective_configuration(&mut self) -> crate::Result<VersionedDiagnostics> {
         let overrides = self.effective_config_overrides();
         let (compiler_config, project_diagnostics) = self.effective_compiler_configuration();
+        *self.project_files.borrow_mut() = compiler_config.compiler_config.project_files.clone();
         let mut diagnostics = BuildDiagnostics::default();
         let roots = self.document_roots();
         let (compiler_config, reloaded_files) =
@@ -940,7 +953,7 @@ impl EditorSession {
         Ok((None, contents))
     }
 
-    /// Read each font file imported by the `.slint` at `doc_url` and push it
+    /// Read each font file that the `.slint` at `doc_url` registers and push it
     /// to the remote viewer via `SetContents`. Only the remote viewer needs
     /// font bytes pushed: local previews read fonts from disk. Fonts in `sent`
     /// are skipped: callers seed it with fonts that were already transferred
@@ -954,10 +967,7 @@ impl EditorSession {
         sent: &mut HashSet<SourcePath>,
     ) {
         let Some(remote) = preview.to_preview.remote() else { return };
-        let Some(doc) = self.document_cache.get_document(doc_url) else { return };
-        // `custom_fonts` holds the resolved path of every font import that
-        // passed the compiler's existence check, plus remote URLs.
-        for (font_path, _) in &doc.custom_fonts {
+        for font_path in &self.document_cache.font_files(doc_url) {
             if font_path.as_native_path().is_none() || !sent.insert(font_path.clone()) {
                 continue;
             }
@@ -1063,11 +1073,8 @@ impl EditorSession {
                 // already; seed the sent set with them so only fonts added by this
                 // edit are transferred.
                 #[cfg(all(not(target_arch = "wasm32"), feature = "preview-remote"))]
-                let fonts_sent: HashSet<SourcePath> = self
-                    .document_cache
-                    .get_document(&url)
-                    .map(|doc| doc.custom_fonts.iter().map(|(p, _)| p.clone()).collect())
-                    .unwrap_or_default();
+                let fonts_sent: HashSet<SourcePath> =
+                    self.document_cache.font_files(&url).into_iter().collect();
                 let dependencies: HashSet<Url> = self.document_cache.invalidate_url(&url);
                 let _ =
                     self.document_cache.load_url(&url, version, content.clone(), &mut diag).await;

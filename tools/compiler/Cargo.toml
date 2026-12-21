@@ -59,5 +59,5 @@ clap = { workspace = true }
 proc-macro2 = "1.0.11"
 itertools = { workspace = true }
 
-[target.'cfg(not(any(target_os = "openbsd", target_os = "windows", all(target_arch = "aarch64", target_os = "linux"))))'.dependencies]
+[target.'cfg(any(target_os = "macos", all(target_os = "linux", any(target_env = "gnu", target_env = "musl"), any(target_arch = "x86_64", target_arch = "x86", target_arch = "arm", target_arch = "powerpc64"))))'.dependencies]
 tikv-jemallocator = { workspace = true, optional = true }

@@ -401,6 +401,7 @@ libtest
 libx
 libxcb
 libxcursor
+libxfixes
 libxi
 libxkbcommon
 libxrandr
