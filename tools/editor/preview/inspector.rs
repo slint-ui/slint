@@ -12,6 +12,8 @@ pub(super) const CORNERS: [&str; 4] = [
     "border-bottom-right-radius",
 ];
 
+/// The element whose properties the inspector currently shows.
+/// While a document update is pending, `PreviewState::selected` may already point to another element.
 pub(super) struct Selection {
     pub location: ElementLocation,
     pub version: SourceFileVersion,
